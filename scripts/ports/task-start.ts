@@ -2,10 +2,11 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Card } from '../../src/card/grammar.js'
 import type { ParkedTask } from '../../src/card/parking.js'
 import type { CheapForecast } from '../../src/commands/cost/index.js'
-import type { Signal, SignalStyle } from '../../src/ui/signal.js'
+import type { Signal } from '../../src/ui/signal.js'
 import type { BusEventRow } from '../core/bus-contract.js'
 import type { BusEvent } from '../core/db.js'
 import type { BodyAdmission } from '../core/queue.js'
+import type { TaskStartContract, TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
 import { existsSync } from 'node:fs'
 import { cardLine, cardTerms, parseCard } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
@@ -36,33 +37,6 @@ const WITHOUT_INTAKE_USAGE = '[--without-intake "<reason>"]'
 export const USAGE = `${START_USAGE} ${WITHOUT_INTAKE_USAGE}`
 export const ADOPT_USAGE = `${START_USAGE} --adopt <tree> ${WITHOUT_INTAKE_USAGE}`
 const SAFE_BRANCH = /^[^\s-]\S*$/
-
-export type TaskStartContract = Parameters<typeof unsatisfiedDependencies>[0]
-
-export interface TaskStartFlags {
-  card: string
-  adopt: string
-  withoutIntake: string
-}
-
-export interface TaskStartDeps {
-  contract: TaskStartContract
-  flags: TaskStartFlags
-  cwd: string
-  git: (cwd: string, args: string[]) => string
-  install: (cwd: string, args: string[]) => void
-  exists: (target: string) => boolean
-  bus: string
-  now: () => Date
-  session: string | undefined
-  shift?: string
-  worktreeHome?: string
-  treeOf?: (id: string) => string
-  holds?: (tree: string) => boolean
-  style?: SignalStyle
-  cardBody?: (cardId: number) => string | null
-  windowLimit?: () => number
-}
 
 export const WINDOW_LIMIT_SLOTS = 'review'
 

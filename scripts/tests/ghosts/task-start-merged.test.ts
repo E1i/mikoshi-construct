@@ -1,4 +1,4 @@
-import type { TaskStartDeps } from '../../ports/task-start.js'
+import type { TaskStartDeps } from '../../ladder/brief-finish.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

@@ -1,4 +1,4 @@
-import type { TaskStartDeps } from '../scripts/ports/task-start.js'
+import type { TaskStartDeps } from '../scripts/ladder/brief-finish.js'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
