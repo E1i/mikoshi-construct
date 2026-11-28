@@ -174,14 +174,12 @@
   const fetchedDialogs = {}
   let wanted = null
   const show = (name, html) => {
+    wanted = null
     content.innerHTML = html
     if (!dialog.open)
       dialog.showModal()
     view.open = name
     save()
-  }
-  const missing = () => {
-    view.open = dialog.open ? view.open : null
   }
   const injectDialog = (name, mark) => {
     wanted = name
@@ -197,40 +195,26 @@
       wanted = null
       if (got)
         show(name, html)
-      else
-        missing()
+      else if (!dialog.open)
+        view.open = null
     })
   }
   const open = (name) => {
     const template = document.getElementById(names.dialogPrefix + name)
-    if (template) {
-      wanted = null
-      show(name, template.innerHTML)
-      return
-    }
-    const mark = marks[name]
-    if (typeof mark !== 'string' || !names.dialogFilePrefix) {
-      missing()
-      return
-    }
-    const fetched = fetchedDialogs[name]
-    if (fetched && fetched.mark === mark) {
-      wanted = null
-      show(name, fetched.html)
-      return
-    }
-    injectDialog(name, mark)
+    const [mark, fetched] = [marks[name], fetchedDialogs[name]]
+    const html = template ? template.innerHTML : fetched && fetched.mark === mark ? fetched.html : null
+    if (html !== null)
+      show(name, html)
+    else if (typeof mark === 'string' && names.dialogFilePrefix)
+      injectDialog(name, mark)
+    else if (!dialog.open)
+      view.open = null
   }
   const takeMarks = (next) => {
     if (next === null || typeof next !== 'object')
       return
-    Object.keys(marks).forEach((name) => {
-      if (!Object.hasOwn(next, name))
-        delete marks[name]
-    })
-    Object.keys(next).forEach((name) => {
-      marks[name] = next[name]
-    })
+    Object.keys(marks).filter(name => !Object.hasOwn(next, name)).forEach(name => delete marks[name])
+    Object.assign(marks, next)
     if (dialog.open && view.open && typeof marks[view.open] === 'string' && fetchedDialogs[view.open] && fetchedDialogs[view.open].mark !== marks[view.open])
       open(view.open)
   }
