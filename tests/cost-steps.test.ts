@@ -1,9 +1,10 @@
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { ClaudeCodeCostSource, costReport, knownSteps, printCost, projectKey, readStepCache, recordedSteps, STEP_CACHE_FILE, STEPS } from '../src/commands/cost/index.js'
+import { describe, expect, it, vi } from 'vitest'
+import { ClaudeCodeCostSource, costReport, knownSteps, printCost, projectKey, readStepCache, recordedSteps, STEP_CACHE_FILE, STEPS, stepsOfRepository } from '../src/commands/cost/index.js'
 import { createUi } from '../src/ui/console.js'
+import { PLAIN_LORE } from '../src/ui/lore.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { isolatedCostRoots } from './cost-roots.js'
 
@@ -147,6 +148,21 @@ describe('construct cost: a run decomposed into its steps', () => {
     const { projects, cwd } = fixture()
     expect(knownSteps(cwd, ['wf_steps'], new ClaudeCodeCostSource(projects)).runs.get('wf_steps')).toHaveLength(5)
     expect(existsSync(path.join(cwd, STEP_CACHE_FILE))).toBe(false)
+  })
+
+  it('reads the steps from the client session files under HOME when no source is given', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'construct-steps-home-'))
+    const cwd = workspace()
+    recordRun(path.join(home, '.claude', 'projects'), cwd, 'wf_steps', ESCALATED_RUN)
+    vi.stubEnv('HOME', home)
+    try {
+      const warnings: string[] = []
+      expect(stepsOfRepository(cwd, ['wf_steps'], warnings, PLAIN_LORE).get('wf_steps')).toHaveLength(5)
+      expect(warnings).toEqual([])
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('stores only counts, times and the role of each step — no message content', () => {

@@ -4,8 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { busPathOf } from '../../../scripts/core/bus-path.js'
+import { withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
 import { ladderRunPayloads } from '../../../scripts/core/card-readings.js'
-import { withReadOnlyBus } from './bus.js'
+import { openReadOnlyBus } from './bus.js'
 
 export const LEDGER_FILE = '.construct/runs.jsonl'
 
@@ -228,7 +229,7 @@ function busLines(busPath: string | null): string[] {
   if (busPath === null || !existsSync(busPath))
     return []
   try {
-    return withReadOnlyBus(busPath, ladderRunPayloads)
+    return withReadOnlyBus(openReadOnlyBus, busPath, ladderRunPayloads)
   }
   catch {
     return []
