@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { boardProjection } from '../../cli/board-page.js'
-import { BOARD_STAMP_FILE, BOARD_VIEWER_FILE, FULL_BUILD_MS, viewedOnDisk, VIEWER_SEEN_MS } from '../../cli/board-page/sections.js'
+import { boardProjection, readOnlyBoardProjection } from '../../cli/board-page.js'
+import { BOARD_STAMP_FILE, BOARD_VIEWER_FILE, dialogFileOf, FULL_BUILD_MS, viewedOnDisk, VIEWER_SEEN_MS } from '../../cli/board-page/sections.js'
 import { appendEvent, BOARD_TIMER_PERIOD_MS, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 
@@ -14,6 +14,7 @@ const UNVIEWED_SECONDS = 50
 const QUIET_MINUTES = 3
 const CARDS = [5100, 5101]
 const SHOWN_EVENT = 'test.shown'
+const EDITED_PROSE = 'prose edited while nobody looks'
 const roots: string[] = []
 
 afterEach(() => {
@@ -111,6 +112,24 @@ describe('the board is projected only while someone views it', () => {
     projection.project(new Date(NOW_MS + 2 * BOARD_TIMER_PERIOD_MS))
     expect(files.renamed.slice(unviewed)).toContain(projection.dataFile)
     db.close()
+  })
+
+  it('the board thread\'s projection asks the disk for a viewer, so with none a shown change rebuilds no card', () => {
+    const { busPath, db } = seededBus()
+    const startedMs = Date.now()
+    const board = readOnlyBoardProjection(busPath, BOARD_TIMER_PERIOD_MS)
+    const dialog = dialogFileOf(path.dirname(busPath), `card-${CARDS[0]}`)
+    try {
+      board.projection.project(new Date(startedMs))
+      db.prepare('UPDATE card_bodies SET text = text || ? WHERE card_id = ?').run(`\n${EDITED_PROSE}\n`, CARDS[0])
+      shown(db, CARDS[0]!, startedMs + 1)
+      board.projection.project(new Date(startedMs + BOARD_TIMER_PERIOD_MS))
+      expect(readFileSync(dialog, 'utf8')).not.toContain(EDITED_PROSE)
+    }
+    finally {
+      board.close()
+      db.close()
+    }
   })
 
   it('a viewer is a fresh viewer marker or a stamp read after it was written', () => {

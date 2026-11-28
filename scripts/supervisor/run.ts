@@ -15,6 +15,7 @@ import { BOARD_PERIOD_MS, startBoardTimer } from '../cli/board-page.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { closedWaitIds } from '../core/card-readings.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
+import { wakingEventsNotifier } from '../core/every.js'
 import { setStepStatuses, STATUS_CONTEXT, STATUS_OFF_FILE, statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { ghApi, ghApiPost } from '../ports/github.js'
@@ -252,7 +253,7 @@ export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () 
     for (const outcome of requests.run())
       log(`${REDUCER_PREFIX}${WINDOW_REQUEST} ${outcome.request} ${outcome.kind}: ${outcome.detail}`)
   }
-  return new ReducerPass(db, projections, clock, answer, quietMs, eventsNotifier(busPath, log))
+  return new ReducerPass(db, projections, clock, answer, quietMs, wakingEventsNotifier(db, eventsNotifier(busPath, log)))
 }
 
 export type ReducerPlacement = 'inline' | 'own-thread'

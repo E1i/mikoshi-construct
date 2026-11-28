@@ -843,6 +843,7 @@
     "scripts/tests/core/owner-commands.test.ts",
     "scripts/tests/core/pr-order.test.ts",
     "scripts/tests/core/projection-stale.test.ts",
+    "scripts/tests/core/run-node-reads-events-stamp.test.ts",
     "scripts/tests/core/verification.test.ts",
     "scripts/tests/dead-modules.test.ts",
     "scripts/tests/decisions/add.test.ts",

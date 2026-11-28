@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { boardProjection } from '../../cli/board-page.js'
-import { BOARD_STAMP_FILE, FULL_BUILD_MS, SERVICE_EVENTS } from '../../cli/board-page/sections.js'
-import { appendEvent, BOARD_TIMER_PERIOD_MS, openBus } from '../../core/db.js'
+import { BOARD_STAMP_FILE, BuildCursor, FULL_BUILD_MS, SERVICE_SCAN_LIMIT } from '../../cli/board-page/sections.js'
+import { appendEvent, BOARD_TIMER_PERIOD_MS, inTransaction, openBus } from '../../core/db.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_PULSE, NETWATCH_SKIPPED, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED } from '../../core/events.js'
+import { SERVICE_EVENTS } from '../../core/every.js'
 
 const NOW_MS = Date.parse('2026-11-28T12:00:00.000Z')
 const CARD = 5200
@@ -97,6 +98,18 @@ describe('service events never reproject the board', () => {
       projection.project(new Date(NOW_MS + ms))
     }
     expect(new Set(files.renamed.slice(afterStart))).toEqual(new Set([stampFile]))
+    db.close()
+  })
+
+  it('a scan that runs past the service-scan limit builds the whole board, since a shown event may lie beyond it', () => {
+    const { db } = seededBus()
+    const cursor = new BuildCursor(db)
+    cursor.built(cursor.plan(NOW_MS), NOW_MS)
+    inTransaction(db, () => {
+      for (let each = 0; each <= SERVICE_SCAN_LIMIT; each += 1)
+        appendEvent(db, { ts: new Date(NOW_MS + 1).toISOString(), type: PROCESS_HEARTBEAT, actor: 'worker:review:test', cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_HEARTBEAT}:scan:${each}`, payload: {}, legacy: false })
+    })
+    expect(cursor.plan(NOW_MS + BOARD_TIMER_PERIOD_MS).kind).toBe('full')
     db.close()
   })
 

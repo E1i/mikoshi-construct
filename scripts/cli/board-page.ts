@@ -1125,7 +1125,7 @@ export interface BoardProjection { file: string, dataFile: string, project: (now
 
 export function boardProjection(db: DatabaseSync, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED): BoardProjection {
   const [dir, file, dataFile] = [path.dirname(busPath), path.join(path.dirname(busPath), BOARD_FILE), path.join(path.dirname(busPath), BOARD_DATA_FILE)]
-  const [shell, whole] = [new LastValue(existsSync(file) ? readFileSync(file, 'utf8') : null), new LastValue(null)]
+  const shell = new LastValue(existsSync(file) ? readFileSync(file, 'utf8') : null)
   const writing = { write: (to: string, text: string) => writeBoardPage(to, text, files), remove: files.remove, list: files.list }
   const [cursor, cards, sections, dialogFiles] = [new BuildCursor(db, viewing), new CardCache<CardDetail>(), new SectionWriter(dir, writing), new SectionWriter(dir, writing, DIALOG_SCRIPTS)]
   let stamp: Omit<BoardData, 'written' | 'slots'> = { tickMs, pulse: null, waits: [], filters: [], alarms: [], hashes: {}, dialogs: {} }
@@ -1141,7 +1141,7 @@ export function boardProjection(db: DatabaseSync, busPath: string, tickMs: numbe
           const marks = dialogFiles.write(new Map(dialogParts(page, cards.dialogOf(plan, [...page.details.keys()]), made)))
           const data = boardData(page)
           const hashes = sections.write(new Map(Object.entries(data.slots)))
-          if (plan.kind === 'full' && whole.moved(JSON.stringify({ hashes, marks, filters: data.filters, alarms: data.alarms })))
+          if (plan.kind === 'full')
             writeBoardPage(dataFile, boardDataScript({ ...data, hashes, dialogs: marks }), files)
           const next = renderShell(page.version, tickMs)
           if (shell.moved(next))
