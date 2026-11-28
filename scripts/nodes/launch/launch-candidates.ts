@@ -216,8 +216,13 @@ function parkedOf(row: LifeRow, payload: Record<string, unknown>): ParkedTask | 
 
 type CardHolder = Holder<ShiftTask, Priority>
 
-function generationOf(row: LifeRow, payload: Record<string, unknown>): string {
+function generationOf(row: Pick<LifeRow, 'dedupe_key'>, payload: Record<string, unknown>): string {
   return typeof payload.admission === 'string' && payload.admission !== '' ? payload.admission : row.dedupe_key
+}
+
+export function launchGenerationOf(db: DatabaseSync, cardId: number): string | null {
+  const admitted = events(db, { types: [CARD_ADMITTED], card: cardId, newestFirst: true, limit: 1 })[0]
+  return admitted === undefined ? null : generationOf(admitted, admitted.data ?? {})
 }
 
 function contourOf(payload: Record<string, unknown>): Contour {
