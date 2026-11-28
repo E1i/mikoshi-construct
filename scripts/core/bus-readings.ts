@@ -7,6 +7,20 @@ import { CARDS, FOLDED_ON_APPEND, PROJECTION_TYPES } from './projection-types.js
 export { CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, REDUCED_IN_ORDER } from './projection-types.js'
 export type { ReadProjection } from './projection-types.js'
 
+export type BusOpener = (busPath: string) => DatabaseSync
+
+export type ReadOnlyBus = <T>(busPath: string, read: (db: DatabaseSync) => T) => T
+
+export function withReadOnlyBus<T>(open: BusOpener, busPath: string, read: (db: DatabaseSync) => T): T {
+  const db = open(busPath)
+  try {
+    return read(db)
+  }
+  finally {
+    db.close()
+  }
+}
+
 export const WATERMARKS = 'projection_watermarks'
 export const IN_ORDER_MARK = 'snapshot'
 

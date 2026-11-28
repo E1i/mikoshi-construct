@@ -992,7 +992,7 @@ function contextWarnings(contexts: readonly SessionContext[], limits: EddiesLimi
 function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute()): BoardPage {
   const all = busFacts(db, now)
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
-  const liveness = factoryLiveness(busPath, now.getTime()).state
+  const liveness = factoryLiveness(busPath, now.getTime(), BOARD_BUS.readOnly).state
   const sources: GaugeSources = { windowGauges: projectedWindowGauges(db) }
   const limits = readEddiesLimits(eddiesFile)
   return {

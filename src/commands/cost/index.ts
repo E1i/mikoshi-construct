@@ -3,7 +3,6 @@ import type { DaemonCostReport } from './daemon.js'
 import type { ExpectResult } from './expect.js'
 import type { CostSource } from './source.js'
 import type { StepCache } from './step-cache.js'
-import type { RunStep, UnreadAgent } from './steps.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -11,16 +10,16 @@ import { defaultBusPath } from '../../../scripts/core/bus-path.js'
 import { VERSION } from '../../version.js'
 import { defaultShiftRoot, readCheapClasses } from './cheap.js'
 import { readDaemonObjects } from './daemon.js'
-import { expectFor } from './expect.js'
+import { expectFor, stepsOfRepository } from './expect.js'
 import { hasLedgerFindings, LEDGER_FILE, parseLedgerLine, readLedger, reconcile, summarizeLedger, withoutTokenTotals } from './ledger.js'
 import { resolveRuntime } from './runtime.js'
 import { claudeProjectsDir, costSourceFor, recordingSource } from './source.js'
-import { knownRunSteps, readStepCache, recordRunSteps } from './step-cache.js'
+import { readStepCache, recordRunSteps } from './step-cache.js'
 import { readTurnJournal } from './turns.js'
 
 export { cheapClass, cheapForecast, cheapForecastOf, cheapRows, defaultShiftRoot, readCheapClasses, readCheapTasks, sessionTokens, SHIFT_JOURNAL_FILE } from './cheap.js'
 export type { CheapClassReading, CheapForecast, CheapNote, CheapReading, CheapRow, CheapSample, CheapSession, CheapTask } from './cheap.js'
-export { EFFORTS, expectFor, expectLines, expectRefusal, formatContour, formatRoleExpect, formatStepExpect, formatTokens, readLedgerEntries, stepExpects } from './expect.js'
+export { EFFORTS, expectFor, expectLines, expectRefusal, formatContour, formatRoleExpect, formatStepExpect, formatTokens, knownSteps, readLedgerEntries, stepExpects, stepsOfRepository } from './expect.js'
 export type { ExpectHead, ExpectInput, ExpectResult, ImplementSubsample, RoleBand, RoleMinutes, SampleRow, SampleSource, StepExpect, Subsample } from './expect.js'
 export { CAUSES, LEDGER_FILE, readLedger, reconcile, summarizeLedger, TOKEN_SOURCES } from './ledger.js'
 export type { Cause, LedgerEntry, LedgerSummary, MalformedLedgerLine, Reconciliation, TokenCount, TokenSource } from './ledger.js'
@@ -40,10 +39,6 @@ export type { AgentUsage, Usage, WorkflowRun } from './usage.js'
 
 export function recordedSteps(cwd: string, runs: string[], source: CostSource | null): StepCache {
   return source != null && source.readable() ? recordRunSteps(cwd, runs, run => source.steps(run)) : readStepCache(cwd)
-}
-
-export function knownSteps(cwd: string, runs: string[], source: CostSource | null): StepCache {
-  return source != null && source.readable() ? knownRunSteps(cwd, runs, run => source.steps(run)) : readStepCache(cwd)
 }
 
 export function costReport(cwd: string, options: { projectsDir?: string, shiftRoot?: string, busPath?: string, env?: NodeJS.ProcessEnv, version?: string } = {}): DaemonCostReport {
@@ -84,21 +79,6 @@ function ledgerLines(cwd: string): string[] | null {
 
 function runsOf(lines: string[]): string[] {
   return lines.map(parseLedgerLine).flatMap(entry => typeof entry === 'string' || entry.run === null ? [] : [entry.run])
-}
-
-function unreadWarnings(unread: UnreadAgent[], lore: Lore): string[] {
-  const byRun = new Map<string, UnreadAgent[]>()
-  for (const agent of unread)
-    byRun.set(agent.run, [...byRun.get(agent.run) ?? [], agent])
-  return [...byRun].map(([run, agents]) => lore.expectUnreadRun(run, agents.map(agent => lore.expectUnreadAgent(agent.agent, agent.reason)).join('; ')))
-}
-
-export function stepsOfRepository(root: string, runs: string[], warnings: string[], lore: Lore, source: CostSource | null): Map<string, RunStep[]> {
-  const cache = knownSteps(root, runs, source)
-  for (const line of cache.malformed)
-    warnings.push(lore.expectStepCacheMalformed(line))
-  warnings.push(...unreadWarnings(cache.unread, lore))
-  return cache.runs
 }
 
 export function costExpect(cwd: string, options: { effort?: string, lore: Lore, warnings: string[] }): ExpectResult {

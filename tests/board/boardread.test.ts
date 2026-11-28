@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { currentLane } from '../../scripts/core/bus-readings.js'
+import { currentLane, withReadOnlyBus } from '../../scripts/core/bus-readings.js'
 import { openOwnerWaits } from '../../scripts/core/card-readings.js'
 import { closeOwnerWait, openBus, openOwnerWait } from '../../scripts/core/db.js'
 import { reduce } from '../../scripts/core/reducer.js'
@@ -13,7 +13,7 @@ import { layLanes } from '../../scripts/nodes/launch/lane-assign.js'
 import { busProjections } from '../../scripts/supervisor/composition.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
-import { withReadOnlyBus } from '../../src/commands/cost/bus.js'
+import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { runMove } from '../../src/commands/intake/move.js'
 
@@ -83,7 +83,7 @@ describe('the board reads the bus through the bus readers', () => {
       layLanes(db, LANES, NOW.toISOString(), 'worker:launch:by-hand')
       reduce(db, 'pending', busProjections())
       const board = factsOf(file).cards
-      const bus = withReadOnlyBus(file, read => cards.map(card => [card, currentLane(read, card)]))
+      const bus = withReadOnlyBus(openReadOnlyBus, file, read => cards.map(card => [card, currentLane(read, card)]))
       expect(board.map(card => [card.id, card.lane])).toEqual(bus)
       expect(board.every(card => card.lane !== null && card.lane !== ADMITTED_LANE)).toBe(true)
     })
@@ -94,7 +94,7 @@ describe('the board reads the bus through the bus readers', () => {
       const [first, second] = openTwoWaits(db)
       closeOwnerWait(db, NOW.toISOString(), 'owner', first, 'the first path', 3)
       reduce(db, 'pending', busProjections())
-      const bus = withReadOnlyBus(file, openOwnerWaits)
+      const bus = withReadOnlyBus(openReadOnlyBus, file, openOwnerWaits)
       expect(bus.map(wait => wait.id)).toEqual([second])
       expect(factsOf(file).waits).toEqual(bus)
     })
