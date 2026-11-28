@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
+import { BOARD_ALARM, GENERATION_ENDED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
 import { recordWorkerIdentity } from '../../core/handover.js'
 import { QUEUE_HELD } from '../../core/lease.js'
 import { GENERATION_VARIABLE, Node, NodeRefused, QueueHeld } from '../../core/node.js'
@@ -23,6 +23,7 @@ const STARTER_PID = 24001
 const OLD_GENERATION = 'a'.repeat(40)
 const NEW_GENERATION = 'b'.repeat(40)
 const HOLDER = 'worker:merge:holder'
+const REUSED_START = '2026-11-29T17:30:00.000Z'
 const roots: string[] = []
 const dbs: DatabaseSync[] = []
 
@@ -49,8 +50,8 @@ function bus(): DatabaseSync {
 type Living = ReadonlySet<number>
 
 class MergeNode extends Node<NodeStep> {
-  constructor(db: DatabaseSync, session: string, pid: number, living: Living, generation: string) {
-    const identityOf = (asked: number): ProcessIdentity | null => living.has(asked) ? { pid: asked, pgid: asked, lstart: HOLDER_STARTED } : null
+  constructor(db: DatabaseSync, session: string, pid: number, living: Living, generation: string, lstart = HOLDER_STARTED) {
+    const identityOf = (asked: number): ProcessIdentity | null => living.has(asked) ? { pid: asked, pgid: asked, lstart } : null
     super('merge', { silentMs: SILENT_MS, db, clock: () => new Date(NOW), session, mode: 'live', env: { [GENERATION_VARIABLE]: generation }, self: { pid, started: new Date(NOW).toISOString() }, supply: { ...nodeSupply(), identityOf } })
   }
 
@@ -117,5 +118,20 @@ describe('a node refuses to start while another live process holds its queue', (
     recordWorkerIdentity(db, HOLDER_STARTED, { worker: 'worker:update:holder', pid: HOLDER_PID, started: HOLDER_STARTED, instance: 'holder', generation: OLD_GENERATION, pgid: HOLDER_PID, lstart: HOLDER_STARTED })
     await start(new MergeNode(db, 'alone', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION))
     expect(startedWorkers(db)).toEqual(['worker:update:holder', 'worker:merge:alone'])
+  })
+
+  it('a holder whose generation has ended holds nothing, though its pid answers', async () => {
+    const db = bus()
+    holderRunning(db)
+    appendEvent(db, { ts: HOLDER_STARTED, type: GENERATION_ENDED, actor: QUEUE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${GENERATION_ENDED}:${OLD_GENERATION}`, payload: { generation: OLD_GENERATION }, legacy: false })
+    await start(new MergeNode(db, 'after-ended', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION))
+    expect(startedWorkers(db)).toEqual([HOLDER, 'worker:merge:after-ended'])
+  })
+
+  it('a pid reused by another process with a later start does not hold the queue', async () => {
+    const db = bus()
+    holderRunning(db)
+    await start(new MergeNode(db, 'after-reuse', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION, REUSED_START))
+    expect(startedWorkers(db)).toEqual([HOLDER, 'worker:merge:after-reuse'])
   })
 })

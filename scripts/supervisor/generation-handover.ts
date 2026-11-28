@@ -105,7 +105,7 @@ export function supersededProcesses(db: DatabaseSync, lives: Lives | null, hande
 }
 
 export class GenerationHandover {
-  constructor(private readonly db: DatabaseSync, private readonly livesNow: LivesNow, private readonly now: () => number, private readonly stop: (running: RunningProcess) => Promise<void>, private readonly handed: () => string | null = () => null) {}
+  constructor(private readonly db: DatabaseSync, private readonly livesNow: LivesNow, private readonly now: () => number, private readonly stop: (running: RunningProcess) => Promise<void>, private readonly handed: () => string | null) {}
 
   async step(): Promise<string[]> {
     const lines: string[] = []

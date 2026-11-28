@@ -593,15 +593,23 @@ function generationEnded(db: DatabaseSync, generation: string): boolean {
   return events(db, { keys: [`${GENERATION_ENDED}:${generation}`], legacy: EITHER_JOURNAL, limit: 1 }).length > 0
 }
 
+function recordedOfTheQueue(db: DatabaseSync, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf): (QueueHolder & { retiring: boolean })[] {
+  const started = events(db, { types: [WORKER_STARTED], actorPrefix: `worker:${kind}:`, exceptActor: starter.worker, legacy: EITHER_JOURNAL, newestFirst: true })
+  return started.map(holderOf).filter((holder) => {
+    const running = holder.pid === starter.pid ? null : identityOf(holder.pid)
+    return running !== null && sameStart(holder.lstart, running.lstart) && !generationEnded(db, holder.generation)
+  }).map(holder => ({ ...holder, retiring: workerRetiring(db, holder.worker) }))
+}
+
 export function liveQueueHolder(db: DatabaseSync, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): QueueHolder | null {
   if (identityOf === undefined)
     return null
-  const started = events(db, { types: [WORKER_STARTED], actorPrefix: `worker:${kind}:`, exceptActor: starter.worker, legacy: EITHER_JOURNAL, newestFirst: true })
-  const holders = started.map(holderOf).filter(holder => !workerRetiring(db, holder.worker) && !generationEnded(db, holder.generation))
-  return holders.find((holder) => {
-    const running = holder.pid === starter.pid ? null : identityOf(holder.pid)
-    return running !== null && sameStart(holder.lstart, running.lstart)
-  }) ?? null
+  const live = recordedOfTheQueue(db, kind, starter, identityOf).find(each => !each.retiring)
+  return live === undefined ? null : { worker: live.worker, pid: live.pid, lstart: live.lstart, generation: live.generation }
+}
+
+export function retiringProcessRuns(db: DatabaseSync, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): boolean {
+  return identityOf !== undefined && recordedOfTheQueue(db, kind, starter, identityOf).some(each => each.retiring)
 }
 
 export function refusedForAHeldQueue(db: DatabaseSync, ts: string, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): string | null {
@@ -613,9 +621,11 @@ export function refusedForAHeldQueue(db: DatabaseSync, ts: string, kind: string,
   return detail
 }
 
-export function slotsHeldInHandover(db: DatabaseSync, kind: Queue, slots: number): number {
+export function slotsHeldInHandover(db: DatabaseSync, kind: Queue, slots: number, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): number {
   const held = leasedByRetiring(db, kind)
-  return INLINE_QUEUES.has(kind) && held > 0 ? Math.max(held, slots) : held
+  if (!INLINE_QUEUES.has(kind))
+    return held
+  return held > 0 || retiringProcessRuns(db, kind, starter, identityOf) ? Math.max(held, slots) : held
 }
 
 export interface HeldLease {

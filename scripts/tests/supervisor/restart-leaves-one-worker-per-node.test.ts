@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
+import type { Queue } from '../../core/identifiers.js'
+import type { Lease, QueueStarter } from '../../core/lease.js'
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -7,16 +8,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
-import { PR_OBSERVED, WORKER_RETIRING } from '../../core/events.js'
+import { BOARD_ALARM, WORKER_RETIRING } from '../../core/events.js'
 import { recordWorkerIdentity } from '../../core/handover.js'
-import { completeTask, leaseNext, refusedForAHeldQueue, slotsHeldInHandover } from '../../core/lease.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { completeTask, leaseQueued, QUEUE_HELD, refusedForAHeldQueue, slotsHeldInHandover } from '../../core/lease.js'
+import { keyOf, queueTask } from '../../core/queue.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
-import { DRAIN_WHY, GenerationHandover } from '../../supervisor/generation-handover.js'
+import { cardTransitions } from '../../supervisor/composition.js'
+import { DRAIN_WHY, GenerationHandover, supersededProcesses } from '../../supervisor/generation-handover.js'
 import { recordedWorkers } from '../../supervisor/recorded-worker.js'
 import { signalLog } from '../../supervisor/signal-sent.js'
 import { livesIn } from '../../supervisor/supervisor.js'
@@ -24,11 +23,14 @@ import { WORKERS } from '../../supervisor/workers.js'
 
 const OLD_GENERATION = 'a'.repeat(40)
 const NEW_GENERATION = 'b'.repeat(40)
+const OTHER_GENERATION = 'd'.repeat(40)
 const HEAD = 'c'.repeat(40)
 const OLD_STARTED = '2026-11-29T15:00:00.000Z'
 const NEW_STARTED = '2026-11-29T17:37:29.000Z'
 const NOW = Date.parse('2026-11-29T17:38:00.000Z')
 const SLOTS = 1
+const RETIRED_LINE = 'finishes what it holds'
+const CONFIRMED_LINE = 'its exit is confirmed'
 const roots: string[] = []
 const dbs: DatabaseSync[] = []
 
@@ -53,10 +55,12 @@ function bus(): DatabaseSync {
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString()
-const oldPid = (index: number): number => 600 + index
-const newPid = (index: number): number => 700 + index
+const nodeIndex = (node: string): number => (WORKERS as readonly string[]).indexOf(node)
+const oldPid = (node: string): number => 600 + nodeIndex(node)
+const newPid = (node: string): number => 700 + nodeIndex(node)
 const oldActor = (node: string): string => `worker:${node}:old`
 const newActor = (node: string): string => `worker:${node}:new`
+const newStarter = (node: string): QueueStarter => ({ worker: newActor(node), pid: newPid(node), generation: NEW_GENERATION })
 
 class LiveTable {
   private rows = new Map<number, ProcessRow>()
@@ -69,12 +73,13 @@ class LiveTable {
     this.rows.delete(pid)
   }
 
-  table(): InMemoryProcessTable {
-    return new InMemoryProcessTable({ rows: [...this.rows.values()] })
+  lives(): ReturnType<ReturnType<typeof livesIn>> {
+    return livesIn(new InMemoryProcessTable({ rows: [...this.rows.values()] }))()
   }
 
-  lives(): ReturnType<ReturnType<typeof livesIn>> {
-    return livesIn(this.table())()
+  readonly identityOf = (pid: number): { lstart: string } | null => {
+    const row = this.rows.get(pid)
+    return row === undefined ? null : { lstart: row.started }
   }
 }
 
@@ -83,23 +88,30 @@ function started(db: DatabaseSync, live: LiveTable, worker: string, pid: number,
   recordWorkerIdentity(db, at, { worker, pid, started: at, instance: worker, generation, pgid: pid, lstart: at })
 }
 
-function leased(db: DatabaseSync, node: 'merge' | 'answer', card: number, actor: string): Lease {
-  const pr = card - 1000
-  appendEvent(db, { ts: OLD_STARTED, type: PR_OBSERVED, actor: 'netwatch', cardId: card, pr, head: HEAD, dedupeKey: `${PR_OBSERVED}:${pr}:${HEAD}`, payload: { card_id: card, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
-  reduce(db, 'pending', busProjections())
-  queueTask(db, OLD_STARTED, { queue: node, cardId: card, pr, head: HEAD })
-  return leaseNext(db, pullRequests(db), OLD_STARTED, node, actor)!
+function leased(db: DatabaseSync, node: Queue, card: number, actor: string): Lease {
+  const task = { queue: node, cardId: card, pr: card - 1000, head: HEAD }
+  expect(queueTask(db, OLD_STARTED, task), `the ${node} task is queued`).toBe(true)
+  const lease = leaseQueued(db, OLD_STARTED, keyOf(task), actor)
+  expect(lease, `${actor} holds the ${node} lease`).not.toBeNull()
+  return lease!
 }
 
-function handover(db: DatabaseSync, live: LiveTable, exits: boolean): { step: GenerationHandover, stopped: number[] } {
+interface Handover {
+  step: GenerationHandover
+  stopped: number[]
+  exits: { now: boolean }
+}
+
+function handover(db: DatabaseSync, live: LiveTable, exits: boolean, handed: string | null = NEW_GENERATION): Handover {
   const stopped: number[] = []
+  const state = { now: exits }
   const stop = async (running: RunningProcess): Promise<void> => {
     stopped.push(running.pid)
     signalLog(db, DRAIN_WHY, () => new Date(NOW))(running.pid, 'SIGTERM')
-    if (exits)
+    if (state.now)
       live.exit(running.pid)
   }
-  return { step: new GenerationHandover(db, () => live.lives(), () => NOW, stop, () => NEW_GENERATION), stopped }
+  return { step: new GenerationHandover(db, () => live.lives(), () => NOW, stop, () => handed), stopped, exits: state }
 }
 
 function liveProcessesPerNode(db: DatabaseSync, live: LiveTable): Record<string, number[]> {
@@ -112,49 +124,70 @@ function liveProcessesPerNode(db: DatabaseSync, live: LiveTable): Record<string,
   return perNode
 }
 
+function retired(db: DatabaseSync): string[] {
+  return new BusRead(db).slice(WORKER_RETIRING, ['worker']).map(each => String(each.fields.worker))
+}
+
 function restartedBus(): { db: DatabaseSync, live: LiveTable, merge: Lease, answer: Lease } {
   const db = bus()
   const live = new LiveTable()
-  WORKERS.forEach((node, index) => started(db, live, oldActor(node), oldPid(index), OLD_GENERATION, OLD_STARTED))
+  WORKERS.forEach(node => started(db, live, oldActor(node), oldPid(node), OLD_GENERATION, OLD_STARTED))
   const merge = leased(db, 'merge', 2412, oldActor('merge'))
   const answer = leased(db, 'answer', 2413, oldActor('answer'))
-  WORKERS.forEach((node, index) => started(db, live, newActor(node), newPid(index), NEW_GENERATION, NEW_STARTED))
+  WORKERS.forEach(node => started(db, live, newActor(node), newPid(node), NEW_GENERATION, NEW_STARTED))
   return { db, live, merge, answer }
 }
 
+function queueHeldAlarm(db: DatabaseSync, holder: string, cause: string): void {
+  appendEvent(db, { ts: iso(NOW), type: BOARD_ALARM, actor: `${holder}-starter`, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${QUEUE_HELD}:${holder}-starter`, payload: { reason: QUEUE_HELD, worker: holder, cause, ref: `${holder}-starter`, detail: 'held' }, legacy: false })
+}
+
 describe('a restart leaves exactly one process per node', () => {
-  it('stops every idle process of the previous generation and confirms each exit', async () => {
+  it('stops every idle process of the previous generation and confirms each exit, and retires each holder of a lease', async () => {
     const { db, live } = restartedBus()
     expect(Object.values(liveProcessesPerNode(db, live)).every(pids => pids.length === 2)).toBe(true)
 
     const { step, stopped } = handover(db, live, true)
     const lines = await step.step()
 
-    const holders = new Set([WORKERS.indexOf('merge'), WORKERS.indexOf('answer')].map(oldPid))
-    const idle = WORKERS.map((_node, index) => oldPid(index)).filter(pid => !holders.has(pid))
+    const idle = WORKERS.filter(node => node !== 'merge' && node !== 'answer').map(oldPid)
     expect(stopped).toEqual(idle)
-    expect(lines.filter(line => line.includes('its exit is confirmed'))).toHaveLength(idle.length)
-    for (const node of ['merge', 'answer'])
-      expect(new BusRead(db).slice(WORKER_RETIRING, ['worker']).map(each => each.fields.worker)).toContain(oldActor(node))
+    expect(lines.filter(line => line.includes(CONFIRMED_LINE))).toHaveLength(idle.length)
+    expect(retired(db).sort()).toEqual([oldActor('answer'), oldActor('merge')])
   })
 
-  it('the new generation takes no inline queue before the previous process exits', async () => {
+  it('the new generation takes no inline queue until the exit of the previous process is confirmed', async () => {
     const { db, live, merge, answer } = restartedBus()
-    const { step, stopped } = handover(db, live, true)
+    const { step, stopped, exits } = handover(db, live, false)
     await step.step()
+    const closed = (): number => slotsHeldInHandover(db, 'merge', SLOTS, newStarter('merge'), live.identityOf)
 
-    expect(slotsHeldInHandover(db, 'merge', SLOTS)).toBeGreaterThanOrEqual(SLOTS)
-    expect(slotsHeldInHandover(db, 'merge', 3)).toBe(3)
-    expect(stopped).not.toContain(oldPid(WORKERS.indexOf('merge')))
+    expect(closed()).toBe(SLOTS)
+    expect(slotsHeldInHandover(db, 'merge', 3, newStarter('merge'), live.identityOf)).toBe(3)
+    expect(stopped).not.toContain(oldPid('merge'))
 
     completeTask(db, cardTransitions(), iso(NOW), merge, [])
     completeTask(db, cardTransitions(), iso(NOW), answer, [])
-    expect(slotsHeldInHandover(db, 'merge', SLOTS)).toBe(0)
-    const lines = await step.step()
+    expect(closed(), 'the old merge process holds no lease but still runs').toBe(SLOTS)
 
-    expect(stopped).toEqual(expect.arrayContaining([oldPid(WORKERS.indexOf('merge')), oldPid(WORKERS.indexOf('answer'))]))
-    expect(lines.filter(line => line.includes('its exit is confirmed'))).toHaveLength(2)
-    expect(liveProcessesPerNode(db, live)).toEqual(Object.fromEntries(WORKERS.map((node, index) => [node, [newPid(index)]])))
+    const unconfirmed = await step.step()
+    expect(stopped).toContain(oldPid('merge'))
+    expect(unconfirmed.some(line => line.includes(`pid ${oldPid('merge')}`) && line.includes('not confirmed yet'))).toBe(true)
+    expect(closed(), 'signalled is not exited').toBe(SLOTS)
+
+    exits.now = true
+    const confirmed = await step.step()
+    expect(confirmed.some(line => line.includes(`pid ${oldPid('merge')}`) && line.includes(CONFIRMED_LINE))).toBe(true)
+    expect(closed()).toBe(0)
+    expect(liveProcessesPerNode(db, live)).toEqual(Object.fromEntries(WORKERS.map(node => [node, [newPid(node)]])))
+  })
+
+  it('a holder already retiring is not retired and reported again on the next tick', async () => {
+    const { db, live } = restartedBus()
+    const { step } = handover(db, live, true)
+    expect((await step.step()).filter(line => line.includes(RETIRED_LINE))).toHaveLength(2)
+    expect((await step.step()).filter(line => line.includes(RETIRED_LINE))).toEqual([])
+    expect(retired(db)).toHaveLength(2)
   })
 
   it('a process that does not exit is reported unconfirmed and stopped again on the next tick', async () => {
@@ -167,19 +200,48 @@ describe('a restart leaves exactly one process per node', () => {
     expect(stopped.length).toBe(2 * again)
   })
 
+  it('never selects the process it runs in', () => {
+    const { db, live } = restartedBus()
+    const own = oldPid('update')
+    const superseded = supersededProcesses(db, live.lives(), NEW_GENERATION, own).map(each => each.pid)
+    expect(superseded).not.toContain(own)
+    expect(superseded).toContain(oldPid('launch'))
+  })
+
   it('a node refused for a held queue: the handover stops the holder of a previous generation, and the next start is not refused', async () => {
     const db = bus()
     const live = new LiveTable()
-    started(db, live, oldActor('update'), oldPid(0), OLD_GENERATION, OLD_STARTED)
-    const identityOf = (pid: number): { lstart: string } | null => live.lives()!({ pid, lstart: OLD_STARTED }) ? { lstart: OLD_STARTED } : null
-    const starter = { worker: newActor('update'), pid: newPid(0), generation: NEW_GENERATION }
-    expect(refusedForAHeldQueue(db, iso(NOW), 'update', starter, identityOf)).toContain(oldActor('update'))
+    started(db, live, oldActor('update'), oldPid('update'), OLD_GENERATION, OLD_STARTED)
+    expect(refusedForAHeldQueue(db, iso(NOW), 'update', newStarter('update'), live.identityOf)).toContain(oldActor('update'))
 
     const { step, stopped } = handover(db, live, true)
     const lines = await step.step()
 
-    expect(stopped).toEqual([oldPid(0)])
-    expect(lines.some(line => line.includes('its exit is confirmed'))).toBe(true)
-    expect(refusedForAHeldQueue(db, iso(NOW), 'update', { ...starter, worker: `${newActor('update')}-2` }, identityOf)).toBeNull()
+    expect(stopped).toEqual([oldPid('update')])
+    expect(lines.some(line => line.includes(CONFIRMED_LINE))).toBe(true)
+    expect(refusedForAHeldQueue(db, iso(NOW), 'update', { ...newStarter('update'), worker: `${newActor('update')}-2` }, live.identityOf)).toBeNull()
+  })
+
+  it('a refused start of the handed generation leaves a holder of that same generation alone', async () => {
+    const db = bus()
+    const live = new LiveTable()
+    started(db, live, oldActor('update'), oldPid('update'), NEW_GENERATION, OLD_STARTED)
+    queueHeldAlarm(db, oldActor('update'), NEW_GENERATION)
+
+    const { step, stopped } = handover(db, live, true)
+    await step.step()
+
+    expect(stopped).toEqual([])
+  })
+
+  it('a queue_held alarm raised by a start of a generation the supervisor does not hand marks no holder', async () => {
+    const db = bus()
+    const live = new LiveTable()
+    started(db, live, oldActor('update'), oldPid('update'), OLD_GENERATION, OLD_STARTED)
+    queueHeldAlarm(db, oldActor('update'), OTHER_GENERATION)
+
+    const { step, stopped } = handover(db, live, true)
+    await step.step()
+    expect(stopped).toEqual([])
   })
 })

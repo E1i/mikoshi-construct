@@ -694,7 +694,7 @@ export abstract class Node<S extends NodeStep> {
   private fill(inFlight: Map<string, Promise<S | WaitStep>>): void {
     const taken: Lease[] = []
     this.retryWhenLocked('take', () => {
-      const elsewhere = slotsHeldInHandover(this.db, this.kind, this.slots)
+      const elsewhere = slotsHeldInHandover(this.db, this.kind, this.slots, this.identity(), this.supply.identityOf)
       while (elsewhere + inFlight.size + taken.length < this.slots) {
         const lease = this.take()
         if (lease === null)
