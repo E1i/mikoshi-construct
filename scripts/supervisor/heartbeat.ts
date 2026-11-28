@@ -14,6 +14,7 @@ import { BY_CARD, events, lastPer, processBeats } from '../core/events-query.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
 import { prOf } from '../core/identifiers.js'
 import { LEASE_FOLDS } from '../core/lease.js'
+import { machineVitalsWriter } from '../core/machine-sessions.js'
 import { storedByKey } from '../core/stored.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { HOST_DEGRADED, hostAlarmKey, hostDegradedLine } from '../ports/host-fault.js'
@@ -21,7 +22,7 @@ import { isFullSha } from '../ports/identifier-shapes.js'
 import { CARD_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { projectRoot, sessionGauges } from '../window/eddies-measure.js'
-import { crossedVitals, hostDegradedCause, sampleVitals } from './host-vitals.js'
+import { crossedVitals, hostDegradedCause, MACHINE_PROBE, VitalsSampler } from './host-vitals.js'
 
 export type { LastHeartbeat } from '../core/card-readings.js'
 export { lastHeartbeat } from '../core/card-readings.js'
@@ -59,7 +60,9 @@ export const SUPERVISOR_BEAT = 'supervisor'
 
 export type VitalsReading = () => HostVitals
 
-export const HOST_VITALS: VitalsReading = () => sampleVitals()
+const MACHINE_VITALS = new VitalsSampler(MACHINE_PROBE, Date.now, machineVitalsWriter())
+
+export const HOST_VITALS: VitalsReading = () => MACHINE_VITALS.sample()
 
 const VITALS_ALARM = 'vitals'
 

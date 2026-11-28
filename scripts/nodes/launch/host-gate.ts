@@ -7,7 +7,7 @@ import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM } from '../../core/events.js'
 import { MACHINE_POLL_MS, machineHoldLine } from '../../core/machine-sessions.js'
 import { HOST_DEGRADED, HOST_FAILURES, hostAlarmKey, hostDegradedLine, hostFaultInText, HostFaultPersists } from '../../ports/host-fault.js'
-import { HOST_HOT, hostHotLine, thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
+import { HOST_HOT, hostHotLine, sampledThermal, thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 
 export const HOST_FAULT_RETRY_MS = MACHINE_POLL_MS
 
@@ -34,7 +34,11 @@ export function hostFaultAware(starter: CardStarter): CardStarter {
 }
 
 export class HostGate {
-  constructor(private readonly db: DatabaseSync, private readonly machine: MachineSessions, private readonly actor: string, private readonly ts: () => string, private readonly thermal: HostThermal = UNREAD_THERMAL) {}
+  private readonly thermal: HostThermal
+
+  constructor(private readonly db: DatabaseSync, private readonly machine: MachineSessions, private readonly actor: string, private readonly ts: () => string, unsampled: HostThermal = UNREAD_THERMAL) {
+    this.thermal = sampledThermal(() => machine.vitals()?.vitals.thermal, unsampled)
+  }
 
   blocks(): boolean {
     return this.machine.overload() !== null || this.thermal.level() === 'heavy'

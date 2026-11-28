@@ -1211,6 +1211,7 @@
     "scripts/tests/supervisor/stalled-sessions.test.ts",
     "scripts/tests/supervisor/superseded-shard-expiry.test.ts",
     "scripts/tests/supervisor/tick-step-timing.test.ts",
+    "scripts/tests/supervisor/vitals-sampled-once.test.ts",
     "scripts/tests/supervisor/wait-lifts.test.ts",
     "scripts/tests/wait-for.test.ts",
     "scripts/tests/wait-for.ts",
