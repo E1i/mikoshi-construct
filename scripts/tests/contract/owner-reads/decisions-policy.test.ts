@@ -20,9 +20,9 @@ const DECISIONS_INDEX = 'scripts/policy/decisions/index.ts'
 const ANSWER_SOURCE = 'scripts/nodes/answer/answer-source.ts'
 const SHARDS = 'scripts/policy/shards.ts'
 const FILES = [DECISIONS_INDEX, ANSWER_SOURCE, SHARDS]
-const OWNER_OF = { [DECISIONS_INDEX]: 'decisions', [ANSWER_SOURCE]: 'pr-record', [SHARDS]: 'rules' }
+const OWNER_OF = { [DECISIONS_INDEX]: 'decisions', [ANSWER_SOURCE]: 'pr', [SHARDS]: 'rules' }
 const UNDECIDED_READERS = [DECISIONS_INDEX, SHARDS]
-const OWNERS_ABOVE_THE_UNDECIDED = ['pr-record']
+const OWNERS_ABOVE_THE_UNDECIDED = ['pr']
 
 function sourceOfImport(file: string, specifier: string): string {
   return path.posix.join(path.posix.dirname(file), specifier).replace(/\.js$/, '.ts')
@@ -69,7 +69,7 @@ describe('decisions index, answer-source and shards read the tables of other own
     expect(await foreignTablesOf(FILES)).toEqual(noneOf(FILES))
   }, LINT_MS)
 
-  it('neither decisions index nor shards imports a file of pr-record', () => {
+  it('neither decisions index nor shards imports a file of pr', () => {
     const above = new Set(OWNERS_ABOVE_THE_UNDECIDED.flatMap(owner => MODULE_FILES[owner] ?? []))
     expect(Object.fromEntries(UNDECIDED_READERS.map(file => [file, importsOf(file).filter(imported => above.has(imported))]))).toEqual(noneOf(UNDECIDED_READERS))
   })

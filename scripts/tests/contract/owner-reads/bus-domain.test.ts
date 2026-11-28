@@ -17,7 +17,7 @@ const LINT_MS = 120_000
 const RELATIVE_IMPORT = /from '(\.{1,2}\/[^']+)'/g
 
 const BUS_READING_FILES = ['scripts/core/lease.ts', 'scripts/core/observations.ts', 'scripts/core/dependency-wait.ts', 'scripts/core/db.ts', 'scripts/core/bus-readings.ts']
-const OWNERS_ABOVE_THE_BUS = ['card-record', 'pr-record']
+const OWNERS_ABOVE_THE_BUS = ['card', 'pr']
 
 function sourceOfImport(file: string, specifier: string): string {
   return path.posix.join(path.posix.dirname(file), specifier).replace(/\.js$/, '.ts')
@@ -59,13 +59,13 @@ describe('the bus reads prs and owner_waits only as values its composition passe
     expect(await foreignTablesOf(BUS_READING_FILES)).toEqual(Object.fromEntries(BUS_READING_FILES.map(file => [file, []])))
   }, LINT_MS)
 
-  it('none of them imports a file of card-record or pr-record', () => {
+  it('none of them imports a file of card or pr', () => {
     const above = new Set(OWNERS_ABOVE_THE_BUS.flatMap(owner => MODULE_FILES[owner] ?? []))
     expect(Object.fromEntries(BUS_READING_FILES.map(file => [file, importsOf(file).filter(imported => above.has(imported))]))).toEqual(Object.fromEntries(BUS_READING_FILES.map(file => [file, []])))
   })
 
-  it('the open owner waits are read by card-record, not by the bus', () => {
-    expect(MODULE_FILES['card-record']).toContain('scripts/core/card-readings.ts')
+  it('the open owner waits are read by card, not by the bus', () => {
+    expect(MODULE_FILES.card).toContain('scripts/core/card-readings.ts')
     expect(readFileSync(path.join(REPO_ROOT, 'scripts/core/bus-readings.ts'), 'utf8')).not.toContain('openOwnerWaits')
   })
 })

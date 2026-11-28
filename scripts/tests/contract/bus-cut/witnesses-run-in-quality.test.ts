@@ -7,27 +7,24 @@ const RATCHET = 'contract/ratchet.json'
 const BOUNDARY = 'boundary:'
 
 const WITNESSES = 'scripts/ports/witnesses.ts'
-const MOVED_MODULES = ['ports', 'quality', 'intake', 'card-record', 'card-model']
+const MOVED_MODULES = ['ports', 'quality', 'intake', 'card']
 const REMOVED_ROW = 'boundary:ports->quality'
 const PORTS_INTAKE = 'boundary:ports->intake'
 const PORTS_INTAKE_CEILING = 2
 
 const BASE_ROWS: Readonly<Record<string, number>> = {
-  'boundary:bus->card-model': 1,
-  'boundary:card-model->card-record': 1,
-  'boundary:card-model->plan': 1,
-  'boundary:card-record->intake': 7,
-  'boundary:card-record->plan': 1,
-  'boundary:card-record->quality': 2,
-  'boundary:card-record->rules': 1,
-  'boundary:card-record->session': 2,
+  'boundary:bus->card': 1,
+  'boundary:card->intake': 7,
+  'boundary:card->plan': 2,
+  'boundary:card->quality': 2,
+  'boundary:card->rules': 1,
+  'boundary:card->session': 2,
   'boundary:ports->bus': 5,
-  'boundary:ports->card-model': 3,
-  'boundary:ports->card-record': 2,
+  'boundary:ports->card': 5,
   'boundary:ports->cost': 1,
   'boundary:ports->events': 2,
   'boundary:ports->intake': 3,
-  'boundary:ports->pr-record': 1,
+  'boundary:ports->pr': 1,
   'boundary:ports->project': 9,
   'boundary:ports->quality': 1,
   'boundary:ports->session': 4,

@@ -21,8 +21,8 @@ const OWNER_OF: Record<string, string> = {
   'scripts/supervisor/derive-queues.ts': 'session',
   'scripts/core/tasks-query.ts': 'bus',
   'scripts/core/events-query.ts': 'bus',
-  'scripts/core/pr-readings.ts': 'pr-record',
-  'scripts/core/card-readings.ts': 'card-record',
+  'scripts/core/pr-readings.ts': 'pr',
+  'scripts/core/card-readings.ts': 'card',
 }
 const FILES = Object.keys(OWNER_OF)
 
@@ -75,7 +75,7 @@ describe('derive-queues reads the tables of other owners only through their cont
     expect(await foreignTablesOf(FILES)).toEqual(Object.fromEntries(FILES.map(file => [file, []])))
   }, LINT_MS)
 
-  it('pr-record answers the shas of the mains since the last mechanics main', () => {
+  it('pr answers the shas of the mains since the last mechanics main', () => {
     db = tables()
     expect(mainsSinceLastMechanics(db)).toBeNull()
     db.exec(`INSERT INTO mains (sha, touches_mechanics, event_id) VALUES ('m1', 1, 1), ('a2', 0, 2), ('m3', 1, 3), ('a4', 0, 4)`)

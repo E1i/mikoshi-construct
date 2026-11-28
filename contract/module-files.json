@@ -174,18 +174,7 @@
     "scripts/ports/bus-read.ts",
     "scripts/ports/worktree-home.ts"
   ],
-  "card-model": [
-    "scripts/policy/derived-files.ts",
-    "scripts/policy/placement-growth.ts",
-    "scripts/policy/touch-scope.ts",
-    "src/card/closed.ts",
-    "src/card/complexity.ts",
-    "src/card/grammar.ts",
-    "src/card/parking.ts",
-    "src/card/risk.ts",
-    "src/card/task-file.ts"
-  ],
-  "card-record": [
+  "card": [
     "scripts/core/backfill-source.ts",
     "scripts/core/card-automaton.ts",
     "scripts/core/card-bodies.ts",
@@ -196,7 +185,16 @@
     "scripts/intake/card-contract.ts",
     "scripts/intake/lane-json.ts",
     "scripts/intake/parking-reads.ts",
+    "scripts/policy/derived-files.ts",
+    "scripts/policy/placement-growth.ts",
+    "scripts/policy/touch-scope.ts",
     "scripts/supervisor/card-waits.ts",
+    "src/card/closed.ts",
+    "src/card/complexity.ts",
+    "src/card/grammar.ts",
+    "src/card/parking.ts",
+    "src/card/risk.ts",
+    "src/card/task-file.ts",
     "src/card/text-sha.ts",
     "src/card/witness-fields.ts"
   ],
@@ -284,9 +282,15 @@
     "scripts/contract/ratchet.ts",
     "scripts/contract/semantic-diff.ts",
     "scripts/contract/surface.ts",
-    "scripts/contract/update.ts"
+    "scripts/contract/update.ts",
+    "scripts/nodes/laws.ts"
   ],
   "cost": [
+    "contract/accepted.json",
+    "contract/contours/ledger-row.schema.json",
+    "contract/contours/review-verdict.schema.json",
+    "contract/factory-permissions.json",
+    "contract/ratchet.json",
     "src/commands/cost/daemon.ts",
     "src/commands/cost/index.ts",
     "src/commands/cost/report.ts",
@@ -340,14 +344,6 @@
   "events": [
     "scripts/core/events.ts",
     "scripts/core/stored-event.ts"
-  ],
-  "factory-contract": [
-    "contract/accepted.json",
-    "contract/contours/ledger-row.schema.json",
-    "contract/contours/review-verdict.schema.json",
-    "contract/factory-permissions.json",
-    "contract/ratchet.json",
-    "scripts/contract/contours.ts"
   ],
   "factory-tests": [
     "scripts/tests/attach/earlier-carriers.test.ts",
@@ -1622,8 +1618,7 @@
     "declarations/modules/atlas.json",
     "declarations/modules/board.json",
     "declarations/modules/bus.json",
-    "declarations/modules/card-model.json",
-    "declarations/modules/card-record.json",
+    "declarations/modules/card.json",
     "declarations/modules/cli.json",
     "declarations/modules/command-registry.json",
     "declarations/modules/contract-generator.json",
@@ -1631,7 +1626,6 @@
     "declarations/modules/decisions.json",
     "declarations/modules/docs.json",
     "declarations/modules/events.json",
-    "declarations/modules/factory-contract.json",
     "declarations/modules/factory-tests.json",
     "declarations/modules/instructions.json",
     "declarations/modules/intake.json",
@@ -1641,17 +1635,14 @@
     "declarations/modules/node-answer.json",
     "declarations/modules/node-close.json",
     "declarations/modules/node-launch.json",
-    "declarations/modules/node-laws.json",
     "declarations/modules/node-merge.json",
     "declarations/modules/node-restart.json",
     "declarations/modules/node-review.json",
     "declarations/modules/node-update.json",
     "declarations/modules/node-witness.json",
-    "declarations/modules/order.json",
     "declarations/modules/plan.json",
-    "declarations/modules/ports-adapters.json",
     "declarations/modules/ports.json",
-    "declarations/modules/pr-record.json",
+    "declarations/modules/pr.json",
     "declarations/modules/product-tests.json",
     "declarations/modules/project.json",
     "declarations/modules/quality.json",
@@ -1768,9 +1759,6 @@
     "scripts/nodes/launch/shared-files.ts",
     "scripts/nodes/launch/tree-pr-cli.ts"
   ],
-  "node-laws": [
-    "scripts/nodes/laws.ts"
-  ],
   "node-merge": [
     "scripts/nodes/merge/merge-candidates.ts",
     "scripts/nodes/merge/merge-executor.ts",
@@ -1806,13 +1794,11 @@
     "scripts/nodes/witness/witness-executor.ts",
     "scripts/nodes/witness/witness-worker.ts"
   ],
-  "order": [
-    "scripts/core/order/group.ts",
-    "scripts/core/order/overlap.ts",
-    "scripts/core/order/turn.ts"
-  ],
   "plan": [
     "scripts/cli/card-chain.ts",
+    "scripts/core/order/group.ts",
+    "scripts/core/order/overlap.ts",
+    "scripts/core/order/turn.ts",
     "scripts/core/plan-readings.ts",
     "scripts/window/plan-export.ts",
     "scripts/window/plan-folds.ts",
@@ -1820,6 +1806,7 @@
   ],
   "ports": [
     "scripts/ci/required.ts",
+    "scripts/contract/contours.ts",
     "scripts/core/bus-contract.ts",
     "scripts/core/gh-callers.known.json",
     "scripts/core/gh-callers.ts",
@@ -1827,11 +1814,19 @@
     "scripts/ports/card-grants.ts",
     "scripts/ports/ci-reading.ts",
     "scripts/ports/client/claude/adapter.ts",
+    "scripts/ports/client/codex/adapter.ts",
+    "scripts/ports/client/contract.ts",
     "scripts/ports/client/index.ts",
+    "scripts/ports/client/role-policy.ts",
     "scripts/ports/diff.ts",
+    "scripts/ports/disk.ts",
     "scripts/ports/gh.ts",
+    "scripts/ports/git.ts",
     "scripts/ports/github-status.ts",
     "scripts/ports/github.ts",
+    "scripts/ports/host-fault.ts",
+    "scripts/ports/host-thermal.ts",
+    "scripts/ports/host/macos-thermal.ts",
     "scripts/ports/identifier-shapes.ts",
     "scripts/ports/isolation.ts",
     "scripts/ports/main-merge.ts",
@@ -1839,6 +1834,7 @@
     "scripts/ports/netwatch.ts",
     "scripts/ports/pr-status.ts",
     "scripts/ports/process-table.ts",
+    "scripts/ports/prompt-store.ts",
     "scripts/ports/review-planner.ts",
     "scripts/ports/session.ts",
     "scripts/ports/snapshot.ts",
@@ -1850,18 +1846,7 @@
     "src/commands/ci/state.ts",
     "src/commands/intake/command-word.ts"
   ],
-  "ports-adapters": [
-    "scripts/ports/client/codex/adapter.ts",
-    "scripts/ports/client/contract.ts",
-    "scripts/ports/client/role-policy.ts",
-    "scripts/ports/disk.ts",
-    "scripts/ports/git.ts",
-    "scripts/ports/host-fault.ts",
-    "scripts/ports/host-thermal.ts",
-    "scripts/ports/host/macos-thermal.ts",
-    "scripts/ports/prompt-store.ts"
-  ],
-  "pr-record": [
+  "pr": [
     "scripts/core/cards-nobody-holds.ts",
     "scripts/core/merge-event.ts",
     "scripts/core/pr-folds.ts",

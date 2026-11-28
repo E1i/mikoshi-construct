@@ -80,7 +80,11 @@ const QUALITY_CONTRACT = [
   ...within(factory('ci'), 'browser-tests-ran.mjs', 'card-automaton.ts', 'card-runs.ts', 'classify.ts', 'fast-path.ts', 'file-weights-reporter.ts', 'gate-mutations.ts', 'gate-runs.ts', 'layers.ts', 'no-match-reporter.ts', 'prepush.ts', 'sandbox-failing.jsonl', 'sandbox-failing.ts', 'sandbox-liveness.ts', 'sandbox-refusals.ts', 'sandbox-trace-child.mjs', 'sandbox-trace.config.ts', 'sandbox-trace.ts', 'select.ts', 'shard.ts', 'test-command.ts', 'test-weights.json', 'test-weights.ts', 'tree-scanners.ts', 'verdict.ts', 'vitest-report.ts', 'weights-law.ts'),
 ]
 
+const PORTS_ADAPTERS = within(factory('ports'), 'git.ts', 'disk.ts', 'prompt-store.ts', 'client/contract.ts', 'client/role-policy.ts', 'client/codex/adapter.ts', 'host-fault.ts', 'host-thermal.ts', 'host/macos-thermal.ts')
+
 const PORTS_CONTRACT = [
+  ...PORTS_ADAPTERS,
+  factory('contract/contours.ts'),
   ...within(factory('ports'), 'card-grants.ts', 'ci-reading.ts', 'client/claude/adapter.ts', 'client/index.ts', 'diff.ts', 'gh.ts', 'github-status.ts', 'github.ts', 'identifier-shapes.ts', 'isolation.ts', 'main-merge.ts', 'meter.ts', 'process-table.ts', 'review-planner.ts', 'session.ts', 'snapshot.ts', 'tree-publish.ts', 'wide-vitest-guard.ts', 'worktree.ts'),
   ...core('bus-contract.ts', 'process-listing.ts'),
   factory('ci/required.ts'),
@@ -113,9 +117,9 @@ interface Layer {
 const NODES = ['node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness']
 
 const LAYERS: readonly Layer[] = [
-  { modules: ['layout', 'command-registry', 'ui', 'ports-adapters', 'ports'], ordered: true },
+  { modules: ['layout', 'command-registry', 'ui', 'ports'], ordered: true },
   { modules: ['events', 'bus'], ordered: true },
-  { modules: ['card-model', 'card-record', 'project', 'plan', 'order', 'decisions', 'session', 'model', 'quality', 'intake', 'rules', 'pr-record', 'factory-contract', 'ladder'], ordered: true },
+  { modules: ['card', 'project', 'model', 'plan', 'decisions', 'quality', 'intake', 'rules', 'pr', 'session', 'ladder'], ordered: true },
   { modules: NODES, ordered: false },
   { modules: ['cli', 'atlas', 'release', 'cost', 'window', 'board'], ordered: true },
 ]
@@ -149,12 +153,10 @@ export function isTool(spec: ModuleSpec | undefined): boolean {
 export const DRAWN: Readonly<Record<string, DrawnModule>> = {
   'bus': decidedWith('bus', BUS_CONTRACT),
   'session': decidedWith('session', SESSION_CONTRACT),
-  'card-model': decided('card-model'),
-  'card-record': decided('card-record'),
+  'card': decided('card'),
   'plan': decided('plan'),
-  'pr-record': decided('pr-record'),
+  'pr': decided('pr'),
   'command-registry': decided('command-registry'),
-  'ports-adapters': decided('ports-adapters'),
   'node-answer': node('answer', factory('ports/card-tree.ts')),
   'node-close': node('close'),
   'node-launch': node('launch'),
@@ -163,9 +165,7 @@ export const DRAWN: Readonly<Record<string, DrawnModule>> = {
   'node-review': node('review'),
   'node-update': node('update'),
   'node-witness': node('witness'),
-  'node-laws': TOOL,
   'events': decided('events'),
-  'order': decided('order'),
   'layout': decided('layout'),
   'decisions': decided('decisions'),
   'rules': decided('rules'),
@@ -177,7 +177,6 @@ export const DRAWN: Readonly<Record<string, DrawnModule>> = {
   'window': decidedWith('window', WINDOW_CONTRACT),
   'board': decided('board'),
   'release': decided('release'),
-  'factory-contract': decided('factory-contract'),
   'contract-generator': TOOL,
   'project': decided('project'),
   'cli': decided('cli'),

@@ -2,7 +2,11 @@
   "module": "cost",
   "layer": "src",
   "paths": [
-    "src/commands/cost/"
+    "src/commands/cost/",
+    "contract/accepted.json",
+    "contract/ratchet.json",
+    "contract/factory-permissions.json",
+    "contract/contours/"
   ],
   "exclude": [],
   "shared": []

@@ -57,7 +57,7 @@ describe('ui and command-registry sit in the ports layer', () => {
   it('every module ranked above ports may use ui and command-registry, and they use nothing above layout', () => {
     expect(mayUseOf('command-registry')).toEqual(['layout'])
     expect(mayUseOf('ui')).toEqual(['layout', 'command-registry'])
-    for (const module of ['ports-adapters', 'ports', 'events', 'bus', 'intake', 'node-close'])
+    for (const module of ['ports', 'events', 'bus', 'intake', 'node-close'])
       expect(mayUseOf(module), module).toEqual(expect.arrayContaining(MOVED_MODULES))
   })
 

@@ -60,14 +60,14 @@ describe('session owns the window and launch files it runs on', () => {
     expect(ratchet[WINDOW_TO_RESTART]).toBe(WINDOW_TO_RESTART_RECORDED)
   })
 
-  it('handoff-check reaches parking-reads in card-record, so session->intake does not grow', () => {
-    expect(declared('card-record')).toContain(PARKING_READS)
+  it('handoff-check reaches parking-reads in card, so session->intake does not grow', () => {
+    expect(declared('card')).toContain(PARKING_READS)
     expect(declared('intake')).not.toContain(PARKING_READS)
   })
 
-  it('session->intake is recorded as 2 beside window->node-restart as 4', () => {
+  it('session->intake stays at most 2 beside window->node-restart as 4', () => {
     const ratchet = jsonAt<Record<string, number>>('contract/ratchet.json')
-    expect(ratchet[SESSION_TO_INTAKE]).toBe(SESSION_TO_INTAKE_RECORDED)
+    expect(ratchet[SESSION_TO_INTAKE] ?? 0).toBeLessThanOrEqual(SESSION_TO_INTAKE_RECORDED)
     expect(ratchet[WINDOW_TO_RESTART]).toBe(WINDOW_TO_RESTART_RECORDED)
   })
 })

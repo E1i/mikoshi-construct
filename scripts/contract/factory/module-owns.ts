@@ -42,7 +42,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/ports/bus-read.ts`,
     `${FACTORY_ROOT}/ports/worktree-home.ts`,
   ],
-  'card-model': [
+  'card': [
     'src/card/grammar.ts',
     'src/card/parking.ts',
     'src/card/task-file.ts',
@@ -52,8 +52,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/policy/touch-scope.ts`,
     `${FACTORY_ROOT}/policy/derived-files.ts`,
     `${FACTORY_ROOT}/policy/placement-growth.ts`,
-  ],
-  'card-record': [
     `${FACTORY_ROOT}/core/card-bodies.ts`,
     `${FACTORY_ROOT}/core/backfill-source.ts`,
     'src/card/text-sha.ts',
@@ -102,6 +100,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   ],
   'contract-generator': [
     `${FACTORY_ROOT}/contract/**`,
+    `${FACTORY_ROOT}/nodes/laws.ts`,
   ],
   'cost': [
     'src/commands/cost/**',
@@ -116,9 +115,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'events': [
     `${FACTORY_ROOT}/core/events.ts`,
     `${FACTORY_ROOT}/core/stored-event.ts`,
-  ],
-  'factory-contract': [
-    `${FACTORY_ROOT}/contract/contours.ts`,
   ],
   'intake': [
     `${FACTORY_ROOT}/intake/**`,
@@ -166,9 +162,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/launch/**`,
     `${FACTORY_ROOT}/ladder/ladder-starter.ts`,
   ],
-  'node-laws': [
-    `${FACTORY_ROOT}/nodes/laws.ts`,
-  ],
   'node-merge': [
     `${FACTORY_ROOT}/nodes/merge/**`,
   ],
@@ -184,15 +177,13 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'node-witness': [
     `${FACTORY_ROOT}/nodes/witness/**`,
   ],
-  'order': [
-    `${FACTORY_ROOT}/core/order/**`,
-  ],
   'plan': [
     `${FACTORY_ROOT}/window/plan-export.ts`,
     `${FACTORY_ROOT}/window/plan-folds.ts`,
     `${FACTORY_ROOT}/core/plan-readings.ts`,
     `${FACTORY_ROOT}/cli/card-chain.ts`,
     'src/card/slice-depends.ts',
+    `${FACTORY_ROOT}/core/order/**`,
   ],
   'ports': [
     `${FACTORY_ROOT}/ports/**`,
@@ -201,22 +192,12 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/bus-contract.ts`,
     `${FACTORY_ROOT}/core/process-listing.ts`,
     `${FACTORY_ROOT}/ci/required.ts`,
+    `${FACTORY_ROOT}/contract/contours.ts`,
     'src/client-record.ts',
     'src/commands/ci/state.ts',
     'src/commands/intake/command-word.ts',
   ],
-  'ports-adapters': [
-    `${FACTORY_ROOT}/ports/git.ts`,
-    `${FACTORY_ROOT}/ports/disk.ts`,
-    `${FACTORY_ROOT}/ports/prompt-store.ts`,
-    `${FACTORY_ROOT}/ports/client/contract.ts`,
-    `${FACTORY_ROOT}/ports/client/role-policy.ts`,
-    `${FACTORY_ROOT}/ports/client/codex/adapter.ts`,
-    `${FACTORY_ROOT}/ports/host-fault.ts`,
-    `${FACTORY_ROOT}/ports/host-thermal.ts`,
-    `${FACTORY_ROOT}/ports/host/macos-thermal.ts`,
-  ],
-  'pr-record': [
+  'pr': [
     `${FACTORY_ROOT}/nodes/review/pr-close.ts`,
     `${FACTORY_ROOT}/nodes/review/pr-reopen.ts`,
     `${FACTORY_ROOT}/nodes/review/pr-rerun.ts`,

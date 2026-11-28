@@ -51,7 +51,7 @@ async function ruleWithoutExceptions(): Promise<ESLint> {
 
 describe('a SQL literal reaches a bus table only from the module that owns it', () => {
   it('a SQL literal naming a table of another owner is refused outside the excepted files', async () => {
-    expect(MODULE_FILES['pr-record']).toContain(A_FILE_OF_PR_RECORD)
+    expect(MODULE_FILES.pr).toContain(A_FILE_OF_PR_RECORD)
     expect(EXCEPTED).not.toContain(A_FILE_OF_PR_RECORD)
     expect(await foreignTableMessages(exported('\'SELECT card FROM cards WHERE card = ?\''), A_FILE_OF_PR_RECORD)).toHaveLength(1)
     expect(await foreignTableMessages(exported('`SELECT pr FROM prs JOIN events ON events.id = prs.event`'), A_FILE_OF_PR_RECORD)).toHaveLength(1)
