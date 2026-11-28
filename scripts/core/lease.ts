@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusFailure, BusLease, BusWait } from './bus-contract.js'
 import type { BusEvent } from './db.js'
+import type { EventRow } from './events-query.js'
 import type { Handover } from './executor-holds.js'
 import type { Queue, TaskIdentity } from './identifiers.js'
 import type { StoredEvent } from './stored.js'
 import { appendEvent, inTransaction } from './db.js'
+import { EITHER_JOURNAL, events } from './events-query.js'
 import { BOARD_ALARM, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, LEASES_DRAINING, RESTARTED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_SUPERSEDED, WORKER_RETIRING, WORKER_STARTED } from './events.js'
 import { HELD_BY_A_LIVE_EXECUTOR, heldBindings, INLINE_QUEUES, NOTHING_HELD } from './executor-holds.js'
 import { generationOfKey, taskKey } from './identifiers.js'
@@ -582,21 +584,20 @@ export interface QueueHolder {
 
 export type HolderIdentityOf = (pid: number) => { lstart: string } | null
 
-const HOLDERS_OF_THE_QUEUE = `
-  SELECT started.actor AS worker, CAST(started.payload ->> 'pid' AS INTEGER) AS pid,
-    coalesce(started.payload ->> 'lstart', started.payload ->> 'started') AS lstart, coalesce(started.payload ->> 'generation', '') AS generation
-  FROM events AS started
-  WHERE started.type = '${WORKER_STARTED}' AND substr(started.actor, 1, ?) = ? AND started.actor <> ?
-    AND NOT EXISTS (SELECT 1 FROM events AS retiring WHERE retiring.dedupe_key = '${WORKER_RETIRING}:' || started.actor)
-    AND NOT EXISTS (SELECT 1 FROM events AS ended WHERE ended.dedupe_key = '${GENERATION_ENDED}:' || (started.payload ->> 'generation'))
-  ORDER BY started.id DESC
-`
+function holderOf(row: EventRow): QueueHolder {
+  const data = row.data ?? {}
+  return { worker: row.actor ?? '', pid: Number(data.pid), lstart: String(data.lstart ?? data.started ?? ''), generation: String(data.generation ?? '') }
+}
+
+function generationEnded(db: DatabaseSync, generation: string): boolean {
+  return events(db, { keys: [`${GENERATION_ENDED}:${generation}`], legacy: EITHER_JOURNAL, limit: 1 }).length > 0
+}
 
 export function liveQueueHolder(db: DatabaseSync, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): QueueHolder | null {
   if (identityOf === undefined)
     return null
-  const prefix = `worker:${kind}:`
-  const holders = db.prepare(HOLDERS_OF_THE_QUEUE).all(prefix.length, prefix, starter.worker) as unknown as QueueHolder[]
+  const started = events(db, { types: [WORKER_STARTED], actorPrefix: `worker:${kind}:`, exceptActor: starter.worker, legacy: EITHER_JOURNAL, newestFirst: true })
+  const holders = started.map(holderOf).filter(holder => !workerRetiring(db, holder.worker) && !generationEnded(db, holder.generation))
   return holders.find((holder) => {
     const running = holder.pid === starter.pid ? null : identityOf(holder.pid)
     return running !== null && sameStart(holder.lstart, running.lstart)
