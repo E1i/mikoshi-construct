@@ -214,7 +214,7 @@ describe('the 150k line of an answer session', () => {
     const stop = made.db.prepare(`SELECT max(id) AS id FROM events WHERE type = '${CARD_STOPPED}'`).get() as { id: number }
     queueTask(made.db, ts, { queue: 'answer', cardId: 1820, stop: Number(stop.id) })
     const lease = leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-1')!
-    const contexts = new Map<string, number>()
+    const contexts = new Map<string, number>([['card-session', 40_000]])
     const prompts: string[] = []
     const pushedAfter: string[] = []
     let current = ''
