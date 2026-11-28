@@ -4,7 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cardHoldOf, liftableHolds } from '../../core/card-hold.js'
 import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, MERGE_DONE } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { busProjections, openComposedBus, orderAndShardTermTicks } from '../../supervisor/composition.js'
@@ -16,6 +16,8 @@ const TS = '2026-11-29T08:00:00.000Z'
 const CARD = 2142
 const BLOCKER = 2290
 const OTHER = 2291
+const OBSERVED_PR = 2051
+const OBSERVED_HEAD = 'b'.repeat(40)
 
 const buses: DatabaseSync[] = []
 let sequence = 0
@@ -46,6 +48,13 @@ function held(db: DatabaseSync, argv: readonly string[]): void {
 function merged(db: DatabaseSync, card: number): void {
   sequence += 1
   appendEvent(db, { ts: TS, type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: card, pr: null, head: null, dedupeKey: `fixture:${MERGE_DONE}:${sequence}`, payload: {}, legacy: false })
+  reduce(db, 'pending', busProjections())
+}
+
+function observedMerged(db: DatabaseSync, card: number, pr: number): void {
+  sequence += 1
+  appendEvent(db, { ts: TS, type: PR_OBSERVED, actor: 'netwatch', cardId: card, pr, head: OBSERVED_HEAD, dedupeKey: `fixture:${PR_OBSERVED}:${sequence}`, payload: { card_id: card, base: 'main', head: OBSERVED_HEAD, branch: `feat/card-${card}`, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
+  appendEvent(db, { ts: TS, type: PR_CLOSED, actor: 'netwatch', cardId: card, pr, head: OBSERVED_HEAD, dedupeKey: `fixture:${PR_CLOSED}:${sequence}`, payload: { merged: true }, legacy: false })
   reduce(db, 'pending', busProjections())
 }
 
@@ -87,6 +96,15 @@ describe('a window hold until #N merges carries its lift as data and the sweep l
       expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${CARD_RELEASED}'`).get(), name).toEqual({ n: 1 })
       expect(tick(db).filter(line => line.includes('hold ')), name).toEqual([])
     }
+  })
+
+  it('a merge the bus only observed, a pull request of #N closed as merged with no merge.done, lifts the hold', () => {
+    const db = bus()
+    held(db, ['--reason', 'the owner waits for the cut', '--until-merged', `#${BLOCKER}`])
+    observedMerged(db, BLOCKER, OBSERVED_PR)
+    expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${MERGE_DONE}'`).get()).toEqual({ n: 0 })
+    expect(tick(db)).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`hold \\d+ #${CARD} lifted: card #${BLOCKER} merged`))]))
+    expect(cardHoldOf(db, CARD)).toBeNull()
   })
 
   it('a hold that names no card to wait for stays with the owner after any merge', () => {
