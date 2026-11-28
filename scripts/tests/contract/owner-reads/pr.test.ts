@@ -9,9 +9,9 @@ import { plans, releases } from '../../../core/plan-readings.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const CONFIG_URL = pathToFileURL(path.join(REPO_ROOT, 'eslint.config.mjs')).href
-const { FOREIGN_TABLE_SQL_POLICY } = await import(CONFIG_URL) as { FOREIGN_TABLE_SQL_POLICY: Linter.Config[] }
+const { FOREIGN_TABLE_SQL_POLICY, JOURNAL_HISTORY_REPLAYS } = await import(CONFIG_URL) as { FOREIGN_TABLE_SQL_POLICY: Linter.Config[], JOURNAL_HISTORY_REPLAYS: Record<string, string> }
 const MODULE_FILES = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
-const EXCEPTED = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/quality/foreign-table-sql-excepted.json'), 'utf8')) as string[]
+const EXCEPTED = Object.keys(JOURNAL_HISTORY_REPLAYS)
 
 const RULE = 'tables/no-foreign-table-sql'
 const NAMED_TABLE = /^SQL names (\w+),/
