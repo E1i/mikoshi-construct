@@ -8,6 +8,7 @@ import { admittedCardRow, CARD_BODIES } from '../core/card-bodies.js'
 import { lastHeartbeat } from '../core/card-readings.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
+import { ofCard as prsOfCard } from '../core/pr-readings.js'
 import { openDatabase } from '../core/sqlite.js'
 import { cardFields, contractOf, CONTRACTS, isContract } from '../intake/card-contract.js'
 import { cardChain } from './card-chain.js'
@@ -68,7 +69,7 @@ export function runCard(args: string[], deps: CardDeps): number {
     deps.err(`${PREFIX}${request}`)
     return 2
   }
-  const chain = request.kind === 'chain' ? readBodies(deps.bus, db => cardChain(db, request.card)) : null
+  const chain = request.kind === 'chain' ? readBodies(deps.bus, db => cardChain(db, request.card, prsOfCard(db, request.card).map(row => row.pr))) : null
   if (chain !== null) {
     deps.out(`${JSON.stringify(chain, null, 2)}\n`)
     return 0

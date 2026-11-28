@@ -7,15 +7,17 @@ import { describe, expect, it } from 'vitest'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const CONFIG_URL = pathToFileURL(path.join(REPO_ROOT, 'eslint.config.mjs')).href
-const { FOREIGN_TABLE_SQL_POLICY } = await import(CONFIG_URL) as { FOREIGN_TABLE_SQL_POLICY: Linter.Config[] }
+const { FOREIGN_TABLE_SQL_POLICY, JOURNAL_HISTORY_REPLAYS } = await import(CONFIG_URL) as { FOREIGN_TABLE_SQL_POLICY: Linter.Config[], JOURNAL_HISTORY_REPLAYS: Record<string, string> }
 const MODULE_FILES = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
-const EXCEPTED = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/quality/foreign-table-sql-excepted.json'), 'utf8')) as string[]
+const EXCEPTED = Object.keys(JOURNAL_HISTORY_REPLAYS)
 
 const RULE = 'tables/no-foreign-table-sql'
 const NAMED_TABLE = /^SQL names (\w+),/
 const LINT_MS = 120_000
 
-const PLAN_DOMAIN_FILES = ['scripts/window/plan-folds.ts']
+const CARD_CHAIN = 'scripts/cli/card-chain.ts'
+const RELATIVE_IMPORT = /from '(\.[^']+)'/g
+const PLAN_DOMAIN_FILES = [CARD_CHAIN, 'scripts/window/plan-folds.ts']
 
 describe('the plan domain reads the tables of other owners only through their contracts', () => {
   async function ruleWithoutExceptions(): Promise<ESLint> {
@@ -40,13 +42,20 @@ describe('the plan domain reads the tables of other owners only through their co
   }
 
   describe('the plan domain names no table of another owner', () => {
-    it('plan-folds is a file of plan and has left the excepted list', () => {
+    it('card-chain and plan-folds are files of plan and have left the excepted list', () => {
       expect(MODULE_FILES.plan).toEqual(expect.arrayContaining(PLAN_DOMAIN_FILES))
       expect(EXCEPTED.filter(file => PLAN_DOMAIN_FILES.includes(file))).toEqual([])
     })
 
-    it('the rule without exceptions finds no foreign table in plan-folds', async () => {
+    it('the rule without exceptions finds no foreign table in card-chain or plan-folds', async () => {
       expect(await foreignTablesOf(PLAN_DOMAIN_FILES)).toEqual(Object.fromEntries(PLAN_DOMAIN_FILES.map(file => [file, []])))
     }, LINT_MS)
+
+    it('card-chain takes the pull requests of the card from its caller and imports no file of pr-record', () => {
+      const source = readFileSync(path.join(REPO_ROOT, CARD_CHAIN), 'utf8')
+      const imported = [...source.matchAll(RELATIVE_IMPORT)].map(([, specifier]) => path.posix.join(path.posix.dirname(CARD_CHAIN), specifier!).replace(/\.js$/, '.ts'))
+      expect(imported.length).toBeGreaterThan(0)
+      expect(imported.filter(file => MODULE_FILES['pr-record']!.includes(file))).toEqual([])
+    })
   })
 })

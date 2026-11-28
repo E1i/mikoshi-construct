@@ -9,6 +9,7 @@ import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { cardChain } from '../../cli/card-chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, PR_CLOSED, WITNESS_RECORDED } from '../../core/events.js'
+import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { reduce } from '../../core/reducer.js'
 import { busIntakeAdmissions } from '../../intake/bus-intake.js'
 import { cardVerifiedClosings } from '../../nodes/close/task-close.js'
@@ -92,6 +93,10 @@ function eventId(bench: Bench, type: string): number {
   return (bench.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(type) as { id: number }).id
 }
 
+function chainOf(bench: Bench): ReturnType<typeof cardChain> {
+  return cardChain(bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
+}
+
 function stalled(bench: Bench): boolean {
   return readBoard({ db: bench.db, now: BOARD_READ_AT, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).progress.stalled
 }
@@ -115,7 +120,7 @@ describe('the end of a card with a pull request is its merge', () => {
     const bench = mergedCard()
 
     expect(readBusTasks(bench.busPath)).toEqual([{ task: String(CARD), taskClass: 'implement/S', sessions: [expect.objectContaining({ id: 's1' })], minutes: MINUTES_TO_MERGE }])
-    expect(cardChain(bench.db, CARD)?.proof).toBe(eventId(bench, PR_CLOSED))
+    expect(chainOf(bench)?.proof).toBe(eventId(bench, PR_CLOSED))
   })
 
   it('a merged card is not in work on the board', () => {
@@ -127,7 +132,7 @@ describe('the end of a card with a pull request is its merge', () => {
     const verified = closeCard(bench)
 
     expect(readBusTasks(bench.busPath).map(task => task.minutes)).toEqual([MINUTES_TO_CLOSE])
-    expect(cardChain(bench.db, CARD)?.proof).toBe(verified)
+    expect(chainOf(bench)?.proof).toBe(verified)
     expect(stalled(bench)).toBe(false)
   })
 
@@ -142,7 +147,7 @@ describe('the end of a card with a pull request is its merge', () => {
     const bench = startedCard()
 
     expect(readBusTasks(bench.busPath)).toEqual([])
-    expect(cardChain(bench.db, CARD)?.proof).toBeNull()
+    expect(chainOf(bench)?.proof).toBeNull()
     expect(stalled(bench)).toBe(true)
   })
 
@@ -153,7 +158,7 @@ describe('the end of a card with a pull request is its merge', () => {
     reduce(bench.db, 'pending', busProjections())
 
     expect(readBusTasks(bench.busPath)).toEqual([])
-    expect(cardChain(bench.db, CARD)?.proof).toBeNull()
+    expect(chainOf(bench)?.proof).toBeNull()
   })
 })
 
