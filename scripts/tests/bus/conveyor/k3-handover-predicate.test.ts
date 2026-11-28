@@ -493,10 +493,10 @@ describe('k3 [needs ps]: the handover predicate on real processes', () => {
     await waitFor(() => world.leasedBy(key).includes(old.actor), 'the old worker to lease the deferred answer')
     const session = world.session(card)
     world.open(String(card))
+    world.retire('answer', old)
     const fresh = await world.start(NEW_GENERATION, { kind: 'answer', session: 'new-answer', sessions: { [card]: session } })
     await waitFor(() => world.workerStarted(fresh.actor) !== undefined, 'the new worker to record its start')
 
-    world.retire('answer', old)
     await waitFor(() => world.completedBy(key) === fresh.actor, 'the new generation to run the deferred round')
 
     const [released] = world.read().slice(TASK_RELEASED, ['task_key', 'reason'])
@@ -521,10 +521,10 @@ describe('k3 [needs ps]: the handover predicate on real processes', () => {
     world.open(String(deferredCard))
     const old = await world.start(OLD_GENERATION, { kind: 'answer', session: 'old-answer', defer: [deferredCard], sessions: { [startedCard]: startedSession } })
     await waitFor(() => world.childStarted(startedKey) !== undefined && world.leasedBy(deferredKey).includes(old.actor), 'one started and one deferred lease on the old worker')
+    world.retire('answer', old)
     const fresh = await world.start(NEW_GENERATION, { kind: 'answer', session: 'new-answer', sessions: { [deferredCard]: deferredSession } })
     await waitFor(() => world.workerStarted(fresh.actor) !== undefined, 'the new worker to record its start')
 
-    world.retire('answer', old)
     await waitFor(() => world.leasedBy(deferredKey).includes(fresh.actor), 'the new generation to lease the unstarted sibling')
 
     const sessionPid = Number(world.childStarted(startedKey)!.fields.pid)
@@ -557,9 +557,9 @@ describe('k3 [needs ps]: the handover predicate on real processes', () => {
     const standIn = ['sh', '-c', waiter('git -C "$1" push -q origin HEAD'), world.release('update'), tree]
     const old = await world.start(OLD_GENERATION, { kind: 'update', session: 'old-update', inline: { [card]: standIn } })
     await waitFor(() => world.childStarted(key) !== undefined, 'the inline executor record of the old worker')
+    expect(world.retire('update', old)).toEqual([key])
     const fresh = await world.start(NEW_GENERATION, { kind: 'update', session: 'new-update', inline: { [card]: ['git', '-C', tree, 'push', '-q', 'origin', 'HEAD'] } })
     await waitFor(() => world.workerStarted(fresh.actor) !== undefined, 'the new update worker to record its start')
-    expect(world.retire('update', old)).toEqual([key])
 
     expect(world.childStarted(key)!.fields).toMatchObject({ mode: 'inline', kind: 'update', task_key: key, tree: `pr:${pr}`, pid: old.pid, generation: OLD_GENERATION, instance: old.instance })
     const held = heldByLiveExecutors(eventsIn(world.db), alive)
