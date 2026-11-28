@@ -15,7 +15,7 @@ export { MINIMUM_SAMPLE }
 
 export const EFFORTS = ['low', 'medium', 'high']
 
-function knownSteps(root: string, runs: string[], source: CostSource | null): StepCache {
+export function knownSteps(root: string, runs: string[], source: CostSource | null): StepCache {
   return source != null && source.readable() ? knownRunSteps(root, runs, run => source.steps(run)) : readStepCache(root)
 }
 
