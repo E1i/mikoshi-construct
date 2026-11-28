@@ -1,0 +1,127 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { BgResult, DetachedLaunch } from '../../supervisor/bg.js'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { openBus } from '../../core/db.js'
+import { BOARD_ALARM, WORKER_DOWN } from '../../core/events.js'
+import { recordWorkerIdentity } from '../../core/handover.js'
+import { QUEUE_HELD, queueHeldByGeneration, refusedForAHeldQueue } from '../../core/lease.js'
+import { BusRead } from '../../ports/bus-read.js'
+import { reviewLaunch } from '../../supervisor/composition.js'
+import { workerKindsOf } from '../../supervisor/executor-lease.js'
+import { recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
+import { workerLaunches } from '../../supervisor/workers.js'
+
+const HANDED = 'da40b0a'.padEnd(40, '0')
+const OLDER = 'dd60417'.padEnd(40, '0')
+const HOLDER = 'worker:update:66f08e58'
+const HOLDER_PID = 46218
+const STARTER_PID = 21975
+const HOLDER_STARTED = '2026-11-29T15:00:00.000Z'
+const TICK_MS = 60_000
+const TICKS = 6
+const roots: string[] = []
+const dbs: DatabaseSync[] = []
+
+afterEach(() => {
+  for (const db of dbs.splice(0))
+    db.close()
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+function bus(): DatabaseSync {
+  const root = mkdtempSync(path.join(tmpdir(), 'same-generation-holder-'))
+  roots.push(root)
+  const db = openBus(path.join(root, 'bus.db'))
+  dbs.push(db)
+  return db
+}
+
+const living = new Map<number, string>()
+const identityOf = (pid: number): { lstart: string } | null => living.has(pid) ? { lstart: living.get(pid)! } : null
+
+function holderRunning(db: DatabaseSync, generation: string): void {
+  living.clear()
+  living.set(HOLDER_PID, HOLDER_STARTED)
+  recordWorkerIdentity(db, HOLDER_STARTED, { worker: HOLDER, pid: HOLDER_PID, started: HOLDER_STARTED, instance: HOLDER, generation, pgid: HOLDER_PID, lstart: HOLDER_STARTED })
+}
+
+interface Supervised {
+  starts: number
+  db: DatabaseSync
+}
+
+function superviseTheUpdateQueue(db: DatabaseSync): Supervised {
+  const update = workerLaunches(reviewLaunch(() => [])).update
+  const clock = { now: Date.parse('2026-11-29T16:00:00.000Z') }
+  const state: Supervised = { starts: 0, db }
+  const start = (launch: DetachedLaunch): BgResult => {
+    state.starts++
+    const worker = `worker:update:starter-${state.starts}`
+    const refused = workerKindsOf([launch]).map(kind => refusedForAHeldQueue(db, new Date(clock.now).toISOString(), kind, { worker, pid: STARTER_PID + state.starts, generation: HANDED }, identityOf)).find(each => each !== null)
+    return refused === undefined ? { stdout: [], stderr: [], exitCode: 0 } : { stdout: [], stderr: [refused], exitCode: 1 }
+  }
+  const keeper = new WorkerKeeper({
+    wanted: () => [update],
+    start,
+    processes: () => [],
+    reduce: () => [],
+    journal: () => {},
+    down: down => recordWorkerDown(db, new Date(clock.now).toISOString(), down),
+    held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, HANDED, identityOf)),
+    now: () => clock.now,
+  })
+  for (let tick = 0; tick < TICKS; tick++) {
+    keeper.step()
+    clock.now += TICK_MS * 20
+  }
+  return state
+}
+
+function queueHeldAlarms(db: DatabaseSync): number {
+  return new BusRead(db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
+}
+
+function workersDown(db: DatabaseSync): number {
+  return new BusRead(db).slice(WORKER_DOWN, ['worker']).length
+}
+
+describe('a live holder of the generation the supervisor hands is no handover', () => {
+  it('a live holder of the handed generation gets no second worker and no queue_held alarm', () => {
+    const db = bus()
+    holderRunning(db, HANDED)
+    const supervised = superviseTheUpdateQueue(db)
+    expect(supervised.starts).toBe(0)
+    expect(workersDown(db)).toBe(0)
+    expect(queueHeldAlarms(db)).toBe(0)
+  })
+
+  it('a start beside a holder of the same generation is refused without an alarm', () => {
+    const db = bus()
+    holderRunning(db, HANDED)
+    const refused = refusedForAHeldQueue(db, HOLDER_STARTED, 'update', { worker: 'worker:update:b24c4a9d', pid: STARTER_PID, generation: HANDED }, identityOf)
+    expect(refused).toContain('no handover comes')
+    expect(queueHeldAlarms(db)).toBe(0)
+  })
+
+  it('a holder of an older generation keeps the refusal and the alarm', () => {
+    const db = bus()
+    holderRunning(db, OLDER)
+    expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
+    const supervised = superviseTheUpdateQueue(db)
+    expect(supervised.starts).toBeGreaterThan(1)
+    expect(queueHeldAlarms(db)).toBeGreaterThan(0)
+    expect(workersDown(db)).toBeGreaterThan(0)
+  })
+
+  it('a holder of the handed generation that has exited holds nothing', () => {
+    const db = bus()
+    holderRunning(db, HANDED)
+    living.clear()
+    expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
+    expect(superviseTheUpdateQueue(db).starts).toBeGreaterThan(0)
+  })
+})
