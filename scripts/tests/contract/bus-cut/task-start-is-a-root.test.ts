@@ -51,11 +51,11 @@ describe('ports/task-start.ts is a composition root, out of the ports contract, 
 })
 
 describe('the ports boundary rows fall once task-start is a root', () => {
-  it(`${PORTS_TO_PROJECT} is at most 1`, () => {
+  it(`${PORTS_TO_PROJECT} is at most 1 once task-start is a root`, () => {
     expect(ratchetRow(PORTS_TO_PROJECT)).toBeLessThanOrEqual(1)
   })
 
-  it(`${PORTS_TO_BUS} is at most 3`, () => {
+  it(`${PORTS_TO_BUS} is at most 3 once task-start is a root`, () => {
     expect(ratchetRow(PORTS_TO_BUS)).toBeLessThanOrEqual(3)
   })
 })
