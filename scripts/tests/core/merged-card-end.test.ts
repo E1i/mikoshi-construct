@@ -8,6 +8,7 @@ import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { cardChain } from '../../cli/card-chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, PR_CLOSED } from '../../core/events.js'
+import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { reduce } from '../../core/reducer.js'
 import { prClosed, prObserved } from '../../ports/netwatch.js'
 import { mergesLinkedOnlyThroughThePr } from '../../release/evidence.js'
@@ -86,6 +87,10 @@ function board(bench: Bench): ReturnType<typeof readBoard> {
   return readBoard({ db: bench.db, now: BOARD_READ_AT, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
 }
 
+function chainOf(bench: Bench): ReturnType<typeof cardChain> {
+  return cardChain(bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
+}
+
 function closedEvent(bench: Bench): number {
   return (bench.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(PR_CLOSED) as { id: number }).id
 }
@@ -111,7 +116,7 @@ describe('a card with a merged pull request has ended, for all four readers', ()
   it('the chain proves a card from a merge whose pr.closed names no card', () => {
     const bench = mergedThroughThePr()
 
-    expect(cardChain(bench.db, CARD)?.proof).toBe(closedEvent(bench))
+    expect(chainOf(bench)?.proof).toBe(closedEvent(bench))
   })
 
   it('release:evidence finds the card of a merge whose pr.closed names no card', () => {
@@ -126,7 +131,7 @@ describe('a card with a merged pull request has ended, for all four readers', ()
     merge(bench, null)
 
     expect(readBusTasks(bench.busPath)).toEqual([])
-    expect(cardChain(bench.db, CARD)?.proof).toBeNull()
+    expect(chainOf(bench)?.proof).toBeNull()
     expect(mergesLinkedOnlyThroughThePr(bench.busPath)).toEqual([])
     expect(board(bench).progress.stalled).toBe(true)
   })
