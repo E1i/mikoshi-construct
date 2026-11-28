@@ -9,10 +9,11 @@ import type { TreeOrigin } from '../../ports/worktree.js'
 import type { Contour, TreeReader } from './launch-candidates.js'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
+import { parseParkingFile } from '../../../src/card/parking.js'
 import { launchStartKey, launchStartLease } from '../../core/card-automaton.js'
 import { messageOf } from '../../core/errors.js'
 import { events } from '../../core/events-query.js'
-import { CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
 import { assertHeld, completeTask, failTask, releaseTask, StaleLease } from '../../core/lease.js'
 import { ChildLog, instanceOf, recordChildEnded, recordChildStarted } from '../../core/node.js'
 import { DISK_LOW, diskLowDetail, statfsReader } from '../../ports/disk.js'
@@ -91,9 +92,22 @@ export interface LaunchParts {
 
 const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED])
 
-function heldTreeStart(db: DatabaseSync, cardId: number): { worktree: string, base: unknown } | undefined {
+function heldTreeStart(db: DatabaseSync, cardId: number): { worktree: string, base: unknown, branch: unknown } | undefined {
   const start = events(db, { card: cardId, types: [CARD_STARTED], newestFirst: true }).map(row => row.data ?? {}).find(data => typeof data.worktree === 'string')
-  return start === undefined ? undefined : { worktree: String(start.worktree), base: start.base }
+  return start === undefined ? undefined : { worktree: String(start.worktree), base: start.base, branch: start.branch }
+}
+
+function admittedBranch(db: DatabaseSync, cardId: number): string | null {
+  const text = events(db, { card: cardId, types: [CARD_ADMITTED], newestFirst: true }).map(row => row.data?.text).find(each => typeof each === 'string')
+  if (typeof text !== 'string')
+    return null
+  const parsed = parseParkingFile(`${cardId}.md`, text)
+  return parsed.kind === 'parked' ? parsed.parked.task.branch : null
+}
+
+function heldOnAnotherBranch(db: DatabaseSync, cardId: number, heldBranch: unknown): boolean {
+  const branch = admittedBranch(db, cardId)
+  return typeof heldBranch === 'string' && branch !== null && heldBranch !== branch
 }
 
 const RELEASE_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set([DISK_LOW, NO_ISOLATION])
@@ -174,7 +188,7 @@ export class LaunchExecutor {
     if (contour !== 'cheap')
       return {}
     const row = heldTreeStart(this.parts.db, cardId)
-    if (row === undefined || !(this.parts.treeLive ?? existsSync)(row.worktree))
+    if (row === undefined || !(this.parts.treeLive ?? existsSync)(row.worktree) || heldOnAnotherBranch(this.parts.db, cardId, row.branch))
       return {}
     return { continueIn: { worktree: row.worktree, base: typeof row.base === 'string' ? row.base : null } }
   }
