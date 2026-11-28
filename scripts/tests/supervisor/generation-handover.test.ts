@@ -89,7 +89,7 @@ function handover(db: DatabaseSync, nowMs: number, lives: ReturnType<typeof live
     stopped.push(running)
     signalLog(db, DRAIN_WHY, () => new Date(nowMs))(running.pid, 'SIGTERM')
   }
-  return { handover: new GenerationHandover(db, lives, () => nowMs, stop), stopped }
+  return { handover: new GenerationHandover(db, lives, () => nowMs, stop, () => null), stopped }
 }
 
 describe('generation handover: the drain-limit stop of an inline worker', () => {

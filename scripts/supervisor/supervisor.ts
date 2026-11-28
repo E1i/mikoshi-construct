@@ -38,7 +38,7 @@ import { HOST_VITALS, lastProcessBeats, ownStart, retiredRowsLines, retirePrevio
 import { expectedRunning, LivenessJudge, processName, recordSupervisorSilent, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from './liveness-judge.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
-import { generationEnv, identifiedOnBus, identifiedProcesses, readableRows, recordedPidLives, runningAs } from './recorded-worker.js'
+import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, recordedPidLives, runningAs } from './recorded-worker.js'
 import { busShadowProblems, startReviewWorker } from './review-bg.js'
 import { NOTHING_RECORDED, recordedThenSent, RESTART_WHY, signal, signalLog, stopSending } from './signal-sent.js'
 import { stampLogOutput } from './stamp.js'
@@ -894,7 +894,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
       windowEnds: new WindowSessionEnds(db, cwd, () => Date.now(), PREFIX),
       windowSubagents: new WindowSubagentTick(db, cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd),
-      handover: new GenerationHandover(db, livesIn(), () => Date.now(), running => stopInstance(running, readableRows(), sleep, signalLog(db, DRAIN_WHY))),
+      handover: new GenerationHandover(db, livesIn(), () => Date.now(), running => stopInstance(running, readableRows(), sleep, signalLog(db, DRAIN_WHY)), handedGeneration(generation)),
       heal: new BusHealer({ busPath, nodes, now: () => new Date(), projections: busProjections(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),
       snapshot: new BusSnapshot({ db, busPath, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
       relaunch: { busDir, generation: installedGeneration(), start: starts.supervisor },

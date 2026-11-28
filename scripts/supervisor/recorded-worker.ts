@@ -62,6 +62,10 @@ export function generationEnv(code: { head: () => string }, env: NodeJS.ProcessE
   }
 }
 
+export function handedGeneration(code: { head: () => string }): () => string {
+  return () => generationEnv(code, {})[GENERATION_VARIABLE] ?? UNHANDED
+}
+
 export interface IdentifiedProcess extends RunningProcess {
   group: number
 }
