@@ -1,6 +1,6 @@
 import type { ThermalAdapter } from '../../ports/host-thermal.js'
 import { describe, expect, it } from 'vitest'
-import { hostThermal, THERMAL_ADAPTERS, THERMAL_READING_MS, thermalFree } from '../../ports/host-thermal.js'
+import { HOST_THERMAL, hostThermal, sampledThermal, THERMAL_ADAPTERS, THERMAL_READING_MS, thermalFree } from '../../ports/host-thermal.js'
 import { MACOS_THERMAL, macosThermalLevel } from '../../ports/host/macos-thermal.js'
 
 describe('the host thermal port', () => {
@@ -18,6 +18,27 @@ describe('the host thermal port', () => {
     expect(macosThermalLevel('com.apple.system.thermalpressurelevel 2\n')).toBe('heavy')
     expect(macosThermalLevel('com.apple.system.thermalpressurelevel 3\n')).toBe('heavy')
     expect(macosThermalLevel('')).toBe('unknown')
+  })
+
+  it('a stored sample is the level, and only a host with no stored sample falls back to its own reading', () => {
+    let reads = 0
+    const own = { level: () => {
+      reads += 1
+      return 'moderate' as const
+    } }
+    let stored: unknown = 'heavy'
+    const thermal = sampledThermal(() => stored, own)
+
+    expect(thermal.level()).toBe('heavy')
+    stored = 'nominal'
+    expect(thermal.level()).toBe('nominal')
+    expect(reads).toBe(0)
+    stored = undefined
+    expect(thermal.level()).toBe('moderate')
+    stored = 'scorching'
+    expect(thermal.level()).toBe('moderate')
+    expect(reads).toBe(2)
+    expect(HOST_THERMAL.level()).toBe('unknown')
   })
 
   it('a reading is held for its period and a failing adapter reads unknown', () => {
