@@ -15,6 +15,27 @@ export interface ConsumedWord {
   release: () => boolean
 }
 
+export interface Invoker {
+  card: string | null
+  window: string | null
+  session: string | null
+}
+
+export const OWNER_ITSELF: Invoker = { card: null, window: null, session: null }
+
+function sessionNamed(invoker: Invoker): string | null {
+  if (invoker.card !== null)
+    return `the card session of #${invoker.card}`
+  if (invoker.window !== null)
+    return `a ${invoker.window} window session`
+  return invoker.session === null ? null : `the agent session ${invoker.session}`
+}
+
+export function ownerIdentityRefusal(command: string, invoker: Invoker): string | null {
+  const session = sessionNamed(invoker)
+  return session === null ? null : `${command} refused: it runs in ${session}, which carries no owner identity; the owner's word comes only from the owner's own invocation in the owner's own shell, never from a window or card session, even one relaying the owner's chat words; nothing written`
+}
+
 export function ownerChannelOf(home: string): string {
   return path.join(home, OWNER_CHANNEL_HOME, OWNER_ANSWERS)
 }
