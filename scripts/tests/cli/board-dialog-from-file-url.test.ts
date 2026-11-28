@@ -19,7 +19,10 @@ const NOW = new Date()
 const TICK_MS = 10_000
 const CARD = 5200
 const DRILL_DOWN_ONLY = 'a line only the drill-down of this card shows'
-const LAST_ROW_FROM_THE_END = 'Shift+Tab Shift+Tab Shift+Tab Enter'
+const HANDOFF_PROSE = `Working on #${CARD}, linked from the handoff.`
+const HANDOFF_BUTTON = 'button[data-open="handoff"]'
+const CARD_LINK_IN_THE_HANDOFF = `#drill-content button.cid[data-open="card-${CARD}"]`
+const FROM_CLOSE_TO_THE_CARD_LINK = 'Tab Enter'
 const SETTLE_MS = '2000'
 const roots: string[] = []
 
@@ -55,7 +58,7 @@ function projectedBoard(): string {
   db.exec('ALTER TABLE card_bodies ADD COLUMN admission_event_id INTEGER; ALTER TABLE card_bodies ADD COLUMN text_sha TEXT NOT NULL DEFAULT \'\'')
   db.close()
   const handoff = path.join(root, 'miko.md')
-  writeFileSync(handoff, `current card: #${CARD}\n`)
+  writeFileSync(handoff, `${HANDOFF_PROSE}\n`)
   const read = new DatabaseSync(busPath, { readOnly: true })
   try {
     boardProjection(read, busPath, TICK_MS, DISK_FILES, handoff).project(NOW)
@@ -71,17 +74,19 @@ describe.runIf(LAB_RUNS)('the drill-down of a board opened from file://', () => 
     const dir = projectedBoard()
     expect(readFileSync(path.join(dir, BOARD_DATA_FILE), 'utf8')).not.toContain(DRILL_DOWN_ONLY)
     expect(readFileSync(dialogFileOf(dir, `card-${CARD}`), 'utf8')).toContain(DRILL_DOWN_ONLY)
+    expect(readFileSync(dialogFileOf(dir, 'handoff'), 'utf8')).toContain(`class=\\"cid\\" data-open=\\"card-${CARD}\\"`)
     const url = pathToFileURL(path.join(dir, BOARD_FILE)).href
     const profile = path.join(dir, 'profile')
 
-    const opened = await lab('page', url, '--profile', profile, '--wait', `tr[data-card="${CARD}"]`, '--press', LAST_ROW_FROM_THE_END, '--for', SETTLE_MS)
-    expect(opened.stderr).toBe('')
-    expect(opened.status).toBe(0)
-    expect(opened.json.errors).toEqual([])
-
-    const restored = await lab('page', url, '--profile', profile, '--wait', `#drill-content:has-text("${DRILL_DOWN_ONLY}")`, '--for', SETTLE_MS)
-    expect(restored.stderr).toBe('')
-    expect(restored.status).toBe(0)
-    expect(restored.json.errors).toEqual([])
-  }, 2 * LAB_RUN_MS)
+    const runs = [
+      await lab('page', url, '--profile', profile, '--wait', HANDOFF_BUTTON, '--press', 'h', '--for', SETTLE_MS),
+      await lab('page', url, '--profile', profile, '--wait', CARD_LINK_IN_THE_HANDOFF, '--press', FROM_CLOSE_TO_THE_CARD_LINK, '--for', SETTLE_MS),
+      await lab('page', url, '--profile', profile, '--wait', `#drill-content:has-text("${DRILL_DOWN_ONLY}")`, '--for', SETTLE_MS),
+    ]
+    for (const run of runs) {
+      expect(run.stderr).toBe('')
+      expect(run.status).toBe(0)
+      expect(run.json.errors).toEqual([])
+    }
+  }, 3 * LAB_RUN_MS)
 })
