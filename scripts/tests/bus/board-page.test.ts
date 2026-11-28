@@ -21,6 +21,7 @@ import { resolveTheme } from '../../../src/ui/theme.js'
 import { checkMatrix, subagent, writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE, boardProjection, DISK_FILES, escaped, FLOW_META, printBoard, PROGRESS_ORDER, readEddiesLimits, readModelVersion, readOnlyBoardProjection, RELEASE_PROGRESS_ORDER, renderShell, VIEW_KEY, writeBoardPage } from '../../cli/board-page.js'
 import { filterRule, readUiVersionPin } from '../../cli/board-page/live-cards.js'
+import { DIALOG_FILE_PREFIX } from '../../cli/board-page/sections.js'
 import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page/timer.js'
 import { BUS_VERSION } from '../../core/bus-version.js'
 import { TICK_MS } from '../../core/cadence.js'
@@ -194,7 +195,6 @@ const SLOT_ENDS: Record<string, string> = {
   backlog: '</div>\n<div class="scroll"',
   rows: '\n</table>',
   status: '</footer>',
-  dialogs: '</div>\n<script>',
 }
 
 function slotsOf(html: string): Map<string, string> {
@@ -216,13 +216,23 @@ function filledPage(shell: string, board: BoardData): string {
   return page.replace(BACKLOG_OPEN, `${BACKLOG_OPEN}${board.filters.map(id => `<span class="filter-target" id="${id}"></span>\n`).join('')}`)
 }
 
+const EMPTY_DIALOG_HOLDER = '<div id="slot-dialogs" hidden></div>'
+
+function withDialogTemplates(html: string, dir: string): string {
+  const written: { BOARD_DIALOGS?: Record<string, string> } = {}
+  for (const file of readdirSync(dir).filter(name => name.startsWith(DIALOG_FILE_PREFIX)))
+    vm.runInNewContext(readFileSync(path.join(dir, file), 'utf8'), { window: written })
+  const templates = Object.entries(written.BOARD_DIALOGS ?? {}).map(([name, inner]) => `<template id="dialog-${name}">${inner}</template>`).join('\n')
+  return html.replace(EMPTY_DIALOG_HOLDER, `<div id="slot-dialogs" hidden>${templates}</div>`)
+}
+
 function boardWindow(html: string, storage: MemoryStorage | typeof THROWING_STORAGE, hash = '') {
   const shellIds = new Set(idsOf(html))
   const elements = new Map<string, FakeElement>()
   for (const [name, inner] of slotsOf(html))
     elements.set(`slot-${name}`, Object.assign(new FakeElement('DIV'), { innerHTML: inner }))
   const slots = (): FakeElement[] => [...elements].filter(([id]) => id.startsWith('slot-')).map(([, slot]) => slot)
-  const templates = (): Map<string, string> => templatesOf(elements.get('slot-dialogs')?.innerHTML ?? html)
+  const templates = (): Map<string, string> => templatesOf(html)
   const known = (id: string): boolean => shellIds.has(id) || slots().some(slot => idsOf(slot.innerHTML).includes(id)) || elements.get('backlog')?.prepended.some(child => child.id === id) === true
   const element = (id: string): FakeElement => {
     const found = elements.get(id) ?? new FakeElement(id === 'drill' ? 'DIALOG' : 'DIV')
@@ -1229,7 +1239,7 @@ describe('board.html', () => {
       const projection = boardProjection(db, busPath, tickMs, DISK_FILES, handoffBeside(busPath))
       projection.project(now)
       const data = readFileSync(projection.dataFile, 'utf8')
-      return { html: filledPage(readFileSync(projection.file, 'utf8'), boardOf(data)), data }
+      return { html: withDialogTemplates(filledPage(readFileSync(projection.file, 'utf8'), boardOf(data)), path.dirname(busPath)), data }
     }
     finally {
       db.close()
@@ -1467,7 +1477,8 @@ describe('board.html', () => {
     expect(board.scroller.scrollTop).toBe(120)
     expect(board.location.hash).toBe('#show-queue')
     expect(storage.getItem(VIEW_KEY)).toBe(view)
-    expect(board.currentTemplates().get('dialog-card-861')).toBe(templatesOf(fresh.slots.dialogs).get('dialog-card-861'))
+    expect(data).not.toMatch(/<template id=\\?"dialog-/)
+    expect(Object.keys(fresh.dialogs ?? {})).toContain('card-861')
     expect(board.elements.get('backlog')?.prepended.map(target => target.id) ?? []).toEqual(fresh.filters.filter(id => !idsOf(html).includes(id)))
     expect(html).not.toContain('http-equiv="refresh"')
   })
