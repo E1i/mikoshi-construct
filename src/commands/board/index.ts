@@ -13,7 +13,7 @@ import { behindLine, CARDS, currentLane, IN_ORDER_MARK, readLastReduced } from '
 import { busPanelRow, cardsWithTheirLines, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastReducedOwnerWaits, lastSlotsPerQueue, latest, newestEventsOfEachCard, tasksInStates } from '../../../scripts/core/card-readings.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/nodes/restart/role-readings.js'
-import { withReadOnlyBus } from '../cost/bus.js'
+import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
 import { boardFacts } from './bus.js'
 import { drainLines, drainsAt } from './drain.js'
@@ -101,7 +101,7 @@ export const BOARD_BUS: BoardBus = {
   tasksInStates,
   cardsWithTheirLines,
   exists: existsSync,
-  readOnly: withReadOnlyBus,
+  readOnly: readOnlyBus,
   inOrderMark: IN_ORDER_MARK,
   lastReducedCards: (db, read) => behindAsLine(readLastReduced(db, [CARDS], read)),
   lastReducedOwnerWaits: db => behindAsLine(lastReducedOwnerWaits(db)),

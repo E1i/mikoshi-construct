@@ -1,8 +1,9 @@
 import type { Lore } from '../../ui/lore.js'
 import type { BusDb } from '../cost/bus.js'
+import { withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
 import { EITHER_JOURNAL, latest } from '../../../scripts/core/card-readings.js'
 import { BUS_HEAL_HELD, BUS_HEALED } from '../../../scripts/core/events.js'
-import { withReadOnlyBus } from '../cost/bus.js'
+import { openReadOnlyBus } from '../cost/bus.js'
 
 export const HEALED_SHOWN_HOURS = 24
 const HOUR_MS = 60 * 60_000
@@ -35,7 +36,7 @@ export function lastHeal(db: BusDb, now: Date): BoardHeal | null {
 
 export function healAt(file: string, now: Date): BoardHeal | null {
   try {
-    return withReadOnlyBus(file, db => lastHeal(db, now))
+    return withReadOnlyBus(openReadOnlyBus, file, db => lastHeal(db, now))
   }
   catch {
     return null

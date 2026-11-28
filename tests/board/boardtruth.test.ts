@@ -125,10 +125,10 @@ function windowBeat(milliseconds: number): SeedEvent {
 describe('the board tells the truth and hints', () => {
   it('bus live reads the liveness function: stale heartbeat is offline', () => {
     const fresh = busWith([windowBeat(2 * MINUTE)])
-    expect(factoryLiveness(fresh, NOW.getTime()).state).toBe('live')
+    expect(factoryLiveness(fresh, NOW.getTime(), BOARD_BUS.readOnly).state).toBe('live')
     expect(pageOf(fresh)).toContain('<span class="live" id="bus-live">bus live</span>')
     for (const silent of [busWith([windowBeat(WINDOW_SILENT_MS + MINUTE)]), busWith([])]) {
-      expect(factoryLiveness(silent, NOW.getTime()).state).toBe('offline')
+      expect(factoryLiveness(silent, NOW.getTime(), BOARD_BUS.readOnly).state).toBe('offline')
       const html = pageOf(silent)
       expect(html).toContain('<span class="live" id="bus-live" data-stale>bus offline</span>')
       expect(html).not.toContain('bus live')

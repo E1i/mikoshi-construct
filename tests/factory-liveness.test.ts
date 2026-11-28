@@ -1,10 +1,12 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
-import { factoryLiveness, WINDOW_SILENT_MS } from '../src/commands/liveness.js'
+import { projectKey } from '../src/client-record.js'
+import { openReadOnlyBus, readOnlyBus } from '../src/commands/cost/bus.js'
+import { clientTranscriptReader, factoryLiveness, WINDOW_SILENT_MS } from '../src/commands/liveness.js'
 
 const NOW = Date.parse('2026-10-29T12:00:00.000Z')
 
@@ -29,25 +31,68 @@ describe('the factory is live while its newest window.heartbeat is fresh', () =>
     const file = busFile()
     beat(file, 'old', WINDOW_SILENT_MS * 3)
     const newest = beat(file, 'new', 60_000)
-    expect(factoryLiveness(file, NOW)).toEqual({ state: 'live', lastBeat: newest })
+    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'live', lastBeat: newest })
   })
 
   it('a window.heartbeat older than the silence reads offline', () => {
     const file = busFile()
     const stale = beat(file, 'tab-1', WINDOW_SILENT_MS + 1)
-    expect(factoryLiveness(file, NOW)).toEqual({ state: 'offline', lastBeat: stale })
+    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'offline', lastBeat: stale })
   })
 
   it('a bus with no window.heartbeat reads offline', () => {
     const file = busFile()
     openBus(file).close()
-    expect(factoryLiveness(file, NOW)).toEqual({ state: 'offline', lastBeat: null })
+    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'offline', lastBeat: null })
   })
 
   it('an absent bus, or the empty bus attach leaves, reads offline', () => {
     const file = busFile()
-    expect(factoryLiveness(file, NOW)).toEqual({ state: 'offline', lastBeat: null })
+    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'offline', lastBeat: null })
     writeFileSync(file, '')
-    expect(factoryLiveness(file, NOW)).toEqual({ state: 'offline', lastBeat: null })
+    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'offline', lastBeat: null })
+  })
+})
+
+describe('the reader liveness is handed opens the bus read-only', () => {
+  const A_WRITE = 'CREATE TABLE written_by_a_reader (id INTEGER)'
+
+  function existingBus(): string {
+    const file = busFile()
+    openBus(file).close()
+    return file
+  }
+
+  it('openReadOnlyBus refuses a write', () => {
+    const db = openReadOnlyBus(existingBus())
+    try {
+      expect(() => db.exec(A_WRITE)).toThrow(/readonly/i)
+    }
+    finally {
+      db.close()
+    }
+  })
+
+  it('readOnlyBus hands its reader a connection that refuses a write, and closes it after', () => {
+    const file = existingBus()
+    expect(() => readOnlyBus(file, db => db.exec(A_WRITE))).toThrow(/readonly/i)
+    expect(readOnlyBus(file, db => db).isOpen).toBe(false)
+  })
+})
+
+describe('the client transcript reader', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('reads the session file under the client projects directory of the user home', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'liveness-home-'))
+    vi.stubEnv('HOME', home)
+    const worktree = '/trees/card-7'
+    const directory = path.join(home, '.claude', 'projects', projectKey(worktree))
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(path.join(directory, 'session-1.jsonl'), '{"timestamp":"2026-10-29T11:59:00.000Z"}\n')
+    expect(clientTranscriptReader(worktree, 'session-1')).toBe('{"timestamp":"2026-10-29T11:59:00.000Z"}\n')
+    expect(clientTranscriptReader(worktree, 'session-2')).toBeNull()
   })
 })

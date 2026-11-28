@@ -1,5 +1,13 @@
 export const DEFAULT_CLIENT_MODEL = 'auto'
 
+export function projectKey(cwd: string): string {
+  return cwd.replace(/[/.]/g, '-')
+}
+
+export function claudeProjectsDirUnder(home: string): string {
+  return [home.replace(/\/+$/, ''), '.claude', 'projects'].join('/')
+}
+
 export const CLIENT_ROLES = ['launch', 'answer', 'review', 'window'] as const
 export type ClientRole = (typeof CLIENT_ROLES)[number]
 
