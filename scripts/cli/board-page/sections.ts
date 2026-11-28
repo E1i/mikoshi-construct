@@ -1,7 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
+import { statSync } from 'node:fs'
 import path from 'node:path'
 import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
+import { BUS_PULSE, CARD_PULSE, NETWATCH_SKIPPED, NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED, WINDOW_HEARTBEAT } from '../../core/events.js'
 
 export const BOARD_STAMP_FILE = 'board-stamp.js'
 export const SECTION_FILE_PREFIX = 'board-section-'
@@ -16,6 +18,7 @@ export interface BuildPlan {
   kind: 'none' | 'cards' | 'full'
   cursor: number
   touched: ReadonlySet<number>
+  stale?: boolean
 }
 
 export interface SectionFiles {
@@ -36,28 +39,69 @@ export function sectionScript(name: string, hash: string, html: string): string 
   return `window.BOARD_SECTION(${JSON.stringify(name)}, ${JSON.stringify(hash)}, ${JSON.stringify(html)})\n`
 }
 
+export const SERVICE_EVENTS: ReadonlySet<string> = new Set([SESSION_HEARTBEAT, CARD_PULSE, WINDOW_HEARTBEAT, PROCESS_HEARTBEAT, BUS_PULSE, NETWATCH_SKIPPED, REDUCED, NODE_DETECTED, NODE_EQUIVALENCE, TASK_RENEWED])
+export const SERVICE_SCAN_LIMIT = 20 * CARD_BUILD_EVENT_LIMIT
+export const BOARD_VIEWER_FILE = 'board-viewer'
+export const VIEWER_SEEN_MS = 2 * FULL_BUILD_MS
+
+type Arrived = { kind: 'none' } | { kind: 'many' } | { kind: 'shown', touched: ReadonlySet<number>, unscoped: boolean }
+
+export type Viewing = (nowMs: number) => boolean
+
+export const ALWAYS_VIEWED: Viewing = () => true
+
+export function viewedOnDisk(dir: string, stampFile: string, stat: (file: string) => { atimeMs: number, mtimeMs: number } | undefined = file => statSync(file, { throwIfNoEntry: false })): Viewing {
+  return (nowMs) => {
+    const marker = stat(path.join(dir, BOARD_VIEWER_FILE))
+    const stamp = stat(stampFile)
+    return (marker !== undefined && nowMs - marker.mtimeMs < VIEWER_SEEN_MS) || (stamp !== undefined && stamp.atimeMs > stamp.mtimeMs && nowMs - stamp.atimeMs < VIEWER_SEEN_MS)
+  }
+}
+
+export class LastValue {
+  constructor(private last: string | null) {}
+
+  moved(next: string): boolean {
+    const moved = next !== this.last
+    this.last = next
+    return moved
+  }
+}
+
 export class BuildCursor {
   private seen: number | null = null
   private fullAt = Number.NEGATIVE_INFINITY
+  private dirty = false
 
-  constructor(private readonly db: DatabaseSync) {}
+  constructor(private readonly db: DatabaseSync, private readonly viewing: Viewing = ALWAYS_VIEWED) {}
 
   plan(nowMs: number): BuildPlan {
     const cursor = lastEventId(this.db)
-    if (this.seen === null || nowMs - this.fullAt >= FULL_BUILD_MS)
+    const arrived = this.seen === null || cursor === this.seen ? { kind: 'none' as const } : this.arrivedSince(this.seen)
+    const minuteDue = nowMs - this.fullAt >= FULL_BUILD_MS
+    const changed = this.dirty || arrived.kind !== 'none'
+    if (!this.viewing(nowMs))
+      return { kind: this.seen === null || (changed && minuteDue) ? 'full' : 'none', cursor, touched: new Set(), stale: changed }
+    if (this.seen === null || minuteDue || this.dirty || arrived.kind === 'many' || (arrived.kind === 'shown' && arrived.unscoped))
       return { kind: 'full', cursor, touched: new Set() }
-    if (cursor === this.seen)
-      return { kind: 'none', cursor, touched: new Set() }
-    const arrived = events(this.db, { since: this.seen, legacy: EITHER_JOURNAL, limit: CARD_BUILD_EVENT_LIMIT + 1 })
-    if (arrived.length > CARD_BUILD_EVENT_LIMIT || arrived.some(event => event.card_id === null && event.pr !== null))
-      return { kind: 'full', cursor, touched: new Set() }
-    return { kind: 'cards', cursor, touched: new Set(arrived.flatMap(event => event.card_id === null ? [] : [event.card_id])) }
+    return arrived.kind === 'shown' ? { kind: 'cards', cursor, touched: arrived.touched } : { kind: 'none', cursor, touched: new Set() }
   }
 
   built(plan: BuildPlan, nowMs: number): void {
     this.seen = plan.cursor
+    this.dirty = plan.kind === 'none' && plan.stale === true
     if (plan.kind === 'full')
       this.fullAt = nowMs
+  }
+
+  private arrivedSince(seen: number): Arrived {
+    const scanned = events(this.db, { since: seen, legacy: EITHER_JOURNAL, limit: SERVICE_SCAN_LIMIT + 1 })
+    const shown = scanned.filter(event => !SERVICE_EVENTS.has(event.type))
+    if (scanned.length > SERVICE_SCAN_LIMIT || shown.length > CARD_BUILD_EVENT_LIMIT)
+      return { kind: 'many' }
+    if (shown.length === 0)
+      return { kind: 'none' }
+    return { kind: 'shown', touched: new Set(shown.flatMap(event => event.card_id === null ? [] : [event.card_id])), unscoped: shown.some(event => event.card_id === null && event.pr !== null) }
   }
 }
 

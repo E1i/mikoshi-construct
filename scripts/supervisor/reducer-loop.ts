@@ -6,6 +6,7 @@ import { builtEntry } from '../core/built-entry.js'
 import { appendEvent } from '../core/db.js'
 import { lastEventId } from '../core/events-query.js'
 import { REDUCED } from '../core/events.js'
+import { writeEventsStamp } from '../core/every.js'
 import { DATABASE_LOCKED, isDatabaseLocked } from '../core/node.js'
 import { reduce } from '../core/reducer.js'
 
@@ -21,12 +22,30 @@ export function reducerThreadBeside(module: string): URL {
   return builtEntry(new URL(`./${path.posix.basename(REDUCER_THREAD)}`, module), module).url
 }
 
+const NOTHING_REDUCED: ReduceCount = { applied: 0, rejected: 0 }
+
 export class ReducerPass {
   private lastReducedMs: number | null = null
+  private lastPassMs: number | null = null
+  private seenThrough: number | null = null
 
-  constructor(private readonly db: DatabaseSync, private readonly projections: Projections, private readonly clock: () => Date, private readonly requests: () => void = () => {}, private readonly quietMs: number = 0) {}
+  constructor(private readonly db: DatabaseSync, private readonly projections: Projections, private readonly clock: () => Date, private readonly requests: () => void = () => {}, private readonly quietMs: number = 0, private readonly notify: (through: number) => void = () => {}) {}
 
   run(): ReduceCount {
+    const head = lastEventId(this.db)
+    const nowMs = this.clock().getTime()
+    if (head === this.seenThrough && this.lastPassMs !== null && nowMs - this.lastPassMs < this.quietMs)
+      return NOTHING_REDUCED
+    const count = this.fullPass()
+    const through = lastEventId(this.db)
+    if (through !== this.seenThrough)
+      this.notify(through)
+    this.lastPassMs = nowMs
+    this.seenThrough = through
+    return count
+  }
+
+  private fullPass(): ReduceCount {
     const beforeRequests = reduce(this.db, 'pending', this.projections)
     this.requests()
     const now = this.clock()
@@ -89,5 +108,16 @@ export function startReducerLoop(busPath: string, home: string, periodMs: number
   return {
     failure: () => failed,
     stop: async () => void await worker.terminate(),
+  }
+}
+
+export function eventsNotifier(busPath: string, log: (line: string) => void): (through: number) => void {
+  return (through) => {
+    try {
+      writeEventsStamp(busPath, through)
+    }
+    catch (error) {
+      log(`${REDUCER_PREFIX}the events stamp beside ${busPath} was not written (${error instanceof Error ? error.message.split('\n')[0] : String(error)}); idle nodes wake on their minute tick until it is`)
+    }
   }
 }
