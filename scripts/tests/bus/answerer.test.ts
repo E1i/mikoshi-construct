@@ -70,7 +70,7 @@ function treeSettings(worktree: string, ownerQuestion: string): unknown {
   }
 }
 
-interface Spend { spent?: number, handoff?: string, overspent?: boolean }
+interface Spend { spent?: number | null, handoff?: string, overspent?: boolean }
 
 async function answerAt(context: number, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-answerer-'))
@@ -100,7 +100,7 @@ async function answerAt(context: number, cardTools?: AnswererTools['cardTools'],
     publish: card => published.push(card.branch),
     context: session => (session === CARD_SESSION ? context : 30_000),
     contextWarn: () => CONTEXT_WARN,
-    spent: session => (session === CARD_SESSION ? spend.spent ?? 0 : 0),
+    spent: session => (session === CARD_SESSION && spend.spent !== undefined ? spend.spent : 0),
     spendWarn: () => SPEND_WARN,
     overspent: card => card.session === CARD_SESSION && spend.overspent === true,
     diff: () => DIFF,
@@ -163,6 +163,15 @@ describe('the answerer', () => {
     expect(atWarn.runs[0]!.argv).toContain(NEW_SESSION)
     expect(belowWarn.answered).toMatchObject({ session: CARD_SESSION, resumed: true })
     expect(belowWarn.runs[0]!.argv).toEqual(expect.arrayContaining(['--resume', CARD_SESSION]))
+  })
+
+  it('a spend the gauge cannot read counts as at the warn: the round starts fresh and still pushes', async () => {
+    const unread = await answerAt(120_000, undefined, { spent: null, handoff: HANDOFF })
+
+    expect(unread.answered).toMatchObject({ session: NEW_SESSION, resumed: false, atContextWarn: false })
+    expect(unread.runs[0]!.argv).not.toContain('--resume')
+    expect(unread.prompt).toContain(HANDOFF)
+    expect(unread.published).toEqual(['feat/card-1207'])
   })
 
   it('a round that starts fresh at a warn keeps and reads the answer handoff', async () => {

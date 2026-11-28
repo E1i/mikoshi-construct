@@ -575,20 +575,25 @@ export function realAnswererTools(client: ClientAdapter, busPath: string = defau
   }
 }
 
-function atContextWarn(tools: AnswererTools, session: string, size: string | null): boolean {
-  const warn = tools.contextWarn?.(size) ?? null
-  const context = warn === null ? null : tools.context?.(session) ?? null
-  return warn !== null && context !== null && context >= warn
+type UnreadGauge = 'at-the-line' | 'below-the-line'
+
+function pastTheLine(warn: number | null, reading: () => number | null, unread: UnreadGauge): boolean {
+  if (warn === null)
+    return false
+  const read = reading()
+  return read === null ? unread === 'at-the-line' : read >= warn
 }
 
-function atSpendWarn(tools: AnswererTools, session: string): boolean {
-  const warn = tools.spendWarn?.() ?? null
-  const spent = warn === null ? null : tools.spent?.(session) ?? null
-  return warn !== null && spent !== null && spent >= warn
+function atContextWarn(tools: AnswererTools, session: string, size: string | null, unread: UnreadGauge = 'below-the-line'): boolean {
+  return pastTheLine(tools.contextWarn?.(size) ?? null, () => tools.context?.(session) ?? null, unread)
+}
+
+function atSpendWarn(tools: AnswererTools, session: string, unread: UnreadGauge): boolean {
+  return pastTheLine(tools.spendWarn?.() ?? null, () => tools.spent?.(session) ?? null, unread)
 }
 
 function startsFreshAtWarn(tools: AnswererTools, session: string, size: string | null): boolean {
-  return atContextWarn(tools, session, size) || atSpendWarn(tools, session)
+  return atContextWarn(tools, session, size, 'at-the-line') || atSpendWarn(tools, session, 'at-the-line')
 }
 
 export function claudeAnswerer(dir: string, tools: AnswererTools): Answerer {
