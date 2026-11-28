@@ -8,10 +8,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, WORKER_RETIRING } from '../../core/events.js'
+import { BOARD_ALARM, GENERATION_ENDED, WORKER_RETIRING } from '../../core/events.js'
 import { recordWorkerIdentity } from '../../core/handover.js'
 import { completeTask, leaseQueued, QUEUE_HELD, refusedForAHeldQueue, slotsHeldInHandover } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { keyOf, QUEUE_ACTOR, queueTask } from '../../core/queue.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { cardTransitions } from '../../supervisor/composition.js'
@@ -142,6 +142,16 @@ function queueHeldAlarm(db: DatabaseSync, holder: string, cause: string): void {
   appendEvent(db, { ts: iso(NOW), type: BOARD_ALARM, actor: `${holder}-starter`, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${QUEUE_HELD}:${holder}-starter`, payload: { reason: QUEUE_HELD, worker: holder, cause, ref: `${holder}-starter`, detail: 'held' }, legacy: false })
 }
 
+function retiringNow(db: DatabaseSync, worker: string): void {
+  appendEvent(db, { ts: OLD_STARTED, type: WORKER_RETIRING, actor: QUEUE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${WORKER_RETIRING}:${worker}`, payload: { worker, node: worker.split(':')[1], pids: [], sha: NEW_GENERATION, from: OLD_GENERATION }, legacy: false })
+}
+
+function generationEnds(db: DatabaseSync, generation: string): void {
+  appendEvent(db, { ts: OLD_STARTED, type: GENERATION_ENDED, actor: QUEUE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${GENERATION_ENDED}:${generation}`, payload: { generation }, legacy: false })
+}
+
+const QUEUES: readonly Queue[] = ['update', 'merge', 'close', 'launch', 'review', 'answer', 'witness']
+
 describe('a restart leaves exactly one process per node', () => {
   it('stops every idle process of the previous generation and confirms each exit, and retires each holder of a lease', async () => {
     const { db, live } = restartedBus()
@@ -243,5 +253,50 @@ describe('a restart leaves exactly one process per node', () => {
     const { step, stopped } = handover(db, live, true)
     await step.step()
     expect(stopped).toEqual([])
+  })
+
+  it('the inline gate reads the identity only of a retiring process whose generation has not ended, once per process', () => {
+    const db = bus()
+    const live = new LiveTable()
+    const asked: number[] = []
+    const counted = (pid: number): { lstart: string } | null => {
+      asked.push(pid)
+      return live.identityOf(pid)
+    }
+    Array.from({ length: 12 }, (_, slot) => started(db, live, `${oldActor('merge')}-${slot}`, 800 + slot, OLD_GENERATION, OLD_STARTED))
+    started(db, live, `${oldActor('merge')}-ended`, 900, OTHER_GENERATION, OLD_STARTED)
+    retiringNow(db, `${oldActor('merge')}-ended`)
+    generationEnds(db, OTHER_GENERATION)
+    expect(slotsHeldInHandover(db, 'merge', SLOTS, newStarter('merge'), counted)).toBe(0)
+    expect(asked, 'no retiring process of a live generation, no identity read').toEqual([])
+
+    const shared = 950
+    for (const slot of [1, 2, 3]) {
+      recordWorkerIdentity(db, OLD_STARTED, { worker: `${oldActor('merge')}-shared-${slot}`, pid: shared, started: OLD_STARTED, instance: 'shared', generation: OLD_GENERATION, pgid: shared, lstart: OLD_STARTED })
+      retiringNow(db, `${oldActor('merge')}-shared-${slot}`)
+    }
+    expect(slotsHeldInHandover(db, 'merge', SLOTS, newStarter('merge'), counted)).toBe(0)
+    expect(asked, 'three retiring records of one exited process are one identity read').toEqual([shared])
+  })
+
+  it('a retiring process that is alive and holds no lease leaves every round queue open, and closes the inline queue', () => {
+    const db = bus()
+    const live = new LiveTable()
+    for (const node of QUEUES) {
+      started(db, live, oldActor(node), oldPid(node), OLD_GENERATION, OLD_STARTED)
+      retiringNow(db, oldActor(node))
+    }
+    const open = Object.fromEntries(QUEUES.map(node => [node, slotsHeldInHandover(db, node, 2, newStarter(node), live.identityOf)]))
+    expect(open).toEqual(Object.fromEntries(QUEUES.map(node => [node, ['update', 'merge', 'close'].includes(node) ? 2 : 0])))
+  })
+
+  it('a live process of the previous generation that is not retiring leaves the inline queue open', () => {
+    const db = bus()
+    const live = new LiveTable()
+    started(db, live, oldActor('merge'), oldPid('merge'), OLD_GENERATION, OLD_STARTED)
+    expect(live.identityOf(oldPid('merge'))).not.toBeNull()
+    expect(slotsHeldInHandover(db, 'merge', SLOTS, newStarter('merge'), live.identityOf)).toBe(0)
+    retiringNow(db, oldActor('merge'))
+    expect(slotsHeldInHandover(db, 'merge', SLOTS, newStarter('merge'), live.identityOf)).toBe(SLOTS)
   })
 })

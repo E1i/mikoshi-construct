@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
+import type { Lease, PullHead } from '../../core/lease.js'
 import type { NodeStep, ProcessIdentity, Scope } from '../../core/node.js'
 import type { QueuedTask } from '../../core/queue.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -7,11 +7,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, GENERATION_ENDED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
+import { BOARD_ALARM, GENERATION_ENDED, TASK_LEASED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
 import { recordWorkerIdentity } from '../../core/handover.js'
 import { QUEUE_HELD } from '../../core/lease.js'
 import { GENERATION_VARIABLE, Node, NodeRefused, QueueHeld } from '../../core/node.js'
-import { QUEUE_ACTOR } from '../../core/queue.js'
+import { QUEUE_ACTOR, queueTask } from '../../core/queue.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -24,6 +24,9 @@ const OLD_GENERATION = 'a'.repeat(40)
 const NEW_GENERATION = 'b'.repeat(40)
 const HOLDER = 'worker:merge:holder'
 const REUSED_START = '2026-11-29T17:30:00.000Z'
+const HEAD = 'c'.repeat(40)
+const MERGE_TASK = { queue: 'merge' as const, cardId: 2412, pr: 1412, head: HEAD }
+const OPEN_PULL: PullHead = { pr: MERGE_TASK.pr, state: 'open', head: HEAD }
 const roots: string[] = []
 const dbs: DatabaseSync[] = []
 
@@ -50,9 +53,9 @@ function bus(): DatabaseSync {
 type Living = ReadonlySet<number>
 
 class MergeNode extends Node<NodeStep> {
-  constructor(db: DatabaseSync, session: string, pid: number, living: Living, generation: string, lstart = HOLDER_STARTED) {
+  constructor(db: DatabaseSync, session: string, pid: number, living: Living, generation: string, lstart = HOLDER_STARTED, pulls: readonly PullHead[] = []) {
     const identityOf = (asked: number): ProcessIdentity | null => living.has(asked) ? { pid: asked, pgid: asked, lstart } : null
-    super('merge', { silentMs: SILENT_MS, db, clock: () => new Date(NOW), session, mode: 'live', env: { [GENERATION_VARIABLE]: generation }, self: { pid, started: new Date(NOW).toISOString() }, supply: { ...nodeSupply(), identityOf } })
+    super('merge', { silentMs: SILENT_MS, db, clock: () => new Date(NOW), session, mode: 'live', env: { [GENERATION_VARIABLE]: generation }, self: { pid, started: new Date(NOW).toISOString() }, supply: { ...nodeSupply(), identityOf, pullRequests: () => pulls } })
   }
 
   protected candidates(_scope?: Scope): QueuedTask[] {
@@ -71,6 +74,14 @@ async function start(node: MergeNode): Promise<void> {
 
 function holderRunning(db: DatabaseSync, generation = OLD_GENERATION): void {
   recordWorkerIdentity(db, HOLDER_STARTED, { worker: HOLDER, pid: HOLDER_PID, started: HOLDER_STARTED, instance: 'holder', generation, pgid: HOLDER_PID, lstart: HOLDER_STARTED })
+}
+
+function holderRetiring(db: DatabaseSync): void {
+  appendEvent(db, { ts: HOLDER_STARTED, type: WORKER_RETIRING, actor: QUEUE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${WORKER_RETIRING}:${HOLDER}`, payload: { worker: HOLDER, node: 'merge', pids: [HOLDER_PID], sha: NEW_GENERATION, from: OLD_GENERATION }, legacy: false })
+}
+
+function leasedBy(db: DatabaseSync): string[] {
+  return new BusRead(db).slice(TASK_LEASED, ['task_key']).map(each => String(each.actor))
 }
 
 function startedWorkers(db: DatabaseSync): string[] {
@@ -133,5 +144,22 @@ describe('a node refuses to start while another live process holds its queue', (
     holderRunning(db)
     await start(new MergeNode(db, 'after-reuse', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION, REUSED_START))
     expect(startedWorkers(db)).toEqual([HOLDER, 'worker:merge:after-reuse'])
+  })
+
+  it('a started node takes no merge task while the retiring holder of the previous generation is alive, and takes it once that process has exited', async () => {
+    const held = bus()
+    holderRunning(held)
+    holderRetiring(held)
+    expect(queueTask(held, HOLDER_STARTED, MERGE_TASK)).toBe(true)
+    await start(new MergeNode(held, 'during-handover', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION, HOLDER_STARTED, [OPEN_PULL]))
+    expect(startedWorkers(held)).toEqual([HOLDER, 'worker:merge:during-handover'])
+    expect(leasedBy(held), 'the queue is closed while the retiring process runs').toEqual([])
+
+    const exited = bus()
+    holderRunning(exited)
+    holderRetiring(exited)
+    expect(queueTask(exited, HOLDER_STARTED, MERGE_TASK)).toBe(true)
+    await start(new MergeNode(exited, 'after-handover', STARTER_PID, new Set(), NEW_GENERATION, HOLDER_STARTED, [OPEN_PULL]))
+    expect(leasedBy(exited)).toEqual(['worker:merge:after-handover'])
   })
 })

@@ -593,23 +593,33 @@ function generationEnded(db: DatabaseSync, generation: string): boolean {
   return events(db, { keys: [`${GENERATION_ENDED}:${generation}`], legacy: EITHER_JOURNAL, limit: 1 }).length > 0
 }
 
-function recordedOfTheQueue(db: DatabaseSync, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf): (QueueHolder & { retiring: boolean })[] {
-  const started = events(db, { types: [WORKER_STARTED], actorPrefix: `worker:${kind}:`, exceptActor: starter.worker, legacy: EITHER_JOURNAL, newestFirst: true })
-  return started.map(holderOf).filter((holder) => {
-    const running = holder.pid === starter.pid ? null : identityOf(holder.pid)
-    return running !== null && sameStart(holder.lstart, running.lstart) && !generationEnded(db, holder.generation)
-  }).map(holder => ({ ...holder, retiring: workerRetiring(db, holder.worker) }))
+function unendedOf(db: DatabaseSync, rows: readonly EventRow[], starter: QueueStarter): QueueHolder[] {
+  return rows.map(holderOf).filter(holder => holder.pid !== starter.pid && !generationEnded(db, holder.generation))
+}
+
+function runsNow(holder: QueueHolder, identityOf: HolderIdentityOf): boolean {
+  const running = identityOf(holder.pid)
+  return running !== null && sameStart(holder.lstart, running.lstart)
 }
 
 export function liveQueueHolder(db: DatabaseSync, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): QueueHolder | null {
   if (identityOf === undefined)
     return null
-  const live = recordedOfTheQueue(db, kind, starter, identityOf).find(each => !each.retiring)
-  return live === undefined ? null : { worker: live.worker, pid: live.pid, lstart: live.lstart, generation: live.generation }
+  const started = events(db, { types: [WORKER_STARTED], actorPrefix: `worker:${kind}:`, exceptActor: starter.worker, legacy: EITHER_JOURNAL, newestFirst: true })
+  return unendedOf(db, started, starter).filter(holder => !workerRetiring(db, holder.worker)).find(holder => runsNow(holder, identityOf)) ?? null
+}
+
+export function retiringOfTheQueue(db: DatabaseSync, kind: string, starter: QueueStarter): QueueHolder[] {
+  const retiring = events(db, { types: [WORKER_RETIRING], keyPrefix: `${WORKER_RETIRING}:worker:${kind}:`, legacy: EITHER_JOURNAL })
+  const keys = retiring.map(row => `${WORKER_STARTED}:${String(row.data?.worker ?? '')}`).filter(key => key !== `${WORKER_STARTED}:${starter.worker}`)
+  if (keys.length === 0)
+    return []
+  const holders = unendedOf(db, events(db, { types: [WORKER_STARTED], keys, legacy: EITHER_JOURNAL, newestFirst: true }), starter)
+  return [...new Map(holders.map(holder => [`${holder.pid}:${holder.lstart}`, holder])).values()]
 }
 
 export function retiringProcessRuns(db: DatabaseSync, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): boolean {
-  return identityOf !== undefined && recordedOfTheQueue(db, kind, starter, identityOf).some(each => each.retiring)
+  return identityOf !== undefined && retiringOfTheQueue(db, kind, starter).some(holder => runsNow(holder, identityOf))
 }
 
 export function refusedForAHeldQueue(db: DatabaseSync, ts: string, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): string | null {
