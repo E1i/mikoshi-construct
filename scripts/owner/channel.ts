@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { isMachineBus } from '../core/bus-path.js'
+import { CARD_VARIABLE, windowModeOf } from '../core/session-marks.js'
 
 export const OWNER_CHANNEL_HOME = '.construct-owner'
 export const OWNER_ANSWERS = 'answers'
@@ -23,7 +24,16 @@ export interface Invoker {
 
 export const OWNER_ITSELF: Invoker = { card: null, window: null, session: null }
 
-function sessionNamed(invoker: Invoker): string | null {
+function named(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? ''
+  return trimmed === '' ? null : trimmed
+}
+
+export function invokerOf(env: NodeJS.ProcessEnv, session: string | null | undefined): Invoker {
+  return { card: named(env[CARD_VARIABLE]), window: windowModeOf(env), session: named(session) }
+}
+
+export function sessionNamed(invoker: Invoker): string | null {
   if (invoker.card !== null)
     return `the card session of #${invoker.card}`
   if (invoker.window !== null)

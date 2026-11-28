@@ -1129,7 +1129,12 @@ construct say "Q14: the second path."
 |---|---|---|
 | `<words>` | — | The owner's words. Quote them as one argument; several words are joined with single spaces. |
 
-Exit `0` when the file was written; `2` when no words were given, and nothing is written.
+Run from a window session (`MIKO_WINDOW`, `MIKO_LOOP_PID` or `MIKO_EXIT_REQUEST` set) or a card session
+(`CONSTRUCT_CARD` set), it refuses, names that session and writes nothing: such a session carries no owner
+identity, even when it relays the owner's chat words.
+
+Exit `0` when the file was written; `1` when it ran in a window or card session; `2` when no words
+were given. On `1` and `2` nothing is written.
 
 ## pnpm owner:answer
 

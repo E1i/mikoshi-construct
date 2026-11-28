@@ -3,9 +3,12 @@ import { spawn } from 'node:child_process'
 import { closeSync, openSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import { BUS_DB_VARIABLE } from '../core/bus-path.js'
+import { CARD_VARIABLE, WINDOW_VARIABLE } from '../core/session-marks.js'
 import { CLIENT_ENV_PREFIXES, compactWindowOverlay } from './client/claude/adapter.js'
 import { HOST_FAILURES, HostFaultPersists } from './host-fault.js'
 
+export { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../core/session-marks.js'
+export type { WindowMode } from '../core/session-marks.js'
 export { WIDE_VITEST_RULE } from './wide-vitest-guard.js'
 
 const PROXY_ENV_KEYS = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy']
@@ -44,28 +47,7 @@ export function reviewModelOf(env: NodeJS.ProcessEnv = process.env): string | un
   return model === undefined || model === '' ? undefined : model
 }
 
-export const CARD_VARIABLE = 'CONSTRUCT_CARD'
 export const CARD_SIZE_VARIABLE = 'CONSTRUCT_CARD_SIZE'
-export const WINDOW_VARIABLE = 'MIKO_WINDOW'
-export const WINDOW_MARK = '1'
-export const LOOP_PID_VARIABLE = 'MIKO_LOOP_PID'
-export const EXIT_REQUEST_VARIABLE = 'MIKO_EXIT_REQUEST'
-
-export type WindowMode = 'loop' | 'tab'
-
-const TAB_LAUNCHER_MARK: WindowMode = 'tab'
-
-function underTheLoop(env: NodeJS.ProcessEnv): boolean {
-  return env[WINDOW_VARIABLE] === WINDOW_MARK || Boolean(env[LOOP_PID_VARIABLE]) || Boolean(env[EXIT_REQUEST_VARIABLE])
-}
-
-export function windowModeOf(env: NodeJS.ProcessEnv): WindowMode | null {
-  if (env[CARD_VARIABLE])
-    return null
-  if (underTheLoop(env))
-    return 'loop'
-  return env[WINDOW_VARIABLE] === TAB_LAUNCHER_MARK ? TAB_LAUNCHER_MARK : null
-}
 
 export function witnessEnv(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const { FORCE_COLOR: _forced, CLICOLOR_FORCE: _clicolorForced, ...rest } = base

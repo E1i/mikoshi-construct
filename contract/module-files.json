@@ -837,6 +837,7 @@
     "scripts/tests/core/owner-commands.test.ts",
     "scripts/tests/core/pr-order.test.ts",
     "scripts/tests/core/projection-stale.test.ts",
+    "scripts/tests/core/session-marks.test.ts",
     "scripts/tests/core/verification.test.ts",
     "scripts/tests/dead-modules.test.ts",
     "scripts/tests/decisions/add.test.ts",
@@ -1673,7 +1674,8 @@
     "scripts/core/declared-events.ts",
     "scripts/core/errors.ts",
     "scripts/core/factory-paths.ts",
-    "scripts/core/generated-files.ts"
+    "scripts/core/generated-files.ts",
+    "scripts/core/session-marks.ts"
   ],
   "model": [
     "architecture/model.md",

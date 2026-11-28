@@ -11,7 +11,7 @@ import { isTTY } from '@clack/prompts'
 import { defineCommand, showUsage } from 'citty'
 import { busExpected, busPathOf } from '../scripts/core/bus-path.js'
 import { pnpmCommand } from '../scripts/core/owner-commands.js'
-import { ownerChannelOfBus, sayToOwnerChannel } from '../scripts/owner/channel.js'
+import { invokerOf, ownerChannelOfBus, sayToOwnerChannel, sessionNamed } from '../scripts/owner/channel.js'
 import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
 import { busReaderAt } from './commands/board/bus.js'
@@ -344,7 +344,7 @@ const atlas = withKnownFlags(defineCommand({
   },
 }), ROOT_META)
 
-export const SAY_EXIT = { said: 0, noWords: 2 } as const
+export const SAY_EXIT = { said: 0, refused: 1, noWords: 2 } as const
 
 const say = withKnownFlags(defineCommand({
   meta: { name: 'say', description: 'Write the owner\'s words, with the time, as one unused answer in the owner channel of this repository\'s bus (~/.construct-owner/answers for the machine bus, ~/.construct-owner/answers/<repo-id> for a repository bus), the channel an owner decision is accepted from' },
@@ -354,6 +354,12 @@ const say = withKnownFlags(defineCommand({
   },
   run({ args }) {
     const console = ui(args)
+    const session = sessionNamed(invokerOf(process.env, null))
+    if (session !== null) {
+      console.flatline(console.lore.sayRefusedInASession(session))
+      process.exitCode = SAY_EXIT.refused
+      return
+    }
     const words = args._.join(' ').trim()
     if (words === '') {
       console.flatline(console.lore.sayNeedsWords)

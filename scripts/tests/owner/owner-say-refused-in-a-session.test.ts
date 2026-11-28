@@ -6,10 +6,10 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../../core/session-marks.js'
 import { OWNER_CHANNEL_HOME, OWNER_ITSELF, ownerIdentityRefusal } from '../../owner/channel.js'
 import { invokerOf, REFUSED_EXIT, runOwnerSay } from '../../owner/say.js'
 import { SESSION_VARIABLE } from '../../ports/client/claude/adapter.js'
-import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../../ports/session.js'
 
 const REPO = path.join(import.meta.dirname, '..', '..', '..')
 const NOW = new Date('2026-11-29T09:00:00.000Z')
@@ -111,8 +111,38 @@ describe('the owner word comes only from the owner', () => {
     const home = scratch()
     const ran = run(ENTRY_POINTS['owner:say']!.file, [RELAYED], home, {})
     expect(ran.status, ran.stderr).toBe(0)
-    const channel = path.join(home, OWNER_CHANNEL_HOME, 'answers')
-    const words = readdirSync(channel, { recursive: true }).filter(name => String(name).endsWith('.md'))
-    expect(words).toHaveLength(1)
+    expect(wordsIn(home)).toHaveLength(1)
+  })
+})
+
+const CLI = 'src/cli.ts'
+const CLI_SAY = ['say', RELAYED, '--plain']
+
+const CLI_SESSIONS: Record<string, { marks: NodeJS.ProcessEnv, named: string }> = {
+  'a loop window session': { marks: { [WINDOW_VARIABLE]: '1' }, named: 'a loop window session' },
+  'a window session under the loop pid': { marks: { [LOOP_PID_VARIABLE]: '4242' }, named: 'a loop window session' },
+  'a tab window session': { marks: { [WINDOW_VARIABLE]: 'tab' }, named: 'a tab window session' },
+  'a card session': { marks: { [CARD_VARIABLE]: '2395' }, named: 'the card session of #2395' },
+}
+
+function wordsIn(home: string): string[] {
+  const channel = path.join(home, OWNER_CHANNEL_HOME, 'answers')
+  return existsSync(channel) ? readdirSync(channel, { recursive: true }).map(String).filter(name => name.endsWith('.md')) : []
+}
+
+describe('construct say, the second door to the owner channel', () => {
+  it.each(Object.entries(CLI_SESSIONS))('construct say run from %s exits refused, names it and leaves no owner channel', (_name, { marks, named }) => {
+    const home = scratch()
+    const ran = run(CLI, CLI_SAY, home, marks)
+    expect(ran.status, ran.stderr).toBe(REFUSED_EXIT)
+    expect(`${ran.stdout}${ran.stderr}`).toContain(`runs in ${named}, which carries no owner identity`)
+    expect(existsSync(path.join(home, OWNER_CHANNEL_HOME))).toBe(false)
+  })
+
+  it('construct say run by the owner in the owner\'s own shell writes one word', () => {
+    const home = scratch()
+    const ran = run(CLI, CLI_SAY, home, {})
+    expect(ran.status, ran.stderr).toBe(0)
+    expect(wordsIn(home)).toHaveLength(1)
   })
 })
