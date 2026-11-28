@@ -5,7 +5,7 @@ import { readdirSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { HOST_FAILURES } from '../ports/host-fault.js'
-import { HOST_THERMAL } from '../ports/host-thermal.js'
+import { MACHINE_THERMAL } from '../ports/host-thermal.js'
 import { userProcessCount } from '../ports/process-table.js'
 
 export interface HostVitals {
@@ -61,19 +61,59 @@ export const MACHINE_PROBE: VitalsProbe = {
   load: () => ({ busy: os.loadavg()[0] ?? 0, cores: os.availableParallelism() }),
   descriptors: ownDescriptors,
   failures: () => HOST_FAILURES.last(),
-  thermal: HOST_THERMAL,
+  thermal: MACHINE_THERMAL,
 }
 
-export function sampleVitals(probe: VitalsProbe = MACHINE_PROBE): HostVitals {
-  const load = probe.load()
-  return {
-    userProcesses: probe.userProcesses(),
-    maxProcPerUid: probe.maxProcPerUid(),
-    loadPerCore: load.cores > 0 ? load.busy / load.cores : 0,
-    descriptors: probe.descriptors(),
-    failures: probe.failures(),
-    thermal: probe.thermal.level(),
+export const PROCESS_COUNT_MS = 5 * 60_000
+
+export type VitalsStore = (at: Date, vitals: HostVitals) => void
+
+interface ProcessCount {
+  count: number | null
+  at: number
+}
+
+const UNREAD = Symbol('unread')
+
+export class VitalsSampler {
+  private maxProcPerUid: number | null | typeof UNREAD = UNREAD
+  private processes: ProcessCount | null = null
+
+  constructor(private readonly probe: VitalsProbe, private readonly now: () => number = Date.now, private readonly store: VitalsStore = () => {}) {}
+
+  sample(): HostVitals {
+    const at = this.now()
+    const load = this.probe.load()
+    const loadPerCore = load.cores > 0 ? load.busy / load.cores : 0
+    const thermal = this.probe.thermal.level()
+    const vitals: HostVitals = {
+      userProcesses: this.userProcesses(at, loadPerCore >= VITAL_LINES.loadPerCore || thermal === 'heavy'),
+      maxProcPerUid: this.maxProcessesPerUser(),
+      loadPerCore,
+      descriptors: this.probe.descriptors(),
+      failures: this.probe.failures(),
+      thermal,
+    }
+    this.store(new Date(at), vitals)
+    return vitals
   }
+
+  private maxProcessesPerUser(): number | null {
+    if (this.maxProcPerUid === UNREAD)
+      this.maxProcPerUid = this.probe.maxProcPerUid()
+    return this.maxProcPerUid
+  }
+
+  private userProcesses(at: number, crossed: boolean): number | null {
+    if (this.processes !== null && !crossed && at - this.processes.at < PROCESS_COUNT_MS)
+      return this.processes.count
+    this.processes = { count: this.probe.userProcesses(), at }
+    return this.processes.count
+  }
+}
+
+export function sampleVitals(probe: VitalsProbe): HostVitals {
+  return new VitalsSampler(probe).sample()
 }
 
 export function crossedVitals(vitals: HostVitals): Vital[] {

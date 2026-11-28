@@ -9,6 +9,8 @@ import { setTimeout as sleep } from 'node:timers/promises'
 export const MACHINE_DIR_VARIABLE = 'CONSTRUCT_MACHINE_DIR'
 export const MACHINE_LIMIT_FILE = 'limit.json'
 export const MACHINE_POLL_MS = 30_000
+export const MACHINE_VITALS_FILE = 'vitals.json'
+export const VITALS_FRESH_MS = 2 * 60_000
 
 const CORES_PER_DEFAULT_SESSION = 4
 const DEFAULT_LOAD_PER_CORE = 1
@@ -56,6 +58,11 @@ export interface MachineHold {
   live: number
   limit: number
   load?: LoadReading
+}
+
+export interface MachineVitals {
+  at: string
+  vitals: Readonly<Record<string, unknown>>
 }
 
 export type MachineClaim = { kind: 'claimed' } | { kind: 'refused', hold: MachineHold }
@@ -134,6 +141,14 @@ export class MachineSessions {
 
   free(): number {
     return this.overload() === null ? Math.max(0, this.limit() - this.live()) : 0
+  }
+
+  vitals(): MachineVitals | null {
+    const stored = readJson<Partial<MachineVitals>>(path.join(this.dir, MACHINE_VITALS_FILE))
+    if (stored === null || typeof stored.at !== 'string' || typeof stored.vitals !== 'object' || stored.vitals === null)
+      return null
+    const age = this.now().getTime() - Date.parse(stored.at)
+    return age <= VITALS_FRESH_MS ? { at: stored.at, vitals: stored.vitals } : null
   }
 
   claim(claimant: MachineClaimant, pid: number = process.pid): MachineClaim {
@@ -245,6 +260,15 @@ export function machineDir(env: NodeJS.ProcessEnv = process.env, home: string = 
 
 export function machineSessions(exists: ProcessExists, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir(), load: MachineLoad = MEASURED_LOAD): MachineSessions {
   return new MachineSessions(machineDir(env, home), sessionLiveness(exists), os.availableParallelism(), () => new Date(), load)
+}
+
+export function machineVitalsWriter(dir: () => string = machineDir): (at: Date, vitals: object) => void {
+  return (at, vitals) => {
+    try {
+      writeAtomically(path.join(dir(), MACHINE_VITALS_FILE), { at: at.toISOString(), vitals })
+    }
+    catch {}
+  }
 }
 
 export function busNameOf(busPath: string): string {

@@ -43,9 +43,19 @@ export function hostThermal(platform: NodeJS.Platform = process.platform, adapte
   }
 }
 
-export const HOST_THERMAL: HostThermal = hostThermal()
+export const MACHINE_THERMAL: HostThermal = hostThermal()
 
 export const UNREAD_THERMAL: HostThermal = { level: () => 'unknown' }
+
+export const HOST_THERMAL: HostThermal = UNREAD_THERMAL
+
+export function thermalLevelOf(value: unknown): ThermalLevel | null {
+  return THERMAL_LEVELS.find(level => level === value) ?? null
+}
+
+export function sampledThermal(stored: () => unknown, unsampled: HostThermal): HostThermal {
+  return { level: () => thermalLevelOf(stored()) ?? unsampled.level() }
+}
 
 export function fixedThermal(level: ThermalLevel): HostThermal {
   return { level: () => level }
