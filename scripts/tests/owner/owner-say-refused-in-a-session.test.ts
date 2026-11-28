@@ -57,6 +57,14 @@ describe('the owner word comes only from the owner', () => {
     expect(ownerIdentityRefusal('owner:say', invoker)).toContain('carries no owner identity')
   })
 
+  it.each([
+    ['a card session', SESSIONS['a card session']!.invoker, 'the card session of #2395'],
+    ['a loop window session', SESSIONS['a loop window session']!.invoker, 'a loop window session'],
+    ['an agent session', SESSIONS['an agent session with no window or card mark']!.invoker, 'the agent session agent-1'],
+  ])('the refusal for %s names that session', (_name, invoker, named) => {
+    expect(ownerIdentityRefusal('owner:say', invoker)).toContain(`it runs in ${named},`)
+  })
+
   it('the owner\'s own shell carries no session mark and is not refused', () => {
     expect(invokerOf({}, undefined)).toEqual(OWNER_ITSELF)
     expect(invokerOf({ [CARD_VARIABLE]: ' ', [WINDOW_VARIABLE]: '' }, '  ')).toEqual(OWNER_ITSELF)
@@ -85,6 +93,16 @@ describe('the owner word comes only from the owner', () => {
     const home = scratch()
     const ran = run(file, args, home, { [SESSION_VARIABLE]: 'card-1', [CARD_VARIABLE]: '2395' })
     expect(ran.status, ran.stderr).toBe(REFUSED_EXIT)
+    expect(`${ran.stdout}${ran.stderr}`).toContain('the card session of #2395')
+    expect(existsSync(path.join(home, OWNER_CHANNEL_HOME))).toBe(false)
+    expect(existsSync(path.join(home, 'bus.db'))).toBe(false)
+  })
+
+  it.each(Object.entries(ENTRY_POINTS))('%s run from an agent session with no window or card mark exits refused and writes nothing', (_command, { file, args }) => {
+    const home = scratch()
+    const ran = run(file, args, home, { [SESSION_VARIABLE]: 'agent-1' })
+    expect(ran.status, ran.stderr).toBe(REFUSED_EXIT)
+    expect(`${ran.stdout}${ran.stderr}`).toContain('the agent session agent-1')
     expect(existsSync(path.join(home, OWNER_CHANNEL_HOME))).toBe(false)
     expect(existsSync(path.join(home, 'bus.db'))).toBe(false)
   })
