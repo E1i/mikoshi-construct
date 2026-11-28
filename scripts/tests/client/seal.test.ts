@@ -25,6 +25,7 @@ interface Carrier {
 }
 
 const GOLDEN_PIN_TESTS = [
+  'bus/answer-fresh-past-spend-warn',
   'bus/answer-node',
   'bus/answer-queue',
   'bus/answerer',
@@ -99,7 +100,7 @@ const CARRIERS: readonly Carrier[] = [
   { path: 'src/commands/attach/carriers.ts', reason: 'C12: ai claude in the attach plan; moves to clientconfig in 0.47, record 0060' },
   { path: 'src/commands/attach/daemon-commands.ts', reason: 'names the settings files a daemon command is granted in, beside the daemon-command key (D-717)' },
   { path: 'src/commands/attach/settings.ts', reason: 'writes the guard into the settings file attach owns, with the project variable' },
-  { path: 'src/commands/cost/claude-code.ts', reason: 'the CostSource of this runtime reads its session files' },
+  { path: 'src/client-record.ts', reason: 'the directory of the client\'s session files, which the CostSource of this runtime and liveness read (D-916)' },
   { path: 'src/commands/cost/runtime.ts', reason: 'the variables that name the runtime a cost report reads' },
   { path: 'src/commands/doctor/factory.ts', reason: 'doctor names the settings files and the command that opens a window' },
   { path: 'src/commands/init.ts', reason: 'the claude AI target and review provider are init options, and it merges the settings file' },

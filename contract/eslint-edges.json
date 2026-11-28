@@ -13,6 +13,7 @@
     "src/client-record.ts": [],
     "src/commands": [
       "card",
+      "client-record",
       "detect",
       "manifest",
       "materialize",

@@ -1,8 +1,9 @@
 import type { Lore } from '../../ui/lore.js'
 import type { BusDb } from '../cost/bus.js'
+import { withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
 import { EITHER_JOURNAL, lastPer, latest } from '../../../scripts/core/card-readings.js'
 import { LEASES_DRAINING, RESTARTED } from '../../../scripts/core/events.js'
-import { withReadOnlyBus } from '../cost/bus.js'
+import { openReadOnlyBus } from '../cost/bus.js'
 import { SHORT_SHA } from './bus.js'
 
 export interface BoardDrain {
@@ -35,7 +36,7 @@ export function openDrains(db: BusDb, now: Date): BoardDrain[] {
 
 export function drainsAt(file: string, now: Date): BoardDrain[] {
   try {
-    return withReadOnlyBus(file, db => openDrains(db, now))
+    return withReadOnlyBus(openReadOnlyBus, file, db => openDrains(db, now))
   }
   catch {
     return []

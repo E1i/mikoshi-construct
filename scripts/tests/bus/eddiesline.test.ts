@@ -206,7 +206,7 @@ describe('the answer session at the context warn', () => {
     mkdirSync(path.dirname(answerHandoffPath(worktree)), { recursive: true })
     const answers = path.join(root, 'answers')
     const lease = questionOn(made, 1705, worktree)()
-    const contexts = new Map<string, number>()
+    const contexts = new Map<string, number>([['card-session', 40_000]])
     const sessions = ['fresh-session']
     const prompts: string[] = []
     const pushedAfter: string[] = []
