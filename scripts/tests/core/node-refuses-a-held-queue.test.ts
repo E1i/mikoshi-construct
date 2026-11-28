@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, GENERATION_ENDED, TASK_LEASED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
 import { recordWorkerIdentity } from '../../core/handover.js'
-import { QUEUE_HELD } from '../../core/lease.js'
+import { leaseNext, QUEUE_HELD, slotsHeldInHandover } from '../../core/lease.js'
 import { GENERATION_VARIABLE, Node, NodeRefused, QueueHeld } from '../../core/node.js'
 import { QUEUE_ACTOR, queueTask } from '../../core/queue.js'
 import { BusRead } from '../../ports/bus-read.js'
@@ -161,5 +161,25 @@ describe('a node refuses to start while another live process holds its queue', (
     expect(queueTask(exited, HOLDER_STARTED, MERGE_TASK)).toBe(true)
     await start(new MergeNode(exited, 'after-handover', STARTER_PID, new Set(), NEW_GENERATION, HOLDER_STARTED, [OPEN_PULL]))
     expect(leasedBy(exited)).toEqual(['worker:merge:after-handover'])
+  })
+
+  it('a retiring holder that still holds a lease closes every slot of the inline queue, though its process no longer answers to its identity', () => {
+    const slots = 3
+    const starter = { worker: 'worker:merge:starter', pid: STARTER_PID, generation: NEW_GENERATION }
+    const db = bus()
+    holderRunning(db)
+    expect(queueTask(db, HOLDER_STARTED, MERGE_TASK)).toBe(true)
+    expect(leaseNext(db, [OPEN_PULL], HOLDER_STARTED, 'merge', HOLDER)).not.toBeNull()
+    holderRetiring(db)
+
+    expect(slotsHeldInHandover(db, 'merge', slots, starter, () => null)).toBe(slots)
+    expect(slotsHeldInHandover(db, 'merge', slots, starter, undefined)).toBe(slots)
+    expect(slotsHeldInHandover(db, 'merge', slots, starter, asked => asked === HOLDER_PID ? { lstart: REUSED_START } : null)).toBe(slots)
+
+    const idle = bus()
+    holderRunning(idle)
+    holderRetiring(idle)
+    expect(slotsHeldInHandover(idle, 'merge', slots, starter, () => null)).toBe(0)
+    expect(slotsHeldInHandover(idle, 'merge', slots, starter, asked => asked === HOLDER_PID ? { lstart: HOLDER_STARTED } : null)).toBe(slots)
   })
 })
