@@ -10,7 +10,7 @@ import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessRecordOnHead, WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
-import type { DialogPart } from './board-page/sections.js'
+import type { DialogPart, Viewing } from './board-page/sections.js'
 import type { AgentWords, EddiesLimits, EventSlices, Gauges, SessionView } from './board-page/session-card.js'
 import type { BoardWarning, SessionContext } from './board-warnings.js'
 import type { CardChain } from './card-chain.js'
@@ -58,7 +58,7 @@ import { busFresh, busPanel, pulseAgeMs } from './board-page/bus-panel.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, warningsStrip } from './board-page/live-cards.js'
 import { mikoBay, mikoPanel } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
-import { BOARD_STAMP_FILE, BuildCursor, CardCache, SECTION_FILE_PREFIX, SectionWriter } from './board-page/sections.js'
+import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
 import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
 import { cardChain } from './card-chain.js'
@@ -1128,10 +1128,10 @@ function sectionsOf(data: BoardData, dialogs: readonly DialogPart[]): Map<string
   return new Map([...Object.entries(data.slots).filter(([name]) => name !== 'dialogs'), ...dialogs.map(([dialog, html]): [string, string] => [`${DIALOG_PREFIX}${dialog}`, html])])
 }
 
-export function boardProjection(db: DatabaseSync, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}): BoardProjection {
+export function boardProjection(db: DatabaseSync, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED): BoardProjection {
   const [dir, file, dataFile] = [path.dirname(busPath), path.join(path.dirname(busPath), BOARD_FILE), path.join(path.dirname(busPath), BOARD_DATA_FILE)]
-  let shell = existsSync(file) ? readFileSync(file, 'utf8') : null
-  const [cursor, cards, sections] = [new BuildCursor(db), new CardCache<CardDetail>(), new SectionWriter(dir, { write: (to, text) => writeBoardPage(to, text, files), remove: files.remove, list: files.list })]
+  const [shell, whole] = [new LastValue(existsSync(file) ? readFileSync(file, 'utf8') : null), new LastValue(null)]
+  const [cursor, cards, sections] = [new BuildCursor(db, viewing), new CardCache<CardDetail>(), new SectionWriter(dir, { write: (to, text) => writeBoardPage(to, text, files), remove: files.remove, list: files.list })]
   let stamp: Omit<BoardData, 'written' | 'slots'> = { tickMs, pulse: null, waits: [], filters: [], alarms: [], hashes: {} }
   return {
     file,
@@ -1145,11 +1145,11 @@ export function boardProjection(db: DatabaseSync, busPath: string, tickMs: numbe
           const dialogs = dialogParts(page, cards.dialogOf(plan, [...page.details.keys()]), made)
           const data = boardData(page, dialogs)
           const hashes = sections.write(sectionsOf(data, dialogs))
-          if (plan.kind === 'full')
+          if (plan.kind === 'full' && whole.moved(JSON.stringify({ hashes, filters: data.filters, alarms: data.alarms })))
             writeBoardPage(dataFile, boardDataScript({ ...data, hashes }), files)
           const next = renderShell(page.version, tickMs)
-          if (next !== shell)
-            writeBoardPage(file, shell = next, files)
+          if (shell.moved(next))
+            writeBoardPage(file, next, files)
           cards.keep(page.details, made)
           stamp = { tickMs, pulse: data.pulse, waits: data.waits, filters: data.filters, alarms: data.alarms, hashes }
         }
@@ -1175,7 +1175,7 @@ export interface BoardBeatWriter { record: (ts: string) => boolean, staleTicks: 
 
 export function readOnlyBoardProjection(busPath: string, periodMs: number, beat: (writer: BoardBeatWriter) => () => void = () => () => {}): ReadOnlyBoard {
   const [db, beats] = [openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS }), openBoardBeatWriter(busPath)]
-  return { projection: boardProjection(db, busPath, periodMs, DISK_FILES, HANDOFF_FILE, mainUpToDateOfThisRepository(), beat({ record: ts => recordBoardBeat(beats, ts), staleTicks: BOARD_STALE_TICKS })), close: () => [db, beats].forEach(open => open.close()) }
+  return { projection: boardProjection(db, busPath, periodMs, DISK_FILES, HANDOFF_FILE, mainUpToDateOfThisRepository(), beat({ record: ts => recordBoardBeat(beats, ts), staleTicks: BOARD_STALE_TICKS }), viewedOnDisk(path.dirname(busPath), path.join(path.dirname(busPath), BOARD_STAMP_FILE))), close: () => [db, beats].forEach(open => open.close()) }
 }
 
 export interface StartedBoardTimer { file: string, dataFile: string, stop: () => Promise<void> }

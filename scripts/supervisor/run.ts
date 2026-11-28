@@ -28,7 +28,7 @@ import { busContract, busProjections, cardTransitions, clientAdapterOfTheBus, co
 import { DeadEnds } from './dead-ends.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { sessionLifeIn } from './recorded-worker.js'
-import { REDUCER_PERIOD_MS, REDUCER_PREFIX, ReducerPass, startReducerLoop } from './reducer-loop.js'
+import { eventsNotifier, REDUCER_PERIOD_MS, REDUCER_PREFIX, ReducerPass, startReducerLoop } from './reducer-loop.js'
 import { StalledSessions } from './stalled-sessions.js'
 import { stampLogOutput } from './stamp.js'
 
@@ -252,7 +252,7 @@ export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () 
     for (const outcome of requests.run())
       log(`${REDUCER_PREFIX}${WINDOW_REQUEST} ${outcome.request} ${outcome.kind}: ${outcome.detail}`)
   }
-  return new ReducerPass(db, projections, clock, answer, quietMs)
+  return new ReducerPass(db, projections, clock, answer, quietMs, eventsNotifier(busPath, log))
 }
 
 export type ReducerPlacement = 'inline' | 'own-thread'
