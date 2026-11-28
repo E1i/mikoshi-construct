@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { withReadOnlyBus } from '../../scripts/core/bus-readings.js'
 import { PROCESS_HEARTBEAT } from '../../scripts/core/events.js'
 import { ANSWER_SOURCE } from '../../scripts/core/inbox.js'
 import { Node } from '../../scripts/core/node.js'
@@ -20,7 +21,7 @@ import { requestFromWindow, WindowRequests } from '../../scripts/window/window-r
 import { busReaderAt, latestCardEvents, openTasks, SESSION_SHOWN_MINUTES, SUBAGENT_SHOWN_HOURS } from '../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { flowLines } from '../../src/commands/board/screens.js'
-import { withReadOnlyBus } from '../../src/commands/cost/bus.js'
+import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { runMove } from '../../src/commands/intake/move.js'
 import { PLAIN_LORE } from '../../src/ui/lore.js'
@@ -429,7 +430,7 @@ describe('the board bus reader', () => {
         { ts: ago(HOUR), type: 'netwatch.tick', card: null, payload: '{}' },
       ],
     })
-    const { tasks, events } = withReadOnlyBus(file, db => ({ tasks: openTasks(BOARD_BUS, db), events: latestCardEvents(BOARD_BUS, db, 2) }))
+    const { tasks, events } = withReadOnlyBus(openReadOnlyBus, file, db => ({ tasks: openTasks(BOARD_BUS, db), events: latestCardEvents(BOARD_BUS, db, 2) }))
     expect(tasks.map(task => [task.queue, task.card, task.state])).toEqual([['review', 7, 'leased'], ['answer', 8, 'queued']])
     expect([...events.keys()]).toEqual([7, 8])
     expect(events.get(7)!.map(event => event.type)).toEqual(['card.launched', 'pr.observed'])

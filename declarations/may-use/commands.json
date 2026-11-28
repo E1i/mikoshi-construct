@@ -1,6 +1,6 @@
 {
   "module": "commands",
-  "may_use": ["card", "detect", "manifest", "materialize", "model", "presets", "sync", "ui", "version"],
+  "may_use": ["card", "client-record", "detect", "manifest", "materialize", "model", "presets", "sync", "ui", "version"],
   "may_use_factory": [
     "core/bus-path.js",
     "core/bus-readings.js",
