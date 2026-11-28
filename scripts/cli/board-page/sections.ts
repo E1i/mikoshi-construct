@@ -11,8 +11,16 @@ export const FULL_BUILD_MS = 60_000
 export const CARD_BUILD_EVENT_LIMIT = 500
 const SECTION_HASH_DIGITS = 16
 const SECTION_FILE = /^board-section-(.+)\.js$/
+export const DIALOG_FILE_PREFIX = 'board-dialog-'
+const DIALOG_FILE = /^board-dialog-(.+)\.js$/
 
 export type DialogPart = readonly [string, string]
+
+export interface ScriptKind {
+  fileOf: (dir: string, name: string) => string
+  pattern: RegExp
+  script: (name: string, mark: string, html: string) => string
+}
 
 export interface BuildPlan {
   kind: 'none' | 'cards' | 'full'
@@ -38,6 +46,17 @@ export function sectionHash(html: string): string {
 export function sectionScript(name: string, hash: string, html: string): string {
   return `window.BOARD_SECTION(${JSON.stringify(name)}, ${JSON.stringify(hash)}, ${JSON.stringify(html)})\n`
 }
+
+export function dialogFileOf(dir: string, name: string): string {
+  return path.join(dir, `${DIALOG_FILE_PREFIX}${name}.js`)
+}
+
+export function dialogScript(name: string, html: string): string {
+  return `(window.BOARD_DIALOGS = window.BOARD_DIALOGS || {})[${JSON.stringify(name)}] = ${JSON.stringify(html)}\n`
+}
+
+export const SECTION_SCRIPTS: ScriptKind = { fileOf: sectionFileOf, pattern: SECTION_FILE, script: sectionScript }
+export const DIALOG_SCRIPTS: ScriptKind = { fileOf: dialogFileOf, pattern: DIALOG_FILE, script: (name, _mark, html) => dialogScript(name, html) }
 
 export const SERVICE_EVENTS: ReadonlySet<string> = new Set([SESSION_HEARTBEAT, CARD_PULSE, WINDOW_HEARTBEAT, PROCESS_HEARTBEAT, BUS_PULSE, NETWATCH_SKIPPED, REDUCED, NODE_DETECTED, NODE_EQUIVALENCE, TASK_RENEWED])
 export const SERVICE_SCAN_LIMIT = 20 * CARD_BUILD_EVENT_LIMIT
@@ -139,14 +158,14 @@ export class SectionWriter {
   private readonly held = new Map<string, string>()
   private swept = false
 
-  constructor(private readonly dir: string, private readonly files: SectionFiles) {}
+  constructor(private readonly dir: string, private readonly files: SectionFiles, private readonly kind: ScriptKind = SECTION_SCRIPTS) {}
 
   write(sections: ReadonlyMap<string, string>): Record<string, string> {
     const hashes = new Map([...sections].map(([name, html]) => [name, sectionHash(html)]))
     for (const [name, html] of [...sections].filter(([name]) => this.held.get(name) !== hashes.get(name)))
-      this.files.write(sectionFileOf(this.dir, name), sectionScript(name, hashes.get(name)!, html))
+      this.files.write(this.kind.fileOf(this.dir, name), this.kind.script(name, hashes.get(name)!, html))
     for (const name of this.leftOver(sections))
-      this.files.remove?.(sectionFileOf(this.dir, name))
+      this.files.remove?.(this.kind.fileOf(this.dir, name))
     this.held.clear()
     hashes.forEach((hash, name) => this.held.set(name, hash))
     this.swept = true
@@ -154,7 +173,7 @@ export class SectionWriter {
   }
 
   private leftOver(sections: ReadonlyMap<string, string>): string[] {
-    const known = this.swept ? [...this.held.keys()] : (this.files.list?.(this.dir) ?? []).flatMap(file => SECTION_FILE.exec(file)?.slice(1, 2) ?? [])
+    const known = this.swept ? [...this.held.keys()] : (this.files.list?.(this.dir) ?? []).flatMap(file => this.kind.pattern.exec(file)?.slice(1, 2) ?? [])
     return known.filter(name => !sections.has(name))
   }
 }
