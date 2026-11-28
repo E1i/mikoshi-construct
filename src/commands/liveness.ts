@@ -1,9 +1,10 @@
+import type { ReadOnlyBus } from '../../scripts/core/bus-readings.js'
 import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { latestOfEachType } from '../../scripts/core/bus-readings.js'
 import { WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
-import { withReadOnlyBus } from './cost/bus.js'
-import { claudeProjectsDir, projectKey } from './cost/claude-code.js'
+import { claudeProjectsDirUnder, projectKey } from '../client-record.js'
 
 export const WINDOW_SILENT_MS = 20 * 60_000
 
@@ -16,18 +17,18 @@ export interface FactoryLiveness {
 
 const EVENTS_TABLE = `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'`
 
-function newestWindowBeat(busFile: string): string | null {
+function newestWindowBeat(busFile: string, readOnly: ReadOnlyBus): string | null {
   if (!existsSync(busFile))
     return null
-  return withReadOnlyBus(busFile, (db) => {
+  return readOnly(busFile, (db) => {
     if (db.prepare(EVENTS_TABLE).get() === undefined)
       return null
     return latestOfEachType(db, [WINDOW_HEARTBEAT])[0]?.at ?? null
   })
 }
 
-export function factoryLiveness(busFile: string, nowMs: number): FactoryLiveness {
-  const lastBeat = newestWindowBeat(busFile)
+export function factoryLiveness(busFile: string, nowMs: number, readOnly: ReadOnlyBus): FactoryLiveness {
+  const lastBeat = newestWindowBeat(busFile, readOnly)
   const fresh = lastBeat !== null && nowMs - Date.parse(lastBeat) <= WINDOW_SILENT_MS
   return { state: fresh ? 'live' : 'offline', lastBeat }
 }
@@ -49,7 +50,7 @@ export function transcriptReaderIn(projectsDir: string): TranscriptReader {
   }
 }
 
-export const clientTranscriptReader: TranscriptReader = (worktree, session) => transcriptReaderIn(claudeProjectsDir())(worktree, session)
+export const clientTranscriptReader: TranscriptReader = (worktree, session) => transcriptReaderIn(claudeProjectsDirUnder(homedir()))(worktree, session)
 
 export interface TimedAction {
   id: string | null
