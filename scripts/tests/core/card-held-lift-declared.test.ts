@@ -1,0 +1,92 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { RequestContext } from '../../window/requests/context.js'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cardHoldOf, liftableHolds } from '../../core/card-hold.js'
+import { appendEvent } from '../../core/db.js'
+import { CARD_ADMITTED, CARD_HELD, MERGE_DONE } from '../../core/events.js'
+import { queueTask } from '../../core/queue.js'
+import { reduce } from '../../core/reducer.js'
+import { busProjections, openComposedBus, orderAndShardTermTicks } from '../../supervisor/composition.js'
+import { holdFor } from '../../window/requests/hold.js'
+import { requestOf } from '../../window/window-requests.js'
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const TS = '2026-11-29T08:00:00.000Z'
+const CARD = 2142
+const NAMED_IN_THE_REASON = 2290
+const NAMED_BY_THE_FLAG = 2291
+
+const buses: DatabaseSync[] = []
+let sequence = 0
+
+afterEach(() => {
+  for (const db of buses.splice(0))
+    db.close()
+})
+
+function bus(): DatabaseSync {
+  const db = openComposedBus(':memory:')
+  buses.push(db)
+  appendEvent(db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `fixture:${CARD}:admitted`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1' }, legacy: false })
+  queueTask(db, TS, { queue: 'launch', cardId: CARD })
+  reduce(db, 'pending', busProjections())
+  return db
+}
+
+function held(db: DatabaseSync, argv: readonly string[]): void {
+  sequence += 1
+  const payload = requestOf(['hold', '--card', String(CARD), ...argv])
+  expect(payload).not.toBeNull()
+  const context = { db, now: () => TS } as unknown as RequestContext
+  expect(holdFor(context, sequence, payload!, CARD_HELD)).toMatchObject({ done: true })
+  reduce(db, 'pending', busProjections())
+}
+
+function heldBeforeTheLiftWasData(db: DatabaseSync, reason: string): void {
+  sequence += 1
+  appendEvent(db, { ts: TS, type: CARD_HELD, actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `fixture:${CARD_HELD}:${sequence}`, payload: { request: sequence, reason }, legacy: false })
+  reduce(db, 'pending', busProjections())
+}
+
+function merged(db: DatabaseSync, card: number): string[] {
+  sequence += 1
+  appendEvent(db, { ts: TS, type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: card, pr: null, head: null, dedupeKey: `fixture:${MERGE_DONE}:${sequence}`, payload: {}, legacy: false })
+  reduce(db, 'pending', busProjections())
+  const lines = orderAndShardTermTicks(db, REPO_ROOT).step()
+  reduce(db, 'pending', busProjections())
+  return lines.filter(line => line.includes('hold '))
+}
+
+function heldLift(db: DatabaseSync): unknown {
+  return (db.prepare(`SELECT payload FROM events WHERE type = '${CARD_HELD}' ORDER BY id DESC LIMIT 1`).get() as { payload: string }).payload
+}
+
+describe('a hold lifts on the card its declared lift names and never on a card its reason names', () => {
+  it('hold --reason naming #A with --until-merged #B stays held when #A merges and lifts when #B merges', () => {
+    const db = bus()
+    held(db, ['--reason', `wait until #${NAMED_IN_THE_REASON} merges`, '--until-merged', `#${NAMED_BY_THE_FLAG}`])
+    expect(JSON.parse(heldLift(db) as string)).toMatchObject({ reason: `wait until #${NAMED_IN_THE_REASON} merges`, lift: { on: ['card-merged'], card: NAMED_BY_THE_FLAG } })
+    expect(liftableHolds(db).find(hold => hold.card === CARD)?.lift).toEqual({ on: ['card-merged'], card: NAMED_BY_THE_FLAG })
+
+    expect(merged(db, NAMED_IN_THE_REASON)).toEqual([])
+    expect(cardHoldOf(db, CARD)).not.toBeNull()
+
+    expect(merged(db, NAMED_BY_THE_FLAG)).toEqual([expect.stringMatching(new RegExp(`hold \\d+ #${CARD} lifted: card #${NAMED_BY_THE_FLAG} merged`))])
+    expect(cardHoldOf(db, CARD)).toBeNull()
+  })
+
+  it.each([
+    `until #${NAMED_IN_THE_REASON} merges`,
+    `hold until #${NAMED_IN_THE_REASON} is merged`,
+    `do not resume until #${NAMED_IN_THE_REASON} merges and the owner re-reads it`,
+  ])('a hold with no declared lift whose reason reads %j is not released when that card merges', (reason) => {
+    for (const place of [heldBeforeTheLiftWasData, (db: DatabaseSync, text: string) => held(db, ['--reason', text])]) {
+      const db = bus()
+      place(db, reason)
+      expect(liftableHolds(db)).toEqual([])
+      expect(merged(db, NAMED_IN_THE_REASON)).toEqual([])
+      expect(cardHoldOf(db, CARD)).toBe(`card #${CARD} is held for the owner: ${reason}`)
+    }
+  })
+})

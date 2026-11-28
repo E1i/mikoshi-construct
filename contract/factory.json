@@ -1,6 +1,6 @@
 {
   "bus": {
-    "busVersion": 6,
+    "busVersion": 7,
     "events": {
       "answer.step": {
         "complete": true,
@@ -174,6 +174,7 @@
       "card.held": {
         "complete": true,
         "keys": [
+          "lift",
           "reason",
           "request",
           "takeover"
@@ -5115,7 +5116,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "card": [
             1,
@@ -5139,7 +5141,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "card": [
             1,
@@ -5177,7 +5180,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "card": [
             1,
@@ -5205,7 +5209,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "card": [
             1,
@@ -5237,7 +5242,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "card": [
             1,
@@ -5263,7 +5269,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "card": [
             1,
@@ -5286,7 +5293,8 @@
             3,
             4,
             5,
-            6
+            6,
+            7
           ],
           "card": [
             1,
@@ -5296,7 +5304,7 @@
         }
       }
     },
-    "nodesVersion": 5
+    "nodesVersion": 6
   },
   "overlaps": {
     "answer-duties": {
