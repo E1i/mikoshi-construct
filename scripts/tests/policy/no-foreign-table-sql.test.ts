@@ -7,13 +7,14 @@ import { describe, expect, it } from 'vitest'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const CONFIG_URL = pathToFileURL(path.join(REPO_ROOT, 'eslint.config.mjs')).href
-const { FOREIGN_TABLE_SQL_POLICY, TABLE_NAME_CONSTANTS } = await import(CONFIG_URL) as {
+const { FOREIGN_TABLE_SQL_POLICY, JOURNAL_HISTORY_REPLAYS, TABLE_NAME_CONSTANTS } = await import(CONFIG_URL) as {
   FOREIGN_TABLE_SQL_POLICY: Linter.Config[]
+  JOURNAL_HISTORY_REPLAYS: Record<string, string>
   TABLE_NAME_CONSTANTS: Record<string, string>
 }
 
 const RULE = 'tables/no-foreign-table-sql'
-const EXCEPTED = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/quality/foreign-table-sql-excepted.json'), 'utf8')) as string[]
+const EXCEPTED = Object.keys(JOURNAL_HISTORY_REPLAYS)
 const TABLE_OWNERS = JSON.parse(readFileSync(path.join(REPO_ROOT, 'scripts/quality/table-owners.json'), 'utf8')) as Record<string, string>
 const DECLARED_MODULES = readdirSync(path.join(REPO_ROOT, 'declarations/modules')).map(file => path.basename(file, '.json'))
 const MODULE_FILES = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
@@ -87,8 +88,8 @@ describe('a SQL literal reaches a bus table only from the module that owns it', 
     expect(clean).toEqual([])
   }, WHOLE_LIST_MS)
 
-  it('the report replay stays listed by name: it inserts into events of openBus(\':memory:\'), a throwaway replay copy and never the bus file (write-scan separate store report-replay)', () => {
-    expect(EXCEPTED).toContain(THE_REPORT_REPLAY)
+  it('the report replay stays excepted by name, with its reason: it inserts into events of openBus(\':memory:\'), a throwaway replay copy and never the bus file (write-scan separate store report-replay)', () => {
+    expect(JOURNAL_HISTORY_REPLAYS[THE_REPORT_REPLAY]).toContain('report-replay')
   })
 
   it('every table has an owner among the declared modules, and every table-name constant names a table of the map', () => {
