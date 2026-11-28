@@ -1,15 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { HolderReading } from '../core/lease.js'
+import type { WorkerIdentity } from '../core/node.js'
 import type { RunningProcess } from './bg.js'
+import process from 'node:process'
 import { appendEvent } from '../core/db.js'
-import { GENERATION_ENDED, RESTARTED, TASK_EXPIRED, WORKER_RETIRING, WORKER_STARTED } from '../core/events.js'
-import { HOLDER_DEAD, HOLDER_UNPROVEN, LEASE_MS, WORKER_HUNG } from '../core/lease.js'
+import { BOARD_ALARM, GENERATION_ENDED, RESTARTED, TASK_EXPIRED, WORKER_RETIRING, WORKER_STARTED } from '../core/events.js'
+import { HOLDER_DEAD, HOLDER_UNPROVEN, LEASE_MS, leasedBy, QUEUE_HELD, retireHolders, WORKER_HUNG, workerRetiring } from '../core/lease.js'
 import { matchingEvents, UNHANDED } from '../core/node.js'
 import { QUEUE_ACTOR } from '../core/queue.js'
 import { payloadOf } from '../core/stored.js'
 import { PREFIX } from './bg.js'
 import { childrenNotEnded, recordedWorkers } from './recorded-worker.js'
-import { ROUND_WORKERS } from './workers.js'
+import { ROUND_WORKERS, WORKERS } from './workers.js'
 
 export const DRAIN_LIMIT_MS = LEASE_MS
 export const DRAIN_WHY = 'drain'
@@ -74,8 +76,36 @@ export function overdueInlineWorkers(db: DatabaseSync, nowMs: number, lives: Liv
   })
 }
 
+export interface SupersededProcess {
+  node: string
+  pid: number
+  generation: string
+  workers: readonly WorkerIdentity[]
+}
+
+const nodeOf = (worker: string): string => worker.split(':')[1] ?? ''
+
+function heldQueueClaims(db: DatabaseSync, handed: string | null): Set<string> {
+  if (handed === null)
+    return new Set()
+  return new Set(recorded(db, BOARD_ALARM).filter(({ payload }) => payload.reason === QUEUE_HELD && payload.cause === handed && typeof payload.worker === 'string').map(({ payload }) => String(payload.worker)))
+}
+
+export function supersededProcesses(db: DatabaseSync, lives: Lives | null, handed: string | null = null, self: number = process.pid): SupersededProcess[] {
+  if (lives === null)
+    return []
+  const living = recordedWorkers(db).filter(worker => (WORKERS as readonly string[]).includes(nodeOf(worker.worker)) && worker.pid !== self && lives(worker))
+  const claimed = heldQueueClaims(db, handed)
+  const newest = new Map(living.map(worker => [nodeOf(worker.worker), worker.pid]))
+  const superseded = living.filter(worker => newest.get(nodeOf(worker.worker)) !== worker.pid || (claimed.has(worker.worker) && worker.generation !== handed))
+  const byProcess = new Map<number, WorkerIdentity[]>()
+  for (const worker of superseded)
+    byProcess.set(worker.pid, [...byProcess.get(worker.pid) ?? [], worker])
+  return [...byProcess.values()].map(workers => ({ node: nodeOf(workers[0]!.worker), pid: workers[0]!.pid, generation: workers[0]!.generation, workers }))
+}
+
 export class GenerationHandover {
-  constructor(private readonly db: DatabaseSync, private readonly livesNow: LivesNow, private readonly now: () => number, private readonly stop: (running: RunningProcess) => Promise<void>) {}
+  constructor(private readonly db: DatabaseSync, private readonly livesNow: LivesNow, private readonly now: () => number, private readonly stop: (running: RunningProcess) => Promise<void>, private readonly handed: () => string | null = () => null) {}
 
   async step(): Promise<string[]> {
     const lines: string[] = []
@@ -83,7 +113,24 @@ export class GenerationHandover {
       await this.stop(running)
       lines.push(`${PREFIX}the retiring worker pid ${running.pid} still ran its inline task ${DRAIN_LIMIT_MS / 60_000} min after it began to retire; stopped it with signal.sent why ${DRAIN_WHY}, and its lease is not freed as an expiry`)
     }
+    for (const superseded of supersededProcesses(this.db, this.livesNow(), this.handed()))
+      lines.push(...await this.handOver(superseded))
     const ended = generationsEnded(this.db, new Date(this.now()).toISOString(), this.livesNow())
     return [...lines, ...ended.map(generation => `${PREFIX}every process registered under generation ${generation} has ended; ${GENERATION_ENDED} is recorded as its summary`)]
+  }
+
+  private async handOver(superseded: SupersededProcess): Promise<string[]> {
+    const { node, pid, generation, workers } = superseded
+    const held = workers.flatMap(worker => leasedBy(this.db, worker.worker))
+    if (held.length > 0) {
+      const retiring = workers.every(worker => leasedBy(this.db, worker.worker).length === 0 || workerRetiring(this.db, worker.worker))
+      const rounds = retiring ? [] : retireHolders(this.db, new Date(this.now()).toISOString(), { node, pids: [pid], sha: this.handed() ?? UNHANDED, from: generation })
+      return rounds.length === 0 ? [] : [`${PREFIX}the ${node} process pid ${pid} of generation ${generation} runs beside a newer ${node} process and holds ${rounds.join(', ')}; it takes no new lease, finishes what it holds and is stopped once it holds nothing`]
+    }
+    await this.stop({ pid, args: workers[0]!.worker })
+    const confirmed = !workers.some(worker => this.livesNow()?.(worker) ?? true)
+    return [confirmed
+      ? `${PREFIX}the ${node} process pid ${pid} of generation ${generation} ran beside a newer ${node} process and held no lease; stopped it with signal.sent why ${DRAIN_WHY}, and its exit is confirmed`
+      : `${PREFIX}the ${node} process pid ${pid} of generation ${generation} ran beside a newer ${node} process and held no lease; it was signalled and its exit is not confirmed yet, so it is stopped again on the next tick`]
   }
 }

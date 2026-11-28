@@ -5,8 +5,8 @@ import type { Handover } from './executor-holds.js'
 import type { Queue, TaskIdentity } from './identifiers.js'
 import type { StoredEvent } from './stored.js'
 import { appendEvent, inTransaction } from './db.js'
-import { BOARD_ALARM, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, LEASES_DRAINING, RESTARTED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_SUPERSEDED, WORKER_RETIRING, WORKER_STARTED } from './events.js'
-import { HELD_BY_A_LIVE_EXECUTOR, heldBindings, NOTHING_HELD } from './executor-holds.js'
+import { BOARD_ALARM, CARD_STOPPED, CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, LEASES_DRAINING, RESTARTED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_SUPERSEDED, WORKER_RETIRING, WORKER_STARTED } from './events.js'
+import { HELD_BY_A_LIVE_EXECUTOR, heldBindings, INLINE_QUEUES, NOTHING_HELD } from './executor-holds.js'
 import { generationOfKey, taskKey } from './identifiers.js'
 import { appendedAndReduced, FAILURES_TO_STOP, generationField, LEASE_MS, LEASED, QUEUE_ACTOR, QUEUED, queueTaskWithin, STOPPED, WITHDRAWN } from './queue.js'
 import { reject, storedByKey } from './stored.js'
@@ -554,6 +554,67 @@ export function retireHolders(db: DatabaseSync, ts: string, retirement: Retireme
 
 export function workerRetiring(db: DatabaseSync, actor: string): boolean {
   return db.prepare('SELECT 1 FROM events WHERE dedupe_key = ?').get(`${WORKER_RETIRING}:${actor}`) !== undefined
+}
+
+const LEASED_BY = `
+  SELECT tasks.task_key FROM tasks JOIN events ON events.dedupe_key = '${TASK_LEASED}:' || tasks.task_key || ':' || tasks.lease_gen
+  WHERE tasks.state = '${LEASED}' AND events.actor = ? ORDER BY tasks.id
+`
+
+export function leasedBy(db: DatabaseSync, actor: string): string[] {
+  return (db.prepare(LEASED_BY).all(actor) as { task_key: string }[]).map(row => row.task_key)
+}
+
+export const QUEUE_HELD = 'queue_held'
+
+export interface QueueStarter {
+  worker: string
+  pid: number
+  generation: string
+}
+
+export interface QueueHolder {
+  worker: string
+  pid: number
+  lstart: string
+  generation: string
+}
+
+export type HolderIdentityOf = (pid: number) => { lstart: string } | null
+
+const HOLDERS_OF_THE_QUEUE = `
+  SELECT started.actor AS worker, CAST(started.payload ->> 'pid' AS INTEGER) AS pid,
+    coalesce(started.payload ->> 'lstart', started.payload ->> 'started') AS lstart, coalesce(started.payload ->> 'generation', '') AS generation
+  FROM events AS started
+  WHERE started.type = '${WORKER_STARTED}' AND substr(started.actor, 1, ?) = ? AND started.actor <> ?
+    AND NOT EXISTS (SELECT 1 FROM events AS retiring WHERE retiring.dedupe_key = '${WORKER_RETIRING}:' || started.actor)
+    AND NOT EXISTS (SELECT 1 FROM events AS ended WHERE ended.dedupe_key = '${GENERATION_ENDED}:' || (started.payload ->> 'generation'))
+  ORDER BY started.id DESC
+`
+
+export function liveQueueHolder(db: DatabaseSync, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): QueueHolder | null {
+  if (identityOf === undefined)
+    return null
+  const prefix = `worker:${kind}:`
+  const holders = db.prepare(HOLDERS_OF_THE_QUEUE).all(prefix.length, prefix, starter.worker) as unknown as QueueHolder[]
+  return holders.find((holder) => {
+    const running = holder.pid === starter.pid ? null : identityOf(holder.pid)
+    return running !== null && sameStart(holder.lstart, running.lstart)
+  }) ?? null
+}
+
+export function refusedForAHeldQueue(db: DatabaseSync, ts: string, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): string | null {
+  const holder = liveQueueHolder(db, kind, starter, identityOf)
+  if (holder === null)
+    return null
+  const detail = `${holder.worker} (pid ${holder.pid}, generation ${holder.generation}) is alive and holds the ${kind} queue; ${starter.worker} (pid ${starter.pid}, generation ${starter.generation}) does not start beside it, and the generation handover stops the holder when ${starter.generation} is the generation the supervisor hands`
+  appendEvent(db, { ts, type: BOARD_ALARM, actor: starter.worker, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${QUEUE_HELD}:${starter.worker}`, payload: { reason: QUEUE_HELD, worker: holder.worker, cause: starter.generation, ref: starter.worker, detail }, legacy: false })
+  return detail
+}
+
+export function slotsHeldInHandover(db: DatabaseSync, kind: Queue, slots: number): number {
+  const held = leasedByRetiring(db, kind)
+  return INLINE_QUEUES.has(kind) && held > 0 ? Math.max(held, slots) : held
 }
 
 export interface HeldLease {

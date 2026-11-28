@@ -1,0 +1,5 @@
+---
+'mikoshi-construct': patch
+---
+
+A bus restart leaves exactly one process per node. Every supervisor tick, the generation handover reads each node's processes by their recorded identity (pid and start time), not by command-line markers. A live process that a newer process of the same node replaced is handed over. If it holds no lease, it is stopped and its exit is confirmed. A process whose exit is not confirmed is reported and stopped again on the next tick. If it still holds leases, it is retired: it takes no new lease, finishes what it holds, and is stopped once it holds nothing. While a retiring process still holds a lease of an inline queue (`update`, `merge`, `close`), the new process takes nothing from that queue. A node refuses to start while another live process that is not retiring holds its queue. The refusal is a `board.alarm` with reason `queue_held` that names the holder. When the refused start carries the generation the supervisor hands, the handover stops the holder, so the next start goes through.
