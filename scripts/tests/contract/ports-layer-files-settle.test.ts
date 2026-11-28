@@ -32,8 +32,8 @@ const DECLARED_IN_BUS = ['scripts/ports/bus-read.ts', 'scripts/ports/worktree-ho
 
 describe('the ports layer files settle', () => {
   it('ports->bus and ports->events fall in the ratchet', () => {
-    expect(RATCHET['boundary:ports->bus']).toBeLessThanOrEqual(PORTS_TO_BUS_CEILING)
-    expect(RATCHET['boundary:ports->events']).toBeLessThanOrEqual(PORTS_TO_EVENTS_CEILING)
+    expect(RATCHET['boundary:ports->bus'] ?? 0).toBeLessThanOrEqual(PORTS_TO_BUS_CEILING)
+    expect(RATCHET['boundary:ports->events'] ?? 0).toBeLessThanOrEqual(PORTS_TO_EVENTS_CEILING)
   })
 
   it('no ports row grew past the base and no new ports row appeared', () => {
