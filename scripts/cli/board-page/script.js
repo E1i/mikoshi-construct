@@ -170,20 +170,57 @@
       view.agents[line.dataset.agents] = true
     stampAgents()
   }
-  const open = (name) => {
-    const template = document.getElementById(names.dialogPrefix + name)
-    if (!template) {
-      view.open = dialog.open ? view.open : null
-      return
-    }
-    content.innerHTML = template.innerHTML
+  const marks = {}
+  const fetchedDialogs = {}
+  let wanted = null
+  const show = (name, html) => {
+    wanted = null
+    content.innerHTML = html
     if (!dialog.open)
       dialog.showModal()
     view.open = name
     save()
   }
+  const injectDialog = (name, mark) => {
+    wanted = name
+    window.BOARD_DIALOGS = window.BOARD_DIALOGS || {}
+    load(`${names.dialogFilePrefix}${name}.js?m=${mark}`, (ok) => {
+      const html = window.BOARD_DIALOGS[name]
+      delete window.BOARD_DIALOGS[name]
+      const got = ok && typeof html === 'string'
+      if (got)
+        fetchedDialogs[name] = { mark, html }
+      if (wanted !== name)
+        return
+      wanted = null
+      if (got)
+        show(name, html)
+      else if (!dialog.open)
+        view.open = null
+    })
+  }
+  const open = (name) => {
+    const template = document.getElementById(names.dialogPrefix + name)
+    const [mark, fetched] = [marks[name], fetchedDialogs[name]]
+    const html = template ? template.innerHTML : fetched && fetched.mark === mark ? fetched.html : null
+    if (html !== null)
+      show(name, html)
+    else if (typeof mark === 'string' && names.dialogFilePrefix)
+      injectDialog(name, mark)
+    else if (!dialog.open)
+      view.open = null
+  }
+  const takeMarks = (next) => {
+    if (next === null || typeof next !== 'object')
+      return
+    Object.keys(marks).filter(name => !Object.hasOwn(next, name)).forEach(name => delete marks[name])
+    Object.assign(marks, next)
+    if (dialog.open && view.open && typeof marks[view.open] === 'string' && fetchedDialogs[view.open] && fetchedDialogs[view.open].mark !== marks[view.open])
+      open(view.open)
+  }
   const activates = event => event.key === 'Enter' || event.key === ' '
   dialog.addEventListener('close', () => {
+    wanted = null
     view.open = null
     save()
   })
@@ -580,7 +617,7 @@
   let held = null
   let idle = false
   const hidden = () => document.visibilityState === 'hidden'
-  const load = (src, done) => {
+  function load(src, done) {
     const script = document.createElement('script')
     script.onload = () => {
       script.remove()
@@ -597,8 +634,10 @@
     window.BOARD = undefined
     load(`${names.dataFile}?t=${Date.now()}`, (ok) => {
       const board = window.BOARD
-      if (ok && readable(board))
+      if (ok && readable(board)) {
         held = board.hashes !== null && typeof board.hashes === 'object' ? { ...board.hashes } : null
+        takeMarks(board.dialogs)
+      }
       if (ok)
         receive(board)
       else
@@ -606,35 +645,16 @@
       settled()
     })
   }
-  const placeDialog = (id, html) => {
-    const holder = document.getElementById(`${names.slotPrefix}dialogs`)
-    if (!holder)
-      return
-    const node = document.createElement('template')
-    node.id = id
-    node.innerHTML = html
-    const was = document.getElementById(id)
-    if (was && was.parentNode === holder)
-      holder.replaceChild(node, was)
-    else
-      holder.appendChild(node)
-  }
   const applyChanges = (stamp, got, gone) => {
     const slots = {}
     Object.keys(got).forEach((name) => {
       if (typeof got[name].html !== 'string')
         return
       held[name] = got[name].hash
-      if (name.startsWith(names.dialogPrefix))
-        placeDialog(name, got[name].html)
-      else
-        slots[name] = got[name].html
+      slots[name] = got[name].html
     })
     gone.forEach((name) => {
       delete held[name]
-      const node = name.startsWith(names.dialogPrefix) ? document.getElementById(name) : null
-      if (node)
-        node.remove()
     })
     apply({ written: stamp.written, slots, filters: stamp.filters, alarms: stamp.alarms })
   }
@@ -652,6 +672,7 @@
       if (typeof stamp.tickMs === 'number' && stamp.tickMs > 0)
         period = stamp.tickMs
       written = stamp.written
+      takeMarks(stamp.dialogs)
       const changed = Object.keys(stamp.hashes).filter(name => held[name] !== stamp.hashes[name])
       const gone = Object.keys(held).filter(name => !Object.hasOwn(stamp.hashes, name))
       const got = {}

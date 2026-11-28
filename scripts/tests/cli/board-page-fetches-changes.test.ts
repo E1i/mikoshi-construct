@@ -106,14 +106,14 @@ function markLive(root: StubElement): void {
   root.all().find(node => node.id === 'bus-live')!.textContent = LIVE_READING
 }
 
-const WHOLE = { written: FIRST, tickMs: TICK_MS, slots: { kv: 'kv one', rows: 'rows one', dialogs: `<template id="dialog-card-7">${'card seven '.repeat(10_000)}</template>` }, filters: [], alarms: [], hashes: { 'kv': 'k1', 'rows': 'r1', 'dialog-card-7': 'c1' } }
+const WHOLE = { written: FIRST, tickMs: TICK_MS, slots: { kv: 'kv one', rows: `rows one ${'row '.repeat(10_000)}` }, filters: [], alarms: [], hashes: { kv: 'k1', rows: 'r1' }, dialogs: { 'card-7': 'c1' } }
 
 describe('the board page fetches only what changed', () => {
   it('a refresh with one changed section fetches less than the whole board data', () => {
     const board = page('')
     expect(board.appended.map(script => script.src)).toEqual([expect.stringMatching(new RegExp(`^${BOARD_DATA_FILE.replace('.', '\\.')}\\?t=`))])
     board.deliver('BOARD', WHOLE)
-    expect(board.slot('rows')).toBe('rows one')
+    expect(board.slot('rows')).toBe(WHOLE.slots.rows)
 
     board.timeouts.at(-1)!()
     expect(board.appended[1]!.src).toMatch(new RegExp(`^${BOARD_STAMP_FILE.replace('.', '\\.')}\\?t=`))
@@ -130,19 +130,17 @@ describe('the board page fetches only what changed', () => {
     expect(board.appended.filter(script => script.src.startsWith(BOARD_DATA_FILE))).toHaveLength(1)
   })
 
-  it('an unchanged stamp fetches no section, and a changed dialog replaces its template alone', () => {
+  it('an unchanged stamp fetches no section, and a moved dialog mark fetches nothing while no drill-down is open', () => {
     const board = page('')
     board.deliver('BOARD', WHOLE)
     board.timeouts.at(-1)!()
-    board.deliver('BOARD_STAMP', { written: SECOND, tickMs: TICK_MS, filters: [], alarms: [], hashes: WHOLE.hashes })
+    board.deliver('BOARD_STAMP', { written: SECOND, tickMs: TICK_MS, filters: [], alarms: [], hashes: WHOLE.hashes, dialogs: WHOLE.dialogs })
     expect(board.appended).toHaveLength(2)
 
     board.timeouts.at(-1)!()
-    board.deliver('BOARD_STAMP', { written: THIRD, tickMs: TICK_MS, filters: [], alarms: [], hashes: { ...WHOLE.hashes, 'dialog-card-7': 'c2' } })
-    expect(board.appended.at(-1)!.src).toBe(`${SECTION_FILE_PREFIX}dialog-card-7.js?h=c2`)
-    board.section(board.appended.at(-1)!, 'dialog-card-7', 'c2', 'card seven, moved')
-    expect(board.document.getElementById('dialog-card-7')!.innerHTML).toBe('card seven, moved')
-    expect(board.slot('rows')).toBe('rows one')
+    board.deliver('BOARD_STAMP', { written: THIRD, tickMs: TICK_MS, filters: [], alarms: [], hashes: WHOLE.hashes, dialogs: { 'card-7': 'c2' } })
+    expect(board.appended).toHaveLength(3)
+    expect(board.slot('rows')).toBe(WHOLE.slots.rows)
   })
 
   it('a missing stamp falls back to the whole board data on the next refresh', () => {
@@ -167,20 +165,15 @@ describe('the board page fetches only what changed', () => {
     expect(board.live.hasAttribute('data-stale')).toBe(false)
   })
 
-  it('a section that only left the stamp removes its dialog template from the page', () => {
+  it('a section that only left the stamp is forgotten, and a stamp that repeats it fetches nothing', () => {
     const board = page('')
     board.deliver('BOARD', WHOLE)
     board.timeouts.at(-1)!()
-    board.deliver('BOARD_STAMP', { written: SECOND, tickMs: TICK_MS, filters: [], alarms: [], hashes: { ...WHOLE.hashes, 'dialog-card-7': 'c2' } })
-    board.section(board.appended.at(-1)!, 'dialog-card-7', 'c2', 'card seven')
-    expect(board.document.getElementById('dialog-card-7')).not.toBeNull()
-    board.timeouts.at(-1)!()
-    board.deliver('BOARD_STAMP', { written: THIRD, tickMs: TICK_MS, filters: [], alarms: [], hashes: { kv: 'k1', rows: 'r1' } })
-    expect(board.document.getElementById('dialog-card-7')).toBeNull()
-    expect(board.slot('rows')).toBe('rows one')
+    board.deliver('BOARD_STAMP', { written: SECOND, tickMs: TICK_MS, filters: [], alarms: [], hashes: { kv: 'k1' } })
+    expect(board.slot('rows')).toBe(WHOLE.slots.rows)
     const fetched = board.appended.length
     board.timeouts.at(-1)!()
-    board.deliver('BOARD_STAMP', { written: THIRD, tickMs: TICK_MS, filters: [], alarms: [], hashes: { kv: 'k1', rows: 'r1' } })
+    board.deliver('BOARD_STAMP', { written: THIRD, tickMs: TICK_MS, filters: [], alarms: [], hashes: { kv: 'k1' } })
     expect(board.appended).toHaveLength(fetched + 1)
   })
 
@@ -188,23 +181,12 @@ describe('the board page fetches only what changed', () => {
     const board = page('')
     board.deliver('BOARD', WHOLE)
     board.timeouts.at(-1)!()
-    board.deliver('BOARD_STAMP', { written: SECOND, tickMs: TICK_MS, filters: [], alarms: [], hashes: { kv: 'k1', rows: 'r1' } })
+    board.deliver('BOARD_STAMP', { written: SECOND, tickMs: TICK_MS, filters: [], alarms: [], hashes: { kv: 'k1' } })
     expect(board.appended).toHaveLength(2)
     board.timeouts.at(-1)!()
     board.deliver('BOARD_STAMP', { written: THIRD, tickMs: TICK_MS, filters: [], alarms: [], hashes: WHOLE.hashes })
-    expect(board.appended.at(-1)!.src).toBe(`${SECTION_FILE_PREFIX}dialog-card-7.js?h=c1`)
-    board.section(board.appended.at(-1)!, 'dialog-card-7', 'c1', 'card seven, back')
-    expect(board.document.getElementById('dialog-card-7')!.innerHTML).toBe('card seven, back')
-  })
-
-  it('a dialog changed twice replaces its template, so one element alone carries its id', () => {
-    const board = page('')
-    board.deliver('BOARD', WHOLE)
-    for (const [written, hash] of [[SECOND, 'c2'], [THIRD, 'c3']] as const) {
-      board.timeouts.at(-1)!()
-      board.deliver('BOARD_STAMP', { written, tickMs: TICK_MS, filters: [], alarms: [], hashes: { ...WHOLE.hashes, 'dialog-card-7': hash } })
-      board.section(board.appended.at(-1)!, 'dialog-card-7', hash, `card seven ${hash}`)
-    }
-    expect(board.carrying('dialog-card-7').map(node => node.innerHTML)).toEqual(['card seven c3'])
+    expect(board.appended.at(-1)!.src).toBe(`${SECTION_FILE_PREFIX}rows.js?h=r1`)
+    board.section(board.appended.at(-1)!, 'rows', 'r1', 'rows, back')
+    expect(board.slot('rows')).toBe('rows, back')
   })
 })
