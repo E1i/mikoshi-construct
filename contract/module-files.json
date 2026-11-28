@@ -1206,6 +1206,7 @@
     "scripts/tests/supervisor/retire-previous-generation-workers.test.ts",
     "scripts/tests/supervisor/review-drain-slots.test.ts",
     "scripts/tests/supervisor/review-stall.test.ts",
+    "scripts/tests/supervisor/same-generation-holder-is-no-handover.test.ts",
     "scripts/tests/supervisor/shard-term.test.ts",
     "scripts/tests/supervisor/shardscope.test.ts",
     "scripts/tests/supervisor/slice-parent-backfill-step.test.ts",
