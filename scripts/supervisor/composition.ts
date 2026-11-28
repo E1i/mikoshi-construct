@@ -622,6 +622,8 @@ export function shardTermTick(db: DatabaseSync): ShardTerm {
   }, () => new Date(), PREFIX)
 }
 
+const MERGE_RECORDS: readonly string[] = [MERGE_DONE]
+
 export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftParts {
   return {
     decidedForTheCardSince: (card, eventId) => {
@@ -630,13 +632,14 @@ export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftPart
     },
     unmergedDependencies: card => unmergedDependenciesOf(db, prs.mergedCards(db), card),
     liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,
-    cardMerged: card => prs.mergedCards(db).includes(card) || events(db, { types: [MERGE_DONE], card, limit: 1 }).length > 0,
+    cardMerged: card => prs.mergedCards(db).includes(card) || events(db, { types: MERGE_RECORDS, card, limit: 1 }).length > 0,
     pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths.join('\n')),
     taskAfterALiftedStop: stop => taskAfterALiftedStop(db, stop),
   }
 }
 
 const STATES_A_LIFTED_STOP_QUEUES: readonly string[] = ['stopped', 'queued']
+
 const ANSWER_ACTOR_PREFIX = 'worker:answer:'
 
 function taskAfterALiftedStop(db: DatabaseSync, stop: LiftedStop): QueuedTask | null {
