@@ -11,6 +11,7 @@ import { readManifest, recordedShas } from '../../manifest.js'
 import { MIKOSHI_PNPM, pinnedPnpm } from '../../presets/index.js'
 import { allowRule, cardTreeGitWrites, daemonProgram, shippedDaemonCommands } from '../attach/daemon-commands.js'
 import { browserLabInstalledScript, excludedCommandsWritten, GITHUB_API_DOMAIN, HOME_PREFIX, PROCESS_TABLE_COMMAND } from '../attach/settings.js'
+import { readOnlyBus } from '../cost/bus.js'
 import { factoryLiveness } from '../liveness.js'
 import { FileReadings } from './readings.js'
 
@@ -424,7 +425,7 @@ export function factoryChecklist(root: string, situation: FactorySituation = { e
     namingItem('role-environment', refusedFirstSteps(roles, handoff, root), SYNC_APPLY),
     namingItem('browser-lab-roles', rolesWithoutTheLab(roles), SYNC_APPLY),
     ghAccountItem(situation, root),
-    item('window-live', factoryLiveness(bus, situation.now.getTime()).state === 'live', OPEN_A_WINDOW),
+    item('window-live', factoryLiveness(bus, situation.now.getTime(), readOnlyBus).state === 'live', OPEN_A_WINDOW),
     item('window-continue', lastStatus(handoff) === CONTINUE, writeContinueCommand(root, handoff)),
     item('live-merge', live('merge'), SWITCH_TO_GHOST_PROTOCOL),
     item('live-update', live('update'), SWITCH_TO_GHOST_PROTOCOL),

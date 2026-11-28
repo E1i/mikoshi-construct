@@ -4,6 +4,7 @@ import type { Usage, WorkflowRun } from './usage.js'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { claudeProjectsDirUnder, projectKey } from '../../client-record.js'
 import { stepsOf } from './steps.js'
 import { add, emptyUsage, tokensWithoutCacheReads } from './usage.js'
 
@@ -22,12 +23,10 @@ interface SessionLine {
   }
 }
 
-export function projectKey(cwd: string): string {
-  return cwd.replace(/[/.]/g, '-')
-}
+export { projectKey }
 
 export function claudeProjectsDir(): string {
-  return path.join(homedir(), '.claude', 'projects')
+  return claudeProjectsDirUnder(homedir())
 }
 
 export interface AgentRecord {
