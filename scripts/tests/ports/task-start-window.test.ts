@@ -30,7 +30,7 @@ const CUT_TIMEOUT_MS = 120_000
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const PORT_FILE = path.join(REPO_ROOT, 'scripts/ports/task-start.ts')
 const PORTS_TO_BUS = `${BOUNDARY_PREFIX}ports->bus`
-const PORTS_TO_BUS_WITHOUT_TASK_START = 4
+const PORTS_TO_BUS_ONCE_TASK_START_IS_A_ROOT = 0
 const REPO_RUN_TIMEOUT = 180_000
 const REFUSAL = `[task:start] a window does not start a task itself: the bus cuts its tree, ask it with pnpm bus:request tree.cut --card ${CARD_ID}; nothing written`
 const WINDOWS: readonly [string, NodeJS.ProcessEnv][] = [
@@ -102,10 +102,10 @@ function startedOutsideAnyRepository(marks: NodeJS.ProcessEnv, argv: string[]): 
   return { stderr: stderr.trim(), status }
 }
 
-it('the task start port takes the bus contract from its root, so ports->bus holds 4 in the graph and the ratchet', { timeout: REPO_RUN_TIMEOUT }, () => {
+it('the task start root takes the bus contract from cli/task-start.ts and leaves the ports module, so ports->bus is gone from the graph and the ratchet', { timeout: REPO_RUN_TIMEOUT }, () => {
   expect(readFileSync(PORT_FILE, 'utf8')).not.toContain('core/bus-adapter')
-  expect(readRatchet(REPO_ROOT)[PORTS_TO_BUS]).toBe(PORTS_TO_BUS_WITHOUT_TASK_START)
-  expect(boundaryNumbers(boundaryReport(REPO_ROOT).violations)[PORTS_TO_BUS]).toBe(PORTS_TO_BUS_WITHOUT_TASK_START)
+  expect(readRatchet(REPO_ROOT)[PORTS_TO_BUS] ?? 0).toBe(PORTS_TO_BUS_ONCE_TASK_START_IS_A_ROOT)
+  expect(boundaryNumbers(boundaryReport(REPO_ROOT).violations)[PORTS_TO_BUS] ?? 0).toBe(PORTS_TO_BUS_ONCE_TASK_START_IS_A_ROOT)
 })
 
 it('the task start root reads the flags and exits the command takes, so its surface keeps adopt, card, without-intake and exits 0 and 1', () => {

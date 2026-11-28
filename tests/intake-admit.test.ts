@@ -1,5 +1,5 @@
+import type { TaskStartDeps } from '../scripts/ladder/brief-finish.js'
 import type { DecisionsPort } from '../scripts/policy/decisions/decisions.js'
-import type { TaskStartDeps } from '../scripts/ports/task-start.js'
 import type { WitnessField } from '../src/card/witness-fields.js'
 import type { AdmitOptions, AdmitResult, JournalledIntake } from '../src/commands/intake/admit.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

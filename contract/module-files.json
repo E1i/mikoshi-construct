@@ -751,6 +751,7 @@
     "scripts/tests/contract/bus-cut/reducer-takes-projections.test.ts",
     "scripts/tests/contract/bus-cut/session-vocabulary.test.ts",
     "scripts/tests/contract/bus-cut/supervisor-roots.test.ts",
+    "scripts/tests/contract/bus-cut/task-start-is-a-root.test.ts",
     "scripts/tests/contract/bus-cut/ui-in-the-ports-layer.test.ts",
     "scripts/tests/contract/bus-cut/window-owns-door-goal-subagent-tick.test.ts",
     "scripts/tests/contract/bus-cut/witnesses-run-in-quality.test.ts",

@@ -14,6 +14,7 @@ function folder(glob) {
 const TEST_FOLDERS = GRAPH.exclusions.tests.map(folder)
 const COMPOSITION = Object.entries(GRAPH.composition_imports).map(([module, importers]) => ({ module: exactly(module), importers: [...importers.map(exactly), ...TEST_FOLDERS] }))
 const COMPOSITION_MODULES = COMPOSITION.map(({ module }) => module)
+const COMPOSITION_ROOTS = GRAPH.composition_roots.map(exactly)
 
 const BUS_CORE = '^scripts/core/(db|reducer|sqlite|stored|identifiers)\\.ts$'
 const BUS_SERVICE = '^scripts/(?:nodes/[a-z]+|ladder)/([a-z]+)-(worker|executor|starter)\\.ts$'
@@ -68,7 +69,7 @@ export default {
     {
       name: 'no-factory-contour-imports-ladder',
       severity: 'error',
-      from: { path: LADDER_IMPORTERS.flatMap(contour => contour.paths) },
+      from: { path: LADDER_IMPORTERS.flatMap(contour => contour.paths), pathNot: COMPOSITION_ROOTS },
       to: { path: LADDER },
     },
     {
