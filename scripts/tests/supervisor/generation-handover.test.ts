@@ -204,3 +204,29 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
     expect(new BusRead(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
   })
 })
+
+describe('generation handover: a superseded process with several worker identities under one pid', () => {
+  it('retires the identity that holds a lease without retiring, though another identity of the pid holds nothing', async () => {
+    const db = bus()
+    const ts = iso(RETIRED_AT)
+    const head = 'c'.repeat(40)
+    const [card, pr] = [2430, 18]
+    appendEvent(db, { ts, type: PR_OBSERVED, actor: 'netwatch', cardId: card, pr, head, dedupeKey: `${PR_OBSERVED}:${pr}:${head}`, payload: { card_id: card, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
+    reduce(db, 'pending', busProjections())
+    const task = { queue: 'update', cardId: card, pr, head } as const
+    queueTask(db, ts, task)
+    const idle = 'worker:update:idle'
+    const holder = 'worker:update:holder'
+    recordWorkerIdentity(db, STARTED, { worker: idle, pid: OLD_PID, started: STARTED, instance: 'update-idle', generation: OLD_GENERATION, pgid: OLD_PID, lstart: STARTED })
+    recordWorkerIdentity(db, STARTED, { worker: holder, pid: OLD_PID, started: STARTED, instance: 'update-holder', generation: OLD_GENERATION, pgid: OLD_PID, lstart: STARTED })
+    expect(leaseNext(db, pullRequests(db), ts, 'update', holder)?.taskKey).toBe(taskKey(task))
+    recordWorkerIdentity(db, STARTED, { worker: 'worker:update:new', pid: NEW_PID, started: STARTED, instance: 'update-new', generation: NEW_GENERATION, pgid: NEW_PID, lstart: STARTED })
+    const { handover: step, stopped } = handover(db, RETIRED_AT, living(OLD_PID, NEW_PID))
+
+    const lines = await step.step()
+
+    expect(new BusRead(db).slice(WORKER_RETIRING, ['worker']).map(each => each.fields.worker)).toEqual([holder])
+    expect(stopped).toEqual([])
+    expect(lines).toEqual([`${PREFIX}the update process pid ${OLD_PID} of generation ${OLD_GENERATION} runs beside a newer update process and holds ${taskKey(task)}; it takes no new lease, finishes what it holds and is stopped once it holds nothing`])
+  })
+})
