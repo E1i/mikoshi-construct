@@ -2,10 +2,11 @@ import type { SliceSources } from '../../src/card/slice-depends.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CHARACTERS_PER_TOKEN, EDDIES_FILE, LARGE_FILE_CHARACTERS, MIGRATION_FILES, namedSymbols, REGISTRY_ENTRY_CHARACTERS, volumeLines, volumeSignal, workReadings } from '../../src/card/complexity.js'
+import { CHARACTERS_PER_TOKEN, EDDIES_FILE, LARGE_FILE_CHARACTERS, LARGE_FILE_LINES, MIGRATION_FILES, namedSymbols, NEIGHBOUR_LINES, REGISTRY_ENTRY_CHARACTERS, volumeLines, volumeSignal, workReadings } from '../../src/card/complexity.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../..')
 const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')
+const PACKAGE = readFileSync(path.join(REPOSITORY, 'package.json'), 'utf8')
 const FILLER_LINE = 'export const filler = computeSomethingUnrelated(input, other, third)'
 const LARGE_FILE_LINE_COUNT = 1200
 const GENERATED_TWIN = 'contract/module-files.json'
@@ -97,6 +98,55 @@ describe('a card is sized by the work it names, not by the files it touches', ()
     expect(verdict.over).toBe(true)
     expect(verdict.raiseTo).toBe('L')
     expect(verdict.slices).toEqual([['src/card/a.ts'], ['src/card/b.ts']])
+  })
+
+  it('a generated output whose row names a package script is read again when the card touches the script file that script runs', () => {
+    const generator = 'scripts/core/declarations.ts'
+    const sources = sourcesOf({ 'package.json': PACKAGE, [GENERATED_TWIN]: HUGE, [GENERATED_SOURCE_TWIN]: 'export const EVENT = 1', [generator]: 'export const g = 1' })
+
+    expect(workReadings([GENERATED_TWIN, GENERATED_SOURCE_TWIN], sources).map(reading => reading.characters)).toEqual([0, 0])
+    expect(workReadings([GENERATED_TWIN, GENERATED_SOURCE_TWIN, generator], sources).map(reading => reading.characters)).toEqual([REGISTRY_ENTRY_CHARACTERS, 'export const EVENT = 1'.length, 'export const g = 1'.length])
+  })
+
+  it('an unclear file does not hide named work that alone passes the budget', () => {
+    const touches = ['src/card/a.ts', 'src/card/b.ts', 'src/card/c.ts']
+    const named = (symbol: string): string => Array.from({ length: 1300 }).fill(`${symbol}(${FILLER_LINE})`).join('\n')
+    const sources = sourcesOf({ 'src/card/a.ts': named('alphaWork'), 'src/card/b.ts': named('betaWork'), 'src/card/c.ts': largeFile(null) })
+    const verdict = volumeSignal(touches, sources, 'M', 'Change `alphaWork` and `betaWork`.')
+
+    expect(verdict.unclear).toEqual(['src/card/c.ts'])
+    expect(verdict.over).toBe(true)
+    expect(verdict.raiseTo !== null || verdict.slices.length > 1).toBe(true)
+  })
+
+  it('a logic change naming a shared symbol across many files is not a migration: every file is counted', () => {
+    const files = Array.from({ length: MIGRATION_FILES + 2 }, (_, index) => `src/card/module-${index}.ts`)
+    const body = Array.from({ length: 130 }, (_, line) => (line === 0 ? 'import type { SliceSources } from \'./slice-depends.js\'' : FILLER_LINE)).join('\n')
+    const sources = sourcesOf(Object.fromEntries(files.map(file => [file, body])))
+
+    expect(workReadings(files, sources, 'Change how each module reads `SliceSources`.').map(reading => reading.characters)).toEqual(files.map(() => body.length))
+  })
+
+  it('a named symbol in a large file counts its direct neighbours, not the named line alone', () => {
+    const named = `export function ${SYMBOL}() {}`
+    const [reading] = workReadings([LARGE_FILE], sourcesOf({ [LARGE_FILE]: largeFile(SYMBOL) }), `Change \`${SYMBOL}\`.`)
+
+    expect(reading!.characters).toBe(2 * NEIGHBOUR_LINES * (FILLER_LINE.length + 1) + named.length + 1)
+  })
+
+  it('a file large on one measure only is large: many short lines, or few long ones', () => {
+    const manyShortLines = Array.from({ length: LARGE_FILE_LINES + 100 }).fill('x').join('\n')
+    const fewLongLines = Array.from({ length: 10 }, () => 'y'.repeat(LARGE_FILE_CHARACTERS / 8)).join('\n')
+    const sources = sourcesOf({ 'src/card/short.ts': manyShortLines, 'src/card/long.ts': fewLongLines })
+
+    expect(manyShortLines.length).toBeLessThan(LARGE_FILE_CHARACTERS)
+    expect(workReadings(['src/card/short.ts', 'src/card/long.ts'], sources, 'Nothing named.').map(reading => reading.unclear)).toEqual([true, true])
+  })
+
+  it('a *.known.json registry counts as one entry', () => {
+    const known = 'scripts/policy/allowed.known.json'
+
+    expect(workReadings([known], sourcesOf({ [known]: HUGE }))[0]!.characters).toBe(REGISTRY_ENTRY_CHARACTERS)
   })
 
   it('names symbols written in backticks or as compound identifiers, not plain words', () => {

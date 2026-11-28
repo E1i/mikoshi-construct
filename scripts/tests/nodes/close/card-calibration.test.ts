@@ -61,6 +61,19 @@ describe('the work type of a merged card', () => {
 })
 
 describe('the readings the record is built from', () => {
+  it('one round on an S card matches: the bound of S equals the bound of XS, so it is not under', () => {
+    const record = cardCalibration({ card: 1, size: 'S', estimatedReading: null, heartbeats: [], diff: LOGIC_DIFF, rounds: 1 })
+
+    expect(record.rounds).toEqual({ value: 1, impliedSize: 'XS', verdict: 'matched' })
+  })
+
+  it('a declared work type reaches the record over the one the diff suggests', () => {
+    const record = cardCalibration({ card: 1, size: 'M', estimatedReading: null, heartbeats: [], diff: LOGIC_DIFF, rounds: 1, workType: 'registry' })
+
+    expect(workTypeOf(LOGIC_DIFF)).toBe('logic')
+    expect(record.workType).toBe('registry')
+  })
+
   it('reads git numstat rows, a binary file as no lines', () => {
     expect(numstatFiles('12\t3\tsrc/a.ts\n-\t-\tdocs/logo.png\n\n')).toEqual([
       { path: 'src/a.ts', added: 12, removed: 3 },

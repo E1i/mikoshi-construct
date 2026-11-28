@@ -46,17 +46,25 @@ const MIN_SYMBOL_LENGTH = 3
 const REGISTRY = /^(?:contract|declarations)\/.+\.json$|\.known\.json$/
 const GENERATOR_SCRIPT = /^(?:scripts|src)\/.+\.(?:[cm]?ts|[cm]?js)$/
 const BACKTICKED = /`([\w$.]+)`/g
+const PACKAGE_FILE = 'package.json'
+const SCRIPT_PATH = /\b(?:scripts|src)\/[\w./-]+\.[cm]?[jt]s\b/g
+const SCRIPTED_EDIT = /\b(?:replace|rename|migrate|migration|codemod|scripted)\b/i
 const COMPOUND_IDENTIFIER = /\b(?:[a-z][a-z\d]*[A-Z][\w$]*|[A-Z][a-z\d]+[A-Z][\w$]*|[A-Za-z][A-Za-z\d]*_[\w$]+)\b/g
 const LINE_BREAK = 1
 
 interface GeneratedOutput {
   path: string
+  rebuild: readonly string[]
+}
+
+interface ResolvedOutput {
+  path: string
   generators: readonly string[]
 }
 
 const GENERATED_OUTPUTS: readonly GeneratedOutput[] = [
-  ...Object.values(GENERATED_FILES).map(row => ({ path: row.path.replace(/\/$/, ''), generators: (row.rebuild ?? []).filter(argument => GENERATOR_SCRIPT.test(argument)) })),
-  { path: RATCHET_FILE.path, generators: RATCHET_FILE.rebuild.filter(argument => GENERATOR_SCRIPT.test(argument)) },
+  ...Object.values(GENERATED_FILES).map(row => ({ path: row.path.replace(/\/$/, ''), rebuild: row.rebuild ?? [] })),
+  { path: RATCHET_FILE.path, rebuild: RATCHET_FILE.rebuild },
 ]
 const PRINCIPLE = 'slice by complexity first, by the risk matrix R1–R4 when these slices do not hold; a person confirms the slices or keeps the card whole with the reason written'
 
@@ -190,12 +198,32 @@ export function namedSymbols(task: string): string[] {
   return [...new Set([...backticked, ...compound])].filter(symbol => symbol.length >= MIN_SYMBOL_LENGTH)
 }
 
-function generatedOutputOf(path: string): GeneratedOutput | undefined {
-  return GENERATED_OUTPUTS.find(output => under(path, output.path))
+function packageScriptsOf(sources: SliceSources): Record<string, unknown> {
+  try {
+    const scripts = (JSON.parse(sources.read(PACKAGE_FILE) ?? '{}') as { scripts?: unknown }).scripts
+    return scripts !== null && typeof scripts === 'object' ? scripts as Record<string, unknown> : {}
+  }
+  catch {
+    return {}
+  }
 }
 
-function rebuiltByItsGenerator(path: string, touches: readonly string[]): boolean {
-  const output = generatedOutputOf(path)
+function generatorsOf(rebuild: readonly string[], scripts: Readonly<Record<string, unknown>>): string[] {
+  return rebuild.flatMap((argument) => {
+    if (GENERATOR_SCRIPT.test(argument))
+      return [argument]
+    const command = scripts[argument]
+    return typeof command === 'string' ? [...command.matchAll(SCRIPT_PATH)].map(match => match[0]) : []
+  })
+}
+
+function resolvedOutputs(sources: SliceSources): ResolvedOutput[] {
+  const scripts = packageScriptsOf(sources)
+  return GENERATED_OUTPUTS.map(output => ({ path: output.path, generators: generatorsOf(output.rebuild, scripts) }))
+}
+
+function rebuiltByItsGenerator(path: string, touches: readonly string[], outputs: readonly ResolvedOutput[]): boolean {
+  const output = outputs.find(each => under(path, each.path))
   return output !== undefined && !touches.some(entry => output.generators.includes(scopeOf(entry).path))
 }
 
@@ -215,11 +243,11 @@ function namedCharacters(lines: readonly string[], symbols: readonly string[]): 
   return [...kept].reduce((sum, at) => sum + lines[at]!.length + LINE_BREAK, 0) - lastLineHasNoBreak
 }
 
-function textsOf(touch: string, touches: readonly string[], sources: SliceSources, symbols: readonly string[]): FileText[] {
+function textsOf(touch: string, touches: readonly string[], sources: SliceSources, symbols: readonly string[], outputs: readonly ResolvedOutput[]): FileText[] {
   const scope = scopeOf(touch)
   const files = scope.prefix ? sources.filesUnder(scope.path) : [scope.path]
   return files.flatMap((file) => {
-    const text = rebuiltByItsGenerator(file, touches) ? null : sources.read(file)
+    const text = rebuiltByItsGenerator(file, touches, outputs) ? null : sources.read(file)
     if (text === null)
       return []
     const lines = text.split('\n')
@@ -251,11 +279,12 @@ function fileReading(text: FileText, examples: ReadonlyMap<string, string>): { c
 
 export function workReadings(touches: readonly string[], sources: SliceSources, task: string = ''): TouchReading[] {
   const symbols = namedSymbols(task)
-  const texts = touches.map(touch => scopeOf(touch).prefix || !REGISTRY.test(touch) ? textsOf(touch, touches, sources, symbols) : [])
-  const examples = migrationExamples(texts.flat())
+  const outputs = resolvedOutputs(sources)
+  const texts = touches.map(touch => scopeOf(touch).prefix || !REGISTRY.test(touch) ? textsOf(touch, touches, sources, symbols, outputs) : [])
+  const examples = SCRIPTED_EDIT.test(task) ? migrationExamples(texts.flat()) : new Map<string, string>()
   return touches.map((touch, index) => {
     const scope = scopeOf(touch)
-    if (!scope.prefix && REGISTRY.test(scope.path) && !rebuiltByItsGenerator(scope.path, touches))
+    if (!scope.prefix && REGISTRY.test(scope.path) && !rebuiltByItsGenerator(scope.path, touches, outputs))
       return { touch, characters: REGISTRY_ENTRY_CHARACTERS, unclear: false }
     const files = texts[index]!.map(text => fileReading(text, examples))
     return { touch, characters: files.reduce((sum, file) => sum + file.characters, 0), unclear: files.some(file => file.unclear) }
@@ -319,6 +348,7 @@ export function volumeSignal(touches: readonly string[], sources: SliceSources, 
   const characters = readings.map(reading => reading.characters)
   const unclear = readings.filter(reading => reading.unclear).map(reading => reading.touch)
   const total = characters.reduce((sum, count) => sum + count, 0)
+  const named = readings.reduce((sum, reading) => sum + (reading.unclear ? 0 : reading.characters), 0)
   const line = cardLineOf(size, sources)
   const budget = readingBudget(line)
   const budgetCharacters = budget * CHARACTERS_PER_TOKEN
@@ -326,7 +356,7 @@ export function volumeSignal(touches: readonly string[], sources: SliceSources, 
   const measured = { tokens, size, line, budget, unclear }
   if (total <= budgetCharacters)
     return { ...measured, over: false, raiseTo: null, slices: [], mixed: false, unsliceable: [] }
-  if (unclear.length > 0)
+  if (unclear.length > 0 && named <= budgetCharacters)
     return { ...measured, over: true, raiseTo: null, slices: [], mixed: false, unsliceable: [] }
   const packed = packedByVolume(touches, characters, budgetCharacters)
   const unsliceable = packed.filter(slice => slice.characters > budgetCharacters).flatMap(slice => slice.touches)

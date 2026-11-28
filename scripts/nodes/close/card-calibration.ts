@@ -126,3 +126,30 @@ export function cardCalibration(input: CalibrationInput): CalibrationRecord {
     workSize: larger(impliedSize(lines, DIFF_LINE_BOUNDS), impliedSize(input.rounds, ROUND_BOUNDS)),
   }
 }
+
+const ESTIMATED_READING = /about (\d+) tokens of reading/
+
+export interface ClosedCardReadings {
+  card: number
+  size: string
+  seam: readonly string[]
+  heartbeats: readonly Readonly<Record<string, unknown>>[]
+  reviews: number
+  numstat: string
+}
+
+export function estimatedReadingOf(seam: readonly string[]): number | null {
+  const estimate = seam.map(line => ESTIMATED_READING.exec(line)).find(match => match !== null)
+  return estimate === undefined ? null : Number(estimate[1])
+}
+
+export function closedCardCalibration(readings: ClosedCardReadings): CalibrationRecord {
+  return cardCalibration({
+    card: readings.card,
+    size: readings.size,
+    estimatedReading: estimatedReadingOf(readings.seam),
+    heartbeats: readings.heartbeats,
+    diff: numstatFiles(readings.numstat),
+    rounds: Math.max(1, readings.reviews),
+  })
+}
