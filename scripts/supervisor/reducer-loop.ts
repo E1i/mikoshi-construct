@@ -6,7 +6,7 @@ import { builtEntry } from '../core/built-entry.js'
 import { appendEvent } from '../core/db.js'
 import { lastEventId } from '../core/events-query.js'
 import { REDUCED } from '../core/events.js'
-import { writeEventsStamp } from '../core/every.js'
+import { wakingEventsNotifier, writeEventsStamp } from '../core/every.js'
 import { DATABASE_LOCKED, isDatabaseLocked } from '../core/node.js'
 import { reduce } from '../core/reducer.js'
 
@@ -111,13 +111,13 @@ export function startReducerLoop(busPath: string, home: string, periodMs: number
   }
 }
 
-export function eventsNotifier(busPath: string, log: (line: string) => void): (through: number) => void {
-  return (through) => {
+export function eventsNotifier(db: DatabaseSync, busPath: string, log: (line: string) => void): (through: number) => void {
+  return wakingEventsNotifier(db, (through) => {
     try {
       writeEventsStamp(busPath, through)
     }
     catch (error) {
       log(`${REDUCER_PREFIX}the events stamp beside ${busPath} was not written (${error instanceof Error ? error.message.split('\n')[0] : String(error)}); idle nodes wake on their minute tick until it is`)
     }
-  }
+  })
 }
