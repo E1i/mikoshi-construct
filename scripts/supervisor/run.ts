@@ -15,6 +15,7 @@ import { BOARD_PERIOD_MS, startBoardTimer } from '../cli/board-page.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { closedWaitIds } from '../core/card-readings.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
+import { writeEventsStamp } from '../core/every.js'
 import { setStepStatuses, STATUS_CONTEXT, STATUS_OFF_FILE, statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { ghApi, ghApiPost } from '../ports/github.js'
@@ -252,7 +253,18 @@ export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () 
     for (const outcome of requests.run())
       log(`${REDUCER_PREFIX}${WINDOW_REQUEST} ${outcome.request} ${outcome.kind}: ${outcome.detail}`)
   }
-  return new ReducerPass(db, projections, clock, answer, quietMs)
+  return new ReducerPass(db, projections, clock, answer, quietMs, eventsNotifier(busPath, log))
+}
+
+export function eventsNotifier(busPath: string, log: (line: string) => void): (through: number) => void {
+  return (through) => {
+    try {
+      writeEventsStamp(busPath, through)
+    }
+    catch (error) {
+      log(`${REDUCER_PREFIX}the events stamp beside ${busPath} was not written (${error instanceof Error ? error.message.split('\n')[0] : String(error)}); idle nodes wake on their minute tick until it is`)
+    }
+  }
 }
 
 export type ReducerPlacement = 'inline' | 'own-thread'

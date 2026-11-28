@@ -21,12 +21,30 @@ export function reducerThreadBeside(module: string): URL {
   return builtEntry(new URL(`./${path.posix.basename(REDUCER_THREAD)}`, module), module).url
 }
 
+const NOTHING_REDUCED: ReduceCount = { applied: 0, rejected: 0 }
+
 export class ReducerPass {
   private lastReducedMs: number | null = null
+  private lastPassMs: number | null = null
+  private seenThrough: number | null = null
 
-  constructor(private readonly db: DatabaseSync, private readonly projections: Projections, private readonly clock: () => Date, private readonly requests: () => void = () => {}, private readonly quietMs: number = 0) {}
+  constructor(private readonly db: DatabaseSync, private readonly projections: Projections, private readonly clock: () => Date, private readonly requests: () => void = () => {}, private readonly quietMs: number = 0, private readonly notify: (through: number) => void = () => {}) {}
 
   run(): ReduceCount {
+    const head = lastEventId(this.db)
+    const nowMs = this.clock().getTime()
+    if (head === this.seenThrough && this.lastPassMs !== null && nowMs - this.lastPassMs < this.quietMs)
+      return NOTHING_REDUCED
+    const count = this.fullPass()
+    const through = lastEventId(this.db)
+    if (through !== this.seenThrough)
+      this.notify(through)
+    this.lastPassMs = nowMs
+    this.seenThrough = through
+    return count
+  }
+
+  private fullPass(): ReduceCount {
     const beforeRequests = reduce(this.db, 'pending', this.projections)
     this.requests()
     const now = this.clock()
