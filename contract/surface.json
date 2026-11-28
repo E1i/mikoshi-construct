@@ -497,6 +497,7 @@
     "say": {
       "failed": 1,
       "noWords": 2,
+      "refused": 1,
       "said": 0
     },
     "soulkill": {
