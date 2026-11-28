@@ -2313,6 +2313,18 @@
           "scripts/ports/prepare-tree.ts"
         ]
       },
+      "~/.construct/bus-events.stamp": {
+        "derived": false,
+        "directory": false,
+        "namedIn": [
+          "scripts/core/every.ts"
+        ],
+        "owner": "scripts/core/every.ts",
+        "source": "owner",
+        "writers": [
+          "scripts/core/every.ts"
+        ]
+      },
       "~/.construct/bus.db": {
         "derived": false,
         "directory": false,
