@@ -1,8 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { latestOfEachType, withReadOnlyBus } from '../../scripts/core/bus-readings.js'
 import { WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
-import { claudeProjectsDir, projectKey } from '../client-record.js'
+import { claudeProjectsDirUnder, projectKey } from '../client-record.js'
 import { openReadOnlyBus } from './cost/bus.js'
 
 export const WINDOW_SILENT_MS = 20 * 60_000
@@ -49,7 +50,7 @@ export function transcriptReaderIn(projectsDir: string): TranscriptReader {
   }
 }
 
-export const clientTranscriptReader: TranscriptReader = (worktree, session) => transcriptReaderIn(claudeProjectsDir())(worktree, session)
+export const clientTranscriptReader: TranscriptReader = (worktree, session) => transcriptReaderIn(claudeProjectsDirUnder(homedir()))(worktree, session)
 
 export interface TimedAction {
   id: string | null

@@ -2,8 +2,9 @@ import type { CostReading, CostSource, Runtime } from './source.js'
 import type { RunDecomposition, StepAgent } from './steps.js'
 import type { Usage, WorkflowRun } from './usage.js'
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
-import { claudeProjectsDir, projectKey } from '../../client-record.js'
+import { claudeProjectsDirUnder, projectKey } from '../../client-record.js'
 import { stepsOf } from './steps.js'
 import { add, emptyUsage, tokensWithoutCacheReads } from './usage.js'
 
@@ -22,7 +23,11 @@ interface SessionLine {
   }
 }
 
-export { claudeProjectsDir, projectKey }
+export { projectKey }
+
+export function claudeProjectsDir(): string {
+  return claudeProjectsDirUnder(homedir())
+}
 
 export interface AgentRecord {
   usage: Usage
