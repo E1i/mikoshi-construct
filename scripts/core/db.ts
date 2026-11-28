@@ -317,13 +317,21 @@ export { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS, OWNER_WAITS }
 export type { OwnerWaitNeed }
 export const WAIT_ID = /^Q(\d+)$/
 
-export const WAIT_LIFT_KINDS = ['new-head', 'amend', 'passed-on-head', 'decision', 'pr-merged', 'dependency-merged', 'owner-answer'] as const
+export const WAIT_LIFT_KINDS = ['new-head', 'amend', 'passed-on-head', 'decision', 'pr-merged', 'dependency-merged', 'card-merged', 'touches-cover', 'owner-answer'] as const
 
 export type WaitLiftKind = typeof WAIT_LIFT_KINDS[number]
 
 export interface WaitLift {
   on: readonly WaitLiftKind[]
   head?: string
+  card?: number
+  paths?: readonly string[]
+}
+
+function namesCardAndPathsAsData(card: unknown, paths: unknown): boolean {
+  const aCard = card === undefined || (typeof card === 'number' && Number.isInteger(card) && card > 0)
+  const somePaths = paths === undefined || (Array.isArray(paths) && paths.length > 0 && paths.every(each => typeof each === 'string'))
+  return aCard && somePaths
 }
 
 export const OWNER_ANSWER_LIFT: WaitLift = { on: ['owner-answer'] }
@@ -333,8 +341,8 @@ const HELD_AT_OPEN: readonly WaitLiftKind[] = ['passed-on-head', 'pr-merged']
 export function isWaitLift(value: unknown): value is WaitLift {
   if (typeof value !== 'object' || value === null)
     return false
-  const { on, head } = value as Record<string, unknown>
-  return Array.isArray(on) && on.length > 0 && on.every(kind => (WAIT_LIFT_KINDS as readonly unknown[]).includes(kind)) && (head === undefined || typeof head === 'string')
+  const { on, head, card, paths } = value as Record<string, unknown>
+  return Array.isArray(on) && on.length > 0 && on.every(kind => (WAIT_LIFT_KINDS as readonly unknown[]).includes(kind)) && (head === undefined || typeof head === 'string') && namesCardAndPathsAsData(card, paths)
 }
 
 export interface OwnerWaitAsk {

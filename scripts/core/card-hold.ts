@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from './db.js'
+import type { BusEvent, WaitLift } from './db.js'
 import type { Queue } from './identifiers.js'
 import { pathsOutsideTheBody } from './card-bodies.js'
 import { closedWaitsOfCard } from './card-readings.js'
@@ -25,6 +25,14 @@ export interface SessionStop {
   code: SessionStopCode
   blocker: string
   paths: string[]
+}
+
+export function outsideTouchesLift(paths: readonly string[]): WaitLift {
+  return { on: ['touches-cover'], paths: [...paths] }
+}
+
+export function untilMergedLift(card: number): WaitLift {
+  return { on: ['card-merged'], card }
 }
 
 export function outsideTouchesReason(stop: number, paths: readonly string[]): string {
@@ -176,6 +184,51 @@ export function answersWithdrawnByAClosedHold(db: DatabaseSync, cardId: number, 
   if (opened === null || holderOf(holdLayersOf(db, cardId)) !== null)
     return []
   return [...answersWithdrawnSince(db, cardId, opened), ...queuedTasksWithdrawnSince(db, cardId, opened)]
+}
+
+export interface HoldRelease {
+  dedupeKey: string
+  reason: string | null
+  request: number | null
+  after: string
+}
+
+export function releaseHoldAndQueueAgain(db: DatabaseSync, ts: string, cardId: number, release: HoldRelease): { released: boolean, requeued: string[] } {
+  const opened = holdLayersOf(db, cardId).opened
+  const { request, reason } = release
+  const released = appendEvent(db, { ts, type: CARD_RELEASED, actor: QUEUE_ACTOR, cardId, pr: null, head: null, dedupeKey: release.dedupeKey, payload: { ...(request === null ? {} : { request }), ...(reason === null ? {} : { reason }) }, legacy: false })
+  const again = answersWithdrawnByAClosedHold(db, cardId, opened)
+  again.forEach(task => queueAgain(db, ts, task, release.request, release.after))
+  return { released, requeued: again.map(task => task.task_key) }
+}
+
+export interface LiftableHold {
+  event: number
+  card: number
+  lift: WaitLift
+}
+
+const UNTIL_A_CARD_MERGES = /\buntil #(\d+) (?:merges|is merged)\b/i
+
+export function untilMergedOfReason(reason: unknown): number | null {
+  const named = typeof reason === 'string' ? UNTIL_A_CARD_MERGES.exec(reason)?.[1] : undefined
+  return named === undefined ? null : Number(named)
+}
+
+export function reasonUntilMerged(reason: string, card: number): string {
+  return untilMergedOfReason(reason) === card ? reason : `${reason}; until #${card} merges`
+}
+
+export function liftableHolds(db: DatabaseSync): LiftableHold[] {
+  const latest = new Map<number, { id: number, type: string, data: Record<string, unknown> | null }>()
+  for (const row of events(db, { types: HOLD_EVENTS })) {
+    if (row.card_id !== null)
+      latest.set(row.card_id, { id: row.id, type: row.type, data: row.data })
+  }
+  return [...latest].flatMap(([card, row]) => {
+    const until = row.type === CARD_HELD && (row.data?.takeover ?? null) === null ? untilMergedOfReason(row.data?.reason) : null
+    return until === null ? [] : [{ event: row.id, card, lift: untilMergedLift(until) }]
+  })
 }
 
 export function holdThatStays(db: DatabaseSync, cardId: number): string | null {

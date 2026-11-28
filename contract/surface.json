@@ -1895,7 +1895,8 @@
         "supersedes",
         "task",
         "text",
-        "until"
+        "until",
+        "until-merged"
       ],
       "json": false,
       "unknownFlag": "not read"
