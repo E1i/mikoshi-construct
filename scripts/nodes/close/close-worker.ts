@@ -49,6 +49,7 @@ export interface CloseNodeParts {
   silentMs: number
   trees?: CardTreeRemover
   cwds?: () => ProcessCwds
+  mergeDiff?: (commit: string) => string
   endedTrees?: () => EndedTree[]
   artifacts?: () => FreedArtifact[]
   home?: HomeWatch
@@ -90,7 +91,7 @@ export class CloseNode extends Node<CloseStep> {
 
   constructor(private readonly closeParts: CloseNodeParts) {
     super('close', { db: closeParts.db, clock: closeParts.clock, session: closeParts.session, mode: closeParts.mode, env: closeParts.env, silentMs: closeParts.silentMs, supply: nodeSupply() })
-    this.executor = new CloseExecutor({ db: closeParts.db, cards: this.suppliedCards, reported: closeParts.reported, clock: closeParts.clock, parking: closeParts.parking, silentMs: closeParts.silentMs, trees: closeParts.trees, cwds: closeParts.cwds })
+    this.executor = new CloseExecutor({ db: closeParts.db, cards: this.suppliedCards, reported: closeParts.reported, clock: closeParts.clock, parking: closeParts.parking, silentMs: closeParts.silentMs, trees: closeParts.trees, cwds: closeParts.cwds, mergeDiff: closeParts.mergeDiff })
     this.declare(CLOSE_NODE, scopeOf)
   }
 

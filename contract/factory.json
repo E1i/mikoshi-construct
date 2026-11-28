@@ -119,6 +119,7 @@
       "card.closed": {
         "complete": true,
         "keys": [
+          "calibration",
           "report",
           "verification",
           "witnessedOnMain"

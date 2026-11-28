@@ -16,7 +16,12 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-const OVER_HALF_A_SESSION = 'x'.repeat(Math.ceil(readingBudget(DEFAULT_CARD_LINE) * CHARACTERS_PER_TOKEN * 0.6))
+const NAMED_WORK = ['work_a', 'work_b', 'work_lock'] as const
+const TASK_NAMING_THE_WORK = `Move the dependency and its lock: ${NAMED_WORK.map(symbol => `\`${symbol}\``).join(', ')}.`
+
+function overHalfASession(symbol: typeof NAMED_WORK[number]): string {
+  return `${symbol}${'x'.repeat(Math.ceil(readingBudget(DEFAULT_CARD_LINE) * CHARACTERS_PER_TOKEN * 0.6))}`
+}
 
 interface DraftCard {
   touches: string[]
@@ -33,7 +38,7 @@ function intakeAll(draftCards: readonly DraftCard[], sources: Record<string, str
     mkdirSync(path.dirname(path.join(repo, touch)), { recursive: true })
     writeFileSync(path.join(repo, touch), sources[touch] ?? '')
   }
-  const draft = { cards: draftCards.map(card => ({ name: 'vedeti-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', task: 'Move the dependency and its lock.', witnesses: ['`pnpm test` exits 0'], ...card })) }
+  const draft = { cards: draftCards.map(card => ({ name: 'vedeti-card', kind: 'implement', milestone: 'black-ice', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', task: TASK_NAMING_THE_WORK, witnesses: ['`pnpm test` exits 0'], ...card })) }
   const draftFile = path.join(root, 'draft.json')
   writeFileSync(draftFile, JSON.stringify(draft))
   return runIntake({ draft: draftFile, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun, autoConfirm: false, readStdin: () => '1' })
@@ -62,7 +67,7 @@ function printed(result: IntakeResult): string[] {
 
 describe('a card the draft keeps whole is held whole', () => {
   const reason = 'the owner keeps the migration one change'
-  const bigSources = { 'src/a.ts': OVER_HALF_A_SESSION, 'src/b.ts': OVER_HALF_A_SESSION }
+  const bigSources = { 'src/a.ts': overHalfASession('work_a'), 'src/b.ts': overHalfASession('work_b') }
   const keptWhole: DraftCard = { name: 'kept-whole', touches: ['src/a.ts', 'src/b.ts'], whole: reason }
   const riskSliced: DraftCard = { name: 'risk-sliced', task: 'Detach says what it restored.', touches: ['src/commands/detach/index.ts', 'src/ui/lore.ts', 'docs/cli.md'] }
 
@@ -102,7 +107,7 @@ describe('a card the draft keeps whole is held whole', () => {
 
 describe('a lock file never leaves its manifest', () => {
   it('a card with package.json and pnpm-lock.yaml gets no slice of the lock file alone', () => {
-    const card = onlyCard(intake({ touches: ['src/a.ts', 'package.json', 'pnpm-lock.yaml'] }, { 'src/a.ts': OVER_HALF_A_SESSION, 'package.json': '{}', 'pnpm-lock.yaml': OVER_HALF_A_SESSION }))
+    const card = onlyCard(intake({ touches: ['src/a.ts', 'package.json', 'pnpm-lock.yaml'] }, { 'src/a.ts': overHalfASession('work_a'), 'package.json': '{}', 'pnpm-lock.yaml': overHalfASession('work_lock') }))
     expect(card.slices.map(slice => slice.touches)).toEqual([['src/a.ts'], ['package.json', 'pnpm-lock.yaml']])
   })
 

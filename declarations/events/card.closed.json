@@ -2,6 +2,7 @@
   "event": "card.closed",
   "constant": "CARD_CLOSED",
   "payload": [
+    "calibration",
     "report",
     "verification",
     "witnessedOnMain"

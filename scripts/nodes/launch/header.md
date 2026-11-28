@@ -13,6 +13,11 @@ line instead, naming that decision: the bus opens it as a wait for the window, n
   these paths is not yours to edit, even to fix it.
 - Open the paths this task declares first, and read only those, the tests importing them and the files
   the task names. Do no survey of the repository.
+- Never read a generated file, even one in your touches: every output a row of `declarations/generated/`
+  names, and the measured ratchet. Its generator rebuilds it (`pnpm declarations:update`,
+  `pnpm contract:update` or the rebuild its row names), so reading it spends context on nothing the task
+  changes. Read one only when the task concerns its generator itself. In a large file, read the symbols
+  and sections the task names and their direct neighbours, not the whole file.
 - Run by hand only the witness tests and the tests of the files you touched; prepush and CI run the rest. Never pass whole test directories to vitest by hand: name the test files.
   A guard in the session refuses a vitest command that names no test file or more than 3 test directories.
 - Never approve a workflow run and never run `gh pr merge` yourself. The first line of the pull request's
