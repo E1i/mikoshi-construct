@@ -24,8 +24,9 @@ describe('the card-session header keeps a session off generated files', () => {
     expect(rows.sort()).toEqual(Object.values(GENERATED_FILES).map(row => row.path).sort())
   })
 
-  it('names the measured registry outside the rows by its path', () => {
-    expect(ONE_LINE).toContain(`\`${RATCHET_FILE.path}\``)
+  it('names the measured ratchet outside the rows without a path a foreign repository lacks', () => {
+    expect(ONE_LINE).toContain('and the measured ratchet')
+    expect(ONE_LINE).not.toContain(RATCHET_FILE.path)
   })
 
   it('sends the session to the named symbols of a large file, not the whole file', () => {

@@ -14,7 +14,7 @@ line instead, naming that decision: the bus opens it as a wait for the window, n
 - Open the paths this task declares first, and read only those, the tests importing them and the files
   the task names. Do no survey of the repository.
 - Never read a generated file, even one in your touches: every output a row of `declarations/generated/`
-  names, and `contract/ratchet.json`. Its generator rebuilds it (`pnpm declarations:update`,
+  names, and the measured ratchet. Its generator rebuilds it (`pnpm declarations:update`,
   `pnpm contract:update` or the rebuild its row names), so reading it spends context on nothing the task
   changes. Read one only when the task concerns its generator itself. In a large file, read the symbols
   and sections the task names and their direct neighbours, not the whole file.
