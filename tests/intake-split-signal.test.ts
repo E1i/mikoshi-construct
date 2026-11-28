@@ -111,12 +111,20 @@ function repositoryOf(root: string, cards: unknown): string {
   return repo
 }
 
+function workSymbolOf(file: string): string {
+  return `work_${path.basename(file).replace(/\W/g, '_')}`
+}
+
+function namingTheWork(card: ReturnType<typeof draftCard>) {
+  return { ...card, task: `Change ${card.touches.map(touch => `\`${workSymbolOf(touch)}\``).join(', ')}.` }
+}
+
 function intake(root: string, cards: unknown[], options: Partial<IntakeOptions> = {}, sizes: Record<string, number> = {}): IntakeResult {
   const draft = path.join(root, 'draft.json')
   writeFileSync(draft, JSON.stringify({ cards }))
   const dir = repositoryOf(root, cards)
   for (const [file, characters] of Object.entries(sizes))
-    writeFileSync(path.join(dir, file), 'x'.repeat(characters))
+    writeFileSync(path.join(dir, file), `${workSymbolOf(file)}${'x'.repeat(Math.max(0, characters - workSymbolOf(file).length))}`)
   return runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dryRun: false, autoConfirm: false, readStdin: () => '600', ...options, dir })
 }
 
@@ -236,7 +244,7 @@ describe('intake slices a card whose reading outweighs one session context by th
 
   it('a card whose touches outweigh one session context is sliced by the volume seam', () => {
     const sizes = Object.fromEntries(touches.map(touch => [touch, Math.ceil(sessionCharacters * 0.4)]))
-    const [card] = sliced(intake(scratch(), [draftCard('model-volume', touches)], {}, sizes))
+    const [card] = sliced(intake(scratch(), [namingTheWork(draftCard('model-volume', touches))], {}, sizes))
     const seams = card!.text.split('\n').filter(line => line.startsWith(SEAM_PREFIX))
     expect(seams.map(line => line.split(' — ')[0])).toEqual(['seam: volume'])
     expect(seams[0]).toContain(`more than ${readingBudget(DEFAULT_CARD_LINE)}`)
@@ -250,7 +258,7 @@ describe('intake slices a card whose reading outweighs one session context by th
 
   it('a card whose touches fit one session context takes no volume seam', () => {
     const sizes = Object.fromEntries(touches.map(touch => [touch, Math.floor(sessionCharacters / touches.length)]))
-    const [card] = sliced(intake(scratch(), [draftCard('model-volume', touches)], {}, sizes))
+    const [card] = sliced(intake(scratch(), [namingTheWork(draftCard('model-volume', touches))], {}, sizes))
     expect(card!.seam).toEqual([])
     expect(card!.slices).toEqual([])
     expect(card!.who).toBe('shift')
@@ -258,7 +266,7 @@ describe('intake slices a card whose reading outweighs one session context by th
 
   it('proposes no volume slices when one touch alone outweighs the session, and names it', () => {
     const sizes = { 'src/model/write.ts': sessionCharacters + 1, 'src/model/birth.ts': 1 }
-    const [card] = sliced(intake(scratch(), [draftCard('model-volume', touches)], {}, sizes))
+    const [card] = sliced(intake(scratch(), [namingTheWork(draftCard('model-volume', touches))], {}, sizes))
     expect(card!.seam).toHaveLength(1)
     expect(card!.seam[0]).toContain('src/model/write.ts alone hold more reading than one session')
     expect(card!.slices).toEqual([])

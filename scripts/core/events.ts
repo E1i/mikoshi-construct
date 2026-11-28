@@ -179,7 +179,7 @@ export const EVENT_PAYLOADS = {
   [BUS_HEALED]: ['backup', 'broken', 'count', 'max_id', 'steps'],
   [CARD_ADMITTED]: ['admission', 'bodySha', 'card', 'cardVersion', 'confirmation', 'contour', 'corrections', 'decision', 'depends', 'lane', 'moved', 'parent', 'plan', 'prevAdmissionId', 'prevTextSha', 'source', 'text', 'textSha'],
   [CARD_ANSWERED]: ['card_body_sha', 'from', 'head', 'minutes', 'pr', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'published', 'reentry', 'resumed', 'session', 'source', 'steps', 'to', 'tokens', 'worktree'],
-  [CARD_CLOSED]: ['report', 'verification', 'witnessedOnMain'],
+  [CARD_CLOSED]: ['calibration', 'report', 'verification', 'witnessedOnMain'],
   [CARD_CONTINUED]: ['base', 'branch', 'continuation', 'contour', 'from', 'pgid', 'pid', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'session', 'step', 'stop_reason', 'worktree'],
   [CARD_DEFERRED]: ['bodySha', 'from', 'lane', 'to'],
   [CARD_DROPPED]: ['bodySha', 'from', 'lane', 'reason', 'recut', 'request', 'to'],

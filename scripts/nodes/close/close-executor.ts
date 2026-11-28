@@ -5,6 +5,7 @@ import type { AfterFailure, CardTransitions, Lease } from '../../core/lease.js'
 import type { CardFileStep } from '../../intake/card-archive.js'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { CardSession } from '../answer/answer-source.js'
+import type { CalibrationRecord } from './card-calibration.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
@@ -13,7 +14,7 @@ import { NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
 import { cardStatesAmong } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
-import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_VERIFIED, POLICY_DENIED } from '../../core/events.js'
+import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_VERIFIED, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { assertHeld, completeTask, failTask, StaleLease } from '../../core/lease.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { archiveCardFile } from '../../intake/card-archive.js'
@@ -22,6 +23,7 @@ import { closeWitnessDenial, MERGE_RECORD, WITNESS_REASON } from '../../policy/p
 import { portGit as git } from '../../ports/git.js'
 import { FREE_TREE_CAPACITY, liveSessionHolds, parkTree } from '../../ports/worktree.js'
 import { cardSessionOf } from '../answer/answer-source.js'
+import { closedCardCalibration } from './card-calibration.js'
 
 export type CloseTechnicalReason = 'card_closed' | 'no_verification' | 'no_merge_commit' | typeof WITNESS_REASON | typeof NOT_MINE
 
@@ -69,6 +71,7 @@ export interface CloseParts {
   silentMs: number
   trees?: CardTreeRemover
   cwds?: () => ProcessCwds
+  mergeDiff?: (commit: string) => string
 }
 
 export function failureOf(error: unknown): string {
@@ -186,6 +189,19 @@ function isVerificationWord(word: string | null): word is string {
   return word !== null && (VERIFICATION_WORDS as readonly string[]).includes(word)
 }
 
+function mergeDiffOf(commit: string): string {
+  return git(process.cwd(), ['diff', '--numstat', `${commit}^1`, commit])
+}
+
+function readMergeDiff(read: (commit: string) => string, commit: string): string | null {
+  try {
+    return read(commit)
+  }
+  catch {
+    return null
+  }
+}
+
 export class CloseExecutor {
   private readonly trees: CardTreeRemover
 
@@ -211,12 +227,13 @@ export class CloseExecutor {
         return this.denied(lease, technical('no_verification', `card ${lease.cardId} has ${verification === null ? `no verification: no card.verified for ${lease.pr === null ? 'its report' : `PR #${lease.pr}`}` : `'${verification}'`}, not one of ${VERIFICATION_WORDS.join(', ')}`))
       if (probe !== null)
         return this.closed(lease, verification, probe.report)
-      if (this.mergeCommit(lease) === null)
+      const commit = this.mergeCommit(lease)
+      if (commit === null)
         return this.denied(lease, technical('no_merge_commit', `the bus holds no merge commit for PR #${lease.pr}`))
       const unwitnessed = closeWitnessDenial(this.parts.db, lease.cardId, lease.pr, lease.head)
       if (unwitnessed !== null)
         return this.denied(lease, { ...technical(WITNESS_REASON, unwitnessed.detail), ...(unwitnessed.base === null ? {} : { base: unwitnessed.base }) })
-      return this.closed(lease, verification)
+      return this.closed(lease, verification, undefined, this.calibration(lease, commit))
     }
     catch (error) {
       if (error instanceof StaleLease)
@@ -233,10 +250,20 @@ export class CloseExecutor {
     return typeof commit === 'string' ? commit : null
   }
 
-  private closed(lease: Lease, verification: string, report?: string): CloseOutcome {
+  private calibration(lease: Lease, commit: string): CalibrationRecord | null {
+    const card = cardContract(this.parts.db, lease.cardId)
+    const numstat = card === null ? null : readMergeDiff(this.parts.mergeDiff ?? mergeDiffOf, commit)
+    if (card === null || numstat === null)
+      return null
+    const heartbeats = events(this.parts.db, { types: [SESSION_HEARTBEAT], card: lease.cardId }).map(row => JSON.parse(row.payload) as Record<string, unknown>)
+    const reviews = events(this.parts.db, { types: [REVIEW_RECORDED], card: lease.cardId }).length
+    return closedCardCalibration({ card: lease.cardId, size: card.size, seam: card.seam, heartbeats, reviews, numstat })
+  }
+
+  private closed(lease: Lease, verification: string, report?: string, calibration: CalibrationRecord | null = null): CloseOutcome {
     const cardFile = archiveCardFile(this.parts.parking, lease.cardId)
     const ts = this.ts()
-    const event: BusEvent = { ts, type: CARD_CLOSED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: closedEventKey(lease, cardClosed(this.parts.db, lease.cardId)), payload: report === undefined ? { verification } : { verification, report }, legacy: false }
+    const event: BusEvent = { ts, type: CARD_CLOSED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: closedEventKey(lease, cardClosed(this.parts.db, lease.cardId)), payload: { verification, ...(report === undefined ? {} : { report }), ...(calibration === null ? {} : { calibration }) }, legacy: false }
     completeTask(this.parts.db, this.parts.cards, ts, lease, [event], (db) => {
       if (closedForThisLease(db, lease))
         throw new CardAlreadyClosed(`card ${lease.cardId} was closed before this close was recorded`)

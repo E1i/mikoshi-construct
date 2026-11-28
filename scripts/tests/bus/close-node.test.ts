@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
-import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_VERIFIED, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_DENIED, TASK_ENQUEUED } from '../../core/events.js'
+import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_VERIFIED, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT, TASK_ENQUEUED } from '../../core/events.js'
 import { completeTask, failTask, leaseNext, StaleLease } from '../../core/lease.js'
 import { NODE_CURSORS, TREE_LEFT } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -74,10 +74,11 @@ interface NodeOptions {
   reported?: () => string | null
   trees?: CardTreeRemover
   endedTrees?: () => EndedTree[]
+  mergeDiff?: (commit: string) => string
 }
 
 function nodeOf(made: CloseBench, options: NodeOptions = {}): ProbedCloseNode {
-  const parts: CloseNodeParts = { silentMs: SILENT_MS, db: made.db, reported: options.reported ?? (() => 'run'), clock: made.clock.now, session: 'node-1', parking: path.join(made.root, 'parking'), mode: options.mode ?? 'shadow', env: {}, trees: options.trees ?? { remove: () => null }, endedTrees: options.endedTrees }
+  const parts: CloseNodeParts = { silentMs: SILENT_MS, db: made.db, reported: options.reported ?? (() => 'run'), clock: made.clock.now, session: 'node-1', parking: path.join(made.root, 'parking'), mode: options.mode ?? 'shadow', env: {}, trees: options.trees ?? { remove: () => null }, endedTrees: options.endedTrees, mergeDiff: options.mergeDiff }
   return new ProbedCloseNode(parts)
 }
 
@@ -246,6 +247,43 @@ describe('the close node', () => {
     expect(closeTasks(made, 990)).toBe(1)
     expect(enqueuedOf(made, closeKey(990))).toBe(1)
     expect(eventsOf(made.db, CARD_CLOSED)).toEqual([{ verification: 'run' }])
+  })
+
+  it('a merged card is closed with its calibration: the estimate against read_before_edit from session.heartbeat, the merge diff, its work type and its review rounds', async () => {
+    const made = bench()
+    admittedBody(made, 1090)
+    const beat = (id: number, readBeforeEdit: number | null): void => {
+      appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SESSION_HEARTBEAT, actor: 'worker:session:s', cardId: 1090, pr: 990, head: sha('a'), dedupeKey: `${SESSION_HEARTBEAT}:calibration:${id}`, payload: { step: 'launch', session: 's', read_before_edit: readBeforeEdit }, legacy: false })
+    }
+    beat(1, null)
+    beat(2, 18_000)
+    for (const round of [1, 2])
+      appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:r', cardId: 1090, pr: 990, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:calibration:${round}`, payload: { verdict: round === 1 ? 'changes' : 'pass' }, legacy: false })
+    opened(made, 990)
+    verified(made, 990)
+    merged(made, 990)
+    const diffed: string[] = []
+    const node = nodeOf(made, { mode: 'live', mergeDiff: (commit) => {
+      diffed.push(commit)
+      return '120\t40\tscripts/a.ts\n'
+    } })
+    await once(node)
+    made.tick()
+    await once(node)
+
+    expect(diffed).toHaveLength(1)
+    expect(eventsOf(made.db, CARD_CLOSED)).toEqual([{
+      verification: 'run',
+      calibration: {
+        card: 1090,
+        estimate: { size: 'S', reading: null },
+        readBeforeEdit: { value: 18_000, impliedSize: 'S', verdict: 'matched' },
+        diff: { value: { lines: 160, files: 1 }, impliedSize: 'M', verdict: 'over' },
+        rounds: { value: 2, impliedSize: 'M', verdict: 'over' },
+        workType: 'logic',
+        workSize: 'M',
+      },
+    }])
   })
 
   it('i2: a failure in the middle of a batch rolls back the cursor with its records, and the restart detects each candidate once', async () => {
