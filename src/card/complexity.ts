@@ -1,5 +1,5 @@
 import type { SliceSources } from './slice-depends.js'
-import { FACTORY_FORMER_FOLDERS } from '../../scripts/core/factory-paths.js'
+import { FACTORY_FORMER_FOLDERS, GENERATED_FILES, RATCHET_FILE } from '../../scripts/core/factory-paths.js'
 import { PREFIX_SUFFIX } from '../../scripts/policy/touch-scope.js'
 import { GENERATED_WITH, groupsOf, riskReading, SEAM_PREFIX, sliceLine } from './risk.js'
 
@@ -35,7 +35,29 @@ const AREA_ROOTS: readonly (readonly [string, Area])[] = [
 ]
 const UNSLICEABLE = 'alone hold more reading than one session, so no slice of the volume seam fits; narrow them by hand'
 const SLICES_MIX_RISK = 'its slices by area would still hold R1 together with R3–R4 work, so the risk seam slices instead'
-const VOLUME_PRINCIPLE = 'the reading budget of a card is a share of the context line of its size, the line less the start of a session and a reserve for reasoning; a card whose reading passes that budget leaves no room for its work, so it raises its size to one whose budget holds the reading, or its touches are cut into slices that each fit; a generated file stays with its sources, a lock file with its manifest and a template with its twin; a person confirms the size or the slices, or keeps the card whole with the reason written'
+const VOLUME_PRINCIPLE = 'size the work, not the files: a card reads the symbols and sections it names with their direct neighbours, one entry of a registry per entry it changes, one example of a mechanical migration whose edit is scripted, and nothing of a generated file, which its generator rebuilds unless the card concerns that generator; touches declare the boundary and ownership, so a large touched file never raises the size by itself, and a large file the card names nothing in is unclear scope that takes a short probe and a re-estimate, not a larger size; when the named work passes the reading budget of the size, the context line less the start of a session and a reserve for reasoning, the card raises its size to one whose budget holds it or is cut into slices that each fit; a generated file stays with its sources, a lock file with its manifest and a template with its twin; a person confirms the size or the slices, or keeps the card whole with the reason written'
+const UNCLEAR_SCOPE = 'name no symbol or section of the card in a large file, so their scope is unclear: a short probe names what changes and the card is re-estimated, not raised'
+export const LARGE_FILE_LINES = 400
+export const LARGE_FILE_CHARACTERS = 24_000
+export const NEIGHBOUR_LINES = 40
+export const REGISTRY_ENTRY_CHARACTERS = 400
+export const MIGRATION_FILES = 3
+const MIN_SYMBOL_LENGTH = 3
+const REGISTRY = /^(?:contract|declarations)\/.+\.json$|\.known\.json$/
+const GENERATOR_SCRIPT = /^(?:scripts|src)\/.+\.(?:[cm]?ts|[cm]?js)$/
+const BACKTICKED = /`([\w$.]+)`/g
+const COMPOUND_IDENTIFIER = /\b(?:[a-z][a-z\d]*[A-Z][\w$]*|[A-Z][a-z\d]+[A-Z][\w$]*|[A-Za-z][A-Za-z\d]*_[\w$]+)\b/g
+const LINE_BREAK = 1
+
+interface GeneratedOutput {
+  path: string
+  generators: readonly string[]
+}
+
+const GENERATED_OUTPUTS: readonly GeneratedOutput[] = [
+  ...Object.values(GENERATED_FILES).map(row => ({ path: row.path.replace(/\/$/, ''), generators: (row.rebuild ?? []).filter(argument => GENERATOR_SCRIPT.test(argument)) })),
+  { path: RATCHET_FILE.path, generators: RATCHET_FILE.rebuild.filter(argument => GENERATOR_SCRIPT.test(argument)) },
+]
 const PRINCIPLE = 'slice by complexity first, by the risk matrix R1–R4 when these slices do not hold; a person confirms the slices or keeps the card whole with the reason written'
 
 export type Area = typeof AREAS[number]
@@ -68,6 +90,21 @@ export interface VolumeVerdict {
   slices: string[][]
   mixed: boolean
   unsliceable: string[]
+  unclear: string[]
+}
+
+export interface TouchReading {
+  touch: string
+  characters: number
+  unclear: boolean
+}
+
+interface FileText {
+  touch: string
+  file: string
+  prefix: boolean
+  lines: string[]
+  symbols: string[]
 }
 
 export interface ComplexityInput {
@@ -147,9 +184,82 @@ function mixesRisk(touches: readonly string[]): boolean {
   return riskReading(touches, false).slices.length > 0
 }
 
-function charactersOf(touch: string, sources: SliceSources): number {
-  const files = touch.endsWith(PREFIX_SUFFIX) ? sources.filesUnder(touch.slice(0, -PREFIX_SUFFIX.length)) : [touch]
-  return files.reduce((sum, file) => sum + (sources.read(file)?.length ?? 0), 0)
+export function namedSymbols(task: string): string[] {
+  const backticked = [...task.matchAll(BACKTICKED)].map(match => match[1]!)
+  const compound = [...task.matchAll(COMPOUND_IDENTIFIER)].map(match => match[0])
+  return [...new Set([...backticked, ...compound])].filter(symbol => symbol.length >= MIN_SYMBOL_LENGTH)
+}
+
+function generatedOutputOf(path: string): GeneratedOutput | undefined {
+  return GENERATED_OUTPUTS.find(output => under(path, output.path))
+}
+
+function rebuiltByItsGenerator(path: string, touches: readonly string[]): boolean {
+  const output = generatedOutputOf(path)
+  return output !== undefined && !touches.some(entry => output.generators.includes(scopeOf(entry).path))
+}
+
+function isLarge(lines: readonly string[], characters: number): boolean {
+  return lines.length > LARGE_FILE_LINES || characters > LARGE_FILE_CHARACTERS
+}
+
+function namedCharacters(lines: readonly string[], symbols: readonly string[]): number {
+  const kept = new Set<number>()
+  lines.forEach((line, at) => {
+    if (!symbols.some(symbol => line.includes(symbol)))
+      return
+    for (let near = Math.max(0, at - NEIGHBOUR_LINES); near <= Math.min(lines.length - 1, at + NEIGHBOUR_LINES); near++)
+      kept.add(near)
+  })
+  const lastLineHasNoBreak = kept.has(lines.length - 1) ? LINE_BREAK : 0
+  return [...kept].reduce((sum, at) => sum + lines[at]!.length + LINE_BREAK, 0) - lastLineHasNoBreak
+}
+
+function textsOf(touch: string, touches: readonly string[], sources: SliceSources, symbols: readonly string[]): FileText[] {
+  const scope = scopeOf(touch)
+  const files = scope.prefix ? sources.filesUnder(scope.path) : [scope.path]
+  return files.flatMap((file) => {
+    const text = rebuiltByItsGenerator(file, touches) ? null : sources.read(file)
+    if (text === null)
+      return []
+    const lines = text.split('\n')
+    return [{ touch, file, prefix: scope.prefix, lines, symbols: symbols.filter(symbol => text.includes(symbol)) }]
+  })
+}
+
+function migrationExamples(texts: readonly FileText[]): Map<string, string> {
+  const filesOf = new Map<string, string[]>()
+  for (const text of texts) {
+    for (const symbol of text.symbols)
+      filesOf.set(symbol, [...new Set([...(filesOf.get(symbol) ?? []), text.file])])
+  }
+  return new Map([...filesOf].flatMap(([symbol, files]) => (files.length > MIGRATION_FILES ? [[symbol, files[0]!] as const] : [])))
+}
+
+function fileReading(text: FileText, examples: ReadonlyMap<string, string>): { characters: number, unclear: boolean } {
+  const symbols = text.symbols.filter(symbol => (examples.get(symbol) ?? text.file) === text.file)
+  const migrationCopy = text.symbols.length > 0 && symbols.length === 0
+  const characters = text.lines.reduce((sum, line) => sum + line.length + LINE_BREAK, 0) - LINE_BREAK
+  if (migrationCopy || (text.prefix && symbols.length === 0))
+    return { characters: 0, unclear: false }
+  if (!isLarge(text.lines, characters))
+    return { characters, unclear: false }
+  if (symbols.length > 0)
+    return { characters: namedCharacters(text.lines, symbols), unclear: false }
+  return { characters: LARGE_FILE_CHARACTERS, unclear: true }
+}
+
+export function workReadings(touches: readonly string[], sources: SliceSources, task: string = ''): TouchReading[] {
+  const symbols = namedSymbols(task)
+  const texts = touches.map(touch => scopeOf(touch).prefix || !REGISTRY.test(touch) ? textsOf(touch, touches, sources, symbols) : [])
+  const examples = migrationExamples(texts.flat())
+  return touches.map((touch, index) => {
+    const scope = scopeOf(touch)
+    if (!scope.prefix && REGISTRY.test(scope.path) && !rebuiltByItsGenerator(scope.path, touches))
+      return { touch, characters: REGISTRY_ENTRY_CHARACTERS, unclear: false }
+    const files = texts[index]!.map(text => fileReading(text, examples))
+    return { touch, characters: files.reduce((sum, file) => sum + file.characters, 0), unclear: files.some(file => file.unclear) }
+  })
 }
 
 function tokensOf(characters: number): number {
@@ -204,16 +314,20 @@ function packedByVolume(touches: readonly string[], characters: readonly number[
   return packed
 }
 
-export function volumeSignal(touches: readonly string[], sources: SliceSources, size: string | null = null): VolumeVerdict {
-  const characters = touches.map(touch => charactersOf(touch, sources))
+export function volumeSignal(touches: readonly string[], sources: SliceSources, size: string | null = null, task: string = ''): VolumeVerdict {
+  const readings = workReadings(touches, sources, task)
+  const characters = readings.map(reading => reading.characters)
+  const unclear = readings.filter(reading => reading.unclear).map(reading => reading.touch)
   const total = characters.reduce((sum, count) => sum + count, 0)
   const line = cardLineOf(size, sources)
   const budget = readingBudget(line)
   const budgetCharacters = budget * CHARACTERS_PER_TOKEN
   const tokens = tokensOf(total)
-  const measured = { tokens, size, line, budget }
+  const measured = { tokens, size, line, budget, unclear }
   if (total <= budgetCharacters)
     return { ...measured, over: false, raiseTo: null, slices: [], mixed: false, unsliceable: [] }
+  if (unclear.length > 0)
+    return { ...measured, over: true, raiseTo: null, slices: [], mixed: false, unsliceable: [] }
   const packed = packedByVolume(touches, characters, budgetCharacters)
   const unsliceable = packed.filter(slice => slice.characters > budgetCharacters).flatMap(slice => slice.touches)
   const slices = unsliceable.length > 0 ? [] : packed.map(slice => slice.touches)
@@ -258,7 +372,7 @@ export function volumeLines(verdict: VolumeVerdict, depends: readonly (readonly 
   if (!verdict.over)
     return []
   return [
-    `${SEAM_PREFIX}${VOLUME_LABEL} — about ${verdict.tokens} tokens of reading in the touches; more than ${verdict.budget}, the reading budget ${budgetOrigin(verdict)}${raiseLine(verdict)}${verdict.unsliceable.length > 0 ? `; ${verdict.unsliceable.join(', ')} ${UNSLICEABLE}` : ''}${verdict.mixed ? `; ${SLICES_MIX_RISK}` : ''} — ${VOLUME_PRINCIPLE}`,
+    `${SEAM_PREFIX}${VOLUME_LABEL} — about ${verdict.tokens} tokens of reading in the work the card names; more than ${verdict.budget}, the reading budget ${budgetOrigin(verdict)}${raiseLine(verdict)}${verdict.unclear.length > 0 ? `; ${verdict.unclear.join(', ')} ${UNCLEAR_SCOPE}` : ''}${verdict.unsliceable.length > 0 ? `; ${verdict.unsliceable.join(', ')} ${UNSLICEABLE}` : ''}${verdict.mixed ? `; ${SLICES_MIX_RISK}` : ''} — ${VOLUME_PRINCIPLE}`,
     ...verdict.slices.map((touches, index) => sliceLine(index, VOLUME_LABEL, touches, depends[index])),
   ]
 }
