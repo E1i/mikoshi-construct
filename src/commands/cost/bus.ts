@@ -1,4 +1,4 @@
-import type { BusOpener } from '../../../scripts/core/bus-readings.js'
+import type { BusOpener, ReadOnlyBus } from '../../../scripts/core/bus-readings.js'
 import type { CardEnd, CardTurn } from '../../../scripts/core/card-readings.js'
 import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
@@ -12,6 +12,8 @@ import { projectKey } from './source.js'
 export type BusDb = DatabaseSync
 
 export const openReadOnlyBus: BusOpener = busPath => new DatabaseSync(busPath, { readOnly: true })
+
+export const readOnlyBus: ReadOnlyBus = (busPath, read) => withReadOnlyBus(openReadOnlyBus, busPath, read)
 
 const CHEAP_CONTOUR = 'cheap'
 const MS_PER_MINUTE = 60_000

@@ -9,6 +9,8 @@ export type { ReadProjection } from './projection-types.js'
 
 export type BusOpener = (busPath: string) => DatabaseSync
 
+export type ReadOnlyBus = <T>(busPath: string, read: (db: DatabaseSync) => T) => T
+
 export function withReadOnlyBus<T>(open: BusOpener, busPath: string, read: (db: DatabaseSync) => T): T {
   const db = open(busPath)
   try {

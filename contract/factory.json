@@ -5966,7 +5966,7 @@
           "actionName": "(action: TimedAction): string",
           "clientTranscriptReader": "(worktree, session)",
           "clockOf": "(stamp: string): string",
-          "factoryLiveness": "(busFile: string, nowMs: number): FactoryLiveness",
+          "factoryLiveness": "(busFile: string, nowMs: number, readOnly: ReadOnlyBus): FactoryLiveness",
           "longGaps": "(reading: TranscriptReading, now: Date, live: boolean, gapMs = LONG_GAP_MS): TranscriptGap[]",
           "minutesBetween": "(from: string, to: string): number",
           "nowLine": "(reading: TranscriptReading, now: Date): string",
