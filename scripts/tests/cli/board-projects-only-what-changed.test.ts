@@ -19,7 +19,7 @@ const ADDED = 4103
 const LEFT_WHILE_DOWN = 3999
 const DROPPED_STATE = 'dropped'
 const EDITED_PROSE = 'prose edited behind the bus'
-const BOOKKEEPING = 'reducer.reduced'
+const BOOKKEEPING = 'test.shown'
 const LINKED_PR = 77
 const QUIET_TICKS = 5
 const SNAPSHOT_GREEN = 'data-node="snapshot" data-health="green"'
@@ -218,27 +218,33 @@ describe('the board projects only what changed', () => {
     db.close()
   })
 
-  it('a board projected every tick with one pulse event a tick reads its snapshot as fresh between full builds', () => {
+  it('the NetWatch ticks between full builds rewrite no section, the stamp stays current, and the minute build reads the snapshot as fresh', () => {
     const { busPath, db } = seededBus()
     const dir = path.dirname(busPath)
     const projection = boardProjection(db, busPath, TICK_MS, DISK_FILES, path.join(dir, 'handoff.md'))
-    projection.project(NOW)
-    for (let tick = 1; tick <= QUIET_TICKS; tick += 1) {
-      const ms = tick * TICK_MS - 1
+    const pulse = (ms: number): void => {
       appendEvent(db, { ts: at(ms).toISOString(), type: BUS_PULSE, actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `${BUS_PULSE}:${ms}`, payload: {}, legacy: false })
-      projection.project(at(tick * TICK_MS))
-      const services = sectionHtmlOf(readFileSync(sectionFileOf(dir, 'services'), 'utf8'))
-      expect(services, `tick ${tick}`).toContain(SNAPSHOT_GREEN)
-      expect(services, `tick ${tick}`).toContain(SNAPSHOT_META)
     }
-    expect(stampOf(readFileSync(path.join(dir, BOARD_STAMP_FILE), 'utf8')).written).toBe(at(QUIET_TICKS * TICK_MS).toISOString())
+    projection.project(NOW)
+    const firstServices = readFileSync(sectionFileOf(dir, 'services'), 'utf8')
+    for (let tick = 1; tick <= QUIET_TICKS; tick += 1) {
+      pulse(tick * TICK_MS - 1)
+      projection.project(at(tick * TICK_MS))
+      expect(readFileSync(sectionFileOf(dir, 'services'), 'utf8'), `tick ${tick}`).toBe(firstServices)
+      expect(stampOf(readFileSync(path.join(dir, BOARD_STAMP_FILE), 'utf8')).written, `tick ${tick}`).toBe(at(tick * TICK_MS).toISOString())
+    }
+    pulse(MINUTE_MS - 1)
+    projection.project(at(MINUTE_MS))
+    const services = sectionHtmlOf(readFileSync(sectionFileOf(dir, 'services'), 'utf8'))
+    expect(services).toContain(SNAPSHOT_GREEN)
+    expect(services).toContain(SNAPSHOT_META)
     db.close()
     writeFileSync(busPath, 'not a database')
     let text = ''
-    expect(printBoard(busPath, at((QUIET_TICKS + 1) * TICK_MS), (chunk) => {
+    expect(printBoard(busPath, at(MINUTE_MS + TICK_MS), (chunk) => {
       text += chunk
     }, path.join(dir, 'handoff.md'), 'json')).toBe(1)
-    expect(JSON.parse(text)).toMatchObject({ stoppedAt: at(QUIET_TICKS * TICK_MS - 1).toISOString(), snapshot: { written: at(QUIET_TICKS * TICK_MS).toISOString(), stale: false } })
+    expect(JSON.parse(text)).toMatchObject({ stoppedAt: at(MINUTE_MS - 1).toISOString(), snapshot: { written: at(MINUTE_MS).toISOString(), stale: false } })
   })
 
   it('a cached dialog is rebuilt when the board\'s card list changes, even for an untouched card', () => {

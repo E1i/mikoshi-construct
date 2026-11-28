@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Understood } from './bus-version.js'
 import type { BusEvent } from './db.js'
+import type { EventsMark } from './every.js'
 import type { EventsOf } from './handover.js'
 import type { Queue } from './identifiers.js'
 import type { CardTransitions, HolderStart, Lease, LeaseOrder, PullHead } from './lease.js'
@@ -11,6 +12,7 @@ import { BUS_VERSION, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_LADDER_RUN
 import { appendEvent, inTransaction, openBus } from './db.js'
 import { EITHER_JOURNAL, events } from './events-query.js'
 import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED, TASK_LEASED } from './events.js'
+import { readEventsStamp } from './every.js'
 import { INLINE_QUEUES } from './executor-holds.js'
 import { aliveBy, instanceOf, leaseHandedOver, provenIdentity, prTree, recordChildEnded, recordChildStarted, recordWorkerIdentity, releaseUnstarted } from './handover.js'
 import { drainOpen, expireLeases, failTask, leasedByRetiring, RENEW_MS, renewLease, StaleLease, waitTask, workerRetiring } from './lease.js'
@@ -150,6 +152,7 @@ export interface NodeContext {
   signal?: AbortSignal
   codeSha?: CodeShaReader
   supply?: NodeSupply
+  eventsMark?: EventsMark
 }
 
 export type ComposedNodeContext = NodeContext & { codeSha: CodeShaReader, supply: NodeSupply }
@@ -510,20 +513,31 @@ export abstract class Node<S extends NodeStep> {
     openCursor(this.db, this.kind)
     this.log(`the ${this.kind} node ${this.actor} takes the ${this.kind} queue, detection ${this.parts.mode}, ${this.slots} slot(s)`)
     const inFlight = new Map<string, Promise<S | WaitStep>>()
-    let lastTick: number | null = null
-    let checkWake: Promise<null> | null = null
+    let [lastTick, seenMark, checkWake] = [null as number | null, null as string | null, null as Promise<null> | null]
     const nextCheckWake = async (): Promise<null> => {
       await ctx.pause(checkMs)
       checkWake = null
       return null
     }
-    while (ctx.signal?.aborted !== true && !this.retiring()) {
+    while (ctx.signal?.aborted !== true) {
+      const now = this.parts.clock().getTime()
+      const tickDue = lastTick === null || now - lastTick >= tickMs
+      const mark = inFlight.size === 0 && this.startRecorded ? ctx.eventsMark?.() ?? null : null
+      if (!tickDue && mark !== null && mark === seenMark) {
+        this.lastStep = IDLE
+        await ctx.pause(this.pauseAfter(IDLE))
+        continue
+      }
+      seenMark = mark
+      if (this.retiring())
+        break
       this.recordStart()
       this.retryWhenLocked('deliver', () => this.deliver())
-      const now = this.parts.clock().getTime()
-      if ((lastTick === null || now - lastTick >= tickMs) && this.retryWhenLocked('tick', () => this.tick()))
+      if (tickDue && this.retryWhenLocked('tick', () => this.tick()))
         lastTick = now
       this.fill(inFlight)
+      if (inFlight.size > 0)
+        seenMark = null
       if (inFlight.size === 0) {
         this.lastStep = IDLE
         await ctx.pause(this.pauseAfter(IDLE))
@@ -770,7 +784,7 @@ export async function runNode(argv: readonly string[], kind: NodeKind, busPath: 
   }
   const db = openBus(busPath)
   try {
-    await build(db, detectionMode(argv)).run(ctx)
+    await build(db, detectionMode(argv)).run({ eventsMark: readEventsStamp(busPath), ...ctx })
     return 0
   }
   catch (error) {
