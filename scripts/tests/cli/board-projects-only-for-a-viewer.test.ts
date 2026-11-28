@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { boardProjection, readOnlyBoardProjection } from '../../cli/board-page.js'
-import { BOARD_STAMP_FILE, BOARD_VIEWER_FILE, dialogFileOf, FULL_BUILD_MS, viewedOnDisk, VIEWER_SEEN_MS } from '../../cli/board-page/sections.js'
+import { BOARD_STAMP_FILE, BOARD_VIEWER_FILE, dialogFileOf, FULL_BUILD_MS, sectionFileOf, viewedOnDisk, VIEWER_SEEN_MS } from '../../cli/board-page/sections.js'
 import { appendEvent, BOARD_TIMER_PERIOD_MS, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 
@@ -83,7 +83,7 @@ describe('the board is projected only while someone views it', () => {
     }
     expect(files.projectedSince(afterStart)).toEqual([])
     projection.project(new Date(NOW_MS + FULL_BUILD_MS))
-    expect(files.renamed.slice(afterStart)).toContain(projection.dataFile)
+    expect(files.renamed.slice(afterStart)).toContain(sectionFileOf(path.dirname(busPath), 'kv'))
     db.close()
   })
 
@@ -110,7 +110,7 @@ describe('the board is projected only while someone views it', () => {
     const unviewed = files.renamed.length
     viewed = true
     projection.project(new Date(NOW_MS + 2 * BOARD_TIMER_PERIOD_MS))
-    expect(files.renamed.slice(unviewed)).toContain(projection.dataFile)
+    expect(files.renamed.slice(unviewed)).toContain(sectionFileOf(path.dirname(busPath), 'kv'))
     db.close()
   })
 

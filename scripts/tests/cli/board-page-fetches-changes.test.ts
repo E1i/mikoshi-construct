@@ -130,6 +130,22 @@ describe('the board page fetches only what changed', () => {
     expect(board.appended.filter(script => script.src.startsWith(BOARD_DATA_FILE))).toHaveLength(1)
   })
 
+  it('a first paint from board data that carries no slot fetches the stamp and every section, and fills each slot', () => {
+    const board = page('')
+    board.deliver('BOARD', { ...WHOLE, slots: {} })
+    expect(board.slot('rows')).toBe('')
+    expect(board.appended[1]!.src).toMatch(new RegExp(`^${BOARD_STAMP_FILE.replace('.', '\\.')}\\?t=`))
+    board.deliver('BOARD_STAMP', { written: FIRST, tickMs: TICK_MS, filters: [], alarms: [], hashes: WHOLE.hashes })
+    expect(board.appended.slice(2).map(script => script.src)).toEqual([`${SECTION_FILE_PREFIX}kv.js?h=k1`, `${SECTION_FILE_PREFIX}rows.js?h=r1`])
+    board.section(board.appended[2]!, 'kv', 'k1', WHOLE.slots.kv)
+    board.section(board.appended[3]!, 'rows', 'r1', WHOLE.slots.rows)
+    expect(board.slot('kv')).toBe(WHOLE.slots.kv)
+    expect(board.slot('rows')).toBe(WHOLE.slots.rows)
+    board.timeouts.at(-1)!()
+    board.deliver('BOARD_STAMP', { written: SECOND, tickMs: TICK_MS, filters: [], alarms: [], hashes: WHOLE.hashes })
+    expect(board.appended).toHaveLength(5)
+  })
+
   it('an unchanged stamp fetches no section, and a moved dialog mark fetches nothing while no drill-down is open', () => {
     const board = page('')
     board.deliver('BOARD', WHOLE)

@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { GitHubPost } from '../../core/pr-status.js'
 import type { MergeTechnicalReason } from '../../nodes/merge/merge-executor.js'
 import type { AuthorityRule } from '../../policy/policy.js'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +13,7 @@ import { COMMAND_EXECUTED, PR_STATUS_REFUSED, PR_STATUS_SET } from '../../core/e
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { PREFIX, setStepStatuses, STATUS_BATCH, STATUS_CONTEXT, STATUS_OFF_FILE } from '../../core/pr-status.js'
 import { composeBusTick } from '../../supervisor/run.js'
+import { projectedScript } from '../cli/projected-board.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 
 const HEAD = 'b'.repeat(40)
@@ -266,7 +267,7 @@ describe('the PR status check the bus sets', () => {
     expect(busTick.run()?.poll.kind).toBe('ticked')
     const board = boardProjection(db, busPath, TICK_MS)
     board.project(clock.now())
-    expect(readFileSync(board.dataFile, 'utf8')).toContain('card #1091 fell')
+    expect(projectedScript(board.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)).toContain('card #1091 fell')
     db.close()
     vi.unstubAllEnvs()
   })
