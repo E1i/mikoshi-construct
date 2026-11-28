@@ -25,6 +25,7 @@ interface Carrier {
 }
 
 const GOLDEN_PIN_TESTS = [
+  'bus/answer-fresh-past-spend-warn',
   'bus/answer-node',
   'bus/answer-queue',
   'bus/answerer',
