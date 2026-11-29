@@ -26,9 +26,9 @@ const COMMANDS = '^(scripts/owner/|src/commands/)'
 const FORMER_EVENT_HOMES = '^src/commands/intake/(index|move)\\.ts$'
 const LADDER = ['^scripts/ladder/', '^scripts/done/']
 
+const UNRANKED_BY_PATH = ['^scripts/core/', '^scripts/ports/']
+
 const CONTOURS = [
-  { name: 'core', rank: 0, paths: ['^scripts/core/'] },
-  { name: 'ports', rank: 1, paths: ['^scripts/ports/'] },
   { name: 'policy', rank: 2, paths: ['^scripts/policy/'] },
   { name: 'nodes', rank: 3, paths: ['^scripts/nodes/'] },
   { name: 'supervisor', rank: 4, paths: ['^scripts/supervisor/'] },
@@ -37,8 +37,8 @@ const CONTOURS = [
   { name: 'cli', rank: 5, paths: ['^scripts/cli/', '^src/commands/(board|cost)/', '^scripts/morse/cli\\.ts$'] },
 ]
 
-const LADDER_IMPORTERS = CONTOURS.filter(contour => contour.name !== 'cli')
-const FACTORY_SCRIPTS = CONTOURS.flatMap(contour => contour.paths).filter(path => path.startsWith('^scripts/'))
+const LADDER_IMPORTERS = [...UNRANKED_BY_PATH, ...CONTOURS.filter(contour => contour.name !== 'cli').flatMap(contour => contour.paths)]
+const FACTORY_SCRIPTS = [...UNRANKED_BY_PATH, ...CONTOURS.flatMap(contour => contour.paths).filter(path => path.startsWith('^scripts/'))]
 
 function pathsRightOf(contour) {
   return CONTOURS.filter(other => other.rank > contour.rank).flatMap(other => other.paths)
@@ -64,12 +64,12 @@ export default {
       name: 'ladder-imports-only-core-and-ports',
       severity: 'error',
       from: { path: LADDER },
-      to: { path: CONTOURS.filter(contour => contour.rank > 1).flatMap(contour => contour.paths) },
+      to: { path: CONTOURS.flatMap(contour => contour.paths) },
     },
     {
       name: 'no-factory-contour-imports-ladder',
       severity: 'error',
-      from: { path: LADDER_IMPORTERS.flatMap(contour => contour.paths), pathNot: COMPOSITION_ROOTS },
+      from: { path: LADDER_IMPORTERS, pathNot: COMPOSITION_ROOTS },
       to: { path: LADDER },
     },
     {
