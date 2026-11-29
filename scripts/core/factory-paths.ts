@@ -1,4 +1,6 @@
 import type { GeneratedFile } from './generated-files.js'
+import { createHash } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { GENERATED_FILES } from './generated-files.js'
 
@@ -113,10 +115,31 @@ export function inScopes(file: string, entries: readonly string[]): boolean {
   return entries.map(scopeOf).some(scope => scope.endsWith('/') ? file.startsWith(scope) : file === scope)
 }
 
+export const ENGRAM_HOME_DIR = '.construct/engram'
+export const ENGRAM_FILE_NAME = 'construct.model.json'
+
+const ENGRAM_PATH_HASH_LENGTH = 12
+
+export interface EngramPlace {
+  attached: boolean
+  home: string
+}
+
+export function engramDirectoryName(root: string): string {
+  const real = realpathSync(path.resolve(root))
+  const hash = createHash('sha256').update(real).digest('hex').slice(0, ENGRAM_PATH_HASH_LENGTH)
+  return `${path.basename(real)}-${hash}`
+}
+
+export function engramFile(root: string, place: EngramPlace): string {
+  const resolved = path.resolve(root)
+  return place.attached ? path.join(place.home, ENGRAM_HOME_DIR, engramDirectoryName(resolved), ENGRAM_FILE_NAME) : path.join(resolved, ENGRAM_FILE_NAME)
+}
+
 export const FACTORY_PATH_ROOTS = [FACTORY_ROOT] as const
 
 export const FACTORY_PATH_EXCLUSIONS = {
-  modelEvidence: ['construct.model.json'],
+  modelEvidence: [ENGRAM_FILE_NAME],
   fixtures: ['tests/**', 'scripts/tests/**'],
   history: ['docs/release-notes/**', 'architecture/decisions/**'],
   productTwins: ['scripts/construct/**', 'templates/**'],

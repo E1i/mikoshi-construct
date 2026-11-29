@@ -171,6 +171,9 @@
       "policy/decisions/decisions.js",
       "policy/touch-scope.js"
     ],
+    "src/model": [
+      "core/factory-paths.js"
+    ],
     "src/program.ts": [
       "core/bus-path.js",
       "core/bus-readings.js",

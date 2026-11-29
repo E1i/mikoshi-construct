@@ -17,7 +17,7 @@ import { cardBodyText } from '../../core/card-bodies.js'
 import { cardsWithAState, openWaitPrsOf } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { BY_CARD, events, lastPer, latest } from '../../core/events-query.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, POLICY_DENIED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
 import { prOf } from '../../core/identifiers.js'
 import { effectivePaths, orderDeclarationsAt } from '../../core/order/overlap.js'
 import * as prs from '../../core/pr-readings.js'
@@ -49,12 +49,21 @@ function openCardPrs(db: DatabaseSync): CardPr[] {
   return prs.all(db).filter((row): row is CardPr => row.state === 'open' && row.card_id !== null)
 }
 
+const GREEN_CI = 'green'
+
+function greenOnHead(db: DatabaseSync, row: CardPr): boolean {
+  if (row.head === null)
+    return false
+  return latest(db, { types: [PR_OBSERVED], pr: row.pr, head: row.head })?.data?.ci === GREEN_CI
+}
+
 function stalledPrs(db: DatabaseSync): StalledPr[] {
   const tasks = allTasks(db)
   const moving = new Set(tasks.filter(task => MOVING_TASK_STATES.includes(task.state)).map(task => task.card_id))
   const ownerMerges = openWaitPrsOf(db, MERGE_NEED)
   const withdrawnMerge = (row: CardPr): boolean => tasks.some(task => task.queue === MERGE_NEED && task.state === 'withdrawn' && task.pr === row.pr && row.head !== null && task.head === row.head)
-  return openCardPrs(db).filter(row => !moving.has(row.card_id) && (ownerMerges.has(row.pr) || withdrawnMerge(row))).sort((a, b) => a.card_id - b.card_id).map(row => ({ card_id: row.card_id, pr: row.pr, head: row.head }))
+  const waitsOnOwner = (row: CardPr): boolean => ownerMerges.has(row.pr) && greenOnHead(db, row)
+  return openCardPrs(db).filter(row => !moving.has(row.card_id) && (waitsOnOwner(row) || withdrawnMerge(row))).sort((a, b) => a.card_id - b.card_id).map(row => ({ card_id: row.card_id, pr: row.pr, head: row.head }))
 }
 
 function openPrCards(db: DatabaseSync): Set<number> {

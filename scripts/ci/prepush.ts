@@ -19,7 +19,6 @@ import { pnpmCommand } from '../core/owner-commands.js'
 import { withinTouches } from '../policy/touch-scope.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
-import { heavyStep } from '../quality/lock.js'
 import { branchCardRuns } from './card-runs.js'
 import { processMutationGate } from './gate-mutations.js'
 import { GATE_RUN_SPOOL, modeOfArgs, recordGateRun, sourceOf, touchesModuleFiles } from './gate-runs.js'
@@ -31,7 +30,7 @@ import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.
 import { outcomesOf, testKey } from './vitest-report.js'
 
 export const CI_DIFF = ['diff', '--name-only', '--no-renames', '-z']
-export const PREPUSH_COMMAND = pnpmCommand('exec', ...PACKAGE_SCRIPT_LAUNCHER.split(' '), 'scripts/ci/prepush.ts')
+export const PREPUSH_COMMAND = pnpmCommand('exec', ...PACKAGE_SCRIPT_LAUNCHER.split(' '), 'scripts/ci/prepush-entry.ts')
 export const ROUND_FLAG = '--round'
 export const LINT_COMMAND = pnpmCommand('lint')
 const ESLINT_BIN = path.join(REPO_ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js')
@@ -399,7 +398,7 @@ export async function prepush(parts: PrepushParts): Promise<number> {
   return tested === 0 ? mutationStep(selection.changed, graph, card, parts) : tested
 }
 
-function processParts(queue: Queue): PrepushParts {
+export function processParts(queue: Queue): PrepushParts {
   return {
     argv: process.argv.slice(2),
     git,
@@ -415,6 +414,3 @@ function processParts(queue: Queue): PrepushParts {
     mutations: (changed, graph, witnesses) => processMutationGate(changed, graph, witnesses, readTest, REPO_ROOT),
   }
 }
-
-if (process.argv[1] === import.meta.filename)
-  process.exitCode = await prepush(processParts(heavyStep))
