@@ -6,7 +6,8 @@
     "scripts/nodes/laws.ts",
     "contract/action-inputs.json",
     "contract/surface.json",
-    "contract/factory.json"
+    "contract/factory.json",
+    "contract/target-closed.spec.json"
   ],
   "exclude": [],
   "shared": []
