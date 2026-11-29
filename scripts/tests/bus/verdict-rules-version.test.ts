@@ -15,6 +15,7 @@ import { REVIEW_RULES_FILE, REVIEW_RULES_SHA, REVIEW_RULES_VERSION, ReviewExecut
 import { recordedVerdictOn, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { cardTransitions, requiredCheckAt, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { projectedScript } from '../cli/projected-board.js'
 import { sha } from './github-fake.js'
 import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
@@ -44,7 +45,7 @@ function projectedPage(bench: MergeBench): string {
   const files: BoardFiles = { write: (file, text) => written.set(file, text), rename: (from, to) => written.set(to, written.get(from)!) }
   const projection = boardProjection(bench.db, bench.busPath, 1_000, files, path.join(path.dirname(bench.busPath), 'handoff.md'), new MainUpToDate(bench.gitHub.client, () => bench.clock.now().getTime()))
   projection.project(bench.clock.now())
-  return written.get(projection.dataFile) ?? ''
+  return projectedScript(projection.dataFile, file => written.get(file))
 }
 
 function prRows(db: DatabaseSync): unknown[] {

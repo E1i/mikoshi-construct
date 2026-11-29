@@ -58,7 +58,7 @@ import { busFresh, busPanel, pulseAgeMs } from './board-page/bus-panel.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, warningsStrip } from './board-page/live-cards.js'
 import { mikoBay, mikoPanel } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
-import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
+import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
 import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
 import { cardChain } from './card-chain.js'
@@ -783,7 +783,7 @@ export const VIEW_KEY = 'construct-board:view'
 
 const PAGE_SCRIPT = path.join(import.meta.dirname, 'board-page', 'script.js')
 const SCRIPT_NAMES_GLOBAL = 'window.BOARD_NAMES'
-const SCRIPT_NAMES = { drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, refreshIn: REFRESH_IN, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
+const SCRIPT_NAMES = { drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
 const SCRIPT = `\n${SCRIPT_NAMES_GLOBAL} = ${JSON.stringify(SCRIPT_NAMES)};\n${readFileSync(PAGE_SCRIPT, 'utf8')}`
 
 function dialogParts(page: BoardPage, kept: (card: number) => string | undefined = () => undefined, made = new Map<number, string>()): DialogPart[] {
@@ -794,10 +794,10 @@ function dialogParts(page: BoardPage, kept: (card: number) => string | undefined
   return [[HANDOFF_DIALOG, handoffDialogHtml(page)], [DECISIONS_DIALOG, decisionsDialogHtml(page)], ...cards]
 }
 
-function dialogs(slots: BoardSlots): string {
+function dialogs(templates: string): string {
   return [
     `<dialog class="drill bevel" id="${DRILL}" aria-labelledby="drill-title"><div class="drill-wrap" id="${DRILL_CONTENT}"></div></dialog>`,
-    `<div id="${SLOT_PREFIX}dialogs" hidden>${slots.dialogs}</div>`,
+    `<div id="${SLOT_PREFIX}dialogs" hidden>${templates}</div>`,
     `<script>${SCRIPT}</script>`,
   ].join('\n')
 }
@@ -814,19 +814,19 @@ export interface BoardSlots {
   backlog: string
   rows: string
   status: string
-  dialogs: string
 }
 
-const EMPTY_SLOTS: BoardSlots = { warnings: '', kv: '', goal: '', waits: '', services: '', flow: '', backlog: '', rows: '', status: '', dialogs: '' }
+const EMPTY_SLOTS: BoardSlots = { warnings: '', kv: '', goal: '', waits: '', services: '', flow: '', backlog: '', rows: '', status: '' }
 
 export interface BoardData extends BoardSnapshot {
   slots: BoardSlots
   filters: string[]
   alarms: string[]
   hashes?: Record<string, string>
+  dialogs?: Record<string, string>
 }
 
-export function boardData(page: BoardPage, dialogs: readonly DialogPart[] = dialogParts(page)): BoardData {
+export function boardData(page: BoardPage): BoardData {
   return {
     written: page.facts.at,
     tickMs: page.tickMs,
@@ -842,14 +842,13 @@ export function boardData(page: BoardPage, dialogs: readonly DialogPart[] = dial
       backlog: backlogSlot(page.facts),
       rows: rowsSlot(page.facts, page.held),
       status: statusSlot(page.facts),
-      dialogs: dialogs.map(([dialog, html]) => dialogTemplate(dialog, html)).join('\n'),
     },
     filters: filterTargetIds(page.facts),
     alarms: page.facts.panel?.alarm == null ? [] : [page.facts.panel.alarm.reason ?? NONE],
   }
 }
 
-export function boardDataScript(data: BoardData): string {
+export function boardDataScript(data: Omit<BoardData, 'slots'> & { slots: Partial<BoardSlots> }): string {
   return `${BOARD_DATA_PREFIX}${JSON.stringify(data)}\n`
 }
 
@@ -960,14 +959,14 @@ export function busJson(db: DatabaseSync, now: Date, liveOnly = false): string {
 
 export function renderBoard(page: BoardPage): string {
   const { slots, filters, alarms } = boardData(page)
-  return pageHtml(page.version, page.facts.at, page.tickMs, slots, filters, alarms.length > 0)
+  return pageHtml(page.version, page.facts.at, page.tickMs, slots, filters, alarms.length > 0, dialogParts(page).map(([dialog, html]) => dialogTemplate(dialog, html)).join('\n'))
 }
 
 export function renderShell(version: string, tickMs: number | null): string {
   return pageHtml(version, '', tickMs, EMPTY_SLOTS, [])
 }
 
-function pageHtml(version: string, written: string, tickMs: number | null, slots: BoardSlots, filters: readonly string[], alarmed = false): string {
+function pageHtml(version: string, written: string, tickMs: number | null, slots: BoardSlots, filters: readonly string[], alarmed = false, templates = ''): string {
   return [
     ...pageHead(escaped(written), `<body data-written="${escaped(written)}" data-tick-ms="${tickMs ?? ''}">`, alarmed),
     headerPanel(version, slots),
@@ -978,7 +977,7 @@ function pageHtml(version: string, written: string, tickMs: number | null, slots
     backlogPanel(filters, slots),
     '</div>',
     `<footer class="statusline" id="${SLOT_PREFIX}status">${slots.status}</footer>`,
-    dialogs(slots),
+    dialogs(templates),
     '</body></html>',
     '',
   ].join('\n')
@@ -1124,15 +1123,12 @@ export function runBoardCli(busPath: string = defaultBusPath(), args: readonly s
 
 export interface BoardProjection { file: string, dataFile: string, project: (now: Date) => void }
 
-function sectionsOf(data: BoardData, dialogs: readonly DialogPart[]): Map<string, string> {
-  return new Map([...Object.entries(data.slots).filter(([name]) => name !== 'dialogs'), ...dialogs.map(([dialog, html]): [string, string] => [`${DIALOG_PREFIX}${dialog}`, html])])
-}
-
 export function boardProjection(db: DatabaseSync, busPath: string, tickMs: number, files: BoardFiles = DISK_FILES, handoffFile: string = HANDOFF_FILE, main: MainUpToDate = mainUpToDateOfThisRepository(), written: () => void = () => {}, viewing: Viewing = ALWAYS_VIEWED): BoardProjection {
   const [dir, file, dataFile] = [path.dirname(busPath), path.join(path.dirname(busPath), BOARD_FILE), path.join(path.dirname(busPath), BOARD_DATA_FILE)]
   const [shell, whole] = [new LastValue(existsSync(file) ? readFileSync(file, 'utf8') : null), new LastValue(null)]
-  const [cursor, cards, sections] = [new BuildCursor(db, viewing), new CardCache<CardDetail>(), new SectionWriter(dir, { write: (to, text) => writeBoardPage(to, text, files), remove: files.remove, list: files.list })]
-  let stamp: Omit<BoardData, 'written' | 'slots'> = { tickMs, pulse: null, waits: [], filters: [], alarms: [], hashes: {} }
+  const writing = { write: (to: string, text: string) => writeBoardPage(to, text, files), remove: files.remove, list: files.list }
+  const [cursor, cards, sections, dialogFiles] = [new BuildCursor(db, viewing), new CardCache<CardDetail>(), new SectionWriter(dir, writing), new SectionWriter(dir, writing, DIALOG_SCRIPTS)]
+  let stamp: Omit<BoardData, 'written' | 'slots'> = { tickMs, pulse: null, waits: [], filters: [], alarms: [], hashes: {}, dialogs: {} }
   return {
     file,
     dataFile,
@@ -1142,16 +1138,16 @@ export function boardProjection(db: DatabaseSync, busPath: string, tickMs: numbe
         if (plan.kind !== 'none') {
           const page = boardPageOf(db, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan))
           const made = new Map<number, string>()
-          const dialogs = dialogParts(page, cards.dialogOf(plan, [...page.details.keys()]), made)
-          const data = boardData(page, dialogs)
-          const hashes = sections.write(sectionsOf(data, dialogs))
-          if (plan.kind === 'full' && whole.moved(JSON.stringify({ hashes, filters: data.filters, alarms: data.alarms })))
-            writeBoardPage(dataFile, boardDataScript({ ...data, hashes }), files)
+          const marks = dialogFiles.write(new Map(dialogParts(page, cards.dialogOf(plan, [...page.details.keys()]), made)))
+          const data = boardData(page)
+          const hashes = sections.write(new Map(Object.entries(data.slots)))
+          if (plan.kind === 'full' && whole.moved(JSON.stringify({ sections: Object.keys(hashes), marks, filters: data.filters, alarms: data.alarms })))
+            writeBoardPage(dataFile, boardDataScript({ ...data, slots: {}, hashes, dialogs: marks }), files)
           const next = renderShell(page.version, tickMs)
           if (shell.moved(next))
             writeBoardPage(file, next, files)
           cards.keep(page.details, made)
-          stamp = { tickMs, pulse: data.pulse, waits: data.waits, filters: data.filters, alarms: data.alarms, hashes }
+          stamp = { tickMs, pulse: data.pulse, waits: data.waits, filters: data.filters, alarms: data.alarms, hashes, dialogs: marks }
         }
         cursor.built(plan, now.getTime())
         writeBoardPage(path.join(dir, BOARD_STAMP_FILE), `${BOARD_STAMP_PREFIX}${JSON.stringify({ written: now.toISOString(), ...stamp })}\n`, files)

@@ -11,12 +11,12 @@ import { setImmediate as nextTurn } from 'node:timers/promises'
 import { BUS_VERSION, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, recordBusVersion, UNRECORDED_VERSION } from './bus-version.js'
 import { appendEvent, inTransaction, openBus } from './db.js'
 import { EITHER_JOURNAL, events } from './events-query.js'
-import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED, TASK_LEASED } from './events.js'
+import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED } from './events.js'
 import { readEventsStamp } from './every.js'
 import { INLINE_QUEUES } from './executor-holds.js'
 import { aliveBy, instanceOf, leaseHandedOver, provenIdentity, prTree, recordChildEnded, recordChildStarted, recordWorkerIdentity, releaseUnstarted } from './handover.js'
-import { drainOpen, expireLeases, failTask, leasedByRetiring, RENEW_MS, renewLease, StaleLease, waitTask, workerRetiring } from './lease.js'
-import { keyOf, LEASED, queueTaskWithin } from './queue.js'
+import { drainOpen, expireLeases, failTask, leasedBy, refusedForAHeldQueue, RENEW_MS, renewLease, slotsHeldInHandover, StaleLease, waitTask, workerRetiring } from './lease.js'
+import { keyOf, queueTaskWithin } from './queue.js'
 import { STORED_COLUMNS } from './stored.js'
 import { mustWait } from './task-must-wait.js'
 import { lastEventId } from './watermark.js'
@@ -199,6 +199,8 @@ export class NodeRefused extends Error {}
 
 export class ForeignVersion extends NodeRefused {}
 
+export class QueueHeld extends NodeRefused {}
+
 export class NoLiveVerdict extends NodeRefused {
   constructor(worker = 'merge') {
     super(`no ${REVIEW_RECORDED} written by ${LIVE_REVIEWER}<session> yet; the ${worker} worker switches on after the review worker's first live verdict`)
@@ -296,11 +298,6 @@ export class ChildLog {
 }
 
 const WHOLE_QUEUE: ScopeOf = () => undefined
-
-const LEASED_BY = `
-  SELECT tasks.task_key FROM tasks JOIN events ON events.dedupe_key = '${TASK_LEASED}:' || tasks.task_key || ':' || tasks.lease_gen
-  WHERE tasks.state = '${LEASED}' AND events.actor = ? ORDER BY tasks.id
-`
 
 const TAKEN_SINCE = `SELECT 1 FROM tasks WHERE task_key = ? AND event_id > ?`
 
@@ -454,8 +451,7 @@ export abstract class Node<S extends NodeStep> {
   }
 
   getState(): NodeSnapshot {
-    const leased = (this.db.prepare(LEASED_BY).all(this.actor) as { task_key: string }[]).map(row => row.task_key)
-    return { kind: this.kind, actor: this.actor, mode: this.parts.mode, slots: this.slots, cursor: this.cursor(), leased, lastStep: this.lastStep, startedAt: this.startedAt }
+    return { kind: this.kind, actor: this.actor, mode: this.parts.mode, slots: this.slots, cursor: this.cursor(), leased: leasedBy(this.db, this.actor), lastStep: this.lastStep, startedAt: this.startedAt }
   }
 
   subscribe(pattern: EventPattern, scopeOf: ScopeOf = WHOLE_QUEUE): Unsubscribe {
@@ -482,10 +478,13 @@ export abstract class Node<S extends NodeStep> {
     return this.declaration
   }
 
-  private refuseForeignBus(): void {
+  private refuseToStart(): void {
     const refusal = this.declaration === null ? null : foreignVersion(this.declaration.understands, 'bus', recordBusVersion(this.db), 'the bus')
     if (refusal !== null)
       throw new ForeignVersion(refusal)
+    const held = refusedForAHeldQueue(this.db, this.ts(), this.kind, this.identity(), this.supply.identityOf)
+    if (held !== null)
+      throw new QueueHeld(held)
   }
 
   private refusedForeignCard(ts: string, lease: Lease): boolean {
@@ -505,7 +504,7 @@ export abstract class Node<S extends NodeStep> {
     if (ctx.supply !== undefined)
       this.supplied = ctx.supply
     const { checkMs, tickMs } = this.supply.cadence
-    this.refuseForeignBus()
+    this.refuseToStart()
     this.before()
     this.codeSha = ctx.codeSha?.() ?? null
     this.startedAt = this.ts()
@@ -695,7 +694,7 @@ export abstract class Node<S extends NodeStep> {
   private fill(inFlight: Map<string, Promise<S | WaitStep>>): void {
     const taken: Lease[] = []
     this.retryWhenLocked('take', () => {
-      const elsewhere = leasedByRetiring(this.db, this.kind)
+      const elsewhere = slotsHeldInHandover(this.db, this.kind, this.slots, this.identity(), this.supply.identityOf)
       while (elsewhere + inFlight.size + taken.length < this.slots) {
         const lease = this.take()
         if (lease === null)

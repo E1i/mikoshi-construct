@@ -1,9 +1,37 @@
 import type { ShiftTask } from '../../src/card/task-file.js'
-import type { TaskStartDeps } from '../ports/task-start.js'
+import type { SignalStyle } from '../../src/ui/signal.js'
+import type { unsatisfiedDependencies } from '../core/card-automaton.js'
 import type { PnpmResult } from './install.js'
 import { writeFileSync } from 'node:fs'
 import { briefEffort, EXPECT_LINE_INDEX, parseExpect } from './expect.js'
 import { parseSketch } from './sketch.js'
+
+export type TaskStartContract = Parameters<typeof unsatisfiedDependencies>[0]
+
+export interface TaskStartFlags {
+  card: string
+  adopt: string
+  withoutIntake: string
+}
+
+export interface TaskStartDeps {
+  contract: TaskStartContract
+  flags: TaskStartFlags
+  cwd: string
+  git: (cwd: string, args: string[]) => string
+  install: (cwd: string, args: string[]) => void
+  exists: (target: string) => boolean
+  bus: string
+  now: () => Date
+  session: string | undefined
+  shift?: string
+  worktreeHome?: string
+  treeOf?: (id: string) => string
+  holds?: (tree: string) => boolean
+  style?: SignalStyle
+  cardBody?: (cardId: number) => string | null
+  windowLimit?: () => number
+}
 
 export interface BriefFinishDeps {
   cwd: string

@@ -7,7 +7,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { boardProjection, DISK_FILES, printBoard } from '../../cli/board-page.js'
-import { BOARD_STAMP_FILE, CARD_BUILD_EVENT_LIMIT, CardCache, SECTION_FILE_PREFIX, sectionFileOf } from '../../cli/board-page/sections.js'
+import { BOARD_STAMP_FILE, CARD_BUILD_EVENT_LIMIT, CardCache, DIALOG_FILE_PREFIX, dialogFileOf, SECTION_FILE_PREFIX, sectionFileOf } from '../../cli/board-page/sections.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { BUS_PULSE, CARD_ADMITTED } from '../../core/events.js'
 
@@ -56,7 +56,7 @@ class MemoryFiles implements BoardFiles {
   }
 
   sections(): Map<string, string> {
-    return new Map([...this.texts].filter(([file]) => path.basename(file).startsWith(SECTION_FILE_PREFIX)))
+    return new Map([...this.texts].filter(([file]) => [SECTION_FILE_PREFIX, DIALOG_FILE_PREFIX].some(prefix => path.basename(file).startsWith(prefix))))
   }
 }
 
@@ -86,8 +86,8 @@ function bookkeeping(db: DatabaseSync, ms: number, pr: number | null = null, key
   appendEvent(db, { ts: at(ms).toISOString(), type: BOOKKEEPING, actor: 'reducer', cardId: null, pr, head: null, dedupeKey: key, payload: {}, legacy: false })
 }
 
-function stampOf(text: string): { written: string, hashes: Record<string, string> } {
-  const window: { BOARD_STAMP?: { written: string, hashes: Record<string, string> } } = {}
+function stampOf(text: string): { written: string, hashes: Record<string, string>, dialogs: Record<string, string> } {
+  const window: { BOARD_STAMP?: { written: string, hashes: Record<string, string>, dialogs: Record<string, string> } } = {}
   vm.runInNewContext(text, { window })
   return window.BOARD_STAMP!
 }
@@ -121,49 +121,87 @@ describe('the board projects only what changed', () => {
     const rewritten = new Set(files.renamed.slice(beforeEvent))
     const dir = path.dirname(busPath)
     expect(files.writesOf(projection.dataFile)).toBe(1)
-    expect(rewritten).toContain(sectionFileOf(dir, `dialog-card-${ADDED}`))
-    const untouched = [...CARDS.map(card => `dialog-card-${card}`), 'dialog-handoff', 'dialog-decisions'].map(name => sectionFileOf(dir, name))
+    expect(rewritten).toContain(dialogFileOf(dir, `card-${ADDED}`))
+    const untouched = [...CARDS.map(card => `card-${card}`), 'handoff', 'decisions'].map(name => dialogFileOf(dir, name))
     for (const file of untouched) {
       expect(rewritten.has(file), file).toBe(false)
       expect(files.texts.get(file), file).toBe(firstSections.get(file))
     }
     const changedBytes = [...rewritten].filter(file => files.sections().has(file)).reduce((sum, file) => sum + Buffer.byteLength(files.texts.get(file)!), 0)
-    expect(changedBytes).toBeLessThan(Buffer.byteLength(files.texts.get(projection.dataFile)!))
-    expect(Object.keys(stampOf(files.texts.get(stampFile)!).hashes)).toContain(`dialog-card-${ADDED}`)
-    expect(files.texts.get(sectionFileOf(dir, `dialog-card-${CARDS[0]}`))).not.toContain(EDITED_PROSE)
+    expect(changedBytes).toBeLessThan([...files.sections().values()].reduce((sum, text) => sum + Buffer.byteLength(text), 0))
+    expect(Object.keys(stampOf(files.texts.get(stampFile)!).dialogs)).toContain(`card-${ADDED}`)
+    expect(files.texts.get(dialogFileOf(dir, `card-${CARDS[0]}`))).not.toContain(EDITED_PROSE)
     projection.project(at(MINUTE_MS))
-    expect(files.texts.get(sectionFileOf(dir, `dialog-card-${CARDS[0]}`))).toContain(EDITED_PROSE)
+    expect(files.texts.get(dialogFileOf(dir, `card-${CARDS[0]}`))).toContain(EDITED_PROSE)
     expect(files.writesOf(projection.dataFile)).toBe(2)
     db.close()
   })
 
-  it('a card that leaves the board takes its section file with it', () => {
+  it('the whole board data carries no slot, so the page fetches each slot as its own section and a full build writes no multi-MB file', () => {
+    const { busPath, db } = seededBus()
+    const dir = path.dirname(busPath)
+    const files = new MemoryFiles()
+    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
+    projection.project(NOW)
+    const window: { BOARD?: { slots: Record<string, string>, hashes: Record<string, string> } } = {}
+    vm.runInNewContext(files.texts.get(projection.dataFile)!, { window })
+    const board = window.BOARD!
+    expect(board.slots).toEqual({})
+    expect(Object.keys(board.hashes).length).toBeGreaterThan(0)
+    for (const name of Object.keys(board.hashes))
+      expect(files.texts.has(sectionFileOf(dir, name)), name).toBe(true)
+    const sectionBytes = Object.keys(board.hashes).reduce((sum, name) => sum + Buffer.byteLength(files.texts.get(sectionFileOf(dir, name))!), 0)
+    expect(Buffer.byteLength(files.texts.get(projection.dataFile)!)).toBeLessThan(sectionBytes)
+    db.close()
+  })
+
+  it('a full build with nothing shown moved does not rewrite the whole board data', () => {
+    const { busPath, db } = seededBus()
+    const dir = path.dirname(busPath)
+    const files = new MemoryFiles()
+    const projection = boardProjection(db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
+    const stampFile = path.join(dir, BOARD_STAMP_FILE)
+    bookkeeping(db, 0, null, `${BOOKKEEPING}:seen`)
+    projection.project(NOW)
+    expect(files.writesOf(projection.dataFile)).toBe(1)
+    bookkeeping(db, 0, LINKED_PR)
+    const stampWrites = files.writesOf(stampFile)
+    projection.project(NOW)
+    expect(files.writesOf(stampFile)).toBe(stampWrites + 1)
+    expect(files.writesOf(projection.dataFile)).toBe(1)
+    db.close()
+  })
+
+  it('a card that leaves the board takes its dialog file with it', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
     const projection = boardProjection(db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
-    const gone = sectionFileOf(path.dirname(busPath), `dialog-card-${CARDS[2]}`)
+    const gone = dialogFileOf(path.dirname(busPath), `card-${CARDS[2]}`)
     projection.project(NOW)
     expect(files.texts.has(gone)).toBe(true)
     db.prepare('UPDATE cards SET state = ? WHERE card_id = ?').run(DROPPED_STATE, CARDS[2])
     appendEvent(db, { ts: at(TICK_MS).toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: CARDS[2], pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARDS[2]}:leaves`, payload: {}, legacy: false })
     projection.project(at(TICK_MS))
     expect(files.texts.has(gone)).toBe(false)
-    expect(Object.keys(stampOf(files.texts.get(path.join(path.dirname(busPath), BOARD_STAMP_FILE))!).hashes)).not.toContain(`dialog-card-${CARDS[2]}`)
+    expect(Object.keys(stampOf(files.texts.get(path.join(path.dirname(busPath), BOARD_STAMP_FILE))!).dialogs)).not.toContain(`card-${CARDS[2]}`)
     db.close()
   })
 
-  it('a projection started after a restart removes the section files of cards that left the board while it was down', () => {
+  it('a projection started after a restart removes the dialog files of cards that left the board while it was down, and the dialog sections an older build wrote', () => {
     const { busPath, db } = seededBus()
     const dir = path.dirname(busPath)
     const files = new MemoryFiles()
-    const leftOver = sectionFileOf(dir, `dialog-card-${LEFT_WHILE_DOWN}`)
+    const leftOver = dialogFileOf(dir, `card-${LEFT_WHILE_DOWN}`)
+    const olderBuild = sectionFileOf(dir, `dialog-card-${CARDS[0]}`)
     const other = path.join(dir, 'bus.db')
-    files.write(leftOver, 'window.BOARD_SECTION("left", "0", "")\n')
+    files.write(leftOver, '(window.BOARD_DIALOGS = window.BOARD_DIALOGS || {})["left"] = ""\n')
+    files.write(olderBuild, 'window.BOARD_SECTION("dialog-card", "0", "")\n')
     files.write(other, 'kept')
     boardProjection(db, busPath, TICK_MS, files, path.join(dir, 'handoff.md')).project(NOW)
     expect(files.texts.has(leftOver)).toBe(false)
+    expect(files.texts.has(olderBuild)).toBe(false)
     expect(files.texts.get(other)).toBe('kept')
-    expect(files.texts.has(sectionFileOf(dir, `dialog-card-${CARDS[0]}`))).toBe(true)
+    expect(files.texts.has(dialogFileOf(dir, `card-${CARDS[0]}`))).toBe(true)
     db.close()
   })
 
@@ -171,11 +209,13 @@ describe('the board projects only what changed', () => {
     const { busPath, db } = seededBus()
     const files = new MemoryFiles()
     const projection = boardProjection(db, busPath, TICK_MS, files, path.join(path.dirname(busPath), 'handoff.md'))
+    const header = sectionFileOf(path.dirname(busPath), 'kv')
     projection.project(NOW)
     projection.project(at(MINUTE_MS - 1))
-    expect(files.writesOf(projection.dataFile)).toBe(1)
+    expect(files.writesOf(header)).toBe(1)
     projection.project(at(MINUTE_MS))
-    expect(files.writesOf(projection.dataFile)).toBe(2)
+    expect(files.writesOf(header)).toBe(2)
+    expect(sectionHtmlOf(files.texts.get(header)!)).toContain(at(MINUTE_MS).toISOString())
     db.close()
   })
 
@@ -184,7 +224,7 @@ describe('the board projects only what changed', () => {
     const dir = path.dirname(busPath)
     const files = new MemoryFiles()
     const projection = boardProjection(db, busPath, TICK_MS, files, path.join(dir, 'handoff.md'))
-    const dialog = sectionFileOf(dir, `dialog-card-${CARDS[0]}`)
+    const dialog = dialogFileOf(dir, `card-${CARDS[0]}`)
     projection.project(NOW)
     db.prepare('UPDATE card_bodies SET text = text || ? WHERE card_id = ?').run(`\n${EDITED_PROSE}\n`, CARDS[0])
     bookkeeping(db, TICK_MS - 1)
@@ -209,12 +249,14 @@ describe('the board projects only what changed', () => {
       for (let event = 0; event < count; event += 1)
         bookkeeping(db, ms, null, `${BOOKKEEPING}:${ms}:${event}`)
     }
+    const dialog = dialogFileOf(path.dirname(busPath), `card-${CARDS[0]}`)
+    db.prepare('UPDATE card_bodies SET text = text || ? WHERE card_id = ?').run(`\n${EDITED_PROSE}\n`, CARDS[0])
     burst(TICK_MS - 1, CARD_BUILD_EVENT_LIMIT)
     projection.project(at(TICK_MS))
-    expect(files.writesOf(projection.dataFile)).toBe(1)
+    expect(files.texts.get(dialog)).not.toContain(EDITED_PROSE)
     burst(2 * TICK_MS - 1, CARD_BUILD_EVENT_LIMIT + 1)
     projection.project(at(2 * TICK_MS))
-    expect(files.writesOf(projection.dataFile)).toBe(2)
+    expect(files.texts.get(dialog)).toContain(EDITED_PROSE)
     db.close()
   })
 

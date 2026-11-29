@@ -92,8 +92,12 @@ function boardOf(data: string): BoardData {
   return window.BOARD!
 }
 
-function dialogCards(html: string): number[] {
-  return [...html.matchAll(/<template id="dialog-card-(\d+)">/g)].map(match => Number(match[1])).sort((a, b) => a - b)
+function dialogCards(marks: Record<string, string> | undefined): number[] {
+  return Object.keys(marks ?? {}).flatMap(name => /^card-(\d+)$/.exec(name)?.slice(1, 2) ?? []).map(Number).sort((a, b) => a - b)
+}
+
+function templateCards(html: string): number[] {
+  return [...html.matchAll(/<template id="dialog-card-(\d+)">/g)].map(match => Number(match[1]))
 }
 
 function handoffOf(busPath: string): string {
@@ -108,7 +112,7 @@ describe('the board carries only live cards and the last day of merges', () => {
     projection.project(NOW)
     const data = files.texts.get(projection.dataFile)!
     expect(Buffer.byteLength(data)).toBeLessThan(PAGE_LIMIT_BYTES)
-    expect(dialogCards(boardOf(data).slots.dialogs)).toEqual([...live, ...recent])
+    expect(dialogCards(boardOf(data).dialogs)).toEqual([...live, ...recent])
     db.close()
   })
 
@@ -118,7 +122,7 @@ describe('the board carries only live cards and the last day of merges', () => {
     const projection = boardProjection(db, busPath, TICK_MS, files, handoffOf(busPath))
     projection.project(NOW)
     const oldest = old[0]!
-    expect(dialogCards(boardOf(files.texts.get(projection.dataFile)!).slots.dialogs)).not.toContain(oldest)
+    expect(dialogCards(boardOf(files.texts.get(projection.dataFile)!).dialogs)).not.toContain(oldest)
     db.close()
     const printed: string[] = []
     vi.spyOn(process.stdout, 'write').mockImplementation((text) => {
@@ -128,7 +132,7 @@ describe('the board carries only live cards and the last day of merges', () => {
     const history = path.join(path.dirname(busPath), BOARD_HISTORY_FILE)
     expect(runBoardCli(busPath, ['--all'])).toBe(0)
     expect(printed.join('')).toBe(`${history}\n`)
-    expect(dialogCards(readFileSync(history, 'utf8'))).toContain(oldest)
+    expect(templateCards(readFileSync(history, 'utf8'))).toContain(oldest)
     expect(files.renamed).not.toContain(history)
   })
 

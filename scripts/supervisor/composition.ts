@@ -33,7 +33,7 @@ import type { DeadEndEvents, DeadEndParts } from './dead-ends.js'
 import type { QueuePass } from './derive-queues.js'
 import type { SpoolPlaces } from './gate-run-spool.js'
 import type { SessionMeasure } from './heartbeat.js'
-import type { UnliftedWait, WaitLiftParts } from './wait-lifts.js'
+import type { LiftedStop, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import process from 'node:process'
@@ -47,14 +47,14 @@ import { driftOfRun } from '../ci/weights-law.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
-import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch } from '../core/card-bodies.js'
+import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, pathsOutsideTheBody } from '../core/card-bodies.js'
 import { cardDecisionReads, reviewedUnderTheCardDecision, reviewsTheCardDecisionReopens, withDecidedContinuations } from '../core/card-decisions.js'
-import { closedWaitIds, openDecisionWaitsOfCard, openOwnerWaits } from '../core/card-readings.js'
+import { cardsWithAState, closedWaitIds, openDecisionWaitsOfCard, openOwnerWaits } from '../core/card-readings.js'
 import { cardsNobodyHolds } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
-import { appendEvent, defaultBusPath, inTransaction, openBus, openBusWait, OWNER_ANSWER_LIFT } from '../core/db.js'
+import { appendEvent, currentHeadOf, defaultBusPath, inTransaction, openBus, openBusWait, OWNER_ANSWER_LIFT } from '../core/db.js'
 import { byId, EITHER_JOURNAL, events, lastMainSha, lastPrLifecycleEvent, openPrsAmong, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
-import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, RATCHET_THRESHOLD_SET, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
+import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, RATCHET_THRESHOLD_SET, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
 import { prOf } from '../core/identifiers.js'
 import { amendLeavesTheWidenOfTheWaitUncovered, CARD_BLOCKS, OWNER, OWNER_QUESTION_ANSWERED, ownerQuestionAnswered, ownerQuestionAnsweredAt } from '../core/inbox.js'
@@ -75,7 +75,7 @@ import { BusWeightsRecompute } from '../intake/intake.js'
 import { answerSource } from '../nodes/answer/answer-candidates.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../nodes/answer/answer-executor.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/source.js'
-import { LAUNCH_SOURCE } from '../nodes/launch/launch-candidates.js'
+import { LAUNCH_SOURCE, launchGenerationOf } from '../nodes/launch/launch-candidates.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
 import { mergeCandidates, mergeSource } from '../nodes/merge/merge-candidates.js'
 import { WeightsDriftWatch } from '../nodes/merge/weights-drift.js'
@@ -622,6 +622,8 @@ export function shardTermTick(db: DatabaseSync): ShardTerm {
   }, () => new Date(), PREFIX)
 }
 
+const MERGE_RECORDS: readonly string[] = [MERGE_DONE]
+
 export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftParts {
   return {
     decidedForTheCardSince: (card, eventId) => {
@@ -630,7 +632,25 @@ export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftPart
     },
     unmergedDependencies: card => unmergedDependenciesOf(db, prs.mergedCards(db), card),
     liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,
+    cardMerged: card => prs.mergedCards(db).includes(card) || events(db, { types: MERGE_RECORDS, card, limit: 1 }).length > 0,
+    pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths.join('\n')),
+    taskAfterALiftedStop: stop => taskAfterALiftedStop(db, stop),
   }
+}
+
+const STATES_A_LIFTED_STOP_QUEUES: readonly string[] = ['stopped', 'queued']
+
+const ANSWER_ACTOR_PREFIX = 'worker:answer:'
+
+function taskAfterALiftedStop(db: DatabaseSync, stop: LiftedStop): QueuedTask | null {
+  if (!STATES_A_LIFTED_STOP_QUEUES.includes(cardsWithAState(db).get(stop.card) ?? ''))
+    return null
+  if (stop.actor?.startsWith(ANSWER_ACTOR_PREFIX) === true) {
+    const head = stop.pr === null ? null : currentHeadOf(db, stop.pr)
+    return { queue: 'answer', cardId: stop.card, ...(stop.pr === null ? {} : { pr: stop.pr }), ...(head === null ? {} : { head }), stop: stop.event }
+  }
+  const generation = launchGenerationOf(db, stop.card)
+  return generation === null ? null : { queue: 'launch', cardId: stop.card, generation }
 }
 
 export function liftOfAWaitOpenedBeforeLifts(wait: UnliftedWait): WaitLift | null {

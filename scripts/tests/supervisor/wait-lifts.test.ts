@@ -248,6 +248,15 @@ describe('the gate refuses a lift that names no condition', () => {
     const written = db.prepare(`SELECT json_extract(payload, '$.lift') AS lift FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).get() as { lift: string }
     expect(isWaitLift(JSON.parse(written.lift))).toBe(true)
   })
+
+  it('a card-merged lift names a positive whole card and a touches-cover lift names at least one path', () => {
+    expect(isWaitLift({ on: ['card-merged'], card: 2290 })).toBe(true)
+    for (const card of [0, -1, 2.5, '2290'])
+      expect(isWaitLift({ on: ['card-merged'], card }), String(card)).toBe(false)
+    expect(isWaitLift({ on: ['touches-cover'], paths: ['scripts/a.ts'] })).toBe(true)
+    expect(isWaitLift({ on: ['touches-cover'], paths: [] })).toBe(false)
+    expect(isWaitLift({ on: ['touches-cover'], paths: [1] })).toBe(false)
+  })
 })
 
 describe('a clean update moves the card past its question stop', () => {
