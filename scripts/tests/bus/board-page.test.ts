@@ -32,6 +32,7 @@ import { witnessFieldsBackfillOf } from '../../intake/witness-fields-backfill.js
 import { BOARD_THREAD, startBoardThread } from '../../supervisor/run.js'
 import { slotsOf as slotsOfKind, slotsVariable } from '../../supervisor/scheduler.js'
 import { BOARD_FILE, FRESH_MS } from '../../window/board.js'
+import { projectedScript } from '../cli/projected-board.js'
 
 const roots: string[] = []
 
@@ -1238,7 +1239,7 @@ describe('board.html', () => {
     try {
       const projection = boardProjection(db, busPath, tickMs, DISK_FILES, handoffBeside(busPath))
       projection.project(now)
-      const data = readFileSync(projection.dataFile, 'utf8')
+      const data = projectedScript(projection.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)
       return { html: withDialogTemplates(filledPage(readFileSync(projection.file, 'utf8'), boardOf(data)), path.dirname(busPath)), data }
     }
     finally {

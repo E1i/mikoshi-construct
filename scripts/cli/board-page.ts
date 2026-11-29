@@ -848,7 +848,7 @@ export function boardData(page: BoardPage): BoardData {
   }
 }
 
-export function boardDataScript(data: BoardData): string {
+export function boardDataScript(data: Omit<BoardData, 'slots'> & { slots: Partial<BoardSlots> }): string {
   return `${BOARD_DATA_PREFIX}${JSON.stringify(data)}\n`
 }
 
@@ -1141,8 +1141,8 @@ export function boardProjection(db: DatabaseSync, busPath: string, tickMs: numbe
           const marks = dialogFiles.write(new Map(dialogParts(page, cards.dialogOf(plan, [...page.details.keys()]), made)))
           const data = boardData(page)
           const hashes = sections.write(new Map(Object.entries(data.slots)))
-          if (plan.kind === 'full' && whole.moved(JSON.stringify({ hashes, marks, filters: data.filters, alarms: data.alarms })))
-            writeBoardPage(dataFile, boardDataScript({ ...data, hashes, dialogs: marks }), files)
+          if (plan.kind === 'full' && whole.moved(JSON.stringify({ sections: Object.keys(hashes), marks, filters: data.filters, alarms: data.alarms })))
+            writeBoardPage(dataFile, boardDataScript({ ...data, slots: {}, hashes, dialogs: marks }), files)
           const next = renderShell(page.version, tickMs)
           if (shell.moved(next))
             writeBoardPage(file, next, files)

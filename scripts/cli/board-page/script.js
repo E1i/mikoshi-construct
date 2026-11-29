@@ -630,21 +630,6 @@
     script.src = src
     document.head.appendChild(script)
   }
-  const fetchWhole = (settled) => {
-    window.BOARD = undefined
-    load(`${names.dataFile}?t=${Date.now()}`, (ok) => {
-      const board = window.BOARD
-      if (ok && readable(board)) {
-        held = board.hashes !== null && typeof board.hashes === 'object' ? { ...board.hashes } : null
-        takeMarks(board.dialogs)
-      }
-      if (ok)
-        receive(board)
-      else
-        stale()
-      settled()
-    })
-  }
   const applyChanges = (stamp, got, gone) => {
     const slots = {}
     Object.keys(got).forEach((name) => {
@@ -693,6 +678,24 @@
         if (left === 0)
           finish()
       }))
+    })
+  }
+  const fetchWhole = (settled) => {
+    window.BOARD = undefined
+    load(`${names.dataFile}?t=${Date.now()}`, (ok) => {
+      const board = window.BOARD
+      if (ok && readable(board)) {
+        held = board.hashes !== null && typeof board.hashes === 'object' ? Object.fromEntries(Object.entries(board.hashes).filter(([name]) => typeof board.slots[name] === 'string')) : null
+        takeMarks(board.dialogs)
+      }
+      if (ok)
+        receive(board)
+      else
+        stale()
+      if (ok && held !== null && names.stampFile && Object.keys(board.hashes).some(name => !Object.hasOwn(held, name)))
+        fetchChanges(settled)
+      else
+        settled()
     })
   }
   function update() {

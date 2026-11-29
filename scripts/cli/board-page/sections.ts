@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import path from 'node:path'
 import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
-import { BUS_PULSE, CARD_PULSE, NETWATCH_SKIPPED, NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { SERVICE_EVENTS } from '../../core/every.js'
 
 export const BOARD_STAMP_FILE = 'board-stamp.js'
 export const SECTION_FILE_PREFIX = 'board-section-'
@@ -58,7 +58,6 @@ export function dialogScript(name: string, html: string): string {
 export const SECTION_SCRIPTS: ScriptKind = { fileOf: sectionFileOf, pattern: SECTION_FILE, script: sectionScript }
 export const DIALOG_SCRIPTS: ScriptKind = { fileOf: dialogFileOf, pattern: DIALOG_FILE, script: (name, _mark, html) => dialogScript(name, html) }
 
-export const SERVICE_EVENTS: ReadonlySet<string> = new Set([SESSION_HEARTBEAT, CARD_PULSE, WINDOW_HEARTBEAT, PROCESS_HEARTBEAT, BUS_PULSE, NETWATCH_SKIPPED, REDUCED, NODE_DETECTED, NODE_EQUIVALENCE, TASK_RENEWED])
 export const SERVICE_SCAN_LIMIT = 20 * CARD_BUILD_EVENT_LIMIT
 export const BOARD_VIEWER_FILE = 'board-viewer'
 export const VIEWER_SEEN_MS = 2 * FULL_BUILD_MS
