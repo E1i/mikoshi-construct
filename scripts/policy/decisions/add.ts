@@ -1,11 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { Invoker } from '../../owner/channel.js'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { defaultBusPath, openBus } from '../../core/db.js'
 import { REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
-import { ownerChannelOfBus, sayToOwnerChannel } from '../../owner/channel.js'
+import { asksForHelp, ownerChannelOfBus, sayToOwnerChannel } from '../../owner/channel.js'
 import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from '../../owner/say.js'
 import { OWNER_SOURCE, PREFIX } from './decisions.js'
 import { continueFixesDecisionOf, namesPrAtHead, observedHeadsOf } from './read.js'
@@ -110,10 +111,26 @@ export function requestDecision(args: readonly string[], db: DatabaseSync, now: 
   return code
 }
 
-export function requestFromOwnerShell(args: string[], channel: string, db: DatabaseSync, now: Date, out: (line: string) => void, err: (line: string) => void, run: WindowRequestRun): number {
+function ownerShellDecisionOf(args: readonly string[]): ReturnType<typeof parseArgs> {
   const { rest } = splitCreates(args)
-  const parsed = parseArgs(rest)
-  if (parsed === null || FLAGS_THE_BUS_KEEPS.some(flag => rest.includes(flag))) {
+  return FLAGS_THE_BUS_KEEPS.some(flag => rest.includes(flag)) ? null : parseArgs(rest)
+}
+
+function decisionBeforeTheBus(args: readonly string[], invoker: Invoker, out: (line: string) => void, err: (line: string) => void): number | null {
+  if (asksForHelp(args)) {
+    out(`${PREFIX}${OWNER_SHELL_USAGE}`)
+    return 0
+  }
+  if (ownerShellDecisionOf(args) === null) {
+    err(`${PREFIX}${OWNER_SHELL_USAGE}`)
+    return 2
+  }
+  return refusedOutsideTheOwner(`${PREFIX}${ADD_COMMAND}`, invoker, err) ? REFUSED_EXIT : null
+}
+
+export function requestFromOwnerShell(args: string[], channel: string, db: DatabaseSync, now: Date, out: (line: string) => void, err: (line: string) => void, run: WindowRequestRun): number {
+  const parsed = ownerShellDecisionOf(args)
+  if (parsed === null) {
     err(`${PREFIX}${OWNER_SHELL_USAGE}`)
     return 2
   }
@@ -143,7 +160,6 @@ export function withOwnerShellBus(run: (db: DatabaseSync, channel: string) => nu
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = refusedOutsideTheOwner(`${PREFIX}${ADD_COMMAND}`, invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.error(line))
-    ? REFUSED_EXIT
-    : withOwnerShellBus((db, channel) => requestFromOwnerShell(process.argv.slice(2), channel, db, new Date(), line => console.log(line), line => console.error(line), runRequest))
+  process.exitCode = decisionBeforeTheBus(process.argv.slice(2), invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.log(line), line => console.error(line))
+    ?? withOwnerShellBus((db, channel) => requestFromOwnerShell(process.argv.slice(2), channel, db, new Date(), line => console.log(line), line => console.error(line), runRequest))
 }
