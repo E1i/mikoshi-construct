@@ -9,7 +9,7 @@ import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../core/events.js'
 import { machineProcesses, machineProcessesWriter } from '../core/machine-sessions.js'
 import { EXECUTOR_MODES, GENERATION_VARIABLE, matchingEvents, recordWorkerIdentity, UNHANDED } from '../core/node.js'
 import { payloadOf } from '../core/stored.js'
-import { identityOf, lstartOf, OsProcessTable, rowOf, rowsOf, SampledProcessTable, StoredProcessTable } from '../ports/process-table.js'
+import { identityOf, lstartOf, OsProcessTable, rowOf, rowsOf, SampledProcessTable, spawnedIdentity, StoredProcessTable } from '../ports/process-table.js'
 import { alive, carriesMarker, processBeatsOn, provenOnBus, servesBus, withBuses } from './bg.js'
 
 export type PidAlive = (pid: number) => boolean
@@ -60,6 +60,10 @@ export function sampledMachineTable(): ProcessTable {
 
 export function snapshotIdentities(table: ProcessTable = new StoredProcessTable(machineProcesses())): { ownIdentity: () => ProcessIdentity | null, identityOf: IdentityReader } {
   return { ownIdentity: () => ownIdentity(table), identityOf: tableIdentity(table) }
+}
+
+export function detachedChildIdentity(table: ProcessTable = new StoredProcessTable(machineProcesses())): IdentityReader {
+  return spawnedIdentity(table, 'leads-its-group')
 }
 
 export function generationEnv(code: { head: () => string }, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {

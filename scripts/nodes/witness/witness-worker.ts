@@ -13,7 +13,7 @@ import { defaultBusPath } from '../../core/db.js'
 import { CARD_ADMITTED, PR_OBSERVED, PR_OPENED, REDUCED } from '../../core/events.js'
 import { Node, prefixOf, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
 import { loadedCodeSha } from '../../ports/git.js'
-import { nodeLiveness, nodeSupply, witnessParts } from '../../supervisor/composition.js'
+import { nodeLiveness, nodeSupply, witnessChildIdentity, witnessParts } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { witnessCandidates } from './witness-candidates.js'
 import { gitWitnessTrees, realTimedShell, WitnessExecutor } from './witness-executor.js'
@@ -57,7 +57,7 @@ export class WitnessNode extends Node<WitnessOutcome> {
 
   constructor(parts: WitnessNodeParts) {
     super('witness', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
-    this.executor = new WitnessExecutor({ db: parts.db, cards: this.suppliedCards, clock: parts.clock, silentMs: parts.silentMs, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: this.supply.identityOf })
+    this.executor = new WitnessExecutor({ db: parts.db, cards: this.suppliedCards, clock: parts.clock, silentMs: parts.silentMs, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: witnessChildIdentity() })
     this.declare(WITNESS_NODE, scopeOf)
   }
 

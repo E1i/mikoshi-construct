@@ -9,7 +9,7 @@ import type { WaitLift } from '../core/db.js'
 import type { EventType } from '../core/events.js'
 import type { InboxPrReadings } from '../core/inbox.js'
 import type { CardTransitions, HolderStart, Lease, PullHead } from '../core/lease.js'
-import type { NodeKind, NodeSupply, ProcessIdentity, WorkerIdentity } from '../core/node.js'
+import type { IdentityReader, NodeKind, NodeSupply, ProcessIdentity, WorkerIdentity } from '../core/node.js'
 import type { PrOrderTick } from '../core/order/turn.js'
 import type { PlanOfCard } from '../core/plan-readings.js'
 import type { CandidateRules, Derived, MayRequeue, QueuedTask, QueueSource, RequeueRow } from '../core/queue.js'
@@ -106,7 +106,7 @@ import { causeGoneSource, closeCandidates, derivedQueues, downgradeParkedSource,
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulse, heartbeatEnv, measureCardSession, ownStart, recordProcessHeartbeat } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
-import { ownIdentity, snapshotIdentities } from './recorded-worker.js'
+import { detachedChildIdentity, ownIdentity, snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
 import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
@@ -431,6 +431,10 @@ export function mayRequeue(): MayRequeue {
 
 export function witnessParts(): WitnessParts {
   return { rules: candidateRules(), namesWitnesses: row => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
+}
+
+export function witnessChildIdentity(): IdentityReader {
+  return detachedChildIdentity()
 }
 
 export function mergeParts(): MergeParts {
