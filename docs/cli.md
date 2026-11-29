@@ -1133,8 +1133,8 @@ Run from a window session (`MIKO_WINDOW`, `MIKO_LOOP_PID` or `MIKO_EXIT_REQUEST`
 (`CONSTRUCT_CARD` set), it refuses, names that session and writes nothing: such a session carries no owner
 identity, even when it relays the owner's chat words.
 
-Exit `0` when the file was written; `1` when it ran in a window or card session; `2` when no words
-were given. On `1` and `2` nothing is written.
+Exit `0` when the file was written; `1` when it ran in a window or card session, or the write failed; `2`
+when no words were given. On a refusal and on `2` nothing is written.
 
 ## pnpm owner:answer
 
@@ -2492,8 +2492,8 @@ one of the forms above.
 | Code | Meaning |
 |---|---|
 | `0` | The command did what it said. `detach` with nothing attached, `graph` with no model to draw, `atlas` once its page is written and every `soulkill` exit `0`. |
-| `1` | `init` was declined, had no terminal without `--yes`, refused a preset that contradicts the detected stack, or failed; `attach` refused for any reason but an unresolvable required check, was cancelled or had no terminal (`attach --entry` exits `0`); `detach` refused; `doctor` found a missing baseline file or a broken harness, found no `construct.json`, or found one written by a later build; `sync` found no `construct.json` or failed to write; `cost` could not match the directory to the recorded project key (`mismatch` or `unknown`); `mutate apply` or `mutate judge` refused; `intake` refused a draft; `atlas` found neither a `construct.json` nor an attach record, met an Engram from a later build, or failed to write. |
-| `2` | `attach` was given `--harness` without `--required-check` and no CI job with a fixed check name runs that command; `sync` classified at least one path as `add` or `update`; under `--apply`, one of them was refused because it is a `merge-json` target; `mutate judge` found an outcome that does not match the prediction, or no witness; `intake` holds corrected cards, or a corrected card under `--admit`, until a person confirms them; `run-record` refused a record that does not parse or names an undeclared field, or found a bus wired outside `construct-intake run-record`. |
+| `1` | `init` was declined, had no terminal without `--yes`, refused a preset that contradicts the detected stack, or failed; `attach` refused for any reason but an unresolvable required check, was cancelled or had no terminal (`attach --entry` exits `0`); `detach` refused; `doctor` found a missing baseline file or a broken harness, found no `construct.json`, or found one written by a later build; `sync` found no `construct.json` or failed to write; `cost` could not match the directory to the recorded project key (`mismatch` or `unknown`); `mutate apply` or `mutate judge` refused; `intake` refused a draft; `say` ran in a window or card session, or could not write to the owner channel; `atlas` found neither a `construct.json` nor an attach record, met an Engram from a later build, or failed to write. |
+| `2` | `attach` was given `--harness` without `--required-check` and no CI job with a fixed check name runs that command; `sync` classified at least one path as `add` or `update`; under `--apply`, one of them was refused because it is a `merge-json` target; `mutate judge` found an outcome that does not match the prediction, or no witness; `intake` holds corrected cards, or a corrected card under `--admit`, until a person confirms them; `run-record` refused a record that does not parse or names an undeclared field, or found a bus wired outside `construct-intake run-record`; `say` was given no words. |
 | `3` | `cost` ran under a runtime that does not expose per-run token usage (`unsupported`); `mutate judge` met a hard failure; `intake --admit` left a card parked because a card it depends on is not merged. |
 
 ### The recorded surface
