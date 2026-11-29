@@ -2,12 +2,13 @@ import type { Options } from 'tsup'
 import { cpSync, existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { defineConfig } from 'tsup'
+import { packageScriptStarter } from './scripts/core/built-entry.js'
 import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME, GENERATED_FILES } from './scripts/core/factory-paths.js'
 
 export const OUT_DIR = 'dist'
 export const FACTORY_DIRECTORIES = FACTORY_FOLDERS.entries
 
-const FACTORY_SCRIPT = new RegExp(`^node --import tsx (${FACTORY_ROOT}/(?:${FACTORY_DIRECTORIES.join('|')})(?:/[\\w-]+)*/[\\w-]+\\.ts)(?:\\s|$)`)
+const FACTORY_SCRIPT = new RegExp(`^${packageScriptStarter()} (${FACTORY_ROOT}/(?:${FACTORY_DIRECTORIES.join('|')})(?:/[\\w-]+)*/[\\w-]+\\.ts)(?:\\s|$)`)
 const RUNTIME_ASSETS = Object.values(FACTORY_RUNTIME).filter(file => !file.endsWith('.ts'))
 const RUNTIME_SOURCES = Object.values(FACTORY_RUNTIME).filter(file => file.endsWith('.ts'))
 const STATIC_IMPORT = /^(?:import|export) (?!type )(?:(?:\{[^}]*\}|\* as \w+|\*|\w+(?:, \{[^}]*\})?) from )?['"](\.{1,2}\/[^'"]+)['"]/gm
@@ -15,7 +16,7 @@ const DYNAMIC_IMPORT = /\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g
 const NAMED_SCRIPT = /(?<![\w./-])((?:scripts|src)\/[\w./-]+\.ts)\b/g
 const NAMED_FILE = /['"]((?:scripts|src)\/[\w./-]+\.\w+)['"]/g
 const BESIDE_THE_MODULE = /path\.(?:join|resolve)\(import\.meta\.dirname((?:,\s*'[^']*')*)\)/g
-const ROOT_CONSTANT = /const (\w+) = path\.(?:join|resolve)\(import\.meta\.dirname((?:,\s*'[^']*')*)\)/g
+const ROOT_CONSTANT = /const (\w+) = (?:path\.(?:join|resolve)|repositoryRoot)\(import\.meta\.dirname((?:,\s*'[^']*')*)\)/g
 const SEGMENT = /'([^']*)'/g
 const BESIDE_THE_URL = /new URL\(\s*'(\.{1,2}\/[^']*\.\w+)',\s*import\.meta\.url\s*\)/g
 const ANCHORED_AT_THE_MODULE = /\bimport\.meta\.(?:dirname|url)\b/

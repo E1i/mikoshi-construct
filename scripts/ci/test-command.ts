@@ -4,8 +4,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { repositoryRoot } from '../core/built-entry.js'
 
-export const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
+export const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 export const RETRY = '--retry=1'
 export const PASS_WITH_NO_TESTS = '--passWithNoTests'
 

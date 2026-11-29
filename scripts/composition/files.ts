@@ -2,9 +2,10 @@ import type { CompositionModel } from './model.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { repositoryRoot } from '../core/built-entry.js'
 import { parseCompositionModel } from './model.js'
 
-export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+export const REPO_ROOT = repositoryRoot(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const COMPOSITION_DIR = path.join(REPO_ROOT, 'architecture/composition')
 
 export interface LoadedModel {

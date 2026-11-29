@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
+import { repositoryRoot } from '../core/built-entry.js'
 import { GENERATED_FILES } from '../core/generated-files.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { processGit } from '../ports/git.js'
@@ -16,7 +17,7 @@ import { cliArgs, cliEnv, failureLine, tagCli } from './json-samples.js'
 import { isUnbaselined, requiredChange, SECTIONS, unbaselined } from './semantic-diff.js'
 import { reportContractRefusals, SURFACE_VERSION, tagSurfaceReading } from './surface.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const SURFACE_FILE = GENERATED_FILES.surface.path
 const FACTORY_FILE = GENERATED_FILES.factory.path
 const UNVERSIONED_SURFACE = 1

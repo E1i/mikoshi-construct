@@ -4,9 +4,9 @@ import type { SourceCycle } from './cycles.js'
 import type { ImportEdge } from './imports.js'
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
-import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { repositoryRoot } from '../../core/built-entry.js'
 import { isTool, MODULE_GRAPH } from '../factory/modules.js'
 import { boundaryViolations, graphImporters, graphModules, stronglyConnected, VIOLATION_REASONS } from './boundary.js'
 import { mayUseCycles, sourceCycles } from './cycles.js'
@@ -15,7 +15,7 @@ import { ownerOf, sourceFiles } from './ownership.js'
 
 export const REPORT_VERSION = 1
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
 const UNOWNED = 'unowned'
 const SPEC_DIGEST = 'sha256'
 

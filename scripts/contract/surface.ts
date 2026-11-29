@@ -27,6 +27,7 @@ import { DISCOVERY_MARKERS } from '../../src/manifest.js'
 import { blockMarkers, discoveryTags } from '../../src/materialize/strategies.js'
 import { PRESET_LIST } from '../../src/presets/index.js'
 import { main, SAY_EXIT } from '../../src/program.js'
+import { packageScriptStarter, repositoryRoot } from '../core/built-entry.js'
 import { treeReportPath } from '../core/places.js'
 import { MATRIX_COUNT_LINE, pathWithoutMatrix } from '../policy/policy.js'
 import { processGit } from '../ports/git.js'
@@ -35,7 +36,7 @@ import { commandFromHelp, listsCommands, usageCommands } from './help.js'
 import { cliArgs, cliEnv, failureLine, HEAD_CLI, headJson, tagCli, tagJsonKeys } from './json-samples.js'
 import { isUnbaselined, unbaselined } from './semantic-diff.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const ATTACH_SAMPLE = path.join(REPO_ROOT, 'tests/fixtures/existing-monorepo')
 const GIT_EXCLUDE = '.git/info/exclude'
 const EXITS_NOT_OBSERVABLE = 'exit codes are not observable from the tag\'s output'
@@ -52,7 +53,7 @@ const IN_THE_HARNESS = 'In the harness.'
 const UNDECLARED_FLAG_PROBE = '--undeclared-flag-probe'
 const PROBE_TIMEOUT_MS = 60_000
 const FLAGS_OF_EVERY_FORM = new Set(['json', 'plain', 'johnny'])
-const TSX_ENTRY = /node --import tsx (\S+\.ts)(?=\s|$)/g
+const TSX_ENTRY = new RegExp(`${packageScriptStarter()} (\\S+\\.ts)(?=\\s|$)`, 'g')
 const FLAG_AT_START = /^--([a-z][\w-]*)/
 const FLAG_NAME = /^[a-z][\w-]*$/
 const FLAG_PREFIX_AT_END = /(?:^|[^\w-])--$/

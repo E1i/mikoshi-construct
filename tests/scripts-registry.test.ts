@@ -7,6 +7,7 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { requiredChange } from '../scripts/contract/semantic-diff.js'
 import { renderScriptsTable, scriptNames, scriptRegistry } from '../scripts/contract/surface.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { fixtureSurface } from './contract/surface-fixture.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
@@ -103,7 +104,7 @@ describe('pnpm contract:update carries a script from the registry into the table
   it('rewrites the table of the tree it is pointed at, through the step package.json names', () => {
     const root = treeWithAddedScript()
     const step = REGISTRY.scripts['contract:update']?.split(' && ').find(command => command.endsWith(SURFACE_ENTRY))
-    expect(step).toBe(`node --import tsx ${SURFACE_ENTRY}`)
+    expect(step).toBe(`${PACKAGE_SCRIPT_LAUNCHER} ${SURFACE_ENTRY}`)
     runNode([...step!.split(' ').slice(1), root])
     expect(linesOf(readFileSync(path.join(root, 'CONTRIBUTING.md'), 'utf8'), ADDED)).toEqual([`| \`pnpm ${ADDED}\` | a hand-run print \\| not a gate | \`pnpm ${ADDED}\` |`])
   }, RUN_TIMEOUT_MS)

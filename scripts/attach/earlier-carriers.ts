@@ -6,6 +6,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { ATTACH_CARRIERS } from '../../src/presets/index.js'
+import { repositoryRoot } from '../core/built-entry.js'
 import { GENERATED_FILES } from '../core/generated-files.js'
 import { processGit } from '../ports/git.js'
 
@@ -20,7 +21,7 @@ export interface Drift {
   extra: KnownCarrier[]
 }
 
-const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const REPO_ROOT = repositoryRoot(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const KNOWN_SET_FILE = path.join(REPO_ROOT, GENERATED_FILES.earlierCarriers.path)
 const CLAUDE_SOURCE_ROOT = 'templates/ai/claude/'
 const ATTACH_SOURCE_ROOT = 'templates/attach/'

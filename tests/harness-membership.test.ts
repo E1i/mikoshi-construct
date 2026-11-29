@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { onTheHarnessRoute, packageScripts, reachedByHarness } from './package-scripts.js'
 
 const MANIFEST = path.resolve(import.meta.dirname, '../package.json')
@@ -13,7 +14,7 @@ describe('every gate is reachable from the harness, and anything outside it says
   })
 
   it('runs the harness steps under scripts/quality/lock.ts, so two quality runs on one machine take turns', () => {
-    expect(packageScripts().quality).toBe('node --import tsx scripts/quality/lock.ts node --import tsx scripts/scratch/run.ts pnpm run quality:steps')
+    expect(packageScripts().quality).toBe(`${PACKAGE_SCRIPT_LAUNCHER} scripts/quality/lock.ts ${PACKAGE_SCRIPT_LAUNCHER} scripts/scratch/run.ts pnpm run quality:steps`)
     expect(reachedByHarness()).toContain('quality:steps')
   })
 

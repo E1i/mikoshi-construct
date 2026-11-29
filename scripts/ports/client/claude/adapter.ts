@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { repositoryRoot } from '../../../core/built-entry.js'
 import { FACTORY_RUNTIME } from '../../../core/factory-paths.js'
 import { commandWords } from '../../isolation.js'
 import { reviewModelOf } from '../../session.js'
@@ -37,7 +38,7 @@ const STEP_TEXT_CHARS = 120
 const STEP_INPUT_KEYS = ['file_path', 'description', 'command', 'pattern', 'prompt'] as const
 const ANY_LINE_BREAK = /\r\n?|[\n\p{Zl}\p{Zp}]/u
 
-const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..', '..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..', '..', '..')
 const HOOK_MEASURE_MODULE = path.join(REPO_ROOT, '.claude', 'hooks', 'eddies-measure.mjs')
 const TASK_STOP = 'TaskStop'
 export const WINDOW_MCP_CONFIG = path.join(REPO_ROOT, FACTORY_RUNTIME.windowMcpConfig)

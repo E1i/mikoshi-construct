@@ -13,6 +13,7 @@ import { catalogLayersByTest, catalogModuleLayers, NO_LAYER } from '../ci/card-r
 import { isTest, selectRun } from '../ci/layers.js'
 import { cruise } from '../ci/select.js'
 import { walksATree } from '../ci/tree-scanners.js'
+import { repositoryRoot } from '../core/built-entry.js'
 import { busHistory, ghostLinesText } from '../core/bus-history.js'
 import { BUS_DB_VARIABLE, BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { FACTORY_FOLDERS } from '../core/factory-paths.js'
@@ -22,7 +23,7 @@ import { cardBodies } from '../intake/parking-reads.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { gitIn, withWorktree } from '../ports/worktree.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 const BRIEF_FILE = /^brief-(\d+)(?:-.*)?\.md$/
 const FIRST_DESCRIBE = /describe\(\s*(['"`])(.*?)\1/
 const EACH_ARGUMENTS = String.raw`\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`

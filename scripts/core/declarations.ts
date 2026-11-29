@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFil
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { repositoryRoot } from './built-entry.js'
 import { EVENT_CATALOG, eventOf, eventProblems, EVENTS_KIND, generatedPathOf, readingOf, READINGS_CATALOG, READINGS_KIND, renderEvents, renderReadings } from './declared-events.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER, GENERATED_FILES, GENERATED_KIND, rowProblems } from './generated-files.js'
 
@@ -112,7 +113,7 @@ const FACTORY_IMPORT = /^[\w-]+(?:\/[\w-]+)*(?:\.js|\/)$/
 const PENDING_CHANGESETS = '.changeset/*.md'
 const CHANGESETS_README = '.changeset/README.md'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 const WILDCARD = '*'
 const FOLDER_END = '/'
 const EXACT = Number.POSITIVE_INFINITY

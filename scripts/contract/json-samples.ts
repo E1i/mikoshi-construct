@@ -10,11 +10,12 @@ import { DOCTOR_EXIT } from '../../src/commands/doctor/index.js'
 import { MUTATE_APPLY_EXIT, MUTATE_JUDGE_EXIT } from '../../src/commands/mutate/index.js'
 import { SOULKILL_EXIT } from '../../src/commands/soulkill.js'
 import { SYNC_APPLY_EXIT, SYNC_EXIT } from '../../src/commands/sync/index.js'
+import { repositoryRoot } from '../core/built-entry.js'
 import { BUS_DB_VARIABLE } from '../core/bus-path.js'
 import { processGit } from '../ports/git.js'
 import { unbaselined } from './semantic-diff.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const FROZEN_010 = path.join(REPO_ROOT, 'tests/fixtures/sync/materialized-by-0.1.0')
 const EXISTING_MONOREPO = path.join(REPO_ROOT, 'tests/fixtures/existing-monorepo')
 const RUNTIME_MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CURSOR_AGENT', 'CURSOR_TRACE_ID']

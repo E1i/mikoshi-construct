@@ -9,6 +9,7 @@ import type { PortModule, PortsSection } from './factory/ports.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { repositoryRoot } from '../core/built-entry.js'
 import { FACTORY_FOLDERS } from '../core/factory-paths.js'
 import { busSection } from './factory/bus.js'
 import { cardSection } from './factory/card.js'
@@ -21,7 +22,7 @@ import { findSites, overlapsSection } from './factory/overlaps.js'
 import { portsSection } from './factory/ports.js'
 import { parsedFiles } from './factory/walk.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const ACCEPTED_MODEL = 'contract/accepted.json'
 const DECISION_ID = /^D-\d+$/
 const PORTS_TREE = FACTORY_FOLDERS.sharedCode.find(folder => folder.endsWith('/ports'))!
