@@ -1,4 +1,4 @@
-import type { SliceSources } from '../../src/card/slice-depends.js'
+import type { SliceSources } from '../../src/card/grammar.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'

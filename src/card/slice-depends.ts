@@ -1,11 +1,7 @@
+import type { SliceSources } from './grammar.js'
 import path from 'node:path'
 import { PREFIX_SUFFIX } from '../../scripts/policy/touch-scope.js'
 import { covers } from './risk.js'
-
-export interface SliceSources {
-  read: (relative: string) => string | null
-  filesUnder: (relative: string) => string[]
-}
 
 const RELATIVE_IMPORT = /\b(?:from|import(?:\s*\()?)\s*['"](\.{1,2}\/[^'"]+)['"]/g
 const COMPILED_EXTENSION = /\.([cm]?)js$/

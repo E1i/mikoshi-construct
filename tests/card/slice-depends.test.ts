@@ -1,4 +1,4 @@
-import type { SliceSources } from '../../src/card/slice-depends.js'
+import type { SliceSources } from '../../src/card/grammar.js'
 import { describe, expect, it } from 'vitest'
 import { dependsCycle, sliceDepends } from '../../src/card/slice-depends.js'
 

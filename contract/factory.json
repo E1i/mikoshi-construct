@@ -1587,7 +1587,7 @@
     "versionRecord": "PRAGMA application_id"
   },
   "card": {
-    "cardVersion": 3,
+    "cardVersion": 4,
     "contracts": {
       "board": [
         "id",
@@ -1670,8 +1670,8 @@
     },
     "fields": {
       "Owner, verbatim:": "body line read by src/commands/intake/amend.ts",
-      "Runs:": "body line read by src/card/covering-tests.ts",
-      "Witnesses:": "body line read by src/card/witness-fields.ts, src/commands/intake/slice.ts",
+      "Runs:": "body line read by src/card/grammar.ts",
+      "Witnesses:": "body line read by src/card/grammar.ts, src/card/witness-fields.ts",
       "admissionEventId": "number",
       "blocks": "number[]",
       "branch": "string",
@@ -1743,7 +1743,7 @@
       "touches": "string[]",
       "touches:": "body line read by src/commands/intake/confirm.ts",
       "unclear": "string[]",
-      "unclear:": "body line read by src/commands/intake/slice.ts",
+      "unclear:": "body line read by src/card/grammar.ts",
       "who": "string",
       "who:": "body line read by src/card/parking.ts, src/commands/intake/amend.ts",
       "whole:": "body line read by src/commands/intake/slice.ts",
@@ -4925,7 +4925,8 @@
           "card": [
             1,
             2,
-            3
+            3,
+            4
           ]
         }
       },
@@ -4950,7 +4951,8 @@
           "card": [
             1,
             2,
-            3
+            3,
+            4
           ]
         }
       },
@@ -4989,7 +4991,8 @@
           "card": [
             1,
             2,
-            3
+            3,
+            4
           ]
         }
       },
@@ -5018,7 +5021,8 @@
           "card": [
             1,
             2,
-            3
+            3,
+            4
           ]
         }
       },
@@ -5051,7 +5055,8 @@
           "card": [
             1,
             2,
-            3
+            3,
+            4
           ]
         }
       },
@@ -5078,7 +5083,8 @@
           "card": [
             1,
             2,
-            3
+            3,
+            4
           ]
         }
       },
@@ -5102,7 +5108,8 @@
           "card": [
             1,
             2,
-            3
+            3,
+            4
           ]
         }
       }
@@ -5212,20 +5219,15 @@
       },
       "src/card/covering-tests.ts": {
         "constants": [
-          "COVERING_REASON",
           "DECLARED_PATH_READERS: Readonly<Record<string, readonly string[]>>",
           "EVERY_CHANGE_READERS: readonly string[]",
           "NAMED_READERS: Readonly<Record<string, readonly string[]>>",
           "PACKAGE_MANIFEST",
           "PACKAGE_SCRIPT_READERS",
-          "RUNS_PREFIX",
           "SCANNED_TREES: Readonly<Record<string, readonly string[]>>"
         ],
         "functions": {
-          "importersOf": "(files: readonly string[], read: (file: string) => string | null): Map<string, string[]>",
-          "layerMasksOf": "(body: string): string[]",
-          "runsOf": "(body: string): string[]",
-          "touchesWithoutRuns": "(touches: readonly string[], body: string): string[]"
+          "importersOf": "(files: readonly string[], read: (file: string) => string | null): Map<string, string[]>"
         },
         "reexports": [],
         "types": {
@@ -5236,20 +5238,30 @@
         "constants": [
           "ADMIT_SOURCE",
           "CARD_PATH_REASON",
+          "COVERING_REASON",
           "LANE_FILE",
-          "SIZES"
+          "RUNS_PREFIX",
+          "SIZES",
+          "UNCLEAR_PREFIX",
+          "WITNESSES_HEADING"
         ],
         "functions": {
           "cardLine": "(card: Omit<Card, 'line'>): string",
           "cardTerms": "(card: Card): string",
           "isLaneName": "(name: string): boolean",
+          "layerMasksOf": "(body: string): string[]",
+          "parentsFromCardLines": "(rows: readonly CardLine[], among: readonly CardLine[]): TransferredParents",
           "parseCard": "(text: string, milestones?: readonly string[]): ParsedCard",
+          "pathsNamedOutside": "(parked: ParkedTask, text: string): string[]",
           "readBodyCard": "(body: string): ParsedCard",
-          "registerCardFunctions": "(db: DatabaseSync, blocks: string): DatabaseSync"
+          "registerCardFunctions": "(db: DatabaseSync, blocks: string): DatabaseSync",
+          "runsOf": "(body: string): string[]",
+          "touchesWithoutRuns": "(touches: readonly string[], body: string): string[]"
         },
         "reexports": [],
         "types": {
           "Card": "interface Card { id: number; name: string; kind: Kind; milestone: Milestone; size: Size; contour: Contour; decision: Decision; depends: number[]; blocks: number[]; line: string; }",
+          "CardEvent": "interface CardEvent { type: typeof CARD_ADMITTED | typeof CARD_MOVED | typeof CARD_DROPPED | typeof CARD_WAITING; cardId: number; ts: string; dedupeKey: string; payload: Record<string, unknown>; }",
           "Contour": "type Contour = typeof CONTOURS[number]"
         }
       },
@@ -5656,10 +5668,7 @@
           "AMEND_SOURCE"
         ],
         "functions": {},
-        "reexports": [
-          "parentsFromCardLines",
-          "pathsNamedOutside"
-        ],
+        "reexports": [],
         "types": {
           "AdmitResult": "type AdmitResult = { status: 'refused'; why: string; } | { status: 'invalidTestPattern'; reasons: string[]; } | { status: 'sharedCodeMask'; reasons: string[]; } | { status: 'admitted' | 'alreadyAdmitted' | 'dryRun'; file: string; card: SlicedCard; autoConfirm: boolean; source: AdmitSource; inBus: boolean; event: number | null; windowShard: string | null; } | { status: 'awaiting'; file: string; card: SlicedCard; token: string; stale: boolean; } | { status: 'waiting'; file: string; card: SlicedCard; waitingOn: number[]; inBus: boolean; dryRun: boolean; } | { status: 'ownerWait'; file: string; card: SlicedCard; downgrades: string[]; actions: string[]; command: string; inBus: boolean; dryRun: boolean; }"
         }
@@ -5743,7 +5752,6 @@
         "reexports": [],
         "types": {
           "CardAdmissionsPort": "type CardAdmissionsPort = (cardId: number) => RecordedIntake | null",
-          "CardEvent": "interface CardEvent { type: typeof CARD_ADMITTED | typeof CARD_MOVED | typeof CARD_DROPPED | typeof CARD_WAITING; cardId: number; ts: string; dedupeKey: string; payload: Record<string, unknown>; }",
           "CardEventPort": "type CardEventPort = ((event: CardEvent) => void) & { allOrNothing?: (events: readonly CardEvent[]) => void; }",
           "CardStatesPort": "type CardStatesPort = () => CardsOfTheBus",
           "RecordedIntake": "interface RecordedIntake { card: string; bodySha: unknown; ts: unknown; confirmation: unknown; source: unknown; text?: string; witnessRecords?: readonly RecordedWitnessVerdict[]; }"
@@ -5759,15 +5767,6 @@
         "types": {
           "CardsOfTheBus": "type CardsOfTheBus = BusCardStates & { readonly foreign?: ReadonlySet<number>; }"
         }
-      },
-      "src/commands/intake/slice.ts": {
-        "constants": [
-          "UNCLEAR_PREFIX",
-          "WITNESSES_HEADING"
-        ],
-        "functions": {},
-        "reexports": [],
-        "types": {}
       },
       "src/commands/liveness.ts": {
         "constants": [

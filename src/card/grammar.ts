@@ -1,7 +1,108 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING } from '../../scripts/core/events.js'
 import type { ParkedTask } from './parking.js'
 import { GENERATED_FILES } from '../../scripts/core/factory-paths.js'
-import { pathsIn, pathsOutside } from '../../scripts/policy/touch-scope.js'
+import { isLayerEntry, isTestScope, layerNamedBy, pathsIn, pathsOutside } from '../../scripts/policy/touch-scope.js'
+import { runsFieldOf } from './witness-fields.js'
+
+export interface CardEvent {
+  type: typeof CARD_ADMITTED | typeof CARD_MOVED | typeof CARD_DROPPED | typeof CARD_WAITING
+  cardId: number
+  ts: string
+  dedupeKey: string
+  payload: Record<string, unknown>
+}
+
+export interface SliceSources {
+  read: (relative: string) => string | null
+  filesUnder: (relative: string) => string[]
+}
+
+export interface SliceParent {
+  card: number
+  part: number
+  of: number
+}
+
+export const UNCLEAR_PREFIX = 'unclear: '
+export const WITNESSES_HEADING = 'Witnesses:'
+export const COVERING_REASON = 'a test that imports a touched file, directly or through other modules, follows the touches: the rule in src/card/covering-tests.ts'
+export const RUNS_PREFIX = 'Runs: '
+const COVERING_TOUCH_CORRECTION_PREFIX = 'corrected: touches — (absent) → '
+const COVERING_TOUCH_CORRECTION_SUFFIX = ` — ${COVERING_REASON}`
+
+function coveringTouchOf(line: string): string[] {
+  if (!line.startsWith(COVERING_TOUCH_CORRECTION_PREFIX) || !line.endsWith(COVERING_TOUCH_CORRECTION_SUFFIX))
+    return []
+  return [line.slice(COVERING_TOUCH_CORRECTION_PREFIX.length, -COVERING_TOUCH_CORRECTION_SUFFIX.length)]
+}
+
+function runsOfLine(line: string): string[] {
+  if (!line.startsWith(RUNS_PREFIX))
+    return coveringTouchOf(line)
+  return line.slice(RUNS_PREFIX.length).split(',').map(entry => entry.trim()).filter(entry => entry !== '')
+}
+
+function runsEntriesOf(body: string): string[] {
+  return [...new Set([...runsFieldOf(body), ...body.split('\n').flatMap(line => runsOfLine(line.trim()))])]
+}
+
+export function runsOf(body: string): string[] {
+  return runsEntriesOf(body).filter(entry => !isLayerEntry(entry) && isTestScope(entry))
+}
+
+export function layerMasksOf(body: string): string[] {
+  return runsEntriesOf(body).filter(isLayerEntry).map(layerNamedBy)
+}
+
+export function touchesWithoutRuns(touches: readonly string[], body: string): string[] {
+  const runs = new Set(runsOf(body))
+  return touches.filter(entry => !runs.has(entry))
+}
+
+const WRITTEN_SLICE_NAME = /^(.+)-slice-(\d+)$/
+const CARD_LINE_NAME = /#\d+\s+(\S+)/
+
+interface CardLine {
+  card: number
+  line: string
+}
+
+interface TransferredParents {
+  cards: Record<string, SliceParent>
+  unread: number[]
+}
+
+interface NamedSlice {
+  card: number
+  base: string
+  part: number
+}
+
+function nameOnLine(line: string): string | null {
+  return CARD_LINE_NAME.exec(line)?.[1] ?? null
+}
+
+function namedSlice(row: CardLine): NamedSlice | null {
+  const slice = WRITTEN_SLICE_NAME.exec(nameOnLine(row.line) ?? '')
+  return slice === null ? null : { card: row.card, base: slice[1]!, part: Number(slice[2]) }
+}
+
+export function parentsFromCardLines(rows: readonly CardLine[], among: readonly CardLine[]): TransferredParents {
+  const siblings = among.flatMap(row => namedSlice(row) ?? [])
+  const transferred: TransferredParents = { cards: {}, unread: [] }
+  for (const slice of rows.flatMap(row => namedSlice(row) ?? [])) {
+    const group = siblings.filter(other => other.base === slice.base)
+    const parts = group.map(other => other.part)
+    if (parts.filter(part => part === slice.part).length > 1) {
+      transferred.unread.push(slice.card)
+      continue
+    }
+    const stub = among.find(row => nameOnLine(row.line) === slice.base)?.card
+    transferred.cards[String(slice.card)] = { card: stub ?? Math.min(...group.map(other => other.card)), part: slice.part, of: Math.max(new Set(parts).size, ...parts) }
+  }
+  return transferred
+}
 
 export const KINDS = ['implement', 'probe'] as const
 export const SIZES = ['XS', 'S', 'M', 'L'] as const

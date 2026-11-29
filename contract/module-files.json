@@ -761,6 +761,7 @@
     "scripts/tests/contract/bus-port-board-reader.test.ts",
     "scripts/tests/contract/bus-port-merge-executor-tick.test.ts",
     "scripts/tests/contract/card-grammar-ownership.test.ts",
+    "scripts/tests/contract/card-is-the-lowest-domain.test.ts",
     "scripts/tests/contract/cards-fold-in-composition.test.ts",
     "scripts/tests/contract/ci-state-and-command-word-are-ports.test.ts",
     "scripts/tests/contract/codegen-events-cards-lint.test.ts",
