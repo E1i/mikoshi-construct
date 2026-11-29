@@ -112,7 +112,7 @@ describe('a launch round has an expected time per size', () => {
 
   function launchRound(bench: MergeBench, card: number, minutes: number, session: string, endSession: string = session): void {
     const start = bench.clock.now().getTime()
-    appendEvent(bench.db, { ts: new Date(start).toISOString(), type: CARD_STARTED, actor: 'worker:launch:1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}:${session}`, payload: { session }, legacy: false })
+    appendEvent(bench.db, { ts: new Date(start).toISOString(), type: CARD_STARTED, actor: 'worker:launch:1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}:${session}`, payload: { session, pid: card }, legacy: false })
     appendEvent(bench.db, { ts: new Date(start + minutes * MINUTE_MS).toISOString(), type: CARD_SESSION_ENDED, actor: 'worker:launch:1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${card}:${session}`, payload: { session: endSession, stopped: false }, legacy: false })
   }
 
