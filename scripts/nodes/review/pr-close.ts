@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardEvent } from '../../../src/card/grammar.js'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { CardStatesPort } from '../../../src/commands/intake/index.js'
 import type { BusEvent } from '../../core/db.js'
@@ -60,6 +59,8 @@ export type RecutOutcome
 export interface RoundLimitRecut {
   recut: (at: RoundLimitAt) => RecutOutcome
 }
+
+type CardEvent = ReturnType<typeof laid>
 
 export type CardAdmit = (event: CardEvent) => boolean
 
