@@ -131,6 +131,108 @@ export class OsProcessTable implements ProcessTable {
   }
 }
 
+export interface StoredProcessRow {
+  pid: number
+  ppid: number
+  pgid: number
+  lstart: string
+  args: string
+}
+
+export function storedRowsOf(rows: readonly ProcessRow[]): StoredProcessRow[] {
+  return rows.map(row => ({ pid: row.pid, ppid: row.ppid, pgid: row.pgid, lstart: row.started, args: row.command }))
+}
+
+function wholeNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function rowStored(value: unknown): ProcessRow | null {
+  const row = value as Partial<StoredProcessRow> | null
+  if (typeof row !== 'object' || row === null || !wholeNumber(row.pid) || !wholeNumber(row.ppid) || !wholeNumber(row.pgid) || typeof row.lstart !== 'string' || typeof row.args !== 'string')
+    return null
+  return { pid: row.pid, ppid: row.ppid, pgid: row.pgid, started: row.lstart, command: row.args }
+}
+
+function snapshotStored(stored: unknown, nowMs: number, freshMs: number): ProcessSnapshot {
+  if (stored === null || stored === undefined)
+    return { readable: false, reason: 'no process snapshot: the supervisor has not written one' }
+  const { at, rows } = stored as { at?: unknown, rows?: unknown }
+  const atMs = typeof at === 'string' ? Date.parse(at) : Number.NaN
+  const read = Array.isArray(rows) ? rows.map(rowStored) : null
+  if (Number.isNaN(atMs) || read === null || read.includes(null))
+    return { readable: false, reason: 'the stored process snapshot is malformed' }
+  const ageMs = nowMs - atMs
+  if (ageMs > freshMs)
+    return { readable: false, reason: `the process snapshot taken at ${at as string} is ${Math.round(ageMs / 1000)}s old, past the ${freshMs / 1000}s of two ticks, so no row of it is current` }
+  return { readable: true, rows: read as ProcessRow[] }
+}
+
+export interface StoredProcesses {
+  read: () => unknown
+  freshMs: number
+}
+
+export class StoredProcessTable implements ProcessTable {
+  private readonly live: OsProcessTable
+
+  constructor(private readonly stored: StoredProcesses, client: ClientProcessNames = NO_CLIENT_NAMED, private readonly now: () => number = Date.now) {
+    this.live = new OsProcessTable(client)
+  }
+
+  snapshot(): ProcessSnapshot {
+    return snapshotStored(this.stored.read(), this.now(), this.stored.freshMs)
+  }
+
+  clientCwds(): ProcessCwds {
+    return this.live.clientCwds()
+  }
+
+  cpuSample(): string {
+    return this.live.cpuSample()
+  }
+}
+
+export const REUSED_SAMPLE_MS = 1_000
+
+export class SampledProcessTable implements ProcessTable {
+  private last: { at: number, snapshot: ProcessSnapshot } | null = null
+
+  constructor(private readonly source: ProcessTable, private readonly store: (at: Date, rows: readonly StoredProcessRow[]) => void, private readonly now: () => number = Date.now, private readonly reuseMs: number = REUSED_SAMPLE_MS) {}
+
+  snapshot(): ProcessSnapshot {
+    const at = this.now()
+    if (this.last !== null && at - this.last.at < this.reuseMs)
+      return this.last.snapshot
+    const snapshot = this.source.snapshot()
+    this.last = { at, snapshot }
+    if (snapshot.readable)
+      this.store(new Date(at), storedRowsOf(snapshot.rows))
+    return snapshot
+  }
+
+  clientCwds(): ProcessCwds {
+    return this.source.clientCwds()
+  }
+
+  cpuSample(): string {
+    return this.source.cpuSample()
+  }
+}
+
+export type SpawnedGroup = 'leads-its-group' | 'joins-the-spawner'
+
+export function spawnedIdentity(table: ProcessTable, group: SpawnedGroup, clock: () => Date = () => new Date(), spawner: number = process.pid): (pid: number) => RowIdentity | null {
+  return (pid) => {
+    const snapshot = table.snapshot()
+    const listed = identityOf(snapshot, pid)
+    if (listed !== null)
+      return listed
+    const pgid = group === 'leads-its-group' ? pid : rowOf(snapshot, spawner)?.pgid
+    return pgid === undefined ? null : { pid, pgid, lstart: clock().toISOString() }
+  }
+}
+
 export function clientCwdsOf(client: ClientProcessNames): () => ProcessCwds {
   const table = new OsProcessTable(client)
   return () => table.clientCwds()

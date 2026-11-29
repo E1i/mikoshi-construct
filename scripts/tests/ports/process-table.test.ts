@@ -1,12 +1,16 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { excludedCommandsWritten, PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
-import { psPgid } from '../../nodes/launch/launch-starter.js'
-import { commandLineOf } from '../../nodes/restart/chain-process.js'
-import { InMemoryProcessTable, OsProcessTable, parseListing, rowOf, userProcessCount } from '../../ports/process-table.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_PROCESSES_FILE, machineProcesses, machineProcessesWriter, PROCESSES_FRESH_MS } from '../../core/machine-sessions.js'
+import { psPgid, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { commandLineOf, launchStillRuns, snapshotProcesses } from '../../nodes/restart/chain-process.js'
+import { osDescendants } from '../../nodes/review/reviewer.js'
+import { InMemoryProcessTable, OsProcessTable, parseListing, rowOf, spawnedIdentity, StoredProcessTable, storedRowsOf, userProcessCount } from '../../ports/process-table.js'
+import { nodeSupply } from '../../supervisor/composition.js'
+import { sampledMachineTable } from '../../supervisor/recorded-worker.js'
 import { outsideOwnGroup } from '../../supervisor/supervisor.js'
 
 afterEach(() => {
@@ -125,10 +129,19 @@ describe('the process table port', () => {
 describe('the callers read facts from the port', () => {
   const row = (pid: number, pgid: number, command: string) => ({ pid, ppid: 1, pgid, started: 'Sat Nov 8 04:21:20 2026', command })
 
-  it('the group of a pid is its row, and a pid with no row or an unreadable table throws', () => {
+  it('the group of a spawned pid is its row, or the pid itself, as its own group leader, while no snapshot lists it yet', () => {
     expect(psPgid(7, new InMemoryProcessTable({ rows: [row(7, 70, 'node a')] }))).toBe(70)
-    expect(() => psPgid(8, new InMemoryProcessTable({ rows: [row(7, 70, 'node a')] }))).toThrow('no process 8 in the process table')
-    expect(() => psPgid(7, new InMemoryProcessTable({ rows: { unreadable: 'ps refused' } }))).toThrow('ps refused')
+    expect(psPgid(8, new InMemoryProcessTable({ rows: [row(7, 70, 'node a')] }))).toBe(8)
+    expect(psPgid(7, new InMemoryProcessTable({ rows: { unreadable: 'ps refused' } }))).toBe(7)
+  })
+
+  it('a child that joins its spawner takes the spawner\'s group and the spawn time until a snapshot lists it', () => {
+    const table = new InMemoryProcessTable({ rows: [row(10, 9, 'node worker')] })
+    const at = new Date('2026-11-29T10:00:00.000Z')
+
+    expect(spawnedIdentity(table, 'joins-the-spawner', () => at, 10)(11)).toEqual({ pid: 11, pgid: 9, lstart: at.toISOString() })
+    expect(spawnedIdentity(table, 'joins-the-spawner', () => at, 12)(11)).toBeNull()
+    expect(spawnedIdentity(new InMemoryProcessTable({ rows: [row(10, 9, 'node worker'), row(11, 9, 'agent-session')] }), 'joins-the-spawner', () => at, 10)(11)?.lstart).toBe(new Date('Sat Nov 8 04:21:20 2026').toISOString())
   })
 
   it('the command line of a pid is its row, and an empty command or no row is null', () => {
@@ -148,5 +161,79 @@ describe('the callers read facts from the port', () => {
   it('outside its own group with no row of its own takes its pid as the group, and an unreadable table throws when listed', () => {
     expect(outsideOwnGroup(new InMemoryProcessTable({ rows: [row(10, 10, 'node a'), row(41, 40, 'node f')] }), 40)().map(each => each.pid)).toEqual([10])
     expect(() => outsideOwnGroup(new InMemoryProcessTable({ rows: { unreadable: 'ps refused' } }), 40)()).toThrow('ps refused')
+  })
+})
+
+function countingListing(rows: string): { searchPath: string, calls: () => number } {
+  const dir = mkdtempSync(path.join(tmpdir(), 'process-table-counted-'))
+  const log = path.join(dir, 'calls.log')
+  writeFileSync(path.join(dir, 'ps'), `#!/bin/sh\necho "ps $*" >> '${log}'\nprintf '%s\\n' ${rows}\n`)
+  chmodSync(path.join(dir, 'ps'), 0o755)
+  return { searchPath: `${dir}${path.delimiter}${process.env.PATH}`, calls: () => existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(line => line !== '').length : 0 }
+}
+
+function machineProcessTable(dir?: () => string): StoredProcessTable {
+  return new StoredProcessTable(machineProcesses(dir))
+}
+
+function listingLine(pid: number, ppid: number, pgid: number, command: string): string {
+  return `'${String(pid).padStart(5)} ${String(ppid).padStart(5)} ${String(pgid).padStart(5)} Sat Nov  8 04:21:20 2026 ${command}'`
+}
+
+describe('the process table is read once per tick by the supervisor', () => {
+  it('with the snapshot present a full node tick spawns no ps', () => {
+    const machine = mkdtempSync(path.join(tmpdir(), 'process-table-machine-'))
+    const spawned = deadPid()
+    const listing = countingListing([listingLine(process.pid, 1, 4100, 'node worker --bus x'), listingLine(4200, process.pid, 4200, 'sh card-session s-1')].join(' '))
+    vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
+    vi.stubEnv('PATH', listing.searchPath)
+
+    const sampled = sampledMachineTable()
+    expect(sampled.snapshot().readable).toBe(true)
+    expect(sampled.snapshot().readable).toBe(true)
+    expect(listing.calls()).toBe(1)
+    expect(existsSync(path.join(machine, MACHINE_PROCESSES_FILE))).toBe(true)
+
+    const supply = nodeSupply()
+    expect(supply.ownIdentity!()).toEqual({ pid: process.pid, pgid: 4100, lstart: new Date('Sat Nov 8 04:21:20 2026').toISOString() })
+    expect(supply.identityOf!(4200)?.pgid).toBe(4200)
+    expect(supply.identityOf!(spawned)).toBeNull()
+    expect(snapshotProcesses(machineProcesses(), 'not-known-yet').commandLine(4200)).toBe('sh card-session s-1')
+    expect(launchStillRuns({ pgid: spawned, session: 's-2' }, snapshotProcesses(machineProcesses(), 'not-known-yet'))).toBe(true)
+    expect(snapshotProcesses(machineProcesses(), 'gone').commandLine(spawned)).toBeNull()
+    expect(psPgid(4200)).toBe(4200)
+    expect(ShiftCardStarter.prototype.identify(spawned)?.pgid).toBe(spawned)
+    expect(spawnedIdentity(machineProcessTable(), 'joins-the-spawner')(spawned)?.pgid).toBe(4100)
+    expect(osDescendants().table.snapshot().readable).toBe(true)
+
+    expect(listing.calls()).toBe(1)
+  })
+
+  it('a snapshot older than two ticks reads unknown not dead', () => {
+    const machine = mkdtempSync(path.join(tmpdir(), 'process-table-stale-'))
+    const rows = storedRowsOf([{ pid: 4200, ppid: 1, pgid: 4200, started: 'Sat Nov 8 04:21:20 2026', command: 'sh card-session s-1' }])
+    const takenAt = new Date('2026-01-01T10:00:00.000Z')
+    machineProcessesWriter(() => machine)(takenAt, rows)
+    const stored = machineProcessTable(() => machine)
+    const at = (ms: number): StoredProcessTable => new StoredProcessTable({ read: () => JSON.parse(readFileSync(path.join(machine, MACHINE_PROCESSES_FILE), 'utf8')), freshMs: PROCESSES_FRESH_MS }, undefined, () => takenAt.getTime() + ms)
+
+    expect(at(PROCESSES_FRESH_MS).snapshot().readable).toBe(true)
+    const stale = at(PROCESSES_FRESH_MS + 1).snapshot()
+    expect(stale.readable).toBe(false)
+    expect(stale.readable ? '' : stale.reason).toContain('past the 120s of two ticks')
+    expect(stored.snapshot().readable).toBe(false)
+
+    vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
+    expect(() => snapshotProcesses(machineProcesses(), 'gone').commandLine(4200)).toThrow('the process table could not be read')
+    expect(launchStillRuns({ pgid: 4200, session: 'another-session' }, snapshotProcesses(machineProcesses(), 'not-known-yet'))).toBe(true)
+    expect(nodeSupply().identityOf!(4200)).toBeNull()
+  })
+
+  it('no snapshot and a malformed snapshot are unreadable, never an empty table', () => {
+    const machine = mkdtempSync(path.join(tmpdir(), 'process-table-absent-'))
+    expect(machineProcessTable(() => machine).snapshot()).toEqual({ readable: false, reason: 'no process snapshot: the supervisor has not written one' })
+    writeFileSync(path.join(machine, MACHINE_PROCESSES_FILE), JSON.stringify({ at: new Date().toISOString(), rows: [{ pid: 'x' }] }))
+    expect(machineProcessTable(() => machine).snapshot()).toEqual({ readable: false, reason: 'the stored process snapshot is malformed' })
+    expect(commandLineOf(4200, machineProcessTable(() => machine))).toBeNull()
   })
 })

@@ -12,12 +12,13 @@ import { defaultBusDir } from '../../core/bus-path.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { defaultBusPath, openBus } from '../../core/db.js'
 import { expireLeases, LEASE_MS, leaseNext } from '../../core/lease.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { DATABASE_LOCKED, isDatabaseLocked, recordWorkerIdentity, SWITCH_FLAG } from '../../core/node.js'
 import { cardTransitions, nodeLiveness, pullRequests, roleToOwnerAtTheThresholds, workerIdentity } from '../../supervisor/composition.js'
 import { ownStart } from '../../supervisor/heartbeat.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { switchedOn } from '../../supervisor/workers.js'
-import { REAL_PROCESSES } from './chain-process.js'
+import { snapshotProcesses } from './chain-process.js'
 import { relaunchKey, RestartExecutor } from './restart-executor.js'
 import { returnSilentRole } from './role.js'
 
@@ -133,7 +134,7 @@ export function launchSwitchedOn(busDir: string): boolean {
 
 async function main(): Promise<number> {
   const busDir = defaultBusDir()
-  return runRestartWorker(process.argv.slice(2), { busPath: defaultBusPath(), processes: REAL_PROCESSES, launchSwitchedOn: () => launchSwitchedOn(busDir), session: randomUUID(), pause: sleep })
+  return runRestartWorker(process.argv.slice(2), { busPath: defaultBusPath(), processes: snapshotProcesses(machineProcesses(), 'gone'), launchSwitchedOn: () => launchSwitchedOn(busDir), session: randomUUID(), pause: sleep })
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

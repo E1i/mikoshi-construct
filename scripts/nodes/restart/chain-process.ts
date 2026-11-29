@@ -1,7 +1,7 @@
 import type { ChainRow, ChainState } from '../../core/chain.js'
-import type { ProcessTable as ProcessTablePort } from '../../ports/process-table.js'
+import type { ProcessTable as ProcessTablePort, StoredProcesses } from '../../ports/process-table.js'
 import process from 'node:process'
-import { OsProcessTable, rowOf } from '../../ports/process-table.js'
+import { OsProcessTable, rowOf, rowsOf, StoredProcessTable } from '../../ports/process-table.js'
 
 export type ChainProcess = 'gone' | 'foreign' | 'live'
 
@@ -52,7 +52,32 @@ export function commandLineOf(pid: number, table: ProcessTablePort = new OsProce
   return line === '' ? null : line
 }
 
-export const REAL_PROCESSES: ProcessTable = {
-  commandLine: commandLineOf,
-  signalGroup: leader => process.kill(-leader, 'SIGTERM'),
+function signalGroup(leader: number): void {
+  process.kill(-leader, 'SIGTERM')
+}
+
+export const REAL_PROCESSES: ProcessTable = { commandLine: commandLineOf, signalGroup }
+
+export type UnlistedPid = 'gone' | 'not-known-yet'
+
+export function snapshotProcesses(stored: StoredProcesses, unlisted: UnlistedPid): ProcessTable {
+  const table = new StoredProcessTable(stored)
+  return {
+    commandLine: (pid) => {
+      const row = rowsOf(table.snapshot()).find(each => each.pid === pid)
+      if (row === undefined && unlisted === 'not-known-yet')
+        throw new Error(`pid ${pid} is not in the process snapshot yet, so its command line is not known`)
+      return row === undefined || row.command === '' ? null : row.command
+    },
+    signalGroup,
+  }
+}
+
+export function launchStillRuns(launch: { pgid: number, session: string }, table: ProcessTable): boolean {
+  try {
+    return launchProcess(launch, table) === 'live'
+  }
+  catch {
+    return true
+  }
 }

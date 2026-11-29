@@ -33,7 +33,7 @@ import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, recordSpawned, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
 import { busProjections, cardTransitions, nodeSupply, recordOwnStart, reviewLaunch, workerIdentity } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { generationEnv, ownIdentity, tableIdentity } from '../../../supervisor/recorded-worker.js'
+import { generationEnv, ownIdentity, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
 import { eventsOf, mergeBench } from '../merge-bench.js'
@@ -227,7 +227,8 @@ describe('k1a [needs ps]: a launch start records its session', () => {
       expect(executor.launch(lease).kind).toBe('started')
       const [child] = eventsOf(bench.db, CHILD_STARTED)
       expect(starter.identity).not.toBeNull()
-      expect(child).toMatchObject({ mode: 'child', pid: starter.identity!.pid, pgid: starter.identity!.pgid, lstart: starter.identity!.lstart, kind: 'launch', task_key: lease.taskKey })
+      expect(child).toMatchObject({ mode: 'child', pid: starter.identity!.pid, pgid: starter.identity!.pgid, kind: 'launch', task_key: lease.taskKey })
+      expect(sameStart(String(child!.lstart), starter.identity!.lstart)).toBe(true)
       await starter.sessionEnded
       const [ended] = eventsOf(bench.db, CHILD_ENDED)
       expect(ended).toMatchObject({ pid: starter.identity!.pid, task_key: lease.taskKey, exit: 5, signal: null })

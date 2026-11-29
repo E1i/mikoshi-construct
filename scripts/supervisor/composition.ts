@@ -106,7 +106,7 @@ import { causeGoneSource, closeCandidates, derivedQueues, downgradeParkedSource,
 import { unendedStarts } from './expected-time.js'
 import { busSessionPulse, heartbeatEnv, measureCardSession, ownStart, recordProcessHeartbeat } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
-import { ownIdentity, tableIdentity } from './recorded-worker.js'
+import { ownIdentity, snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
 import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
@@ -214,8 +214,7 @@ export function nodeSupply(): NodeSupply {
     recordProcessHeartbeat,
     slotsOf: (kind: NodeKind, env: NodeJS.ProcessEnv) => slotsOf(kind, env),
     ownStart,
-    ownIdentity: () => ownIdentity(),
-    identityOf: tableIdentity(),
+    ...snapshotIdentities(),
     refuses: refusesForeignCard,
     pullRequests,
   }

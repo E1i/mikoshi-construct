@@ -15,10 +15,11 @@ import { messageOf } from '../core/errors.js'
 import { EITHER_JOURNAL, events } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_SESSION_ENDED, CARD_STARTED, PR_OBSERVED, PR_OPENED, SESSION_STALLED, TASK_LEASED } from '../core/events.js'
 import { releaseTask } from '../core/lease.js'
+import { machineProcesses } from '../core/machine-sessions.js'
 import { LEASED } from '../core/queue.js'
 import { all as allTasks } from '../core/tasks-query.js'
 import { processGit } from '../ports/git.js'
-import { OsProcessTable } from '../ports/process-table.js'
+import { StoredProcessTable } from '../ports/process-table.js'
 import { firstPushAfter, firstReleaseAfter, RoundOverTime, unendedStarts } from './expected-time.js'
 import { beatsOfLease, heartbeatsOfLease } from './heartbeat.js'
 import { transcriptActionIn } from './session-view.js'
@@ -331,10 +332,10 @@ export class StalledSessions {
     this.overTime = ports.overTime ?? new RoundOverTime(db, clock, actionInCardTree(db, clock))
     this.lines = ports.lines ?? NO_PROGRESS_LINES
     this.spendOf = ports.spendOf ?? spendInCardTree(db)
-    this.stop = ports.stop ?? stopSessionIn(new OsProcessTable())
+    this.stop = ports.stop ?? stopSessionIn(new StoredProcessTable(machineProcesses()))
     this.save = ports.save ?? saveCardTreeIn(db)
     this.prefix = ports.prefix ?? ''
-    this.pulseOf = ports.pulseOf ?? pulseIn(new OsProcessTable())
+    this.pulseOf = ports.pulseOf ?? pulseIn(new StoredProcessTable(machineProcesses()))
     this.undriven = new UndrivenSessions(db, ports.trees, this.prefix)
   }
 
