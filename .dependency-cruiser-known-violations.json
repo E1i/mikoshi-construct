@@ -2,30 +2,15 @@
   {
     "type": "dependency",
     "from": "scripts/core/card-bodies.ts",
-    "to": "src/commands/intake/admit.ts",
-    "unresolvedTo": "../../src/commands/intake/admit.js",
+    "to": "src/card/grammar.ts",
+    "unresolvedTo": "../../src/card/grammar.js",
     "dependencyTypes": [
       "local",
       "import"
     ],
     "rule": {
       "severity": "error",
-      "name": "core-imports-no-factory"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "scripts/core/card-bodies.ts",
-    "to": "src/commands/intake/index.ts",
-    "unresolvedTo": "../../src/commands/intake/index.js",
-    "dependencyTypes": [
-      "local",
-      "type-only",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "core-imports-no-factory"
+      "name": "core-imports-nothing-to-its-right"
     }
   },
   {
@@ -49,35 +34,6 @@
     "unresolvedTo": "../../src/card/text-sha.js",
     "dependencyTypes": [
       "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "core-imports-nothing-to-its-right"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "scripts/core/card-bodies.ts",
-    "to": "src/commands/intake/admit.ts",
-    "unresolvedTo": "../../src/commands/intake/admit.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "core-imports-nothing-to-its-right"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "scripts/core/card-bodies.ts",
-    "to": "src/commands/intake/index.ts",
-    "unresolvedTo": "../../src/commands/intake/index.js",
-    "dependencyTypes": [
-      "local",
-      "type-only",
       "import"
     ],
     "rule": {
@@ -435,7 +391,6 @@
     "unresolvedTo": "../../src/card/grammar.js",
     "dependencyTypes": [
       "local",
-      "type-only",
       "import"
     ],
     "rule": {
@@ -462,20 +417,6 @@
     "from": "scripts/ladder/hash.ts",
     "to": "src/card/risk.ts",
     "unresolvedTo": "../../src/card/risk.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "ladder-imports-only-core-and-ports"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "scripts/ladder/hash.ts",
-    "to": "src/commands/intake/slice.ts",
-    "unresolvedTo": "../../src/commands/intake/slice.js",
     "dependencyTypes": [
       "local",
       "import"
@@ -1369,8 +1310,8 @@
   {
     "type": "dependency",
     "from": "scripts/nodes/launch/overlap.ts",
-    "to": "src/card/covering-tests.ts",
-    "unresolvedTo": "../../../src/card/covering-tests.js",
+    "to": "src/card/grammar.ts",
+    "unresolvedTo": "../../../src/card/grammar.js",
     "dependencyTypes": [
       "local",
       "import"
@@ -1625,8 +1566,8 @@
   {
     "type": "dependency",
     "from": "scripts/nodes/review/depth-sources.ts",
-    "to": "src/card/covering-tests.ts",
-    "unresolvedTo": "../../../src/card/covering-tests.js",
+    "to": "src/card/grammar.ts",
+    "unresolvedTo": "../../../src/card/grammar.js",
     "dependencyTypes": [
       "local",
       "import"
@@ -2006,20 +1947,6 @@
     "from": "scripts/policy/round-limit-decision.ts",
     "to": "src/commands/intake/admit.ts",
     "unresolvedTo": "../../src/commands/intake/admit.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "policy-imports-nothing-to-its-right"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "scripts/policy/round-limit-decision.ts",
-    "to": "src/commands/intake/slice.ts",
-    "unresolvedTo": "../../src/commands/intake/slice.js",
     "dependencyTypes": [
       "local",
       "import"

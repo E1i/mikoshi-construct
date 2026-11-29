@@ -3,7 +3,7 @@ import type { WitnessField } from '../../card/witness-fields.js'
 import type { AdmitOptions, AdmitResult } from './admit.js'
 import type { CardAdmissionsPort } from './index.js'
 import process from 'node:process'
-import { cardLine, parseCard } from '../../card/grammar.js'
+import { cardLine, parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
 import { PRIORITIES, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
 import { RISK_PREFIX, riskLines, riskReading } from '../../card/risk.js'
 import { parseWitnessList, replaceWitnessFieldsLine, runsFieldOf, witnessesOf, witnessFieldsOf } from '../../card/witness-fields.js'
@@ -13,7 +13,6 @@ import { TOUCHES_HEADER } from './confirm.js'
 import { exportRefusalReason, runExport } from './export.js'
 import { DirectoryFacts } from './facts.js'
 import { CARD_NUMBER } from './move.js'
-import { WITNESSES_HEADING } from './slice.js'
 
 export interface AmendFlags {
   touches?: string
