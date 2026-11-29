@@ -46,7 +46,7 @@ function checkout(stamp: string | null): string {
   const root = scratch('package-script-')
   write(path.join(root, '.git', 'HEAD'), `${HEAD}\n`)
   write(path.join(root, 'package.json'), `${JSON.stringify({ type: 'module', scripts: { [SCRIPT]: `${PACKAGE_SCRIPT_LAUNCHER} ${PROBE} ${PROBE_FLAG}` } })}\n`)
-  mkdirSync(path.join(root, 'scripts', 'core'), { recursive: true })
+  mkdirSync(path.dirname(path.join(root, LAUNCHER)), { recursive: true })
   copyFileSync(path.join(REPO_ROOT, LAUNCHER), path.join(root, LAUNCHER))
   symlinkSync(path.join(REPO_ROOT, 'node_modules'), path.join(root, 'node_modules'))
   write(path.join(root, PROBE), PROBE_SOURCE)

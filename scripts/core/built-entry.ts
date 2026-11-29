@@ -157,8 +157,10 @@ export async function startPackageScript(argv: readonly string[] = process.argv,
   if (script === undefined || !SOURCE_MODULE.test(script))
     throw new Error(`${PACKAGE_SCRIPT_LAUNCHER} needs the .ts source of a package script as its first argument`)
   const entry = packageScriptEntry(root, script)
-  if (entry.loader.length > 0)
+  if (entry.loader.length > 0) {
     await import(entry.loader.at(-1)!)
+    process.execArgv.push(...entry.loader)
+  }
   process.argv = [node ?? process.execPath, realpathSync(entry.file), ...rest]
   await import(entry.url.href)
 }
