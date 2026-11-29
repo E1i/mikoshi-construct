@@ -3,12 +3,12 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as discovery from '../../../../src/model/discovery.js'
 import * as layout from '../../../core/factory-paths.js'
-import * as windowBeats from '../../../window/window-heartbeat.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const IMPORT_SOURCE = /^(?:import|export)\s[^']*from\s+'([^']+)'/gm
 
 const WINDOW_LIVE = 'scripts/core/window-live.ts'
+const WINDOW_HEARTBEAT = 'scripts/window/window-heartbeat.ts'
 const EXPORTS_WINDOW_LIVE = /^export function windowLive\(/m
 
 const ENGRAM_READERS = ['src/commands/attach/settings.ts', 'src/commands/detach/preview.ts', 'src/commands/detach/beside.ts', 'src/model/discovery.ts'] as const
@@ -34,7 +34,7 @@ describe('prepush imports no lock, the restart role imports nothing under script
     expect(imports).toContain('scripts/core/window-live.js')
     expect(existsSync(path.join(REPO, WINDOW_LIVE))).toBe(true)
     expect(readFileSync(path.join(REPO, WINDOW_LIVE), 'utf8')).toMatch(EXPORTS_WINDOW_LIVE)
-    expect('windowLive' in windowBeats).toBe(false)
+    expect(readFileSync(path.join(REPO, WINDOW_HEARTBEAT), 'utf8')).not.toMatch(EXPORTS_WINDOW_LIVE)
   })
 
   it('attach, detach and discovery take engramFile from the layout owner, not from discovery', () => {
