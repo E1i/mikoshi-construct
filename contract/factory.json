@@ -4063,6 +4063,7 @@
           "scripts/core/declarations.ts",
           "scripts/core/declared-events.ts",
           "scripts/core/bus-path.ts",
+          "scripts/core/handoff-dir.ts",
           "scripts/core/errors.ts"
         ],
         "may_use": [],
@@ -4073,6 +4074,7 @@
           "scripts/core/declarations.ts",
           "scripts/core/declared-events.ts",
           "scripts/core/bus-path.ts",
+          "scripts/core/handoff-dir.ts",
           "scripts/core/errors.ts"
         ],
         "status": "decided"
@@ -4558,6 +4560,7 @@
         ],
         "contract": [
           "scripts/core/layer-map.ts",
+          "scripts/core/machine-sessions.ts",
           "scripts/core/layer-map.json",
           "scripts/core/verification.ts",
           "scripts/cli/check-catalog.ts",
@@ -4571,6 +4574,7 @@
           "src/commands/test-runner.ts",
           "src/card/covering-tests.ts",
           "scripts/ports/witnesses.ts",
+          "scripts/quality/lock.ts",
           "scripts/quality/real-time-waits-excepted.json",
           "scripts/quality/table-owners.json",
           "scripts/quality/witness-records.ts",
@@ -4617,6 +4621,7 @@
         ],
         "owns": [
           "scripts/core/layer-map.ts",
+          "scripts/core/machine-sessions.ts",
           "scripts/core/layer-map.json",
           "scripts/core/verification.ts",
           "scripts/cli/check-catalog.ts",
@@ -4632,8 +4637,7 @@
           "src/commands/test-runner.ts",
           "src/card/covering-tests.ts",
           "scripts/ports/witnesses.ts",
-          "!scripts/ci/required.ts",
-          "!scripts/quality/lock.ts"
+          "!scripts/ci/required.ts"
         ],
         "status": "decided"
       },
@@ -4730,10 +4734,8 @@
           "pid-liveness"
         ],
         "contract": [
-          "scripts/core/machine-sessions.ts",
           "scripts/core/eddies.ts",
           "scripts/core/tasks.ts",
-          "scripts/core/handoff-dir.ts",
           "scripts/core/handoff-fields.ts",
           "scripts/core/handoff-status.ts",
           "scripts/core/chain.ts",
@@ -4747,7 +4749,6 @@
           "scripts/nodes/launch/continuation.ts",
           "scripts/nodes/restart/chain-process.ts",
           "scripts/ports/result.ts",
-          "scripts/quality/lock.ts",
           "scripts/cli/slot.ts",
           "src/commands/liveness.ts",
           "scripts/supervisor/bg.ts",
@@ -4775,10 +4776,8 @@
           "pr"
         ],
         "owns": [
-          "scripts/core/machine-sessions.ts",
           "scripts/core/eddies.ts",
           "scripts/core/tasks.ts",
-          "scripts/core/handoff-dir.ts",
           "scripts/core/handoff-fields.ts",
           "scripts/core/handoff-status.ts",
           "scripts/core/chain.ts",
@@ -4792,7 +4791,6 @@
           "scripts/nodes/launch/continuation.ts",
           "scripts/nodes/restart/chain-process.ts",
           "scripts/ports/result.ts",
-          "scripts/quality/lock.ts",
           "scripts/cli/slot.ts",
           "src/commands/liveness.ts",
           "scripts/supervisor/**",

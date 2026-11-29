@@ -3,6 +3,7 @@
   "layer": "quality",
   "paths": [
     "scripts/core/layer-map.ts",
+    "scripts/core/machine-sessions.ts",
     "scripts/core/layer-map.json",
     "scripts/core/verification.ts",
     "scripts/cli/check-catalog.ts",

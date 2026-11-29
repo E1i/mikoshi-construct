@@ -51,13 +51,12 @@ const BUS_CONTRACT = [
 ]
 
 const SESSION_CONTRACT = [
-  ...core('machine-sessions.ts', 'eddies.ts', 'tasks.ts', 'handoff-dir.ts', 'handoff-fields.ts', 'handoff-status.ts', 'chain.ts', 'places.ts', 'report.ts', 'import-closure.ts', 'cadence.ts'),
+  ...core('eddies.ts', 'tasks.ts', 'handoff-fields.ts', 'handoff-status.ts', 'chain.ts', 'places.ts', 'report.ts', 'import-closure.ts', 'cadence.ts'),
   factory('intake/witness-fields-backfill.ts'),
   ...within(factory('window'), 'eddies-measure.ts', 'handoff-check.ts'),
   factory('nodes/launch/continuation.ts'),
   factory('nodes/restart/chain-process.ts'),
   factory('ports/result.ts'),
-  factory('quality/lock.ts'),
   factory('cli/slot.ts'),
   'src/commands/liveness.ts',
   ...supervisor('bg', 'heartbeat', 'liveness-sites', 'scheduler', 'stamp', 'workers'),
@@ -76,7 +75,7 @@ const QUALITY_FOLDER = tree('quality')
 
 const QUALITY_CONTRACT = [
   ...(MODULE_OWNS.quality ?? []).filter(glob => glob !== QUALITY_CI && glob !== QUALITY_FOLDER),
-  ...within(factory('quality'), 'real-time-waits-excepted.json', 'table-owners.json', 'witness-records.ts'),
+  ...within(factory('quality'), 'lock.ts', 'real-time-waits-excepted.json', 'table-owners.json', 'witness-records.ts'),
   ...within(factory('ci'), 'browser-tests-ran.mjs', 'card-automaton.ts', 'card-runs.ts', 'classify.ts', 'fast-path.ts', 'file-weights-reporter.ts', 'gate-mutations.ts', 'gate-runs.ts', 'layers.ts', 'no-match-reporter.ts', 'prepush.ts', 'sandbox-failing.jsonl', 'sandbox-failing.ts', 'sandbox-liveness.ts', 'sandbox-refusals.ts', 'sandbox-trace-child.mjs', 'sandbox-trace.config.ts', 'sandbox-trace.ts', 'select.ts', 'shard.ts', 'test-command.ts', 'test-weights.json', 'test-weights.ts', 'tree-scanners.ts', 'verdict.ts', 'vitest-report.ts', 'weights-law.ts'),
 ]
 

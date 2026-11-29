@@ -145,6 +145,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/declarations.ts`,
     `${FACTORY_ROOT}/core/declared-events.ts`,
     `${FACTORY_ROOT}/core/bus-path.ts`,
+    `${FACTORY_ROOT}/core/handoff-dir.ts`,
     `${FACTORY_ROOT}/core/errors.ts`,
   ],
   'model': [
@@ -234,6 +235,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   ],
   'quality': [
     `${FACTORY_ROOT}/core/layer-map.ts`,
+    `${FACTORY_ROOT}/core/machine-sessions.ts`,
     `${FACTORY_ROOT}/core/layer-map.json`,
     `${FACTORY_ROOT}/core/verification.ts`,
     `${FACTORY_ROOT}/cli/check-catalog.ts`,
@@ -268,10 +270,8 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/push-policy.ts`,
   ],
   'session': [
-    `${FACTORY_ROOT}/core/machine-sessions.ts`,
     `${FACTORY_ROOT}/core/eddies.ts`,
     `${FACTORY_ROOT}/core/tasks.ts`,
-    `${FACTORY_ROOT}/core/handoff-dir.ts`,
     `${FACTORY_ROOT}/core/handoff-fields.ts`,
     `${FACTORY_ROOT}/core/handoff-status.ts`,
     `${FACTORY_ROOT}/core/chain.ts`,
@@ -285,7 +285,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/launch/continuation.ts`,
     `${FACTORY_ROOT}/nodes/restart/chain-process.ts`,
     `${FACTORY_ROOT}/ports/result.ts`,
-    `${FACTORY_ROOT}/quality/lock.ts`,
     `${FACTORY_ROOT}/cli/slot.ts`,
     'src/commands/liveness.ts',
     `${FACTORY_ROOT}/supervisor/**`,
