@@ -3,7 +3,7 @@ import type { LayerMap } from '../core/layer-map.js'
 import type { BranchCardRuns, BranchTests, CardLayers } from './card-runs.js'
 import type { MutationGate } from './gate-mutations.js'
 import type { GateMode, GateRun } from './gate-runs.js'
-import type { Graph, LayeredRun, Run } from './layers.js'
+import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
 import type { Capability, SandboxFailing } from './sandbox-failing.js'
 import type { Stale } from './sandbox-liveness.js'
 import type { GateBase, Git, GreenRuns } from './select.js'
@@ -23,10 +23,10 @@ import { heavyStep } from '../quality/lock.js'
 import { branchCardRuns } from './card-runs.js'
 import { processMutationGate } from './gate-mutations.js'
 import { GATE_RUN_SPOOL, modeOfArgs, recordGateRun, sourceOf, touchesModuleFiles } from './gate-runs.js'
-import { isTest, NARROW_WHY, narrowRun, reverseGraph, sessionRun } from './layers.js'
+import { isTest, NARROW_WHY, narrowRun, NO_BASE, reverseGraph, sessionRun } from './layers.js'
 import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
-import { cruise, lastGreenMain, readTest, runSummary } from './select.js'
+import { baseTextOf, cruise, lastGreenMain, readTest, runSummary } from './select.js'
 import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.js'
 import { outcomesOf, testKey } from './vitest-report.js'
 
@@ -123,8 +123,8 @@ export interface Selection {
   skipped?: SessionSkips
 }
 
-export function sessionSelection(changed: readonly string[], graph: Graph, testText: (test: string) => string, reading: CardLayers | null, map?: LayerMap): Selection {
-  const session = sessionRun(changed, graph, testText, map)
+export function sessionSelection(changed: readonly string[], graph: Graph, testText: (test: string) => string, reading: CardLayers | null, map?: LayerMap, base: BaseText = NO_BASE): Selection {
+  const session = sessionRun(changed, graph, testText, map, base)
   return { changed, run: withCardRuns(session.run, reading, graph), why: session.why }
 }
 
@@ -197,8 +197,8 @@ export function skippedLines(skipped: SessionSkips | undefined): string[] {
   ]
 }
 
-export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS): Selection {
-  const reach = reachCount(() => sessionSelection(changed, graph, testText, card?.reading ?? null, map))
+export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS, base: BaseText = NO_BASE): Selection {
+  const reach = reachCount(() => sessionSelection(changed, graph, testText, card?.reading ?? null, map, base))
   const narrow = narrowSelection(changed, graph, card?.witnesses ?? [], reach, map)
   return card === null ? narrow : sessionSkips(narrow, graph, card, lists)
 }
@@ -394,7 +394,7 @@ export async function prepush(parts: PrepushParts): Promise<number> {
     const changed = changesSince(parts.git, base.sha)
     graph = changed.length === 0 ? new Map() : parts.cruise()
     card = parts.card(parts.git, graph)
-    selection = gateSelection(changed, graph, card, parts.testText, parts.map)
+    selection = gateSelection(changed, graph, card, parts.testText, parts.map, SESSION_LISTS, baseTextOf(parts.git, base.sha))
     head = parts.git(['rev-parse', 'HEAD']).trim()
   }
   catch (error) {

@@ -1,7 +1,10 @@
 import type { LayerMap } from '../core/layer-map.js'
 import path from 'node:path'
 import { DECLARED_PATH_READERS, EVERY_CHANGE_READERS, NAMED_READERS, PACKAGE_MANIFEST, PACKAGE_SCRIPT_READERS, SCANNED_TREES } from '../../src/card/covering-tests.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
+import { MODULES_KIND } from '../core/declarations.js'
 import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
+import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
 import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, layersInOf, repositoryLayerMap } from '../core/layer-map.js'
 import { isTest, TEST_ROOTS } from '../policy/touch-scope.js'
 import { scansATree } from './tree-scanners.js'
@@ -15,6 +18,7 @@ const CHANGESET_TOUCH = '.changeset/**'
 const CONTRACT_RECORD_TESTS = 'tests/contract/'
 export const CHANGESET_READERS: readonly string[] = FACTORY_LISTS.changesetReaders
 export const LINT_CONFIG = 'eslint.config.mjs'
+export const MODULE_FILES = GENERATED_FILES.moduleFiles.path
 export const STALE_EXCEPTION_CHECK = 'scripts/tests/contract/codegen-events-cards-lint.test.ts'
 const HAND_EVENT_READERS_LIST = /export const HAND_EVENT_READERS_EXCEPTED = \[([^\]]*)\]/
 const QUOTED_PATH = /'([^']+)'/g
@@ -149,7 +153,83 @@ function seedsOfLayers(file: string, graph: Graph, map: LayerMap): string[] {
   return !isTest(file) && (!graph.has(file) || layers.length > 1) ? modulesOfLayers(layers, graph, map) : []
 }
 
-export function selectRun(given: readonly string[], graph: Graph, testText: (test: string) => string, map: LayerMap = repositoryLayerMap()): Run {
+export type BaseText = (file: string) => string | null
+
+export const NO_BASE: BaseText = () => null
+
+type Ownership = Readonly<Record<string, readonly string[]>>
+
+const DECLARED_MODULE = new RegExp(`^${escaped(`${DECLARATIONS_FOLDER}/${MODULES_KIND}/`)}([^/]+)${escaped(DECLARATION_SUFFIX)}$`)
+
+function ownershipIn(text: string | null): Ownership | null {
+  if (text === null)
+    return null
+  try {
+    const parsed = JSON.parse(text) as unknown
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Ownership : null
+  }
+  catch {
+    return null
+  }
+}
+
+function readable(read: (file: string) => string | null, file: string): string | null {
+  try {
+    return read(file)
+  }
+  catch {
+    return null
+  }
+}
+
+export function registryModules(file: string, current: (file: string) => string | null, base: BaseText): string[] | null {
+  const declared = DECLARED_MODULE.exec(file)?.[1]
+  if (declared !== undefined)
+    return [declared]
+  if (file !== MODULE_FILES)
+    return null
+  const after = ownershipIn(readable(current, file))
+  const before = ownershipIn(readable(base, file))
+  if (after === null || before === null)
+    return null
+  const modules = new Set([...Object.keys(after), ...Object.keys(before)])
+  return [...modules].filter(module => JSON.stringify(after[module] ?? []) !== JSON.stringify(before[module] ?? [])).sort()
+}
+
+function filesOfModules(modules: readonly string[], current: (file: string) => string | null, base: BaseText): string[] {
+  const owned = [ownershipIn(readable(current, MODULE_FILES)), ownershipIn(readable(base, MODULE_FILES))]
+  return [...new Set(owned.flatMap(registry => modules.flatMap(module => registry?.[module] ?? [])))].sort()
+}
+
+function directTestsOf(modules: readonly string[], graph: Graph): string[] {
+  const subjects = new Set(modules)
+  return [...graph.keys()].filter(test => isTest(test) && (subjects.has(test) || (graph.get(test) ?? []).some(module => subjects.has(module))))
+}
+
+export function generatorOwnTests(graph: Graph, moduleText: (module: string) => string): string[] {
+  const generators = generatorModules(MODULE_FILES, packageScriptsOf(() => moduleText(PACKAGE_MANIFEST))).filter(module => !PACKAGE_SCRIPT_LAUNCHER.includes(module))
+  return directTestsOf(generators, graph)
+}
+
+function registryRun(edits: ReadonlyMap<string, readonly string[]>, graph: Graph, moduleText: (module: string) => string, base: BaseText, map: LayerMap): LayeredRun {
+  const files = filesOfModules([...new Set([...edits.values()].flat())], moduleText, base)
+  const tests = [...directTestsOf(files, graph), ...generatorOwnTests(graph, moduleText), ...EVERY_CHANGE_READERS.filter(test => graph.has(test))]
+  const layers = [...files, ...edits.keys()].flatMap(file => layersInOf(map, file))
+  return { kind: 'layers', layers: [...new Set(layers)].sort(), tests: [...new Set(tests)].sort() }
+}
+
+export function registryEdits(changed: readonly string[], moduleText: (module: string) => string | null, base: BaseText): Map<string, string[]> {
+  return new Map(changed.flatMap((file) => {
+    const modules = registryModules(file, moduleText, base)
+    return modules === null ? [] : [[file, modules] as const]
+  }))
+}
+
+function joined(one: LayeredRun, other: LayeredRun): LayeredRun {
+  return { kind: 'layers', layers: [...new Set([...one.layers, ...other.layers])].sort(), tests: [...new Set([...one.tests, ...other.tests])].sort() }
+}
+
+export function selectRun(given: readonly string[], graph: Graph, testText: (test: string) => string, map: LayerMap = repositoryLayerMap(), base: BaseText = NO_BASE): Run {
   if (given.length === 0)
     return { kind: 'full', why: 'no changed path was given' }
   const changed = given.filter(file => !CHANGESET_NOTE.test(file))
@@ -158,6 +238,12 @@ export function selectRun(given: readonly string[], graph: Graph, testText: (tes
     return { kind: 'layers', layers: [], tests: [...new Set([...changesetReaders, ...EVERY_CHANGE_READERS.filter(test => graph.has(test))])].sort() }
   const texts = new Map<string, string>()
   const moduleText = (module: string): string => texts.get(module) ?? texts.set(module, testText(module)).get(module)!
+  const edits = registryEdits(changed, moduleText, base)
+  if (edits.size > 0) {
+    const rest = given.filter(file => !edits.has(file))
+    const others: Run = rest.length === 0 ? { kind: 'layers', layers: [], tests: [] } : selectRun(rest, graph, moduleText, map, base)
+    return others.kind === 'full' ? others : joined(others, registryRun(edits, graph, moduleText, base, map))
+  }
   const why = fullRunReason(changed, graph, moduleText, map)
   if (why !== null)
     return { kind: 'full', why }
@@ -201,8 +287,6 @@ export function packageScriptsOf(manifest: () => string): Readonly<Record<string
   }
 }
 
-export const MODULE_FILES = GENERATED_FILES.moduleFiles.path
-
 const GENERATOR_ROWS: readonly { path: string, rebuild: readonly string[] | null }[] = [...Object.values(GENERATED_FILES), RATCHET_FILE]
 
 export function generatorModules(file: string, packageScripts: Readonly<Record<string, string>>): string[] {
@@ -232,12 +316,13 @@ function withTests(run: LayeredRun, added: readonly string[]): LayeredRun {
   return added.length === 0 ? run : { kind: 'layers', layers: run.layers, tests: [...new Set([...run.tests, ...added])].sort() }
 }
 
-export function sessionRun(given: readonly string[], graph: Graph, testText: (test: string) => string, map: LayerMap = repositoryLayerMap()): SessionRun {
+export function sessionRun(given: readonly string[], graph: Graph, testText: (test: string) => string, map: LayerMap = repositoryLayerMap(), base: BaseText = NO_BASE): SessionRun {
   const texts = new Map<string, string>()
   const moduleText = (module: string): string => texts.get(module) ?? texts.set(module, testText(module)).get(module)!
   const packageScripts = packageScriptsOf(() => moduleText(PACKAGE_MANIFEST))
-  const derived = generatorTests(given, graph, packageScripts)
-  const whole = selectRun(given, graph, moduleText, map)
+  const edits = registryEdits(given, moduleText, base)
+  const derived = generatorTests(given.filter(file => !edits.has(file)), graph, packageScripts)
+  const whole = selectRun(given, graph, moduleText, map, base)
   if (whole.kind === 'layers')
     return { run: withTests(whole, derived), why: 'the layers the change reaches' }
   const layers = new Set<string>()
@@ -266,11 +351,11 @@ export function narrowRun(changed: readonly string[], graph: Graph, witnesses: r
   return { kind: 'layers', layers, tests: [...new Set([...importers, ...own, ...named])].sort() }
 }
 
-export function windowGate(changed: readonly string[], graph: Graph, testText: (test: string) => string): Run {
+export function windowGate(changed: readonly string[], graph: Graph, testText: (test: string) => string, base: BaseText = NO_BASE): Run {
   if (!changed.includes(PACKAGE_MANIFEST))
-    return selectRun(changed, graph, testText)
+    return selectRun(changed, graph, testText, undefined, base)
   const rest = changed.filter(file => file !== PACKAGE_MANIFEST)
-  const run: Run = rest.length === 0 ? { kind: 'layers', layers: [], tests: [] } : selectRun(rest, graph, testText)
+  const run: Run = rest.length === 0 ? { kind: 'layers', layers: [], tests: [] } : selectRun(rest, graph, testText, undefined, base)
   if (run.kind === 'full')
     return run
   const readers = PACKAGE_SCRIPT_READERS.filter(test => graph.has(test))
