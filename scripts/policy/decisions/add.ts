@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { defaultBusPath, openBus } from '../../core/db.js'
 import { REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { ownerChannelOfBus, sayToOwnerChannel } from '../../owner/channel.js'
+import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from '../../owner/say.js'
 import { OWNER_SOURCE, PREFIX } from './decisions.js'
 import { continueFixesDecisionOf, namesPrAtHead, observedHeadsOf } from './read.js'
 import { runRequest, SESSION_VARIABLE } from './window-door.js'
@@ -142,18 +143,7 @@ export function withOwnerShellBus(run: (db: DatabaseSync, channel: string) => nu
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2)
-  const windowSession = process.env[SESSION_VARIABLE]?.trim()
-  if (windowSession) {
-    const db = openBus(defaultBusPath())
-    try {
-      process.exitCode = requestDecision(args, db, new Date(), windowSession, line => console.log(line), runRequest)
-    }
-    finally {
-      db.close()
-    }
-  }
-  else {
-    process.exitCode = withOwnerShellBus((db, channel) => requestFromOwnerShell(args, channel, db, new Date(), line => console.log(line), line => console.error(line), runRequest))
-  }
+  process.exitCode = refusedOutsideTheOwner(`${PREFIX}${ADD_COMMAND}`, invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.error(line))
+    ? REFUSED_EXIT
+    : withOwnerShellBus((db, channel) => requestFromOwnerShell(process.argv.slice(2), channel, db, new Date(), line => console.log(line), line => console.error(line), runRequest))
 }

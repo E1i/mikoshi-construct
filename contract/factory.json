@@ -4141,6 +4141,7 @@
           "scripts/core/declarations.ts",
           "scripts/core/declared-events.ts",
           "scripts/core/bus-path.ts",
+          "scripts/core/session-marks.ts",
           "scripts/core/errors.ts"
         ],
         "may_use": [],
@@ -4151,6 +4152,7 @@
           "scripts/core/declarations.ts",
           "scripts/core/declared-events.ts",
           "scripts/core/bus-path.ts",
+          "scripts/core/session-marks.ts",
           "scripts/core/errors.ts"
         ],
         "status": "decided"
@@ -6981,14 +6983,9 @@
       "scripts/ports/session.ts": {
         "constants": [
           "CARD_SIZE_VARIABLE",
-          "CARD_VARIABLE",
-          "EXIT_REQUEST_VARIABLE",
-          "LOOP_PID_VARIABLE",
           "PREPARE_ENV_KEYS",
           "REVIEW_MODEL_VARIABLE",
-          "TECHNOLOGY_WORDS",
-          "WINDOW_MARK",
-          "WINDOW_VARIABLE"
+          "TECHNOLOGY_WORDS"
         ],
         "functions": {
           "cardSessionOverlay": "(root: string, base: NodeJS.ProcessEnv, size: string | null): NodeJS.ProcessEnv",
@@ -7002,13 +6999,19 @@
           "sessionSpawner": "(adapter: ClientAdapter): SessionSpawner",
           "spawnSession": "(adapter: ClientAdapter, params: SpawnSessionParams): Promise<number>",
           "streamReading": "(adapter: ClientAdapter, stdoutPath: string): SessionReading",
-          "windowModeOf": "(env: NodeJS.ProcessEnv): WindowMode | null",
           "withoutCard": "(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv",
           "witnessEnv": "(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv"
         },
         "language": "technology",
         "reexports": [
-          "WIDE_VITEST_RULE"
+          "CARD_VARIABLE",
+          "EXIT_REQUEST_VARIABLE",
+          "LOOP_PID_VARIABLE",
+          "WIDE_VITEST_RULE",
+          "WINDOW_MARK",
+          "WINDOW_VARIABLE",
+          "WindowMode",
+          "windowModeOf"
         ],
         "technologyWords": [
           "spawn",
@@ -7020,8 +7023,7 @@
           "SessionAnswer": "type SessionAnswer = SessionRun | Error",
           "SessionRun": "interface SessionRun { code: number; stdout?: string; stderr?: string; }",
           "SessionSpawner": "type SessionSpawner = (params: SpawnSessionParams) => Promise<number>",
-          "SpawnSessionParams": "interface SpawnSessionParams { cwd: string; sessionId: string; prompt: string; stdoutPath: string; stderrPath: string; env?: NodeJS.ProcessEnv; addDirs?: string[]; model?: string; role?: Extract<Role, 'review' | 'ghost'>; started?: (pid: number) => void; }",
-          "WindowMode": "type WindowMode = 'loop' | 'tab'"
+          "SpawnSessionParams": "interface SpawnSessionParams { cwd: string; sessionId: string; prompt: string; stdoutPath: string; stderrPath: string; env?: NodeJS.ProcessEnv; addDirs?: string[]; model?: string; role?: Extract<Role, 'review' | 'ghost'>; started?: (pid: number) => void; }"
         }
       },
       "scripts/ports/shift-settings.ts": {

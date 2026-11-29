@@ -846,6 +846,7 @@
     "scripts/tests/core/pr-order.test.ts",
     "scripts/tests/core/projection-stale.test.ts",
     "scripts/tests/core/run-node-reads-events-stamp.test.ts",
+    "scripts/tests/core/session-marks.test.ts",
     "scripts/tests/core/verification.test.ts",
     "scripts/tests/dead-modules.test.ts",
     "scripts/tests/decisions/add.test.ts",
@@ -1103,6 +1104,7 @@
     "scripts/tests/owner/construct-answer.test.ts",
     "scripts/tests/owner/decision-cut-over-marker.test.ts",
     "scripts/tests/owner/one-owner-entry.test.ts",
+    "scripts/tests/owner/owner-say-refused-in-a-session.test.ts",
     "scripts/tests/owner/request-on-channel.ts",
     "scripts/tests/owner/session-view.test.ts",
     "scripts/tests/owner/word-bound-to-one-wait.test.ts",
@@ -1686,7 +1688,8 @@
     "scripts/core/declared-events.ts",
     "scripts/core/errors.ts",
     "scripts/core/factory-paths.ts",
-    "scripts/core/generated-files.ts"
+    "scripts/core/generated-files.ts",
+    "scripts/core/session-marks.ts"
   ],
   "model": [
     "architecture/model.md",

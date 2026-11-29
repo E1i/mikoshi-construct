@@ -8,7 +8,8 @@ The loop is `scripts/window/loop.ts`; its siblings in `scripts/window/` are `pnp
 
 - The owner's decisions reach the factory only through `construct say`, which writes to the
   owner channel of the repository's own bus under `~/.construct-owner/answers/`
-  ([CLI reference](/cli#construct-say)). `construct-answer <Q|#card> "words"` answers one open wait
+  ([CLI reference](/cli#construct-say)). Run from the window itself, `construct say` refuses and
+  writes nothing: the window carries no owner identity, even when it relays the owner's chat words. `construct-answer <Q|#card> "words"` answers one open wait
   in one step, and says why when nothing closes ([CLI reference](/cli#construct-answer)).
 - `construct board` shows the window beside the bus pulse ([CLI reference](/cli#construct-board)).
 - The window's rules are `architecture/window.md` and `architecture/window-core.md`.
