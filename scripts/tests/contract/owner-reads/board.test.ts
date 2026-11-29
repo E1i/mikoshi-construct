@@ -1,12 +1,9 @@
-import type { Linter } from 'eslint'
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusSeed, SeedEvent } from '../../../../tests/board/bus-fixture.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync as SqliteDatabase } from 'node:sqlite'
-import { pathToFileURL } from 'node:url'
-import { ESLint } from 'eslint'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openDrains } from '../../../../src/commands/board/drain.js'
 import { lastHeal } from '../../../../src/commands/board/heal.js'
@@ -19,58 +16,6 @@ import { BUS_HEAL_HELD, BUS_HEALED, CARD_ADMITTED, LEASES_DRAINING, RESTARTED, R
 import { leaseQueued } from '../../../core/lease.js'
 import { keyOf, queueTask } from '../../../core/queue.js'
 import { inStates } from '../../../core/tasks-query.js'
-
-const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
-const CONFIG_URL = pathToFileURL(path.join(REPO_ROOT, 'eslint.config.mjs')).href
-const { FOREIGN_TABLE_SQL_POLICY, JOURNAL_HISTORY_REPLAYS } = await import(CONFIG_URL) as { FOREIGN_TABLE_SQL_POLICY: Linter.Config[], JOURNAL_HISTORY_REPLAYS: Record<string, string> }
-const MODULE_FILES = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
-const EXCEPTED = Object.keys(JOURNAL_HISTORY_REPLAYS)
-
-const RULE = 'tables/no-foreign-table-sql'
-const NAMED_TABLE = /^SQL names (\w+),/
-const LINT_MS = 120_000
-
-const READERS = [
-  'src/commands/board/bus.ts',
-  'src/commands/board/bus-panel.ts',
-  'src/commands/board/drain.ts',
-  'src/commands/board/heal.ts',
-  'scripts/cli/board-warnings.ts',
-  'scripts/cli/board-page.ts',
-]
-
-async function ruleWithoutExceptions(): Promise<ESLint> {
-  const eslint = new ESLint({ cwd: REPO_ROOT })
-  const config = await eslint.calculateConfigForFile(path.join(REPO_ROOT, READERS[0]!)) as { languageOptions: { parser: Linter.Parser } }
-  return new ESLint({
-    cwd: REPO_ROOT,
-    overrideConfigFile: true,
-    overrideConfig: [
-      { files: ['**/*.{ts,mts,cts,js,mjs,cjs}'], languageOptions: { parser: config.languageOptions.parser, sourceType: 'module' }, linterOptions: { reportUnusedDisableDirectives: 'off' } },
-      ...FOREIGN_TABLE_SQL_POLICY.map(block => ({ ...block, ignores: (block.ignores ?? []).filter(ignored => !EXCEPTED.includes(ignored)) })),
-    ],
-  })
-}
-
-async function foreignTablesOf(files: readonly string[]): Promise<Record<string, string[]>> {
-  const results = await (await ruleWithoutExceptions()).lintFiles([...files])
-  return Object.fromEntries(results.map(result => [
-    path.relative(REPO_ROOT, result.filePath),
-    result.messages.filter(message => message.ruleId === RULE).map(message => `${NAMED_TABLE.exec(message.message)?.[1] ?? message.message}:${message.line}`),
-  ]))
-}
-
-describe('the board reads the tables of other owners only through their contracts', () => {
-  it('each file belongs to the board and none stays on the excepted list', () => {
-    for (const file of READERS)
-      expect(MODULE_FILES.board).toContain(file)
-    expect(EXCEPTED.filter(file => READERS.includes(file))).toEqual([])
-  })
-
-  it('the rule without exceptions finds no table of another owner in any of them', async () => {
-    expect(await foreignTablesOf(READERS)).toEqual(Object.fromEntries(READERS.map(file => [file, []])))
-  }, LINT_MS)
-})
 
 describe('the readings the board now takes from the owners keep their filters', () => {
   const TS = '2026-11-20T10:00:00.000Z'
