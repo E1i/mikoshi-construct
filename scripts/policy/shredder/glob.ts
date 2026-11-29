@@ -26,7 +26,3 @@ function globToRegExp(glob: string): RegExp {
 export function matchGlob(glob: string, candidate: string): boolean {
   return globToRegExp(glob).test(candidate)
 }
-
-export function expandGlob(glob: string, files: string[]): string[] {
-  return files.filter(file => matchGlob(glob, file))
-}
