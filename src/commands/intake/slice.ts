@@ -1,10 +1,9 @@
-import type { Contour, Decision, Kind, Milestone, Size } from '../../card/grammar.js'
-import type { SliceSources } from '../../card/slice-depends.js'
+import type { Contour, Decision, Kind, Milestone, Size, SliceParent, SliceSources } from '../../card/grammar.js'
 import type { CheckedCard, Correction } from './check.js'
 import type { DraftCard, UnclearField } from './draft.js'
 import { createdPaths, withinTouches } from '../../../scripts/policy/touch-scope.js'
 import { seamLines, splitSignal, volumeLines, volumeSignal } from '../../card/complexity.js'
-import { cardLine } from '../../card/grammar.js'
+import { cardLine, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parkingFileText, parseParkingFile, WINDOW_WHO } from '../../card/parking.js'
 import { riskLines, riskReading, riskWholeReason, SLICE_PREFIX, TEST_SUFFIX } from '../../card/risk.js'
 import { dependsCycle, sliceDepends } from '../../card/slice-depends.js'
@@ -14,12 +13,6 @@ import { CARD_REFERENCE, correctionText, DEFAULT_CONTOUR } from './check.js'
 export interface CardSlice {
   touches: string[]
   depends: number[]
-}
-
-export interface SliceParent {
-  card: number
-  part: number
-  of: number
 }
 
 export interface SlicedCard {
@@ -39,9 +32,7 @@ export interface SlicedCard {
 
 export type Slice = { kind: 'sliced', cards: SlicedCard[] } | { kind: 'refused', reasons: string[] }
 
-export const UNCLEAR_PREFIX = 'unclear: '
 export const CORRECTED_PREFIX = 'corrected: '
-export const WITNESSES_HEADING = 'Witnesses:'
 export const WHOLE_PREFIX = 'whole: '
 export const IMPORT_PREFIX = 'import: '
 const DEFAULT_IMPLEMENT_DECISION = 'owner'
@@ -235,50 +226,6 @@ export function cutSlices(cards: readonly CheckedCard[], sliced: readonly Sliced
       return [{ ...card, depends: card.depends.flatMap(dependents), blocks: card.blocks.flatMap(dependents) }]
     return slices.map((slice, at) => slicedCard(card, slice, at, dependents))
   })
-}
-
-const WRITTEN_SLICE_NAME = /^(.+)-slice-(\d+)$/
-const CARD_LINE_NAME = /#\d+\s+(\S+)/
-
-interface CardLine {
-  card: number
-  line: string
-}
-
-interface TransferredParents {
-  cards: Record<string, SliceParent>
-  unread: number[]
-}
-
-interface NamedSlice {
-  card: number
-  base: string
-  part: number
-}
-
-function nameOnLine(line: string): string | null {
-  return CARD_LINE_NAME.exec(line)?.[1] ?? null
-}
-
-function namedSlice(row: CardLine): NamedSlice | null {
-  const slice = WRITTEN_SLICE_NAME.exec(nameOnLine(row.line) ?? '')
-  return slice === null ? null : { card: row.card, base: slice[1]!, part: Number(slice[2]) }
-}
-
-export function parentsFromCardLines(rows: readonly CardLine[], among: readonly CardLine[]): TransferredParents {
-  const siblings = among.flatMap(row => namedSlice(row) ?? [])
-  const transferred: TransferredParents = { cards: {}, unread: [] }
-  for (const slice of rows.flatMap(row => namedSlice(row) ?? [])) {
-    const group = siblings.filter(other => other.base === slice.base)
-    const parts = group.map(other => other.part)
-    if (parts.filter(part => part === slice.part).length > 1) {
-      transferred.unread.push(slice.card)
-      continue
-    }
-    const stub = among.find(row => nameOnLine(row.line) === slice.base)?.card
-    transferred.cards[String(slice.card)] = { card: stub ?? Math.min(...group.map(other => other.card)), part: slice.part, of: Math.max(new Set(parts).size, ...parts) }
-  }
-  return transferred
 }
 
 export function sliceParents(sliced: readonly SlicedCard[]): (SliceParent | null)[] {

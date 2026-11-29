@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardAdmissionsPort, CardEvent, CardEventPort, RecordedIntake } from '../../src/commands/intake/index.js'
+import type { CardEvent } from '../../src/card/grammar.js'
+import type { CardAdmissionsPort, CardEventPort, RecordedIntake } from '../../src/commands/intake/index.js'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { CreatesOwnerRefusal, ModuleDeclaration } from '../core/declarations.js'
 import type { EventSlice } from '../ports/bus-read.js'

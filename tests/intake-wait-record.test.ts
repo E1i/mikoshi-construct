@@ -1,6 +1,6 @@
 import type { WaitKind } from '../scripts/core/events.js'
+import type { CardEvent } from '../src/card/grammar.js'
 import type { AdmitOptions, AdmitResult, JournalledIntake } from '../src/commands/intake/admit.js'
-import type { CardEvent } from '../src/commands/intake/index.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'

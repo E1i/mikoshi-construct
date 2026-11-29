@@ -2,7 +2,8 @@ import type { RepositoryFacts } from '../../src/commands/intake/facts.js'
 import { describe, expect, it } from 'vitest'
 import { isTest as layersIsTest } from '../../scripts/ci/layers.js'
 import { isTest, pathsIn, pathsOutside, runsCover, withinTouches } from '../../scripts/policy/touch-scope.js'
-import { COVERING_REASON, coveringTests, importersOf, layerMasksOf, PACKAGE_SCRIPT_READERS, RISK_RULE, RISK_RULE_READERS, runsLine, runsOf, SCANNED_TREES, TestCoverage, touchesWithoutRuns } from '../../src/card/covering-tests.js'
+import { coveringTests, importersOf, PACKAGE_SCRIPT_READERS, RISK_RULE, RISK_RULE_READERS, runsLine, SCANNED_TREES, TestCoverage } from '../../src/card/covering-tests.js'
+import { COVERING_REASON, layerMasksOf, runsOf, touchesWithoutRuns } from '../../src/card/grammar.js'
 import { checkDraft } from '../../src/commands/intake/check.js'
 
 const FILES: Record<string, string> = {

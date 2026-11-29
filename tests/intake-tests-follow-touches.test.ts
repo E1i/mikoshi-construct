@@ -1,9 +1,10 @@
-import type { CardEvent, CardEventPort, IntakeResult } from '../src/commands/intake/index.js'
+import type { CardEvent } from '../src/card/grammar.js'
+import type { CardEventPort, IntakeResult } from '../src/commands/intake/index.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { runsOf } from '../src/card/covering-tests.js'
+import { runsOf } from '../src/card/grammar.js'
 import { parseParkingFile } from '../src/card/parking.js'
 import { runIntake } from '../src/commands/intake/index.js'
 

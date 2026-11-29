@@ -1,5 +1,6 @@
-import type { CARD_DROPPED, CARD_MOVED, WaitKind, WaitLifter } from '../../../scripts/core/events.js'
+import type { WaitKind, WaitLifter } from '../../../scripts/core/events.js'
 import type { BusCardStates } from '../../card/closed.js'
+import type { CardEvent } from '../../card/grammar.js'
 import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore.js'
 import type { PlanLink } from './check.js'
@@ -76,14 +77,6 @@ export const INTAKE_EXIT = {
   alreadyAdmitted: 0,
   waiting: 3,
 } as const
-
-export interface CardEvent {
-  type: typeof CARD_ADMITTED | typeof CARD_MOVED | typeof CARD_DROPPED | typeof CARD_WAITING
-  cardId: number
-  ts: string
-  dedupeKey: string
-  payload: Record<string, unknown>
-}
 
 export type CardEventPort = ((event: CardEvent) => void) & { allOrNothing?: (events: readonly CardEvent[]) => void }
 
