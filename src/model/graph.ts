@@ -35,7 +35,6 @@ export type PictureState = (typeof PICTURE_STATES)[number]
 
 export const RUNTIME_REPORT = 'runtime-report'
 export type PictureClass = PictureState | typeof RUNTIME_REPORT
-export const PICTURE_CLASSES: readonly PictureClass[] = [...PICTURE_STATES, RUNTIME_REPORT]
 
 export const RUNTIME_REPORT_WORD = 'runtime report, read by doctor'
 

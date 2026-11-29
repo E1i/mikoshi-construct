@@ -23,20 +23,12 @@ export function exitCodePath(dir: string, number: string): string {
   return path.join(dir, `exit-${number}.txt`)
 }
 
-export function logPath(dir: string, number: string, restart = 0): string {
-  return path.join(dir, restart === 0 ? `log-${number}.txt` : `log-${number}.${restart}.txt`)
-}
-
 export function eddiesJournalPath(worktree: string): string {
   return path.join(worktree, '.construct', 'eddies.jsonl')
 }
 
 export function exitedWithoutReport(line: TaskLine): boolean {
   return line.exit === 0 && line.report === false
-}
-
-export function succeeded(line: TaskLine): boolean {
-  return line.exit === 0 && !exitedWithoutReport(line)
 }
 
 export interface TaskLine {
