@@ -11,6 +11,8 @@ export const MACHINE_LIMIT_FILE = 'limit.json'
 export const MACHINE_POLL_MS = 30_000
 export const MACHINE_VITALS_FILE = 'vitals.json'
 export const VITALS_FRESH_MS = 2 * 60_000
+export const MACHINE_PROCESSES_FILE = 'processes.json'
+export const PROCESSES_FRESH_MS = VITALS_FRESH_MS
 
 const CORES_PER_DEFAULT_SESSION = 4
 const DEFAULT_LOAD_PER_CORE = 1
@@ -269,6 +271,19 @@ export function machineVitalsWriter(dir: () => string = machineDir): (at: Date, 
     }
     catch {}
   }
+}
+
+export function machineProcessesWriter(dir: () => string = machineDir): (at: Date, rows: readonly object[]) => void {
+  return (at, rows) => {
+    try {
+      writeAtomically(path.join(dir(), MACHINE_PROCESSES_FILE), { at: at.toISOString(), rows })
+    }
+    catch {}
+  }
+}
+
+export function machineProcesses(dir: () => string = machineDir): { read: () => unknown, freshMs: number } {
+  return { read: () => readJson<unknown>(path.join(dir(), MACHINE_PROCESSES_FILE)), freshMs: PROCESSES_FRESH_MS }
 }
 
 export function busNameOf(busPath: string): string {

@@ -30,7 +30,7 @@ import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, MERGE_DONE, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_CLOSED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REDUCED, SESSION_STALLED, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED } from '../../core/events.js'
 import { generationOfKey } from '../../core/identifiers.js'
 import { failTask } from '../../core/lease.js'
-import { busNameOfDb, MACHINE_POLL_MS, machineSessions } from '../../core/machine-sessions.js'
+import { busNameOfDb, MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { Node, prefixOf, UNDERSTOOD_NOW } from '../../core/node.js'
 import { MACHINE_OVERLOADED, machineOverloadedLine, timeoutUnderLoadOutside } from '../../core/observations.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
@@ -45,7 +45,7 @@ import { storedInput } from '../../ports/prompt-store.js'
 import { launchDirOf } from '../../ports/tree-publish.js'
 import { isAlive } from '../../quality/lock.js'
 import { lastHeartbeat } from '../../supervisor/heartbeat.js'
-import { launchProcess, REAL_PROCESSES } from '../restart/chain-process.js'
+import { launchStillRuns, snapshotProcesses } from '../restart/chain-process.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
@@ -238,7 +238,7 @@ export class LaunchNode extends Node<LaunchStep> {
     super('launch', { db: launchParts.db, clock: launchParts.clock, session: launchParts.session, mode: launchParts.mode, env: launchParts.env, silentMs: launchParts.silentMs })
     this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: this.suppliedCards })
     this.starters = { cheap: launchParts.starter, ladder: launchParts.ladder }
-    this.processes = launchParts.processes ?? REAL_PROCESSES
+    this.processes = launchParts.processes ?? snapshotProcesses(machineProcesses())
     this.pidAlive = launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true)
     this.lanes = launchParts.lanes ?? repositoryLanes(process.cwd())
     this.machine = launchParts.machine ?? machineSessions(isAlive)
@@ -332,7 +332,7 @@ export class LaunchNode extends Node<LaunchStep> {
   private sessionProcess(card: StartedCard): 'live' | 'gone' {
     if (!recordedPidLivesIn(card.pid, this.pidAlive))
       return 'gone'
-    return launchProcess({ pgid: card.pgid, session: card.session }, this.processes) === 'live' ? 'live' : 'gone'
+    return launchStillRuns({ pgid: card.pgid, session: card.session }, this.processes) ? 'live' : 'gone'
   }
 
   private alarmStall(start: RunningStart, card: StartedCard, stall: Stall): void {

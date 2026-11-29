@@ -6,9 +6,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { openBus } from '../core/db.js'
 import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../core/events.js'
+import { machineProcesses, machineProcessesWriter } from '../core/machine-sessions.js'
 import { EXECUTOR_MODES, GENERATION_VARIABLE, matchingEvents, recordWorkerIdentity, UNHANDED } from '../core/node.js'
 import { payloadOf } from '../core/stored.js'
-import { identityOf, lstartOf, OsProcessTable, rowOf, rowsOf } from '../ports/process-table.js'
+import { identityOf, lstartOf, OsProcessTable, rowOf, rowsOf, SampledProcessTable, spawnedIdentity, StoredProcessTable } from '../ports/process-table.js'
 import { alive, carriesMarker, processBeatsOn, provenOnBus, servesBus, withBuses } from './bg.js'
 
 export type PidAlive = (pid: number) => boolean
@@ -51,6 +52,25 @@ export function ownIdentity(table: ProcessTable = new OsProcessTable(), pid: num
 
 export function tableIdentity(table: ProcessTable = new OsProcessTable()): IdentityReader {
   return pid => identityOf(table.snapshot(), pid)
+}
+
+export function sampledMachineTable(): ProcessTable {
+  return new SampledProcessTable(new OsProcessTable(), machineProcessesWriter())
+}
+
+export function sampledEveryTick(table: ProcessTable, pause: () => Promise<unknown>): () => Promise<unknown> {
+  return async () => {
+    table.snapshot()
+    return pause()
+  }
+}
+
+export function snapshotIdentities(table: ProcessTable = new StoredProcessTable(machineProcesses())): { ownIdentity: () => ProcessIdentity | null, identityOf: IdentityReader } {
+  return { ownIdentity: () => ownIdentity(table), identityOf: tableIdentity(table) }
+}
+
+export function detachedChildIdentity(table: ProcessTable = new StoredProcessTable(machineProcesses())): IdentityReader {
+  return spawnedIdentity(table, 'leads-its-group')
 }
 
 export function generationEnv(code: { head: () => string }, env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
