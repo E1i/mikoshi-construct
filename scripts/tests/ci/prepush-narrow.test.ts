@@ -9,8 +9,9 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { witnessTestsOf } from '../../ci/card-runs.js'
 import { GATE_RUN_SPOOL, recordGateRun } from '../../ci/gate-runs.js'
-import { NARROW_WHY } from '../../ci/layers.js'
-import { CI_DIFF, gateRecorder, gateSelection, narrowSelection, prepush, reachCount, reachLine, ROUND_FLAG, sessionRecord, sessionSelection, testStep } from '../../ci/prepush.js'
+import { LAYERS_WHY, selectRun } from '../../ci/layers.js'
+import { CI_DIFF, gateRecorder, gateSelection, prepush, ROUND_FLAG, sessionRecord, testStep } from '../../ci/prepush.js'
+import { runSummary } from '../../ci/select.js'
 import { openBus } from '../../core/db.js'
 import { GATE_RUN } from '../../core/events.js'
 
@@ -45,14 +46,14 @@ const GRAPH: Graph = new Map<string, string[]>([
 ])
 
 const CARD_TEXT = [
-  'Owner. The session gate runs the direct importers.',
+  'Owner. The session gate runs the tests CI selects.',
   `witnesses: ${JSON.stringify([
     { id: 'W1', run: `pnpm exec vitest run ${WITNESS}`, test: 'narrow', head: 'pass', base: 'fail', proves: 'items 1 and 4' },
     { id: 'W2', run: `pnpm exec vitest run ${WITNESS}`, test: 'recorded', head: 'pass', base: 'fail', proves: 'item 3' },
   ])}`,
 ].join('\n')
 
-const RUN: GateRun = { source: 'prepush', mode: 'layered', reason: NARROW_WHY, seconds: 4, round: HEAD, card: null, moduleFiles: false, tests: 3 }
+const RUN: GateRun = { source: 'prepush', mode: 'layered', reason: LAYERS_WHY, seconds: 4, round: HEAD, card: null, moduleFiles: false, tests: 3 }
 
 const roots: string[] = []
 
@@ -92,37 +93,35 @@ function gateRunsOn(busPath: string): { payload: Record<string, unknown> }[] {
   }
 }
 
-describe('the session prepush runs the narrow selection and records every run', () => {
-  it('a change to scripts/core/lease.ts selects its direct tests plus the witnesses and not the whole suite', async () => {
+const SELECTED = [LEASE_TEST, LEASE_TAKEN_TEST, NODE_TEST, QUEUE_TEST, WITNESS].sort()
+const NO_LISTS = { failing: [], slow: [] }
+
+function cardOf(witnesses: readonly string[]): { reading: { layers: string[], paths: string[], tests: string[] }, witnesses: string[] } {
+  return { reading: { layers: [], paths: [], tests: [] }, witnesses: [...witnesses] }
+}
+
+describe('the session prepush runs the CI selection and records every run', () => {
+  it('a change to scripts/core/lease.ts selects the tests CI selects plus the witnesses and not the whole suite', async () => {
     const witnesses = witnessTestsOf(CARD_TEXT)
     expect(witnesses).toEqual([WITNESS])
 
-    const reachSelection = sessionSelection([LEASE], GRAPH, () => '', null, MAP)
-    expect(reachSelection.run.tests).toEqual(expect.arrayContaining([LEASE_TEST, LEASE_TAKEN_TEST, QUEUE_TEST, NODE_TEST]))
-    const reach = reachCount(() => reachSelection)
+    const ci = selectRun([LEASE], GRAPH, () => '', MAP)
+    expect(ci).toMatchObject({ kind: 'layers', tests: [LEASE_TEST, LEASE_TAKEN_TEST, NODE_TEST, QUEUE_TEST].sort() })
 
-    const narrow = narrowSelection([LEASE], GRAPH, witnesses, reach, MAP)
-    expect(narrow.run).toEqual({ kind: 'layers', layers: ['core'], tests: [WITNESS, LEASE_TAKEN_TEST, LEASE_TEST].sort() })
-    expect(narrow.why).toBe(NARROW_WHY)
-    expect(narrow.run.tests).not.toContain(QUEUE_TEST)
-    expect(narrow.run.tests).not.toContain(PRINT_TEST)
-    expect(narrow.run.tests.length).toBeLessThan(reach!)
+    const selection = gateSelection([LEASE], GRAPH, cardOf(witnesses), () => '', MAP, NO_LISTS)
+    expect(selection.run.tests).toEqual(SELECTED)
+    expect(selection.why).toBe(LAYERS_WHY)
+    expect(selection.run.tests).not.toContain(PRINT_TEST)
 
     const lines: string[] = []
     const suite = suiteOf(lines)
-    expect(await testStep(narrow, suite)).toBe(0)
+    expect(await testStep(selection, suite)).toBe(0)
     const args = vi.mocked(suite.vitest).mock.calls[0]![0]
-    expect(args.filter(arg => !arg.startsWith('-') && arg.endsWith('.ts'))).toEqual(narrow.run.tests)
-    expect(lines).toContain(reachLine(3, reach))
-    expect(reachLine(3, reach)).toBe(`prepush: the narrow selection picked 3 test files; the reach selection would have picked ${reach}.`)
+    expect(args.filter(arg => !arg.startsWith('-') && arg.endsWith('.ts'))).toEqual(selection.run.tests)
+    expect(lines).toContain(runSummary(selection.run))
     expect(vi.mocked(suite.queue)).not.toHaveBeenCalled()
 
-    expect(reachCount(() => {
-      throw new Error('no graph')
-    })).toBeNull()
-    expect(reachLine(0, null)).toBe('prepush: the narrow selection picked 0 test files; the reach selection could not be counted.')
-
-    const changedTest = narrowSelection([PRINT_TEST, 'scripts/tests/gone.test.ts'], GRAPH, ['scripts/tests/gone-witness.test.ts'], null, MAP)
+    const changedTest = gateSelection([PRINT_TEST, 'scripts/tests/gone.test.ts'], GRAPH, cardOf(['scripts/tests/gone-witness.test.ts']), () => '', MAP, NO_LISTS)
     expect(changedTest.run.tests).toEqual([PRINT_TEST])
   })
 
@@ -134,7 +133,7 @@ describe('the session prepush runs the narrow selection and records every run', 
     const lines: string[] = []
     let at = 0
     const record = gateRecorder(null, HEAD, null, run => lines.push(recordGateRun(run, new Date(Date.UTC(2026, 10, 17, 0, 0, at++)).toISOString(), busPath, spool)))
-    const selection = narrowSelection([LEASE], GRAPH, [WITNESS], 7, MAP)
+    const selection = gateSelection([LEASE], GRAPH, cardOf([WITNESS]), () => '', MAP, NO_LISTS)
 
     busFilesMode(root, READ_ONLY)
     expect(await testStep(selection, suiteOf([], record))).toBe(0)
@@ -152,21 +151,18 @@ describe('the session prepush runs the narrow selection and records every run', 
 
     const events = gateRunsOn(busPath)
     expect(events).toHaveLength(3)
-    expect(events.map(event => [event.payload.source, event.payload.mode, event.payload.reason, event.payload.tests])).toEqual(Array.from({ length: 3 }, () => ['prepush', 'layered', NARROW_WHY, selection.run.tests.length]))
+    expect(events.map(event => [event.payload.source, event.payload.mode, event.payload.reason, event.payload.tests])).toEqual(Array.from({ length: 3 }, () => ['prepush', 'layered', LAYERS_WHY, selection.run.tests.length]))
 
     expect(await testStep(selection, suiteOf([], record))).toBe(0)
     expect(gateRunsOn(busPath)).toHaveLength(4)
   })
 
-  it('the session gate selects the direct importers and the witnesses, not the reach of the change', () => {
-    const reach = sessionSelection([LEASE], GRAPH, () => '', null, MAP).run.tests.length
-    const selection = gateSelection([LEASE], GRAPH, { reading: { layers: [], paths: [], tests: [] }, witnesses: [WITNESS] }, () => '', MAP)
-    expect(selection.why).toBe(NARROW_WHY)
-    expect(selection.run.tests).toEqual([WITNESS, LEASE_TAKEN_TEST, LEASE_TEST].sort())
-    expect(selection.run.tests).not.toContain(QUEUE_TEST)
-    expect(selection.run.tests).not.toContain(NODE_TEST)
-    expect(selection.reach).toBe(reach)
-    expect(gateSelection([LEASE], GRAPH, null, () => '', MAP).run.tests).toEqual([LEASE_TAKEN_TEST, LEASE_TEST].sort())
+  it('the session gate selects the closure CI selects, not only the direct importers', () => {
+    const selection = gateSelection([LEASE], GRAPH, cardOf([WITNESS]), () => '', MAP)
+    expect(selection.why).toBe(LAYERS_WHY)
+    expect(selection.run.tests).toEqual(expect.arrayContaining([QUEUE_TEST, NODE_TEST]))
+    expect(selection.run.tests).toEqual(SELECTED)
+    expect(gateSelection([LEASE], GRAPH, null, () => '', MAP).run.tests).toEqual(SELECTED.filter(test => test !== WITNESS))
   })
 
   it('the session recorder keeps a run the bus refuses in the spool of its repository', () => {
@@ -197,7 +193,7 @@ describe('the session prepush runs the narrow selection and records every run', 
     expect(gateRunsOn(busPath)).toHaveLength(1)
   })
 
-  it('the prepush entry runs the narrow selection and spools a run the bus refuses', async () => {
+  it('the prepush entry runs the CI selection and spools a run the bus refuses', async () => {
     const root = freshRoot()
     const busPath = path.join(root, 'bus.db')
     openBus(busPath).close()
@@ -235,15 +231,13 @@ describe('the session prepush runs the narrow selection and records every run', 
     expect(await prepush(parts)).toBe(0)
 
     const ran = vi.mocked(suite.vitest).mock.calls[0]![0].filter(arg => !arg.startsWith('-') && arg.endsWith('.ts'))
-    expect(ran).toEqual([WITNESS, LEASE_TAKEN_TEST, LEASE_TEST].sort())
-    expect(ran).not.toContain(QUEUE_TEST)
-    expect(ran).not.toContain(NODE_TEST)
-    expect(lines).toContain(reachLine(3, sessionSelection([LEASE], GRAPH, () => '', null, MAP).run.tests.length))
+    expect(ran).toEqual(SELECTED)
+    expect(ran).not.toContain(PRINT_TEST)
 
     expect(lines.some(line => line.startsWith(`prepush: ${GATE_RUN} kept in ${GATE_RUN_SPOOL}`))).toBe(true)
     const spooled = readFileSync(path.join(root, GATE_RUN_SPOOL), 'utf8').trim().split('\n')
     expect(spooled).toHaveLength(1)
-    expect(JSON.parse(spooled[0]!)).toMatchObject({ type: GATE_RUN, cardId: 1994, head: HEAD, payload: { source: 'gate', reason: NARROW_WHY, tests: 3 } })
+    expect(JSON.parse(spooled[0]!)).toMatchObject({ type: GATE_RUN, cardId: 1994, head: HEAD, payload: { source: 'gate', reason: LAYERS_WHY, tests: SELECTED.length } })
   })
 
   it('a card text with two witnesses lines names no witness tests', () => {
