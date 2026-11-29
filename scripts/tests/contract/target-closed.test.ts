@@ -114,8 +114,8 @@ describe('the target-closed check', () => {
   })
 })
 
-describe('the tree closes on the target spec', () => {
-  it('has no SCC, no may_use violation, no upward boundary edge and no delivery-boundary crossing', { timeout: REPO_RUN_TIMEOUT }, () => {
+describe('the tree closes on the target spec: no SCC, no may_use violation and no upward boundary edge', () => {
+  it('and no delivery-boundary crossing', { timeout: REPO_RUN_TIMEOUT }, () => {
     const report = targetClosed(REPO_ROOT, MODULE_GRAPH, targetSpec(), deliveryBoundary())
 
     expect(targetClosedLines(report)).toEqual([])
