@@ -33,7 +33,7 @@ export function invokerOf(env: NodeJS.ProcessEnv, session: string | null | undef
   return { card: named(env[CARD_VARIABLE]), window: windowModeOf(env), session: named(session) }
 }
 
-export function sessionNamed(invoker: Invoker): string | null {
+function sessionNamed(invoker: Invoker): string | null {
   if (invoker.card !== null)
     return `the card session of #${invoker.card}`
   if (invoker.window !== null)
@@ -44,6 +44,12 @@ export function sessionNamed(invoker: Invoker): string | null {
 export function ownerIdentityRefusal(command: string, invoker: Invoker): string | null {
   const session = sessionNamed(invoker)
   return session === null ? null : `${command} refused: it runs in ${session}, which carries no owner identity; the owner's word comes only from the owner's own invocation in the owner's own shell, never from a window or card session, even one relaying the owner's chat words; nothing written`
+}
+
+export function refuseWithoutOwnerIdentity(command: string, invoker: Invoker): void {
+  const refusal = ownerIdentityRefusal(command, invoker)
+  if (refusal !== null)
+    throw new Error(refusal)
 }
 
 export function ownerChannelOf(home: string): string {
