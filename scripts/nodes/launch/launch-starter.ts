@@ -14,11 +14,12 @@ import { parseParkingFile } from '../../../src/card/parking.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { messageOf } from '../../core/errors.js'
+import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
 import { launchPolicy } from '../../ports/client/role-policy.js'
 import { accountToken, recordedAccount } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
-import { identityOf, OsProcessTable, rowsOf } from '../../ports/process-table.js'
+import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { clientInvocation } from '../../ports/session.js'
 import { restoreReport, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn } from '../../ports/worktree.js'
@@ -170,7 +171,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
   }
 
   identify(pid: number): ProcessIdentity | null {
-    return identityOf(new OsProcessTable().snapshot(), pid)
+    return psIdentity(pid)
   }
 
   continueFrom(card: QueuedCard, from: StartedCard, ended?: ChildExit): CardStart {
@@ -349,9 +350,10 @@ export function gitChangedPaths(worktree: string): string[] {
   return paths.filter(each => each !== '')
 }
 
-export function psPgid(pid: number, table: ProcessTable = new OsProcessTable()): number {
-  const row = rowsOf(table.snapshot()).find(candidate => candidate.pid === pid)
-  if (row === undefined)
-    throw new Error(`no process ${pid} in the process table, so its group cannot be read`)
-  return row.pgid
+function psIdentity(pid: number, table: ProcessTable = new StoredProcessTable(machineProcesses())): ProcessIdentity {
+  return spawnedIdentity(table, 'leads-its-group')(pid)!
+}
+
+export function psPgid(pid: number, table?: ProcessTable): number {
+  return psIdentity(pid, table).pgid
 }

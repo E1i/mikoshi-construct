@@ -18,11 +18,11 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
 import { BOARD_ALARM, SESSION_STALLED } from '../../core/events.js'
 import { RENEW_MS, renewLease, StaleLease } from '../../core/lease.js'
-import { busNameOf, machineGate, machineSessions } from '../../core/machine-sessions.js'
+import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { busWriteAt, ChildLog } from '../../core/node.js'
 import { processGit, syncThroughPort } from '../../ports/git.js'
 import { prepareTree } from '../../ports/prepare-tree.js'
-import { OsProcessTable, identityOf as rowIdentityOf } from '../../ports/process-table.js'
+import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { reviewModelOf, sessionSpawner, streamReading, withoutCard } from '../../ports/session.js'
 import { FREE_TREE_CAPACITY, FREE_TREES, gitIn, parkTree, takeFreeTree } from '../../ports/worktree.js'
 import { isAlive, joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
@@ -561,7 +561,7 @@ function endProcess(pid: number, signal: NodeJS.Signals): void {
   catch {}
 }
 
-export function osDescendants(table: ProcessTable = new OsProcessTable()): SessionDescendants {
+export function osDescendants(table: ProcessTable = new StoredProcessTable(machineProcesses())): SessionDescendants {
   return { table, end: endProcess, pause: ms => sleep(ms), every: everyInterval, sampleMs: DESCENDANT_SAMPLE_MS, graceMs: DESCENDANT_GRACE_MS }
 }
 
@@ -674,7 +674,7 @@ function renewedWhileHeld(busPath: string, now: () => number = Date.now): (lease
 }
 
 export function realReviewStart(busPath: string = defaultBusPath()): ReviewStart {
-  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new ChildLog(busWriteAt(busPath), pid => rowIdentityOf(new OsProcessTable().snapshot(), pid), () => new Date(), process.env), atCeiling: (lease, session) => busWriteAt(busPath)(db => raiseCeilingAlarm(db, new Date().toISOString(), lease, session)) }
+  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => busWriteAt(busPath)(db => raiseCeilingAlarm(db, new Date().toISOString(), lease, session)) }
 }
 
 export function claudeReviewer(client: ClientAdapter, trees: ReviewTrees, spawn: (params: SpawnSessionParams) => Promise<number> = sessionSpawner(client), pulse: SessionPulse = () => {}, beatMs = REVIEW_BEAT_MS, prBodyOf: PrBodyOf = NO_PR_BODY, start: ReviewStart = realReviewStart()): Reviewer {

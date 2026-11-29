@@ -22,7 +22,7 @@ import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
 import { spendStopOf } from '../../core/eddies.js'
 import { TOUCHES_FOLLOWED } from '../../core/events.js'
 import { assertHeld, StaleLease } from '../../core/lease.js'
-import { busNameOf, machineGate, machineSessions } from '../../core/machine-sessions.js'
+import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { busWriteAt, ChildLog } from '../../core/node.js'
 import { machineOverloadedLine, timeoutUnderLoadOutside } from '../../core/observations.js'
 import { treeReportPath } from '../../core/places.js'
@@ -32,7 +32,7 @@ import { GhCiRuns } from '../../ports/ci-reading.js'
 import { hasClientTranscript } from '../../ports/client/claude/adapter.js'
 import { answerPolicy } from '../../ports/client/role-policy.js'
 import { processGit } from '../../ports/git.js'
-import { identityOf, OsProcessTable } from '../../ports/process-table.js'
+import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE, cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, WIDE_VITEST_RULE } from '../../ports/session.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
@@ -571,7 +571,7 @@ export function realAnswererTools(client: ClientAdapter, busPath: string = defau
     overspent: card => spendStopOf(card.worktree, card.session) !== null,
     diff: diffAgainstBase,
     ciLog: (card, head) => new GhCiRuns().failureLogOn(head, card.worktree),
-    children: new ChildLog(busWriteAt(busPath), pid => identityOf(new OsProcessTable().snapshot(), pid), () => new Date(), process.env),
+    children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env),
   }
 }
 

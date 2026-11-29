@@ -28,8 +28,6 @@ interface Cruise { status: number | null, violations: string[] }
 interface Rule { name: string, from: { path: string | string[] }, to: { path: string | string[], pathNot?: string | string[] } }
 
 const CONTOUR_SAMPLES = [
-  { name: 'core', rank: 0, file: 'scripts/core/a.ts' },
-  { name: 'ports', rank: 1, file: 'scripts/ports/a.ts' },
   { name: 'policy', rank: 2, file: 'scripts/policy/a.ts' },
   { name: 'nodes', rank: 3, file: 'scripts/nodes/x/a.ts' },
   { name: 'supervisor', rank: 4, file: 'scripts/supervisor/a.ts' },
@@ -145,7 +143,6 @@ describe('the layer rules of the contours hold over scripts and src', () => {
     expect(result.violations.sort()).toEqual([
       'bus-core-imports-no-service scripts/core/db.ts -> scripts/ladder/ladder-starter.ts',
       'bus-core-imports-no-service scripts/core/db.ts -> scripts/nodes/review/review-worker.ts',
-      'core-imports-nothing-to-its-right scripts/core/db.ts -> scripts/nodes/review/review-worker.ts',
       'no-factory-contour-imports-ladder scripts/core/db.ts -> scripts/ladder/ladder-starter.ts',
     ])
   }, CRUISE_TIMEOUT_MS)

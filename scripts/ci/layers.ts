@@ -5,7 +5,7 @@ import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
 import { MODULES_KIND } from '../core/declarations.js'
 import { BUS_CORE, BUS_SERVICE, FACTORY_FOLDERS, FACTORY_LISTS, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
-import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, layersInOf, repositoryLayerMap } from '../core/layer-map.js'
+import { declaredLayersIn, globalRunReason, isCheckPipeline, isDocument, isRecord, LAYER_MAP, layersInOf, repositoryLayerMap } from '../core/layer-map.js'
 import { isTest, TEST_ROOTS } from '../policy/touch-scope.js'
 import { scansATree } from './tree-scanners.js'
 
@@ -340,6 +340,26 @@ export function sessionRun(given: readonly string[], graph: Graph, testText: (te
     }
   }
   return { run: { kind: 'layers', layers: [...layers].sort(), tests: [...tests].sort() }, why: `the covering tests of each path in place of the full run CI keeps: ${whole.why}` }
+}
+
+export const REGISTRY_TIER_FOLDERS: readonly string[] = [CONTRACT_RECORD_TESTS, 'scripts/tests/contract/', 'scripts/tests/policy/', 'scripts/tests/bus/conveyor/']
+export const REGISTRY_TIER_NAMED: readonly string[] = ['tests/changesets-one-line.test.ts', 'scripts/tests/cli/board-ui-v4.test.ts', 'scripts/tests/core/dead-code-cleanup.test.ts']
+const SHARED_FOLDERS: readonly string[] = ['contract/', `${DECLARATIONS_FOLDER}/`]
+const LAYER_MAP_MODULE = 'scripts/core/layer-map.ts'
+const SHARED_FILES: ReadonlySet<string> = new Set([...BUS_SHARED, RATCHET_FILE.path, LAYER_MAP, LAYER_MAP_MODULE])
+
+export const NARROW_WHY = 'the direct importers of the changed paths and the registry tier'
+
+export function touchesShared(changed: readonly string[]): boolean {
+  return changed.some(file => SHARED_FILES.has(file) || SHARED_FOLDERS.some(folder => file.startsWith(folder)))
+}
+
+export function registryTier(graph: Graph, testText: (test: string) => string): string[] {
+  return [...graph.keys()].filter(test => isTest(test) && (EVERY_CHANGE_READERS.includes(test) || REGISTRY_TIER_NAMED.includes(test) || REGISTRY_TIER_FOLDERS.some(folder => test.startsWith(folder)) || scansATree(testText(test)))).sort()
+}
+
+export function narrowRun(changed: readonly string[], graph: Graph, map: LayerMap = repositoryLayerMap()): LayeredRun {
+  return { kind: 'layers', layers: [...new Set(changed.flatMap(file => layersInOf(map, file)))].sort(), tests: directTestsOf(changed, graph).sort() }
 }
 
 export function windowGate(changed: readonly string[], graph: Graph, testText: (test: string) => string, base: BaseText = NO_BASE): Run {
