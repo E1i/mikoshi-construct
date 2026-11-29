@@ -17,6 +17,7 @@ import { retryAfterSecondsIn } from './task-must-wait.js'
 export { SESSION_HELD_QUEUES as HEARTBEAT_QUEUES, LEASE_FOLDS, LEASE_MS } from './queue.js'
 
 export const RENEW_MS = 10 * 60_000
+export const HANDOVER_DEADLINE_MS = LEASE_MS
 export const LEASE_EXPIRED = 'lease_expired'
 export const RESTART_CUT = 'restart_cut'
 
@@ -628,12 +629,21 @@ export function retiringProcessRuns(db: DatabaseSync, kind: string, starter: Que
   return identityOf !== undefined && retiringOfTheQueue(db, kind, starter).some(holder => runsNow(holder, identityOf))
 }
 
+export function generationStartedAt(db: DatabaseSync, generation: string): string | null {
+  return events(db, { types: [WORKER_STARTED], legacy: EITHER_JOURNAL }).filter(row => holderOf(row).generation === generation).map(row => row.ts ?? '').filter(ts => ts !== '').sort()[0] ?? null
+}
+
+function handoverOverdue(db: DatabaseSync, ts: string, generation: string): boolean {
+  const began = generationStartedAt(db, generation)
+  return began === null || Date.parse(ts) - Date.parse(began) >= HANDOVER_DEADLINE_MS
+}
+
 export function refusedForAHeldQueue(db: DatabaseSync, ts: string, kind: string, starter: QueueStarter, identityOf: HolderIdentityOf | undefined): string | null {
   const holder = liveQueueHolder(db, kind, starter, identityOf)
   if (holder === null)
     return null
-  const detail = `${holder.worker} (pid ${holder.pid}, generation ${holder.generation}) is alive and holds the ${kind} queue; ${starter.worker} (pid ${starter.pid}, generation ${starter.generation}) does not start beside it, and ${holder.generation === starter.generation ? 'the holder is of that same generation, so no handover comes and it keeps the queue' : `the generation handover stops the holder when ${starter.generation} is the generation the supervisor hands`}`
-  if (holder.generation !== starter.generation)
+  const detail = `${holder.worker} (pid ${holder.pid}, generation ${holder.generation}) is alive and holds the ${kind} queue; ${starter.worker} (pid ${starter.pid}, generation ${starter.generation}) does not start beside it, and ${holder.generation === starter.generation ? 'the holder is of that same generation, so no handover comes and it keeps the queue' : `the generation handover stops the holder when ${starter.generation} is the generation the supervisor hands; ${QUEUE_HELD} is raised only once ${HANDOVER_DEADLINE_MS / 60_000} min have passed since ${starter.generation} started and the holder still runs`}`
+  if (holder.generation !== starter.generation && handoverOverdue(db, ts, starter.generation))
     appendEvent(db, { ts, type: BOARD_ALARM, actor: starter.worker, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${QUEUE_HELD}:${starter.worker}`, payload: { reason: QUEUE_HELD, worker: holder.worker, cause: starter.generation, ref: starter.worker, detail }, legacy: false })
   return detail
 }
