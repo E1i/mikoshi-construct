@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { PLAIN_LORE } from '../../../src/ui/lore.js'
 
 export const MERGED_SHOWN_HOURS = 24
 export const BOARD_HISTORY_FILE = 'board-history.html'
@@ -23,7 +24,7 @@ export function readUiVersionPin(file: string = UI_VERSION_FILE): UiVersionPin {
 export const BOARD_UI_VERSION = `v${readUiVersionPin().version}`
 
 export function uiReading(): string {
-  return `<span>ui <b>${BOARD_UI_VERSION}</b></span>`
+  return `<span>${PLAIN_LORE.boardHeaderReadings.ui} <b>${BOARD_UI_VERSION}</b></span>`
 }
 
 export function warningsStrip(items: readonly string[]): string {

@@ -304,7 +304,7 @@ describe('board ui v4', () => {
 
   it('the header reads the board ui version from ui-version.json', () => {
     const reading = uiReading()
-    expect(reading).toBe(`<span>ui <b>v${readUiVersionPin().version}</b></span>`)
+    expect(reading).toBe(`<span>board <b>v${readUiVersionPin().version}</b></span>`)
     expect(JSON.parse(readFileSync(UI_VERSION_FILE, 'utf8'))).toEqual({ version: readUiVersionPin().version, hash: expect.stringMatching(/^[0-9a-f]{64}$/) })
     expect(reading).not.toMatch(/\d+\.\d+\.\d+/)
     expect(Object.keys(versionModule).sort()).toEqual(['VERSION', 'currentVersion'])

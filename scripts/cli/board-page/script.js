@@ -146,7 +146,7 @@
   }
   const countdown = () => {
     const shown = document.getElementById(names.refreshIn)
-    const text = due === null ? '' : ` · next in ${Math.max(0, Math.ceil((due - Date.now()) / 1000))}s`
+    const text = due === null ? shown?.textContent : `${Math.max(0, Math.ceil((due - Date.now()) / 1000))}s`
     if (shown && shown.textContent !== text)
       shown.textContent = text
     frame(countdown)

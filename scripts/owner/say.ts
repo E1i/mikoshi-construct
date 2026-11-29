@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../core/bus-path.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
-import { invokerOf, ownerChannelOfBus, ownerIdentityRefusal, sayToOwnerChannel } from './channel.js'
+import { asksForHelp, invokerOf, ownerChannelOfBus, ownerIdentityRefusal, sayToOwnerChannel } from './channel.js'
 
 export { invokerOf } from './channel.js'
 
@@ -22,12 +22,16 @@ export function refusedOutsideTheOwner(command: string, invoker: Invoker, err: (
 }
 
 export function runOwnerSay(args: readonly string[], channel: string, now: Date, out: (line: string) => void, invoker: Invoker): number {
-  if (refusedOutsideTheOwner(`${PREFIX}owner:say`, invoker, out))
-    return REFUSED_EXIT
+  if (asksForHelp(args)) {
+    out(`${PREFIX}${USAGE}`)
+    return 0
+  }
   if (args.length !== 1 || args[0]!.trim() === '' || args[0]!.startsWith('--')) {
     out(`${PREFIX}${USAGE}`)
     return 2
   }
+  if (refusedOutsideTheOwner(`${PREFIX}owner:say`, invoker, out))
+    return REFUSED_EXIT
   out(`${PREFIX}${sayToOwnerChannel(channel, args[0]!, now)}`)
   return 0
 }

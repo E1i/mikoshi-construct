@@ -310,10 +310,10 @@ describe('the board page script', () => {
     const left = TICK_MS + WRITE_SLACK_MS - loadedLater
     expect(page.timeouts.map(timeout => timeout.ms)).toEqual([left])
     page.paint()
-    expect(reloaded.byId.get(NAMES.refreshIn)!.textContent).toBe(` · next in ${Math.ceil(left / 1000)}s`)
+    expect(reloaded.byId.get(NAMES.refreshIn)!.textContent).toBe(`${Math.ceil(left / 1000)}s`)
     page.advance(3_000)
     page.paint()
-    expect(reloaded.byId.get(NAMES.refreshIn)!.textContent).toBe(` · next in ${Math.ceil((left - 3_000) / 1000)}s`)
+    expect(reloaded.byId.get(NAMES.refreshIn)!.textContent).toBe(`${Math.ceil((left - 3_000) / 1000)}s`)
   })
 
   it('a shell with no data reads board-data.js at once and reopens the saved dialog only once the data is in', () => {
