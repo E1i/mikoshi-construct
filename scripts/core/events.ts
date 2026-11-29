@@ -184,7 +184,7 @@ export const EVENT_PAYLOADS = {
   [CARD_DEFERRED]: ['bodySha', 'from', 'lane', 'to'],
   [CARD_DROPPED]: ['bodySha', 'from', 'lane', 'reason', 'recut', 'request', 'to'],
   [CARD_FELL]: ['kind'],
-  [CARD_HELD]: ['reason', 'request', 'takeover'],
+  [CARD_HELD]: ['lift', 'reason', 'request', 'takeover'],
   [CARD_MOVED]: ['bodySha', 'from', 'lane', 'to'],
   [CARD_PLANNED]: ['card', 'recut_of', 'release', 'request'],
   [CARD_PULSE]: ['pgid', 'session', 'since'],

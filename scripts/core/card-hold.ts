@@ -3,7 +3,7 @@ import type { BusEvent, WaitLift } from './db.js'
 import type { Queue } from './identifiers.js'
 import { pathsOutsideTheBody } from './card-bodies.js'
 import { closedWaitsOfCard } from './card-readings.js'
-import { appendEvent } from './db.js'
+import { appendEvent, isWaitLift } from './db.js'
 import { EITHER_JOURNAL, events, ofCard } from './events-query.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN } from './events.js'
 import { generationOfKey } from './identifiers.js'
@@ -208,15 +208,12 @@ export interface LiftableHold {
   lift: WaitLift
 }
 
-const UNTIL_A_CARD_MERGES = /\buntil #(\d+) (?:merges|is merged)\b/i
-
-export function untilMergedOfReason(reason: unknown): number | null {
-  const named = typeof reason === 'string' ? UNTIL_A_CARD_MERGES.exec(reason)?.[1] : undefined
-  return named === undefined ? null : Number(named)
+export function heldLiftOf(until: number | null): { lift?: WaitLift } {
+  return until === null ? {} : { lift: untilMergedLift(until) }
 }
 
-export function reasonUntilMerged(reason: string, card: number): string {
-  return untilMergedOfReason(reason) === card ? reason : `${reason}; until #${card} merges`
+function declaredCardMergedLift(lift: unknown): WaitLift | null {
+  return isWaitLift(lift) && lift.on.includes('card-merged') && typeof lift.card === 'number' ? lift : null
 }
 
 export function liftableHolds(db: DatabaseSync): LiftableHold[] {
@@ -226,8 +223,8 @@ export function liftableHolds(db: DatabaseSync): LiftableHold[] {
       latest.set(row.card_id, { id: row.id, type: row.type, data: row.data })
   }
   return [...latest].flatMap(([card, row]) => {
-    const until = row.type === CARD_HELD && (row.data?.takeover ?? null) === null ? untilMergedOfReason(row.data?.reason) : null
-    return until === null ? [] : [{ event: row.id, card, lift: untilMergedLift(until) }]
+    const lift = row.type === CARD_HELD && (row.data?.takeover ?? null) === null ? declaredCardMergedLift(row.data?.lift) : null
+    return lift === null ? [] : [{ event: row.id, card, lift }]
   })
 }
 

@@ -21,7 +21,7 @@ import { MAIN_ADVANCED, PROCESS_JUDGED, RESTARTED, TASK_EXPIRED, WORKER_DOWN } f
 import { FACTORY_LISTS, FACTORY_RUNTIME, FACTORY_WORKERS } from '../core/factory-paths.js'
 import { importClosure } from '../core/import-closure.js'
 import { RESTART_MISSED } from '../core/inbox.js'
-import { closeDrain, judgeHolders, leasesHeldBy, openDrain, retireHolders, retiringPids } from '../core/lease.js'
+import { closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } from '../core/lease.js'
 import { LIVE_FLAG } from '../core/node.js'
 import { inForceDecisions } from '../policy/decisions/index.js'
 import { allowLiveCommand, liveDecisionOf } from '../policy/live-decision.js'
@@ -38,7 +38,7 @@ import { HOST_VITALS, lastProcessBeats, ownStart, retiredRowsLines, retirePrevio
 import { expectedRunning, LivenessJudge, processName, recordSupervisorSilent, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from './liveness-judge.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
-import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, recordedPidLives, runningAs } from './recorded-worker.js'
+import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, recordedPidLives, runningAs, tableIdentity } from './recorded-worker.js'
 import { busShadowProblems, startReviewWorker } from './review-bg.js'
 import { NOTHING_RECORDED, recordedThenSent, RESTART_WHY, signal, signalLog, stopSending } from './signal-sent.js'
 import { stampLogOutput } from './stamp.js'
@@ -565,6 +565,7 @@ export interface KeeperParts {
   reduce: () => string[]
   journal: (entry: Record<string, unknown>) => void
   down?: (down: WorkerDown) => void
+  held?: (launch: DetachedLaunch) => boolean
   now: () => number
 }
 
@@ -603,24 +604,20 @@ export class WorkerKeeper {
         if (!wantedNames.has(name))
           this.streaks.delete(name)
       }
-      return wanted.flatMap((launch) => {
-        if (runningInstance(processes, launch.markers) === undefined)
-          return this.revive(launch)
-        this.seenRunning(launchName(launch))
-        return []
-      })
+      return wanted.flatMap(launch => runningInstance(processes, launch.markers) === undefined && this.parts.held?.(launch) !== true ? this.revive(launch) : this.seenRunning(launchName(launch)))
     }
     catch (error) {
       return [`${PREFIX}keeping the workers alive failed: ${error instanceof Error ? error.message : String(error)}; retried on the next tick`]
     }
   }
 
-  private seenRunning(name: string): void {
+  private seenRunning(name: string): string[] {
     const streak = this.streaks.get(name)
     if (streak?.refused === true && streak.awaitingSight)
       this.streaks.set(name, { ...streak, retryAt: this.parts.now(), awaitingSight: false })
     else
       this.streaks.delete(name)
+    return []
   }
 
   private revive(launch: DetachedLaunch): string[] {
@@ -882,6 +879,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     reduce: () => runReducer(cwd),
     journal,
     down: down => recordWorkerDown(db, new Date().toISOString(), down),
+    held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, handedGeneration(generation)(), tableIdentity())),
     now: () => Date.now(),
   })
   const restartJudged = (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(db, RESTART_WHY)) })
