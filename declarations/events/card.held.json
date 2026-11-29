@@ -2,6 +2,7 @@
   "event": "card.held",
   "constant": "CARD_HELD",
   "payload": [
+    "lift",
     "reason",
     "request",
     "takeover"
