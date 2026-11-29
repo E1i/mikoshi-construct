@@ -17,7 +17,7 @@ const LINT_MS = 120_000
 const RELATIVE_IMPORT = /from '(\.{1,2}\/[^']+)'/g
 
 const DECISIONS_FILES = ['scripts/core/inbox.ts', 'scripts/core/card-decisions.ts']
-const OWNERS_ABOVE_DECISIONS = ['pr-record']
+const OWNERS_ABOVE_DECISIONS = ['pr']
 
 function sourceOfImport(file: string, specifier: string): string {
   return path.posix.join(path.posix.dirname(file), specifier).replace(/\.js$/, '.ts')
@@ -59,7 +59,7 @@ describe('inbox and card-decisions read the tables of other owners only through 
     expect(await foreignTablesOf(DECISIONS_FILES)).toEqual(Object.fromEntries(DECISIONS_FILES.map(file => [file, []])))
   }, LINT_MS)
 
-  it('neither imports a file of pr-record: the values of pull requests come in from the composition', () => {
+  it('neither imports a file of pr: the values of pull requests come in from the composition', () => {
     const above = new Set(OWNERS_ABOVE_DECISIONS.flatMap(owner => MODULE_FILES[owner] ?? []))
     expect(Object.fromEntries(DECISIONS_FILES.map(file => [file, importsOf(file).filter(imported => above.has(imported))]))).toEqual(Object.fromEntries(DECISIONS_FILES.map(file => [file, []])))
   })

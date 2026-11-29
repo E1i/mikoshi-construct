@@ -40,8 +40,8 @@ describe('the card domain reads the tables of other owners only through their co
   }
 
   describe('the card domain names no table of another owner', () => {
-    it('card-automaton, card-hold and card-waits are files of card-record and have left the excepted list', () => {
-      expect(MODULE_FILES['card-record']).toEqual(expect.arrayContaining(CARD_DOMAIN_FILES))
+    it('card-automaton, card-hold and card-waits are files of card and have left the excepted list', () => {
+      expect(MODULE_FILES.card).toEqual(expect.arrayContaining(CARD_DOMAIN_FILES))
       expect(EXCEPTED.filter(file => CARD_DOMAIN_FILES.includes(file))).toEqual([])
     })
 

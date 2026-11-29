@@ -19,10 +19,10 @@ const FORBIDDEN_MODULE = 'decisions'
 const BUS = 'bus'
 const PLAN_TO_BUS = 'boundary:plan->bus'
 const OWNERS: Readonly<Record<string, string>> = {
-  'scripts/core/pr-folds.ts': 'pr-record',
-  'scripts/core/card-bodies.ts': 'card-record',
+  'scripts/core/pr-folds.ts': 'pr',
+  'scripts/core/card-bodies.ts': 'card',
   'scripts/policy/decisions/wait-folds.ts': 'decisions',
-  'scripts/supervisor/card-waits.ts': 'card-record',
+  'scripts/supervisor/card-waits.ts': 'card',
   'scripts/core/stored-event.ts': 'events',
 }
 const JUDGED_ROWS = /^(?:boundary|lines):/

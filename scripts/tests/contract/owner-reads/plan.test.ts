@@ -51,11 +51,11 @@ describe('the plan domain reads the tables of other owners only through their co
       expect(await foreignTablesOf(PLAN_DOMAIN_FILES)).toEqual(Object.fromEntries(PLAN_DOMAIN_FILES.map(file => [file, []])))
     }, LINT_MS)
 
-    it('card-chain takes the pull requests of the card from its caller and imports no file of pr-record', () => {
+    it('card-chain takes the pull requests of the card from its caller and imports no file of pr', () => {
       const source = readFileSync(path.join(REPO_ROOT, CARD_CHAIN), 'utf8')
       const imported = [...source.matchAll(RELATIVE_IMPORT)].map(([, specifier]) => path.posix.join(path.posix.dirname(CARD_CHAIN), specifier!).replace(/\.js$/, '.ts'))
       expect(imported.length).toBeGreaterThan(0)
-      expect(imported.filter(file => MODULE_FILES['pr-record']!.includes(file))).toEqual([])
+      expect(imported.filter(file => MODULE_FILES.pr!.includes(file))).toEqual([])
     })
   })
 })

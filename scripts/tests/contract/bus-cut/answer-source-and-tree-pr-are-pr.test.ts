@@ -10,7 +10,7 @@ const ANSWER_SOURCE = 'scripts/nodes/answer/answer-source.ts'
 const TREE_PR = 'scripts/nodes/launch/tree-pr.ts'
 const CARD_TREE = 'scripts/ports/card-tree.ts'
 
-const MOVED_MODULES = ['node-answer', 'node-launch', 'pr-record']
+const MOVED_MODULES = ['node-answer', 'node-launch', 'pr']
 
 const REMOVED_ROWS = [
   'boundary:node-close->node-answer',
@@ -26,9 +26,9 @@ const CEILINGS: Readonly<Record<string, number>> = {
   'boundary:node-launch->cost': 3,
   'boundary:node-launch->node-restart': 1,
   'boundary:node-launch->window': 1,
-  'boundary:ports->pr-record': 1,
+  'boundary:ports->pr': 1,
   'boundary:session->node-launch': 1,
-  'boundary:session->pr-record': 1,
+  'boundary:session->pr': 1,
   'boundary:window->node-answer': 1,
   'boundary:window->node-launch': 1,
 }
@@ -50,7 +50,7 @@ function endsOf(row: string): string[] {
   return row.slice(BOUNDARY.length).split('->')
 }
 
-describe('answer-source and tree-pr belong to pr-record, card-tree to node-answer', () => {
+describe('answer-source and tree-pr belong to pr, card-tree to node-answer', () => {
   it('the answer and launch rows the move removes are gone from contract/ratchet.json and none grew', () => {
     const ratchet = json<Record<string, number>>(RATCHET)
     const touched = Object.entries(ratchet).filter(([row]) => row.startsWith(BOUNDARY) && endsOf(row).some(end => MOVED_MODULES.includes(end)))
@@ -64,10 +64,10 @@ describe('answer-source and tree-pr belong to pr-record, card-tree to node-answe
   })
 
   it('the declarations name the moved files under their new owners', () => {
-    const prRecord = json<Declaration>('declarations/modules/pr-record.json')
+    const pr = json<Declaration>('declarations/modules/pr.json')
     const nodeAnswer = json<Declaration>('declarations/modules/node-answer.json')
 
-    expect(prRecord.paths).toEqual(expect.arrayContaining([ANSWER_SOURCE, TREE_PR]))
+    expect(pr.paths).toEqual(expect.arrayContaining([ANSWER_SOURCE, TREE_PR]))
     expect(nodeAnswer.paths).toContain(CARD_TREE)
   })
 })

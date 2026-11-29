@@ -224,7 +224,7 @@ describe('the card domain reads tasks and prs through their owners, not through 
   })
 })
 
-describe('the decisions domain reads owner_waits and card_bodies through card-record', () => {
+describe('the decisions domain reads owner_waits and card_bodies through card', () => {
   it('waitClosedBefore and bodyAdmittedAfter give what the inbox read by its own SQL', () => {
     const db = bus()
     const event = append(db, { type: CARD_STOPPED, card: CARD, key: 'w0' })
@@ -392,7 +392,7 @@ function readingTables(): DatabaseSync {
   return db
 }
 
-describe('the readings derive-queues takes from bus and card-record', () => {
+describe('the readings derive-queues takes from bus and card', () => {
   it('bus answers every task, as the keyed reads do', () => {
     const db = readingTables()
     expect(tasks.all(db)).toEqual([])
@@ -401,7 +401,7 @@ describe('the readings derive-queues takes from bus and card-record', () => {
     expect(tasks.all(db)).toEqual([...tasks.ofQueue(db, 'merge'), ...tasks.ofQueue(db, 'answer')])
   })
 
-  it('card-record answers cards, wait states and the openings of open waits by key', () => {
+  it('card answers cards, wait states and the openings of open waits by key', () => {
     const db = readingTables()
     db.prepare(`INSERT INTO cards (card_id, state, pr) VALUES (?, 'closed', 7), (?, NULL, NULL)`).run(CARD, OTHER_CARD)
     db.prepare(`INSERT INTO owner_waits (id, card_id, state, event_id) VALUES ('Q1', ?, 'open', 5), ('Q2', ?, 'closed', 6), ('Q3', ?, 'open', 4), ('Q4', NULL, 'open', 8)`).run(CARD, CARD, OTHER_CARD)
@@ -418,7 +418,7 @@ function tick(db: DatabaseSync, ts: string, key: string, legacy = false): void {
   appendEvent(db, { ts, type: 'netwatch.tick', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: key, payload: { written: 1 }, legacy })
 }
 
-describe('the readings report and tasks take from bus and card-record', () => {
+describe('the readings report and tasks take from bus and card', () => {
   it('events-query answers the events from a moment on, as the report period reads them', () => {
     const db = bus()
     tick(db, REPORT_TS, 'early')
@@ -436,7 +436,7 @@ describe('the readings report and tasks take from bus and card-record', () => {
     expect(eventLog(db).map(row => [row.dedupe_key, row.legacy, typeof row.payload])).toEqual([['early', 0, 'string'], ['legacy', 1, 'string']])
   })
 
-  it('card-record answers the cards that hold a state', () => {
+  it('card answers the cards that hold a state', () => {
     const db = bus()
     tick(db, REPORT_TS, 'first')
     tick(db, REPORT_TS, 'second')
@@ -445,7 +445,7 @@ describe('the readings report and tasks take from bus and card-record', () => {
   })
 })
 
-describe('the readings the window board takes from bus and card-record', () => {
+describe('the readings the window board takes from bus and card', () => {
   it('bus counts and dates the events a query names, the live journal unless asked for either', () => {
     const db = bus()
     append(db, { type: REVIEW_RECORDED, card: CARD, key: 'r1', ts: TS })
@@ -469,7 +469,7 @@ describe('the readings the window board takes from bus and card-record', () => {
     expect(Object.fromEntries(lastTsPerActor(db))).toEqual({ 'worker:review:1': LATER, 'worker:merge:1': TS })
   })
 
-  it('card-record answers each body with its lane, who, priority and depends', () => {
+  it('card answers each body with its lane, who, priority and depends', () => {
     const db = bus()
     const event = append(db, { type: CARD_ADMITTED, card: CARD, key: 'b1' })
     db.prepare(`INSERT INTO card_bodies (card_id, admission_event_id, text, text_sha, lane, who, priority, depends) VALUES (?, ?, 't', 's', 'lane-1', 'shift', 'p0', '[1, 2]'), (?, ?, 't', 's', NULL, NULL, NULL, NULL)`).run(OTHER_CARD, event, CARD, event)
@@ -479,7 +479,7 @@ describe('the readings the window board takes from bus and card-record', () => {
     ])
   })
 
-  it('card-record answers the open waits of cards in the order they opened, none an event closed', () => {
+  it('card answers the open waits of cards in the order they opened, none an event closed', () => {
     const db = bus()
     const ids = [1, 2, 3, 4].map(at => append(db, { type: CARD_ADMITTED, key: `w${at}` }))
     db.prepare(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES
@@ -515,7 +515,7 @@ describe('the first event of given types, or the first new head of an observed p
   })
 })
 
-describe('the readings the window requests take from bus, card-record and plan', () => {
+describe('the readings the window requests take from bus, card and plan', () => {
   it('bus answers the live window requests no answer names yet, oldest first', () => {
     const db = bus()
     const first = append(db, { type: WINDOW_REQUEST, key: 'r1', payload: { kind: 'mode' } })
@@ -543,7 +543,7 @@ describe('the readings the window requests take from bus, card-record and plan',
     expect(liveTaskOf(db, OTHER_CARD)).toBeNull()
   })
 
-  it('card-record answers a wait by its id and the open waits of a card in the order they opened', () => {
+  it('card answers a wait by its id and the open waits of a card in the order they opened', () => {
     const db = bus()
     const ids = [1, 2, 3].map(at => append(db, { type: WINDOW_REQUEST, key: `w${at}` }))
     db.prepare(`INSERT INTO owner_waits (id, need, text, card_id, pr, state, opened_at, event_id) VALUES
@@ -557,7 +557,7 @@ describe('the readings the window requests take from bus, card-record and plan',
     expect(openWaitsOfCard(db, OTHER_CARD)).toEqual([])
   })
 
-  it('card-record answers the open decision wait with the same text, and none that a row or an event closed', () => {
+  it('card answers the open decision wait with the same text, and none that a row or an event closed', () => {
     const db = bus()
     const question = 'which "one"?'
     append(db, { type: OWNER_WAIT_OPENED, key: 'q1', payload: { id: 'Q1', need: 'decision', text: question } })
@@ -571,7 +571,7 @@ describe('the readings the window requests take from bus, card-record and plan',
     expect(unclosedDecisionWaitWithText(db, question)).toBeNull()
   })
 
-  it('card-record answers the line, branch and lane of a body, and the state of a card it holds', () => {
+  it('card answers the line, branch and lane of a body, and the state of a card it holds', () => {
     const db = bus()
     const event = append(db, { type: WINDOW_REQUEST, key: 'b1' })
     db.prepare(`INSERT INTO card_bodies (card_id, admission_event_id, text, text_sha, card_line, branch, lane) VALUES (?, ?, 't', 's', '#7 x', 'feat/x', 'lane-1')`).run(CARD, event)

@@ -1,5 +1,5 @@
 {
-  "module": "pr-record",
+  "module": "pr",
   "layer": "nodes",
   "paths": [
     "scripts/nodes/review/pr-close.ts",

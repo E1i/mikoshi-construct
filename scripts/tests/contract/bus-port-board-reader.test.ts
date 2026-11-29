@@ -7,7 +7,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 const BOARD_READER = 'src/commands/board/bus.ts'
 const BOARD_ROOT = 'src/commands/board/index.ts'
 const OWNED = JSON.parse(readFileSync(path.join(ROOT, 'contract/module-files.json'), 'utf8')) as Record<string, string[]>
-const BUS_READING_MODULES = ['bus', 'card-record']
+const BUS_READING_MODULES = ['bus', 'card']
 const BUS_READING_FILES = new Set(BUS_READING_MODULES.flatMap(module => OWNED[module] ?? []))
 const FILE_OPENERS = ['node:fs', 'src/commands/cost/bus.ts']
 const SQLITE = 'node:sqlite'

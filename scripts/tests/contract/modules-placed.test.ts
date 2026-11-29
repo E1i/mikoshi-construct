@@ -13,14 +13,14 @@ interface Layer {
 const NODES = ['node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness']
 
 const TARGET_LAYERS: readonly Layer[] = [
-  { modules: ['layout', 'command-registry', 'ui', 'ports-adapters', 'ports'], ordered: true },
+  { modules: ['layout', 'command-registry', 'ui', 'ports'], ordered: true },
   { modules: ['events', 'bus'], ordered: true },
-  { modules: ['card-model', 'card-record', 'project', 'plan', 'order', 'decisions', 'session', 'model', 'quality', 'intake', 'rules', 'pr-record', 'factory-contract', 'ladder'], ordered: true },
+  { modules: ['card', 'project', 'model', 'plan', 'decisions', 'quality', 'intake', 'rules', 'pr', 'session', 'ladder'], ordered: true },
   { modules: NODES, ordered: false },
   { modules: ['cli', 'atlas', 'release', 'cost', 'window', 'board'], ordered: true },
 ]
 
-const TOOLS = ['contract-generator', 'node-laws']
+const TOOLS = ['contract-generator']
 
 interface RecordedModule {
   may_use: string[]

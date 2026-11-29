@@ -18,11 +18,11 @@ const NAMED_TABLE = /^SQL names (\w+),/
 const LINT_MS = 120_000
 
 const OWNER_OF: Record<string, string> = {
-  'scripts/nodes/review/pr-close.ts': 'pr-record',
-  'scripts/core/pr-status.ts': 'pr-record',
-  'scripts/core/pr-folds.ts': 'pr-record',
-  'scripts/nodes/review/pr-reopen.ts': 'pr-record',
-  'scripts/nodes/review/record-verdict.ts': 'pr-record',
+  'scripts/nodes/review/pr-close.ts': 'pr',
+  'scripts/core/pr-status.ts': 'pr',
+  'scripts/core/pr-folds.ts': 'pr',
+  'scripts/nodes/review/pr-reopen.ts': 'pr',
+  'scripts/nodes/review/record-verdict.ts': 'pr',
   'scripts/nodes/merge/merge-worker.ts': 'node-merge',
   'scripts/core/plan-readings.ts': 'plan',
 }
