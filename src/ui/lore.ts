@@ -370,6 +370,9 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   boardNoImplement: string
   boardHeader: (version: string, mode: string | undefined) => string
   boardTabFlow: string
+  boardModelReading: string
+  boardUiReading: string
+  boardRefreshReading: string
   boardTabBacklog: string
   boardTabServices: string
   boardFlowColumns: string[]
@@ -439,6 +442,9 @@ function andMore(rest: readonly string[]): string {
 
 const BOARD_TABS_LORE = {
   boardTabFlow: 'Flow',
+  boardModelReading: 'ghost protocol',
+  boardUiReading: 'board',
+  boardRefreshReading: 'refresh in',
   boardTabBacklog: 'Backlog',
   boardTabServices: 'Services',
   boardFlowColumns: ['planned', 'in work', 'in review', 'ready to merge'],

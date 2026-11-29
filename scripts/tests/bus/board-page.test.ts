@@ -502,8 +502,13 @@ describe('board.html', () => {
     const html = pageText(seededBus())
     const version = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../package.json'), 'utf8')) as { version: string }
     const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'))
-    expect(header).toContain(`<span>ui <b>v${readUiVersionPin().version}</b></span>`)
-    expect(header).not.toContain(`<span>ui <b>${escaped(version.version)}`)
+    expect(header).toContain(`<span>board <b>v${readUiVersionPin().version}</b></span>`)
+    expect(header).not.toContain(`<span>board <b>${escaped(version.version)}`)
+    expect(header).toMatch(/<span>ghost protocol <b>(v\d+|—)<\/b><\/span>/)
+    expect(header).toMatch(/<span>refresh in <b class="countdown" id="refresh-in">(\d+s|—)<\/b><\/span>/)
+    expect(header).not.toContain('<span>model ')
+    expect(header).not.toContain('<span>ui ')
+    expect(header).not.toContain('next in')
   })
 
   it('the logo wrapper clips the glitch instead of scrolling', () => {
@@ -674,9 +679,9 @@ describe('board.html', () => {
     const html = pageText(liveBusCopy())
     const limits = readEddiesLimits()
     const header = sectionOf(html, '<p class="kv"', '</p>')
-    expect(header).toContain(`<span>model <b>v${readModelVersion()}</b></span>`)
+    expect(header).toContain(`<span>ghost protocol <b>v${readModelVersion()}</b></span>`)
     expect(header).toMatch(/<span>written <b>[^<]+<\/b><\/span>/)
-    expect(header).toContain('<span>refresh <b>—</b><i class="countdown" id="refresh-in"></i></span>')
+    expect(header).toContain('<span>refresh in <b class="countdown" id="refresh-in">—</b></span>')
     expect(header).toMatch(/<span class="live" id="bus-live"( data-stale)?>bus (live|offline)<\/span>/)
     const services = sectionOf(html, '<h2 id="h-services">', '<div class="svc-grid">')
     expect(services).toMatch(/<span class="meta">quickhacks on the subnet · agents at work <b>\d+<\/b> · slots <b>[^<]+<\/b><\/span>/)
@@ -1519,7 +1524,7 @@ describe('board.html', () => {
     const { html, data } = projectedWithHandoff(NOW, 45_000)
     expect(boardOf(data).tickMs).toBe(45_000)
     expect(html).toContain('data-tick-ms="45000"')
-    expect(html).toContain('<span>refresh <b>45s</b><i class="countdown" id="refresh-in"></i></span>')
+    expect(html).toContain('<span>refresh in <b class="countdown" id="refresh-in">45s</b></span>')
     const board = boardWindow(html, new MemoryStorage())
     expect(board.timeouts.map(timeout => timeout.ms)).toEqual([45_000])
     const { data: faster } = projectedWithHandoff(LATER, 7_000)
@@ -1533,7 +1538,7 @@ describe('board.html', () => {
     const snapshot = boardWindow(pageText(seededBus()), new MemoryStorage())
     expect(snapshot.timeouts).toEqual([])
     const { html: projectedShell } = projectedWithHandoff(NOW, TICK_MS)
-    expect(projectedShell).toContain(`<span>refresh <b>${TICK_MS / 1000}s</b><i class="countdown" id="refresh-in"></i></span>`)
+    expect(projectedShell).toContain(`<span>refresh in <b class="countdown" id="refresh-in">${TICK_MS / 1000}s</b></span>`)
   })
 
   it('a broken board-data.js keeps the previous data and shows bus offline, the word a silent factory renders', () => {
