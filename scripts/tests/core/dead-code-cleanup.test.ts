@@ -26,7 +26,7 @@ const DELETED_TESTS = [
 
 const REGISTRIES = [
   'declarations/entries/shift.json',
-  'declarations/modules/card-record.json',
+  'declarations/modules/card.json',
   'declarations/modules/quality.json',
   'scripts/core/layer-map.json',
   'scripts/core/factory-paths.ts',
