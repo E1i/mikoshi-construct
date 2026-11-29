@@ -834,6 +834,7 @@
     "scripts/tests/core/idle-node-reads-nothing.test.ts",
     "scripts/tests/core/journals-readers.test.ts",
     "scripts/tests/core/known-violations-derived.test.ts",
+    "scripts/tests/core/last-event-id-one-home.test.ts",
     "scripts/tests/core/layer-map-one-answer.test.ts",
     "scripts/tests/core/layer-map.test.ts",
     "scripts/tests/core/merged-card-end.test.ts",
@@ -1199,6 +1200,7 @@
     "scripts/tests/supervisor/hold-until-merge-lifts.test.ts",
     "scripts/tests/supervisor/host-vitals.test.ts",
     "scripts/tests/supervisor/idle-run-sleeps.test.ts",
+    "scripts/tests/supervisor/launch-round-ends-at-the-last-sign.test.ts",
     "scripts/tests/supervisor/node-starts-from-built-entry.test.ts",
     "scripts/tests/supervisor/oneword.test.ts",
     "scripts/tests/supervisor/outside-touches-stop-lifts-on-amend.test.ts",
@@ -2756,7 +2758,6 @@
     "scripts/policy/shards.ts",
     "scripts/policy/shredder/glob.ts",
     "scripts/policy/shredder/reader.ts",
-    "scripts/policy/shredder/row.ts",
     "scripts/policy/shredder/vocabulary.ts",
     "scripts/policy/widening.ts"
   ],
