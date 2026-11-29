@@ -48,6 +48,7 @@ export interface Review {
   verdict: VerdictWord
   findings: string[]
   survivingMutations?: string[]
+  prBodyNotes?: string[]
   advice?: string[]
   session: string
   model?: string
@@ -125,18 +126,20 @@ function verdictWithoutAdvice(verdict: VerdictWord, findings: readonly string[],
 }
 
 export function reviewOf(text: string, session: string): Review {
-  const parsed = JSON.parse(text) as { verdict?: unknown, findings?: unknown, survivingMutations?: unknown, advice?: unknown }
+  const parsed = JSON.parse(text) as { verdict?: unknown, findings?: unknown, survivingMutations?: unknown, prBodyNotes?: unknown, advice?: unknown }
   if (typeof parsed.verdict !== 'string' || !VERDICTS.has(parsed.verdict))
     throw new Error(`the review of session ${session} names no verdict pass | changes`)
   if (!Array.isArray(parsed.findings) || !parsed.findings.every(finding => typeof finding === 'string'))
     throw new Error(`the review of session ${session} has no findings list of strings`)
   const findings = parsed.findings as string[]
   const marked = optionalStrings(parsed.survivingMutations, 'survivingMutations', session)
+  const notes = optionalStrings(parsed.prBodyNotes, 'prBodyNotes', session)
   const advice = optionalStrings(parsed.advice, 'advice', session)
   return {
     verdict: verdictWithoutAdvice(parsed.verdict as VerdictWord, findings, advice),
     findings,
     ...(marked === undefined ? {} : { survivingMutations: marked }),
+    ...(notes === undefined ? {} : { prBodyNotes: notes }),
     ...(advice === undefined ? {} : { advice }),
     session,
   }
@@ -177,6 +180,8 @@ function depthLines(lease: Lease, plan: ReviewPlan): string[] {
 }
 
 const SURVIVING_MUTATIONS_LINE = 'survivingMutations is optional: list only the findings that are a surviving mutation with no behaviour defect. A finding outside it counts as a defect.'
+
+export const PR_BODY_NOTES_LINE = 'prBodyNotes is optional: list only the findings about the body of the pull request itself, such as a missing measurement or count line, repeated exactly. When every finding is in survivingMutations or prBodyNotes, the bus records the verdict as pass and files them all as one tail card at p1; a behaviour defect keeps changes and files nothing.'
 
 export const ADVICE_LINE = 'Only a defect of code, tests or the contract makes the verdict changes. A finding only on the description of the pull request, the changeset or the prose of the card is advice: keep it in findings and repeat it exactly in advice; when every finding is advice the bus records the verdict as pass with the findings kept.'
 
@@ -261,8 +266,9 @@ export function reviewPrompt(lease: Lease, plan: ReviewPlan, tree: string, verdi
     ...witnessLines(lease, proven),
     ...busFindingLines(plan),
     VERDICT_ENDS_LINE,
-    `Finish by writing ${verdictPath} as JSON: {"verdict": "pass" | "changes", "findings": ["one finding per string"], "survivingMutations": ["a finding string, repeated exactly"], "advice": ["a finding string, repeated exactly"]}.`,
+    `Finish by writing ${verdictPath} as JSON: {"verdict": "pass" | "changes", "findings": ["one finding per string"], "survivingMutations": ["a finding string, repeated exactly"], "prBodyNotes": ["a finding string, repeated exactly"], "advice": ["a finding string, repeated exactly"]}.`,
     SURVIVING_MUTATIONS_LINE,
+    PR_BODY_NOTES_LINE,
     REVIEW_BAR_LINE,
     ADVICE_LINE,
   ].join('\n')

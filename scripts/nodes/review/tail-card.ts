@@ -45,7 +45,7 @@ export interface TailParent {
 export function mutationOnlyFindings(review: Review): string[] | null {
   if (review.findings.length === 0)
     return null
-  const marked = new Set((review.survivingMutations ?? []).map(finding => finding.trim()))
+  const marked = new Set([...(review.survivingMutations ?? []), ...(review.prBodyNotes ?? [])].map(finding => finding.trim()))
   return review.findings.every(finding => marked.has(finding.trim())) ? [...review.findings] : null
 }
 
@@ -86,7 +86,7 @@ export function tailCardText(id: number, parent: TailParent, tail: Tail): string
     `who: ${parent.who}`,
     `priority: ${TAIL_PRIORITY}`,
     '',
-    `${tailOrigin(tail)} recorded pass because every finding was a surviving mutation (D-638). Kill each one with a test; the findings, word for word:`,
+    `${tailOrigin(tail)} recorded pass because every finding was a surviving mutation or a note on the pull request body (D-638). Kill each surviving mutation with a test and settle each body note through the pull request body; the findings, word for word:`,
     '',
     ...tail.findings.map(finding => `- ${finding}`),
     '',
