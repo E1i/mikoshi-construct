@@ -141,6 +141,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'layout': [
     `${FACTORY_ROOT}/core/built-entry.ts`,
     `${FACTORY_ROOT}/core/factory-paths.ts`,
+    `${FACTORY_ROOT}/core/factory-paths-tail.ts`,
     `${FACTORY_ROOT}/core/generated-files.ts`,
     `${FACTORY_ROOT}/core/declarations.ts`,
     `${FACTORY_ROOT}/core/declared-events.ts`,
@@ -280,6 +281,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/report.ts`,
     `${FACTORY_ROOT}/core/import-closure.ts`,
     `${FACTORY_ROOT}/core/cadence.ts`,
+    `${FACTORY_ROOT}/core/window-live.ts`,
     `${FACTORY_ROOT}/intake/witness-fields-backfill.ts`,
     `${FACTORY_ROOT}/window/eddies-measure.ts`,
     `${FACTORY_ROOT}/window/handoff-check.ts`,

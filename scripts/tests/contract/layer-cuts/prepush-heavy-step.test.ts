@@ -6,15 +6,15 @@ import { throughQueue } from '../../../ci/prepush.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const PREPUSH = 'scripts/ci/prepush.ts'
+const PREPUSH_ENTRY = 'scripts/ci/prepush-entry.ts'
 const LOCK_IMPORT = /from '[^']*quality\/lock\.js'/
-const ENTRY_GUARD = /^if \(process\.argv\[1\] === import\.meta\.filename\)/
 const FULL_RUN: Run = { kind: 'full', why: 'fixture' }
 const LAYER_RUN: Run = { kind: 'layers', layers: [], tests: [] }
 const QUEUED = 3
 const DIRECT = 4
 
-function sourceLines(): string[] {
-  return readFileSync(path.join(REPO, PREPUSH), 'utf8').split('\n')
+function sourceLines(file = PREPUSH): string[] {
+  return readFileSync(path.join(REPO, file), 'utf8').split('\n')
 }
 
 describe('throughQueue takes the machine lock from the pre-push entry, not from a default', () => {
@@ -26,13 +26,11 @@ describe('throughQueue takes the machine lock from the pre-push entry, not from 
     expect(declaration).not.toMatch(/queue[^,)]*=/)
   })
 
-  it('heavyStep is named only in the entry block of prepush.ts', () => {
-    const lines = sourceLines()
-    const guard = lines.findIndex(line => ENTRY_GUARD.test(line))
-    expect(guard).toBeGreaterThan(0)
-    const named = lines.flatMap((line, at) => /\bheavyStep\b/.test(line) && !LOCK_IMPORT.test(line) ? [at] : [])
-    expect(named.length).toBeGreaterThan(0)
-    expect(named.filter(at => at < guard)).toEqual([])
+  it('heavyStep is named only in the pre-push entry, and prepush.ts imports no lock', () => {
+    expect(sourceLines().filter(line => /\bheavyStep\b/.test(line) || LOCK_IMPORT.test(line))).toEqual([])
+    const entry = sourceLines(PREPUSH_ENTRY)
+    expect(entry.some(line => LOCK_IMPORT.test(line))).toBe(true)
+    expect(entry.some(line => /processParts\(heavyStep\)/.test(line))).toBe(true)
   })
 
   it('a full run goes through the queue it is given, a layered run does not', async () => {

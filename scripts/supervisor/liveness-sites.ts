@@ -2,11 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
 
-export const SILENT_MS = 20 * 60_000
-
-export function beatsLive(ts: string, nowMs: number): boolean {
-  return nowMs - Date.parse(ts) <= SILENT_MS
-}
+export { beatsLive, SILENT_MS } from '../core/cadence.js'
 
 export const KNOWN_LIVENESS_SITES = FACTORY_RUNTIME.knownLivenessSites
 export const LIVENESS_JUDGE = FACTORY_RUNTIME.livenessJudge
