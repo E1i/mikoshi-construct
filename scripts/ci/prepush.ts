@@ -23,7 +23,7 @@ import { heavyStep } from '../quality/lock.js'
 import { branchCardRuns } from './card-runs.js'
 import { processMutationGate } from './gate-mutations.js'
 import { GATE_RUN_SPOOL, modeOfArgs, recordGateRun, sourceOf, touchesModuleFiles } from './gate-runs.js'
-import { isTest, NARROW_WHY, narrowRun, NO_BASE, reverseGraph, sessionRun } from './layers.js'
+import { isTest, NO_BASE, reverseGraph, sessionRun } from './layers.js'
 import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
 import { baseTextOf, cruise, lastGreenMain, readTest, runSummary } from './select.js'
@@ -119,7 +119,6 @@ export interface Selection {
   changed: readonly string[]
   run: LayeredRun
   why: string
-  reach?: number | null
   skipped?: SessionSkips
 }
 
@@ -128,17 +127,9 @@ export function sessionSelection(changed: readonly string[], graph: Graph, testT
   return { changed, run: withCardRuns(session.run, reading, graph), why: session.why }
 }
 
-export function reachCount(reach: () => Selection): number | null {
-  try {
-    return reach().run.tests.length
-  }
-  catch {
-    return null
-  }
-}
-
-export function narrowSelection(changed: readonly string[], graph: Graph, witnesses: readonly string[], reach: number | null, map?: LayerMap): Selection {
-  return { changed, run: narrowRun(changed, graph, witnesses, map), why: NARROW_WHY, reach }
+function withWitnesses(selection: Selection, witnesses: readonly string[], graph: Graph): Selection {
+  const present = [...selection.run.tests, ...witnesses].filter(test => graph.has(test))
+  return { ...selection, run: { ...selection.run, tests: [...new Set(present)].sort() } }
 }
 
 export const SESSION_SLOW_TESTS: readonly string[] = [
@@ -198,14 +189,8 @@ export function skippedLines(skipped: SessionSkips | undefined): string[] {
 }
 
 export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS, base: BaseText = NO_BASE): Selection {
-  const reach = reachCount(() => sessionSelection(changed, graph, testText, card?.reading ?? null, map, base))
-  const narrow = narrowSelection(changed, graph, card?.witnesses ?? [], reach, map)
-  return card === null ? narrow : sessionSkips(narrow, graph, card, lists)
-}
-
-export function reachLine(narrow: number, reach: number | null): string {
-  const would = reach === null ? 'the reach selection could not be counted' : `the reach selection would have picked ${reach}`
-  return `prepush: the narrow selection picked ${narrow} test files; ${would}.`
+  const selected = withWitnesses(sessionSelection(changed, graph, testText, card?.reading ?? null, map, base), card?.witnesses ?? [], graph)
+  return card === null ? selected : sessionSkips(selected, graph, card, lists)
 }
 
 export const NO_TESTS: Verdict = { kind: 'green', ran: 0 }
@@ -238,7 +223,7 @@ export type GateOutcome = Pick<GateRun, 'mode' | 'reason' | 'seconds' | 'tests'>
 export async function testStep(selection: Selection, suite: Suite): Promise<number> {
   const { changed, run, why } = selection
   suite.log(`prepush: the gate runs ${why}; ${FULL_RUN_IS_CI}.`)
-  suite.log(selection.reach === undefined ? runSummary(run) : reachLine(run.tests.length, selection.reach))
+  suite.log(runSummary(run))
   skippedLines(selection.skipped).forEach(line => suite.log(line))
   return throughQueue(run, async () => {
     const started = Date.now()

@@ -316,6 +316,8 @@ function withTests(run: LayeredRun, added: readonly string[]): LayeredRun {
   return added.length === 0 ? run : { kind: 'layers', layers: run.layers, tests: [...new Set([...run.tests, ...added])].sort() }
 }
 
+export const LAYERS_WHY = 'the layers the change reaches'
+
 export function sessionRun(given: readonly string[], graph: Graph, testText: (test: string) => string, map: LayerMap = repositoryLayerMap(), base: BaseText = NO_BASE): SessionRun {
   const texts = new Map<string, string>()
   const moduleText = (module: string): string => texts.get(module) ?? texts.set(module, testText(module)).get(module)!
@@ -324,7 +326,7 @@ export function sessionRun(given: readonly string[], graph: Graph, testText: (te
   const derived = generatorTests(given.filter(file => !edits.has(file)), graph, packageScripts)
   const whole = selectRun(given, graph, moduleText, map, base)
   if (whole.kind === 'layers')
-    return { run: withTests(whole, derived), why: 'the layers the change reaches' }
+    return { run: withTests(whole, derived), why: LAYERS_WHY }
   const layers = new Set<string>()
   const tests = new Set<string>(derived)
   for (const file of given) {
@@ -338,17 +340,6 @@ export function sessionRun(given: readonly string[], graph: Graph, testText: (te
     }
   }
   return { run: { kind: 'layers', layers: [...layers].sort(), tests: [...tests].sort() }, why: `the covering tests of each path in place of the full run CI keeps: ${whole.why}` }
-}
-
-export const NARROW_WHY = 'the tests that import a changed file directly, the changed tests and the card\'s witness tests'
-
-export function narrowRun(changed: readonly string[], graph: Graph, witnesses: readonly string[], map: LayerMap = repositoryLayerMap()): LayeredRun {
-  const reverse = reverseGraph(graph)
-  const importers = changed.flatMap(file => reverse.get(file) ?? []).filter(isTest)
-  const own = changed.filter(file => isTest(file) && graph.has(file))
-  const named = witnesses.filter(test => graph.has(test))
-  const layers = [...new Set(changed.flatMap(file => layersInOf(map, file)))].sort()
-  return { kind: 'layers', layers, tests: [...new Set([...importers, ...own, ...named])].sort() }
 }
 
 export function windowGate(changed: readonly string[], graph: Graph, testText: (test: string) => string, base: BaseText = NO_BASE): Run {
