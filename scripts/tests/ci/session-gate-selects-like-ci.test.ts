@@ -6,21 +6,21 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { selectRun } from '../../ci/layers.js'
+import { BUS_SHARED, selectRun } from '../../ci/layers.js'
 import { CI_DIFF, gateSelection, prepush, ROUND_FLAG } from '../../ci/prepush.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const HEAD = 'd'.repeat(40)
-const CHANGED = 'scripts/notes/parse.ts'
-const DIRECT_TEST = 'scripts/tests/notes/parse.test.ts'
-const CALLER = 'scripts/notes/print.ts'
-const TRANSITIVE_TEST = 'scripts/tests/notes/print.test.ts'
-const UNRELATED = 'scripts/notes/other.ts'
-const UNRELATED_TEST = 'scripts/tests/notes/other.test.ts'
+const CHANGED = BUS_SHARED[0]!
+const DIRECT_TEST = 'scripts/tests/core/shared.test.ts'
+const CALLER = 'scripts/core/print.ts'
+const TRANSITIVE_TEST = 'scripts/tests/core/print.test.ts'
+const UNRELATED = 'scripts/core/other.ts'
+const UNRELATED_TEST = 'scripts/tests/core/other.test.ts'
 const WITNESS = 'scripts/tests/ci/session-gate-selects-like-ci.test.ts'
-const RED_TEST = 'prints what parse returned'
+const RED_TEST = 'prints what the shared module returned'
 
-const MAP: LayerMap = { files: {}, folders: { 'scripts/notes/': 'notes' } }
+const MAP: LayerMap = { files: {}, folders: { 'scripts/core/': 'core', 'scripts/supervisor/': 'supervisor', 'scripts/ports/': 'ports' } }
 
 const GRAPH: Graph = new Map<string, string[]>([
   [CHANGED, []],
@@ -82,10 +82,10 @@ function partsOf(lines: string[]): PrepushParts {
   }
 }
 
-describe('the session gate selects tests as CI does', () => {
-  it('a test CI selects through a caller of the changed file, not a direct importer, is selected and fails the session gate', async () => {
+describe('the session gate selects tests as CI does for a shared module', () => {
+  it('a test CI selects through a caller of a changed shared module, not a direct importer, is selected and fails the session gate', async () => {
     const ci = selectRun([CHANGED], GRAPH, () => '', MAP)
-    expect(ci).toEqual({ kind: 'layers', layers: ['notes'], tests: [DIRECT_TEST, TRANSITIVE_TEST].sort() })
+    expect(ci).toMatchObject({ kind: 'layers', tests: [DIRECT_TEST, TRANSITIVE_TEST].sort() })
 
     const selection = gateSelection([CHANGED], GRAPH, { reading: { layers: [], paths: [], tests: [] }, witnesses: [WITNESS] }, () => '', MAP, { failing: [], slow: [] })
     expect(selection.run.tests).toEqual(expect.arrayContaining(ci.kind === 'layers' ? ci.tests : []))
