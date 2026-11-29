@@ -834,6 +834,7 @@
     "scripts/tests/core/idle-node-reads-nothing.test.ts",
     "scripts/tests/core/journals-readers.test.ts",
     "scripts/tests/core/known-violations-derived.test.ts",
+    "scripts/tests/core/last-event-id-one-home.test.ts",
     "scripts/tests/core/layer-map-one-answer.test.ts",
     "scripts/tests/core/layer-map.test.ts",
     "scripts/tests/core/merged-card-end.test.ts",
