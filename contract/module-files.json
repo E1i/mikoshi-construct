@@ -1159,6 +1159,7 @@
     "scripts/tests/quality/lock.test.ts",
     "scripts/tests/quality/machine-load.test.ts",
     "scripts/tests/quality/no-real-time-waits.test.ts",
+    "scripts/tests/quality/worker-grant-machine-law.test.ts",
     "scripts/tests/release/cancel-run.test.ts",
     "scripts/tests/release/changesets.test.ts",
     "scripts/tests/release/consumer-smoke.test.ts",
