@@ -58,6 +58,13 @@ export function sampledMachineTable(): ProcessTable {
   return new SampledProcessTable(new OsProcessTable(), machineProcessesWriter())
 }
 
+export function sampledEveryTick(table: ProcessTable, pause: () => Promise<unknown>): () => Promise<unknown> {
+  return async () => {
+    table.snapshot()
+    return pause()
+  }
+}
+
 export function snapshotIdentities(table: ProcessTable = new StoredProcessTable(machineProcesses())): { ownIdentity: () => ProcessIdentity | null, identityOf: IdentityReader } {
   return { ownIdentity: () => ownIdentity(table), identityOf: tableIdentity(table) }
 }

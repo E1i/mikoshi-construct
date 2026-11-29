@@ -6733,8 +6733,9 @@
           "SampledProcessTable": "class SampledProcessTable implements ProcessTable { constructor(private readonly source: ProcessTable, private readonly store: (at: Date, rows: readonly StoredProcessRow[]) => void, private readonly now: () => number = Date.now, private readonly reuseMs: number = REUSED_SAMPLE_MS); snapshot(): ProcessSnapshot; clientCwds(): ProcessCwds; cpuSample(): string }",
           "SpawnedGroup": "type SpawnedGroup = 'leads-its-group' | 'joins-the-spawner'",
           "StoredProcessRow": "interface StoredProcessRow { pid: number; ppid: number; pgid: number; lstart: string; args: string; }",
-          "StoredProcessTable": "class StoredProcessTable implements ProcessTable { constructor(private readonly stored: StoredProcesses, client: ClientProcessNames = NO_CLIENT_NAMED, private readonly now: () => number = Date.now); snapshot(): ProcessSnapshot; clientCwds(): ProcessCwds; cpuSample(): string }",
-          "StoredProcesses": "interface StoredProcesses { read: () => unknown; freshMs: number; }"
+          "StoredProcessTable": "class StoredProcessTable implements ProcessTable { constructor(private readonly stored: StoredProcesses, client: ClientProcessNames = NO_CLIENT_NAMED, private readonly now: () => number = Date.now); snapshot(): ProcessSnapshot; taken(): TakenSnapshot; clientCwds(): ProcessCwds; cpuSample(): string }",
+          "StoredProcesses": "interface StoredProcesses { read: () => unknown; freshMs: number; }",
+          "TakenSnapshot": "interface TakenSnapshot { snapshot: ProcessSnapshot; atMs: number | null; }"
         }
       },
       "scripts/ports/prompt-store.ts": {

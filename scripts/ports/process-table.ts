@@ -154,18 +154,27 @@ function rowStored(value: unknown): ProcessRow | null {
   return { pid: row.pid, ppid: row.ppid, pgid: row.pgid, started: row.lstart, command: row.args }
 }
 
-function snapshotStored(stored: unknown, nowMs: number, freshMs: number): ProcessSnapshot {
+export interface TakenSnapshot {
+  snapshot: ProcessSnapshot
+  atMs: number | null
+}
+
+function unreadable(reason: string): TakenSnapshot {
+  return { snapshot: { readable: false, reason }, atMs: null }
+}
+
+function snapshotStored(stored: unknown, nowMs: number, freshMs: number): TakenSnapshot {
   if (stored === null || stored === undefined)
-    return { readable: false, reason: 'no process snapshot: the supervisor has not written one' }
+    return unreadable('no process snapshot: the supervisor has not written one')
   const { at, rows } = stored as { at?: unknown, rows?: unknown }
   const atMs = typeof at === 'string' ? Date.parse(at) : Number.NaN
   const read = Array.isArray(rows) ? rows.map(rowStored) : null
   if (Number.isNaN(atMs) || read === null || read.includes(null))
-    return { readable: false, reason: 'the stored process snapshot is malformed' }
+    return unreadable('the stored process snapshot is malformed')
   const ageMs = nowMs - atMs
   if (ageMs > freshMs)
-    return { readable: false, reason: `the process snapshot taken at ${at as string} is ${Math.round(ageMs / 1000)}s old, past the ${freshMs / 1000}s of two ticks, so no row of it is current` }
-  return { readable: true, rows: read as ProcessRow[] }
+    return unreadable(`the process snapshot taken at ${at as string} is ${Math.round(ageMs / 1000)}s old, past the ${freshMs / 1000}s of two ticks, so no row of it is current`)
+  return { snapshot: { readable: true, rows: read as ProcessRow[] }, atMs }
 }
 
 export interface StoredProcesses {
@@ -181,6 +190,10 @@ export class StoredProcessTable implements ProcessTable {
   }
 
   snapshot(): ProcessSnapshot {
+    return this.taken().snapshot
+  }
+
+  taken(): TakenSnapshot {
     return snapshotStored(this.stored.read(), this.now(), this.stored.freshMs)
   }
 

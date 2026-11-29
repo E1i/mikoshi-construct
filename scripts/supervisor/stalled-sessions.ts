@@ -273,6 +273,10 @@ export function stopSessionIn(table: ProcessTable, end: (pid: number) => void = 
   }
 }
 
+export function snapshotSessionPorts(table: ProcessTable = new StoredProcessTable(machineProcesses())): { stop: StopSession, pulseOf: PulseOf } {
+  return { stop: stopSessionIn(table), pulseOf: pulseIn(table) }
+}
+
 function treeOfCard(db: DatabaseSync, cardId: number): string | null {
   const started = events(db, { types: [CARD_STARTED], card: cardId, valid: true, newestFirst: true }).find(start => typeof start.data?.worktree === 'string')
   return (started?.data?.worktree ?? null) as string | null
@@ -332,10 +336,11 @@ export class StalledSessions {
     this.overTime = ports.overTime ?? new RoundOverTime(db, clock, actionInCardTree(db, clock))
     this.lines = ports.lines ?? NO_PROGRESS_LINES
     this.spendOf = ports.spendOf ?? spendInCardTree(db)
-    this.stop = ports.stop ?? stopSessionIn(new StoredProcessTable(machineProcesses()))
+    const snapshot = snapshotSessionPorts()
+    this.stop = ports.stop ?? snapshot.stop
     this.save = ports.save ?? saveCardTreeIn(db)
     this.prefix = ports.prefix ?? ''
-    this.pulseOf = ports.pulseOf ?? pulseIn(new StoredProcessTable(machineProcesses()))
+    this.pulseOf = ports.pulseOf ?? snapshot.pulseOf
     this.undriven = new UndrivenSessions(db, ports.trees, this.prefix)
   }
 

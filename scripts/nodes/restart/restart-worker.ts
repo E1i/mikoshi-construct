@@ -134,7 +134,7 @@ export function launchSwitchedOn(busDir: string): boolean {
 
 async function main(): Promise<number> {
   const busDir = defaultBusDir()
-  return runRestartWorker(process.argv.slice(2), { busPath: defaultBusPath(), processes: snapshotProcesses(machineProcesses(), 'gone'), launchSwitchedOn: () => launchSwitchedOn(busDir), session: randomUUID(), pause: sleep })
+  return runRestartWorker(process.argv.slice(2), { busPath: defaultBusPath(), processes: snapshotProcesses(machineProcesses()), launchSwitchedOn: () => launchSwitchedOn(busDir), session: randomUUID(), pause: sleep })
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -1,3 +1,4 @@
+import type { ChainRow } from '../../core/chain.js'
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -5,13 +6,17 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { excludedCommandsWritten, PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_PROCESSES_FILE, machineProcesses, machineProcessesWriter, PROCESSES_FRESH_MS } from '../../core/machine-sessions.js'
+import { LISTING_COMMAND } from '../../core/process-listing.js'
+import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { psPgid, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { commandLineOf, launchStillRuns, snapshotProcesses } from '../../nodes/restart/chain-process.js'
+import { chainProcess, commandLineOf, launchStillRuns, NotListedYet, snapshotProcesses, stopChain } from '../../nodes/restart/chain-process.js'
 import { osDescendants } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable, OsProcessTable, parseListing, rowOf, spawnedIdentity, StoredProcessTable, storedRowsOf, userProcessCount } from '../../ports/process-table.js'
 import { nodeSupply } from '../../supervisor/composition.js'
-import { sampledMachineTable } from '../../supervisor/recorded-worker.js'
+import { sampledEveryTick, sampledMachineTable } from '../../supervisor/recorded-worker.js'
+import { snapshotSessionPorts } from '../../supervisor/stalled-sessions.js'
 import { outsideOwnGroup } from '../../supervisor/supervisor.js'
+import { claudeClient } from '../client/claude-client.js'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -164,12 +169,12 @@ describe('the callers read facts from the port', () => {
   })
 })
 
-function countingListing(rows: string): { searchPath: string, calls: () => number } {
+function countingListing(rows: string): { searchPath: string, calls: (form?: string) => number } {
   const dir = mkdtempSync(path.join(tmpdir(), 'process-table-counted-'))
   const log = path.join(dir, 'calls.log')
   writeFileSync(path.join(dir, 'ps'), `#!/bin/sh\necho "ps $*" >> '${log}'\nprintf '%s\\n' ${rows}\n`)
   chmodSync(path.join(dir, 'ps'), 0o755)
-  return { searchPath: `${dir}${path.delimiter}${process.env.PATH}`, calls: () => existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(line => line !== '').length : 0 }
+  return { searchPath: `${dir}${path.delimiter}${process.env.PATH}`, calls: (form = 'ps ') => existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(line => line.startsWith(form)).length : 0 }
 }
 
 function machineProcessTable(dir?: () => string): StoredProcessTable {
@@ -182,6 +187,7 @@ function listingLine(pid: number, ppid: number, pgid: number, command: string): 
 
 describe('the process table is read once per tick by the supervisor', () => {
   it('with the snapshot present a full node tick spawns no ps', () => {
+    const bus = path.join(mkdtempSync(path.join(tmpdir(), 'process-table-bus-')), 'bus.db')
     const machine = mkdtempSync(path.join(tmpdir(), 'process-table-machine-'))
     const spawned = deadPid()
     const listing = countingListing([listingLine(process.pid, 1, 4100, 'node worker --bus x'), listingLine(4200, process.pid, 4200, 'sh card-session s-1')].join(' '))
@@ -191,22 +197,26 @@ describe('the process table is read once per tick by the supervisor', () => {
     const sampled = sampledMachineTable()
     expect(sampled.snapshot().readable).toBe(true)
     expect(sampled.snapshot().readable).toBe(true)
-    expect(listing.calls()).toBe(1)
+    expect(listing.calls(LISTING_COMMAND)).toBe(1)
+    expect(listing.calls('ps -U')).toBe(0)
     expect(existsSync(path.join(machine, MACHINE_PROCESSES_FILE))).toBe(true)
+    const sampledBefore = listing.calls()
 
     const supply = nodeSupply()
     expect(supply.ownIdentity!()).toEqual({ pid: process.pid, pgid: 4100, lstart: new Date('Sat Nov 8 04:21:20 2026').toISOString() })
     expect(supply.identityOf!(4200)?.pgid).toBe(4200)
     expect(supply.identityOf!(spawned)).toBeNull()
-    expect(snapshotProcesses(machineProcesses(), 'not-known-yet').commandLine(4200)).toBe('sh card-session s-1')
-    expect(launchStillRuns({ pgid: spawned, session: 's-2' }, snapshotProcesses(machineProcesses(), 'not-known-yet'))).toBe(true)
-    expect(snapshotProcesses(machineProcesses(), 'gone').commandLine(spawned)).toBeNull()
+    expect(snapshotProcesses(machineProcesses()).commandLine(4200)).toBe('sh card-session s-1')
+    expect(launchStillRuns({ pgid: spawned, session: 's-2' }, snapshotProcesses(machineProcesses()))).toBe(true)
+    expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: spawned, leader: spawned, boundary: 0, state: 'running' }, snapshotProcesses(machineProcesses()))).toBe('unknown')
+    expect(realAnswererTools(claudeClient, bus).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
+    expect(snapshotSessionPorts().pulseOf('s-1')).toBe('4200')
     expect(psPgid(4200)).toBe(4200)
     expect(ShiftCardStarter.prototype.identify(spawned)?.pgid).toBe(spawned)
     expect(spawnedIdentity(machineProcessTable(), 'joins-the-spawner')(spawned)?.pgid).toBe(4100)
     expect(osDescendants().table.snapshot().readable).toBe(true)
 
-    expect(listing.calls()).toBe(1)
+    expect(listing.calls()).toBe(sampledBefore)
   })
 
   it('a snapshot older than two ticks reads unknown not dead', () => {
@@ -224,8 +234,9 @@ describe('the process table is read once per tick by the supervisor', () => {
     expect(stored.snapshot().readable).toBe(false)
 
     vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
-    expect(() => snapshotProcesses(machineProcesses(), 'gone').commandLine(4200)).toThrow('the process table could not be read')
-    expect(launchStillRuns({ pgid: 4200, session: 'another-session' }, snapshotProcesses(machineProcesses(), 'not-known-yet'))).toBe(true)
+    expect(() => snapshotProcesses(machineProcesses()).commandLine(4200)).toThrow(NotListedYet)
+    expect(launchStillRuns({ pgid: 4200, session: 'another-session' }, snapshotProcesses(machineProcesses()))).toBe(true)
+    expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: 4200, leader: 4200, boundary: 0, state: 'running' }, snapshotProcesses(machineProcesses()))).toBe('unknown')
     expect(nodeSupply().identityOf!(4200)).toBeNull()
   })
 
@@ -235,5 +246,45 @@ describe('the process table is read once per tick by the supervisor', () => {
     writeFileSync(path.join(machine, MACHINE_PROCESSES_FILE), JSON.stringify({ at: new Date().toISOString(), rows: [{ pid: 'x' }] }))
     expect(machineProcessTable(() => machine).snapshot()).toEqual({ readable: false, reason: 'the stored process snapshot is malformed' })
     expect(commandLineOf(4200, machineProcessTable(() => machine))).toBeNull()
+  })
+})
+
+describe('a pid no snapshot lists is unknown until a later snapshot still lacks it', () => {
+  const chain = (pid: number): ChainRow => ({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid, leader: pid, boundary: 0, state: 'running' })
+
+  it('a chain leader started after the snapshot is unknown, not gone, and gone once a later snapshot lacks it', () => {
+    const machine = mkdtempSync(path.join(tmpdir(), 'process-table-later-'))
+    const write = machineProcessesWriter(() => machine)
+    const rows = storedRowsOf([{ pid: 4200, ppid: 1, pgid: 4200, started: 'Sat Nov 8 04:21:20 2026', command: 'sh /shift/lane-1' }])
+    let now = Date.parse('2026-11-29T10:00:00.000Z')
+    write(new Date(now), rows)
+    const table = snapshotProcesses(machineProcesses(() => machine), () => now)
+
+    expect(chainProcess(chain(4300), table)).toBe('unknown')
+    expect(launchStillRuns({ pgid: 4300, session: '/shift/lane-1' }, table)).toBe(true)
+    expect(() => stopChain(chain(4300), table)).toThrow('not in the process snapshot yet')
+    now += 1_000
+    expect(chainProcess(chain(4300), table)).toBe('unknown')
+    write(new Date(now + 1_000), rows)
+    now += 2_000
+    expect(chainProcess(chain(4300), table)).toBe('gone')
+    expect(launchStillRuns({ pgid: 4300, session: '/shift/lane-1' }, table)).toBe(false)
+    expect(chainProcess(chain(4200), table)).toBe('live')
+  })
+
+  it('the supervisor samples the table on every tick before it pauses', async () => {
+    let sampled = 0
+    let paused = 0
+    const table = { snapshot: () => {
+      sampled += 1
+      return { readable: true as const, rows: [] }
+    }, clientCwds: () => ({ kind: 'listed' as const, cwds: [] }), cpuSample: () => '' }
+    const pause = sampledEveryTick(table, async () => {
+      paused += 1
+    })
+
+    await pause()
+    await pause()
+    expect({ sampled, paused }).toEqual({ sampled: 2, paused: 2 })
   })
 })

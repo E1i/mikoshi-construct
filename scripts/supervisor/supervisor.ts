@@ -38,7 +38,7 @@ import { HOST_VITALS, lastProcessBeats, ownStart, retiredRowsLines, retirePrevio
 import { expectedRunning, LivenessJudge, processName, recordSupervisorSilent, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from './liveness-judge.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
-import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, recordedPidLives, runningAs, sampledMachineTable, tableIdentity } from './recorded-worker.js'
+import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, recordedPidLives, runningAs, sampledEveryTick, sampledMachineTable, tableIdentity } from './recorded-worker.js'
 import { busShadowProblems, startReviewWorker } from './review-bg.js'
 import { NOTHING_RECORDED, recordedThenSent, RESTART_WHY, signal, signalLog, stopSending } from './signal-sent.js'
 import { stampLogOutput } from './stamp.js'
@@ -897,7 +897,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
       snapshot: new BusSnapshot({ db, busPath, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
       relaunch: { busDir, generation: installedGeneration(), start: starts.supervisor },
       print: line => console.log(line),
-      pause: async () => sleep(CHECK_MS, table.snapshot()),
+      pause: sampledEveryTick(table, async () => sleep(CHECK_MS)),
     })
     return 0
   }

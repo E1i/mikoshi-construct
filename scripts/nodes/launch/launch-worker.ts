@@ -238,7 +238,7 @@ export class LaunchNode extends Node<LaunchStep> {
     super('launch', { db: launchParts.db, clock: launchParts.clock, session: launchParts.session, mode: launchParts.mode, env: launchParts.env, silentMs: launchParts.silentMs })
     this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: this.suppliedCards })
     this.starters = { cheap: launchParts.starter, ladder: launchParts.ladder }
-    this.processes = launchParts.processes ?? snapshotProcesses(machineProcesses(), 'not-known-yet')
+    this.processes = launchParts.processes ?? snapshotProcesses(machineProcesses())
     this.pidAlive = launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true)
     this.lanes = launchParts.lanes ?? repositoryLanes(process.cwd())
     this.machine = launchParts.machine ?? machineSessions(isAlive)
