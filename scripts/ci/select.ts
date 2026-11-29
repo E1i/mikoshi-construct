@@ -1,5 +1,5 @@
 import type { CiRuns } from '../ports/ci-reading.js'
-import type { Graph, Run } from './layers.js'
+import type { BaseText, Graph, Run } from './layers.js'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -96,9 +96,25 @@ function git(args: readonly string[]): string {
   return processGit.read(REPO_ROOT, args)
 }
 
-function treeChanges(): string[] {
-  const base = lastGreenMain(git, new GhCiRuns()).sha
-  return changedPathsOf(git(['diff', '--name-only', base]), git(['ls-files', '--others', '--exclude-standard']))
+export function baseTextOf(read: Git, rev: string): BaseText {
+  return (file) => {
+    try {
+      return read(['show', `${rev}:${file}`])
+    }
+    catch {
+      return null
+    }
+  }
+}
+
+export const BASE_FLAG = '--base'
+export const CI_BASE = 'HEAD^1'
+
+export function baseRevOf(args: readonly string[]): { rev: string, rest: string[] } {
+  const at = args.indexOf(BASE_FLAG)
+  if (at === -1 || args[at + 1] === undefined)
+    return { rev: CI_BASE, rest: args.filter(arg => arg !== BASE_FLAG) }
+  return { rev: args[at + 1]!, rest: args.filter((_, index) => index !== at && index !== at + 1) }
 }
 
 export function readTest(test: string): string {
@@ -106,15 +122,17 @@ export function readTest(test: string): string {
 }
 
 function windowMain(): void {
-  const changed = treeChanges()
-  console.log(windowLines(reportedRun(changed.length === 0 ? windowGate([], new Map(), () => '') : windowGate(changed, cruise(), readTest))))
+  const base = lastGreenMain(git, new GhCiRuns()).sha
+  const changed = changedPathsOf(git(['diff', '--name-only', base]), git(['ls-files', '--others', '--exclude-standard']))
+  console.log(windowLines(reportedRun(changed.length === 0 ? windowGate([], new Map(), () => '') : windowGate(changed, cruise(), readTest, baseTextOf(git, base)))))
 }
 
 function main(): void {
   if (process.argv.includes('--window'))
     return windowMain()
-  const changed = pathsOf(process.argv.slice(2), () => readFileSync(0, 'utf8'))
-  const run = reportedRun(changed.length === 0 ? selectRun([], new Map(), () => '') : selectRun(changed, cruise(), readTest))
+  const { rev, rest } = baseRevOf(process.argv.slice(2))
+  const changed = pathsOf(rest, () => readFileSync(0, 'utf8'))
+  const run = reportedRun(changed.length === 0 ? selectRun([], new Map(), () => '') : selectRun(changed, cruise(), readTest, undefined, baseTextOf(git, rev)))
   console.log(runSummary(run))
   if (process.env.GITHUB_OUTPUT)
     appendFileSync(process.env.GITHUB_OUTPUT, `${outputLines(run)}liveness=${livenessApplies(changed)}\n`)

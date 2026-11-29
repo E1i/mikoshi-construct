@@ -2059,6 +2059,7 @@
       ],
       "exits": [],
       "flags": [
+        "base",
         "config",
         "exclude-standard",
         "name-only",
@@ -2309,6 +2310,7 @@
       ],
       "exits": [],
       "flags": [
+        "base",
         "config",
         "exclude-standard",
         "name-only",
