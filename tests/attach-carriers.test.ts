@@ -60,6 +60,28 @@ describe('the carried commands read the attach record when there is no construct
   })
 })
 
+const PROBE_SKILL_TEMPLATE = 'templates/ai/claude/_claude/skills/probe/SKILL.md'
+const PROBE_SKILL_OWN = '.claude/skills/probe/SKILL.md'
+
+const HOST_STATE_LAW = [
+  '4. A question whose answer is host state — processes, CPU, memory or network — needs the host. Before the probe is',
+  '   sliced into cards, mark each such question as needing the host: the window, or another unsandboxed runner, runs',
+  '   it, and it is never launched as a sandboxed card session, whose sandbox hides the host\'s processes and sockets.',
+].join('\n')
+
+function boundariesOf(file: string): string {
+  const text = read(file)
+  return text.slice(text.indexOf('## Boundaries'), text.indexOf('## Output'))
+}
+
+describe('a probe question that needs the host is never a sandboxed card session', () => {
+  for (const file of [PROBE_SKILL_TEMPLATE, PROBE_SKILL_OWN]) {
+    it(`${file} carries the host-state law among its boundaries`, () => {
+      expect(boundariesOf(file)).toContain(HOST_STATE_LAW)
+    })
+  }
+})
+
 describe('the carrier set is exactly what attach may write', () => {
   it('names nineteen targets, every one created whole and never merged or appended', () => {
     expect(ATTACH_CARRIERS.targets).toHaveLength(19)
