@@ -6,7 +6,7 @@ import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_SESSION_ENDED, CARD_STARTED, REVIEW_RECORDED, TASK_LEASED } from '../../core/events.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { cardTransitions } from '../../supervisor/composition.js'
-import { coverageLines, expectedMinutes, NOT_ENOUGH_DATA, OVER_TIME, RoundOverTime, roundSamples, shapeOf } from '../../supervisor/expected-time.js'
+import { basisOf, coverageLines, expectedMinutes, NOT_ENOUGH_DATA, OVER_TIME, RoundOverTime, roundSamples, shapeOf } from '../../supervisor/expected-time.js'
 import { StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { mergeBench } from '../bus/merge-bench.js'
 
@@ -151,5 +151,40 @@ describe('a launch round has an expected time per size', () => {
     expect(borrowed?.line).toContain('within its expected 50 min for L/ladder by the nearest measured size M (3 rounds measured)')
     expect(unknown?.expected).toBeNull()
     expect(unknown?.line).toContain(NOT_ENOUGH_DATA)
+  })
+
+  it('pairs one card.started with one end: a repeated card.session.ended of the same session measures nothing more', () => {
+    const bench = launchRoom()
+    const [card] = LAUNCH_M
+    const started = bench.db.prepare('SELECT ts FROM events WHERE type = ? AND card_id = ?').get(CARD_STARTED, card) as { ts: string }
+    appendEvent(bench.db, { ts: new Date(Date.parse(started.ts) + 80 * MINUTE_MS).toISOString(), type: CARD_SESSION_ENDED, actor: 'worker:launch:1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${card}:again`, payload: { session: `launch-${card}`, stopped: false }, legacy: false })
+    expect(roundSamples(bench.db).filter(sample => sample.kind === 'launch').map(sample => sample.minutes)).toEqual([30, 40, 50])
+  })
+
+  it('a launch round of a known size gets its time by size alone, whatever its contour', () => {
+    const samples = roundSamples(launchRoom().db)
+    expect(expectedMinutes(samples, 'launch', { size: 'M', contour: '?' })).toBe(50)
+  })
+
+  it('a size with one or two launch rounds of its own is too few and borrows the nearest measured size', () => {
+    const samples = [...roundSamples(launchRoom().db), { kind: 'launch' as const, size: 'L', contour: 'ladder', minutes: 5 }, { kind: 'launch' as const, size: 'L', contour: 'ladder', minutes: 6 }]
+    expect(basisOf(samples, 'launch', { size: 'L', contour: 'ladder' }).size).toBe('M')
+    expect(expectedMinutes(samples, 'launch', { size: 'L', contour: 'ladder' })).toBe(50)
+  })
+
+  it('on a tie between two neighbours a launch round borrows the larger size', () => {
+    const of = (size: string, minutes: number) => Array.from({ length: 3 }, () => ({ kind: 'launch' as const, size, contour: 'cheap', minutes }))
+    const samples = [...of('XS', 10), ...of('M', 60)]
+    expect(basisOf(samples, 'launch', { size: 'S', contour: 'cheap' }).size).toBe('M')
+    expect(expectedMinutes(samples, 'launch', { size: 'S', contour: 'cheap' })).toBe(60)
+  })
+})
+
+describe('answer and review rounds keep their expected time per size and contour', () => {
+  it('answer samples of one size and another contour do not count', () => {
+    const of = (contour: string, minutes: number) => Array.from({ length: 3 }, () => ({ kind: 'answer' as const, size: 'M', contour, minutes }))
+    const samples = [...of('ladder', 10), ...of('cheap', 90)]
+    expect(basisOf(samples, 'answer', { size: 'M', contour: 'ladder' }).minutes).toEqual([10, 10, 10])
+    expect(expectedMinutes(samples, 'answer', { size: 'M', contour: 'ladder' })).toBe(10)
   })
 })
