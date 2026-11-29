@@ -28,8 +28,6 @@ const REQUEUABLE_AFTER_COMPLETION = new Set([...REQUEUABLE, COMPLETED])
 const UNFINISHED = new Set([QUEUED, LEASED, STOPPED])
 const AFTER_A_LEASE = new Set([QUEUED, WITHDRAWN, STOPPED])
 
-export const UNFINISHED_STATES = [...UNFINISHED].map(state => `'${state}'`).join(', ')
-
 export interface RoundTask {
   queue: Queue
   pr: number | null

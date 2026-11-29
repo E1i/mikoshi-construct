@@ -22,16 +22,6 @@ export interface SessionEvidence {
   warned: boolean
 }
 
-export const EXIT_REASON_TEXT: Record<ExitReason, string> = {
-  'closed': 'task closed',
-  'eddies-stop': 'eddies stop',
-  'guard-refusal': 'guard refusal',
-  'owner-question': 'question to the owner',
-  'boundary': 'stopped at a boundary',
-  'eddies-warn': 'eddies warn',
-  'ended': 'ended on its own',
-}
-
 export function exitReason(evidence: SessionEvidence): ExitReason {
   if (evidence.closed)
     return 'closed'

@@ -200,8 +200,6 @@ export interface PullRequest {
 
 export type PrList = { kind: 'failed', reason?: string } | { kind: 'listed', prs: PullRequest[], truncated: boolean }
 
-export type PrLookup = { kind: 'found', pr: PullRequest } | { kind: 'none' } | { kind: 'unknown', missing: string }
-
 export const PR_LIST_LIMIT = 1000
 
 export const GH_QUERY_FAILED = 'the gh query failed'
@@ -261,19 +259,6 @@ export function listPrs(gh: GhCaller, repo: string): PrList {
   if (read.kind === 'failed')
     return read.cause === 'timeout' ? { kind: 'failed', reason: read.reason } : { kind: 'failed' }
   return { kind: 'listed', prs: read.value, truncated: read.value.length >= PR_LIST_LIMIT }
-}
-
-export function lookupPr(list: PrList, branch: string | undefined): PrLookup {
-  if (branch === undefined)
-    return { kind: 'unknown', missing: 'branch; no tasks file names one' }
-  if (list.kind === 'failed')
-    return { kind: 'unknown', missing: `pr; ${list.reason ?? GH_QUERY_FAILED}` }
-  const pr = list.prs.find(candidate => candidate.headRefName === branch)
-  if (pr !== undefined)
-    return { kind: 'found', pr }
-  if (list.truncated)
-    return { kind: 'unknown', missing: `pr; the gh list stopped at ${PR_LIST_LIMIT}` }
-  return { kind: 'none' }
 }
 
 export { REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../src/commands/ci/state.js'
