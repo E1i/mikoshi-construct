@@ -1,4 +1,5 @@
-import type { CardEvent, IntakeOptions, IntakeResult } from '../../src/commands/intake/index.js'
+import type { CardEvent } from '../../src/card/grammar.js'
+import type { IntakeOptions, IntakeResult } from '../../src/commands/intake/index.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,8 +8,8 @@ import { BUS_CONTRACT } from '../../scripts/core/bus-adapter.js'
 import { appendCardEvent } from '../../scripts/core/card-bodies.js'
 import { openBus } from '../../scripts/core/db.js'
 import { CARD_ADMITTED } from '../../scripts/core/events.js'
+import { parentsFromCardLines } from '../../src/card/grammar.js'
 import { runIntake } from '../../src/commands/intake/index.js'
-import { parentsFromCardLines } from '../../src/commands/intake/slice.js'
 
 const TAKEN_THROUGH = '12'
 const PARENT = 13

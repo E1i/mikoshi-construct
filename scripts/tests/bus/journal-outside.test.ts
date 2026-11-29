@@ -1,4 +1,4 @@
-import type { CardEvent } from '../../../src/commands/intake/index.js'
+import type { CardEvent } from '../../../src/card/grammar.js'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'

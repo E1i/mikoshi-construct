@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, GENERATED_FILES, RATCHET_FILE, scopeOf } from '../../scripts/core/factory-paths.js'
-import { coversByImport, isLayerEntry, isTest, isTestScope, layerNamedBy, withinTouches } from '../../scripts/policy/touch-scope.js'
-import { runsFieldOf } from './witness-fields.js'
+import { coversByImport, isTest, withinTouches } from '../../scripts/policy/touch-scope.js'
+import { RUNS_PREFIX } from './grammar.js'
 
 function scannedBy(groups: readonly (readonly [readonly string[], readonly string[]])[]): Record<string, readonly string[]> {
   const trees: Record<string, string[]> = {}
@@ -121,43 +121,10 @@ const LINT_RUN = /\bnew\s+ESLint\s*\(|\bcalculateConfigForFile\s*\(/
 const MODULE_FILE = /\.[cm]?[jt]s$/
 const RELATIVE_SPECIFIER = /\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]|\b(?:import|require|vi\.(?:mock|doMock|importActual|importMock))\s*(?:\(\s*)?['"](\.{1,2}\/[^'"]+)['"]/g
 const COMPILED_TO_SOURCE: readonly (readonly [RegExp, string])[] = [[/\.js$/, '.ts'], [/\.mjs$/, '.mts'], [/\.cjs$/, '.cts']]
-export const COVERING_REASON = 'a test that imports a touched file, directly or through other modules, follows the touches: the rule in src/card/covering-tests.ts'
-export const RUNS_PREFIX = 'Runs: '
 const RUNS_SEPARATOR = ', '
-const COVERING_TOUCH_CORRECTION_PREFIX = 'corrected: touches — (absent) → '
-const COVERING_TOUCH_CORRECTION_SUFFIX = ` — ${COVERING_REASON}`
 
 export function runsLine(runs: readonly string[]): string {
   return `${RUNS_PREFIX}${runs.join(RUNS_SEPARATOR)}`
-}
-
-function coveringTouchOf(line: string): string[] {
-  if (!line.startsWith(COVERING_TOUCH_CORRECTION_PREFIX) || !line.endsWith(COVERING_TOUCH_CORRECTION_SUFFIX))
-    return []
-  return [line.slice(COVERING_TOUCH_CORRECTION_PREFIX.length, -COVERING_TOUCH_CORRECTION_SUFFIX.length)]
-}
-
-function runsOfLine(line: string): string[] {
-  if (!line.startsWith(RUNS_PREFIX))
-    return coveringTouchOf(line)
-  return line.slice(RUNS_PREFIX.length).split(',').map(entry => entry.trim()).filter(entry => entry !== '')
-}
-
-function runsEntriesOf(body: string): string[] {
-  return [...new Set([...runsFieldOf(body), ...body.split('\n').flatMap(line => runsOfLine(line.trim()))])]
-}
-
-export function runsOf(body: string): string[] {
-  return runsEntriesOf(body).filter(entry => !isLayerEntry(entry) && isTestScope(entry))
-}
-
-export function layerMasksOf(body: string): string[] {
-  return runsEntriesOf(body).filter(isLayerEntry).map(layerNamedBy)
-}
-
-export function touchesWithoutRuns(touches: readonly string[], body: string): string[] {
-  const runs = new Set(runsOf(body))
-  return touches.filter(entry => !runs.has(entry))
 }
 
 function resolvedImport(file: string, specifier: string, known: ReadonlySet<string>): string | undefined {

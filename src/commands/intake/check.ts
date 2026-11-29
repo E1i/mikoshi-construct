@@ -10,8 +10,7 @@ import path from 'node:path'
 import { GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
 import { constructCommand } from '../../../scripts/core/owner-commands.js'
 import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOf, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
-import { runsOf } from '../../card/covering-tests.js'
-import { CONTOURS, decisionsOf, KINDS } from '../../card/grammar.js'
+import { CONTOURS, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { RISK_LEVELS, riskOf, riskReading, touchedOrCreated } from '../../card/risk.js'
 import { touchError } from '../../card/task-file.js'
@@ -87,7 +86,7 @@ export function cardRiskOf(cardId: number, card: string | null): RiskLevel | nul
   return reached.length === 0 ? null : riskReading(reached, false).level
 }
 
-export { COVERING_REASON } from '../../card/covering-tests.js'
+export { COVERING_REASON } from '../../card/grammar.js'
 
 export function admittedReachOf(cardId: number, cardBody: string | null): AdmittedReach {
   return admittedReachWith(cardId, cardBody, runsOf)

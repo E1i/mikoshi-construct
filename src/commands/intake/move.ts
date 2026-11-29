@@ -1,5 +1,6 @@
+import type { CardEvent } from '../../card/grammar.js'
 import type { Ui } from '../../ui/console.js'
-import type { CardAdmissionsPort, CardEvent, CardEventPort, CardStatesPort, RecordedIntake } from './index.js'
+import type { CardAdmissionsPort, CardEventPort, CardStatesPort, RecordedIntake } from './index.js'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync } from 'node:fs'
 import path from 'node:path'
 import { CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, DEFERRED_TARGET } from '../../../scripts/core/events.js'
