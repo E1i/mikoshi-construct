@@ -1536,20 +1536,6 @@
   },
   {
     "type": "dependency",
-    "from": "scripts/nodes/restart/role.ts",
-    "to": "scripts/window/window-heartbeat.ts",
-    "unresolvedTo": "../../window/window-heartbeat.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "nodes-imports-nothing-to-its-right"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "scripts/nodes/review/depth-sources.ts",
     "to": "scripts/intake/parking-reads.ts",
     "unresolvedTo": "../../intake/parking-reads.js",

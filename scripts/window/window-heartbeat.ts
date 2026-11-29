@@ -7,30 +7,23 @@ import type { WindowCrawler } from './window-agents.js'
 import os from 'node:os'
 import process from 'node:process'
 import { appendEvent, openBus } from '../core/db.js'
-import { EITHER_JOURNAL, events, processBeats } from '../core/events-query.js'
-import { PROCESS_ENDED, WINDOW_HEARTBEAT } from '../core/events.js'
+import { events } from '../core/events-query.js'
+import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { WINDOW_ACTOR } from '../core/node.js'
 import { windowModeOf } from '../ports/session.js'
-import { measureSession } from '../supervisor/heartbeat.js'
+import { jsonText, measureSession, newestFirst } from '../supervisor/heartbeat.js'
 import { beatsLive } from '../supervisor/liveness-sites.js'
 import { LOADED_CORE_VARIABLE } from './eddies-measure.js'
 import { windowPresenceOf } from './window-agents.js'
 
+export { lastLoopBeats, LOOP_PROCESS } from '../supervisor/heartbeat.js'
+
 export const WINDOW_BEAT_MS = 5 * 60_000
-export const LOOP_PROCESS = 'miko:'
 
 const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
 const SESSION_ID = /^[^:\s]+$/
 const SQLITE_BUSY = 5
 const PRIMARY_RESULT_CODE = 0xFF
-
-function jsonText(text: string): string {
-  return JSON.stringify(text).slice(1, -1)
-}
-
-function newestFirst(a: { ts: string }, b: { ts: string }): number {
-  return a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0
-}
 
 function liveWindowBeats(db: DatabaseSync, root: string, ownSession: string): { session: string, ts: string }[] {
   const latest = new Map<string, string>()
@@ -43,10 +36,6 @@ function liveWindowBeats(db: DatabaseSync, root: string, ownSession: string): { 
       latest.set(String(session), beat.ts)
   }
   return [...latest].map(([session, ts]) => ({ session, ts })).sort(newestFirst)
-}
-
-function endedSince(db: DatabaseSync, name: string, ts: string): boolean {
-  return events(db, { types: [PROCESS_ENDED], valid: true, legacy: EITHER_JOURNAL, from: ts, mentions: jsonText(name) }).some(ended => ended.data?.process === name)
 }
 
 export interface WindowSession {
@@ -137,14 +126,4 @@ export function windowBeat(bus: string, window: WindowSession | null, now: () =>
 function busLocked(error: unknown): boolean {
   const code = (error as { errcode?: unknown } | null)?.errcode
   return typeof code === 'number' && (code & PRIMARY_RESULT_CODE) === SQLITE_BUSY
-}
-
-export function lastLoopBeats(db: DatabaseSync): { name: string, ts: string }[] {
-  return processBeats(db, LOOP_PROCESS).filter(beat => !endedSince(db, beat.process, beat.ts)).map(beat => ({ name: beat.process, ts: beat.ts })).sort(newestFirst)
-}
-
-export function windowLive(db: DatabaseSync, nowMs: number, windowEnded: string | null): boolean {
-  const after = windowEnded ?? ''
-  const lastBeat = events(db, { types: [WINDOW_HEARTBEAT], from: after, newestFirst: true, limit: 2 }).find(beat => beat.ts > after)?.ts ?? null
-  return (lastBeat !== null && beatsLive(lastBeat, nowMs)) || lastLoopBeats(db).some(beat => beatsLive(beat.ts, nowMs))
 }

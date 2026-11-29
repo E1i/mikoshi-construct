@@ -2694,16 +2694,15 @@
         "derived": false,
         "directory": true,
         "namedIn": [
-          "src/atlas/index.ts",
+          "scripts/core/factory-paths.ts",
           "src/commands/attach/settings.ts",
           "src/commands/detach/beside.ts",
           "src/commands/detach/preview.ts",
           "src/model/discovery.ts"
         ],
-        "owner": "src/model/discovery.ts",
+        "owner": "scripts/core/factory-paths.ts",
         "source": "owner",
         "writers": [
-          "src/atlas/index.ts",
           "src/model/discovery.ts"
         ]
       },
