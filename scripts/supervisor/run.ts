@@ -252,7 +252,7 @@ export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () 
     for (const outcome of requests.run())
       log(`${REDUCER_PREFIX}${WINDOW_REQUEST} ${outcome.request} ${outcome.kind}: ${outcome.detail}`)
   }
-  return new ReducerPass(db, projections, clock, answer, quietMs, eventsNotifier(busPath, log))
+  return new ReducerPass(db, projections, clock, answer, quietMs, eventsNotifier(db, busPath, log))
 }
 
 export type ReducerPlacement = 'inline' | 'own-thread'

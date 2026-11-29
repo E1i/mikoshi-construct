@@ -1,11 +1,10 @@
-import type { BoardData, BoardFiles } from '../../cli/board-page.js'
+import type { BoardFiles } from '../../cli/board-page.js'
 import type { Board, LeaseOrders, Watched } from '../../window/board.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
-import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { busFacts } from '../../../src/commands/board/index.js'
@@ -37,6 +36,7 @@ import { cardGauges, MERGE_PAST_THE_BUS, readBoard, SILENT_PROCESS, windowGauges
 import { stateLines } from '../../window/handoff-write.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
+import { projectedBoard, projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { benchNetWatch } from './net-watch-bench.js'
@@ -177,7 +177,7 @@ describe('the factory board', () => {
     const busPath = bench.db.location()!
     const projection = boardProjection(bench.db, busPath, TICK_MS)
     projection.project(bench.clock.now())
-    const projected = readFileSync(projection.dataFile, 'utf8')
+    const projected = projectedScript(projection.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)
     expect(projected).toContain('#861')
     expect(projected).not.toContain('#999')
 
@@ -220,9 +220,7 @@ describe('the factory board', () => {
       const projection = boardProjection(db, copy, TICK_MS, DISK_FILES, path.join(path.dirname(copy), 'miko.md'))
       expect(projection.dataFile).toBe(path.join(path.dirname(copy), BOARD_DATA_FILE))
       projection.project(now)
-      const window: { BOARD?: BoardData } = {}
-      vm.runInNewContext(readFileSync(projection.dataFile, 'utf8'), { window })
-      const board = window.BOARD!
+      const board = projectedBoard(projection.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)
       const facts = busFacts(db, now)
       expect(board.written).toBe(facts.at)
       expect(board.tickMs).toBe(TICK_MS)
