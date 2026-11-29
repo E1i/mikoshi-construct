@@ -7,13 +7,15 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { PREPUSH_COMMAND } from '../scripts/ci/prepush.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
 import { USAGE as SHARD_USAGE } from '../scripts/policy/shard.js'
 import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start.js'
 import { USAGE as MIKO_WATCH_USAGE } from '../scripts/window/watch.js'
-import { assetsNamedBy, copyFactoryAssets, FACTORY_DIRECTORIES, factoryAssets, factoryBuild, factoryEntries, factoryGraph, generatedRecordsReadBy, importsOf, locatedBy, OUT_DIR, productBuild, scriptsNamedBy } from '../tsup.config.js'
+import { assetsNamedBy, checkoutBuild, checkoutEntries, checkoutOnlyGraph, copyFactoryAssets, FACTORY_DIRECTORIES, factoryAssets, factoryBuild, factoryEntries, factoryGraph, generatedRecordsReadBy, importsOf, launchedBy, locatedBy, OUT_DIR, packIgnores, productBuild, scriptsNamedBy } from '../tsup.config.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')
 const PACKAGE_NAME = 'mikoshi-construct'
@@ -179,6 +181,7 @@ async function packTarball(prefix: string): Promise<Tarball> {
   const outDir = path.join(stage, OUT_DIR)
   await build({ ...productBuild, outDir, config: false, silent: true })
   await build({ ...factoryBuild, outDir, config: false, silent: true, onSuccess: async () => copyFactoryAssets(outDir) })
+  await build({ ...checkoutBuild(outDir), config: false, silent: true })
   const [tarball] = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', root], { cwd: stage, env: npmEnv(root), encoding: 'utf8' })) as { filename: string, files: { path: string }[] }[]
   return { root, file: path.join(root, tarball!.filename), files: tarball!.files.map(file => file.path) }
 }
@@ -215,7 +218,34 @@ describe('what the factory build reaches from its entries', () => {
   })
 
   it('follows a script the code names to spawn, and never a test source', () => {
-    expect(scriptsNamedBy('const CLI = \'scripts/ladder/brief-finish-cli.ts\'\nconst T = \'scripts/tests/bus/x.test.ts\'\nconst run = `pnpm exec node --import tsx scripts/ci/prepush.ts, which runs`')).toEqual(['scripts/ladder/brief-finish-cli.ts', 'scripts/ci/prepush.ts'])
+    expect(scriptsNamedBy('const CLI = \'scripts/ladder/brief-finish-cli.ts\'\nconst T = \'scripts/tests/bus/x.test.ts\'\nconst run = `pnpm exec node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ci/prepush.ts, which runs`')).toEqual(['scripts/ladder/brief-finish-cli.ts', 'scripts/core/built-entry.ts', 'scripts/ci/prepush.ts'])
+  })
+
+  it('takes every script a package script starts through the launcher as an entry, wherever it sits in the command', () => {
+    expect(launchedBy(`${PACKAGE_SCRIPT_LAUNCHER} scripts/contract/update.ts && ${PACKAGE_SCRIPT_LAUNCHER} scripts/contract/surface.ts --x`)).toEqual(['scripts/contract/update.ts', 'scripts/contract/surface.ts'])
+    expect(launchedBy(`${PACKAGE_SCRIPT_LAUNCHER} scripts/quality/lock.ts ${PACKAGE_SCRIPT_LAUNCHER} scripts/scratch/run.ts pnpm run quality:steps`)).toEqual(['scripts/quality/lock.ts', 'scripts/scratch/run.ts'])
+    expect(launchedBy('node --import tsx scripts/composition/check.ts')).toEqual([])
+  })
+
+  it('builds a dist twin for every script a package script starts through the launcher, in the factory or in the checkout build', () => {
+    const launched = checkoutEntries()
+    const built = [...factoryGraph(), ...checkoutOnlyGraph()]
+    expect(launched.length).toBeGreaterThan(60)
+    expect(launched.filter(script => !built.includes(script))).toEqual([])
+    expect(checkoutOnlyGraph().filter(source => factoryGraph().includes(source))).toEqual([])
+  })
+
+  it('keeps every checkout-only twin out of the packed package through a pack ignore beside it', () => {
+    expect(packIgnores(['scripts/contract/update.ts', 'scripts/done/tree.ts', 'src/x.ts'])).toEqual({ scripts: ['/contract/update.js', '/done/tree.js'], src: ['/x.js'] })
+  })
+
+  it('declares the prepush gate on the launcher, never through --import tsx, and construct.json runs the same command', () => {
+    const declared = (JSON.parse(readFileSync(path.join(REPOSITORY, 'construct.json'), 'utf8')) as { shift: { prepush: string[] } }).shift.prepush
+    expect(PREPUSH_COMMAND).toContain(`${PACKAGE_SCRIPT_LAUNCHER} scripts/ci/prepush.ts`)
+    expect(PREPUSH_COMMAND).not.toContain('--import tsx')
+    expect(declared).toContain(PREPUSH_COMMAND)
+    expect(declared.filter(command => command.includes('--import tsx'))).toEqual([])
+    expect(launchedBy(PREPUSH_COMMAND).filter(script => ![...factoryGraph(), ...checkoutOnlyGraph()].includes(script))).toEqual([])
   })
 
   it('takes a quoted repository path to a file that is not a script as an asset, and never a test source', () => {
@@ -300,6 +330,7 @@ describe('the factory in the published package', () => {
     expect(existsSync(path.join(packed.installed, 'node_modules', TSX))).toBe(false)
     expect(packed.files.filter(file => file.endsWith('.ts') && !file.startsWith(TEMPLATES))).toEqual([])
     expect(existsSync(path.join(packed.installed, 'scripts'))).toBe(false)
+    expect(checkoutOnlyGraph().map(source => `${OUT_DIR}/${source.replace(/\.ts$/, '.js')}`).filter(twin => packed.files.includes(twin))).toEqual([])
     expect(existsSync(path.join(packed.installed, 'src'))).toBe(false)
 
     const env = cleanEnv(packed.root, 'home-entry')

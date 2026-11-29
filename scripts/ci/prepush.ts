@@ -13,6 +13,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { testFoldersOfLayers } from '../cli/check-catalog.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
 import { readLayerMap } from '../core/layer-map.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { withinTouches } from '../policy/touch-scope.js'
@@ -30,7 +31,7 @@ import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.
 import { outcomesOf, testKey } from './vitest-report.js'
 
 export const CI_DIFF = ['diff', '--name-only', '--no-renames', '-z']
-export const PREPUSH_COMMAND = pnpmCommand('exec', 'node', '--import', 'tsx', 'scripts/ci/prepush.ts')
+export const PREPUSH_COMMAND = pnpmCommand('exec', ...PACKAGE_SCRIPT_LAUNCHER.split(' '), 'scripts/ci/prepush.ts')
 export const ROUND_FLAG = '--round'
 export const LINT_COMMAND = pnpmCommand('lint')
 const ESLINT_BIN = path.join(REPO_ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js')

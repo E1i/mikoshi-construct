@@ -13,6 +13,8 @@ const OTHER_HEAD = 'b'.repeat(40)
 const PROBE = 'scripts/probe/probe.ts'
 const PROBE_FLAG = '--probe-flag'
 const SCRIPT = 'probe'
+const FORKS = 'scripts/probe/forks.ts'
+const FORKING_SCRIPT = 'forks'
 const TSX_CACHE = /^tsx-/
 
 const PROBE_SOURCE = `import { realpathSync } from 'node:fs'
@@ -25,6 +27,19 @@ console.log(JSON.stringify(report))
 const ORIGIN_SOURCE = 'export enum Origin { Source = \'source\' }\n'
 const PROBE_BUILT = `import { realpathSync } from 'node:fs'
 console.log(JSON.stringify({ origin: 'dist', url: import.meta.url, execArgv: process.execArgv, args: process.argv.slice(2), main: realpathSync(process.argv[1] ?? '') === import.meta.filename }))
+`
+
+const FORKS_SOURCE = `import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const child = spawnSync(process.execPath, [...process.execArgv, fileURLToPath(new URL('./child.ts', import.meta.url))], { encoding: 'utf8' })
+process.stdout.write(child.stdout)
+process.stderr.write(child.stderr)
+process.exitCode = child.status ?? 1
+`
+const CHILD_SOURCE = `import { Origin } from './origin.js'
+
+console.log(JSON.stringify({ origin: Origin.Source, url: import.meta.url, execArgv: process.execArgv, args: [], main: true }))
 `
 
 interface ProbeReport { origin: string, url: string, execArgv: string[], args: string[], main: boolean }
@@ -42,23 +57,26 @@ function write(file: string, text: string): void {
   writeFileSync(file, text)
 }
 
-function checkout(stamp: string | null): string {
+function checkout(stamp: string | null, twin = true): string {
   const root = scratch('package-script-')
   write(path.join(root, '.git', 'HEAD'), `${HEAD}\n`)
-  write(path.join(root, 'package.json'), `${JSON.stringify({ type: 'module', scripts: { [SCRIPT]: `${PACKAGE_SCRIPT_LAUNCHER} ${PROBE} ${PROBE_FLAG}` } })}\n`)
+  write(path.join(root, 'package.json'), `${JSON.stringify({ type: 'module', scripts: { [SCRIPT]: `${PACKAGE_SCRIPT_LAUNCHER} ${PROBE} ${PROBE_FLAG}`, [FORKING_SCRIPT]: `${PACKAGE_SCRIPT_LAUNCHER} ${FORKS}` } })}\n`)
   mkdirSync(path.dirname(path.join(root, LAUNCHER)), { recursive: true })
   copyFileSync(path.join(REPO_ROOT, LAUNCHER), path.join(root, LAUNCHER))
   symlinkSync(path.join(REPO_ROOT, 'node_modules'), path.join(root, 'node_modules'))
   write(path.join(root, PROBE), PROBE_SOURCE)
   write(path.join(root, 'scripts', 'probe', 'origin.ts'), ORIGIN_SOURCE)
-  write(path.join(root, CHECKOUT_BUILD_DIR, PROBE.replace(/\.ts$/, '.js')), PROBE_BUILT)
+  write(path.join(root, FORKS), FORKS_SOURCE)
+  write(path.join(root, 'scripts', 'probe', 'child.ts'), CHILD_SOURCE)
+  if (twin)
+    write(path.join(root, CHECKOUT_BUILD_DIR, PROBE.replace(/\.ts$/, '.js')), PROBE_BUILT)
   if (stamp !== null)
-    writeFileSync(builtFromFile(root), `${stamp}\n`)
+    write(builtFromFile(root), `${stamp}\n`)
   return root
 }
 
-function runScript(root: string, temp: string): ProbeReport {
-  const command = (JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts[SCRIPT]!
+function runScript(root: string, temp: string, name: string = SCRIPT): ProbeReport {
+  const command = (JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts[name]!
   const env = { ...process.env, PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH ?? ''}`, TMPDIR: temp, NODE_OPTIONS: '' }
   const run = spawnSync('sh', ['-c', command], { cwd: root, env, encoding: 'utf8' })
   expect(run.stderr).toBe('')
@@ -99,6 +117,25 @@ describe('a package script starts from the built entry', () => {
       expect(report.main).toBe(true)
       expect(tsxCacheIn(temp)).toBe(true)
     }
+  })
+
+  it('runs its source through tsx on a checkout built from its head when the build holds no twin of the script', () => {
+    const root = checkout(HEAD, false)
+    const temp = scratch('package-script-tmp-')
+    const report = runScript(root, temp)
+    expect(report.origin).toBe('source')
+    expect(report.url.endsWith(`/${PROBE}`)).toBe(true)
+    expect(report.args).toEqual([PROBE_FLAG])
+    expect(report.main).toBe(true)
+    expect(tsxCacheIn(temp)).toBe(true)
+  })
+
+  it('hands --import tsx to a node process a script run from source forks with its own execArgv', () => {
+    const root = checkout(null)
+    const report = runScript(root, scratch('package-script-tmp-'), FORKING_SCRIPT)
+    expect(report.origin).toBe('source')
+    expect(report.url.endsWith('/scripts/probe/child.ts')).toBe(true)
+    expect(report.execArgv.join(' ')).toContain('--import tsx')
   })
 
   it('reads the head of a worktree through its gitdir pointer, its common dir and packed refs', () => {
