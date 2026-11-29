@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { OwnerWaitRow } from '../core/card-readings.js'
 import type { AskedOwnerMove } from '../core/owner-commands.js'
+import type { Invoker } from './channel.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -11,7 +12,7 @@ import { OWNER_WAIT_OPENED } from '../core/events.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveCommand, ownerMoveReasonOf } from '../core/owner-commands.js'
 import { withOwnerShellBus } from '../policy/decisions/add.js'
 import { ANSWER_SOURCE, requestFromWindow, SESSION_VARIABLE } from '../policy/decisions/window-door.js'
-import { sayToOwnerChannel } from './channel.js'
+import { asksForHelp, sayToOwnerChannel } from './channel.js'
 import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from './say.js'
 
 export const PREFIX = '[owner:answer] '
@@ -89,14 +90,32 @@ export function ownerWordsOf(said: readonly string[]): string {
   return said.join(' ').replace(TYPOGRAPHIC_QUOTES_AT_ENDS, '')
 }
 
-export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, toWindow: WindowRequest): number {
+function answerAsked(args: readonly string[]): { target: Target, words: string } | null {
   const [named, ...said] = args
   const target = named === undefined ? null : targetOf(named)
   const words = ownerWordsOf(said)
-  if (target === null || words === '') {
+  return target === null || words === '' ? null : { target, words }
+}
+
+function answerBeforeTheBus(args: readonly string[], invoker: Invoker, out: (line: string) => void, err: (line: string) => void): number | null {
+  if (asksForHelp(args)) {
+    out(`${PREFIX}${USAGE}`)
+    return 0
+  }
+  if (answerAsked(args) === null) {
     out(`${PREFIX}${USAGE}`)
     return 2
   }
+  return refusedOutsideTheOwner(`${PREFIX}owner:answer`, invoker, err) ? REFUSED_EXIT : null
+}
+
+export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, toWindow: WindowRequest): number {
+  const answering = answerAsked(args)
+  if (answering === null) {
+    out(`${PREFIX}${USAGE}`)
+    return 2
+  }
+  const { target, words } = answering
   const label = 'id' in target ? target.id : `#${target.card}`
   const asked = askedMoveOfWait(db, target)
   const reason = asked === null ? null : ownerMoveReasonOf(asked.move, words)
@@ -117,7 +136,6 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = refusedOutsideTheOwner(`${PREFIX}owner:answer`, invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.error(line))
-    ? REFUSED_EXIT
-    : withOwnerShellBus((db, channel) => runOwnerAnswer(process.argv.slice(2), db, channel, new Date(), line => console.log(line), requestFromWindow))
+  process.exitCode = answerBeforeTheBus(process.argv.slice(2), invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.log(line), line => console.error(line))
+    ?? withOwnerShellBus((db, channel) => runOwnerAnswer(process.argv.slice(2), db, channel, new Date(), line => console.log(line), requestFromWindow))
 }
