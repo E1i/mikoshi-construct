@@ -4,6 +4,7 @@
   "paths": [
     "scripts/core/built-entry.ts",
     "scripts/core/factory-paths.ts",
+    "scripts/core/factory-paths-tail.ts",
     "scripts/core/generated-files.ts",
     "scripts/core/declarations.ts",
     "scripts/core/declared-events.ts",

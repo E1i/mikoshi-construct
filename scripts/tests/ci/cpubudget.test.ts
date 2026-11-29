@@ -269,7 +269,7 @@ describe('a clean tree', () => {
   it('a clean tree does not start the pre-push checks', () => {
     const tree = pushedTree()
     const { GIT_DIR: _dir, GIT_WORK_TREE: _work, ...env } = process.env
-    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(REPO_ROOT, 'scripts/ci/prepush.ts')], { cwd: REPO_ROOT, env: { ...env, GIT_DIR: path.join(tree, '.git'), GIT_WORK_TREE: tree }, encoding: 'utf8' })
+    const run = spawnSync(process.execPath, ['--import', 'tsx', path.join(REPO_ROOT, 'scripts/ci/prepush-entry.ts')], { cwd: REPO_ROOT, env: { ...env, GIT_DIR: path.join(tree, '.git'), GIT_WORK_TREE: tree }, encoding: 'utf8' })
     expect(run.stdout).toBe('prepush: clean — the tree holds no change and no unpushed commit; no check started.\n')
     expect(run.status).toBe(0)
   })

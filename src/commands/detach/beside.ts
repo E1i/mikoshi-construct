@@ -2,7 +2,7 @@ import type { FactoryBeside } from '../attach/beside.js'
 import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { engramFile } from '../../model/discovery.js'
+import { engramFile } from '../../../scripts/core/factory-paths.js'
 
 const KEEP_ALIVE_DIR = path.join('Library', 'LaunchAgents')
 const KEEP_ALIVE_FILE = /\.plist$/

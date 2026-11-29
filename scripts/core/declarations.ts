@@ -6,6 +6,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from './built-entry.js'
 import { EVENT_CATALOG, eventOf, eventProblems, EVENTS_KIND, generatedPathOf, readingOf, READINGS_CATALOG, READINGS_KIND, renderEvents, renderReadings } from './declared-events.js'
+import { FACTORY_PATHS_TAIL } from './factory-paths-tail.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER, GENERATED_FILES, GENERATED_KIND, rowProblems } from './generated-files.js'
 
 export interface ModuleDeclaration {
@@ -682,6 +683,8 @@ export function renderFactoryPaths(workers: readonly WorkerDeclaration[], entrie
   const lists = ENTRY_LISTS.map(list => `${list}: ${listValue(sorted.filter(entry => entry.lists.includes(list)).map(entry => entry.paths[0]!).sort())}`)
   return [
     'import type { GeneratedFile } from \'./generated-files.js\'',
+    'import { createHash } from \'node:crypto\'',
+    'import { realpathSync } from \'node:fs\'',
     'import path from \'node:path\'',
     'import { GENERATED_FILES } from \'./generated-files.js\'',
     '',
@@ -705,32 +708,7 @@ export function renderFactoryPaths(workers: readonly WorkerDeclaration[], entrie
     ...objectOf('FACTORY_FORMER_FOLDERS', listed('formerFolders'), AS_LISTS),
     ...objectOf('FACTORY_FOLDERS', listed('folders'), AS_LISTS),
     ...objectOf('FACTORY_LISTS', lists, AS_LISTS),
-    'export function reportPath(dir: string, number: string): string {',
-    `  return path.join(dir, \`report-\${number}.md\`)`,
-    '}',
-    '',
-    'export function treeReportPath(worktree: string): string {',
-    '  return path.join(worktree, \'.construct\', \'report.md\')',
-    '}',
-    '',
-    'export function scopeOf(entry: string): string {',
-    `  return path.posix.extname(entry) === '' ? \`\${entry}/\` : entry`,
-    '}',
-    '',
-    'export function inScopes(file: string, entries: readonly string[]): boolean {',
-    '  return entries.map(scopeOf).some(scope => scope.endsWith(\'/\') ? file.startsWith(scope) : file === scope)',
-    '}',
-    '',
-    'export const FACTORY_PATH_ROOTS = [FACTORY_ROOT] as const',
-    '',
-    'export const FACTORY_PATH_EXCLUSIONS = {',
-    '  modelEvidence: [\'construct.model.json\'],',
-    '  fixtures: [\'tests/**\', \'scripts/tests/**\'],',
-    '  history: [\'docs/release-notes/**\', \'architecture/decisions/**\'],',
-    '  productTwins: [\'scripts/construct/**\', \'templates/**\'],',
-    '  generated: [GENERATED_FILES.surface.path, GENERATED_FILES.factory.path],',
-    '} as const satisfies Record<string, readonly string[]>',
-    '',
+    ...FACTORY_PATHS_TAIL,
   ].join('\n')
 }
 

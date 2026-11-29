@@ -3,7 +3,7 @@ import type { RuntimeRemoval } from './runtime.js'
 import { lstatSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { engramFile } from '../../model/discovery.js'
+import { engramFile } from '../../../scripts/core/factory-paths.js'
 import { ATTACH_RUNTIME_BROWSER, ATTACH_RUNTIME_DAEMON } from '../attach/carriers.js'
 
 export interface PreviewEntry {
