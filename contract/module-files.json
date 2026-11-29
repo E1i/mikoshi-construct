@@ -1199,6 +1199,7 @@
     "scripts/tests/supervisor/hold-until-merge-lifts.test.ts",
     "scripts/tests/supervisor/host-vitals.test.ts",
     "scripts/tests/supervisor/idle-run-sleeps.test.ts",
+    "scripts/tests/supervisor/launch-round-ends-at-the-last-sign.test.ts",
     "scripts/tests/supervisor/node-starts-from-built-entry.test.ts",
     "scripts/tests/supervisor/oneword.test.ts",
     "scripts/tests/supervisor/outside-touches-stop-lifts-on-amend.test.ts",

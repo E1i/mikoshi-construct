@@ -84,6 +84,7 @@ function measured(card: number | null, kind: SampleKind, minutes: number | null)
 interface OpenStart {
   ts: string
   session: string | null
+  lastSignMs: Map<string, number>
 }
 
 function sessionOf(value: unknown): string | null {
@@ -137,29 +138,48 @@ export class RoundMeasures {
   }
 
   private launchRounds(read: BusRead): (CardMinutes & { id: number })[] {
-    const starts = read.where({ card: ANY }).slice(CARD_STARTED, ['session', 'pid']).map(event => ({ event, start: true, launched: !startedByNoLaunchedSession(event.fields.pid) }))
-    const ends = read.where({ card: ANY }).slice(CARD_SESSION_ENDED, ['session']).map(event => ({ event, start: false, launched: false }))
-    return [...starts, ...ends].sort((a, b) => a.event.id - b.event.id).flatMap(({ event, start, launched }) => {
+    const cards = read.where({ card: ANY })
+    const starts = cards.slice(CARD_STARTED, ['session', 'pid']).map(event => ({ event, mark: launchOrWindowStart(event.fields.pid) }))
+    const beats = cards.where({ present: ['session'] }).slice(SESSION_HEARTBEAT, ['session']).map(event => ({ event, mark: 'beat' as const }))
+    const ends = cards.slice(CARD_SESSION_ENDED, ['session']).map(event => ({ event, mark: 'end' as const }))
+    return [...starts, ...beats, ...ends].sort((a, b) => a.event.id - b.event.id).flatMap(({ event, mark }) => {
       const card = event.card!
       const session = sessionOf(event.fields.session)
       if (event.ts === null)
         return []
-      if (start) {
-        if (launched)
-          this.openStarts.set(card, { ts: event.ts, session })
-        else
-          this.openStarts.delete(card)
+      if (mark === 'launch') {
+        this.openStarts.set(card, { ts: event.ts, session, lastSignMs: new Map() })
+        return []
+      }
+      if (mark === 'window') {
+        this.openStarts.delete(card)
         return []
       }
       const open = this.openStarts.get(card)
+      if (mark === 'beat') {
+        if (open !== undefined && session !== null)
+          open.lastSignMs.set(session, Math.max(open.lastSignMs.get(session) ?? 0, Date.parse(event.ts)))
+        return []
+      }
       if (open === undefined || !sameSession(open.session, session))
         return []
       this.openStarts.delete(card)
-      const roundMs = Date.parse(event.ts) - Date.parse(open.ts)
-      const roundMinutes = positive(roundMs / MINUTE_MS)
+      const startMs = Date.parse(open.ts)
+      const roundEndMs = lastSignOrEndMs(open, session, startMs, Date.parse(event.ts))
+      const roundMinutes = positive((roundEndMs - startMs) / MINUTE_MS)
       return measured(card, 'launch', roundMinutes).map(sample => ({ ...sample, id: event.id }))
     })
   }
+}
+
+function launchOrWindowStart(pid: unknown): 'launch' | 'window' {
+  return startedByNoLaunchedSession(pid) ? 'window' : 'launch'
+}
+
+function lastSignOrEndMs(open: OpenStart, endSession: string | null, startMs: number, endMs: number): number {
+  const session = open.session ?? endSession
+  const lastSignMs = session === null ? undefined : open.lastSignMs.get(session)
+  return lastSignMs !== undefined && lastSignMs > startMs && lastSignMs < endMs ? lastSignMs : endMs
 }
 
 export function roundSamples(db: DatabaseSync): RoundSample[] {
