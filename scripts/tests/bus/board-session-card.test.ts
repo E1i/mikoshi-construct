@@ -273,7 +273,7 @@ describe('a launch round tile on the board page', () => {
     const measuredCards = [901, 902, 903]
     const rounds = measuredCards.flatMap((card, index) => [
       { ts: minutesAgo(200), type: CARD_ADMITTED, card, payload: JSON.stringify({ text: `card: #${card} measured [implement/construct/M/ladder/auto] · depends — · blocks —\n` }) },
-      { ts: minutesAgo(150), type: CARD_STARTED, card, payload: JSON.stringify({ session: `launch-${card}` }) },
+      { ts: minutesAgo(150), type: CARD_STARTED, card, payload: JSON.stringify({ session: `launch-${card}`, pid: card }) },
       { ts: minutesAgo(150 - [10, 20, 30][index]!), type: CARD_SESSION_ENDED, card, payload: JSON.stringify({ session: `launch-${card}`, stopped: false }) },
     ])
     const tile = nodePageOf('launch', [
