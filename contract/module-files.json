@@ -1105,6 +1105,7 @@
     "scripts/tests/owner/construct-answer.test.ts",
     "scripts/tests/owner/decision-cut-over-marker.test.ts",
     "scripts/tests/owner/one-owner-entry.test.ts",
+    "scripts/tests/owner/owner-guard-lets-help-run.test.ts",
     "scripts/tests/owner/owner-say-refused-in-a-session.test.ts",
     "scripts/tests/owner/request-on-channel.ts",
     "scripts/tests/owner/session-view.test.ts",
