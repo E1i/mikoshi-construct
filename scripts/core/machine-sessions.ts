@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
-import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -104,7 +104,7 @@ function defaultSessionLimit(cores: number): number {
   return Math.max(1, Math.floor(cores / CORES_PER_DEFAULT_SESSION))
 }
 
-interface LimitFile { sessions?: unknown, loadPerCore?: unknown }
+interface LimitFile { sessions?: unknown, loadPerCore?: unknown, workers?: unknown }
 
 export function setMachineLimit(dir: string, sessions: number, loadPerCore?: number): void {
   writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { sessions, ...(loadPerCore === undefined ? {} : { loadPerCore }) })
@@ -114,12 +114,30 @@ function positive(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
 
+function wholeCount(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
 export class MachineSessions {
   constructor(private readonly dir: string, private readonly isLive: SessionLive, private readonly cores: number, private readonly now: () => Date = () => new Date(), private readonly load: MachineLoad = idleLoad(cores)) {}
 
   limit(): number {
     const sessions = this.limitFile()?.sessions
-    return typeof sessions === 'number' && Number.isInteger(sessions) && sessions > 0 ? sessions : defaultSessionLimit(this.cores)
+    return wholeCount(sessions) ? sessions : defaultSessionLimit(this.cores)
+  }
+
+  workers(): number | null {
+    const workers = this.limitFile()?.workers
+    return wholeCount(workers) ? workers : null
+  }
+
+  keepsSessions(): boolean {
+    try {
+      return statSync(this.dir).isDirectory()
+    }
+    catch {
+      return false
+    }
   }
 
   overload(): LoadReading | null {
