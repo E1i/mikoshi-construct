@@ -1,13 +1,15 @@
 import type { Options } from 'tsup'
-import { cpSync, existsSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { defineConfig } from 'tsup'
+import { build, defineConfig } from 'tsup'
+import { PACKAGE_SCRIPT_LAUNCHER, packageScriptStarter } from './scripts/core/built-entry.js'
 import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME, GENERATED_FILES } from './scripts/core/factory-paths.js'
 
 export const OUT_DIR = 'dist'
 export const FACTORY_DIRECTORIES = FACTORY_FOLDERS.entries
 
-const FACTORY_SCRIPT = new RegExp(`^node --import tsx (${FACTORY_ROOT}/(?:${FACTORY_DIRECTORIES.join('|')})(?:/[\\w-]+)*/[\\w-]+\\.ts)(?:\\s|$)`)
+const FACTORY_SCRIPT = new RegExp(`^${packageScriptStarter()} (${FACTORY_ROOT}/(?:${FACTORY_DIRECTORIES.join('|')})(?:/[\\w-]+)*/[\\w-]+\\.ts)(?:\\s|$)`)
+const LAUNCHED_SCRIPT = new RegExp(`(?:^|\\s)${PACKAGE_SCRIPT_LAUNCHER.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')} (${FACTORY_ROOT}/(?:[\\w-]+/)*[\\w-]+\\.ts)(?=\\s|$)`, 'g')
 const RUNTIME_ASSETS = Object.values(FACTORY_RUNTIME).filter(file => !file.endsWith('.ts'))
 const RUNTIME_SOURCES = Object.values(FACTORY_RUNTIME).filter(file => file.endsWith('.ts'))
 const STATIC_IMPORT = /^(?:import|export) (?!type )(?:(?:\{[^}]*\}|\* as \w+|\*|\w+(?:, \{[^}]*\})?) from )?['"](\.{1,2}\/[^'"]+)['"]/gm
@@ -15,7 +17,7 @@ const DYNAMIC_IMPORT = /\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g
 const NAMED_SCRIPT = /(?<![\w./-])((?:scripts|src)\/[\w./-]+\.ts)\b/g
 const NAMED_FILE = /['"]((?:scripts|src)\/[\w./-]+\.\w+)['"]/g
 const BESIDE_THE_MODULE = /path\.(?:join|resolve)\(import\.meta\.dirname((?:,\s*'[^']*')*)\)/g
-const ROOT_CONSTANT = /const (\w+) = path\.(?:join|resolve)\(import\.meta\.dirname((?:,\s*'[^']*')*)\)/g
+const ROOT_CONSTANT = /const (\w+) = (?:path\.(?:join|resolve)|repositoryRoot)\(import\.meta\.dirname((?:,\s*'[^']*')*)\)/g
 const SEGMENT = /'([^']*)'/g
 const BESIDE_THE_URL = /new URL\(\s*'(\.{1,2}\/[^']*\.\w+)',\s*import\.meta\.url\s*\)/g
 const ANCHORED_AT_THE_MODULE = /\bimport\.meta\.(?:dirname|url)\b/
@@ -27,6 +29,8 @@ const TYPESCRIPT = '.ts'
 const PLAIN_MODULE = '.mjs'
 const ROOT_FILES_ONLY = '!*/**'
 const NESTED_FILES_ONLY = '!*'
+const PACK_IGNORE = '.npmignore'
+const BUILT_MODULE = '.js'
 
 function packageScripts(): Record<string, string> {
   return (JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }).scripts
@@ -38,6 +42,10 @@ function segmentsOf(list: string): string[] {
 
 function escaped(name: string): string {
   return name.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+export function launchedBy(command: string): string[] {
+  return [...command.matchAll(LAUNCHED_SCRIPT)].map(([, script]) => script!)
 }
 
 export function factoryEntries(scripts: Record<string, string> = packageScripts()): string[] {
@@ -102,6 +110,24 @@ export function factoryAssets(entries: readonly string[] = factoryEntries()): st
   return [...new Set([...reach(entries).assets, ...RUNTIME_ASSETS.filter(file => existsSync(file))])].sort()
 }
 
+export function checkoutEntries(scripts: Record<string, string> = packageScripts()): string[] {
+  return [...new Set(Object.values(scripts).flatMap(launchedBy))].sort()
+}
+
+export function checkoutOnlyGraph(entries: readonly string[] = checkoutEntries()): string[] {
+  const factory = new Set(factoryGraph())
+  return reach(entries).sources.filter(source => !factory.has(source))
+}
+
+export function packIgnores(sources: readonly string[]): Record<string, string[]> {
+  const ignores: Record<string, string[]> = {}
+  for (const source of sources) {
+    const [top, ...rest] = source.split('/')
+    ;(ignores[top!] ??= []).push(`/${rest.join('/').replace(/\.ts$/, BUILT_MODULE)}`)
+  }
+  return ignores
+}
+
 export function copyFactoryAssets(outDir: string): void {
   for (const asset of factoryAssets())
     cpSync(asset, path.join(outDir, asset), { recursive: true })
@@ -114,6 +140,26 @@ const shared = {
   removeNodeProtocol: false,
   banner: { js: '#!/usr/bin/env -S node --disable-warning=ExperimentalWarning' },
 } satisfies Options
+
+export function checkoutBuild(outDir: string = OUT_DIR): Options {
+  const sources = checkoutOnlyGraph()
+  return {
+    ...shared,
+    entry: sources,
+    outDir,
+    bundle: false,
+    clean: false,
+    esbuildOptions(options) {
+      options.outbase = '.'
+    },
+    async onSuccess() {
+      for (const [top, lines] of Object.entries(packIgnores(sources))) {
+        mkdirSync(path.join(outDir, top), { recursive: true })
+        writeFileSync(path.join(outDir, top, PACK_IGNORE), `${lines.join('\n')}\n`)
+      }
+    },
+  }
+}
 
 export const productBuild = {
   ...shared,
@@ -131,6 +177,7 @@ export const factoryBuild = {
   },
   async onSuccess() {
     copyFactoryAssets(OUT_DIR)
+    await build({ ...checkoutBuild(), config: false, silent: true })
   },
 } satisfies Options
 

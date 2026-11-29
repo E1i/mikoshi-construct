@@ -19,7 +19,6 @@ import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { RUNS_PREFIX } from '../../src/card/covering-tests.js'
 import { fieldCommand } from '../../src/card/witness-fields.js'
@@ -31,7 +30,7 @@ import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../s
 import { BANNER, LORE, PLAIN_LORE } from '../../src/ui/lore.js'
 import { currentVersion } from '../../src/version.js'
 import { cardRunsOf, catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
-import { builtEntry } from '../core/built-entry.js'
+import { builtEntry, repositoryRoot } from '../core/built-entry.js'
 import { staleLine } from '../core/bus-readings.js'
 import { outsideTouchesStops } from '../core/card-hold.js'
 import { linkedPrs } from '../core/card-readings.js'
@@ -64,7 +63,7 @@ import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, plannedStall
 import { cardChain } from './card-chain.js'
 
 export const PREFIX = '[bus:board] '
-const REPOSITORY_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const REPOSITORY_ROOT = repositoryRoot(path.dirname(import.meta.filename), '../..')
 export const EDDIES_FILE = path.join(REPOSITORY_ROOT, '.claude/eddies.json')
 export const MODEL_FILE = path.join(REPOSITORY_ROOT, 'construct.model.json')
 export const PACKAGE_FILE = path.join(REPOSITORY_ROOT, 'package.json')
@@ -1193,5 +1192,5 @@ export function startBoardTimer(busPath: string, periodMs: number = BOARD_PERIOD
   }
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename)
   process.exitCode = runBoardCli()

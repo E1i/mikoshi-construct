@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { repositoryRoot } from '../core/built-entry.js'
 import { gapRows, LAW_CELLS } from '../nodes/laws.js'
 import { processGit } from '../ports/git.js'
 import { FACTORY_CONTRACT, graphOfSection, MODULE_GRAPH, SOURCE_TREES } from './factory/modules.js'
@@ -17,7 +18,7 @@ import { BOUNDARY_PREFIX, boundaryNumbers, boundaryReport, exportedNames, identi
 import { buildImportGraph, isCodeFile } from './module-graph/imports.js'
 import { ownerOf, sourceFiles } from './module-graph/ownership.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const THRESHOLD_KEY = 'threshold'
 const LINE_SCOPE_KEY = 'lines-scope:non-test-code-in-scripts-and-src'
 const MAIN_REFS = ['origin/main', 'main']

@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { embed, extractEmbedded, PICTURE_DOC, PICTURE_DOC_PATH, renderEmbedded, REPO_ROOT, staleProblems } from '../scripts/model/render.js'
 import { PICTURE_PROSE, pictureOfModel, renderModelGraph } from '../src/model/graph.js'
 import { MODEL_VERSION } from '../src/model/schema.js'
@@ -208,7 +209,7 @@ describe('this repository\'s own picture is committed and checked', () => {
 
   it('runs that check inside the harness, so a model change that lands unrendered turns it red', () => {
     const manifest = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
-    expect(manifest.scripts['model:check']).toBe('node --import tsx scripts/model/check.ts')
+    expect(manifest.scripts['model:check']).toBe(`${PACKAGE_SCRIPT_LAUNCHER} scripts/model/check.ts`)
     expect(manifest.scripts['quality:steps']).toContain('pnpm model:check')
   })
 })

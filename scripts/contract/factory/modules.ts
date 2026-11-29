@@ -4,6 +4,7 @@ import { realpathSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { repositoryRoot } from '../../core/built-entry.js'
 import { declarationFileOf, readDeclarations } from '../../core/declarations.js'
 import { FACTORY_ROOT, FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { commandLine, GENERATED_FILES } from '../../core/generated-files.js'
@@ -345,7 +346,7 @@ export function modulesSection(graph: ModuleGraphSpec = MODULE_GRAPH, concepts: 
   }
 }
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..', '..')
 
 export function writeModuleOwns(root: string = REPO_ROOT): string[] {
   const declarations = readDeclarations(root)

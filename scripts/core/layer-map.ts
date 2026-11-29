@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { repositoryRoot } from './built-entry.js'
 import { FACTORY_FOLDERS, FACTORY_RUNTIME } from './factory-paths.js'
 import { commandLine, GENERATED_FILES } from './generated-files.js'
 
 export const LAYER_MAP = FACTORY_RUNTIME.layerMap
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 
 export interface LayerMap {
   files: Readonly<Record<string, string>>

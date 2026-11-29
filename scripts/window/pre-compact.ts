@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { repositoryRoot } from '../core/built-entry.js'
 import { defaultBusPath } from '../core/db.js'
 import { HANDOFF_WRITE_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
@@ -20,7 +21,7 @@ export const NOT_A_TAB = `${PRE_COMPACT} not a tab window; nothing insured`
 export const FRESH = `${PRE_COMPACT} the handoff was written within ${FRESH_MS / 1000}s; nothing insured`
 export const INSURED = `${PRE_COMPACT} insurance handoff written through ${HANDOFF_WRITE_COMMAND}`
 export const HANDOFF_WRITE_SCRIPT = fileURLToPath(new URL('./handoff-write.ts', import.meta.url))
-const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
+const REPO_ROOT = `${repositoryRoot(fileURLToPath(new URL('.', import.meta.url)), '../..')}${path.sep}`
 
 const HANDOFF_WRITE_TIMEOUT_MS = 20_000
 const WRITTEN_STOP_HEADING = /^#{1,6} +STOP — (.+), \d{4}-\d{2}-\d{2}, session (\S+), boundary: .*$/

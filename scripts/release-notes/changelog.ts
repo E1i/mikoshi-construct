@@ -1,8 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { repositoryRoot } from '../core/built-entry.js'
 
-export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+export const REPO_ROOT = repositoryRoot(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const CHANGELOG_PATH = path.join(REPO_ROOT, 'CHANGELOG.md')
 export const RELEASE_NOTES_DIR = path.join(REPO_ROOT, 'docs/release-notes')
 export const INDEX_PATH = path.join(RELEASE_NOTES_DIR, 'index.md')

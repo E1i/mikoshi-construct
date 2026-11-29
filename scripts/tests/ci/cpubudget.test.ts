@@ -8,6 +8,7 @@ import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanTreeGate, throughQueue } from '../../ci/prepush.js'
 import { printBoard } from '../../cli/board-page.js'
+import { PACKAGE_SCRIPT_LAUNCHER } from '../../core/built-entry.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { budgetDirs, heavyStep, HELD_VARIABLE, joinSession, leaveSession, LOCK_DIR_VARIABLE, LOG_FILE, queueDir, registerRun, runGrant, WORKER_LIMIT_VARIABLE, workerBudget } from '../../quality/lock.js'
@@ -248,7 +249,7 @@ describe('heavy steps', () => {
 
   it('the lint script runs eslint through the queue', () => {
     const { scripts } = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { scripts: { lint: string } }
-    expect(scripts.lint).toBe('node --import tsx scripts/quality/lock.ts eslint .')
+    expect(scripts.lint).toBe(`${PACKAGE_SCRIPT_LAUNCHER} scripts/quality/lock.ts eslint .`)
   })
 
   it('the queue stays in the documented home directory while that can be written', () => {

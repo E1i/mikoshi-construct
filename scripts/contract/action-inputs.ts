@@ -3,10 +3,11 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
+import { repositoryRoot } from '../core/built-entry.js'
 
 export const ACTION_INPUTS_RECORD = 'contract/action-inputs.json'
 const WORKFLOWS_DIR = '.github/workflows'
-export const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+export const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 
 export type RecordedInputs = Record<string, string[]>
 

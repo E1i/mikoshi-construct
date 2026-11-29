@@ -2,6 +2,7 @@ import type { TranscriptCounters as Counters, MeasuredSubagent } from '../ports/
 import type { ClientAdapter } from '../ports/client/contract.js'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { repositoryRoot } from '../core/built-entry.js'
 import { eventsSince } from '../core/events-query.js'
 import { openDatabase } from '../core/sqlite.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn, findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/adapter.js'
@@ -21,7 +22,7 @@ const BUDGET_WARN_EVENT = 'budget-warn'
 const SESSION_CONTEXT_LEVEL = 'session-context'
 const JOURNAL_VERSION = 1
 const PLAIN_ID = /^[\w-]{1,128}$/
-const REPO_ROOT = path.join(import.meta.dirname, '..', '..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 
 type Unknown = typeof UNKNOWN
 export type Reading<T> = T | Unknown

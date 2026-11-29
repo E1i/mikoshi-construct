@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { repositoryRoot } from '../core/built-entry.js'
 import { ALLOWED_DOMAINS } from './allowlist.js'
 
-export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+export const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 export const SCANNED_PATHS = ['templates', 'docs', 'README.md', 'tests/fixtures']
 export const BUILD_OUTPUT = ['docs/.vitepress/cache', 'docs/.vitepress/dist']
 

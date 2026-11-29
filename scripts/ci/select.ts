@@ -4,13 +4,14 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { repositoryRoot } from '../core/built-entry.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { selectRun, windowGate } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 const DEPCRUISE = path.join(REPO_ROOT, 'node_modules', 'dependency-cruiser', 'bin', 'dependency-cruiser.mjs')
 const CRUISED = ['scripts', 'src', 'tests']
 const CRUISE_BUFFER = 256 * 1024 * 1024

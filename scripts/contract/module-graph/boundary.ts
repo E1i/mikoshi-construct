@@ -5,11 +5,12 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
+import { repositoryRoot } from '../../core/built-entry.js'
 import { heldBy, isTool, MODULE_GRAPH } from '../factory/modules.js'
 import { buildImportGraph, byText, isCodeFile, readAliases, resolveSpecifier } from './imports.js'
 import { ownerOf, sourceFiles } from './ownership.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
 const COMPOSITION_ROOT = 'composition root'
 const EXCLUSION = 'exclusion:'
 const UNOWNED = 'unowned'

@@ -7,6 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import config from '../../vitest.config.js'
+import { repositoryRoot } from '../core/built-entry.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
@@ -30,7 +31,7 @@ export const RECOMPUTE_COMMAND = pnpmCommand('test:weights', '--from', 'main')
 const RUNS_LISTED = 60
 const SHARD_JOB = /^vitest (\d+)\/(\d+)$/
 const TEST_STEP = `Run ${pnpmCommand('test')}`
-const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 const CI = new GhCiRuns()
 
 const seconds = (from: string, to: string): number => (Date.parse(to) - Date.parse(from)) / 1000

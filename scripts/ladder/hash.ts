@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { riskReading } from '../../src/card/risk.js'
 import { UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../src/commands/intake/slice.js'
+import { repositoryRoot } from '../core/built-entry.js'
 import { defaultBusPath } from '../core/db.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { recordGhostLine } from '../core/journal.js'
@@ -24,7 +25,7 @@ import { parseExpect } from './expect.js'
 import { pinnedBaseAtCwd, runPreflight, witnessesDirOf } from './preflight.js'
 import { parseSketch } from './sketch.js'
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+const REPO_ROOT = repositoryRoot(import.meta.dirname, '../..')
 const CHECK_ACCEPTANCE = path.join(REPO_ROOT, 'scripts/construct/check-acceptance.mjs')
 const BY_FLAG = '--by'
 const CARD_FLAG = '--card'
