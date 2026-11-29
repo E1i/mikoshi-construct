@@ -186,17 +186,35 @@ export function skippedLines(skipped: SessionSkips | undefined): string[] {
   ]
 }
 
-export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE): Selection {
-  const reached = touchesShared(changed)
+export const GATE_ENV = 'MIKOSHI_GATE'
+export const GATE_WIDTHS = ['narrow', 'tier', 'closure'] as const
+export type GateWidth = typeof GATE_WIDTHS[number]
+const DEFAULT_WIDTH: GateWidth = 'tier'
+export const NARROW_ONLY_WHY = `the card's own tests only, as ${GATE_ENV}=narrow; typecheck and lint run beside them`
+
+export function gateWidthOf(env: Readonly<Record<string, string | undefined>> = process.env): GateWidth {
+  const value = env[GATE_ENV]
+  if (value === undefined || value === '')
+    return DEFAULT_WIDTH
+  const width = GATE_WIDTHS.find(known => known === value)
+  if (width === undefined)
+    throw new Error(`${GATE_ENV}=${value} is none of ${GATE_WIDTHS.join(', ')}; set one of them or unset it for ${DEFAULT_WIDTH}`)
+  return width
+}
+
+export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf()): Selection {
+  if (width === 'narrow')
+    return withWitnesses({ changed, run: narrowRun(changed, graph, map), why: NARROW_ONLY_WHY }, card.witnesses, graph)
+  const reached = width === 'closure' || touchesShared(changed)
     ? sessionSelection(changed, graph, testText, card.reading, map, base)
     : { changed, run: withCardRuns(narrowRun(changed, graph, map), card.reading, graph), why: NARROW_WHY }
   return withWitnesses(reached, [...registryTier(graph, testText), ...card.witnesses], graph)
 }
 
-export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS, base: BaseText = NO_BASE): Selection {
+export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf()): Selection {
   if (card === null)
     return sessionSelection(changed, graph, testText, null, map, base)
-  return sessionSkips(cardSelection(changed, graph, card, testText, map, base), graph, card, lists)
+  return sessionSkips(cardSelection(changed, graph, card, testText, map, base, width), graph, card, lists)
 }
 
 export const NO_TESTS: Verdict = { kind: 'green', ran: 0 }

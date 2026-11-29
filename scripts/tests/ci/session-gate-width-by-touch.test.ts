@@ -1,8 +1,8 @@
 import type { Graph } from '../../ci/layers.js'
 import type { LayerMap } from '../../core/layer-map.js'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NARROW_WHY, REGISTRY_TIER_FOLDERS, REGISTRY_TIER_NAMED, selectRun, touchesShared } from '../../ci/layers.js'
-import { gateSelection } from '../../ci/prepush.js'
+import { GATE_ENV, gateSelection, gateWidthOf, NARROW_ONLY_WHY } from '../../ci/prepush.js'
 
 const LORE = 'src/ui/lore.ts'
 const LORE_TEST = 'tests/ui/lore.test.ts'
@@ -69,5 +69,38 @@ describe('the session gate width is set by what the change touches, not by the c
     expect(touchesShared(['declarations/modules/ci.json'])).toBe(true)
     expect(touchesShared(['scripts/core/layer-map.ts'])).toBe(true)
     expect(touchesShared(['scripts/board/board-page.ts', 'docs/cli.md'])).toBe(false)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  // eslint-disable-next-line test/prefer-lowercase-title
+  it('MIKOSHI_GATE selects narrow, tier or closure on each gate run', () => {
+    const own = [LORE_TEST, WITNESS].sort()
+    const tier = [LORE_TEST, ...TIER, WITNESS].sort()
+
+    vi.stubEnv(GATE_ENV, 'narrow')
+    const narrow = gateSelection([LORE], GRAPH, M_CARD, textOf, MAP, NO_LISTS)
+    expect(narrow.why).toBe(NARROW_ONLY_WHY)
+    expect(narrow.run.tests).toEqual(own)
+    expect(gateSelection([RATCHET], GRAPH, M_CARD, textOf, MAP, NO_LISTS).run.tests).toEqual([WITNESS])
+
+    vi.stubEnv(GATE_ENV, 'tier')
+    expect(gateSelection([LORE], GRAPH, M_CARD, textOf, MAP, NO_LISTS).run.tests).toEqual(tier)
+
+    vi.stubEnv(GATE_ENV, 'closure')
+    const closure = gateSelection([LORE], GRAPH, M_CARD, textOf, MAP, NO_LISTS)
+    expect(closure.why).not.toBe(NARROW_WHY)
+    expect(closure.run.tests).toEqual(expect.arrayContaining([...tier, BOARD_TEST]))
+    expect(closure.run.tests).not.toContain(UNRELATED_TEST)
+
+    vi.stubEnv(GATE_ENV, '')
+    expect(gateWidthOf()).toBe('tier')
+    expect(gateSelection([LORE], GRAPH, M_CARD, textOf, MAP, NO_LISTS).run.tests).toEqual(tier)
+
+    vi.stubEnv(GATE_ENV, 'wide')
+    expect(() => gateSelection([LORE], GRAPH, M_CARD, textOf, MAP, NO_LISTS)).toThrow(/MIKOSHI_GATE=wide is none of narrow, tier, closure/)
+    expect(gateWidthOf({})).toBe('tier')
   })
 })
