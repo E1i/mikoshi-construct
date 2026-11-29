@@ -547,9 +547,9 @@ function headerPanel(version: string, slots: BoardSlots): string {
 function headerReadings(page: BoardPage): string {
   const { facts } = page
   return [
-    `<span>${PLAIN_LORE.boardModelReading} <b>${page.modelVersion === null ? NONE : `v${page.modelVersion}`}</b></span>${uiReading()}`,
+    `<span>${PLAIN_LORE.boardHeaderReadings.model} <b>${page.modelVersion === null ? NONE : `v${page.modelVersion}`}</b></span>${uiReading()}`,
     `<span>written <b>${escaped(facts.at)}</b></span><span>live <b>${escaped(tallyLine(taskTally(facts.cards.filter(isLive))))}</b></span>`,
-    `<span>${PLAIN_LORE.boardRefreshReading} <b class="countdown" id="${REFRESH_IN}">${page.tickMs === null ? NONE : `${page.tickMs / 1000}s`}</b></span>`,
+    `<span>${PLAIN_LORE.boardHeaderReadings.refresh} <b class="countdown" id="${REFRESH_IN}">${page.tickMs === null ? NONE : `${page.tickMs / 1000}s`}</b></span>`,
     `<span>load <b><span data-count="${page.machine.load.toFixed(1)}">${page.machine.load.toFixed(1)}</span> / ${page.machine.cores} cores</b></span>`,
     `<span class="live" id="${BUS_LIVE}"${page.liveness === FACTORY_LIVE ? '' : ' data-stale'}>${page.liveness === FACTORY_LIVE ? 'bus live' : OFFLINE_READING}</span>`,
   ].join('')

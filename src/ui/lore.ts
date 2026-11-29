@@ -370,9 +370,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   boardNoImplement: string
   boardHeader: (version: string, mode: string | undefined) => string
   boardTabFlow: string
-  boardModelReading: string
-  boardUiReading: string
-  boardRefreshReading: string
+  boardHeaderReadings: { model: string, ui: string, refresh: string }
   boardTabBacklog: string
   boardTabServices: string
   boardFlowColumns: string[]
@@ -440,11 +438,11 @@ function andMore(rest: readonly string[]): string {
   return rest.length === 0 ? '' : `, and ${rest.length} more ${rest.length === 1 ? 'fact' : 'facts'}`
 }
 
+const SYNC_WRITE_EFFECT = { [BLOCK_REPLACED_WHOLE]: 'the construct block is replaced whole \u2014 edits between the delimiters do not survive; the discovery marker bodies are carried over' }
+
 const BOARD_TABS_LORE = {
   boardTabFlow: 'Flow',
-  boardModelReading: 'ghost protocol',
-  boardUiReading: 'board',
-  boardRefreshReading: 'refresh in',
+  boardHeaderReadings: { model: 'ghost protocol', ui: 'board', refresh: 'refresh in' },
   boardTabBacklog: 'Backlog',
   boardTabServices: 'Services',
   boardFlowColumns: ['planned', 'in work', 'in review', 'ready to merge'],
@@ -634,9 +632,7 @@ export const LORE: Lore = {
   },
   syncMergedKeys: (keys: string[]) => `keys: ${keys.join(', ')}`,
   syncMergedNotWritten: 'A merged target is reported by its keys and never rewritten: no merge-json file is written in this version.',
-  syncWriteEffect: {
-    [BLOCK_REPLACED_WHOLE]: 'the construct block is replaced whole \u2014 edits between the delimiters do not survive; the discovery marker bodies are carried over',
-  },
+  syncWriteEffect: SYNC_WRITE_EFFECT,
   syncVariantUnknown: (shape: string) => `no record of the variant that wrote it and no rendering matches the recorded hash; the shape reads like the ${shape} variant, which is a guess and never enough to write on`,
   syncRecordPredatesBlockFields: 'construct.json predates the fields that would answer (the recorded block sha and vars snapshot of manifest version 6); run the construct again to record them',
   syncApplyUnknown: 'BEYOND THE BLACKWALL',
@@ -1049,9 +1045,7 @@ export const PLAIN_LORE: Lore = {
   },
   syncMergedKeys: (keys: string[]) => `keys: ${keys.join(', ')}`,
   syncMergedNotWritten: 'A merged target is reported by its keys and never rewritten: no merge-json file is written in this version.',
-  syncWriteEffect: {
-    [BLOCK_REPLACED_WHOLE]: 'the construct block is replaced whole \u2014 edits between the delimiters do not survive; the discovery marker bodies are carried over',
-  },
+  syncWriteEffect: SYNC_WRITE_EFFECT,
   syncVariantUnknown: (shape: string) => `no record of the variant that wrote it and no rendering matches the recorded hash; the shape reads like the ${shape} variant, which is a guess and never enough to write on`,
   syncRecordPredatesBlockFields: 'construct.json predates the fields that would answer (the recorded block sha and vars snapshot of manifest version 6); run the construct again to record them',
   syncApplyUnknown: 'Variant unknown',

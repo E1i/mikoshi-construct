@@ -24,7 +24,7 @@ export function readUiVersionPin(file: string = UI_VERSION_FILE): UiVersionPin {
 export const BOARD_UI_VERSION = `v${readUiVersionPin().version}`
 
 export function uiReading(): string {
-  return `<span>${PLAIN_LORE.boardUiReading} <b>${BOARD_UI_VERSION}</b></span>`
+  return `<span>${PLAIN_LORE.boardHeaderReadings.ui} <b>${BOARD_UI_VERSION}</b></span>`
 }
 
 export function warningsStrip(items: readonly string[]): string {
