@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Fold, StoredEvent } from './stored.js'
 import { WATERMARKS } from './bus-readings.js'
+import { lastEventId } from './events-query.js'
 import { appliedOrRejected } from './rejection.js'
 import { STORED_COLUMNS } from './stored.js'
 
-export { WATERMARKS }
+export { lastEventId, WATERMARKS }
 
 export interface IncrementalProjection {
   table: string
@@ -21,10 +22,6 @@ export function markReduced(db: DatabaseSync, table: string, through: number): v
     INSERT INTO ${WATERMARKS} (projection, through_event_id) VALUES (?, ?)
     ON CONFLICT (projection) DO UPDATE SET through_event_id = excluded.through_event_id
   `).run(table, through)
-}
-
-export function lastEventId(db: DatabaseSync): number {
-  return Number((db.prepare('SELECT coalesce(max(id), 0) AS id FROM events').get() as { id: number }).id)
 }
 
 export function reduceProjection(db: DatabaseSync, projection: IncrementalProjection): void {
