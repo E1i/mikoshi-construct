@@ -13,7 +13,7 @@ import { escaped, printBoard } from '../../cli/board-page.js'
 import { mikoPanel } from '../../cli/board-page/miko-panel.js'
 import { ROUND_COLOURS, roundColour, sessionCard, terminalOf } from '../../cli/board-page/session-card.js'
 import { BUS_VERSION } from '../../core/bus-version.js'
-import { ANSWER_STEP, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')
 const CARD = 861
@@ -265,5 +265,24 @@ describe('a sessionless node tile on the board page', () => {
     expect(tile).toContain('RECORDED · GREEN')
     expect(tile).toContain('<span class="round-step-now">green · recorded 07:59:00</span>')
     expect(tile).not.toContain('RECORDED · RED')
+  })
+})
+
+describe('a launch round tile on the board page', () => {
+  it('a launch tile shows the expected round of its size measured from launch rounds, not no data', () => {
+    const measuredCards = [901, 902, 903]
+    const rounds = measuredCards.flatMap((card, index) => [
+      { ts: minutesAgo(200), type: CARD_ADMITTED, card, payload: JSON.stringify({ text: `card: #${card} measured [implement/construct/M/ladder/auto] · depends — · blocks —\n` }) },
+      { ts: minutesAgo(150), type: CARD_STARTED, card, payload: JSON.stringify({ session: `launch-${card}` }) },
+      { ts: minutesAgo(150 - [10, 20, 30][index]!), type: CARD_SESSION_ENDED, card, payload: JSON.stringify({ session: `launch-${card}`, stopped: false }) },
+    ])
+    const tile = nodePageOf('launch', [
+      ...rounds,
+      nodeEvent(CARD_ADMITTED, 40, { text: `card: #${CARD} sessionless [implement/construct/M/cheap/auto] · depends — · blocks —\n` }),
+      nodeEvent(TASK_LEASED, 5, { queue: 'launch' }),
+    ])
+    expect(tile).toContain('round of ~30 min')
+    expect(tile).toContain(`data-round-expected-ms="${30 * 60_000}"`)
+    expect(tile).not.toContain('no data')
   })
 })

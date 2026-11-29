@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Lease } from '../core/lease.js'
+import { SIZES } from '../../src/card/grammar.js'
 import { appendEvent } from '../core/db.js'
-import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../core/events.js'
+import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GATE_RUN, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../core/events.js'
 import { ANY, BusRead } from '../ports/bus-read.js'
 
 export const MIN_SAMPLES = 3
@@ -12,9 +13,11 @@ export const EXPECTED_TIME_ACTOR = 'worker:supervisor:expected-time'
 const UNKNOWN = '?'
 const MINUTE_MS = 60_000
 const SECOND_MS = 1000
-const ROUND_QUEUES: readonly string[] = ['answer', 'review']
+const ROUND_QUEUES: readonly string[] = ['answer', 'review', 'launch']
+const SIZED_ONLY: ReadonlySet<SampleKind> = new Set(['launch'])
+const SIZE_ORDER: readonly string[] = SIZES
 
-export type RoundKind = 'answer' | 'review'
+export type RoundKind = 'answer' | 'review' | 'launch'
 export type SampleKind = RoundKind | 'answer step'
 
 export interface RoundSample {
@@ -36,8 +39,18 @@ export interface RoundReading {
   elapsed: number
   expected: number | null
   samples: number
+  basisSize: string
+  gate: RoundGate
   line: string
 }
+
+export interface RoundGate {
+  runs: number
+  seconds: number
+  minutes: number
+}
+
+const NO_GATE: RoundGate = { runs: 0, seconds: 0, minutes: 0 }
 
 export interface LeasedRound {
   lease: Lease
@@ -68,9 +81,23 @@ function measured(card: number | null, kind: SampleKind, minutes: number | null)
   return minutes === null ? [] : [{ card, kind, minutes }]
 }
 
+interface OpenStart {
+  ts: string
+  session: string | null
+}
+
+function sessionOf(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
+function sameSession(start: string | null, end: string | null): boolean {
+  return start === null || end === null || start === end
+}
+
 export class RoundMeasures {
   private readonly lines = new Map<number, string>()
   private readonly taken: CardMinutes[] = []
+  private readonly openStarts = new Map<number, OpenStart>()
   private from = 0
 
   constructor(private readonly db: DatabaseSync) {}
@@ -101,11 +128,32 @@ export class RoundMeasures {
       const seconds = positive(event.fields.seconds)
       return measured(event.card, 'answer step', seconds === null ? null : seconds * SECOND_MS / MINUTE_MS).map(sample => ({ ...sample, id: event.id }))
     })
-    for (const { id, ...sample } of [...answered, ...reviewed, ...steps].sort((a, b) => a.id - b.id)) {
+    const launched = this.launchRounds(read)
+    for (const { id, ...sample } of [...answered, ...reviewed, ...steps, ...launched].sort((a, b) => a.id - b.id)) {
       this.taken.push(sample)
       last = Math.max(last, id)
     }
     this.from = last + 1
+  }
+
+  private launchRounds(read: BusRead): (CardMinutes & { id: number })[] {
+    const starts = read.where({ card: ANY }).slice(CARD_STARTED, ['session']).map(event => ({ event, start: true }))
+    const ends = read.where({ card: ANY }).slice(CARD_SESSION_ENDED, ['session']).map(event => ({ event, start: false }))
+    return [...starts, ...ends].sort((a, b) => a.event.id - b.event.id).flatMap(({ event, start }) => {
+      const card = event.card!
+      const session = sessionOf(event.fields.session)
+      if (event.ts === null)
+        return []
+      if (start) {
+        this.openStarts.set(card, { ts: event.ts, session })
+        return []
+      }
+      const open = this.openStarts.get(card)
+      if (open === undefined || !sameSession(open.session, session))
+        return []
+      this.openStarts.delete(card)
+      return measured(card, 'launch', positive((Date.parse(event.ts) - Date.parse(open.ts)) / MINUTE_MS)).map(sample => ({ ...sample, id: event.id }))
+    })
   }
 }
 
@@ -117,11 +165,38 @@ function matching(samples: readonly RoundSample[], kind: SampleKind, shape: Shap
   return samples.filter(sample => sample.kind === kind && sample.size === shape.size && sample.contour === shape.contour).map(sample => sample.minutes).sort((a, b) => a - b)
 }
 
+function ofSize(samples: readonly RoundSample[], kind: SampleKind, size: string): number[] {
+  return samples.filter(sample => sample.kind === kind && sample.size === size).map(sample => sample.minutes).sort((a, b) => a - b)
+}
+
+function sizesByNearness(size: string): string[] {
+  const at = SIZE_ORDER.indexOf(size)
+  if (at < 0)
+    return []
+  return [...SIZE_ORDER].sort((a, b) => Math.abs(SIZE_ORDER.indexOf(a) - at) - Math.abs(SIZE_ORDER.indexOf(b) - at) || SIZE_ORDER.indexOf(b) - SIZE_ORDER.indexOf(a))
+}
+
+export interface ExpectedBasis {
+  size: string
+  minutes: number[]
+}
+
+export function basisOf(samples: readonly RoundSample[], kind: RoundKind, shape: Shape): ExpectedBasis {
+  if (!SIZED_ONLY.has(kind))
+    return { size: shape.size, minutes: matching(samples, kind, shape) }
+  const own = ofSize(samples, kind, shape.size)
+  if (own.length >= MIN_SAMPLES)
+    return { size: shape.size, minutes: own }
+  const nearest = sizesByNearness(shape.size).map(size => ({ size, minutes: ofSize(samples, kind, size) })).find(basis => basis.minutes.length >= MIN_SAMPLES)
+  return nearest ?? { size: shape.size, minutes: own }
+}
+
 export function expectedMinutes(samples: readonly RoundSample[], kind: RoundKind, shape: Shape): number | null {
-  const measuredMinutes = matching(samples, kind, shape)
-  if (shape.size === UNKNOWN || shape.contour === UNKNOWN || measuredMinutes.length < MIN_SAMPLES)
+  const { minutes } = basisOf(samples, kind, shape)
+  const contourNeeded = !SIZED_ONLY.has(kind)
+  if (shape.size === UNKNOWN || (contourNeeded && shape.contour === UNKNOWN) || minutes.length < MIN_SAMPLES)
     return null
-  return Math.ceil(measuredMinutes[Math.ceil(measuredMinutes.length * EXPECTED_PERCENTILE) - 1]!)
+  return Math.ceil(minutes[Math.ceil(minutes.length * EXPECTED_PERCENTILE) - 1]!)
 }
 
 function plural(count: number, one: string): string {
@@ -131,7 +206,7 @@ function plural(count: number, one: string): string {
 export function coverageLines(samples: readonly RoundSample[]): string[] {
   const keys = [...new Set(samples.map(sample => `${sample.kind}\n${sample.size}\n${sample.contour}`))].sort()
   if (keys.length === 0)
-    return [`no round measured in the bus (answer.step, card.answered minutes, review_ms): ${NOT_ENOUGH_DATA} for any size and contour`]
+    return [`no round measured in the bus (answer.step, card.answered minutes, review_ms, card.started to card.session.ended): ${NOT_ENOUGH_DATA} for any size and contour`]
   return keys.map((key) => {
     const [kind, size, contour] = key.split('\n') as [SampleKind, string, string]
     const count = matching(samples, kind, { size, contour }).length
@@ -141,12 +216,30 @@ export function coverageLines(samples: readonly RoundSample[]): string[] {
   })
 }
 
+function roundGateOf(db: DatabaseSync, lease: Pick<Lease, 'cardId' | 'head'>, leasedAt: string): RoundGate {
+  const since = Date.parse(leasedAt)
+  const sinceTheLease = new BusRead(db).where({ card: lease.cardId }).slice(GATE_RUN, ['seconds']).filter(run => run.ts !== null && Date.parse(run.ts) >= since && (run.head === null || lease.head === null || run.head === lease.head))
+  const runs = sinceTheLease.flatMap(run => positive(run.fields.seconds) ?? [])
+  const seconds = Math.round(runs.reduce((sum, run) => sum + run, 0))
+  return { runs: runs.length, seconds, minutes: Math.ceil(seconds * SECOND_MS / MINUTE_MS) }
+}
+
+function overTimeAt(reading: Pick<RoundReading, 'expected' | 'gate'>): number | null {
+  return reading.expected === null ? null : reading.expected + reading.gate.minutes
+}
+
+function gateTerm(gate: RoundGate): string {
+  return gate.runs === 0 ? '' : ` plus its own gate G = ${gate.minutes} min (${gate.seconds} s in ${plural(gate.runs, `${GATE_RUN} event`)} since the lease)`
+}
+
 export function roundLine(reading: Omit<RoundReading, 'line'>): string {
-  const shape = `${reading.shape.size}/${reading.shape.contour}`
-  if (reading.expected === null)
+  const nearest = reading.basisSize === reading.shape.size ? '' : ` by the nearest measured size ${reading.basisSize}`
+  const shape = `${reading.shape.size}/${reading.shape.contour}${nearest}`
+  const limit = overTimeAt(reading)
+  if (reading.expected === null || limit === null)
     return `the ${reading.queue} round of card #${reading.card} has run ${reading.elapsed} min; ${NOT_ENOUGH_DATA} for ${shape} (${plural(reading.samples, 'round')} measured), so no expected time and no warning`
-  const past = reading.elapsed > reading.expected
-  return `the ${reading.queue} round of card #${reading.card} has run ${reading.elapsed} min ${past ? 'past' : 'within'} its expected ${reading.expected} min for ${shape} (${plural(reading.samples, 'round')} measured)`
+  const past = reading.elapsed > limit
+  return `the ${reading.queue} round of card #${reading.card} has run ${reading.elapsed} min ${past ? 'past' : 'within'} its expected ${reading.expected} min for ${shape} (${plural(reading.samples, 'round')} measured)${gateTerm(reading.gate)}`
 }
 
 export class RoundOverTime {
@@ -165,7 +258,10 @@ export class RoundOverTime {
     return timed.map((round) => {
       const queue = round.lease.queue as RoundKind
       const shape = this.measures.shapeOfCard(round.lease.cardId)
-      const reading = { card: round.lease.cardId, queue, shape, elapsed: Math.floor((now - Date.parse(round.leasedAt)) / MINUTE_MS), expected: expectedMinutes(samples, queue, shape), samples: matching(samples, queue, shape).length }
+      const expected = expectedMinutes(samples, queue, shape)
+      const basis = basisOf(samples, queue, shape)
+      const gate = expected === null ? NO_GATE : roundGateOf(this.db, round.lease, round.leasedAt)
+      const reading = { card: round.lease.cardId, queue, shape, elapsed: Math.floor((now - Date.parse(round.leasedAt)) / MINUTE_MS), expected, samples: basis.minutes.length, basisSize: basis.size, gate }
       return { ...reading, line: roundLine(reading), round }
     })
   }
@@ -173,7 +269,8 @@ export class RoundOverTime {
   check(rounds: readonly LeasedRound[]): string[] {
     const ts = this.clock().toISOString()
     return this.readings(rounds).flatMap((reading) => {
-      if (reading.expected === null || reading.elapsed <= reading.expected)
+      const limit = overTimeAt(reading)
+      if (limit === null || reading.elapsed <= limit)
         return []
       const { lease, session } = reading.round
       const action = this.actionOf(reading.card, session) ?? 'what it does now is not read: no transcript of its session was found'
