@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { CardEvent, CardStatesPort } from '../../../src/commands/intake/index.js'
+import type { CardStatesPort } from '../../../src/commands/intake/index.js'
 import type { BusEvent } from '../../core/db.js'
 import type { CloseRule, CloseVerdict } from '../../policy/policy.js'
 import type { Recut, RecutCard, RecutPlan } from '../../policy/round-limit-decision.js'
@@ -59,6 +59,8 @@ export type RecutOutcome
 export interface RoundLimitRecut {
   recut: (at: RoundLimitAt) => RecutOutcome
 }
+
+type CardEvent = ReturnType<typeof laid>
 
 export type CardAdmit = (event: CardEvent) => boolean
 

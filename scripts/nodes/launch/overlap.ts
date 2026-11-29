@@ -1,5 +1,5 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import { touchesWithoutRuns } from '../../../src/card/covering-tests.js'
+import { touchesWithoutRuns } from '../../../src/card/grammar.js'
 import { PREFIX_SUFFIX } from '../../policy/touch-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 

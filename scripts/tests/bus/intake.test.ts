@@ -1,5 +1,5 @@
 import type { SpawnSyncReturns } from 'node:child_process'
-import type { CardEvent } from '../../../src/commands/intake/index.js'
+import type { CardEvent } from '../../../src/card/grammar.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'

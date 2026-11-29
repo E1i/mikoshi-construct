@@ -19,7 +19,7 @@ import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { decisionCommand, InMemoryDecisions } from '../../../scripts/policy/decisions/decisions.js'
 import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
 import { endedCards } from '../../card/closed.js'
-import { ADMIT_SOURCE, cardLine, isLaneName, parseCard } from '../../card/grammar.js'
+import { ADMIT_SOURCE, cardLine, isLaneName, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { priorityLineOf, withKeptPriority } from '../../card/text-sha.js'
 import { isWitnessFieldLine, renderedWitness, runsFieldLine, runsFieldOf, witnessesOf, witnessFieldsOf, witnessText } from '../../card/witness-fields.js'
@@ -34,10 +34,7 @@ import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT,
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
-import { CORRECTED_PREFIX, UNCLEAR_PREFIX, WITNESSES_HEADING } from './slice.js'
-
-export { ADMIT_SOURCE, pathsNamedOutside } from '../../card/grammar.js'
-export { parentsFromCardLines } from './slice.js'
+import { CORRECTED_PREFIX } from './slice.js'
 
 const BLOCKS_SEPARATOR = ' · blocks '
 const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
