@@ -74,7 +74,7 @@ function liftOfTheHold(db: DatabaseSync): unknown {
 
 const FORMS: Record<string, readonly string[]> = {
   'the --until-merged flag': ['--reason', 'the owner waits for the cut', '--until-merged', `#${BLOCKER}`],
-  'a reason that says until #N merges': ['--reason', `hold until #${BLOCKER} merges`],
+  'the --until-merged flag beside a reason naming another card': ['--reason', `hold until #${OTHER} merges`, '--until-merged', `#${BLOCKER}`],
 }
 
 describe('a window hold until #N merges carries its lift as data and the sweep lifts it on the merge tick', () => {
@@ -119,7 +119,7 @@ describe('a window hold until #N merges carries its lift as data and the sweep l
 
   it('a hold placed again after the lift is not lifted by the merge that lifted the first', () => {
     const db = bus()
-    held(db, ['--reason', `until #${BLOCKER} merges`])
+    held(db, ['--reason', 'the owner waits for the cut', '--until-merged', `#${BLOCKER}`])
     merged(db, BLOCKER)
     tick(db)
     held(db, ['--reason', 'the owner holds it again'])
