@@ -146,6 +146,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/declared-events.ts`,
     `${FACTORY_ROOT}/core/bus-path.ts`,
     `${FACTORY_ROOT}/core/handoff-dir.ts`,
+    `${FACTORY_ROOT}/core/session-marks.ts`,
     `${FACTORY_ROOT}/core/errors.ts`,
   ],
   'model': [

@@ -10,8 +10,8 @@ import process from 'node:process'
 import { isTTY } from '@clack/prompts'
 import { defineCommand, showUsage } from 'citty'
 import { busExpected, busPathOf } from '../scripts/core/bus-path.js'
-import { pnpmCommand } from '../scripts/core/owner-commands.js'
-import { ownerChannelOfBus, sayToOwnerChannel } from '../scripts/owner/channel.js'
+import { constructCommand, pnpmCommand } from '../scripts/core/owner-commands.js'
+import { invokerOf, ownerChannelOfBus, refuseWithoutOwnerIdentity, sayToOwnerChannel } from '../scripts/owner/channel.js'
 import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
 import { busReaderAt } from './commands/board/bus.js'
@@ -354,6 +354,11 @@ const say = withKnownFlags(defineCommand({
   },
   run({ args }) {
     const console = ui(args)
+    const refused = reported(console, () => refuseWithoutOwnerIdentity(constructCommand('say'), invokerOf(process.env, null)))
+    if (refused !== 0) {
+      process.exitCode = refused
+      return
+    }
     const words = args._.join(' ').trim()
     if (words === '') {
       console.flatline(console.lore.sayNeedsWords)

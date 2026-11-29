@@ -2,8 +2,12 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { consumeOwnerWord, OWNER_CHANNEL_HOME, ownerChannelOf, SAID_PREFIX, USED_WORD } from '../../owner/channel.js'
-import { runOwnerSay } from '../../owner/say.js'
+import { consumeOwnerWord, OWNER_CHANNEL_HOME, OWNER_ITSELF, ownerChannelOf, SAID_PREFIX, USED_WORD } from '../../owner/channel.js'
+import { runOwnerSay as sayWith } from '../../owner/say.js'
+
+function runOwnerSay(args: readonly string[], channel: string, now: Date, out: (line: string) => void): number {
+  return sayWith(args, channel, now, out, OWNER_ITSELF)
+}
 
 const REPO = path.join(import.meta.dirname, '..', '..', '..')
 const HOME = '/Users/owner'

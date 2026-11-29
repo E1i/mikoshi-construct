@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { isMachineBus } from '../core/bus-path.js'
+import { CARD_VARIABLE, windowModeOf } from '../core/session-marks.js'
 
 export const OWNER_CHANNEL_HOME = '.construct-owner'
 export const OWNER_ANSWERS = 'answers'
@@ -13,6 +14,42 @@ export const OWNER_WORD_NOT_FOUND = 'слово владельца не найд
 export interface ConsumedWord {
   file: string
   release: () => boolean
+}
+
+export interface Invoker {
+  card: string | null
+  window: string | null
+  session: string | null
+}
+
+export const OWNER_ITSELF: Invoker = { card: null, window: null, session: null }
+
+function named(value: string | null | undefined): string | null {
+  const trimmed = value?.trim() ?? ''
+  return trimmed === '' ? null : trimmed
+}
+
+export function invokerOf(env: NodeJS.ProcessEnv, session: string | null | undefined): Invoker {
+  return { card: named(env[CARD_VARIABLE]), window: windowModeOf(env), session: named(session) }
+}
+
+function sessionNamed(invoker: Invoker): string | null {
+  if (invoker.card !== null)
+    return `the card session of #${invoker.card}`
+  if (invoker.window !== null)
+    return `a ${invoker.window} window session`
+  return invoker.session === null ? null : `the agent session ${invoker.session}`
+}
+
+export function ownerIdentityRefusal(command: string, invoker: Invoker): string | null {
+  const session = sessionNamed(invoker)
+  return session === null ? null : `${command} refused: it runs in ${session}, which carries no owner identity; the owner's word comes only from the owner's own invocation in the owner's own shell, never from a window or card session, even one relaying the owner's chat words; nothing written`
+}
+
+export function refuseWithoutOwnerIdentity(command: string, invoker: Invoker): void {
+  const refusal = ownerIdentityRefusal(command, invoker)
+  if (refusal !== null)
+    throw new Error(refusal)
 }
 
 export function ownerChannelOf(home: string): string {

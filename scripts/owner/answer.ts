@@ -10,8 +10,9 @@ import { events } from '../core/events-query.js'
 import { OWNER_WAIT_OPENED } from '../core/events.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveCommand, ownerMoveReasonOf } from '../core/owner-commands.js'
 import { withOwnerShellBus } from '../policy/decisions/add.js'
-import { ANSWER_SOURCE, requestFromWindow } from '../policy/decisions/window-door.js'
+import { ANSWER_SOURCE, requestFromWindow, SESSION_VARIABLE } from '../policy/decisions/window-door.js'
 import { sayToOwnerChannel } from './channel.js'
+import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from './say.js'
 
 export const PREFIX = '[owner:answer] '
 export const ANSWER_SESSION = 'owner-answer'
@@ -115,5 +116,8 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
   return 0
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = withOwnerShellBus((db, channel) => runOwnerAnswer(process.argv.slice(2), db, channel, new Date(), line => console.log(line), requestFromWindow))
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = refusedOutsideTheOwner(`${PREFIX}owner:answer`, invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.error(line))
+    ? REFUSED_EXIT
+    : withOwnerShellBus((db, channel) => runOwnerAnswer(process.argv.slice(2), db, channel, new Date(), line => console.log(line), requestFromWindow))
+}

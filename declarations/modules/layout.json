@@ -9,6 +9,7 @@
     "scripts/core/declared-events.ts",
     "scripts/core/bus-path.ts",
     "scripts/core/handoff-dir.ts",
+    "scripts/core/session-marks.ts",
     "scripts/core/errors.ts",
     "declarations/",
     "contract/module-files.json",
