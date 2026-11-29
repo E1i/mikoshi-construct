@@ -19,6 +19,7 @@ import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { HEARTBEAT_QUEUES } from '../core/lease.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { ofCard as prsOfCard } from '../core/pr-readings.js'
+import { ARRAYS_TOO, objectOrEmpty } from '../core/stored.js'
 import { REVIEW_ROUNDS_SPENT } from '../nodes/review/review-executor.js'
 import { ciWord } from '../ports/ci-reading.js'
 import { claudeAdapterWith, USER_SETTINGS } from '../ports/client/claude/adapter.js'
@@ -202,14 +203,8 @@ function ghostLineCard(payload: string): number | null {
 
 export const ROUND_LIMIT_NEEDS_OWNER = 'round limit reached, the bus queues no further review; owner decision needed: allow-merge'
 
-function payloadOf(payload: string): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(payload)
-    return typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {}
-  }
-  catch {
-    return {}
-  }
+export function payloadOf(payload: string): Record<string, unknown> {
+  return objectOrEmpty(payload, ARRAYS_TOO)
 }
 
 function denialReason(payload: Record<string, unknown>): string {
