@@ -1,10 +1,9 @@
 import type { RepositoryModel } from './schema.js'
-import type { ClaimStages, ModelState, ModelStateReport, StageFinding } from './state.js'
+import type { ClaimStages, ModelStateReport, StageFinding } from './state.js'
 
 export const CHAIN_STAGES = ['enforcement', 'verification'] as const
 export type ChainStage = (typeof CHAIN_STAGES)[number]
 
-export type StoppingState = Exclude<ModelState, 'held'>
 export type StoppingFinding = Exclude<StageFinding, { state: 'held' }>
 
 export type SelectedPath = { claimId: string, stage: ChainStage } & StoppingFinding

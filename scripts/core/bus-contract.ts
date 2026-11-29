@@ -132,16 +132,6 @@ export interface BusTaskContract<Q extends string, T> {
   questionOpen: BusQuestionOpen
 }
 
-export interface BusRunContract {
-  open: (file: string) => DatabaseSync
-  defaultPath: () => string
-  dirOf: (busPath: string) => string
-  inTransaction: <R>(db: DatabaseSync, work: () => R) => R
-  isLocked: (error: unknown) => boolean
-  lockedText: string
-  boardTimerProcess: string
-}
-
 export interface BusContract {
   appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
   events: (db: DatabaseSync, query?: BusEventsQuery) => BusEventRow[]

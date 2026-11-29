@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { RoleStop } from '../nodes/restart/role.js'
 import process from 'node:process'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { CHECK_MS } from '../core/cadence.js'
 import { defaultBusPath, openBus } from '../core/db.js'
 import { observeRoleStop } from '../nodes/restart/role.js'
@@ -57,8 +56,4 @@ export function operatorWork(busPath: string, pause: (ms: number) => Promise<unk
         await pause(CHECK_MS)
     },
   }
-}
-
-export function realOperatorWork(): OperatorWork {
-  return operatorWork(defaultBusPath(), sleep)
 }

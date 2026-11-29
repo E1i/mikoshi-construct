@@ -79,10 +79,6 @@ function cardDecisionUnreviewedAt(reads: CardDecisionReads, cardId: number, pr: 
   return decidedAt === undefined || reads.reviewsOf(pr).some(review => Number(review.id) > decidedAt && review.verdict === 'pass') ? undefined : decidedAt
 }
 
-export function unreviewedUnderTheCardDecision(reads: CardDecisionReads): (row: DecidedRow) => boolean {
-  return row => cardDecisionUnreviewedAt(reads, row.card_id, row.pr) !== undefined
-}
-
 export function reviewedUnderTheCardDecision(reads: CardDecisionReads): (row: DecidedRow) => boolean {
   return row => cardDecisionUnreviewedAt(reads, row.card_id, row.pr) === undefined
 }
@@ -229,10 +225,6 @@ export function continuesTheCard(turn: CardDecisionTurn, pastTheLimit: PastTheRo
   if (turn.owner_stop !== null)
     return true
   return turn.pr !== null && turn.decided_at > (turn.last_review ?? 0) && pastTheLimit(turn.pr, turn.head)
-}
-
-export interface DecidedTask {
-  decision?: number
 }
 
 export interface DecidedContinuations {

@@ -11,14 +11,13 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../../core/db.js'
 import { CARD_ADMITTED, PR_OBSERVED, PR_OPENED, REDUCED } from '../../core/events.js'
-import { Node, prefixOf, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
+import { Node, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { nodeLiveness, nodeSupply, witnessChildIdentity, witnessParts } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { witnessCandidates } from './witness-candidates.js'
 import { gitWitnessTrees, realTimedShell, WitnessExecutor } from './witness-executor.js'
 
-export const PREFIX = prefixOf('witness')
 export const WITNESS_ON = [REDUCED, PR_OBSERVED, PR_OPENED, CARD_ADMITTED] as const
 
 export const WITNESS_NODE: NodeDeclaration = { kind: 'witness', on: WITNESS_ON, understands: UNDERSTOOD_NOW }

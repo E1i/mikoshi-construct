@@ -78,8 +78,6 @@ function clientNameArgs(client: ClientProcessNames): string[] {
   return client.processNames.flatMap(name => ['-c', name])
 }
 
-export const CPU_SAMPLE_COMMAND = `top ${SAMPLE_ARGS.join(' ')}`
-
 export function clientCwdsCommand(client: ClientProcessNames): string {
   return `lsof ${clientNameArgs(client).join(' ')}`
 }
