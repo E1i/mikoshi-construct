@@ -14,6 +14,8 @@ const GATE_SECONDS = [543, 757] as const
 const GATE_MINUTES = 22
 const MINUTE_MS = 60_000
 const ACTION = 'now: Bash pnpm test, running for 9 min'
+const LEASE_HEAD = 'a'.repeat(40)
+const OTHER_HEAD = 'b'.repeat(40)
 
 const benches: MergeBench[] = []
 
@@ -27,9 +29,9 @@ function admitted(bench: MergeBench, card: number): void {
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:gated-${card}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'ladder', depends: [], admission: `gated-${card}`, text, textSha: textSha(text) }, legacy: false })
 }
 
-function gateRun(bench: MergeBench, card: number, seconds: number, at: number, index: number): void {
+function gateRun(bench: MergeBench, card: number, seconds: number, at: number, index: number, head: string = LEASE_HEAD): void {
   const ts = new Date(at).toISOString()
-  appendEvent(bench.db, { ts, type: GATE_RUN, actor: 'worker:gate:1', cardId: card, pr: null, head: null, dedupeKey: `${GATE_RUN}:gate:${card}-${index}:${ts}`, payload: { source: 'gate', mode: 'layered', reason: 'closure', seconds, round: `r-${index}`, moduleFiles: false, tests: 1016 }, legacy: false })
+  appendEvent(bench.db, { ts, type: GATE_RUN, actor: 'worker:gate:1', cardId: card, pr: null, head, dedupeKey: `${GATE_RUN}:gate:${card}-${index}:${ts}`, payload: { source: 'gate', mode: 'layered', reason: 'closure', seconds, round: `r-${index}`, moduleFiles: false, tests: 1016 }, legacy: false })
 }
 
 function alarms(bench: MergeBench): { card_id: number, payload: Record<string, unknown> }[] {
@@ -46,9 +48,10 @@ function room(): { bench: MergeBench, round: LeasedRound, at: (minutes: number) 
   const start = bench.clock.now().getTime() + MINUTE_MS
   gateRun(bench, CARD, 900, start - MINUTE_MS, 0)
   gateRun(bench, OTHER_CARD, 900, start + MINUTE_MS, 1)
+  gateRun(bench, CARD, 900, start + 2 * MINUTE_MS, 9, OTHER_HEAD)
   for (const [index, seconds] of GATE_SECONDS.entries())
     gateRun(bench, CARD, seconds, start + (index + 1) * 10 * MINUTE_MS, index + 2)
-  const round: LeasedRound = { lease: { taskKey: `answer:${CARD}:gated`, queue: 'answer', cardId: CARD, pr: null, head: null, leaseGen: 1, actor: 'worker:answer:node-1' }, session: null, leasedAt: new Date(start).toISOString() }
+  const round: LeasedRound = { lease: { taskKey: `answer:${CARD}:gated`, queue: 'answer', cardId: CARD, pr: null, head: LEASE_HEAD, leaseGen: 1, actor: 'worker:answer:node-1' }, session: null, leasedAt: new Date(start).toISOString() }
   return { bench, round, at: minutes => () => new Date(start + minutes * MINUTE_MS) }
 }
 
@@ -57,6 +60,9 @@ describe('a round is over_time only past its expected time plus its own gate sec
     const { bench, round, at } = room()
     const limit = EXPECTED_MINUTES + GATE_MINUTES
 
+    const [under] = new RoundOverTime(bench.db, at(limit - 1), () => ACTION).readings([round])
+    expect(under?.gate).toEqual({ runs: 2, seconds: 1300, minutes: GATE_MINUTES })
+    expect(under?.line).toContain(`has run ${limit - 1} min within its expected ${EXPECTED_MINUTES} min`)
     expect(new RoundOverTime(bench.db, at(limit - 1), () => ACTION).check([round])).toEqual([])
     expect(new RoundOverTime(bench.db, at(limit), () => ACTION).check([round])).toEqual([])
     expect(alarms(bench)).toEqual([])
