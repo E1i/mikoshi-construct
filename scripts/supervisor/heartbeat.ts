@@ -10,8 +10,8 @@ import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { appendEvent, defaultBusPath, inTransaction, openBus, recordBeat } from '../core/db.js'
-import { BY_CARD, EITHER_JOURNAL, events, lastPer, processBeats } from '../core/events-query.js'
-import { BOARD_ALARM, PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
+import { BY_CARD, events, lastPer, processBeats } from '../core/events-query.js'
+import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
 import { prOf } from '../core/identifiers.js'
 import { LEASE_FOLDS } from '../core/lease.js'
 import { machineVitalsWriter } from '../core/machine-sessions.js'
@@ -23,7 +23,6 @@ import { CARD_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { projectRoot, sessionGauges } from '../window/eddies-measure.js'
 import { crossedVitals, hostDegradedCause, MACHINE_PROBE, VitalsSampler } from './host-vitals.js'
-import { beatsLive } from './liveness-sites.js'
 
 export type { LastHeartbeat } from '../core/card-readings.js'
 export { lastHeartbeat } from '../core/card-readings.js'
@@ -37,7 +36,6 @@ export const LEASE_GEN_VARIABLE = 'CONSTRUCT_LEASE_GEN'
 
 export const CARD_PROCESS = 'card:'
 export const WINDOW_PROCESS = 'window:'
-export const LOOP_PROCESS = 'miko:'
 
 const POSITIVE_NUMBER = /^[1-9]\d*$/
 const SESSION_ID = /^[^:\s]+$/
@@ -102,28 +100,6 @@ function windowBeats(db: DatabaseSync): ProcessBeat[] {
 export function lastProcessBeats(db: DatabaseSync): ProcessBeat[] {
   const cards = lastPer(db, BY_CARD, { types: [SESSION_HEARTBEAT], withCard: true }).map(row => ({ process: `${CARD_PROCESS}${row.card_id}`, ts: row.ts }))
   return latestOfEachProcess([...processBeats(db), ...cards, ...windowBeats(db)])
-}
-
-export function jsonText(text: string): string {
-  return JSON.stringify(text).slice(1, -1)
-}
-
-export function newestFirst(a: { ts: string }, b: { ts: string }): number {
-  return a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0
-}
-
-function endedSince(db: DatabaseSync, name: string, ts: string): boolean {
-  return events(db, { types: [PROCESS_ENDED], valid: true, legacy: EITHER_JOURNAL, from: ts, mentions: jsonText(name) }).some(ended => ended.data?.process === name)
-}
-
-export function lastLoopBeats(db: DatabaseSync): { name: string, ts: string }[] {
-  return processBeats(db, LOOP_PROCESS).filter(beat => !endedSince(db, beat.process, beat.ts)).map(beat => ({ name: beat.process, ts: beat.ts })).sort(newestFirst)
-}
-
-export function windowLive(db: DatabaseSync, nowMs: number, windowEnded: string | null): boolean {
-  const after = windowEnded ?? ''
-  const lastBeat = events(db, { types: [WINDOW_HEARTBEAT], from: after, newestFirst: true, limit: 2 }).find(beat => beat.ts > after)?.ts ?? null
-  return (lastBeat !== null && beatsLive(lastBeat, nowMs)) || lastLoopBeats(db).some(beat => beatsLive(beat.ts, nowMs))
 }
 
 export interface Judged {

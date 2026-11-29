@@ -6,17 +6,18 @@ import type { SessionGauges } from './eddies-measure.js'
 import type { WindowCrawler } from './window-agents.js'
 import os from 'node:os'
 import process from 'node:process'
+import { beatsLive } from '../core/cadence.js'
 import { appendEvent, openBus } from '../core/db.js'
 import { events } from '../core/events-query.js'
 import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { WINDOW_ACTOR } from '../core/node.js'
+import { jsonText, newestFirst } from '../core/window-live.js'
 import { windowModeOf } from '../ports/session.js'
-import { jsonText, measureSession, newestFirst } from '../supervisor/heartbeat.js'
-import { beatsLive } from '../supervisor/liveness-sites.js'
+import { measureSession } from '../supervisor/heartbeat.js'
 import { LOADED_CORE_VARIABLE } from './eddies-measure.js'
 import { windowPresenceOf } from './window-agents.js'
 
-export { lastLoopBeats, LOOP_PROCESS } from '../supervisor/heartbeat.js'
+export { lastLoopBeats, LOOP_PROCESS } from '../core/window-live.js'
 
 export const WINDOW_BEAT_MS = 5 * 60_000
 

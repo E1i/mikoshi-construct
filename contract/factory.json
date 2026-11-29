@@ -4059,6 +4059,7 @@
         "contract": [
           "scripts/core/built-entry.ts",
           "scripts/core/factory-paths.ts",
+          "scripts/core/factory-paths-tail.ts",
           "scripts/core/generated-files.ts",
           "scripts/core/declarations.ts",
           "scripts/core/declared-events.ts",
@@ -4071,6 +4072,7 @@
         "owns": [
           "scripts/core/built-entry.ts",
           "scripts/core/factory-paths.ts",
+          "scripts/core/factory-paths-tail.ts",
           "scripts/core/generated-files.ts",
           "scripts/core/declarations.ts",
           "scripts/core/declared-events.ts",
@@ -4745,6 +4747,7 @@
           "scripts/core/report.ts",
           "scripts/core/import-closure.ts",
           "scripts/core/cadence.ts",
+          "scripts/core/window-live.ts",
           "scripts/intake/witness-fields-backfill.ts",
           "scripts/window/eddies-measure.ts",
           "scripts/window/handoff-check.ts",
@@ -4787,6 +4790,7 @@
           "scripts/core/report.ts",
           "scripts/core/import-closure.ts",
           "scripts/core/cadence.ts",
+          "scripts/core/window-live.ts",
           "scripts/intake/witness-fields-backfill.ts",
           "scripts/window/eddies-measure.ts",
           "scripts/window/handoff-check.ts",

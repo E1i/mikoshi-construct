@@ -50,7 +50,7 @@ const SPAWNED_BY_THE_FACTORY: Record<string, string> = {
   'scripts/ladder/brief-finish-cli.ts': 'scripts/ladder/ladder-starter.ts',
   'scripts/nodes/launch/tree-pr-cli.ts': 'scripts/nodes/launch/launch-starter.ts',
   'scripts/attach/earlier-carriers.ts': 'scripts/ports/witnesses.ts',
-  'scripts/ci/prepush.ts': 'scripts/nodes/answer/answerer.ts',
+  'scripts/ci/prepush-entry.ts': 'scripts/nodes/answer/answerer.ts',
   'scripts/ci/sandbox-trace.ts': 'scripts/ci/sandbox-liveness.ts',
 }
 
@@ -241,7 +241,7 @@ describe('what the factory build reaches from its entries', () => {
 
   it('declares the prepush gate on the launcher, never through --import tsx, and construct.json runs the same command', () => {
     const declared = (JSON.parse(readFileSync(path.join(REPOSITORY, 'construct.json'), 'utf8')) as { shift: { prepush: string[] } }).shift.prepush
-    expect(PREPUSH_COMMAND).toContain(`${PACKAGE_SCRIPT_LAUNCHER} scripts/ci/prepush.ts`)
+    expect(PREPUSH_COMMAND).toContain(`${PACKAGE_SCRIPT_LAUNCHER} scripts/ci/prepush-entry.ts`)
     expect(PREPUSH_COMMAND).not.toContain('--import tsx')
     expect(declared).toContain(PREPUSH_COMMAND)
     expect(declared.filter(command => command.includes('--import tsx'))).toEqual([])

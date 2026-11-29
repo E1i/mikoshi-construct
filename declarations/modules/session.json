@@ -11,6 +11,7 @@
     "scripts/core/report.ts",
     "scripts/core/import-closure.ts",
     "scripts/core/cadence.ts",
+    "scripts/core/window-live.ts",
     "scripts/intake/witness-fields-backfill.ts",
     "scripts/window/eddies-measure.ts",
     "scripts/window/handoff-check.ts",

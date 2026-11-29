@@ -13,7 +13,7 @@ import { WINDOW_ACTOR } from '../../core/node.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { payloadOf, reject } from '../../core/stored.js'
 import { reduceProjection } from '../../core/watermark.js'
-import { windowLive } from '../../supervisor/heartbeat.js'
+import { windowLive } from '../../core/window-live.js'
 
 export const ROLES = ['operator', 'miko'] as const
 export const RAISED_STATUS = 'CONTINUE'

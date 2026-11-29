@@ -52,7 +52,7 @@ const BUS_CONTRACT = [
 ]
 
 const SESSION_CONTRACT = [
-  ...core('eddies.ts', 'tasks.ts', 'handoff-fields.ts', 'handoff-status.ts', 'chain.ts', 'places.ts', 'report.ts', 'import-closure.ts', 'cadence.ts'),
+  ...core('eddies.ts', 'tasks.ts', 'handoff-fields.ts', 'handoff-status.ts', 'chain.ts', 'places.ts', 'report.ts', 'import-closure.ts', 'cadence.ts', 'window-live.ts'),
   factory('intake/witness-fields-backfill.ts'),
   ...within(factory('window'), 'eddies-measure.ts', 'handoff-check.ts'),
   factory('nodes/launch/continuation.ts'),

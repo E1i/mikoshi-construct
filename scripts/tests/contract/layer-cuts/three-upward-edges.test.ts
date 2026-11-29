@@ -1,13 +1,15 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as discovery from '../../../../src/model/discovery.js'
 import * as layout from '../../../core/factory-paths.js'
-import * as session from '../../../supervisor/heartbeat.js'
 import * as windowBeats from '../../../window/window-heartbeat.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const IMPORT_SOURCE = /^(?:import|export)\s[^']*from\s+'([^']+)'/gm
+
+const WINDOW_LIVE = 'scripts/core/window-live.ts'
+const EXPORTS_WINDOW_LIVE = /^export function windowLive\(/m
 
 const ENGRAM_READERS = ['src/commands/attach/settings.ts', 'src/commands/detach/preview.ts', 'src/commands/detach/beside.ts', 'src/model/discovery.ts'] as const
 
@@ -20,16 +22,18 @@ function importLinesOf(file: string): string[] {
   return readFileSync(path.join(REPO, file), 'utf8').split('\n').filter(line => /^(?:import|export)\s.*\sfrom\s+'/.test(line))
 }
 
-describe('the three upward edges Q874 names are gone from the import graph', () => {
+describe('prepush imports no lock, the restart role imports nothing under scripts/window, and attach and detach take engramFile from factory-paths', () => {
   it('prepush imports no machine lock: the gate receives its queue', () => {
     expect(importsOf('scripts/ci/prepush.ts')).not.toContain('scripts/quality/lock.js')
   })
 
-  it('the restart role imports nothing under scripts/window and reads windowLive from the session module', () => {
+  it('the restart role imports nothing under scripts/window and reads windowLive from the session module\'s core file', () => {
     const imports = importsOf('scripts/nodes/restart/role.ts')
     expect(imports.filter(target => target.startsWith('scripts/window/'))).toEqual([])
-    expect(imports).toContain('scripts/supervisor/heartbeat.js')
-    expect(session.windowLive).toBeTypeOf('function')
+    expect(imports.filter(target => target.startsWith('scripts/supervisor/'))).toEqual([])
+    expect(imports).toContain('scripts/core/window-live.js')
+    expect(existsSync(path.join(REPO, WINDOW_LIVE))).toBe(true)
+    expect(readFileSync(path.join(REPO, WINDOW_LIVE), 'utf8')).toMatch(EXPORTS_WINDOW_LIVE)
     expect('windowLive' in windowBeats).toBe(false)
   })
 

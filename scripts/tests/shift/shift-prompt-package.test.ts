@@ -53,7 +53,7 @@ describe('the shift prompt built for a repository after construct init --preset 
   })
 
   it('names none of this repository\'s own scripts, its code matrix or its handoff command', () => {
-    for (const own of ['scripts/ci/prepush.ts', 'scripts/window/handoff-check.ts', 'architecture/code-matrix.md', 'pnpm handoff:write'])
+    for (const own of ['scripts/ci/prepush.ts', 'scripts/ci/prepush-entry.ts', 'scripts/window/handoff-check.ts', 'architecture/code-matrix.md', 'pnpm handoff:write'])
       expect(prompt).not.toContain(own)
   })
 

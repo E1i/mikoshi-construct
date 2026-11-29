@@ -8,7 +8,7 @@
     "command": "pnpm run quality"
   },
   "shift": {
-    "prepush": ["pnpm typecheck", "pnpm lint", "pnpm exec node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ci/prepush.ts"],
+    "prepush": ["pnpm typecheck", "pnpm lint", "pnpm exec node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ci/prepush-entry.ts"],
     "handoffWrite": "pnpm handoff:write <handoff> <draft>",
     "codeMatrix": "architecture/code-matrix.md"
   },
