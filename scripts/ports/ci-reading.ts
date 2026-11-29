@@ -5,7 +5,7 @@ import { artifactDownloadArgs, artifactsOfRunArgs, ciOfRollup, commitCi, commitC
 import { GH_QUERY_FAILED, PROCESS_GH_PORT, readGhJson } from './gh.js'
 
 export { CI_LOG_CEILING, ciFieldsOfObservation, ciLogForPrompt, ciOf, ciWord, failedJobLinkIn, rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../src/commands/ci/state.js'
-export type { ArtifactRequest, CheckRun, CiObservation, CiReading, CiState, CommitCi, FailedJobLog, PrDetails, RollupCheck, RunIdentity } from '../../src/commands/ci/state.js'
+export type { CiObservation, CiReading, CiState, FailedJobLog, RollupCheck, RunIdentity } from '../../src/commands/ci/state.js'
 
 export interface AnnotatedCheck {
   conclusion?: string | null

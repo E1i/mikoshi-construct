@@ -1062,7 +1062,6 @@
           "scripts/ports/isolation.ts",
           "scripts/ports/meter.ts",
           "scripts/ports/netwatch.ts",
-          "scripts/ports/pr-status.ts",
           "scripts/ports/prompt-store.ts",
           "scripts/ports/result.ts",
           "scripts/ports/session.ts",

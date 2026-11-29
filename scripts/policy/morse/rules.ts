@@ -2,8 +2,8 @@ import type { ChangedFile } from '../../ports/diff.js'
 import { riskOf } from '../../../src/card/risk.js'
 import { MorseRefusal, TOUCHED } from '../../ports/diff.js'
 
-export type { ChangedFile, FileStatus } from '../../ports/diff.js'
-export { MorseRefusal, TOUCHED } from '../../ports/diff.js'
+export type { ChangedFile } from '../../ports/diff.js'
+export { MorseRefusal } from '../../ports/diff.js'
 
 export type Kind = 'instructions' | 'test' | 'src' | 'docs' | 'other'
 

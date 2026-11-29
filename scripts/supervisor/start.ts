@@ -26,8 +26,8 @@ import { DECISION_EVENT_READS } from './composition.js'
 import { startBus, SUPERVISOR_LAUNCH } from './supervisor.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
 
-export { AGENT_PREFIX, agentLabel, LAUNCH_AGENTS } from '../core/bus-path.js'
-export { ghostProtocolWord, MODE_FLAG, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
+export { agentLabel, LAUNCH_AGENTS } from '../core/bus-path.js'
+export { ghostProtocolWord, sayCommand, START_BIN } from '../core/owner-commands.js'
 
 export const START_PREFIX = '[factory:start] '
 export const KEEP_ALIVE_PLATFORM = 'darwin'
