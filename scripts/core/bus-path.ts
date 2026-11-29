@@ -16,6 +16,7 @@ export const BUS_FILE = 'bus.db'
 export const BUS_DIR = 'bus'
 export const BACKUPS_DIR = 'backups'
 export const SNAPSHOT_FILE = 'bus.snapshot.db'
+export const ARCHIVE_FILE = 'bus.archive.db'
 export const DECISIONS_FILE = 'owner-decisions.md'
 export const PREFERRED_REMOTE = 'origin'
 export const REPO_ID_SEPARATOR = '--'
@@ -170,6 +171,10 @@ export function backupsDirOf(busPath: string): string {
 
 export function snapshotPathOf(busPath: string): string {
   return path.join(path.dirname(busPath), SNAPSHOT_FILE)
+}
+
+export function archivePathOf(busPath: string): string {
+  return path.join(path.dirname(busPath), ARCHIVE_FILE)
 }
 
 export function isMachineBus(home: string, busPath: string): boolean {

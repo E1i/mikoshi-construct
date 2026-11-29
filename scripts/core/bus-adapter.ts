@@ -1,3 +1,4 @@
+import { archivedInState } from './archive.js'
 import { busDirOf, defaultBusPath } from './bus-path.js'
 import { CARD_VERSION, cardVersionIn } from './bus-version.js'
 import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, OPEN_WAIT, openBus, openBusWait } from './db.js'
@@ -8,7 +9,7 @@ import { DATABASE_LOCKED, isDatabaseLocked } from './node.js'
 import { keyOf, NEEDS_UPDATE, QUESTION_OPEN, QUEUE_ACTOR, reviewsInFlightOn, widenedOnTheAdmission } from './queue.js'
 import { openDatabase } from './sqlite.js'
 import * as tasks from './tasks-query.js'
-import { lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
+import { CursorFold, lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
 
 export const BUS_CONTRACT = {
   appendEvent,
@@ -22,6 +23,8 @@ export const BUS_CONTRACT = {
   watermarkOf,
   markReduced,
   reduceProjection,
+  CursorFold,
+  archivedInState,
   openReadOnly: (file: string) => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }),
   openWait: OPEN_WAIT,
   cardVersion: { current: CARD_VERSION, of: cardVersionIn },

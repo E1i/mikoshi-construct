@@ -54,8 +54,8 @@ function inTheCardLife(row: EventRow): boolean {
   return !isBackfill(row.data ?? {}) && (row.type !== TASK_REQUEUED || (row.data?.queue === 'launch' && Number.isInteger(row.data.request)))
 }
 
-function cardLifeRows(db: DatabaseSync): LifeRow[] {
-  return events(db, { types: CARD_LIFE_TYPES, withCard: true }).filter(inTheCardLife).map(row => ({ ...row, card_id: row.card_id! }))
+function cardLifeRows(db: DatabaseSync, after: number, through: number): LifeRow[] {
+  return events(db, { types: CARD_LIFE_TYPES, withCard: true, since: after, before: through + 1 }).filter(inTheCardLife).map(row => ({ ...row, card_id: row.card_id! }))
 }
 
 const PULL_REQUEST_ROWS = new Set<string>([PR_OPENED, PR_OBSERVED, PR_CLOSED])
@@ -158,7 +158,7 @@ export interface LaunchableCard { lane: string | null, contour: Contour }
 
 export interface LaunchCandidate { cardId: number, generation: string, continueIn?: string }
 
-interface CardLife {
+export interface CardLife {
   cardId: number
   generation: string
   admittedAt: number
@@ -248,10 +248,9 @@ function beforeLaunchWentLive(db: DatabaseSync): (at: number) => boolean {
   }
 }
 
-function cardLives(db: DatabaseSync): Map<number, CardLife> {
-  const lives = new Map<number, CardLife>()
+function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: number, through: number): void {
   const beforeLive = beforeLaunchWentLive(db)
-  for (const row of cardLifeRows(db)) {
+  for (const row of cardLifeRows(db, after, through)) {
     const life = lives.get(row.card_id)
     if (row.type === CARD_ADMITTED) {
       const payload = payloadOf(row)
@@ -291,7 +290,12 @@ function cardLives(db: DatabaseSync): Map<number, CardLife> {
       life.stoppedByFault = row.type === CARD_STOPPED && payloadOf(row).reason === FAULT
     }
   }
-  return lives
+}
+
+export const CARD_LIVES = new BUS_CONTRACT.CursorFold<Map<number, CardLife>>({ start: () => new Map(), advance: foldCardLives })
+
+export function cardLives(db: DatabaseSync): Map<number, CardLife> {
+  return new Map([...CARD_LIVES.of(db)].map(([cardId, life]) => [cardId, { ...life, depends: [...life.depends], closedUnmergedByPr: new Map(life.closedUnmergedByPr), diff: life.diff === null ? null : [...life.diff] }]))
 }
 
 function cardSet(db: DatabaseSync, read: CardRead): Set<number> {
@@ -365,7 +369,7 @@ function lastPerCard(bus: BusRead, type: typeof CARD_ADMITTED | typeof CARD_DROP
 export function droppedCards(db: DatabaseSync): Set<number> {
   const bus = new BusRead(db).where({ card: ANY })
   const admitted = lastPerCard(bus, CARD_ADMITTED)
-  return new Set([...lastPerCard(bus, CARD_DROPPED)].filter(([cardId, drop]) => drop > (admitted.get(cardId) ?? 0)).map(([cardId]) => cardId))
+  return new Set([...[...lastPerCard(bus, CARD_DROPPED)].filter(([cardId, drop]) => drop > (admitted.get(cardId) ?? 0)).map(([cardId]) => cardId), ...BUS_CONTRACT.archivedInState(db, 'dropped').filter(cardId => !admitted.has(cardId))])
 }
 
 export function droppedDependencyWaitText(cardId: number, dropped: number): string {
@@ -566,7 +570,7 @@ export function startHold(db: DatabaseSync, cardId: number, lanes: number, machi
   return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(db))
 }
 
-export const dependencyReadings = (db: DatabaseSync) => ({ pullRequests: () => prs.all(db), journal: () => legacyHistory(db) })
+export const dependencyReadings = (db: DatabaseSync) => ({ pullRequests: () => [...prs.all(db), ...BUS_CONTRACT.archivedInState(db, 'merged').map(cardId => ({ card_id: cardId, state: 'merged' }) as prs.PrRow)], journal: () => legacyHistory(db) })
 
 interface QueuedView {
   queued: CardLife[]
