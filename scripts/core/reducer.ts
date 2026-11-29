@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { busProjections } from '../supervisor/composition.js'
 import { IN_ORDER_MARK, REDUCED_IN_ORDER } from './bus-readings.js'
 import { appendEvent, defaultBusPath, inTransaction, openBus, OWNER_WAITS } from './db.js'
+import { lastEventId } from './events-query.js'
 import { catalogued, DECISIONS_CUT_OVER } from './events.js'
 import { appliedOrRejected } from './rejection.js'
 import { STORED_COLUMNS } from './stored.js'
@@ -90,10 +91,6 @@ function triggerNames(): string[] {
 function markRowDirty(table: string, row: string): string {
   const [k1, k2] = [...keysOf(table).split(', ').map(key => `${row}.${key}`), NO_SECOND_KEY]
   return `INSERT INTO ${DIRTY_ROWS} (tbl, k1, k2) SELECT '${table}', ${k1}, ${k2} WHERE NOT EXISTS (SELECT 1 FROM ${DIRTY_ROWS} WHERE tbl = '${table}' AND k1 IS ${k1} AND k2 IS ${k2});`
-}
-
-function lastEventId(db: DatabaseSync): number {
-  return Number((db.prepare('SELECT coalesce(max(id), 0) AS id FROM events').get() as { id: number }).id)
 }
 
 function columnsOf(db: DatabaseSync, table: string): string {

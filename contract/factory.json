@@ -5142,10 +5142,10 @@
       "scripts/core/pr-readings.ts": 10,
       "scripts/core/pr-status.ts": 2,
       "scripts/core/queue.ts": 17,
-      "scripts/core/reducer.ts": 2,
+      "scripts/core/reducer.ts": 1,
       "scripts/core/stored.ts": 1,
       "scripts/core/tasks-query.ts": 2,
-      "scripts/core/watermark.ts": 2,
+      "scripts/core/watermark.ts": 1,
       "scripts/intake/card-contract.ts": 1,
       "scripts/intake/parking-reads.ts": 1,
       "scripts/nodes/restart/role-readings.ts": 1,
@@ -5696,7 +5696,6 @@
         ],
         "functions": {
           "admittedReachOf": "(cardId: number, cardBody: string | null): AdmittedReach",
-          "cardRiskOf": "(cardId: number, card: string | null): RiskLevel | null",
           "correctionText": "(correction: Correction): string",
           "movingRefRefusal": "(witnesses: readonly NamedCommand[]): string | null",
           "ownerPathsOf": "(ownerMergesText: string): OwnerPaths",
@@ -6112,15 +6111,11 @@
         },
         "language": "technology",
         "reexports": [
-          "ArtifactRequest",
           "CI_LOG_CEILING",
-          "CheckRun",
           "CiObservation",
           "CiReading",
           "CiState",
-          "CommitCi",
           "FailedJobLog",
-          "PrDetails",
           "RollupCheck",
           "RunIdentity",
           "ciFieldsOfObservation",
@@ -6662,20 +6657,6 @@
           "PollReason": "type PollReason = 'start' | 'interval' | 'wake'",
           "PrHistory": "interface PrHistory { knownOpenPrs: (db: DatabaseSync) => number[]; lastMainSha: (db: DatabaseSync) => string | null; lastObservation: (db: DatabaseSync, pr: number) => PreviousObservation | null; unreleasedMainShas?: (db: DatabaseSync) => string[]; }"
         }
-      },
-      "scripts/ports/pr-status.ts": {
-        "constants": [
-          "TECHNOLOGY_WORDS"
-        ],
-        "functions": {},
-        "language": "technology",
-        "reexports": [
-          "ghApiPost"
-        ],
-        "technologyWords": [
-          "gh"
-        ],
-        "types": {}
       },
       "scripts/ports/prepare-tree.ts": {
         "constants": [
