@@ -2,7 +2,7 @@ import type { DerivedReading, DerivedRegistry, DerivedVerdict } from './derived-
 import { FACTORY_FOLDERS, FACTORY_NAMED, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
 import { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, isDerived, judgeDerived, removesEntriesOnly, unallowedGrowth } from './derived-files.js'
 
-export type { AllowanceSource, DerivedReading, DerivedRerun, DerivedVerdict, GrownDerived, OwnerAllowance, RefusedDerived } from './derived-files.js'
+export type { DerivedReading, GrownDerived, RefusedDerived } from './derived-files.js'
 export { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, removesEntriesOnly, unallowedGrowth }
 export { boundaryRowsOf, placementGraphOf, placementGrowth } from './placement-growth.js'
 

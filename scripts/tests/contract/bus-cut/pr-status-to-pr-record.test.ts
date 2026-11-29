@@ -5,16 +5,15 @@ const REPO_RUN_TIMEOUT = 180_000
 
 const CORE_PR_STATUS = 'scripts/core/pr-status.ts'
 const PORTS_PR_STATUS = 'scripts/ports/pr-status.ts'
-const OPERATOR_WORK = 'scripts/window/operator-work.ts'
 const VIOLATING_IMPORTS_AFTER_THE_MOVE = 1077
 
 describe('the pure pr-status step lives in pr', () => {
-  it('scripts/core/pr-status.ts is held by pr and imports nothing from window or ports; ports/pr-status.ts no longer reads the window', { timeout: REPO_RUN_TIMEOUT }, () => {
+  it('scripts/core/pr-status.ts is held by pr and imports nothing from window or ports; ports/pr-status.ts is gone', { timeout: REPO_RUN_TIMEOUT }, () => {
     const report = repositoryReport()
 
     expect(report.files.find(({ file }) => file === CORE_PR_STATUS)?.holder).toBe('pr')
     expect(report.graph.imports.filter(({ from, to }) => from === CORE_PR_STATUS && (to.startsWith('scripts/window/') || to.startsWith('scripts/ports/')))).toEqual([])
-    expect(report.graph.imports.filter(({ from, to }) => from === PORTS_PR_STATUS && to === OPERATOR_WORK)).toEqual([])
+    expect(report.files.some(({ file }) => file === PORTS_PR_STATUS)).toBe(false)
     expect(report.statistics.violatingImports).toBeLessThanOrEqual(VIOLATING_IMPORTS_AFTER_THE_MOVE)
   })
 })

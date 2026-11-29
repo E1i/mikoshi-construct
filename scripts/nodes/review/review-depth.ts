@@ -9,8 +9,6 @@ import { loadCompositionModels } from '../../composition/files.js'
 import { COMPOSITION_ROOT, followsTouches, isTestOrGenerated, neverFollows, removesEntriesOnly, runsCover, withinTouches } from '../../policy/touch-scope.js'
 import { gitIn } from '../../ports/worktree.js'
 
-export { cardRiskOf } from '../../../src/commands/intake/check.js'
-
 export const REVIEW_DEPTHS = ['full', 'diff'] as const
 
 export type ReviewDepth = typeof REVIEW_DEPTHS[number]
