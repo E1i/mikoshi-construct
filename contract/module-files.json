@@ -1863,7 +1863,6 @@
     "scripts/ports/main-merge.ts",
     "scripts/ports/meter.ts",
     "scripts/ports/netwatch.ts",
-    "scripts/ports/pr-status.ts",
     "scripts/ports/process-table.ts",
     "scripts/ports/prompt-store.ts",
     "scripts/ports/review-planner.ts",

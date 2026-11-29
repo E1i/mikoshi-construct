@@ -4,8 +4,6 @@ import { GhCiRuns } from '../ports/ci-reading.js'
 import { PROCESS_GH_PORT } from '../ports/gh.js'
 import { STAGE_ARTIFACT } from './stage.js'
 
-export type { RunIdentity } from '../ports/ci-reading.js'
-
 export function runIdentityFrom(env: Record<string, string | undefined>): RunIdentity | undefined {
   const { GITHUB_REPOSITORY: repository, GITHUB_RUN_ID: runId, GH_TOKEN: token } = env
   if (!repository || !runId || !token)
