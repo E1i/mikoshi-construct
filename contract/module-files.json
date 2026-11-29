@@ -2767,7 +2767,6 @@
     "scripts/policy/shards.ts",
     "scripts/policy/shredder/glob.ts",
     "scripts/policy/shredder/reader.ts",
-    "scripts/policy/shredder/row.ts",
     "scripts/policy/shredder/vocabulary.ts",
     "scripts/policy/widening.ts"
   ],
