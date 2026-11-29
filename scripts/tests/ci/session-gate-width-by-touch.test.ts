@@ -1,0 +1,73 @@
+import type { Graph } from '../../ci/layers.js'
+import type { LayerMap } from '../../core/layer-map.js'
+import { describe, expect, it } from 'vitest'
+import { NARROW_WHY, REGISTRY_TIER_FOLDERS, REGISTRY_TIER_NAMED, selectRun, touchesShared } from '../../ci/layers.js'
+import { gateSelection } from '../../ci/prepush.js'
+
+const LORE = 'src/ui/lore.ts'
+const LORE_TEST = 'tests/ui/lore.test.ts'
+const BOARD = 'scripts/board/board-page.ts'
+const BOARD_TEST = 'scripts/tests/board/board-page.test.ts'
+const RATCHET = 'contract/ratchet.json'
+const RATCHET_READER = 'scripts/tests/core/ratchet-reader.test.ts'
+const UNRELATED = 'scripts/notes/other.ts'
+const UNRELATED_TEST = 'scripts/tests/notes/other.test.ts'
+const SCANNER = 'scripts/tests/core/walks-scripts.test.ts'
+const TIER_FOLDER_TESTS = REGISTRY_TIER_FOLDERS.map(folder => `${folder}tier.test.ts`)
+const WITNESS = 'scripts/tests/ci/session-gate-width-by-touch.test.ts'
+const SCANNER_TEXT = 'const ROOTS = [\'scripts\']\nreaddirSync(root)'
+
+const MAP: LayerMap = { files: {}, folders: { 'src/ui/': 'ui', 'scripts/board/': 'board', 'scripts/notes/': 'notes', 'scripts/core/': 'core' } }
+
+const GRAPH: Graph = new Map<string, string[]>([
+  [LORE, []],
+  [LORE_TEST, [LORE]],
+  [BOARD, [LORE]],
+  [BOARD_TEST, [BOARD]],
+  [RATCHET_READER, []],
+  [UNRELATED, []],
+  [UNRELATED_TEST, [UNRELATED]],
+  [SCANNER, []],
+  ...TIER_FOLDER_TESTS.map((test): [string, string[]] => [test, []]),
+  ...REGISTRY_TIER_NAMED.map((test): [string, string[]] => [test, []]),
+  [WITNESS, []],
+])
+
+const TIER = [SCANNER, ...TIER_FOLDER_TESTS, ...REGISTRY_TIER_NAMED]
+const M_CARD = { reading: { layers: [], paths: [], tests: [] }, witnesses: [WITNESS] }
+const NO_LISTS = { failing: [], slow: [] }
+
+function textOf(test: string): string {
+  if (test === SCANNER)
+    return SCANNER_TEXT
+  return test === RATCHET_READER ? `readFileSync('${RATCHET}')` : ''
+}
+
+describe('the session gate width is set by what the change touches, not by the card size', () => {
+  it('an M card touching only presentation runs the registry tier, not the closure', () => {
+    expect(touchesShared([LORE])).toBe(false)
+    const selection = gateSelection([LORE], GRAPH, M_CARD, textOf, MAP, NO_LISTS)
+    expect(selection.why).toBe(NARROW_WHY)
+    expect(selection.run.tests).toEqual([LORE_TEST, ...TIER, WITNESS].sort())
+    expect(selection.run.tests).not.toContain(BOARD_TEST)
+    expect(selection.run.tests).not.toContain(UNRELATED_TEST)
+  })
+
+  it('a card touching contract/ratchet.json runs the closure', () => {
+    expect(touchesShared([RATCHET])).toBe(true)
+    const changed = [LORE, RATCHET]
+    const ci = selectRun(changed, GRAPH, textOf, MAP)
+    expect(ci.kind).toBe('layers')
+    const selection = gateSelection(changed, GRAPH, M_CARD, textOf, MAP, NO_LISTS)
+    expect(selection.why).not.toBe(NARROW_WHY)
+    expect(selection.run.tests).toEqual(expect.arrayContaining([...(ci.kind === 'layers' ? ci.tests : []), BOARD_TEST, RATCHET_READER, ...TIER, WITNESS]))
+    expect(selection.run.tests).not.toContain(UNRELATED_TEST)
+  })
+
+  it('a shared module, a declaration and the layer map each keep the closure', () => {
+    expect(touchesShared(['scripts/core/queue.ts'])).toBe(true)
+    expect(touchesShared(['declarations/modules/ci.json'])).toBe(true)
+    expect(touchesShared(['scripts/core/layer-map.ts'])).toBe(true)
+    expect(touchesShared(['scripts/board/board-page.ts', 'docs/cli.md'])).toBe(false)
+  })
+})
