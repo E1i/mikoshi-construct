@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { OwnerWaitNeed } from './bus-readings.js'
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { isFullSha } from '../ports/identifier-shapes.js'
@@ -268,8 +268,11 @@ export interface BusEvent {
 
 export function openBus(file: string): DatabaseSync {
   mkdirSync(path.dirname(file), { recursive: true })
+  const reclaimableFromBirth = !existsSync(file)
   const db = openDatabase(file, { timeout: BUSY_TIMEOUT_MS })
-  db.exec(`PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${CACHE_KIB};`)
+  if (reclaimableFromBirth)
+    db.exec('PRAGMA auto_vacuum = INCREMENTAL;')
+  db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${CACHE_KIB};`)
   db.exec(SCHEMA)
   addMissingColumns(db)
   if (file !== IN_MEMORY)
