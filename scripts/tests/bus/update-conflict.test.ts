@@ -86,7 +86,7 @@ function conflictBench(file: string, pr: number) {
   const conflict = conflictOn(file, cardId)
   const bench = liveBench()
   admitted(bench, cardId, conflict.branch)
-  bench.gitHub.open({ number: pr, head: conflict.head, mergeable_state: 'dirty' })
+  bench.gitHub.open({ number: pr, head: conflict.head, mergeable_state: 'dirty', review: 'success' })
   bench.tick()
   detectUpdate(bench)
   const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, mergeMain: mainMergeInCardTree(git, () => conflict.tree) })
