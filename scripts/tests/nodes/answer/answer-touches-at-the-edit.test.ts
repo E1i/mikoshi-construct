@@ -2,7 +2,7 @@ import type { Lease } from '../../../core/lease.js'
 import type { AnswerOutcome } from '../../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../../ports/card-tree.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +14,7 @@ import { leaseNext } from '../../../core/lease.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { queueTask } from '../../../core/queue.js'
 import { AnswerExecutor, GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
-import { claudeAnswerer } from '../../../nodes/answer/answerer.js'
+import { claudeAnswerer, KNOWN_VIOLATIONS } from '../../../nodes/answer/answerer.js'
 import { EditWatch } from '../../../nodes/answer/stream-edits.js'
 import { cardTransitions } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
@@ -28,13 +28,17 @@ const GATE = [TYPECHECK, `${PREPUSH_COMMAND} --round ${ROUND}`]
 const TOUCHED = 'scripts/nodes/answer/answerer.ts'
 const OUTSIDE = 'board-page/ui-version.json'
 
+const OUTSIDE_TOO = 'board-page/second.json'
+
 const BASH_WRITE = 24700
 const STALE_OUTSIDE = 24701
+const GROWN_BASELINE = 24702
+const DRAINS_AFTER_STOP = 24703
 const PASSING_GATE = GATE.map(command => ({ command, isError: false }))
 
 interface Write { tool: 'Edit' | 'MultiEdit' | 'NotebookEdit' | 'Write' | 'Bash', file: string }
 
-interface Fixture { stale?: readonly string[], edits: readonly Write[], gate: readonly { command: string, isError: boolean }[], mode: string }
+interface Fixture { stale?: readonly string[], edits: readonly Write[], gate: readonly { command: string, isError: boolean }[], mode: string, drainsAfterStop?: boolean }
 
 const FIXTURES: Record<number, Fixture> = {
   2452: { edits: [{ tool: 'Edit', file: TOUCHED }], gate: PASSING_GATE, mode: 'green' },
@@ -42,6 +46,8 @@ const FIXTURES: Record<number, Fixture> = {
   2470: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED },
   [BASH_WRITE]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Bash', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED },
   [STALE_OUTSIDE]: { stale: [OUTSIDE], edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Bash', file: TOUCHED }], gate: PASSING_GATE, mode: 'green' },
+  [GROWN_BASELINE]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: KNOWN_VIOLATIONS }], gate: PASSING_GATE, mode: 'green' },
+  [DRAINS_AFTER_STOP]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: OUTSIDE }, { tool: 'Edit', file: OUTSIDE_TOO }, { tool: 'Edit', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED, drainsAfterStop: true },
 }
 
 function inputOf(write: Write, worktree: string): Record<string, unknown> {
@@ -122,11 +128,16 @@ async function roundOf(card: number): Promise<Round> {
         if (!written.includes(write.file))
           written.push(write.file)
         send(toolResult(`e${at}`, false))
-        if (run.signal?.aborted === true) {
+        if (run.signal?.aborted === true && fixture.drainsAfterStop !== true) {
           aborted = true
           writeFileSync(run.stdoutPath, `${lines.join('\n')}\n`)
           return 1
         }
+      }
+      if (run.signal?.aborted === true) {
+        aborted = true
+        writeFileSync(run.stdoutPath, `${lines.join('\n')}\n`)
+        return 1
       }
       for (const [at, result] of fixture.gate.entries()) {
         gateLinesSent += 1
@@ -177,6 +188,37 @@ describe('an answer round checks its touches at the edit', () => {
     const { aborted, gateLinesSent } = await roundOf(STALE_OUTSIDE)
     expect(aborted).toBe(false)
     expect(gateLinesSent).toBe(GATE.length)
+  })
+
+  it('a grown violation baseline written at the edit is left to the after-session violation path, not stopped as an outside touch', async () => {
+    const { outcome, aborted, gateLinesSent } = await roundOf(GROWN_BASELINE)
+    expect(aborted).toBe(false)
+    expect(gateLinesSent).toBe(GATE.length)
+    expect(outcome).not.toMatchObject({ kind: 'technical', reason: 'outside_touches' })
+  })
+
+  it('a session already stopped at an outside edit is judged once, and its stop names each outside path once', async () => {
+    const { outcome, aborted, gateLinesSent, published } = await roundOf(DRAINS_AFTER_STOP)
+    expect(aborted).toBe(true)
+    expect(gateLinesSent).toBe(0)
+    expect(published).toBe(0)
+    const told = JSON.stringify(outcome)
+    expect(told.split(OUTSIDE)).toHaveLength(2)
+    expect(told).not.toContain(OUTSIDE_TOO)
+  })
+
+  it('an edit reported under the resolved real path of a symlinked tree is still caught at the edit', () => {
+    const trees = mkdtempSync(path.join(tmpdir(), 'answer-link-'))
+    roots.push(trees)
+    const real = path.join(trees, 'real')
+    mkdirSync(real)
+    const linked = path.join(trees, 'linked')
+    symlinkSync(real, linked)
+    const watch = new EditWatch(linked, () => [])
+    watch.written(toolUse('r', 'Write', { file_path: path.join(realpathSync(real), 'src/r.ts') }))
+    expect(watch.written(toolResult('r', false))).toEqual(['src/r.ts'])
+    watch.written(toolUse('l', 'Edit', { file_path: path.join(linked, 'src/l.ts') }))
+    expect(watch.written(toolResult('l', false))).toEqual(['src/l.ts'])
   })
 
   it('reads a written path from the stream only once the edit lands inside the tree', () => {
