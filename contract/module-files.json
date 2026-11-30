@@ -566,6 +566,7 @@
     "scripts/tests/bus/release-requeues-held-answer.test.ts",
     "scripts/tests/bus/released-takeover-card-answers.test.ts",
     "scripts/tests/bus/repeat-finding.test.ts",
+    "scripts/tests/bus/replay-after-archive.test.ts",
     "scripts/tests/bus/replay-snapshot.test.ts",
     "scripts/tests/bus/replay.test.ts",
     "scripts/tests/bus/restart-first-tick.test.ts",

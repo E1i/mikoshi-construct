@@ -299,9 +299,9 @@ export function archiveOfBus(db: DatabaseSync): string | null {
   return file === undefined || file === '' ? null : archivePathOf(file)
 }
 
-export function archivedInState(db: DatabaseSync, state: typeof ARCHIVED_STATES[number]): number[] {
+export function archivedInState(db: DatabaseSync, state?: typeof ARCHIVED_STATES[number]): number[] {
   const file = archiveOfBus(db)
-  return file === null ? [] : [...archivedCards(file).values()].filter(card => card.state === state).map(card => card.card)
+  return file === null ? [] : [...archivedCards(file).values()].filter(card => state === undefined || card.state === state).map(card => card.card)
 }
 
 export interface ArchivedBoardCard {
