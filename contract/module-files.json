@@ -824,6 +824,7 @@
     "scripts/tests/contract/session-takes-window-and-launch-files.test.ts",
     "scripts/tests/contract/target-closed.test.ts",
     "scripts/tests/conveyor/measures.test.ts",
+    "scripts/tests/core/archive-bounded-and-wal-truncated.test.ts",
     "scripts/tests/core/card-decisions.test.ts",
     "scripts/tests/core/card-held-lift-declared.test.ts",
     "scripts/tests/core/core-runs-no-git.test.ts",
