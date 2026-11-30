@@ -9,7 +9,7 @@ import { downgradeAction, ownerAllowed } from '../../../src/commands/intake/admi
 import { openWaitsOfCard } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
-import { CARD_WAITING, OWNER_WAIT_CLOSED, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
 import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -55,6 +55,13 @@ function downgradeWait(at: Room, witnesses: readonly string[] = [WITNESS], admit
   const [open] = openWaitsOfCard(at.bench.db, CARD)
   expect(open?.id).toBe(downgradeWaitId(waiting!.id))
   return open!.id
+}
+
+function decisionWait(at: Room): string {
+  appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: OWNER_WAIT_OPENED, actor: 'worker:answer:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:Q1`, payload: { id: 'Q1', need: 'decision', text: 'take the card on?', card: CARD, request: 1 }, legacy: false })
+  reduce(at.bench.db, 'pending', busProjections())
+  expect(stateOf(at, 'Q1')).toBe('open')
+  return 'Q1'
 }
 
 function closeWait(at: Room, wait: string): void {
@@ -107,7 +114,7 @@ describe('an owner answer to a witness-downgrade wait', () => {
     expect(decisionWords(at)[0]).toContain(downgradeAction(CARD, WITNESS, ADMITTED))
   })
 
-  it.each(['нет', 'no, keep the witness', 'не разрешаю', 'нельзя', 'keep the witness', 'не нужно', 'не стоит', 'оставь свидетель', 'don\'t', 'подожди', 'да, но не сейчас', 'yes, but wait for #2494'])('an owner no (%s) closes the wait and lifts nothing', (words) => {
+  it.each(['нет', 'no, keep the witness', 'не разрешаю', 'нельзя', 'keep the witness', 'не нужно', 'не стоит', 'оставь свидетель', 'don\'t', 'подожди', 'да, но не сейчас', 'yes, but wait for #2494', 'да, оставим свидетель', 'ок, оставить как есть', 'ok, leave the witness as it is', 'ok, skip it', 'давай отменим', 'хорошо, отложим', 'yes — don’t lower it', 'ok, I won’t allow it', 'да, но', 'обсудим', 'спроси ревьюера', 'обсудим, да'])('an answer that is not a plain yes (%s) closes the wait and lifts nothing', (words) => {
     const at = room()
     const wait = downgradeWait(at)
 
@@ -138,6 +145,28 @@ describe('an owner answer to a witness-downgrade wait', () => {
 
     expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(true)
     expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(false)
+  })
+
+  it('a yes to an owner wait of the card that is not a downgrade wait is recorded as said', () => {
+    const at = room()
+    const wait = decisionWait(at)
+
+    expect(answer(at, 'да').kind).toBe('done')
+
+    expect(stateOf(at, wait)).toBe('closed')
+    expect(decisionWords(at)).toEqual([`${wait}: да`])
+    expect(allowed(at)).toBe(false)
+  })
+
+  it('an answer that keeps one of two asked witnesses in its own words lifts neither', () => {
+    const at = room()
+    const wait = downgradeWait(at, BOTH_ADMITTED, BOTH_ADMITTED)
+
+    expect(answer(at, 'да, только W1').kind).toBe('done')
+
+    expect(decisionWords(at)).toEqual([`${wait}: да, только W1`])
+    expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(false)
+    expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(false)
   })
 
   it('a plain yes to a wait that asks for two witnesses lifts both', () => {
