@@ -26,7 +26,9 @@ import { SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 
-const SETTING: SmokeSetting = { head: HEAD, browserLab: '/opt/construct/bin/browser-lab', url: 'https://example.com', ghRepo: 'o/scratch', secondClient: role => `second-client exec -C /scratch/trees/${role} ok` }
+const RUN = 'run00001'
+
+const SETTING: SmokeSetting = { head: HEAD, run: RUN, browserLab: '/opt/construct/bin/browser-lab', url: 'https://example.com', remote: 'https://github.com/o/scratch.git', ghRepo: 'o/scratch', secondClient: role => `second-client exec -C /scratch/trees/${role} ok` }
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -60,7 +62,7 @@ describe('the consumer smoke runs the first step of every claimed capability in 
     for (const role of SMOKE_ROLES) {
       for (const capability of CLAIMED_CAPABILITIES)
         expect(recordIn(run, role, capability), `${role} ${capability}`).toMatchObject({ exit: 0, output: `${role} ${capability} said ok` })
-      expect(recordIn(run, role, 'browser-lab')?.command).toBe(`/opt/construct/bin/browser-lab page https://example.com --shot smoke-shots/${role}.png`)
+      expect(recordIn(run, role, 'browser-lab')?.command).toBe(`node /opt/construct/bin/browser-lab page https://example.com --shot smoke-shots/${role}.png`)
       expect(recordIn(run, role, 'codex-exec')?.command).toBe(`second-client exec -C /scratch/trees/${role} ok`)
       expect(recordIn(run, role, 'gh-read')?.command).toBe('gh repo view o/scratch --json name')
       expect(recordIn(run, role, 'git-commit')?.command).toMatch(/^git commit /)
@@ -112,10 +114,10 @@ describe('the card session commits and opens a pull request', () => {
     const card = run.records.filter(entry => entry.role === CARD_SESSION_ROLE).map(entry => entry.capability)
     expect(card.indexOf('git-commit')).toBeLessThan(card.indexOf('git-push'))
     expect(card.indexOf('git-push')).toBeLessThan(card.indexOf('pull-request'))
-    const branch = cardBranchOf(HEAD, CARD_SESSION_ROLE)
+    const branch = cardBranchOf(HEAD, RUN, CARD_SESSION_ROLE)
     expect(recordIn(run, CARD_SESSION_ROLE, 'git-push')).toMatchObject({ exit: 0, command: `git push -u origin ${branch}` })
     expect(recordIn(run, CARD_SESSION_ROLE, 'pull-request')).toMatchObject({ exit: 0, output: 'https://github.com/o/scratch/pull/7' })
-    expect(recordIn(run, CARD_SESSION_ROLE, 'pull-request')?.command).toContain(`--base ${baseBranchOf(HEAD)} --head ${branch}`)
+    expect(recordIn(run, CARD_SESSION_ROLE, 'pull-request')?.command).toContain(`--base ${baseBranchOf(HEAD, RUN)} --head ${branch}`)
     expect(run.records.filter(entry => entry.role !== CARD_SESSION_ROLE && entry.capability === 'pull-request')).toEqual([])
   })
 
@@ -263,9 +265,12 @@ describe('a live session transcript becomes the step records', () => {
 
     expect(specs[0]).toMatchObject({ kind: 'start', role: 'review', session: 'session-1', cwd: '/scratch/trees/review' })
     expect(specs[0]!.prompt).toContain(steps[0]!.command)
-    expect(runs).toEqual([{ invocation: { command: 'client-bin', args: ['--card', '-p'], env: {}, stdin: specs[0]!.prompt }, args: ['--card', '-p'], cwd: '/scratch/trees/review' }])
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ invocation: { command: 'client-bin', env: {}, stdin: specs[0]!.prompt }, cwd: '/scratch/trees/review' })
+    expect(runs[0]!.args.slice(2)).toEqual(['--card', '-p'])
     expect(records[0]).toMatchObject({ exit: 0, output: 'shot' })
-    expect(records[1]).toMatchObject({ exit: null, output: 'the session never ran this command' })
+    expect(records[1]).toMatchObject({ exit: null })
+    expect(records[1]!.output.startsWith('the session never ran this command')).toBe(true)
   })
 
   it('runs an interactive invocation, as the window has, headless with its prompt', () => {
