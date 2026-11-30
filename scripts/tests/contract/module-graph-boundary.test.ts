@@ -132,6 +132,22 @@ describe('module graph boundary (law 3)', () => {
   })
 })
 
+describe('module graph boundary (law 3) holds the edges the unranked core and ports contours left to it', () => {
+  const LOWEST_LAYER = ['scripts/core/built-entry.ts', 'scripts/ports/git.ts']
+  const RANKED_CONTOURS = ['scripts/policy/policy.ts', 'scripts/nodes/review/review-worker.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/window/loop.ts']
+
+  it('an import from a core or ports file of the lowest layer into policy, nodes, supervisor or window is not in may_use', () => {
+    const root = treeOf({
+      ...Object.fromEntries(RANKED_CONTOURS.map(file => [file, 'export {}\n'])),
+      ...Object.fromEntries(LOWEST_LAYER.map(from => [from, RANKED_CONTOURS.map(to => `import '${path.posix.relative(path.posix.dirname(from), to).replace(/\.ts$/, '.js')}'\n`).join('')])),
+    })
+    const violations = boundaryReport(root, MODULE_GRAPH, {}).violations
+
+    expect(violations.map(({ from, to }) => `${from} -> ${to}`).sort()).toEqual(LOWEST_LAYER.flatMap(from => RANKED_CONTOURS.map(to => `${from} -> ${to}`)).sort())
+    expect(violations.filter(({ reasons }) => !reasons.includes('not-in-may-use'))).toEqual([])
+  })
+})
+
 describe('module graph boundary: composition_imports', () => {
   const PROCESS_ROOT = 'scripts/alpha/start.ts'
   const admitting: ModuleGraphSpec = { ...SPEC, composition_imports: { 'scripts/main.ts': [PROCESS_ROOT] } }
