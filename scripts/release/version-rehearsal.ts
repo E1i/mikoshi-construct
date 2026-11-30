@@ -55,7 +55,11 @@ function red(step: string, file: string | null, lines: string[]): RehearsalVerdi
   return { passed: false, step, file, lines: [`version rehearsal is red at ${step}${file === null ? '' : `, ${file}`}:`, ...lines] }
 }
 
+export const NOTHING_TO_REHEARSE = `version rehearsal is green: no pending changeset under ${CHANGESET_DIR}, so there is nothing to rehearse and no ${VERSION_STEP} step ran.`
+
 function versionedTreeVerdict(worktree: string, tests: readonly string[]): RehearsalVerdict {
+  if (pendingChangesets(readdirSync(path.join(worktree, CHANGESET_DIR))).length === 0)
+    return { passed: true, lines: [NOTHING_TO_REHEARSE] }
   const version = packageManager(worktree, ['run', VERSION_STEP])
   if (version.status !== 0)
     return red(VERSION_STEP, null, tail(version.output))
