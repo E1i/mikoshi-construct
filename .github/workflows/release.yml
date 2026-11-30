@@ -1,5 +1,5 @@
-# Changesets release: on every push to main, open or update the "Version Packages" pull request;
-# when that pull request is merged, build and publish to npm.
+# Changesets release: after every green CI run on a push to main, open or update the "Version Packages"
+# pull request; when that pull request is merged, build and publish to npm.
 #
 # Publishing uses npm trusted publishing (OIDC) — no NPM_TOKEN secret. It works only once the package
 # exists on npm and this repository + workflow are registered as a trusted publisher in the package's
@@ -31,15 +31,20 @@
 # the diff of architecture/security-invariants.md since the last release tag, or «без изменений».
 #
 # The job does not run the harness itself: one process took 27–39 minutes for what CI, sharded, does
-# in about six on the same commit. It waits instead for CI's `required` check on github.sha, the one
-# check that aggregates every quality job, and stops before versioning or publishing unless that check
-# concluded success. A check still absent or running is waited on, up to CI_WAIT_SECONDS. The read
-# goes through scripts/ports/gh.ts, the one GitHub port scripts/core/gh-callers.ts holds every caller to.
+# in about six on the same commit. Nor does it wait for CI on a runner: it starts on the workflow_run
+# of CI, once a CI run on a push to main completed, and runs only when that run concluded success, so
+# `required`, the one job that aggregates every quality job, was green on the commit. On the push that
+# merges the version pull request, that success is CI's reuse lane: the verdict the version pull request
+# earned on the same tree. Every such run releases the commit its CI run tested (workflow_run.head_sha),
+# even when main has moved past it: the merge of the version pull request still publishes the version
+# it carries, and the concurrency group runs one release at a time, in the order the CI runs completed.
 
 name: Release
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
 
 concurrency: release-${{ github.ref }}
@@ -48,14 +53,15 @@ permissions:
   contents: write
   pull-requests: write
   id-token: write
-  checks: read
 
 jobs:
   release:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
 
       - uses: pnpm/action-setup@v6
@@ -70,38 +76,6 @@ jobs:
         run: npm install --global "npm@^11.15.0"
 
       - run: pnpm install --frozen-lockfile
-
-      - name: Wait for the green CI quality on this commit
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHA: ${{ github.sha }}
-          CI_CHECK: required
-          CI_WAIT_SECONDS: 3600
-        run: |
-          node --import tsx --input-type=module -e '
-          import { execGh, readGhJson } from "./scripts/ports/gh.ts"
-          const { SHA, CI_CHECK, GITHUB_REPOSITORY } = process.env
-          const deadline = Date.now() + Number(process.env.CI_WAIT_SECONDS) * 1000
-          const checkRuns = `repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?check_name=${CI_CHECK}&filter=latest&per_page=100`
-          for (;;) {
-            const read = readGhJson(execGh, ["api", checkRuns])
-            const runs = read.kind === "read" ? read.value.check_runs.filter(run => run.app?.slug === "github-actions") : []
-            const latest = runs.sort((a, b) => a.id - b.id).at(-1)
-            const state = read.kind === "failed" ? `unread: ${read.reason}` : latest == null ? "absent" : `${latest.status} ${latest.conclusion}`
-            console.log(`CI ${CI_CHECK} on ${SHA}: ${state}`)
-            if (latest?.status === "completed" && latest.conclusion === "success")
-              process.exit(0)
-            if (latest?.status === "completed") {
-              console.log(`::error::CI ${CI_CHECK} on ${SHA} concluded ${latest.conclusion}; nothing is versioned or published`)
-              process.exit(1)
-            }
-            if (Date.now() >= deadline) {
-              console.log(`::error::CI ${CI_CHECK} on ${SHA} did not complete within ${process.env.CI_WAIT_SECONDS} seconds; nothing is versioned or published`)
-              process.exit(1)
-            }
-            await new Promise(resolve => setTimeout(resolve, 30_000))
-          }
-          '
 
       - name: Version or publish
         id: changesets
@@ -128,7 +102,7 @@ jobs:
         env:
           TAG: ${{ steps.release-body.outputs.tag }}
           BODY_FILE: ${{ steps.release-body.outputs.body-file }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
         with:
           script: |
             const fs = require('node:fs')

@@ -566,6 +566,7 @@
     "scripts/tests/bus/release-requeues-held-answer.test.ts",
     "scripts/tests/bus/released-takeover-card-answers.test.ts",
     "scripts/tests/bus/repeat-finding.test.ts",
+    "scripts/tests/bus/replay-after-archive.test.ts",
     "scripts/tests/bus/replay-snapshot.test.ts",
     "scripts/tests/bus/replay.test.ts",
     "scripts/tests/bus/restart-first-tick.test.ts",
@@ -670,6 +671,7 @@
     "scripts/tests/ci/quality-steps.test.ts",
     "scripts/tests/ci/registry-edit-scopes-to-its-module.test.ts",
     "scripts/tests/ci/release-age.test.ts",
+    "scripts/tests/ci/release-ci-cuts.test.ts",
     "scripts/tests/ci/required.test.ts",
     "scripts/tests/ci/sandbox-capabilities.test.ts",
     "scripts/tests/ci/sandbox-failing-fresh.test.ts",
@@ -1081,6 +1083,7 @@
     "scripts/tests/morse/fixtures/world.sh",
     "scripts/tests/morse/rules.test.ts",
     "scripts/tests/nodes/answer-duties.test.ts",
+    "scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts",
     "scripts/tests/nodes/close/artifact-lifetimes.test.ts",
     "scripts/tests/nodes/close/card-calibration.test.ts",
     "scripts/tests/nodes/close/dropped-card-frees-everything.test.ts",
@@ -1761,6 +1764,7 @@
     "scripts/nodes/answer/duties/source.ts",
     "scripts/nodes/answer/duties/stale-question.ts",
     "scripts/nodes/answer/duties/tree.ts",
+    "scripts/nodes/answer/stream-edits.ts",
     "scripts/ports/card-tree.ts"
   ],
   "node-close": [
