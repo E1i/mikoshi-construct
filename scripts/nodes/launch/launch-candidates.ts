@@ -231,16 +231,17 @@ function admittedAtOf(db: DatabaseSync, row: LifeRow, payload: Record<string, un
   return { at: source?.id ?? row.id, legacyLine: source !== undefined }
 }
 
-function beforeLaunchWentLive(db: DatabaseSync): (at: number) => boolean {
-  let live: number[] | undefined
-  return (at) => {
-    live ??= inForceDecisions(db).filter(decision => namesQueueLive(decision.text, 'launch')).map(decision => decision.decisionId)
-    return live.length > 0 && live.every(decisionId => decisionRecordedAfter(db, decisionId, at))
-  }
+interface CardLivesFold { liveDecisions: string, lives: Map<number, CardLife> }
+
+function advanceCardLives(db: DatabaseSync, state: CardLivesFold, after: number, through: number): void {
+  const live = inForceDecisions(db).filter(decision => namesQueueLive(decision.text, 'launch')).map(decision => decision.decisionId)
+  const refold = live.join(',') !== state.liveDecisions
+  if (refold)
+    Object.assign(state, { liveDecisions: live.join(','), lives: new Map() })
+  foldCardLives(db, state.lives, refold ? 0 : after, through, at => live.length > 0 && live.every(decisionId => decisionRecordedAfter(db, decisionId, at)))
 }
 
-function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: number, through: number): void {
-  const beforeLive = beforeLaunchWentLive(db)
+function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: number, through: number, beforeLive: (at: number) => boolean): void {
   for (const row of cardLifeRows(db, after, through)) {
     const life = lives.get(row.card_id)
     if (row.type === CARD_ADMITTED) {
@@ -283,10 +284,10 @@ function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: nu
   }
 }
 
-export const CARD_LIVES = new BUS_CONTRACT.CursorFold<Map<number, CardLife>>({ start: () => new Map(), advance: foldCardLives })
+export const CARD_LIVES = new BUS_CONTRACT.CursorFold<CardLivesFold>({ start: () => ({ liveDecisions: '', lives: new Map() }), advance: advanceCardLives })
 
 export function cardLives(db: DatabaseSync): Map<number, CardLife> {
-  return new Map([...CARD_LIVES.of(db)].map(([cardId, life]) => [cardId, { ...life, depends: [...life.depends], closedUnmergedByPr: new Map(life.closedUnmergedByPr), diff: life.diff === null ? null : [...life.diff] }]))
+  return new Map([...CARD_LIVES.of(db).lives].map(([cardId, life]) => [cardId, { ...life, depends: [...life.depends], closedUnmergedByPr: new Map(life.closedUnmergedByPr), diff: life.diff === null ? null : [...life.diff] }]))
 }
 
 function cardSet(db: DatabaseSync, read: CardRead): Set<number> {
