@@ -187,10 +187,28 @@ export function autoVacuumOf(db: DatabaseSync): number {
   return Number((db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum: number }).auto_vacuum)
 }
 
-export function reclaimSpace(db: DatabaseSync): void {
+function busyTimeoutOf(db: DatabaseSync): number {
+  return Number(Object.values(db.prepare('PRAGMA busy_timeout').get() as Record<string, number>)[0])
+}
+
+function truncateWithoutWaiting(db: DatabaseSync): void {
+  const waits = busyTimeoutOf(db)
+  db.exec('PRAGMA busy_timeout = 0;')
+  try {
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+  }
+  finally {
+    db.exec(`PRAGMA busy_timeout = ${waits};`)
+  }
+}
+
+export function reclaimSpace(db: DatabaseSync, backlogDrained: boolean = true): void {
   if (autoVacuumOf(db) === INCREMENTAL_VACUUM)
     db.exec('PRAGMA incremental_vacuum;')
-  db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+  if (backlogDrained)
+    truncateWithoutWaiting(db)
+  else
+    db.exec('PRAGMA wal_checkpoint(PASSIVE);')
 }
 
 export const FREE_DISK_FACTOR = 2
@@ -370,7 +388,7 @@ export interface ArchiveParts {
   now: () => number
   prefix: string
   paused?: () => boolean
-  reclaim?: (db: DatabaseSync) => void
+  reclaim?: (db: DatabaseSync, backlogDrained: boolean) => void
   eventsPerStep?: number
 }
 
@@ -395,17 +413,17 @@ export class BusArchive {
     }
     if (moved.waiting > 0)
       this.ranAt = Number.NEGATIVE_INFINITY
-    return moved.cards === 0 ? [] : [this.movedLine(moved), ...this.reclaimed()]
+    return moved.cards === 0 ? [] : [this.movedLine(moved), ...this.reclaimed(moved.waiting === 0)]
   }
 
   private movedLine(moved: ArchiveChunk): string {
-    const rest = moved.waiting > 0 ? `; ${moved.waiting} more closed cards move on the next ticks, at most ${this.parts.eventsPerStep ?? ARCHIVE_EVENTS_PER_STEP} events each` : ''
+    const rest = moved.waiting > 0 ? `; ${moved.waiting} more closed cards move on the next ticks, about ${this.parts.eventsPerStep ?? ARCHIVE_EVENTS_PER_STEP} events of theirs each, and a card larger than that moves alone` : ''
     return `${this.parts.prefix}moved ${moved.events} events of ${moved.cards} closed cards into ${this.parts.file}; the live bus holds open cards and the cursors${rest}`
   }
 
-  private reclaimed(): string[] {
+  private reclaimed(backlogDrained: boolean): string[] {
     try {
-      (this.parts.reclaim ?? reclaimSpace)(this.parts.db)
+      (this.parts.reclaim ?? reclaimSpace)(this.parts.db, backlogDrained)
       return []
     }
     catch (error) {

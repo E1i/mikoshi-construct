@@ -10,6 +10,7 @@ import { appendEvent, openBus } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, PR_OBSERVED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
+import { openDatabase } from '../../core/sqlite.js'
 import { prClosed, prObserved } from '../../ports/netwatch.js'
 import { busProjections } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
@@ -21,7 +22,7 @@ const OPEN_CARD = 9001
 const NOTES_PER_CARD = 20
 const EVENTS_PER_CARD = NOTES_PER_CARD + 4
 const CLOSED_CARDS = 5
-const BUDGET = 2 * EVENTS_PER_CARD + 1
+const BUDGET = 2 * EVENTS_PER_CARD
 
 const roots: string[] = []
 const opened: DatabaseSync[] = []
@@ -94,7 +95,7 @@ describe('an archive step is bounded and leaves the write-ahead log truncated', 
 
     const first = archive.step()
     expect(movedEvents(first[0])).toBe(2 * EVENTS_PER_CARD)
-    expect(first[0]).toContain('3 more closed cards move on the next ticks')
+    expect(first[0]).toContain('3 more closed cards move on the next ticks, about 48 events of theirs each, and a card larger than that moves alone')
     expect(closedCardsLive(live.db)).toEqual([3, 4, 5])
 
     nowMs += 1000
@@ -156,5 +157,51 @@ describe('an archive step is bounded and leaves the write-ahead log truncated', 
     expect(walBytes(live.busPath)).toBeGreaterThan(0)
     reclaimSpace(live.db)
     expect(walBytes(live.busPath)).toBe(0)
+  })
+
+  it('only the step that drains the backlog truncates the write-ahead log; the chunks before it checkpoint passively', () => {
+    const live = bench((db) => {
+      for (let card = 1; card <= CLOSED_CARDS; card += 1)
+        closedCard(db, card)
+    })
+    const drained: boolean[] = []
+    let nowMs = NOW_MS
+    const archive = new BusArchive({ db: live.db, file: archivePathOf(live.busPath), standings: cardStandings, now: () => nowMs, prefix: '[test] ', eventsPerStep: BUDGET, reclaim: (_db, backlogDrained) => drained.push(backlogDrained) })
+
+    for (let tick = 0; tick < 4; tick += 1, nowMs += 1000)
+      archive.step()
+    expect(drained).toEqual([false, false, true])
+  })
+
+  it('a reader holding a snapshot neither stalls the step that truncates nor leaves a writer on another connection locked out', () => {
+    const live = bench((db) => {
+      for (let card = 1; card <= CLOSED_CARDS; card += 1)
+        closedCard(db, card)
+    })
+    const reader = openDatabase(live.busPath, { readOnly: true })
+    const writer = openDatabase(live.busPath, { timeout: 0 })
+    opened.push(reader, writer)
+    reader.exec('BEGIN')
+    reader.prepare('SELECT count(*) AS n FROM events').get()
+    const archive = new BusArchive({ db: live.db, file: archivePathOf(live.busPath), standings: cardStandings, now: () => NOW_MS, prefix: '[test] ' })
+
+    const started = performance.now()
+    expect(archive.step()).toHaveLength(1)
+    expect(performance.now() - started).toBeLessThan(5_000)
+    expect(() => admit(writer, 9600)).not.toThrow()
+    reader.exec('COMMIT')
+    expect(events(live.db, { card: 9600 })).toHaveLength(1)
+  })
+
+  it('reclaimSpace checkpoints passively while a backlog is left and truncates once it is drained', () => {
+    const live = bench(db => closedCard(db, 1))
+    const executed: string[] = []
+    const recording = new Proxy(live.db, { get: (target, key) => key === 'exec' ? (sql: string) => executed.push(sql) && target.exec(sql) : (Reflect.get(target, key, target) as { bind: (to: unknown) => unknown }).bind(target) })
+
+    reclaimSpace(recording, false)
+    expect(executed.filter(sql => sql.includes('wal_checkpoint'))).toEqual(['PRAGMA wal_checkpoint(PASSIVE);'])
+    executed.length = 0
+    reclaimSpace(recording, true)
+    expect(executed.filter(sql => sql.includes('wal_checkpoint'))).toEqual(['PRAGMA wal_checkpoint(TRUNCATE);'])
   })
 })
