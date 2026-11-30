@@ -6,7 +6,7 @@ import process from 'node:process'
 import { afterAll, describe, expect, it } from 'vitest'
 import { processGit } from '../../ports/git.js'
 import { VERSION_PR_BRANCH_PREFIX } from '../../release/version-pr-guard.js'
-import { NOTHING_TO_REHEARSE, PRIVACY_STEP, rehearseVersion, VERSION_STEP, VERSIONED_TREE_TESTS } from '../../release/version-rehearsal.js'
+import { NOTHING_TO_REHEARSE, PRIVACY_STEP, rehearseVersion, SNAPSHOT_STEP, TEST_STEP, VERSION_STEP, VERSIONED_TREE_TESTS } from '../../release/version-rehearsal.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const MODULES = path.join(REPO_ROOT, 'node_modules')
@@ -90,7 +90,7 @@ describe('the version rehearsal run as CI runs it', () => {
     const ran = runRehearsal(root, FEATURE_BRANCH)
 
     expect(ran.status).toBe(1)
-    expect(ran.stdout).toBe('')
+    expect(ran.stdout).not.toContain('version rehearsal is')
     expect(ran.stderr).toContain(`version rehearsal is red at ${PRIVACY_STEP}, docs/release-notes/index.md:`)
   })
 
@@ -103,6 +103,15 @@ describe('the version rehearsal run as CI runs it', () => {
     expect(ran.stderr).toBe('')
     expect(ran.stdout).toContain('version rehearsal is green:')
     expect(ran.status).toBe(0)
+  })
+
+  it('prints a line before each step, so a step that hangs is named in the log at once', { timeout: REHEARSAL_TIMEOUT }, () => {
+    const passing = ['import { expect, it } from \'vitest\'', 'it(\'passes\', () => { expect(true).toBe(true) })', ''].join('\n')
+    const root = fixtureRepository('The bus records a shift when it starts.', Object.fromEntries(VERSIONED_TREE_TESTS.map(test => [test, passing])))
+
+    const announced = runRehearsal(root, FEATURE_BRANCH).stdout.split('\n').filter(line => line.startsWith('version rehearsal: ')).map(line => line.split(' ')[2])
+
+    expect(announced).toEqual([SNAPSHOT_STEP, VERSION_STEP, PRIVACY_STEP, ...VERSIONED_TREE_TESTS.map(() => TEST_STEP)])
   })
 })
 
@@ -148,6 +157,30 @@ describe('every pull request rehearses the version step its changesets will take
     expect(verdict).toEqual({ passed: true, lines: [NOTHING_TO_REHEARSE] })
     expect(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')).toBe('# mikoshi-construct\n')
     expect(processGit.read(root, ['worktree', 'list', '--porcelain']).match(/^worktree /gm)).toHaveLength(1)
+  })
+
+  it('a shallow clone whose remote cannot be reached passes, because the version step reads a one-commit snapshot and fetches nothing', { timeout: REHEARSAL_TIMEOUT }, () => {
+    const origin = fixtureRepository('The bus records a shift when it starts.')
+    const clone = mkdtempSync(path.join(tmpdir(), 'construct-version-rehearsal-shallow-'))
+    roots.push(clone)
+    processGit.read(tmpdir(), ['clone', '--quiet', '--depth=1', `file://${origin}`, clone])
+    processGit.read(clone, ['remote', 'set-url', 'origin', `file://${path.join(clone, 'no-such-remote')}`])
+    expect(processGit.read(clone, ['rev-parse', '--is-shallow-repository']).trim()).toBe('true')
+
+    const verdict = rehearseVersion({ root: clone, modules: MODULES, tests: [] })
+
+    expect(verdict).toEqual({ passed: true, lines: [expect.stringContaining(VERSION_STEP)] })
+    expect(processGit.read(clone, ['status', '--porcelain'])).toBe('')
+  })
+
+  it('a step that does not finish in its time is red, named, and never waits', { timeout: REHEARSAL_TIMEOUT }, () => {
+    const scripts = { 'version-packages': 'node -e "setTimeout(() => {}, 600000)"' }
+    const root = fixtureRepository('The bus records a shift when it starts.', {}, { scripts })
+
+    const verdict = rehearseVersion({ root, modules: MODULES, tests: [], packageStepMs: 3000 })
+
+    expect(verdict.passed ? null : { step: verdict.step, file: verdict.file }).toEqual({ step: VERSION_STEP, file: null })
+    expect(verdict.lines.join('\n')).toContain(`${VERSION_STEP} was stopped after 3s`)
   })
 
   it('a clean changeset passes the rehearsal', { timeout: REHEARSAL_TIMEOUT }, () => {
