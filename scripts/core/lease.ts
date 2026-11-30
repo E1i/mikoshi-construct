@@ -610,9 +610,19 @@ export function liveQueueHolder(db: DatabaseSync, kind: string, starter: QueueSt
   return unendedOf(db, started, starter).filter(holder => !workerRetiring(db, holder.worker)).find(holder => runsNow(holder, identityOf)) ?? null
 }
 
+export function codeHandedSinceStart(db: DatabaseSync, kind: string, holder: { worker: string, generation: string }): boolean {
+  const since = events(db, { keys: [`${WORKER_STARTED}:${holder.worker}`], legacy: EITHER_JOURNAL, limit: 1 })[0]?.id ?? 0
+  const handed = (row: EventRow): boolean => row.type === RESTARTED ? row.data?.sha !== holder.generation : row.data?.node === kind
+  return events(db, { types: [RESTARTED, LEASES_DRAINING], since, legacy: EITHER_JOURNAL }).some(handed)
+}
+
+function runsTheCodeOf(db: DatabaseSync, kind: string, holder: QueueHolder, generation: string): boolean {
+  return holder.generation === generation || !codeHandedSinceStart(db, kind, holder)
+}
+
 export function queueHeldByGeneration(db: DatabaseSync, kind: string, generation: string, identityOf: HolderIdentityOf): boolean {
   const started = events(db, { types: [WORKER_STARTED], actorPrefix: `worker:${kind}:`, legacy: EITHER_JOURNAL, newestFirst: true })
-  const ofTheGeneration = unendedOf(db, started, { worker: '', pid: 0, generation }).filter(holder => holder.generation === generation && !workerRetiring(db, holder.worker))
+  const ofTheGeneration = unendedOf(db, started, { worker: '', pid: 0, generation }).filter(holder => runsTheCodeOf(db, kind, holder, generation) && !workerRetiring(db, holder.worker))
   return ofTheGeneration.some(holder => runsNow(holder, identityOf))
 }
 
@@ -642,8 +652,10 @@ export function refusedForAHeldQueue(db: DatabaseSync, ts: string, kind: string,
   const holder = liveQueueHolder(db, kind, starter, identityOf)
   if (holder === null)
     return null
-  const detail = `${holder.worker} (pid ${holder.pid}, generation ${holder.generation}) is alive and holds the ${kind} queue; ${starter.worker} (pid ${starter.pid}, generation ${starter.generation}) does not start beside it, and ${holder.generation === starter.generation ? 'the holder is of that same generation, so no handover comes and it keeps the queue' : `the generation handover stops the holder when ${starter.generation} is the generation the supervisor hands; ${QUEUE_HELD} is raised only once ${HANDOVER_DEADLINE_MS / 60_000} min have passed since ${starter.generation} started and the holder still runs`}`
-  if (holder.generation !== starter.generation && handoverOverdue(db, ts, starter.generation))
+  const keeps = runsTheCodeOf(db, kind, holder, starter.generation)
+  const sameCode = holder.generation === starter.generation ? 'the holder is of that same generation' : `no restart and no drain of the ${kind} node is recorded since the holder started, so it runs the code ${starter.generation} runs`
+  const detail = `${holder.worker} (pid ${holder.pid}, generation ${holder.generation}) is alive and holds the ${kind} queue; ${starter.worker} (pid ${starter.pid}, generation ${starter.generation}) does not start beside it, and ${keeps ? `${sameCode}, so no handover comes and it keeps the queue` : `the generation handover stops the holder when ${starter.generation} is the generation the supervisor hands; ${QUEUE_HELD} is raised only once ${HANDOVER_DEADLINE_MS / 60_000} min have passed since ${starter.generation} started and the holder still runs`}`
+  if (!keeps && handoverOverdue(db, ts, starter.generation))
     appendEvent(db, { ts, type: BOARD_ALARM, actor: starter.worker, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${QUEUE_HELD}:${starter.worker}`, payload: { reason: QUEUE_HELD, worker: holder.worker, cause: starter.generation, ref: starter.worker, detail }, legacy: false })
   return detail
 }

@@ -12,7 +12,7 @@ import { recordWorkerIdentity } from '../../core/handover.js'
 import { HANDOVER_DEADLINE_MS, QUEUE_HELD, refusedForAHeldQueue } from '../../core/lease.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { DRAIN_LIMIT_MS, GenerationHandover } from '../../supervisor/generation-handover.js'
+import { DRAIN_LIMIT_MS, GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
 import { livesIn } from '../../supervisor/supervisor.js'
 
 const OLD_GENERATION = '4e73c46f'.padEnd(40, '0')
@@ -79,6 +79,7 @@ function afterAMerge(): Machine {
   const machine = new Machine()
   machine.started(HOLDER, HOLDER_PID, OLD_GENERATION, HOLDER_STARTED)
   machine.started('worker:supervisor:new', SUPERVISOR_PID, NEW_GENERATION, iso(HANDED_AT))
+  recordRestarted(machine.db, iso(HANDED_AT), NEW_GENERATION)
   return machine
 }
 
