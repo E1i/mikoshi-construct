@@ -35,7 +35,7 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
 import { INTAKE_ACTOR_PREFIX } from './admissions.js'
-import { busCardAdmissions, busCardEvents, busHeldCards, isOpenRelease, OPEN_A_RELEASE, RELEASE_FLAG } from './bus-intake.js'
+import { busCardAdmissions, busCardEvents, busCardHistory, busHeldCards, isOpenRelease, OPEN_A_RELEASE, RELEASE_FLAG } from './bus-intake.js'
 
 const INTAKE_SUBCOMMAND = 'intake'
 const RUN_RECORD_SUBCOMMAND = 'run-record'
@@ -165,7 +165,7 @@ export class BusWeightsRecompute implements RecomputeLedger {
 }
 
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
-  return { cardEvents: busCardEvents(db, session, release, declarationsRoot), cardStates: () => busHeldCards(db), cardAdmissions: busCardAdmissions(db), decisions: new BusDecisions(db), cardWaits: launchWaitsOf(db) }
+  return { cardEvents: busCardEvents(db, session, release, declarationsRoot), cardStates: () => busHeldCards(db), cardHistory: () => busCardHistory(db), cardAdmissions: busCardAdmissions(db), decisions: new BusDecisions(db), cardWaits: launchWaitsOf(db) }
 }
 
 export async function runBusIntake(db: DatabaseSync, argv: readonly string[], session?: string, declarationsRoot?: string): Promise<void> {

@@ -1982,6 +1982,7 @@
     "tests/card/layer-seam.test.ts",
     "tests/card/parking.test.ts",
     "tests/card/size-by-work.test.ts",
+    "tests/card/size-from-history.test.ts",
     "tests/card/slice-depends.test.ts",
     "tests/card/slice-parent.test.ts",
     "tests/card/task-file.test.ts",
