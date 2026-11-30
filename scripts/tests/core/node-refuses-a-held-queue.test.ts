@@ -14,6 +14,7 @@ import { GENERATION_VARIABLE, Node, NodeRefused, QueueHeld } from '../../core/no
 import { QUEUE_ACTOR, queueTask } from '../../core/queue.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { nodeSupply } from '../../supervisor/composition.js'
+import { recordRestarted } from '../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 
 const HOLDER_STARTED = '2026-11-29T15:00:00.000Z'
@@ -92,6 +93,7 @@ describe('a node refuses to start while another live process holds its queue', (
   it('a second start of the merge node is refused, recorded as a board alarm, and takes nothing', async () => {
     const db = bus()
     holderRunning(db)
+    recordRestarted(db, REUSED_START, NEW_GENERATION)
     const starter = new MergeNode(db, 'second', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION)
 
     await expect(start(starter)).rejects.toThrow(QueueHeld)
