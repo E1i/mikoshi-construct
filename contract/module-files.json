@@ -1077,6 +1077,7 @@
     "scripts/tests/morse/fixtures/world.sh",
     "scripts/tests/morse/rules.test.ts",
     "scripts/tests/nodes/answer-duties.test.ts",
+    "scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts",
     "scripts/tests/nodes/close/artifact-lifetimes.test.ts",
     "scripts/tests/nodes/close/card-calibration.test.ts",
     "scripts/tests/nodes/close/dropped-card-frees-everything.test.ts",

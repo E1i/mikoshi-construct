@@ -74,6 +74,7 @@ export interface Answered {
   noViolationFreePath?: boolean
   proofs?: FindingProof[]
   gateDecision?: GateDecision | null
+  gate?: readonly string[]
   offFormGateCommands?: string[]
 }
 
@@ -382,7 +383,7 @@ export function secondsOf(ms: number): number {
   return Math.round(ms / MS_PER_TENTH) / 10
 }
 
-interface StreamBlock { type?: unknown, id?: unknown, name?: unknown, input?: { command?: unknown, run_in_background?: unknown }, tool_use_id?: unknown, is_error?: unknown, content?: unknown }
+interface StreamBlock { type?: unknown, id?: unknown, name?: unknown, input?: { command?: unknown, run_in_background?: unknown, file_path?: unknown, notebook_path?: unknown }, tool_use_id?: unknown, is_error?: unknown, content?: unknown }
 
 function blocksOf(line: string): { type: unknown, blocks: StreamBlock[] } | null {
   try {
@@ -522,6 +523,50 @@ export class RoundTimer {
   }
 }
 
+const EDITING_TOOLS: ReadonlySet<unknown> = new Set(['Edit', 'MultiEdit', 'NotebookEdit', 'Write'])
+
+function treePathOf(roots: readonly string[], file: unknown): string | null {
+  if (typeof file !== 'string' || file === '')
+    return null
+  for (const root of roots) {
+    const relative = path.relative(root, path.resolve(root, file))
+    if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative))
+      return relative.split(path.sep).join('/')
+  }
+  return null
+}
+
+export class EditWatch {
+  private readonly editing = new Map<string, string>()
+  private readonly roots: readonly string[]
+
+  constructor(worktree: string) {
+    this.roots = [...new Set([worktree, existsSync(worktree) ? realpathSync(worktree) : worktree])]
+  }
+
+  written(text: string): string[] {
+    const read = blocksOf(text)
+    if (read === null)
+      return []
+    for (const block of read.blocks.filter(each => each.type === 'tool_use' && typeof each.id === 'string' && EDITING_TOOLS.has(each.name))) {
+      const file = treePathOf(this.roots, block.input?.file_path ?? block.input?.notebook_path)
+      if (file !== null)
+        this.editing.set(block.id as string, file)
+    }
+    return read.blocks.flatMap((block) => {
+      const file = block.type === 'tool_result' && typeof block.tool_use_id === 'string' ? this.editing.get(block.tool_use_id) : undefined
+      if (file === undefined)
+        return []
+      this.editing.delete(block.tool_use_id as string)
+      return block.is_error === true ? [] : [file]
+    })
+  }
+}
+
+export function outsideAtTheEditLine(cardId: number, outside: readonly string[]): string {
+  return `card #${cardId}: the answer session wrote ${outside.join(', ')}, outside the touches and creates the card was admitted with; the bus stopped the session at that edit, before any gate ran on it`
+}
+
 export class CardTreeGone extends Error {
   constructor(card: CardSession) {
     super(`the card tree ${card.worktree} is gone`)
@@ -649,6 +694,31 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const before = tools.remoteHead(card)
     const stdoutOf = (step: string): string => path.join(dir, `${session}.${request.lease.leaseGen}${step}.out.jsonl`)
     const withdrawn = new AbortController()
+    const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: string[], outside: string[] } => {
+      const pending = tools.pending?.(card) ?? []
+      const outside = request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? []
+      if (outside.length === 0)
+        return { followed: [], widened: [], outside: [] }
+      const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), undefined, undefined, request.allowances)
+      const concept = request.concept
+      const within = concept === undefined || concept === null
+        ? { widened: [], outside: touched.outside }
+        : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
+      return { followed: touched.followed, widened: within.widened, outside: within.outside }
+    }
+    const edits = new EditWatch(card.worktree)
+    const editedOutside: string[] = []
+    const atTheEdit = (line: string): void => {
+      const written = edits.written(line)
+      if (written.length === 0 || editedOutside.length > 0 || request.outsideTouches === undefined)
+        return
+      const { outside } = scopeOfTheTree(written)
+      if (outside.length === 0)
+        return
+      editedOutside.push(...outside)
+      console.log(`${PREFIX}${outsideAtTheEditLine(request.lease.cardId, outside)}`)
+      withdrawn.abort()
+    }
     const beat = (): void => {
       try {
         if (tools.held?.(request.lease) === false) {
@@ -674,7 +744,10 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           stderrPath: path.join(dir, `${session}.${request.lease.leaseGen}${step}.err.log`),
           env: { ...sessionEnv(tools.client, process.env, request.lease.cardId, cardSessionOverlay(projectRoot(process.env), process.env, size)), ...invocation.env },
           signal: withdrawn.signal,
-          onLine: line => timer.line(line),
+          onLine: (line) => {
+            timer.line(line)
+            atTheEdit(line)
+          },
           ...(started === undefined ? {} : { started }),
         })
         return await (tools.children?.around({ actor: request.lease.actor, taskKey: request.lease.taskKey, kind: ANSWER_CHILD, tree: card.worktree }, spawned) ?? spawned())
@@ -688,24 +761,13 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const run = async (invocation: Invocation, step: string): Promise<number> => {
       const code = await beatingWhileRunning(async () => spawnUnlessWithdrawn(invocation, step), beat, ANSWER_BEAT_MS)
       if (withdrawn.signal.aborted)
-        throw new AnswerWithdrawn(request.lease, session)
+        throw editedOutside.length > 0 ? new AnswerOutsideTouches(request.lease, editedOutside) : new AnswerWithdrawn(request.lease, session)
       return code
     }
     const steps = ['']
     const ownerAfter = (step: string): string | null => ownerQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion)
     const widenedInConcept = new Set<string>()
     let noViolationFreePath = false
-    const scopeOfTheTree = (): { followed: string[], widened: string[], outside: string[] } => {
-      const outside = request.outsideTouches?.(tools.pending?.(card) ?? []) ?? []
-      if (outside.length === 0)
-        return { followed: [], widened: [], outside: [] }
-      const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), undefined, undefined, request.allowances)
-      const concept = request.concept
-      const within = concept === undefined || concept === null
-        ? { widened: [], outside: touched.outside }
-        : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
-      return { followed: touched.followed, widened: within.widened, outside: within.outside }
-    }
     const followedOrRefused = (): { followed: string[], widened: string[] } => {
       const { followed, widened, outside } = scopeOfTheTree()
       if (outside.length > 0)
@@ -784,7 +846,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const offForm = timer.offFormGateCommands()
       const owner = reasked ?? (kept || atLine || unprovedNow().length > 0 || gateDecision === null ? null : await publish())
       const measured = measuredOf(tools.client, steps.map(stdoutOf))
-      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
+      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
     }
     finally {
       request.stepped?.(timer.steps())
