@@ -2,6 +2,7 @@ import type { SettingReading, VersionSmokeSetting } from '../../nodes/merge/vers
 import type { GitHub } from '../../ports/github.js'
 import type { SmokeState } from '../../release/version-pr-guard.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, REVIEW_RECORDED, TASK_LEASED } from '../../core/events.js'
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
-import { CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, SMOKE_SETTING_ENV, SMOKE_URL_ENV, smokeArgs, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
+import { CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, SMOKE_SETTING_ENV, SMOKE_URL_ENV, smokeArgs, smokeCommand, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { guardVersionPr, SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -20,6 +21,8 @@ const VERSION_HEAD = sha('f')
 const VERSION_PR = 2114
 const CARD = 2567
 const CARD_PR = 2200
+const OTHER_PR = 2201
+const OTHER_HEAD = sha('b')
 const SETTING: VersionSmokeSetting = { scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js', url: null }
 
 interface Posted {
@@ -71,11 +74,13 @@ function nodeOver(made: MergeBench, factory: Factory | null): MergeNode {
   return new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, ...(factory === null ? {} : { versionSmoke: factory.duty }) })
 }
 
-async function aNodePassWithAVersionPrOpen(factory: Factory | null): Promise<MergeBench> {
+async function aNodePassWithAVersionPrOpen(factory: Factory | null, beside: { number: number, head: string, ref: string }[] = []): Promise<MergeBench> {
   const made = mergeBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: CARD, pr: CARD_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
   made.gitHub.open({ number: VERSION_PR, head: VERSION_HEAD, ref: 'changeset-release/main', body: 'Version Packages', required: 'pending' })
+  for (const pull of beside)
+    made.gitHub.open({ ...pull, required: 'pending' })
   const controller = new AbortController()
   await nodeOver(made, factory).run({ pause: async () => controller.abort(), signal: controller.signal })
   return made
@@ -90,6 +95,17 @@ describe('the merge node starts the consumer smoke on the head of the version pu
     expect(factory.started).toEqual([{ head: VERSION_HEAD, setting: SETTING }])
     expect(factory.posted).toEqual([{ head: VERSION_HEAD, state: 'pending', description: RUNNING_DESCRIPTION }])
     expect(eventsOf(made.db, TASK_LEASED)).toEqual([])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([])
+  })
+
+  it('a pull request that is not the version pull request is neither read nor smoked', async () => {
+    const factory = new Factory()
+
+    const made = await aNodePassWithAVersionPrOpen(factory, [{ number: OTHER_PR, head: OTHER_HEAD, ref: 'feat/changeset-release-main-lookalike' }])
+
+    expect(factory.started.map(start => start.head)).toEqual([VERSION_HEAD])
+    expect(factory.posted.map(post => post.head)).toEqual([VERSION_HEAD])
+    expect(made.gitHub.calls.some(call => call.includes(`/commits/${OTHER_HEAD}/statuses`))).toBe(false)
     expect(eventsOf(made.db, BOARD_ALARM)).toEqual([])
   })
 
@@ -215,6 +231,18 @@ describe('the duty and the smoke speak of one status and one script', () => {
     expect(smokeArgs(VERSION_HEAD, SETTING)).toEqual([CONSUMER_SMOKE_SCRIPT, '--head', VERSION_HEAD, '--repo', REPOSITORY_OF_THE_CHECKOUT, '--scratch-repo', SETTING.scratchRepo, '--remote', SETTING.remote, '--browser-lab', SETTING.browserLab])
     expect(smokeArgs(VERSION_HEAD, { ...SETTING, url: 'https://example.org' }).slice(-2)).toEqual(['--url', 'https://example.org'])
   })
+
+  it('the command line the duty spawns loads the smoke script, so a started smoke is a running one', () => {
+    const command = smokeCommand(VERSION_HEAD, SETTING)
+    const loadOnly = command.args.slice(0, command.args.indexOf('--head'))
+
+    const ran = spawnSync(command.file, loadOnly, { encoding: 'utf8', timeout: 120_000 })
+
+    expect(loadOnly.at(-1)).toBe(CONSUMER_SMOKE_SCRIPT)
+    expect(command.args.slice(loadOnly.length)).toEqual(smokeArgs(VERSION_HEAD, SETTING).slice(1))
+    expect(ran.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
+    expect(ran.stderr).toContain('usage: consumer-smoke --head')
+  }, 150_000)
 
   it('posts the pending and error statuses through gh in the checkout', () => {
     const gh = new InMemoryGh(() => '{}')

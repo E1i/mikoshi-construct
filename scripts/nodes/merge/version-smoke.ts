@@ -41,7 +41,7 @@ const LOG_DIRECTORY = 'construct-version-smoke'
 
 const SHORT_HEAD = 12
 
-const NODE_FLAGS = ['--disable-warning=ExperimentalWarning']
+export const SMOKE_LOADER: readonly string[] = Object.freeze(['--disable-warning=ExperimentalWarning', '--import', 'tsx'])
 
 export interface VersionSmokeSetting {
   scratchRepo: string
@@ -197,6 +197,15 @@ export function smokeArgs(head: string, setting: VersionSmokeSetting): string[] 
   return [CONSUMER_SMOKE_SCRIPT, '--head', head, '--repo', REPOSITORY_OF_THE_CHECKOUT, '--scratch-repo', setting.scratchRepo, '--remote', setting.remote, '--browser-lab', setting.browserLab, ...(setting.url === null ? [] : ['--url', setting.url])]
 }
 
+export interface SmokeCommand {
+  file: string
+  args: string[]
+}
+
+export function smokeCommand(head: string, setting: VersionSmokeSetting): SmokeCommand {
+  return { file: process.execPath, args: [...SMOKE_LOADER, ...smokeArgs(head, setting)] }
+}
+
 export function smokeLogOf(head: string): string {
   return path.join(tmpdir(), LOG_DIRECTORY, `consumer-smoke-${head.slice(0, SHORT_HEAD)}.log`)
 }
@@ -206,7 +215,8 @@ function detachedStart(cwd: string, env: NodeJS.ProcessEnv): SmokeStart {
     const log = smokeLogOf(head)
     mkdirSync(path.dirname(log), { recursive: true })
     const fd = openSync(log, 'a')
-    const child = spawn(process.execPath, [...NODE_FLAGS, ...smokeArgs(head, setting)], { cwd, env, detached: true, stdio: ['ignore', fd, fd] })
+    const command = smokeCommand(head, setting)
+    const child = spawn(command.file, command.args, { cwd, env, detached: true, stdio: ['ignore', fd, fd] })
     child.on('error', () => {})
     child.unref()
     if (child.pid === undefined)
