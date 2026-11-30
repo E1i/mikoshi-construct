@@ -173,6 +173,8 @@ export function reclaimSpace(db: DatabaseSync): void {
 }
 
 export function archiveClosedCards(db: DatabaseSync, archiveFile: string, standings: CardStandings, nowMs: number, graceMs: number = ARCHIVE_GRACE_MS): ArchiveCount {
+  if (closedCardsToArchive(db, standings, nowMs, graceMs).length === 0)
+    return { cards: 0, events: 0 }
   db.prepare(`ATTACH DATABASE ? AS ${ARCHIVE_SCHEMA}`).run(archiveFile)
   let count: ArchiveCount
   try {
