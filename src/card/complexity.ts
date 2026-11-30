@@ -377,6 +377,33 @@ function median(values: readonly number[]): number | null {
   return ordered.length === 0 ? null : ordered[Math.floor(ordered.length / 2)]!
 }
 
+function numberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function fieldOf(record: Record<string, unknown>, key: string): Record<string, unknown> {
+  const value = record[key]
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+}
+
+export function pastCardOf(calibration: unknown): PastCard | null {
+  if (typeof calibration !== 'object' || calibration === null)
+    return null
+  const record = calibration as Record<string, unknown>
+  const card = numberOrNull(record.card)
+  const rounds = numberOrNull(fieldOf(record, 'rounds').value)
+  if (card === null || rounds === null)
+    return null
+  return {
+    card,
+    estimate: { reading: numberOrNull(fieldOf(record, 'estimate').reading) },
+    readBeforeEdit: { value: numberOrNull(fieldOf(record, 'readBeforeEdit').value) },
+    rounds: { value: rounds },
+    time: { value: numberOrNull(fieldOf(record, 'time').value) },
+    ...(typeof record.costSize === 'string' ? { costSize: record.costSize } : {}),
+  }
+}
+
 export function sizeFromHistory(tokens: number, history: readonly PastCard[]): HistorySize | null {
   const measured = history.flatMap((past) => {
     const reading = pastReading(past)

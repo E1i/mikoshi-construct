@@ -5244,6 +5244,16 @@
           "JournalEntry": "interface JournalEntry { event?: unknown; task?: unknown; verification?: unknown; report?: unknown; pr?: unknown; ts?: unknown; }"
         }
       },
+      "src/card/complexity.ts": {
+        "constants": [],
+        "functions": {
+          "pastCardOf": "(calibration: unknown): PastCard | null"
+        },
+        "reexports": [],
+        "types": {
+          "PastCard": "interface PastCard { card: number; estimate: { reading: number | null; }; readBeforeEdit: { value: number | null; }; rounds: { value: number; }; time?: { value: number | null; }; costSize?: string; }"
+        }
+      },
       "src/card/covering-tests.ts": {
         "constants": [
           "DECLARED_PATH_READERS: Readonly<Record<string, readonly string[]>>",
@@ -6006,7 +6016,7 @@
         },
         "reexports": [],
         "types": {
-          "BusPorts": "interface BusPorts { cardEvents: CardEventPort; cardStates: CardStatesPort; cardAdmissions: CardAdmissionsPort; mutationJudged?: MutationJudgedPort; ladderRun?: LadderRunPort; decisions?: AdmitOptions['decisions']; cardWaits?: AdmitOptions['cardWaits']; }"
+          "BusPorts": "interface BusPorts { cardEvents: CardEventPort; cardStates: CardStatesPort; cardHistory?: CardHistoryPort; cardAdmissions: CardAdmissionsPort; mutationJudged?: MutationJudgedPort; ladderRun?: LadderRunPort; decisions?: AdmitOptions['decisions']; cardWaits?: AdmitOptions['cardWaits']; }"
         }
       },
       "src/ui/console.ts": {

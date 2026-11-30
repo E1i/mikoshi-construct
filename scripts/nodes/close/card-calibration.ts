@@ -12,6 +12,7 @@ export const READING_BOUNDS: Bounds = [10_000, 30_000, 55_000]
 export const DIFF_LINE_BOUNDS: Bounds = [30, 150, 600]
 export const ROUND_BOUNDS: Bounds = [1, 1, 2]
 export const MINUTE_BOUNDS: Bounds = [20, 60, 120]
+const MS_PER_MINUTE = 60_000
 export const MOVE_MIN_LINES = 20
 export const MOVE_BALANCE = 0.1
 export const MIGRATION_MIN_FILES = 5
@@ -150,6 +151,13 @@ export interface ClosedCardReadings {
   reviews: number
   numstat: string
   minutes?: number | null
+}
+
+export function totalMinutes(started: string | null, ended: string): number | null {
+  if (started === null)
+    return null
+  const elapsed = Date.parse(ended) - Date.parse(started)
+  return minutesOf(Math.round(elapsed / MS_PER_MINUTE * 10) / 10)
 }
 
 export function estimatedReadingOf(seam: readonly string[]): number | null {

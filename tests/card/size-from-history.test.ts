@@ -1,16 +1,27 @@
 import type { PastCard } from '../../src/card/complexity.js'
 import type { SliceSources } from '../../src/card/grammar.js'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { appendEvent, openBus } from '../../scripts/core/db.js'
+import { CARD_CLOSED } from '../../scripts/core/events.js'
+import { busCardHistory } from '../../scripts/intake/bus-intake.js'
 import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
-import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
+import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
+import { runIntake } from '../../src/commands/intake/index.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../..')
 const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')
 const TOUCH = 'src/card/small.ts'
 const CARD_TOKENS = 10_000
 const TASK = 'Change `sizeTheWork`.'
+const roots: string[] = []
+
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
 
 function sourcesOf(): SliceSources {
   const text = 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)
@@ -63,5 +74,54 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     const history = [measuredOnly(401), measuredOnly(402), measuredOnly(403), closed(404, 100, 200, 3)]
 
     expect(sizeFromHistory(CARD_TOKENS, history)).toEqual({ size: 'XS', cards: [401, 402, 403, 404], minutes: 10, rounds: 1 })
+  })
+
+  it('among past cards equally close in reading, the most recent ones are the similar ones', () => {
+    const large = [1, 2, 3].map(card => closed(card, CARD_TOKENS, 150, 2))
+    const small = [4, 5, 6, 7].map(card => closed(card, CARD_TOKENS, 5, 1))
+
+    expect(sizeFromHistory(CARD_TOKENS, [...large, ...small])).toEqual({ size: 'XS', cards: [3, 4, 5, 6, 7], minutes: 5, rounds: 1 })
+  })
+
+  it('only the closest past cards size a card: distant ones beyond the neighbours drop out', () => {
+    const near = [closed(11, 10_000, 5, 1), closed(12, 10_100, 5, 1), closed(13, 9_900, 5, 1), closed(14, 10_050, 150, 2), closed(15, 9_950, 150, 2)]
+    const far = [21, 22, 23, 24].map(card => closed(card, 100, 150, 2))
+    const sized = sizeFromHistory(CARD_TOKENS, [...far, ...near])
+
+    expect(near).toHaveLength(HISTORY_NEIGHBOURS)
+    expect(sized).toEqual({ size: 'XS', cards: [11, 12, 13, 14, 15], minutes: 5, rounds: 1 })
+  })
+
+  it('intake sizes a card from the calibration records the close node left on the bus, and writes the history line into its body', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-'))
+    roots.push(root)
+    const repo = path.join(root, 'repo')
+    for (const [file, text] of [[EDDIES_FILE, EDDIES], [TOUCH, 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)]] as const) {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
+      writeFileSync(path.join(repo, file), text)
+    }
+    const draft = path.join(root, 'draft.json')
+    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
+    const db = openBus(path.join(root, 'bus.db'))
+    const close = (card: number, calibration: unknown): void => {
+      appendEvent(db, { ts: new Date().toISOString(), type: CARD_CLOSED, actor: 'worker:close:c', cardId: card, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${card}`, payload: { verification: 'run', ...(calibration === undefined ? {} : { calibration }) }, legacy: false })
+    }
+    close(500, undefined)
+    for (const card of [501, 502, 503])
+      close(card, closed(card, CARD_TOKENS, 90, 2))
+    const history = busCardHistory(db)
+    const sized = (cardHistory?: () => readonly PastCard[]): string => {
+      const result = runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: true, autoConfirm: false, readStdin: () => '12', ...(cardHistory === undefined ? {} : { cardHistory }) })
+      return result.status === 'dryRun' ? result.cards[0]!.text : result.status
+    }
+
+    try {
+      expect(history.map(past => past.card)).toEqual([501, 502, 503])
+      expect(sized(() => busCardHistory(db))).toContain(`${HISTORY_PREFIX}size M, not S — the 3 closed cards closest to this one in reading (#501, #502, #503) took a median of 90 minutes and 2 rounds`)
+      expect(sized()).not.toContain(HISTORY_PREFIX)
+    }
+    finally {
+      db.close()
+    }
   })
 })
