@@ -81,7 +81,7 @@ function allowancesAsked(db: DatabaseSync, wait: OwnerWaitRow): string[] {
   const asked = events(db, { types: [CARD_WAITING], card: wait.card_id, legacy: EITHER_JOURNAL })
     .find(waiting => waiting.data?.reason === WITNESS_DOWNGRADE && downgradeWaitId(waiting.id) === wait.id)
   const actions = asked?.data?.actions
-  return Array.isArray(actions) ? actions.filter((action): action is string => typeof action === 'string' && action !== '') : []
+  return Array.isArray(actions) ? actions.filter((action): action is string => typeof action === 'string') : []
 }
 
 function downgradeAnswerWords(db: DatabaseSync, target: Target, words: string): string {
