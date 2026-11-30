@@ -1124,6 +1124,7 @@
     "scripts/tests/ports/ci-reading-seal.test.ts",
     "scripts/tests/ports/ci-reading.test.ts",
     "scripts/tests/ports/client/role-policy.test.ts",
+    "scripts/tests/ports/failure-of-one-home.test.ts",
     "scripts/tests/ports/git-ref-lock-race.test.ts",
     "scripts/tests/ports/git-seal-ladder.test.ts",
     "scripts/tests/ports/git-seal-nodes.test.ts",

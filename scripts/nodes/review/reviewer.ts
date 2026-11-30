@@ -9,7 +9,6 @@ import type { SpawnSessionParams } from '../../ports/session.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
 import type { VerdictWord } from './record-verdict.js'
 import type { ReviewPlan } from './review-depth.js'
-import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -21,7 +20,7 @@ import { RENEW_MS, renewLease, StaleLease } from '../../core/lease.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { busWriteAt, ChildLog } from '../../core/node.js'
 import { processGit, syncThroughPort } from '../../ports/git.js'
-import { prepareTree } from '../../ports/prepare-tree.js'
+import { failureOf, prepareTree } from '../../ports/prepare-tree.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { reviewModelOf, sessionSpawner, streamReading, withoutCard } from '../../ports/session.js'
 import { FREE_TREE_CAPACITY, FREE_TREES, gitIn, parkTree, takeFreeTree } from '../../ports/worktree.js'
@@ -322,12 +321,6 @@ function pathOfStatus(line: string): string {
 
 export function mutatedPaths(before: TreeState, after: TreeState): string[] {
   return [...(after.head === before.head ? [] : [HEAD_MOVED]), ...after.status.map(pathOfStatus)]
-}
-
-function failureOf(error: unknown): string {
-  const stderr = (error as { stderr?: unknown }).stderr
-  const said = Buffer.isBuffer(stderr) || typeof stderr === 'string' ? String(stderr).trim() : ''
-  return said !== '' ? said : error instanceof Error ? error.message : String(error)
 }
 
 function canonical(where: string): string {
