@@ -86,11 +86,11 @@ export function cardSizeOf(card: number, busPath: string = defaultBusPath()): st
   }
 }
 
-function cardOfBranch(read: Git, graph: Graph): BranchCard | null {
-  const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), undefined, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
+export function cardOfBranch(read: Git, graph: Graph, busPath: string = defaultBusPath()): BranchCard | null {
+  const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), busPath, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
   if (found.kind === 'unreadable')
     console.log(`prepush: the card of the branch could not be read, the selection stays the changed paths': ${found.why}`)
-  return found.kind === 'card' ? { ...found, size: cardSizeOf(found.card) } : null
+  return found.kind === 'card' ? { ...found, size: cardSizeOf(found.card, busPath) } : null
 }
 
 export function ciArgs(run: Run): string[] {
