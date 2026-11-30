@@ -6,7 +6,7 @@ import { latest } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_STARTED, PR_GROUPS, PR_OBSERVED } from '../../core/events.js'
 import { mergeCandidates, NO_FAST_LANE } from '../../nodes/merge/merge-candidates.js'
 import { candidateRules } from '../../supervisor/composition.js'
-import { FAST_LANE_FILES, fastLaneOf, STARTER_ACTOR } from '../../window/window-prs.js'
+import { FAST_LANE_FILES, fastLaneOf, STARTER_ACTOR, windowFastLane } from '../../window/window-prs.js'
 import { sha } from '../bus/github-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
 
@@ -18,6 +18,8 @@ const WINDOW_STARTER = `${STARTER_ACTOR}window-session`
 const SHIFT_STARTER = 'worker:launch:shift-session'
 const ONE_PR = [{ pr: PR, head: HEAD }]
 const OTHER_PR = PR + 1
+
+const WINDOW_FAST_LANE = windowFastLane(files => fastLaneOf(files).fast)
 
 const benches: MergeBench[] = []
 
@@ -45,7 +47,7 @@ function aGreenPrWithNoReview(files: readonly string[], starter: string | null, 
 }
 
 function fastMerges(bench: MergeBench): { pr: number | null | undefined, head: string | undefined }[] {
-  return mergeCandidates(bench.db, now(bench), candidateRules()).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
+  return mergeCandidates(bench.db, now(bench), { ...candidateRules(), fastLane: WINDOW_FAST_LANE }).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
 }
 
 function ordinaryMerges(bench: MergeBench): unknown[] {
@@ -71,6 +73,7 @@ describe('the fast lane: a window edit merges on green CI when its diff reads lo
   it('a diff that reaches an R1, bus core, contract or registry path takes the ordinary path', () => {
     const reaching = {
       'R1': 'scripts/nodes/merge/merge-executor.ts',
+      'R1 outside the bus core': '.github/workflows/release.yml',
       'R2': 'src/detect/package-manager.ts',
       'bus core': 'scripts/core/reducer.ts',
       'bus service under the nodes': 'scripts/nodes/merge/merge-worker.ts',
@@ -84,6 +87,22 @@ describe('the fast lane: a window edit merges on green CI when its diff reads lo
       expect(reading.fast ? '' : reading.why, reach).toContain(file)
       const bench = aGreenPrWithNoReview([...LOW_RISK_DIFF, file], WINDOW_STARTER)
       expect(fastMerges(bench), reach).toEqual([])
+    }
+  })
+
+  it('each root of the bus core, the registries and the R1 paths sends a diff down the ordinary path on its own', () => {
+    const ownReason = {
+      '.github/workflows/release.yml': 'R1,',
+      '.claude/agents/review.md': 'R1,',
+      'scripts/core/events.ts': 'the bus core',
+      'scripts/supervisor/card-waits.ts': 'the bus core',
+      'scripts/ports/git.ts': 'the bus core',
+      'declarations/modules/window.json': 'a registry the bus or the gate reads',
+      'architecture/model.md': 'a registry the bus or the gate reads',
+    }
+    for (const [file, reason] of Object.entries(ownReason)) {
+      const reading = fastLaneOf([file])
+      expect(reading.fast ? '' : reading.why, file).toContain(`${file}: ${reason}`)
     }
   })
 
@@ -130,6 +149,24 @@ describe('the fast lane: a window edit merges on green CI when its diff reads lo
     appendEvent(bench.db, { ts: now(bench), type: PR_OBSERVED, actor: observed?.actor ?? 'netwatch', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${PR_OBSERVED}:truncated`, payload: { ...observed?.data, pathsTruncated: true }, legacy: false })
 
     expect(fastMerges(bench)).toEqual([])
+  })
+
+  it('an observation that records no paths is no diff to read the risk from', () => {
+    const bench = aGreenPrWithNoReview(LOW_RISK_DIFF, WINDOW_STARTER)
+    const observed = latest(bench.db, { types: [PR_OBSERVED], pr: PR, head: HEAD })
+    const { paths: _paths, ...withoutPaths } = observed?.data ?? {}
+    appendEvent(bench.db, { ts: now(bench), type: PR_OBSERVED, actor: observed?.actor ?? 'netwatch', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${PR_OBSERVED}:no-paths`, payload: { ...withoutPaths, pathsTruncated: false }, legacy: false })
+
+    expect(fastMerges(bench)).toEqual([])
+  })
+
+  it('a candidate row with no pull request or no head is no fast lane', () => {
+    const bench = aGreenPrWithNoReview(LOW_RISK_DIFF, WINDOW_STARTER)
+    appendEvent(bench.db, { ts: now(bench), type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: null, head: HEAD, dedupeKey: `${PR_OBSERVED}:no-pr`, payload: { paths: LOW_RISK_DIFF, pathsTruncated: false }, legacy: false })
+
+    expect(WINDOW_FAST_LANE(bench.db, { card_id: CARD, pr: PR, head: HEAD })).toBe(true)
+    expect(WINDOW_FAST_LANE(bench.db, { card_id: CARD, pr: null, head: HEAD })).toBe(false)
+    expect(WINDOW_FAST_LANE(bench.db, { card_id: CARD, pr: PR, head: null })).toBe(false)
   })
 
   it('no recorded diff reads as no fast lane', () => {
