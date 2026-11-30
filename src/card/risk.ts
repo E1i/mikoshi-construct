@@ -1,4 +1,4 @@
-import { BUS_SERVICE, FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_LISTS, FACTORY_ROOT, GENERATED_FILES, RATCHET_FILE, SEAM_SOURCES } from '../../scripts/core/factory-paths.js'
+import { BUS_SERVICE, FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_LISTS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_WORKERS, GENERATED_FILES, RATCHET_FILE, SEAM_SOURCES } from '../../scripts/core/factory-paths.js'
 import { coreReasonOf, entryScope, FACTORY_REASON, KNOWN_VIOLATIONS, PREFIX_SUFFIX, reaches, SECURITY_REASON, under } from '../../scripts/policy/touch-scope.js'
 
 export const RISK_LEVELS = ['R1', 'R2', 'R3', 'R4'] as const
@@ -220,7 +220,7 @@ export function riskReading(touches: readonly string[], complexitySliced: boolea
 }
 
 export const FAST_LANE_FILES = 10
-const BUS_CORE_ROOTS: readonly string[] = ['scripts/core', 'scripts/nodes', 'scripts/supervisor', ...FACTORY_LISTS.busShared]
+const BUS_CORE_ROOTS: readonly string[] = [splitPath(FACTORY_NAMED.busQueue).directory, splitPath(splitPath(FACTORY_WORKERS.merge).directory).directory, splitPath(FACTORY_NAMED.busComposition).directory, ...FACTORY_LISTS.busShared]
 const REGISTRIES: readonly string[] = ['declarations', KNOWN_VIOLATIONS, RATCHET_FILE.path, ...Object.values(GENERATED_FILES).map(row => row.path)]
 const BUS_CORE_REASON = 'the bus core'
 const REGISTRY_REASON = 'a registry the bus or the gate reads'
