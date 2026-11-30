@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { busDirOf } from '../scripts/core/bus-path.js'
 import { appendEvent, openBus, openOwnerWait } from '../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CHILD_STARTED, WORKER_STARTED } from '../scripts/core/events.js'
+import { machineDir, MachineSessions, setMachineLimit } from '../scripts/core/machine-sessions.js'
 import { QUEUE_ACTOR } from '../scripts/core/queue.js'
 import { openDatabase } from '../scripts/core/sqlite.js'
 import { publishedTreePr, taskStartCommand } from '../scripts/nodes/launch/launch-root.js'
@@ -55,6 +56,8 @@ const BUSY_RETRY_WINDOW_MS = 10_000
 const BUSY_RETRY_PAUSE_MS = 25
 const WRITER_HOLDS_LOCK_MS = 500
 const ANOTHER_TESTS_BUS_RUN = 'setInterval(() => {}, 1000)\n'
+const FIXTURE_MACHINE_SESSIONS = 8
+const FIXTURE_LOAD_PER_CORE = 1_000
 const DRAFT = { cards: [{ name: 'open-question', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', who: 'shift', touches: ['architecture/open-questions.md'], task: 'Add one open question to architecture/open-questions.md.', witnesses: ['`grep -q probe architecture/open-questions.md` exits 0'] }] }
 
 interface Foreign {
@@ -225,6 +228,7 @@ describe('a factory installed from the packed package', () => {
       stub(bin, name, 'exit 0')
     const bus = path.join(root, 'bus.db')
     const env = { PATH: [bin, path.join(prefix, 'bin'), path.dirname(process.execPath), ...SYSTEM_BIN_DIRS].join(path.delimiter), HOME: home, CONSTRUCT_BUS_DB: bus, CONSTRUCT_WORKTREE_HOME: path.join(root, 'worktrees') }
+    setMachineLimit(machineDir(env, home), FIXTURE_MACHINE_SESSIONS, FIXTURE_LOAD_PER_CORE)
     const repo = foreignRepository(root, prefix, env)
     const draft = path.join(root, 'draft.json')
     const taken = path.join(root, 'taken.txt')
@@ -472,6 +476,13 @@ describe('a factory installed from the packed package', () => {
   }
 
   describe('the generation of a factory started from the installed package', () => {
+    it('the fixture pins its own machine, so a loaded runner never holds the launch child the generation cases wait for', () => {
+      const runnerCores = 4
+      const loadedRunner = { read: () => ({ busy: runnerCores * runnerCores, cores: runnerCores }) }
+      const machine = new MachineSessions(machineDir(foreign.env, foreign.home), () => true, runnerCores, () => new Date(), loadedRunner)
+      expect(machine.held()).toBeNull()
+    })
+
     it('a bus started from the installed package records the package version as generation in worker.started and child.started', async () => {
       expectGeneration(await restartedFactory('generation-first'), installedVersion())
     }, STARTED_WITHIN_MS * 3)
