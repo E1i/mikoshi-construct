@@ -102,3 +102,42 @@ describe('a launch round ends at the session\'s last sign, not at the drop-path 
     expect(xs?.expected).toBe(EXPECTED_ON_HEAD_MINUTES)
   })
 })
+
+interface SignedRound {
+  card: number
+  startSession: string | null
+  beats: readonly { session: string, minutes: number }[]
+  endMinutes: number
+  measuredMinutes: number
+}
+
+const ROUND_END_MINUTES = 50
+const SIGNED_ROUNDS: readonly SignedRound[] = [
+  { card: 5401, startSession: 'a', beats: [{ session: 'b', minutes: 5 }], endMinutes: ROUND_END_MINUTES, measuredMinutes: ROUND_END_MINUTES },
+  { card: 5402, startSession: 'a', beats: [{ session: 'a', minutes: 60 }], endMinutes: ROUND_END_MINUTES, measuredMinutes: ROUND_END_MINUTES },
+  { card: 5403, startSession: 'a', beats: [{ session: 'a', minutes: -5 }], endMinutes: ROUND_END_MINUTES, measuredMinutes: ROUND_END_MINUTES },
+  { card: 5404, startSession: null, beats: [{ session: 'a', minutes: 7 }], endMinutes: ROUND_END_MINUTES, measuredMinutes: 7 },
+  { card: 5405, startSession: 'a', beats: [{ session: 'a', minutes: 10 }, { session: 'a', minutes: 5 }], endMinutes: ROUND_END_MINUTES, measuredMinutes: 10 },
+]
+
+function signedRound(bench: MergeBench, round: SignedRound, startMs: number, pid: number): void {
+  const at = (minutes: number): string => new Date(startMs + minutes * MINUTE_MS).toISOString()
+  const started = round.startSession === null ? { pid } : { session: round.startSession, pid }
+  appendEvent(bench.db, { ts: at(0), type: CARD_STARTED, actor: 'worker:launch:1', cardId: round.card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${round.card}`, payload: started, legacy: false })
+  for (const [index, beat] of round.beats.entries())
+    appendEvent(bench.db, { ts: at(beat.minutes), type: SESSION_HEARTBEAT, actor: 'worker:launch:1', cardId: round.card, pr: null, head: null, dedupeKey: `${SESSION_HEARTBEAT}:${round.card}:${index}`, payload: { task_key: `launch:${round.card}`, lease_gen: 1, session: beat.session, context: 1000 }, legacy: false })
+  appendEvent(bench.db, { ts: at(round.endMinutes), type: CARD_SESSION_ENDED, actor: 'worker:launch:1', cardId: round.card, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${round.card}`, payload: { session: 'a', stopped: false }, legacy: false })
+}
+
+describe('a launch round takes the last sign of its own session, inside the round, at its latest time', () => {
+  it('a sign of another session, a sign after the end or before the start is not the end; a sessionless start takes the ending session; an earlier sign arriving later keeps the latest', () => {
+    const bench = mergeBench()
+    benches.push(bench)
+    const firstStartMs = bench.clock.now().getTime()
+    for (const [index, round] of SIGNED_ROUNDS.entries())
+      signedRound(bench, round, firstStartMs + index * 1000 * MINUTE_MS, 39_000 + index)
+
+    const minutes = roundSamples(bench.db).filter(sample => sample.kind === 'launch').map(sample => Math.round(sample.minutes * 1000) / 1000)
+    expect(minutes).toEqual(SIGNED_ROUNDS.map(round => round.measuredMinutes))
+  })
+})

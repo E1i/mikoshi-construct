@@ -114,6 +114,75 @@ describe('the target-closed check', () => {
   })
 })
 
+const ROOT_FILE = 'scripts/root.ts'
+
+const WIDE_GRAPH: ModuleGraphSpec = {
+  modules: carvedOut({
+    low: { owns: ['scripts/low/**'], contract: [], may_use: [], status: 'decided' },
+    low2: { owns: ['scripts/low2/**'], contract: [], may_use: [], status: 'decided' },
+    peer1: { owns: ['scripts/peer1/**'], contract: [], may_use: [], status: 'decided' },
+    peer2: { owns: ['scripts/peer2/**'], contract: [], may_use: [], status: 'decided' },
+    high: { owns: ['scripts/high/**', 'src/**'], contract: [], may_use: [], status: 'decided' },
+    kit: { owns: ['scripts/kit/**'], contract: [], may_use: [], status: 'decided' },
+    other: { owns: ['scripts/other/**'], contract: [], may_use: [], status: 'decided' },
+  }),
+  composition_roots: [ROOT_FILE],
+  composition_imports: {},
+  exclusions: { tests: [], fixtures: [], templates: [], generated: [], tooling: [] },
+}
+
+const WIDE_SPEC: TargetSpec = {
+  ...FIXTURE_SPEC,
+  layers: { base: ['low', 'low2'], peers: ['peer1', 'peer2'], top: ['high'] },
+  layerOrder: ['base', 'peers', 'top'],
+  sameRankLayers: ['peers'],
+  tool: 'kit',
+}
+
+const WIDE_CLEAN = {
+  ...CLEAN,
+  'scripts/low2/value2.ts': 'export const value2 = 1\n',
+  'scripts/peer2/b.ts': 'export const b = 1\n',
+  'scripts/kit/k.ts': 'export const k = 1\n',
+  'scripts/other/o.ts': 'export const o = 1\n',
+  [ROOT_FILE]: 'export const root = 1\n',
+}
+
+function wideLinesOf(files: Record<string, string>, graph: ModuleGraphSpec = WIDE_GRAPH, spec: TargetSpec = WIDE_SPEC): string[] {
+  return targetClosedLines(targetClosed(treeOf({ ...WIDE_CLEAN, ...files }), graph, spec, FIXTURE_DELIVERY))
+}
+
+function importing(target: string, name: string): string {
+  return `import { ${name} } from '${target}'\nexport const used = ${name}\n`
+}
+
+describe('the target-closed check names the reason of each edge it refuses', () => {
+  it('passes the wide tree with no edge between its modules', () => {
+    expect(wideLinesOf({})).toEqual([])
+  })
+
+  it('an edge between two modules of a same-rank layer is same-rank, an upward edge inside an ordered layer is upward-in-layer', () => {
+    expect(wideLinesOf({ 'scripts/peer1/a.ts': importing('../peer2/b.js', 'b') })).toEqual(['[same-rank] peer1 > peer2: scripts/peer1/a.ts -> scripts/peer2/b.ts (import)'])
+    expect(wideLinesOf({ 'scripts/low/up.ts': importing('../low2/value2.js', 'value2') })).toEqual(['[upward-in-layer] low > low2: scripts/low/up.ts -> scripts/low2/value2.ts (import)'])
+  })
+
+  it('an edge into a module outside the layers names that module, and an edge into the tool is into-tool', () => {
+    expect(wideLinesOf({ 'scripts/low/out.ts': importing('../other/o.js', 'o') })).toEqual(['[into-other] low > other: scripts/low/out.ts -> scripts/other/o.ts (import)'])
+    expect(wideLinesOf({ 'scripts/low/tool.ts': importing('../kit/k.js', 'k') })).toEqual(['[into-tool] low > kit: scripts/low/tool.ts -> scripts/kit/k.ts (import)'])
+  })
+
+  it('an edge into a composition root is refused unless composition_imports lists its importer', () => {
+    const edge = { 'scripts/low/root-user.ts': importing('../root.js', 'root') }
+    expect(wideLinesOf(edge)).toEqual(['[into-composition-root] low > composition root: scripts/low/root-user.ts -> scripts/root.ts (import)'])
+    expect(wideLinesOf(edge, { ...WIDE_GRAPH, composition_imports: { [ROOT_FILE]: ['scripts/low/root-user.ts'] } })).toEqual([])
+  })
+
+  it('a landed file that is a file of another module than it names is a spec problem', () => {
+    const spec = { ...WIDE_SPEC, landed: [{ file: 'scripts/low/value.ts', symbols: ['value'], to: 'high', pattern: 'p', why: 'w' }] }
+    expect(wideLinesOf({}, WIDE_GRAPH, spec)).toEqual(['[spec] landed: scripts/low/value.ts is a file of low, not high'])
+  })
+})
+
 describe('the tree closes on the target spec: no SCC, no may_use violation and no upward boundary edge', () => {
   it('and no delivery-boundary crossing', { timeout: REPO_RUN_TIMEOUT }, () => {
     const report = targetClosed(REPO_ROOT, MODULE_GRAPH, targetSpec(), deliveryBoundary())

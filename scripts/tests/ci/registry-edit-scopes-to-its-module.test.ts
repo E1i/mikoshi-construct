@@ -1,7 +1,9 @@
 import type { BaseText, Graph } from '../../ci/layers.js'
 import { describe, expect, it } from 'vitest'
-import { MODULE_FILES, NO_BASE, registryModules, selectRun, sessionRun } from '../../ci/layers.js'
+import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
+import { MODULE_FILES, NO_BASE, registryModules, selectRun, sessionRun, windowGate } from '../../ci/layers.js'
 import { baseRevOf, baseTextOf, CI_BASE } from '../../ci/select.js'
+import { layersInOf, repositoryLayerMap } from '../../core/layer-map.js'
 
 const LADDER_TEST = 'scripts/tests/ladder/probe.test.ts'
 const LADDER_LAUNCH_TEST = 'scripts/tests/ladder/launch.test.ts'
@@ -106,5 +108,62 @@ describe('a registry edit selects the tests of the module it changes and the gen
     expect(read(MODULE_FILES)).toBe('{}')
     expect(read('missing.json')).toBeNull()
     expect(shown[0]).toEqual(['show', `abc123:${MODULE_FILES}`])
+  })
+
+  it('a --base with no value is dropped from the paths and the base stays the one CI diffs against', () => {
+    expect(baseRevOf(['--stdin', '--base'])).toEqual({ rev: CI_BASE, rest: ['--stdin'] })
+  })
+})
+
+const OWN_TEST = 'scripts/tests/ladder/own.test.ts'
+const UNMAPPED = 'nowhere/unmapped.ts'
+
+function treeWith(registry: object): (file: string) => string {
+  return file => file === MODULE_FILES ? JSON.stringify(registry) : treeText(file)
+}
+
+function baseOf(registry: object): BaseText {
+  return file => file === MODULE_FILES ? JSON.stringify(registry) : null
+}
+
+describe('a registry edit reaches every file the module owned on either side, and nothing it does not own', () => {
+  it('a file the module no longer owns keeps its tests, read from the base registry', () => {
+    const run = layered(selectRun([MODULE_FILES], GRAPH, treeWith(BEFORE), undefined, baseOf(AFTER)))
+    expect(run.tests).toContain(LADDER_TEST)
+    expect(run.tests).toContain(LADDER_LAUNCH_TEST)
+  })
+
+  it('a test file the module owns is selected itself', () => {
+    const graph: Graph = new Map([...GRAPH, [OWN_TEST, []]])
+    const run = layered(selectRun([MODULE_FILES], graph, treeWith({ ...BEFORE, ladder: [...BEFORE.ladder, OWN_TEST] }), undefined, BASE))
+    expect(run.tests).toContain(OWN_TEST)
+  })
+
+  it('a test every change reaches is selected beside a registry-only edit', () => {
+    const reader = EVERY_CHANGE_READERS[0]!
+    const graph: Graph = new Map([...GRAPH, [reader, []]])
+    expect(layered(selectRun([MODULE_FILES], graph, treeText, undefined, BASE)).tests).toContain(reader)
+  })
+
+  it('the layers of a registry edit are the layers of the files the module owns and of the registry itself', () => {
+    const map = repositoryLayerMap()
+    const owned = [...new Set([...BEFORE.ladder, ...AFTER.ladder])]
+    const ownedLayers = owned.flatMap(file => layersInOf(map, file))
+    const registryLayers = layersInOf(map, MODULE_FILES)
+    expect(ownedLayers.filter(layer => !registryLayers.includes(layer))).not.toEqual([])
+    const run = layered(selectRun([MODULE_FILES], GRAPH, treeText, map, BASE))
+    expect(run.layers).toEqual([...new Set([...ownedLayers, ...registryLayers])].sort())
+  })
+
+  it('a registry edit beside a path that runs everything runs everything', () => {
+    expect(selectRun([MODULE_FILES, UNMAPPED], GRAPH, treeText, undefined, BASE)).toMatchObject({ kind: 'full', why: expect.stringContaining(UNMAPPED) })
+  })
+
+  it('the window gate scopes a registry edit by its base, with and without a package.json beside it', () => {
+    const scoped = layered(selectRun([MODULE_FILES], GRAPH, treeText, undefined, BASE)).tests
+    expect(layered(windowGate([MODULE_FILES], GRAPH, treeText, BASE)).tests).toEqual(scoped)
+    const withManifest = layered(windowGate(['package.json', MODULE_FILES], GRAPH, treeText, BASE))
+    expect(withManifest.tests).toEqual(expect.arrayContaining(scoped))
+    expect(withManifest.tests).not.toContain(WIDE_TEST)
   })
 })
