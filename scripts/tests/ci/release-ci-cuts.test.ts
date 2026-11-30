@@ -10,8 +10,8 @@ import { readGhJson } from '../../ports/gh.js'
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 
 interface Step { id?: string, name?: string, if?: string, uses?: string, run?: string, env?: Record<string, string>, with?: Record<string, unknown> }
-interface Job { needs?: string | string[], if?: string, steps: Step[], outputs?: Record<string, string>, strategy?: { matrix?: unknown } }
-interface Workflow { name: string, on: Record<string, unknown>, permissions?: Record<string, string>, jobs: Record<string, Job> }
+interface Job { needs?: string | string[], if?: string, concurrency?: unknown, steps: Step[], outputs?: Record<string, string>, strategy?: { matrix?: unknown } }
+interface Workflow { name: string, on: Record<string, unknown>, concurrency?: unknown, permissions?: Record<string, string>, jobs: Record<string, Job> }
 
 function workflow(name: string): Workflow {
   return YAML.parse(readFileSync(path.join(REPO_ROOT, '.github/workflows', name), 'utf8')) as Workflow
@@ -97,6 +97,20 @@ function evaluate(expression: string, outputs: Record<string, string>): boolean 
   return flat(text)
 }
 
+function releaseRuns(run: { conclusion: string, event: string, headSha: string, sha: string }): boolean {
+  const context: Record<string, string> = {
+    'github.event.workflow_run.conclusion': run.conclusion,
+    'github.event.workflow_run.event': run.event,
+    'github.event.workflow_run.head_sha': run.headSha,
+    'github.sha': run.sha,
+  }
+  const expression = release.jobs.release!.if!.replace(/github\.[\w.]+/g, (name) => {
+    expect(context, `the release condition reads ${name}`).toHaveProperty([name])
+    return `'${context[name]}'`
+  })
+  return evaluate(expression, {})
+}
+
 function jobsThatRun(outputs: Record<string, string>): string[] {
   return Object.entries(ci.jobs)
     .filter(([name]) => name !== 'required')
@@ -134,7 +148,7 @@ describe('cut 1: release starts on CI, not on a runner waiting for it', () => {
     const job = release.jobs.release!
     expect(job.if).toContain('github.event.workflow_run.conclusion == \'success\'')
     expect(job.if).toContain('github.event.workflow_run.event == \'push\'')
-    expect(job.if).toContain('github.event.workflow_run.head_sha == github.sha')
+    expect(job.concurrency ?? release.concurrency).toBeDefined()
     expect(job.steps[0]!.with?.ref).toBe(actionsExpression('github.event.workflow_run.head_sha'))
     const runs = job.steps.map(step => step.run ?? '').join('\n')
     for (const polling of ['check-runs', 'setTimeout', 'sleep'])
@@ -178,8 +192,16 @@ describe('cut 2: a release-only version pull request runs the release job set', 
     ['an added changeset', { event: 'pull_request', headRef: VERSION_BRANCH, diff: [...VERSION_DIFF, 'A\t.changeset/new.md'] }],
     ['a release-only diff on another branch', { event: 'pull_request', headRef: 'feat/version', diff: VERSION_DIFF }],
     ['a release-only diff in the merge queue', { event: 'merge_group', diff: VERSION_DIFF }],
+    ['an empty diff', { event: 'pull_request', headRef: VERSION_BRANCH, diff: [] }],
+    ['a docs file beside the release notes', { event: 'pull_request', headRef: VERSION_BRANCH, diff: [...VERSION_DIFF, 'M\tdocs/.vitepress/config.ts'] }],
+    ['release notes in a nested folder', { event: 'pull_request', headRef: VERSION_BRANCH, diff: [...VERSION_DIFF, 'A\tdocs/release-notes/sub/x.md'] }],
   ])('a version diff with %s takes the full lane', async (_, run) => {
     expect((await lane(run)).lane).toBe('full')
+  })
+
+  it.each(RELEASE_LANE_RUNS.filter(job => job !== 'changes'))('a skipped %s on the release lane stays red, so required reads only the jobs the lane skips by design', async (job) => {
+    const outputs = { ...(await lane({ event: 'pull_request', headRef: VERSION_BRANCH, diff: VERSION_DIFF })), 'fast-path': 'false' }
+    expect(blockingJobs(await verdictNeeds(resultsOf(outputs, { [job]: 'skipped' }), 'release'))).toEqual([`${job}: skipped`])
   })
 
   it('a failed job on the release lane stays red', async () => {
@@ -206,6 +228,21 @@ describe('cut 3: the merge of the version pull request reuses its verdict', () =
     const reportSteps = ci.jobs.required!.steps.filter(step => step.run?.includes('--merge-reports') || step.with?.name === 'vitest-report')
     for (const step of reportSteps)
       expect(step.if).toContain('needs.changes.outputs.lane == \'full\'')
+  })
+
+  it.each([
+    ['the head of main', { headSha: 'a'.repeat(40), sha: 'a'.repeat(40) }, true],
+    ['a commit main has moved past, as the version pull request merge whose reuse run another merge overtook', { headSha: 'a'.repeat(40), sha: 'd'.repeat(40) }, true],
+  ])('a successful CI push run on %s releases its own commit', (_, shas, runs) => {
+    expect(releaseRuns({ conclusion: 'success', event: 'push', ...shas })).toBe(runs)
+  })
+
+  it.each([
+    ['a failed CI run', { conclusion: 'failure', event: 'push' }],
+    ['a cancelled CI run', { conclusion: 'cancelled', event: 'push' }],
+    ['a CI run of a pull request', { conclusion: 'success', event: 'pull_request' }],
+  ])('%s releases nothing', (_, run) => {
+    expect(releaseRuns({ ...run, headSha: 'a'.repeat(40), sha: 'a'.repeat(40) })).toBe(false)
   })
 
   it.each<[string, unknown[] | 'unread']>([

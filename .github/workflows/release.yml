@@ -35,9 +35,9 @@
 # of CI, once a CI run on a push to main completed, and runs only when that run concluded success, so
 # `required`, the one job that aggregates every quality job, was green on the commit. On the push that
 # merges the version pull request, that success is CI's reuse lane: the verdict the version pull request
-# earned on the same tree. The job also runs only when the commit CI ran on is still the head of main
-# (github.sha), the commit changesets/action versions from; a run for a commit main has since moved
-# past is skipped, and the CI run on the newer head starts the next release.
+# earned on the same tree. Every such run releases the commit its CI run tested (workflow_run.head_sha),
+# even when main has moved past it: the merge of the version pull request still publishes the version
+# it carries, and the concurrency group runs one release at a time, in the order the CI runs completed.
 
 name: Release
 
@@ -56,7 +56,7 @@ permissions:
 
 jobs:
   release:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
