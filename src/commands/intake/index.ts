@@ -1,5 +1,6 @@
 import type { WaitKind, WaitLifter } from '../../../scripts/core/events.js'
 import type { BusCardStates } from '../../card/closed.js'
+import type { PastCard } from '../../card/complexity.js'
 import type { CardEvent } from '../../card/grammar.js'
 import type { Ui } from '../../ui/console.js'
 import type { Lore } from '../../ui/lore.js'
@@ -81,6 +82,7 @@ export const INTAKE_EXIT = {
 export type CardEventPort = ((event: CardEvent) => void) & { allOrNothing?: (events: readonly CardEvent[]) => void }
 
 export type CardStatesPort = () => CardsOfTheBus
+export type CardHistoryPort = () => readonly PastCard[]
 
 export interface RecordedWitnessVerdict { verdict: string, detail: string }
 
@@ -197,6 +199,7 @@ export interface IntakeOptions {
   readStdin: () => string
   events?: CardEventPort
   cardStates?: CardStatesPort
+  cardHistory?: CardHistoryPort
 }
 
 type Refusal = 'admitWithDraft' | 'noDraft' | 'noTaken' | 'bothFromStdin' | 'unreadable' | 'invalid' | 'invalidTestPattern' | 'sharedCodeMask'
@@ -296,7 +299,8 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const masks = checked.flatMap(card => sharedCodeMaskRefusals(card.touches, createdPaths(card.creates), contourMap))
   if (masks.length > 0)
     return refused('sharedCodeMask', masks)
-  const slice = sliceCards(checked, numbers, repository)
+  const history = options.cardHistory?.() ?? []
+  const slice = sliceCards(checked, numbers, repository, [], history)
   if (slice.kind === 'refused')
     return refused('invalid', slice.reasons)
   if (options.dryRun)
@@ -306,7 +310,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     return { status: 'awaiting', parking: options.parking, cards: slice.cards, token, stale: options.confirm !== undefined }
   const cutBySlices = slice.cards.some(card => card.slices.length > 0)
   const cut = cutBySlices ? cutSlices(checked, slice.cards) : checked
-  const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards)) : slice
+  const parkedSlice = cutBySlices ? sliceCards(cut, nextCardNumbers(cards, outsideTheBus, cut.length), repository, sliceParents(slice.cards), history) : slice
   if (parkedSlice.kind === 'refused')
     return refused('invalid', parkedSlice.reasons)
   const at = new Date()
