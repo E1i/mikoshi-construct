@@ -310,6 +310,7 @@ async function main(): Promise<number> {
     console.error(lock.stderr.join('\n'))
     return lock.exitCode
   }
+  busContract().convertBusAtStart(busPath, { prefix: PREFIX }).forEach(line => console.log(line))
   const db = openComposedBus(busPath)
   recordOwnStart(db, 'run')
   const closed = startBus(db, () => new Date())

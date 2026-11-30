@@ -1,12 +1,12 @@
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { busJson, printBoard } from '../../cli/board-page.js'
 import { BuildCursor } from '../../cli/board-page/sections.js'
-import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCards, archivedEventsOf, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, reclaimSpace } from '../../core/archive.js'
+import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCards, archivedEventsOf, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, convertBusAtStart, reclaimSpace } from '../../core/archive.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { archivePathOf } from '../../core/bus-path.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
@@ -167,6 +167,8 @@ describe('the live bus holds work in flight', () => {
     const large = bench(LARGE_HISTORY)
     const before = { small: bytesOf(small), large: bytesOf(large) }
     expect([autoVacuumOf(small.db), autoVacuumOf(large.db)]).toEqual([AUTO_VACUUM_NONE, AUTO_VACUUM_NONE])
+    convertBusAtStart(small.busPath)
+    convertBusAtStart(large.busPath)
 
     const moved = archived(large)
     archived(small)
@@ -247,6 +249,39 @@ describe('the live bus holds work in flight', () => {
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.every(id => id > cursor)).toBe(true)
     expect(launchableCard(live.db, 9100)).not.toBeNull()
+  })
+})
+
+describe('the one-time conversion at bus start', () => {
+  it('bus:run converts the bus once at start, after a dated backup beside it, before the reducer and board threads start', () => {
+    const live = bench(2)
+    const lines = convertBusAtStart(live.busPath, { now: () => new Date(NOW_MS), prefix: '[test] ' })
+    const backups = readdirSync(path.dirname(live.busPath)).filter(file => file.startsWith('bus.db.before-incremental-2026-11-30'))
+
+    expect(lines).toEqual([expect.stringMatching(/^\[test\] converted .* to incremental auto-vacuum once, before any thread started, in \d+\.\d s/)])
+    const fresh = openDatabase(live.busPath, { readOnly: true })
+    expect(autoVacuumOf(fresh)).toBe(AUTO_VACUUM_INCREMENTAL)
+    fresh.close()
+    expect(backups).toHaveLength(1)
+    expect(convertBusAtStart(live.busPath)).toEqual([])
+    const main = readFileSync(path.join(import.meta.dirname, '../../supervisor/run.ts'), 'utf8').split('async function main')[1]!
+    expect(main.indexOf('convertBusAtStart(')).toBeGreaterThan(0)
+    expect(main.indexOf('convertBusAtStart(')).toBeLessThan(main.indexOf('startReducerLoop('))
+    expect(main.indexOf('convertBusAtStart(')).toBeLessThan(main.indexOf('startBoardThread('))
+    expect(main.indexOf('convertBusAtStart(')).toBeLessThan(main.indexOf('openComposedBus('))
+  })
+
+  it('too little free disk or a failed backup skips the conversion, logs why and leaves the bus as it was', () => {
+    const live = bench(1)
+    const size = statSync(live.busPath).size
+
+    expect(convertBusAtStart(live.busPath, { freeBytes: () => size })).toEqual([expect.stringContaining('is skipped')])
+    expect(convertBusAtStart(live.busPath, { backup: () => {
+      throw new Error('disk full')
+    } })).toEqual([expect.stringContaining('the backup')])
+    expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_NONE)
+    expect(readdirSync(path.dirname(live.busPath)).filter(file => file.includes('before-incremental'))).toEqual([])
+    expect(existsSync(live.busPath)).toBe(true)
   })
 })
 
@@ -339,7 +374,7 @@ describe('what the archive keeps live and what still reads it', () => {
     expect(cardLives(live.db).get(7100)).toMatchObject({ closed: true })
   })
 
-  it('a failure to free space after the move is named as that, not as a failed move, and only the first reclaim on a bus without incremental auto-vacuum rewrites it', () => {
+  it('a failure to free space after the move is named as that, not as a failed move, and the tick never rewrites the whole bus', () => {
     const live = bench(1)
     const archive = new BusArchive({ db: live.db, file: archivePathOf(live.busPath), standings: cardStandings, now: () => NOW_MS, prefix: '[test] ', reclaim: () => {
       throw new Error('database is locked')
@@ -355,8 +390,8 @@ describe('what the archive keeps live and what still reads it', () => {
     expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_NONE)
     reclaimSpace(recording)
     reclaimSpace(recording)
-    expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_INCREMENTAL)
-    expect(executed.join(' ').match(/\bvacuum\b/gi)).toEqual(['VACUUM'])
+    expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_NONE)
+    expect(executed.join(' ')).not.toMatch(/\bvacuum\b/i)
   })
 
   it('a card with an open pull request, an open owner wait or a live task stays in the live bus', () => {

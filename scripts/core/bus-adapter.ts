@@ -1,5 +1,5 @@
 import type { ArchiveParts } from './archive.js'
-import { archivedInState, BusArchive, withArchivedCards } from './archive.js'
+import { archivedInState, BusArchive, convertBusAtStart, withArchivedCards } from './archive.js'
 import { archivePathOf, busDirOf, defaultBusPath } from './bus-path.js'
 import { CARD_VERSION, cardVersionIn } from './bus-version.js'
 import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, OPEN_WAIT, openBus, openBusWait } from './db.js'
@@ -26,6 +26,7 @@ export const BUS_CONTRACT = {
   reduceProjection,
   CursorFold,
   archivedInState,
+  convertBusAtStart,
   withArchivedCards,
   archiveOf: (busPath: string, parts: Omit<ArchiveParts, 'file'>) => new BusArchive({ ...parts, file: archivePathOf(busPath) }),
   openReadOnly: (file: string) => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }),

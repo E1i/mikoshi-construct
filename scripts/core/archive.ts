@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventRow } from './events-query.js'
-import { existsSync } from 'node:fs'
+import { copyFileSync, existsSync, rmSync, statfsSync, statSync } from 'node:fs'
+import path from 'node:path'
 import { archivePathOf } from './bus-path.js'
 import { DIRTY_ROWS, IN_ORDER_MARK } from './bus-readings.js'
 import { BUSY_TIMEOUT_MS, inTransaction } from './db.js'
@@ -189,9 +190,70 @@ export function autoVacuumOf(db: DatabaseSync): number {
 export function reclaimSpace(db: DatabaseSync): void {
   if (autoVacuumOf(db) === INCREMENTAL_VACUUM)
     db.exec('PRAGMA incremental_vacuum;')
-  else
-    db.exec('PRAGMA auto_vacuum = INCREMENTAL; VACUUM;')
   db.exec('PRAGMA wal_checkpoint(PASSIVE);')
+}
+
+export const FREE_DISK_FACTOR = 2
+
+export interface ConversionParts {
+  now: () => Date
+  freeBytes: (dir: string) => number
+  backup: (bus: DatabaseSync, from: string, to: string) => void
+  prefix: string
+}
+
+function diskFree(dir: string): number {
+  const fs = statfsSync(dir)
+  return Number(fs.bavail) * Number(fs.bsize)
+}
+
+function checkpointAndCopy(bus: DatabaseSync, from: string, to: string): void {
+  bus.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+  copyFileSync(from, to)
+}
+
+function bytesOnDisk(busPath: string): number {
+  const wal = `${busPath}-wal`
+  return statSync(busPath).size + (existsSync(wal) ? statSync(wal).size : 0)
+}
+
+export function backupBeforeConversionOf(busPath: string, at: Date): string {
+  return path.join(path.dirname(busPath), `${path.basename(busPath)}.before-incremental-${at.toISOString().replace(/[:.]/g, '-')}`)
+}
+
+const AT_START: ConversionParts = { now: () => new Date(), freeBytes: diskFree, backup: checkpointAndCopy, prefix: '' }
+
+export function convertBusAtStart(busPath: string, given: Partial<ConversionParts> = {}): string[] {
+  const parts = { ...AT_START, ...given }
+  if (!existsSync(busPath))
+    return []
+  const bus = openDatabase(busPath, { timeout: BUSY_TIMEOUT_MS })
+  try {
+    if (autoVacuumOf(bus) === INCREMENTAL_VACUUM)
+      return []
+    const before = bytesOnDisk(busPath)
+    const free = parts.freeBytes(path.dirname(busPath))
+    if (free < FREE_DISK_FACTOR * before)
+      return [`${parts.prefix}the one-time conversion of ${busPath} to incremental auto-vacuum is skipped: ${free} bytes free beside it, it needs ${FREE_DISK_FACTOR * before} (${FREE_DISK_FACTOR}x the bus); the bus starts as is and the next start tries again`]
+    const backup = backupBeforeConversionOf(busPath, parts.now())
+    try {
+      parts.backup(bus, busPath, backup)
+    }
+    catch (error) {
+      rmSync(backup, { force: true })
+      return [`${parts.prefix}the one-time conversion of ${busPath} to incremental auto-vacuum is skipped: the backup ${backup} failed: ${firstLine(error)}; the bus starts as is and the next start tries again`]
+    }
+    const started = performance.now()
+    bus.exec('PRAGMA auto_vacuum = INCREMENTAL; VACUUM; PRAGMA wal_checkpoint(TRUNCATE);')
+    const seconds = ((performance.now() - started) / 1000).toFixed(1)
+    return [`${parts.prefix}converted ${busPath} to incremental auto-vacuum once, before any thread started, in ${seconds} s (${before} → ${bytesOnDisk(busPath)} bytes); the copy from before is ${backup}`]
+  }
+  catch (error) {
+    return [`${parts.prefix}the one-time conversion of ${busPath} to incremental auto-vacuum failed: ${firstLine(error)}; the bus starts as is and the next start tries again`]
+  }
+  finally {
+    bus.close()
+  }
 }
 
 export function archiveClosedCards(db: DatabaseSync, archiveFile: string, standings: CardStandings, nowMs: number, graceMs: number = ARCHIVE_GRACE_MS): ArchiveCount {
