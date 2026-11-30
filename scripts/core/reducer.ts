@@ -6,7 +6,7 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { busProjections } from '../supervisor/composition.js'
-import { IN_ORDER_MARK, REDUCED_IN_ORDER } from './bus-readings.js'
+import { DIRTY_ROWS, IN_ORDER_MARK, REDUCED_IN_ORDER } from './bus-readings.js'
 import { appendEvent, defaultBusPath, inTransaction, openBus, OWNER_WAITS } from './db.js'
 import { lastEventId } from './events-query.js'
 import { catalogued, DECISIONS_CUT_OVER } from './events.js'
@@ -56,7 +56,7 @@ export function reducedThrough(db: DatabaseSync): number {
 
 export const REDUCE_BATCH = 500
 export const SNAPSHOT = IN_ORDER_MARK
-export const DIRTY_ROWS = 'projection_dirty'
+export { DIRTY_ROWS }
 
 export type ReduceScope = 'pending' | 'rebuild'
 

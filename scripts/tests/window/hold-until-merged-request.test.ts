@@ -38,8 +38,12 @@ function refuse(): never {
 const TOOLS: RequestTools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 
 function requested(db: DatabaseSync, ...argv: string[]): ReturnType<WindowRequests['run']> {
+  return requestedAs(db, 'hold', ...argv)
+}
+
+function requestedAs(db: DatabaseSync, kind: 'hold' | 'release', ...argv: string[]): ReturnType<WindowRequests['run']> {
   const lines: string[] = []
-  expect(runRequest(['hold', '--card', String(CARD), ...argv], db, new Date(TS), 'test-session', line => lines.push(line)), lines.join('\n')).toBe(0)
+  expect(runRequest([kind, '--card', String(CARD), ...argv], db, new Date(TS), 'test-session', line => lines.push(line)), lines.join('\n')).toBe(0)
   const outcomes = new WindowRequests(db, () => new Date(TS), TOOLS, path.join(REPO_ROOT, 'no-owner-channel'), () => null, REPO_ROOT, {} as never).run()
   reduce(db, 'pending', busProjections())
   return outcomes
@@ -69,6 +73,8 @@ describe('a window hold until a card merges reaches the bus with its lift', () =
   it.each([
     `until #${BLOCKER} merges`,
     `hold until #${BLOCKER} is merged`,
+    `until #${BLOCKER} has merged`,
+    `Until #${BLOCKER} merges`,
     `do not resume until #${BLOCKER} merges and the owner re-reads it`,
   ])('a hold whose reason names until a card merges without --until-merged is refused: %j', (reason) => {
     const db = bus()
@@ -76,6 +82,14 @@ describe('a window hold until a card merges reaches the bus with its lift', () =
     expect(outcome).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`--until-merged #${BLOCKER}`) })
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${CARD_HELD}'`).get()).toEqual({ n: 0 })
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${REQUEST_REFUSED}'`).get()).toEqual({ n: 1 })
+    expect(cardHoldOf(db, CARD)).toBeNull()
+  })
+
+  it('a release whose reason names until a card merges is done: the refusal belongs to card.held alone', () => {
+    const db = bus()
+    expect(requested(db, '--reason', 'the owner holds it')).toEqual([expect.objectContaining({ kind: 'done' })])
+    expect(requestedAs(db, 'release', '--reason', `until #${BLOCKER} merges`)).toEqual([expect.objectContaining({ kind: 'done' })])
+    expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${REQUEST_REFUSED}'`).get()).toEqual({ n: 0 })
     expect(cardHoldOf(db, CARD)).toBeNull()
   })
 
