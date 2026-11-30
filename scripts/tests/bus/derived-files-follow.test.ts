@@ -313,7 +313,7 @@ function update(name: ScenarioName, decide: (made: MergeBench) => void = () => {
   const text = cardText(cardId, scenario.touches)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { text, textSha: textSha(text), lane: null, decision: 'owner', contour: 'cheap', depends: [] }, legacy: false })
   const changed = gitIn(tree, ['diff', '--name-only', 'origin/main', 'HEAD']).split('\n').filter(file => file !== '')
-  made.gitHub.open({ number: pr, head, mergeable_state: 'dirty', files: changed })
+  made.gitHub.open({ number: pr, head, mergeable_state: 'dirty', review: 'success', files: changed })
   decide(made)
   made.tick()
   detectUpdate(made)

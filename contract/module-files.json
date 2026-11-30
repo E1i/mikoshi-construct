@@ -624,6 +624,7 @@
     "scripts/tests/bus/update-live.test.ts",
     "scripts/tests/bus/update-measures-growth-before-merging-main.test.ts",
     "scripts/tests/bus/update-node.test.ts",
+    "scripts/tests/bus/update-only-at-the-merge-turn.test.ts",
     "scripts/tests/bus/update-queue.test.ts",
     "scripts/tests/bus/verdict-rules-version.test.ts",
     "scripts/tests/bus/version-lock-green-only.test.ts",

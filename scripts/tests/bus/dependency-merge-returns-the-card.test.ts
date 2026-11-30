@@ -53,7 +53,7 @@ function stoppedAfterAnEmptyRound(): DependentCard {
   const bench = liveBench()
   benches.push(bench)
   bench.gitHub.open({ number: DEPENDENCY_PR, head: sha('b') })
-  bench.gitHub.open({ number: PR, head: OLD_HEAD, mergeable_state: 'blocked', required: 'failure' })
+  bench.gitHub.open({ number: PR, head: OLD_HEAD, mergeable_state: 'blocked', review: 'success', required: 'failure' })
   const ts = bench.clock.now().toISOString()
   admitted(bench, [], 'admission-1')
   appendEvent(bench.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
@@ -91,7 +91,7 @@ function openDependent(depends: number[], pull: Partial<FakePull> = {}): Depende
   const bench = liveBench()
   benches.push(bench)
   bench.gitHub.open({ number: DEPENDENCY_PR, head: sha('b') })
-  bench.gitHub.open({ number: PR, head: OLD_HEAD, mergeable_state: 'blocked', ...pull })
+  bench.gitHub.open({ number: PR, head: OLD_HEAD, mergeable_state: 'blocked', review: 'success', ...pull })
   admitted(bench, depends, 'admission-1')
   bench.tick()
   bench.tick()
@@ -125,7 +125,7 @@ describe('a dependency merge returns the dependent card (owner s631)', () => {
     expect(eventsOf(card.bench.db, OWNER_WAIT_OPENED)).toEqual([])
   })
 
-  it('the merge of the dependency updates the branch of the dependent PR and closes its wait', () => {
+  it('the merge of the dependency gives a dependent PR that is not the merge turn no update, and its wait stands until a new head', () => {
     const card = heldByAnOpenDependency()
     vi.spyOn(console, 'log').mockImplementation(() => {})
     expect(updatesOfThePr(card.bench)).toEqual([])
@@ -135,15 +135,16 @@ describe('a dependency merge returns the dependent card (owner s631)', () => {
     card.bench.tick()
     card.bench.tick()
     detectUpdate(card.bench)
+    card.bench.tick()
+    waitLiftsTick(card.bench.db, card.bench.clock.now).step()
+    card.bench.tick()
 
-    const update = taskKey({ queue: 'update', cardId: CARD, pr: PR, head: OLD_HEAD })
-    expect(taskState(card.bench.db, update)).toMatchObject({ state: 'queued' })
+    expect(updatesOfThePr(card.bench)).toEqual([])
+    expect(taskState(card.bench.db, taskKey({ queue: 'update', cardId: CARD, pr: PR, head: OLD_HEAD }))).toBeUndefined()
     expect(card.answersOfTheCard()).toEqual([])
+    expect(card.waitsOfTheCard()).toHaveLength(1)
 
-    const executor = updateExecutor(card.bench)
-    const lease = leaseNext(card.bench.db, pullRequests(card.bench.db), card.bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')
-    expect(lease).toMatchObject({ taskKey: update })
-    expect(executor.update(lease!)).toMatchObject({ kind: 'updated', from: OLD_HEAD, to: UPDATED_HEAD })
+    card.bench.gitHub.pulls.get(PR)!.head = UPDATED_HEAD
     card.bench.tick()
     card.bench.tick()
 
