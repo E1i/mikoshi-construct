@@ -1,0 +1,462 @@
+import type { DatabaseSync, StatementSync } from 'node:sqlite'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { textSha } from '../../../src/card/text-sha.js'
+import { busJson, printBoard } from '../../cli/board-page.js'
+import { BuildCursor } from '../../cli/board-page/sections.js'
+import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCards, archivedEventsOf, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, convertBusAtStart, reclaimSpace } from '../../core/archive.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { archivePathOf } from '../../core/bus-path.js'
+import { unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { appendEvent, openBus, openBusWait } from '../../core/db.js'
+import { events, lastEventId } from '../../core/events-query.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, TASK_ENQUEUED } from '../../core/events.js'
+import { reduce } from '../../core/reducer.js'
+import { openDatabase } from '../../core/sqlite.js'
+import { CARD_LIVES, cardLives, dependencyReadings, droppedCards, launchableCard } from '../../nodes/launch/launch-candidates.js'
+import { recordDecision } from '../../policy/decisions/index.js'
+import { prClosed, prObserved } from '../../ports/netwatch.js'
+import { busProjections } from '../../supervisor/composition.js'
+import { cardStandings } from '../../supervisor/run.js'
+import { sha } from '../bus/github-fake.js'
+
+const ENDED_AT = '2026-11-04T10:00:00.000Z'
+const NOW_MS = Date.parse('2026-11-30T10:00:00.000Z')
+const OPEN_CARDS = [9001, 9002, 9003]
+const OBSERVATIONS_PER_CLOSED_CARD = 40
+const SMALL_HISTORY = 10
+const LARGE_HISTORY = 60
+const AUTO_VACUUM_NONE = 0
+const AUTO_VACUUM_INCREMENTAL = 2
+const ARCHIVE_EVENTS_TABLE = 'CREATE TABLE events (id INTEGER PRIMARY KEY, ts TEXT, type TEXT NOT NULL, actor TEXT, card_id INTEGER, pr INTEGER, head TEXT, dedupe_key TEXT NOT NULL, payload TEXT NOT NULL, legacy INTEGER NOT NULL DEFAULT 0)'
+
+const roots: string[] = []
+const opened: DatabaseSync[] = []
+
+afterEach(() => {
+  for (const db of opened.splice(0))
+    db.close()
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+function hexSha(seed: number): string {
+  return seed.toString(16).padStart(40, '0')
+}
+
+function lineOf(card: number): string {
+  return `#${card} archive [implement/bus/S/cheap/auto] · depends — · blocks —`
+}
+
+function admit(db: DatabaseSync, card: number, ts: string = ENDED_AT): void {
+  const text = `card: ${lineOf(card)}\nbranch: feat/${card}\ntouches: scripts/${card}/**\nwho: shift\n\ndo ${card}\n`
+  appendEvent(db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { card: lineOf(card), lane: 'lane-1', depends: [], text, textSha: textSha(text) }, legacy: false })
+}
+
+function closedCardWithHistory(db: DatabaseSync, card: number): void {
+  const pr = card + 100_000
+  admit(db, card)
+  appendEvent(db, { ts: ENDED_AT, type: CARD_STARTED, actor: 'worker:launch:s1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}`, payload: { session: 's1', worktree: `/trees/${card}`, branch: `feat/${card}` }, legacy: false })
+  for (let observed = 0; observed < OBSERVATIONS_PER_CLOSED_CARD; observed += 1)
+    appendEvent(db, prObserved(ENDED_AT, { pr, cardId: card, base: 'main', head: hexSha(card * 1000 + observed), branch: `feat/${card}`, mergeable: 'clean', ciFields: { ci: 'green' }, verdictOnHead: null, autoMerge: false, draft: false, bodySha: sha('d') }, null))
+  appendEvent(db, prClosed(ENDED_AT, { pr, cardId: card, merged: true, commit: hexSha(card * 1000 + 999), mergedBy: 'bus', mergedAt: ENDED_AT }))
+  appendEvent(db, { ts: ENDED_AT, type: CARD_CLOSED, actor: 'worker:close:s1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${card}`, payload: { verification: 'run' }, legacy: false })
+}
+
+interface Bench {
+  db: DatabaseSync
+  busPath: string
+}
+
+function bench(closedCards: number): Bench {
+  const root = mkdtempSync(path.join(tmpdir(), 'live-bus-archive-'))
+  roots.push(root)
+  const busPath = path.join(root, 'bus.db')
+  writeFileSync(busPath, '')
+  const db = openBus(busPath)
+  opened.push(db)
+  for (let card = 1; card <= closedCards; card += 1)
+    closedCardWithHistory(db, card)
+  for (const card of OPEN_CARDS)
+    admit(db, card)
+  reduce(db, 'pending', busProjections())
+  return { db, busPath }
+}
+
+function bytesOf(live: Bench): number {
+  live.db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+  return statSync(live.busPath).size
+}
+
+function archived(live: Bench, nowMs: number = NOW_MS): ReturnType<typeof archiveClosedCards> {
+  const moved = archiveClosedCards(live.db, archivePathOf(live.busPath), cardStandings, nowMs)
+  reclaimSpace(live.db)
+  return moved
+}
+
+function inArchive<T>(live: Bench, read: (archive: DatabaseSync) => T): T {
+  const archive = openDatabase(archivePathOf(live.busPath), { readOnly: true })
+  try {
+    return read(archive)
+  }
+  finally {
+    archive.close()
+  }
+}
+
+function archiveRowsOf(live: Bench, table: string, card: number): number {
+  return inArchive(live, archive => count(archive, `SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = '${table}'`) === 0 ? 0 : count(archive, `SELECT count(*) AS n FROM ${table} WHERE card_id = ${card}`))
+}
+
+function archiveWithTrigger(live: Bench, trigger: string): void {
+  const archive = openDatabase(archivePathOf(live.busPath))
+  archive.exec(`${ARCHIVE_EVENTS_TABLE}; ${trigger}`)
+  archive.close()
+}
+
+function liveRowsOf(db: DatabaseSync, card: number): Record<string, number> {
+  return Object.fromEntries(CARD_TABLES.map(table => [table, count(db, `SELECT count(*) AS n FROM ${table} WHERE card_id = ${card}`)]))
+}
+
+function boardCards(db: DatabaseSync): { id: number, stage: string }[] {
+  return (JSON.parse(busJson(db, new Date(NOW_MS))) as { cards: { id: number, stage: string }[] }).cards
+}
+
+function unsatisfied(db: DatabaseSync, depends: number[]): number[] {
+  return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db))(depends)
+}
+
+function count(db: DatabaseSync, sql: string): number {
+  return Number((db.prepare(sql).get() as { n: number }).n)
+}
+
+function cardsInTheLiveBus(db: DatabaseSync): number[] {
+  return [...new Set(events(db, { withCard: true }).map(row => row.card_id!))].sort((a, b) => a - b)
+}
+
+function watched(db: DatabaseSync, seen: number[]): DatabaseSync {
+  const recorded = (rows: unknown[]): unknown[] => {
+    seen.push(...rows.map(row => (row as { id?: unknown } | undefined)?.id).filter(id => typeof id === 'number'))
+    return rows
+  }
+  const statementOf = (statement: StatementSync): StatementSync => new Proxy(statement, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target) as unknown
+      if (key === 'all')
+        return (...args: never[]) => recorded(target.all(...args) as unknown[])
+      if (key === 'get')
+        return (...args: never[]) => recorded([target.get(...args)])[0]
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  return new Proxy(db, {
+    get(target, key) {
+      if (key === 'prepare')
+        return (sql: string) => statementOf(target.prepare(sql))
+      const value = Reflect.get(target, key, target) as unknown
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
+describe('the live bus holds work in flight', () => {
+  it('after archiving the live bus holds only open cards and scales with them not with history', () => {
+    const small = bench(SMALL_HISTORY)
+    const large = bench(LARGE_HISTORY)
+    const before = { small: bytesOf(small), large: bytesOf(large) }
+    expect([autoVacuumOf(small.db), autoVacuumOf(large.db)]).toEqual([AUTO_VACUUM_NONE, AUTO_VACUUM_NONE])
+    convertBusAtStart(small.busPath)
+    convertBusAtStart(large.busPath)
+
+    const moved = archived(large)
+    archived(small)
+
+    expect(moved.cards).toBe(LARGE_HISTORY)
+    expect(cardsInTheLiveBus(large.db)).toEqual(OPEN_CARDS)
+    expect(cardsInTheLiveBus(small.db)).toEqual(OPEN_CARDS)
+    expect(events(large.db).length).toBe(events(small.db).length)
+    expect(before.large).toBeGreaterThan(2 * before.small)
+    expect(bytesOf(large)).toBeLessThan(1.2 * bytesOf(small))
+    expect(bytesOf(large)).toBeLessThan(before.large / 2)
+    expect([autoVacuumOf(small.db), autoVacuumOf(large.db)]).toEqual([AUTO_VACUUM_INCREMENTAL, AUTO_VACUUM_INCREMENTAL])
+    expect(count(large.db, 'SELECT freelist_count AS n FROM pragma_freelist_count')).toBe(0)
+    expect(archivedCards(archivePathOf(large.busPath)).get(1)).toMatchObject({ card: 1, events: OBSERVATIONS_PER_CLOSED_CARD + 4 })
+    expect(archivedEventsOf(archivePathOf(large.busPath), 1).map(row => row.type)).toContain(CARD_CLOSED)
+    expect(archived(large)).toEqual({ cards: 0, events: 0 })
+  })
+
+  it('a card that ended inside the grace stays in the live bus', () => {
+    const live = bench(2)
+
+    expect(archived(live, Date.parse(ENDED_AT))).toEqual({ cards: 0, events: 0 })
+    expect(cardsInTheLiveBus(live.db)).toEqual([1, 2, ...OPEN_CARDS])
+  })
+
+  it('the reducer folds a new event after the archive moved the closed cards', () => {
+    const live = bench(3)
+    archived(live)
+    appendEvent(live.db, { ts: ENDED_AT, type: CARD_STARTED, actor: 'worker:launch:s2', cardId: OPEN_CARDS[0]!, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${OPEN_CARDS[0]}`, payload: { session: 's2', worktree: `/trees/${OPEN_CARDS[0]}`, branch: `feat/${OPEN_CARDS[0]}` }, legacy: false })
+
+    expect(reduce(live.db, 'pending', busProjections()).rejected).toBe(0)
+    expect(() => reduce(live.db, 'rebuild', busProjections())).not.toThrow()
+  })
+
+  it('the supervisor step archives once per period and names what it moved', () => {
+    const live = bench(2)
+    let nowMs = NOW_MS
+    const archive = new BusArchive({ db: live.db, file: archivePathOf(live.busPath), standings: cardStandings, now: () => nowMs, prefix: '[test] ' })
+
+    expect(archive.step()).toEqual([`[test] moved ${2 * (OBSERVATIONS_PER_CLOSED_CARD + 4)} events of 2 closed cards into ${archivePathOf(live.busPath)}; the live bus holds open cards and the cursors`])
+    nowMs += 1000
+    expect(archive.step()).toEqual([])
+  })
+
+  it('a dropped card in the archive still reads as dropped for its dependants', () => {
+    const live = bench(0)
+    admit(live.db, 7001)
+    appendEvent(live.db, { ts: ENDED_AT, type: 'card.dropped', actor: 'owner', cardId: 7001, pr: null, head: null, dedupeKey: 'card.dropped:7001', payload: { reason: 'replaced' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    archived(live)
+
+    expect(cardsInTheLiveBus(live.db)).toEqual(OPEN_CARDS)
+    expect(droppedCards(live.db).has(7001)).toBe(true)
+    expect(boardCards(live.db).filter(card => card.id === 7001)).toEqual([expect.objectContaining({ id: 7001, stage: 'dropped' })])
+  })
+
+  it('a new event updates the board and launch candidates without reading events before the cursor', () => {
+    const live = bench(5)
+    const seen: number[] = []
+    const reader = watched(live.db, seen)
+    const board = new BuildCursor(reader)
+    const first = board.plan(NOW_MS)
+    board.built(first, NOW_MS)
+    expect([...cardLives(reader).keys()]).toEqual(expect.arrayContaining(OPEN_CARDS))
+    const cursor = lastEventId(live.db)
+    expect(CARD_LIVES.cursorOf(reader)).toBe(cursor)
+    expect(launchableCard(live.db, 9100)).toBeNull()
+
+    seen.length = 0
+    admit(live.db, 9100, new Date(NOW_MS).toISOString())
+    const plan = board.plan(NOW_MS + 1000)
+    const lives = cardLives(reader)
+
+    expect(plan).toMatchObject({ kind: 'cards', cursor: cursor + 1 })
+    expect([...plan.touched]).toEqual([9100])
+    expect(lives.get(9100)).toMatchObject({ cardId: 9100, started: false, closed: false })
+    expect(CARD_LIVES.cursorOf(reader)).toBe(cursor + 1)
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every(id => id > cursor)).toBe(true)
+    expect(launchableCard(live.db, 9100)).not.toBeNull()
+  })
+})
+
+describe('the one-time conversion at bus start', () => {
+  it('bus:run converts the bus once at start, after a dated backup beside it, before the reducer and board threads start', () => {
+    const live = bench(2)
+    const lines = convertBusAtStart(live.busPath, { now: () => new Date(NOW_MS), prefix: '[test] ' })
+    const backups = readdirSync(path.dirname(live.busPath)).filter(file => file.startsWith('bus.db.before-incremental-2026-11-30'))
+
+    expect(lines).toEqual([expect.stringMatching(/^\[test\] converted .* to incremental auto-vacuum once, before any thread started, in \d+\.\d s/)])
+    const fresh = openDatabase(live.busPath, { readOnly: true })
+    expect(autoVacuumOf(fresh)).toBe(AUTO_VACUUM_INCREMENTAL)
+    fresh.close()
+    expect(backups).toHaveLength(1)
+    expect(convertBusAtStart(live.busPath)).toEqual([])
+    const main = readFileSync(path.join(import.meta.dirname, '../../supervisor/run.ts'), 'utf8').split('async function main')[1]!
+    expect(main.indexOf('convertBusAtStart(')).toBeGreaterThan(0)
+    expect(main.indexOf('convertBusAtStart(')).toBeLessThan(main.indexOf('startReducerLoop('))
+    expect(main.indexOf('convertBusAtStart(')).toBeLessThan(main.indexOf('startBoardThread('))
+    expect(main.indexOf('convertBusAtStart(')).toBeLessThan(main.indexOf('openComposedBus('))
+  })
+
+  it('too little free disk or a failed backup skips the conversion, logs why and leaves the bus as it was', () => {
+    const live = bench(1)
+    const size = statSync(live.busPath).size
+
+    expect(convertBusAtStart(live.busPath, { freeBytes: () => size })).toEqual([expect.stringContaining('is skipped')])
+    expect(convertBusAtStart(live.busPath, { backup: () => {
+      throw new Error('disk full')
+    } })).toEqual([expect.stringContaining('the backup')])
+    expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_NONE)
+    expect(readdirSync(path.dirname(live.busPath)).filter(file => file.includes('before-incremental'))).toEqual([])
+    expect(existsSync(live.busPath)).toBe(true)
+  })
+})
+
+describe('what the archive keeps live and what still reads it', () => {
+  it('a dependency on a card that merged and closed stays satisfied once the card is archived, and a dropped one stays unsatisfied', () => {
+    const live = bench(1)
+    admit(live.db, 7001)
+    appendEvent(live.db, { ts: ENDED_AT, type: 'card.dropped', actor: 'owner', cardId: 7001, pr: null, head: null, dedupeKey: 'card.dropped:7001', payload: { reason: 'replaced' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    expect(unsatisfied(live.db, [1, 7001])).toEqual([7001])
+
+    expect(archived(live).cards).toBe(2)
+    expect(cardsInTheLiveBus(live.db)).toEqual(OPEN_CARDS)
+    expect(unsatisfied(live.db, [1, 7001])).toEqual([7001])
+  })
+
+  it('the board shows an archived card as settled, read from the archive, and its legacy lines stay in the live bus', () => {
+    const live = bench(1)
+    appendEvent(live.db, { ts: ENDED_AT, type: 'path', actor: 'legacy', cardId: 1, pr: null, head: null, dedupeKey: 'legacy:path:1', payload: { event: 'path', task: '#1' }, legacy: true })
+    archived(live)
+
+    const board = JSON.parse(busJson(live.db, new Date(NOW_MS))) as { cards: { id: number, stage: string }[] }
+    expect(board.cards.find(card => card.id === 1)).toMatchObject({ id: 1, stage: 'merged' })
+    expect(events(live.db, { card: 1, legacy: true }).map(row => row.type)).toEqual(['path'])
+  })
+
+  it('a move whose delete from the live bus fails loses nothing, and the next step finishes it without a second copy', () => {
+    const live = bench(2)
+    const rowsBefore = liveRowsOf(live.db, 1)
+    expect(rowsBefore.cards).toBe(1)
+    expect(rowsBefore.prs).toBeGreaterThan(0)
+    live.db.exec(`CREATE TRIGGER hold_prs BEFORE DELETE ON main.prs BEGIN SELECT RAISE(ABORT, 'held'); END;`)
+    expect(() => archived(live)).toThrow(/held/)
+    expect(cardsInTheLiveBus(live.db)).toEqual([1, 2, ...OPEN_CARDS])
+    expect(liveRowsOf(live.db, 1)).toEqual(rowsBefore)
+    expect(archivedEventsOf(archivePathOf(live.busPath), 1)).toHaveLength(OBSERVATIONS_PER_CLOSED_CARD + 4)
+    expect(boardCards(live.db).filter(card => card.id === 1)).toHaveLength(1)
+
+    live.db.exec('DROP TRIGGER hold_prs')
+    expect(archived(live).cards).toBe(2)
+    expect(cardsInTheLiveBus(live.db)).toEqual(OPEN_CARDS)
+    expect(archivedEventsOf(archivePathOf(live.busPath), 1)).toHaveLength(OBSERVATIONS_PER_CLOSED_CARD + 4)
+    expect(Object.fromEntries(CARD_TABLES.map(table => [table, archiveRowsOf(live, table, 1)]))).toEqual(rowsBefore)
+  })
+
+  it('a copy that fails partway leaves no card rows in the archive and the live bus untouched', () => {
+    const live = bench(1)
+    const rowsBefore = liveRowsOf(live.db, 1)
+    archiveWithTrigger(live, `CREATE TRIGGER hold_closed BEFORE INSERT ON events WHEN NEW.type = '${CARD_CLOSED}' BEGIN SELECT RAISE(ABORT, 'held'); END;`)
+
+    expect(() => archived(live)).toThrow(/held/)
+    expect(CARD_TABLES.map(table => archiveRowsOf(live, table, 1))).toEqual(CARD_TABLES.map(() => 0))
+    expect(archiveRowsOf(live, 'archived_cards', 1)).toBe(0)
+    expect(cardsInTheLiveBus(live.db)).toEqual([1, ...OPEN_CARDS])
+    expect(liveRowsOf(live.db, 1)).toEqual(rowsBefore)
+  })
+
+  it('an event the archive did not take stays in the live bus', () => {
+    const live = bench(1)
+    archiveWithTrigger(live, `CREATE TRIGGER skip_observed BEFORE INSERT ON events WHEN NEW.type = '${PR_OBSERVED}' BEGIN SELECT RAISE(IGNORE); END;`)
+
+    expect(archived(live).cards).toBe(1)
+    expect(events(live.db, { card: 1, types: [PR_OBSERVED] })).toHaveLength(OBSERVATIONS_PER_CLOSED_CARD)
+    expect(events(live.db, { card: 1, types: [CARD_CLOSED] })).toHaveLength(0)
+  })
+
+  it('the board page shows archived merged and dropped cards read from the archive', () => {
+    const live = bench(0)
+    closedCardWithHistory(live.db, 4242)
+    admit(live.db, 4343)
+    appendEvent(live.db, { ts: ENDED_AT, type: CARD_DROPPED, actor: 'owner', cardId: 4343, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:4343`, payload: { reason: 'replaced' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    archived(live)
+
+    const written: string[] = []
+    expect(printBoard(live.busPath, new Date(NOW_MS), text => written.push(text), path.join(path.dirname(live.busPath), 'handoff.md'), 'html')).toBe(0)
+    expect(written.join('')).toMatch(/#4242\b/)
+    expect(written.join('')).toMatch(/#4343\b/)
+  })
+
+  it('a new launch-live decision re-judges the card lives folded before it', () => {
+    const live = bench(0)
+    appendEvent(live.db, { ts: ENDED_AT, type: 'admit', actor: 'legacy', cardId: 7100, pr: null, head: null, dedupeKey: 'legacy:admit:7100', payload: { event: 'admit', task: '#7100' }, legacy: true })
+    appendEvent(live.db, { ts: ENDED_AT, type: CARD_ADMITTED, actor: 'policy', cardId: 7100, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:7100`, payload: { card: lineOf(7100), lane: 'lane-1', depends: [], admission: 'legacy:admit:7100' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    expect(cardLives(live.db).get(7100)).toMatchObject({ closed: false })
+
+    recordDecision(live.db, { ts: ENDED_AT, decisionId: 74, text: 'allow-live launch', cards: [] })
+    reduce(live.db, 'pending', busProjections())
+    expect(cardLives(live.db).get(7100)).toMatchObject({ closed: true })
+  })
+
+  it('a failure to free space after the move is named as that, not as a failed move, and the tick never rewrites the whole bus', () => {
+    const live = bench(1)
+    const archive = new BusArchive({ db: live.db, file: archivePathOf(live.busPath), standings: cardStandings, now: () => NOW_MS, prefix: '[test] ', reclaim: () => {
+      throw new Error('database is locked')
+    } })
+
+    const lines = archive.step()
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toContain('freeing their space in the live bus failed: database is locked')
+    expect(lines.join('\n')).not.toContain('archiving closed cards')
+    expect(cardsInTheLiveBus(live.db)).toEqual(OPEN_CARDS)
+    const executed: string[] = []
+    const recording = new Proxy(live.db, { get: (target, key) => key === 'exec' ? (sql: string) => executed.push(sql) && target.exec(sql) : (Reflect.get(target, key, target) as { bind: (to: unknown) => unknown }).bind(target) })
+    expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_NONE)
+    reclaimSpace(recording)
+    reclaimSpace(recording)
+    expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_NONE)
+    expect(executed.join(' ')).not.toMatch(/\bvacuum\b/i)
+  })
+
+  it('a card with an open pull request, an open owner wait or a live task stays in the live bus', () => {
+    const live = bench(3)
+    admit(live.db, 8001)
+    appendEvent(live.db, prObserved(ENDED_AT, { pr: 8555, cardId: 8001, base: 'main', head: hexSha(8555), branch: 'feat/8001', mergeable: 'clean', ciFields: { ci: 'green' }, verdictOnHead: null, autoMerge: false, draft: false, bodySha: sha('d') }, null))
+    appendEvent(live.db, { ts: ENDED_AT, type: CARD_CLOSED, actor: 'worker:close:s1', cardId: 8001, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:8001`, payload: { verification: 'run' }, legacy: false })
+    openBusWait(live.db, [], ENDED_AT, 'owner', { need: 'decision', text: 'keep 2', card: 2, request: 1 })
+    appendEvent(live.db, { ts: ENDED_AT, type: TASK_ENQUEUED, actor: 'policy', cardId: 3, pr: null, head: null, dedupeKey: `${TASK_ENQUEUED}:launch:3:-:-`, payload: { task_key: 'launch:3:-:-', queue: 'launch' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    expect(cardStandings(live.db).filter(each => [1, 2, 3, 8001].includes(each.card)).map(each => [each.card, each.state, each.openPr, each.openWait])).toEqual([[1, 'closed', false, false], [2, 'closed', false, true], [3, 'closed', false, false], [8001, 'in_review', true, false]])
+    const closedWithAnOpenPr = { card: 1, state: 'closed', prs: [100001, 100777], openPr: true, openWait: false }
+    expect(closedCardsToArchive(live.db, () => [closedWithAnOpenPr], NOW_MS)).toEqual([])
+    expect(closedCardsToArchive(live.db, () => [{ ...closedWithAnOpenPr, openPr: false }], NOW_MS).map(card => card.card)).toEqual([1])
+
+    expect(archived(live)).toEqual({ cards: 1, events: OBSERVATIONS_PER_CLOSED_CARD + 4 })
+    expect(cardsInTheLiveBus(live.db)).toEqual([2, 3, 8001, ...OPEN_CARDS])
+  })
+
+  it('owner waits and events a live row references stay live, the bus stays append-only, and no dirty or snapshot row of a moved card is left', () => {
+    const live = bench(1)
+    const waitId = openBusWait(live.db, [], ENDED_AT, 'owner', { need: 'decision', text: 'about 1', card: 1, request: 1 })
+    appendEvent(live.db, { ts: ENDED_AT, type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: 1, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${waitId}`, payload: { id: waitId, by: 'owner' }, legacy: false })
+    reduce(live.db, 'pending', busProjections())
+    const closedAt = events(live.db, { types: [CARD_CLOSED], card: 1 })[0]!.id
+    live.db.exec(`CREATE TABLE pins (event_id INTEGER REFERENCES events(id)); INSERT INTO pins VALUES (${closedAt});`)
+
+    expect(archived(live).cards).toBe(1)
+    expect(events(live.db, { card: 1 }).map(row => row.type).filter(type => type !== CARD_CLOSED)).toEqual(expect.arrayContaining([OWNER_WAIT_OPENED, OWNER_WAIT_CLOSED]))
+    expect(events(live.db, { card: 1 }).map(row => row.id)).toContain(closedAt)
+    appendEvent(live.db, { ts: ENDED_AT, type: 'path', actor: 'legacy', cardId: null, pr: null, head: null, dedupeKey: 'legacy:path:unreferenced', payload: { event: 'path' }, legacy: true })
+    const unreferenced = lastEventId(live.db)
+    expect(() => live.db.exec(`DELETE FROM events WHERE id = ${unreferenced}`)).toThrow(/append-only|no_delete|events/i)
+    expect(count(live.db, 'SELECT count(*) AS n FROM projection_dirty')).toBe(0)
+    for (const table of CARD_TABLES) {
+      const snapshot = `${table}_snapshot`
+      if (count(live.db, `SELECT count(*) AS n FROM sqlite_master WHERE name = '${snapshot}'`) > 0)
+        expect(count(live.db, `SELECT count(*) AS n FROM ${snapshot} WHERE card_id = 1`)).toBe(0)
+    }
+  })
+
+  it('the step waits a whole period before it archives a card that ended since the last step', () => {
+    const live = bench(1)
+    let nowMs = NOW_MS
+    const archive = new BusArchive({ db: live.db, file: archivePathOf(live.busPath), standings: cardStandings, now: () => nowMs, prefix: '[test] ' })
+    expect(archive.step()).toHaveLength(1)
+    closedCardWithHistory(live.db, 2)
+    reduce(live.db, 'pending', busProjections())
+
+    nowMs += 1000
+    expect(archive.step()).toEqual([])
+    expect(cardsInTheLiveBus(live.db)).toEqual([2, ...OPEN_CARDS])
+    nowMs += ARCHIVE_EVERY_MS
+    expect(archive.step()).toHaveLength(1)
+    expect(cardsInTheLiveBus(live.db)).toEqual(OPEN_CARDS)
+  })
+
+  it('a caller that changes the card lives it got does not change what the next reader gets', () => {
+    const live = bench(0)
+    const first = cardLives(live.db)
+    first.delete(OPEN_CARDS[0]!)
+    first.get(OPEN_CARDS[1]!)!.closed = true
+
+    const again = cardLives(live.db)
+    expect(again.has(OPEN_CARDS[0]!)).toBe(true)
+    expect(again.get(OPEN_CARDS[1]!)!.closed).toBe(false)
+  })
+})

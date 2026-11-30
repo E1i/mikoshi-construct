@@ -51,6 +51,7 @@
   { "path": "~/.construct/board.html", "names": ["board.html"] },
   { "path": "~/.construct/backups", "names": [".construct/backups"] },
   { "path": "~/.construct/bus.snapshot.db", "names": ["bus.snapshot.db"] },
+  { "path": "~/.construct/bus.archive.db", "names": ["bus.archive.db"] },
   { "path": "~/.construct/bus/locks.log", "names": ["locks.log"] },
   { "path": "~/.construct/machine", "names": [".construct/machine"] },
   { "path": "~/.construct/bus/answers", "names": [".construct/bus/answers"] },
