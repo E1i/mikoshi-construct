@@ -269,7 +269,7 @@ export interface BusEvent {
 export function openBus(file: string): DatabaseSync {
   mkdirSync(path.dirname(file), { recursive: true })
   const db = openDatabase(file, { timeout: BUSY_TIMEOUT_MS })
-  db.exec(`PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${CACHE_KIB};`)
+  db.exec(`PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA cache_size = -${CACHE_KIB};`)
   db.exec(SCHEMA)
   addMissingColumns(db)
   if (file !== IN_MEMORY)

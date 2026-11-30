@@ -114,33 +114,42 @@ function columnsOf(db: DatabaseSync, schema: string, table: string): string[] {
   return (db.prepare(`PRAGMA ${schema}.table_info(${table})`).all() as { name: string }[]).map(column => column.name)
 }
 
-function moveCardRows(db: DatabaseSync, table: string): void {
+const CHOSEN = 'card_id IN (SELECT card_id FROM temp.archive_cards)'
+
+function copyCardRows(db: DatabaseSync, table: string): void {
   if (!hasTable(db, ARCHIVE_SCHEMA, table))
     db.exec(`CREATE TABLE ${ARCHIVE_SCHEMA}.${table} AS SELECT * FROM main.${table} WHERE 0`)
   const live = columnsOf(db, 'main', table)
   const shared = columnsOf(db, ARCHIVE_SCHEMA, table).filter(column => live.includes(column)).join(', ')
-  const chosen = `card_id IN (SELECT card_id FROM temp.archive_cards)`
-  db.exec(`INSERT INTO ${ARCHIVE_SCHEMA}.${table} (${shared}) SELECT ${shared} FROM main.${table} WHERE ${chosen}; DELETE FROM main.${table} WHERE ${chosen};`)
+  db.exec(`DELETE FROM ${ARCHIVE_SCHEMA}.${table} WHERE ${CHOSEN}; INSERT INTO ${ARCHIVE_SCHEMA}.${table} (${shared}) SELECT ${shared} FROM main.${table} WHERE ${CHOSEN};`)
+}
+
+function deleteCardRows(db: DatabaseSync, table: string): void {
+  db.exec(`DELETE FROM main.${table} WHERE ${CHOSEN};`)
   const snapshot = `${table}_${IN_ORDER_MARK}`
   if (hasTable(db, 'main', snapshot))
-    db.exec(`DELETE FROM main.${snapshot} WHERE ${chosen};`)
+    db.exec(`DELETE FROM main.${snapshot} WHERE ${CHOSEN};`)
+}
+
+function movesWithTheCards(table: string): boolean {
+  return (CARD_TABLES as readonly string[]).some(moving => table === moving || table === `${moving}_${IN_ORDER_MARK}`)
 }
 
 function keepReferencedEvents(db: DatabaseSync): void {
   for (const { tbl, col } of db.prepare(EVENT_REFERENCES).all() as { tbl: string, col: string }[])
-    db.exec(`DELETE FROM temp.archive_moving WHERE id IN (SELECT "${col}" FROM main."${tbl}")`)
+    db.exec(`DELETE FROM temp.archive_moving WHERE id IN (SELECT "${col}" FROM main."${tbl}"${movesWithTheCards(tbl) ? ` WHERE NOT ${CHOSEN}` : ''})`)
 }
 
-function deleteMovedEvents(db: DatabaseSync): void {
+function deleteArchivedEvents(db: DatabaseSync): void {
   const guard = db.prepare(`SELECT sql FROM main.sqlite_master WHERE type = 'trigger' AND name = ?`).get(APPEND_ONLY_DELETE) as { sql: string } | undefined
   if (guard !== undefined)
     db.exec(`DROP TRIGGER main.${APPEND_ONLY_DELETE}`)
-  db.exec(`DELETE FROM main.events WHERE id IN (SELECT id FROM temp.archive_moving)`)
+  db.exec(`DELETE FROM main.events WHERE id IN (SELECT id FROM temp.archive_moving) AND id IN (SELECT id FROM ${ARCHIVE_SCHEMA}.events)`)
   if (guard !== undefined)
     db.exec(guard.sql)
 }
 
-function moveInto(db: DatabaseSync, cards: readonly ClosedCard[], archivedAt: string): number {
+function chooseMoving(db: DatabaseSync, cards: readonly ClosedCard[]): void {
   db.exec(`CREATE TEMP TABLE IF NOT EXISTS archive_cards (card_id INTEGER PRIMARY KEY); DELETE FROM temp.archive_cards;`)
   db.exec(`CREATE TEMP TABLE IF NOT EXISTS archive_prs (pr INTEGER PRIMARY KEY); DELETE FROM temp.archive_prs;`)
   db.exec(`CREATE TEMP TABLE IF NOT EXISTS archive_moving (id INTEGER PRIMARY KEY, card_id INTEGER); DELETE FROM temp.archive_moving;`)
@@ -151,45 +160,50 @@ function moveInto(db: DatabaseSync, cards: readonly ClosedCard[], archivedAt: st
     card.prs.forEach(pr => pulls.run(pr))
   }
   db.prepare(MOVING).run(JSON.stringify(KEPT_LIVE_TYPES))
-  for (const table of CARD_TABLES)
-    moveCardRows(db, table)
   keepReferencedEvents(db)
+}
+
+function copyIntoArchive(db: DatabaseSync, cards: readonly ClosedCard[], archivedAt: string): number {
+  for (const table of CARD_TABLES)
+    copyCardRows(db, table)
   db.exec(`INSERT OR IGNORE INTO ${ARCHIVE_SCHEMA}.events (${EVENT_COLUMNS}) SELECT ${EVENT_COLUMNS} FROM main.events WHERE id IN (SELECT id FROM temp.archive_moving)`)
   const perCard = new Map((db.prepare('SELECT card_id, count(*) AS n FROM temp.archive_moving WHERE card_id IS NOT NULL GROUP BY card_id').all() as { card_id: number, n: number }[]).map(row => [Number(row.card_id), Number(row.n)]))
-  const moved = Number((db.prepare('SELECT count(*) AS n FROM temp.archive_moving').get() as { n: number }).n)
-  deleteMovedEvents(db)
-  if (hasTable(db, 'main', DIRTY_ROWS))
-    db.exec(`DELETE FROM main.${DIRTY_ROWS}`)
   const indexed = db.prepare(`INSERT OR REPLACE INTO ${ARCHIVE_SCHEMA}.${ARCHIVED_CARDS} (card_id, state, pr, events, archived_at) VALUES (?, ?, ?, ?, ?)`)
   for (const card of cards)
     indexed.run(card.card, card.state, card.prs.at(-1) ?? null, perCard.get(card.card) ?? 0, archivedAt)
-  return moved
+  return Number((db.prepare('SELECT count(*) AS n FROM temp.archive_moving').get() as { n: number }).n)
+}
+
+function deleteFromLive(db: DatabaseSync): void {
+  for (const table of CARD_TABLES)
+    deleteCardRows(db, table)
+  deleteArchivedEvents(db)
+  if (hasTable(db, 'main', DIRTY_ROWS))
+    db.exec(`DELETE FROM main.${DIRTY_ROWS}`)
 }
 
 export function reclaimSpace(db: DatabaseSync): void {
   const mode = Number((db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum: number }).auto_vacuum)
-  db.exec(mode === INCREMENTAL_VACUUM ? 'PRAGMA incremental_vacuum;' : `PRAGMA auto_vacuum = ${INCREMENTAL_VACUUM}; VACUUM;`)
-  db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+  if (mode === INCREMENTAL_VACUUM)
+    db.exec('PRAGMA incremental_vacuum;')
+  db.exec('PRAGMA wal_checkpoint(PASSIVE);')
 }
 
 export function archiveClosedCards(db: DatabaseSync, archiveFile: string, standings: CardStandings, nowMs: number, graceMs: number = ARCHIVE_GRACE_MS): ArchiveCount {
-  if (closedCardsToArchive(db, standings, nowMs, graceMs).length === 0)
+  const cards = closedCardsToArchive(db, standings, nowMs, graceMs)
+  if (cards.length === 0)
     return { cards: 0, events: 0 }
   db.prepare(`ATTACH DATABASE ? AS ${ARCHIVE_SCHEMA}`).run(archiveFile)
-  let count: ArchiveCount
   try {
     db.exec(ARCHIVE_EVENTS)
-    count = inTransaction(db, () => {
-      const cards = closedCardsToArchive(db, standings, nowMs, graceMs)
-      return cards.length === 0 ? { cards: 0, events: 0 } : { cards: cards.length, events: moveInto(db, cards, new Date(nowMs).toISOString()) }
-    })
+    chooseMoving(db, cards)
+    const events = inTransaction(db, () => copyIntoArchive(db, cards, new Date(nowMs).toISOString()))
+    inTransaction(db, () => deleteFromLive(db))
+    return { cards: cards.length, events }
   }
   finally {
     db.exec(`DETACH DATABASE ${ARCHIVE_SCHEMA}`)
   }
-  if (count.cards > 0)
-    reclaimSpace(db)
-  return count
 }
 
 function readArchive<T>(archiveFile: string, read: (archive: DatabaseSync) => T, none: T): T {
@@ -223,6 +237,30 @@ export function archivedInState(db: DatabaseSync, state: typeof ARCHIVED_STATES[
   return file === null ? [] : [...archivedCards(file).values()].filter(card => card.state === state).map(card => card.card)
 }
 
+export interface ArchivedBoardCard {
+  id: number
+  state: string
+  stage: 'merged' | 'dropped'
+  lane: null
+  line: null
+  since: string
+  body: boolean
+  closed: boolean
+  closedAt: string
+  parent?: never
+}
+
+function boardCardOf(card: ArchivedCard): ArchivedBoardCard {
+  return { id: card.card, state: card.state, stage: card.state === 'dropped' ? 'dropped' : 'merged', lane: null, line: null, since: card.archivedAt, body: false, closed: true, closedAt: card.archivedAt }
+}
+
+export function withArchivedCards<F extends { cards: readonly { id: number }[] }>(facts: F, db: DatabaseSync): Omit<F, 'cards'> & { cards: (F['cards'][number] | ArchivedBoardCard)[] } {
+  const file = archiveOfBus(db)
+  const shown = new Set(facts.cards.map(card => card.id))
+  const archived = file === null ? [] : [...archivedCards(file).values()].filter(card => !shown.has(card.card)).map(boardCardOf)
+  return { ...facts, cards: [...facts.cards, ...archived] }
+}
+
 export function archivedEventsOf(archiveFile: string, card: number): EventRow[] {
   return readArchive(archiveFile, archive => events(archive, { card, legacy: EITHER_JOURNAL }), [])
 }
@@ -234,6 +272,7 @@ export interface ArchiveParts {
   now: () => number
   prefix: string
   paused?: () => boolean
+  reclaim?: (db: DatabaseSync) => void
 }
 
 export class BusArchive {
@@ -246,12 +285,27 @@ export class BusArchive {
     if (this.parts.paused?.() === true || nowMs - this.ranAt < ARCHIVE_EVERY_MS)
       return []
     this.ranAt = nowMs
+    let moved: ArchiveCount
     try {
-      const moved = archiveClosedCards(this.parts.db, this.parts.file, this.parts.standings, nowMs)
-      return moved.cards === 0 ? [] : [`${this.parts.prefix}moved ${moved.events} events of ${moved.cards} closed cards into ${this.parts.file}; the live bus holds open cards and the cursors`]
+      moved = archiveClosedCards(this.parts.db, this.parts.file, this.parts.standings, nowMs)
     }
     catch (error) {
-      return [`${this.parts.prefix}archiving closed cards into ${this.parts.file} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}; the live bus keeps them and the next archive step retries`]
+      return [`${this.parts.prefix}archiving closed cards into ${this.parts.file} failed: ${firstLine(error)}; the live bus keeps them and the next archive step retries`]
+    }
+    return moved.cards === 0 ? [] : [`${this.parts.prefix}moved ${moved.events} events of ${moved.cards} closed cards into ${this.parts.file}; the live bus holds open cards and the cursors`, ...this.reclaimed()]
+  }
+
+  private reclaimed(): string[] {
+    try {
+      (this.parts.reclaim ?? reclaimSpace)(this.parts.db)
+      return []
+    }
+    catch (error) {
+      return [`${this.parts.prefix}the closed cards are in ${this.parts.file}, and freeing their space in the live bus failed: ${firstLine(error)}; the next step that moves cards frees it`]
     }
   }
+}
+
+function firstLine(error: unknown): string {
+  return error instanceof Error ? error.message.split('\n')[0]! : String(error)
 }

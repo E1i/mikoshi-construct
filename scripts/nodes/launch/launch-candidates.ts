@@ -562,7 +562,9 @@ export function startHold(db: DatabaseSync, cardId: number, lanes: number, machi
   return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(db))
 }
 
-export const dependencyReadings = (db: DatabaseSync) => ({ pullRequests: () => [...prs.all(db), ...BUS_CONTRACT.archivedInState(db, 'merged').map(cardId => ({ card_id: cardId, state: 'merged' }) as prs.PrRow)], journal: () => legacyHistory(db) })
+const SATISFIED_ARCHIVED = ['merged', 'closed'] as const
+
+export const dependencyReadings = (db: DatabaseSync) => ({ pullRequests: () => [...prs.all(db), ...SATISFIED_ARCHIVED.flatMap(state => BUS_CONTRACT.archivedInState(db, state)).map(cardId => ({ card_id: cardId, state: 'merged' }) as prs.PrRow)], journal: () => legacyHistory(db) })
 
 interface QueuedView {
   queued: CardLife[]
