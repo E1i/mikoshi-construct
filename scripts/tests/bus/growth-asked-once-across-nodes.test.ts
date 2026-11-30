@@ -16,6 +16,7 @@ import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { queueTask } from '../../core/queue.js'
 import { busClosedWaitTexts } from '../../nodes/launch/launch-root.js'
 import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/launch/tree-pr.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
@@ -121,10 +122,11 @@ function update(from: number, to: number, decide: (made: MergeBench) => void = (
   benches.push(made)
   const text = cardText(CARD)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { text, textSha: textSha(text), lane: null, decision: 'owner', contour: 'cheap', depends: [] }, legacy: false })
-  made.gitHub.open({ number: PR, head: sha('c'), mergeable_state: 'dirty', files: [TOUCHED, RATCHET] })
+  made.gitHub.open({ number: PR, head: sha('c'), mergeable_state: 'dirty', review: 'success', files: [TOUCHED, RATCHET] })
   decide(made)
   made.tick()
   detectUpdate(made)
+  queueTask(made.db, made.clock.now().toISOString(), { queue: 'update', cardId: CARD, pr: PR, head: sha('c') })
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1') as Lease
   const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: derivedHolds(made.db, () => readingOf(from, to)) })
   return { made, outcome: executor.update(lease) }
@@ -219,7 +221,8 @@ describe('the owner is asked about a derived growth once per card, row and value
 
     const stillOpen = update(1, 3, made => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', text: asked, card: CARD, pr: PR }))
     expect(closedWaitTextsOf(stillOpen.made.db, CARD)).toEqual([])
-    expect(stillOpen.outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
+    expect(stillOpen.outcome).toMatchObject({ kind: 'denied', denial: { reason: 'not_behind' } })
+    expect(waitTexts(stillOpen.made)).toEqual([asked])
   })
 
   it('a growth above the allowed value still asks the owner', () => {

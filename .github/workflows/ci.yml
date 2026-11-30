@@ -5,8 +5,8 @@
 #              that list. They run on every change of the full lane, the fast path included, because most
 #              of them read docs/ and architecture/*.md; the release and reuse lanes below narrow them. checks also runs scripts/release/version-pr-guard.ts, red on a
 #              changeset-release/* pull request whose merged tree still carries a changeset. On every other
-#              pull request it runs scripts/release/version-rehearsal.ts: in a git worktree of HEAD it runs
-#              pnpm version-packages, then privacy:check and the tests that read .changeset and CHANGELOG.md
+#              pull request it runs scripts/release/version-rehearsal.ts: in a one-commit snapshot of HEAD,
+#              so changesets never deepens this shallow checkout with git fetch, it runs pnpm version-packages, then privacy:check and the tests that read .changeset and CHANGELOG.md
 #              over the versioned tree, so a changeset whose release notes break that tree is red on its
 #              own pull request, not first on the version pull request.
 #              On a pull request that is not changeset-release/* the vitest job runs only the tests that
@@ -181,6 +181,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Rehearse the version step over this pull request's changesets
         if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
+        timeout-minutes: 6
         run: pnpm exec tsx scripts/release/version-rehearsal.ts
 
   lint:

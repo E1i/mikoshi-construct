@@ -7,7 +7,7 @@ import type { QueuedTask } from '../../core/queue.js'
 import type { StoredEvent } from '../../core/stored.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
-import type { MainOverlap, MergeOutcome } from './merge-executor.js'
+import type { MainOverlap, MergeOutcome, NewBusTestFiles } from './merge-executor.js'
 import type { DriftWatch } from './weights-drift.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
@@ -28,6 +28,7 @@ import { busContract, candidateRules, mainOverlapAt, nodeLiveness, nodeSupply, r
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { mergeCandidates } from './merge-candidates.js'
 import { MergeExecutor } from './merge-executor.js'
+import { newBusTestFilesAt } from './new-bus-test-files.js'
 import { driftLine } from './weights-drift.js'
 
 export const CATALOG_REBUILD_FAILED = 'catalog_rebuild_failed'
@@ -53,6 +54,7 @@ export interface MergeWorkerParts {
   rebuildCatalog?: CatalogRebuild
   overlaps?: MainOverlap
   weights?: DriftWatch
+  newBusTestFiles?: NewBusTestFiles
 }
 
 export interface MergeNodeParts extends MergeWorkerParts {
@@ -78,7 +80,7 @@ export class MergeNode extends Node<MergeStep> {
     this.gitHub = parts.gitHub
     this.rebuildCatalog = parts.rebuildCatalog
     this.weights = parts.weights
-    this.executor = new MergeExecutor({ bus: busContract(), db: parts.db, cards: this.suppliedCards, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, run: parts.run, silentMs: parts.silentMs, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), rules: candidateRules(), requiredCheck: () => requiredCheckAt() })
+    this.executor = new MergeExecutor({ bus: busContract(), db: parts.db, cards: this.suppliedCards, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, run: parts.run, silentMs: parts.silentMs, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), rules: candidateRules(), requiredCheck: () => requiredCheckAt(), newBusTestFiles: parts.newBusTestFiles })
     this.declare(MERGE_NODE, scopeOf)
   }
 
@@ -165,16 +167,17 @@ export interface MergeRun {
   rebuildCatalog?: CatalogRebuild
   overlaps?: MainOverlap
   weights?: (db: DatabaseSync) => DriftWatch
+  newBusTestFiles?: NewBusTestFiles
   pause: (ms: number) => Promise<unknown>
 }
 
 export async function runMergeWorker(argv: string[], run: MergeRun): Promise<number> {
-  return runNode(argv, 'merge', run.busPath, (db, mode) => new MergeNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), session: run.session, run: null, pushPolicy: run.pushPolicy, rebuildCatalog: run.rebuildCatalog, overlaps: run.overlaps, weights: run.weights?.(db), mode, env: process.env }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  return runNode(argv, 'merge', run.busPath, (db, mode) => new MergeNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), session: run.session, run: null, pushPolicy: run.pushPolicy, rebuildCatalog: run.rebuildCatalog, overlaps: run.overlaps, weights: run.weights?.(db), newBusTestFiles: run.newBusTestFiles, mode, env: process.env }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 export function liveMergeRun(cwd: string, busPath: string): MergeRun {
   const gitHub = ghApi(cwd)
-  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath) }
+  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), newBusTestFiles: commit => newBusTestFilesAt(commit, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath) }
 }
 
 async function main(): Promise<number> {
