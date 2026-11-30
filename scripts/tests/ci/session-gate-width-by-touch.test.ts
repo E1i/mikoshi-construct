@@ -1,6 +1,7 @@
 import type { Graph } from '../../ci/layers.js'
 import type { LayerMap } from '../../core/layer-map.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { NARROW_WHY, REGISTRY_TIER_FOLDERS, REGISTRY_TIER_NAMED, selectRun, touchesShared } from '../../ci/layers.js'
 import { GATE_ENV, gateSelection, gateWidthOf, NARROW_ONLY_WHY } from '../../ci/prepush.js'
 
@@ -69,6 +70,22 @@ describe('the session gate width is set by what the change touches, not by the c
     expect(touchesShared(['declarations/modules/ci.json'])).toBe(true)
     expect(touchesShared(['scripts/core/layer-map.ts'])).toBe(true)
     expect(touchesShared(['scripts/board/board-page.ts', 'docs/cli.md'])).toBe(false)
+  })
+
+  it('the tier gate keeps the layers of the change, the card\'s own runs and every reader every change reaches', () => {
+    const everyChangeReader = EVERY_CHANGE_READERS.find(test => !REGISTRY_TIER_NAMED.includes(test) && !REGISTRY_TIER_FOLDERS.some(folder => test.startsWith(folder)))
+    expect(everyChangeReader).toBeDefined()
+    const graph: Graph = new Map([...GRAPH, [everyChangeReader!, []]])
+
+    const plain = gateSelection([LORE], graph, M_CARD, textOf, MAP, NO_LISTS)
+    expect(plain.why).toBe(NARROW_WHY)
+    expect(plain.run.layers).toEqual(['ui'])
+    expect(plain.run.tests).toContain(everyChangeReader)
+
+    const withRuns = gateSelection([LORE], graph, { reading: { layers: ['notes'], paths: [], tests: [UNRELATED_TEST] }, witnesses: [WITNESS] }, textOf, MAP, NO_LISTS)
+    expect(withRuns.why).toBe(NARROW_WHY)
+    expect(withRuns.run.layers).toEqual(['notes', 'ui'])
+    expect(withRuns.run.tests).toContain(UNRELATED_TEST)
   })
 
   afterEach(() => {

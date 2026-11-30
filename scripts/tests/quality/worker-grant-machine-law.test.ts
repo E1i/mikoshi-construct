@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, setMachineLimit } from '../../core/machine-sessions.js'
-import { LOCK_DIR_VARIABLE, sessionWorkers } from '../../quality/lock.js'
+import { joinSession, LOCK_DIR_VARIABLE, sessionWorkers } from '../../quality/lock.js'
 
 const CORES = 8
 const roots: string[] = []
@@ -76,5 +76,14 @@ describe('the worker grant is a law of the owner\'s machine', () => {
     expect(sessionWorkers(`/tree/absent-${process.pid}`, loadOf(0))).toBe(CORES - 1)
     vi.stubEnv(LOCK_DIR_VARIABLE, scratch())
     expect(sessionWorkers(`/tree/absent-loaded-${process.pid}`, loadOf(CORES - 1))).toBe(1)
+  })
+
+  it('a run that cannot record its session still gets the grant the machine fixes, not the per-session share', () => {
+    const unwritable = path.join(scratch(), 'a-file')
+    writeFileSync(unwritable, '')
+    const run = { dir: unwritable, tree: `/tree/unrecorded-${process.pid}`, pid: process.pid, cores: CORES, sessionLimit: 4, isAlive: () => true }
+    expect(joinSession({ ...run, workers: 3 })).toBe(3)
+    expect(joinSession({ ...run, dedicated: true })).toBe(CORES - 1)
+    expect(joinSession(run)).toBe(2)
   })
 })
