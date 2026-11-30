@@ -1,10 +1,15 @@
 import type { GhPort } from '../../ports/gh.js'
+import type { GitHub } from '../../ports/github.js'
 import { spawn } from 'node:child_process'
 import { mkdirSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { VERSION_BRANCH } from '../../policy/policy.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
+import { isFullSha } from '../../ports/identifier-shapes.js'
+import { Meter } from '../../ports/meter.js'
+import { OPEN_PULLS_PAGE } from '../../ports/snapshot.js'
 
 export const CONSUMER_SMOKE_CONTEXT = 'construct/consumer-smoke'
 
@@ -23,6 +28,10 @@ export const SMOKE_SETTING_ENV = {
 export const SMOKE_URL_ENV = 'CONSTRUCT_SMOKE_URL'
 
 export const RUNNING_DESCRIPTION = 'the factory is running the consumer smoke on this head'
+
+export const STALE_PENDING_MS = 2 * 60 * 60 * 1000
+
+const PENDING = 'pending'
 
 const STATUSES_PAGE = 100
 
@@ -58,6 +67,7 @@ export interface VersionSmokeParts {
   setting: () => SettingReading
   post: SmokeStatusPost
   start: SmokeStart
+  now: () => number
 }
 
 export function smokeSettingOf(env: NodeJS.ProcessEnv): SettingReading {
@@ -69,12 +79,23 @@ export function smokeSettingOf(env: NodeJS.ProcessEnv): SettingReading {
   return { kind: 'set', setting: { scratchRepo: read.scratchRepo!, remote: read.remote!, browserLab: read.browserLab!, url: url === '' ? null : url } }
 }
 
-export function smokeStateOn(statuses: unknown): string | null {
-  const entries = Array.isArray(statuses) ? statuses as { context?: unknown, state?: unknown }[] : []
+export interface CarriedSmoke {
+  state: string
+  at: number | null
+}
+
+export function smokeStateOn(statuses: unknown): CarriedSmoke | null {
+  const entries = Array.isArray(statuses) ? statuses as { context?: unknown, state?: unknown, updated_at?: unknown, created_at?: unknown }[] : []
   const latest = entries.find(entry => entry.context === CONSUMER_SMOKE_CONTEXT)
   if (latest === undefined)
     return null
-  return typeof latest.state === 'string' ? latest.state : 'unrecognised'
+  const stamp = typeof latest.updated_at === 'string' ? latest.updated_at : latest.created_at
+  const at = typeof stamp === 'string' ? Date.parse(stamp) : Number.NaN
+  return { state: typeof latest.state === 'string' ? latest.state : 'unrecognised', at: Number.isNaN(at) ? null : at }
+}
+
+export function abandoned(carried: CarriedSmoke, now: number): boolean {
+  return carried.state === PENDING && carried.at !== null && now - carried.at > STALE_PENDING_MS
 }
 
 export function statusesPath(repo: string, head: string): string {
@@ -99,13 +120,13 @@ export class VersionSmoke {
     if (!Array.isArray(statuses))
       return { kind: 'unread', head, why: `the statuses of ${head} came back as no list` }
     const carried = smokeStateOn(statuses)
-    if (carried !== null)
-      return { kind: 'carried', head, state: carried }
+    if (carried !== null && !abandoned(carried, this.parts.now()))
+      return { kind: 'carried', head, state: carried.state }
     const reading = this.parts.setting()
     if (reading.kind === 'unset')
       return { kind: 'unset', head, missing: reading.missing }
     try {
-      this.parts.post(head, 'pending', RUNNING_DESCRIPTION)
+      this.parts.post(head, PENDING, RUNNING_DESCRIPTION)
     }
     catch (error) {
       return { kind: 'not_started', head, why: `the pending status was not posted: ${messageOf(error)}` }
@@ -151,6 +172,27 @@ export function versionSmokeAlarms(duty: VersionSmoke, heads: readonly VersionHe
   })
 }
 
+interface OpenPull {
+  number?: number
+  head?: { sha?: string, ref?: string }
+}
+
+export function versionHeadsOf(open: unknown): VersionHead[] {
+  const pulls = Array.isArray(open) ? open as OpenPull[] : []
+  return pulls.flatMap(({ number, head }) => VERSION_BRANCH.test(head?.ref ?? '') && isFullSha(head?.sha) && number !== undefined ? [{ pr: number, head: head!.sha! }] : [])
+}
+
+export const OPEN_PULLS_PATH = `repos/${REPOSITORY_OF_THE_CHECKOUT}/pulls?state=open&per_page=${OPEN_PULLS_PAGE}`
+
+export class VersionHeadWatch {
+  constructor(private readonly duty: VersionSmoke, private readonly gitHub: GitHub, private readonly now: () => number) {}
+
+  watch(): VersionSmokeAlarm[] {
+    const meter = new Meter(this.gitHub, this.now)
+    return versionSmokeAlarms(this.duty, versionHeadsOf(meter.get(OPEN_PULLS_PATH)), head => meter.get(statusesPath(REPOSITORY_OF_THE_CHECKOUT, head)))
+  }
+}
+
 export function smokeArgs(head: string, setting: VersionSmokeSetting): string[] {
   return [CONSUMER_SMOKE_SCRIPT, '--head', head, '--repo', REPOSITORY_OF_THE_CHECKOUT, '--scratch-repo', setting.scratchRepo, '--remote', setting.remote, '--browser-lab', setting.browserLab, ...(setting.url === null ? [] : ['--url', setting.url])]
 }
@@ -181,5 +223,5 @@ export function ghSmokeStatusPost(cwd: string, port: GhPort = PROCESS_GH_PORT): 
 }
 
 export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv = process.env, port: GhPort = PROCESS_GH_PORT): VersionSmoke {
-  return new VersionSmoke({ setting: () => smokeSettingOf(env), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env) })
+  return new VersionSmoke({ setting: () => smokeSettingOf(env), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env), now: Date.now })
 }

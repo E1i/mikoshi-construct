@@ -7,22 +7,19 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, WITNESS_RECORDED } from '../../core/events.js'
-import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, SMOKE_SETTING_ENV, SMOKE_URL_ENV, smokeArgs, smokeSettingOf, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
+import { BOARD_ALARM, REVIEW_RECORDED, TASK_LEASED } from '../../core/events.js'
+import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
+import { CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, SMOKE_SETTING_ENV, SMOKE_URL_ENV, smokeArgs, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { guardVersionPr, SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
-import { busContract, candidateRules, cardTransitions, requiredCheckAt } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { MAIN_1, sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench, RUN } from '../bus/merge-bench.js'
+import { sha } from '../bus/github-fake.js'
+import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
 const VERSION_HEAD = sha('f')
 const VERSION_PR = 2114
 const CARD = 2567
 const CARD_PR = 2200
-const CARD_HEAD = sha('b')
-const WITNESS = 'scripts/tests/bus/witness-of-2567.test.ts'
 const SETTING: VersionSmokeSetting = { scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js', url: null }
 
 interface Posted {
@@ -32,23 +29,25 @@ interface Posted {
 }
 
 class Factory {
-  statuses = new Map<string, { context: string, state: string }[]>()
+  statuses = new Map<string, { context: string, state: string, updated_at?: string }[]>()
   posted: Posted[] = []
   started: { head: string, setting: VersionSmokeSetting }[] = []
   reading: SettingReading = { kind: 'set', setting: SETTING }
   startFails = false
+  nowMs = Date.parse('2026-12-01T00:00:00.000Z')
 
   readonly duty = new VersionSmoke({
     setting: () => this.reading,
     post: (head, state, description) => {
       this.posted.push({ head, state, description })
-      this.statuses.set(head, [{ context: CONSUMER_SMOKE_CONTEXT, state }, ...(this.statuses.get(head) ?? [])])
+      this.statuses.set(head, [{ context: CONSUMER_SMOKE_CONTEXT, state, updated_at: new Date(this.nowMs).toISOString() }, ...(this.statuses.get(head) ?? [])])
     },
     start: (head, setting) => {
       if (this.startFails)
         throw new Error('spawn node ENOENT')
       this.started.push({ head, setting })
     },
+    now: () => this.nowMs,
   })
 
   statusesOf(head: string): unknown {
@@ -63,47 +62,56 @@ afterEach(() => {
     bench.close()
 })
 
-function cardLine(): string {
-  return `#${CARD} version-smoke-fixture [implement/netwatch/S/cheap/auto] · depends — · blocks —`
-}
-
-function admitted(made: MergeBench): void {
-  const witnesses = [{ id: 'W1', run: `pnpm exec vitest run ${WITNESS}`, test: null, head: 'pass', base: 'fail', proves: 'the fixture' }]
-  const text = `card: ${cardLine()}\nbranch: feat/card-${CARD}\ntouches: ${WITNESS}\ncontinue: stop\nwho: shift\n\nwitnesses: ${JSON.stringify(witnesses)}\n`
-  const ts = made.clock.now().toISOString()
-  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { lane: `lane-${CARD}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${CARD}`, bodySha: `body-${CARD}`, text }, legacy: false })
-  appendEvent(made.db, { ts, type: WITNESS_RECORDED, actor: 'worker:witness:witness-1', cardId: CARD, pr: CARD_PR, head: CARD_HEAD, dedupeKey: `${WITNESS_RECORDED}:${CARD}`, payload: { head: CARD_HEAD, base: MAIN_1, cardBody: `body-${CARD}`, verdict: 'green', detail: 'green' }, legacy: false })
-  made.gitHub.open({ number: CARD_PR, head: CARD_HEAD, review: 'success', files: [WITNESS], body: cardLine() })
-  made.tick()
-}
-
-function executorWith(made: MergeBench, factory: Factory | null): MergeExecutor {
+function nodeOver(made: MergeBench, factory: Factory | null): MergeNode {
   const client: GitHub = (endpoint) => {
     if (endpoint === statusesPath(REPOSITORY_OF_THE_CHECKOUT, VERSION_HEAD))
       return { status: 200, headers: { 'x-ratelimit-remaining': '4000' }, body: factory?.statusesOf(VERSION_HEAD) ?? [] }
     return made.gitHub.client(endpoint)
   }
-  return new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, run: RUN, overlaps: () => false, requiredCheck: () => requiredCheckAt(), ...(factory === null ? {} : { versionSmoke: factory.duty }) })
+  return new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, ...(factory === null ? {} : { versionSmoke: factory.duty }) })
 }
 
-function mergedWithAVersionPrOpen(factory: Factory | null): MergeBench {
-  const made = liveBench()
+async function aNodePassWithAVersionPrOpen(factory: Factory | null): Promise<MergeBench> {
+  const made = mergeBench()
   benches.push(made)
-  admitted(made)
-  const lease = made.lease()!
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: CARD, pr: CARD_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
   made.gitHub.open({ number: VERSION_PR, head: VERSION_HEAD, ref: 'changeset-release/main', body: 'Version Packages', required: 'pending' })
-  expect(executorWith(made, factory).merge(lease)).toMatchObject({ kind: 'merged' })
+  const controller = new AbortController()
+  await nodeOver(made, factory).run({ pause: async () => controller.abort(), signal: controller.signal })
   return made
 }
 
 describe('the merge node starts the consumer smoke on the head of the version pull request', () => {
-  it('a new head on changeset-release/main starts one consumer smoke on that sha', () => {
+  it('a new head on changeset-release/main starts one consumer smoke on that sha', async () => {
     const factory = new Factory()
 
-    mergedWithAVersionPrOpen(factory)
+    const made = await aNodePassWithAVersionPrOpen(factory)
 
     expect(factory.started).toEqual([{ head: VERSION_HEAD, setting: SETTING }])
     expect(factory.posted).toEqual([{ head: VERSION_HEAD, state: 'pending', description: RUNNING_DESCRIPTION }])
+    expect(eventsOf(made.db, TASK_LEASED)).toEqual([])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([])
+  })
+
+  it('the live merge run wires the duty that starts the smoke on this machine', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'version-smoke-live-'))
+    expect(liveMergeRun(root, path.join(root, 'bus.db')).versionSmoke).toBeInstanceOf(VersionSmoke)
+  })
+
+  it('a started smoke raises no alarm, and only a head that was not started does', () => {
+    const factory = new Factory()
+    expect(versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], head => factory.statusesOf(head))).toEqual([])
+    expect(factory.started).toHaveLength(1)
+  })
+
+  it('a pending smoke older than the longest run is started again, and a fresh pending is not', () => {
+    const factory = new Factory()
+    factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))
+    factory.nowMs += STALE_PENDING_MS - 1
+    expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'carried', head: VERSION_HEAD, state: 'pending' })
+    factory.nowMs += 2
+    expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'started', head: VERSION_HEAD })
+    expect(factory.started.map(start => start.head)).toEqual([VERSION_HEAD, VERSION_HEAD])
   })
 
   it('a head that already carries construct/consumer-smoke is not smoked again', () => {
@@ -124,16 +132,16 @@ describe('the merge node starts the consumer smoke on the head of the version pu
     expect(factory.started.map(start => start.head)).toEqual([VERSION_HEAD, newHead])
   })
 
-  it('a merge with no version smoke duty wired reads no statuses of the version head', () => {
-    const made = mergedWithAVersionPrOpen(null)
+  it('a node with no version smoke duty reads no statuses of the version head', async () => {
+    const made = await aNodePassWithAVersionPrOpen(null)
 
     expect(made.gitHub.calls.some(call => call.includes('/statuses'))).toBe(false)
   })
 
-  it('a version head the factory cannot smoke starts nothing and raises one board alarm naming why', () => {
+  it('a version head the factory cannot smoke starts nothing and raises one board alarm naming why', async () => {
     const unset = new Factory()
     unset.reading = smokeSettingOf({})
-    const made = mergedWithAVersionPrOpen(unset)
+    const made = await aNodePassWithAVersionPrOpen(unset)
 
     expect(unset.started).toEqual([])
     expect(unset.posted).toEqual([])

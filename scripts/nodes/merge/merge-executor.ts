@@ -7,7 +7,6 @@ import type { CompositionRecord } from '../../policy/touch-scope.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { CommandResult, GitHub, GitHubPut } from '../../ports/github.js'
 import type { TechnicalReason } from '../review/record-verdict.js'
-import type { VersionSmoke } from './version-smoke.js'
 import { Buffer } from 'node:buffer'
 import { changedFiles, changedPaths, mainFilesSince, REFUSED_NOT_UP_TO_DATE } from '../../cli/check-catalog.js'
 import { loadCompositionModels } from '../../composition/files.js'
@@ -29,7 +28,6 @@ import { isFullSha } from '../../ports/identifier-shapes.js'
 import { Meter, RateLimited, retryAfterSeconds } from '../../ports/meter.js'
 import { MAIN_BRANCH, MERGEABLE_OF_STATE, OPEN_PULLS_PAGE, verdictOf } from '../../ports/snapshot.js'
 import { mergeCandidates } from './merge-candidates.js'
-import { REPOSITORY_OF_THE_CHECKOUT, statusesPath, VERSION_SMOKE_DUTY, versionSmokeAlarms } from './version-smoke.js'
 
 export const MERGE_METHOD = 'squash'
 export const MERGE_QUEUE = 'merge'
@@ -93,7 +91,6 @@ export interface ExecutorParts {
   rules: MergeRules
   requiredCheck: () => string
   newBusTestFiles?: NewBusTestFiles
-  versionSmoke?: VersionSmoke
 }
 
 interface Pull {
@@ -426,7 +423,6 @@ export class MergeExecutor {
       const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
       const ci = new GitHubCommitCi(meter)
       const open = meter.get(`${REPO}/pulls?state=open&per_page=${OPEN_PULLS_PAGE}`) as Pull[]
-      this.smokeTheVersionHeads(lease, meter, open)
       const versionPr = open.find(candidate => candidate.number !== lease.pr && VERSION_BRANCH.test(candidate.head?.ref ?? '') && ci.approvedRunOn(candidate.head?.sha) && this.greenOn(ci, candidate.head?.sha))
       if (versionPr === undefined || this.cardNamesTheVersionPr(lease, versionPr.number))
         return null
@@ -435,14 +431,6 @@ export class MergeExecutor {
     catch (error) {
       return { kind: 'technical', reason: 'github_error', detail: this.parts.bus.messageOf(error) }
     }
-  }
-
-  private smokeTheVersionHeads(lease: Lease, meter: Meter, open: readonly Pull[]): void {
-    if (this.parts.versionSmoke === undefined)
-      return
-    const versionHeads = open.flatMap(pull => VERSION_BRANCH.test(pull.head?.ref ?? '') && isFullSha(pull.head?.sha) && pull.number !== undefined ? [{ pr: pull.number, head: pull.head.sha }] : [])
-    for (const alarm of versionSmokeAlarms(this.parts.versionSmoke, versionHeads, head => meter.get(statusesPath(REPOSITORY_OF_THE_CHECKOUT, head))))
-      this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: BOARD_ALARM, actor: this.parts.bus.queueActor, cardId: lease.cardId, pr: alarm.pr, head: alarm.head, dedupeKey: `${BOARD_ALARM}:${VERSION_SMOKE_DUTY}:${alarm.head}:${alarm.kind}`, payload: { reason: VERSION_SMOKE_DUTY, detail: alarm.detail }, legacy: false })
   }
 
   private greenOn(ci: GitHubCommitCi, head: string | undefined): boolean {
