@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { StartableHold } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -14,7 +15,7 @@ import { reduce } from '../../core/reducer.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
-import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
+import { launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
 import { busProjections } from '../../supervisor/composition.js'
 
 const TS = '2026-11-30T07:17:57.000Z'
@@ -59,6 +60,20 @@ class Bench {
     return this.reduced()
   }
 
+  startedAndStillRunning(id: number): this {
+    appendEvent(this.db, { ts: TS, type: CARD_STARTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${id}`, payload: { session: `s-${id}` }, legacy: false })
+    return this.reduced()
+  }
+
+  withAnOpenLaunch(id: number): this {
+    queueTask(this.db, TS, { queue: 'launch', cardId: id, generation: `admit-${id}` })
+    return this.reduced()
+  }
+
+  startableHoldOf(id: number): StartableHold | undefined {
+    return startableCards(this.db, () => false, () => NOW_MS, [], () => LANES, this.machine()).find(card => card.cardId === id)?.hold
+  }
+
   archived(id: number, state: string): this {
     const archive = openDatabase(archivePathOf(this.busPath))
     archive.exec(`CREATE TABLE IF NOT EXISTS ${ARCHIVED_CARDS} (card_id INTEGER PRIMARY KEY, state TEXT NOT NULL, pr INTEGER, events INTEGER NOT NULL, archived_at TEXT NOT NULL)`)
@@ -101,5 +116,38 @@ describe('an archived card holds no launch', () => {
 
     expect(tick.started).toContain(PLANNED)
     expect(tick.skips.join('\n')).not.toContain(`#${ARCHIVED_HOLDER}`)
+  })
+
+  it('a started card still running holds its touches until it is in archived_cards', () => {
+    const live = new Bench().admit(ARCHIVED_HOLDER, [SHARED_PATH]).startedAndStillRunning(ARCHIVED_HOLDER).admit(PLANNED, [SHARED_PATH, 'scripts/b.ts'])
+
+    const tick = live.tick()
+
+    expect(tick.started).not.toContain(PLANNED)
+    expect(live.startableHoldOf(PLANNED)).toEqual({ kind: 'session', cardId: ARCHIVED_HOLDER, path: SHARED_PATH })
+  })
+
+  it.each(['merged', 'dropped'])('a card archived %s whose live rows still read as running blocks no launch', (state) => {
+    const live = new Bench().admit(ARCHIVED_HOLDER, [SHARED_PATH]).startedAndStillRunning(ARCHIVED_HOLDER).admit(PLANNED, [SHARED_PATH, 'scripts/b.ts']).archived(ARCHIVED_HOLDER, state)
+
+    const tick = live.tick()
+
+    expect(tick.started).toContain(PLANNED)
+    expect(tick.skips.join('\n')).not.toContain(`#${ARCHIVED_HOLDER}`)
+  })
+
+  it('an open launch row reads as a queued launch until its card is in archived_cards', () => {
+    const live = new Bench().admit(ARCHIVED_HOLDER, [SHARED_PATH]).withAnOpenLaunch(ARCHIVED_HOLDER)
+
+    expect(live.startableHoldOf(ARCHIVED_HOLDER)).toEqual({ kind: 'launching' })
+  })
+
+  it.each(['merged', 'closed', 'dropped'])('an archived %s card with a leftover open launch row is not reported as a queued launch', (state) => {
+    const live = new Bench().admit(ARCHIVED_HOLDER, [SHARED_PATH]).withAnOpenLaunch(ARCHIVED_HOLDER).archived(ARCHIVED_HOLDER, state)
+
+    const hold = live.startableHoldOf(ARCHIVED_HOLDER)
+
+    expect(hold).toBeDefined()
+    expect(hold).not.toEqual({ kind: 'launching' })
   })
 })
