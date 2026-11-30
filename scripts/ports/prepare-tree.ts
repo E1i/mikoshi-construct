@@ -136,7 +136,7 @@ export function preinstallBrowser(tree: string, env: NodeJS.ProcessEnv = process
   installLabScript(factoryLab, env)
 }
 
-function failureOf(error: unknown): string {
+export function failureOf(error: unknown): string {
   const stderr = (error as { stderr?: unknown }).stderr
   const said = Buffer.isBuffer(stderr) || typeof stderr === 'string' ? String(stderr).trim() : ''
   return said !== '' ? said : error instanceof Error ? error.message : String(error)
