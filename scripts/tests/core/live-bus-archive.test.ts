@@ -273,15 +273,63 @@ describe('the one-time conversion at bus start', () => {
 
   it('too little free disk or a failed backup skips the conversion, logs why and leaves the bus as it was', () => {
     const live = bench(1)
-    const size = statSync(live.busPath).size
+    const size = bytesOf(live)
 
     expect(convertBusAtStart(live.busPath, { freeBytes: () => size })).toEqual([expect.stringContaining('is skipped')])
-    expect(convertBusAtStart(live.busPath, { backup: () => {
+    expect(convertBusAtStart(live.busPath, { freeBytes: () => Math.floor(1.5 * size) })).toEqual([expect.stringContaining('is skipped')])
+    expect(convertBusAtStart(live.busPath, { freeBytes: () => 2 * size - 1 })).toEqual([expect.stringContaining('is skipped')])
+    expect(convertBusAtStart(live.busPath, { freeBytes: () => 10 * size, backup: (_bus, _from, to) => {
+      writeFileSync(to, 'half a copy')
       throw new Error('disk full')
     } })).toEqual([expect.stringContaining('the backup')])
     expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_NONE)
     expect(readdirSync(path.dirname(live.busPath)).filter(file => file.includes('before-incremental'))).toEqual([])
     expect(existsSync(live.busPath)).toBe(true)
+  })
+
+  it('free disk of exactly twice the bus is enough to convert', () => {
+    const live = bench(1)
+    const size = bytesOf(live)
+
+    expect(convertBusAtStart(live.busPath, { freeBytes: () => 2 * size })).toEqual([expect.stringContaining('converted')])
+    const fresh = openDatabase(live.busPath, { readOnly: true })
+    expect(autoVacuumOf(fresh)).toBe(AUTO_VACUUM_INCREMENTAL)
+    fresh.close()
+  })
+
+  it('the dated backup holds the commits that were still in the write-ahead log', () => {
+    const live = bench(1)
+    bytesOf(live)
+    admit(live.db, 9500)
+    expect(statSync(`${live.busPath}-wal`).size).toBeGreaterThan(0)
+
+    expect(convertBusAtStart(live.busPath, { now: () => new Date(NOW_MS) })).toEqual([expect.stringContaining('converted')])
+    const backupName = readdirSync(path.dirname(live.busPath)).find(file => file.startsWith('bus.db.before-incremental-') && !file.endsWith('-wal') && !file.endsWith('-shm'))!
+    const backup = openDatabase(path.join(path.dirname(live.busPath), backupName))
+    try {
+      expect(count(backup, 'SELECT count(*) AS n FROM events WHERE card_id = 9500')).toBe(1)
+    }
+    finally {
+      backup.close()
+    }
+  })
+
+  it('a conversion whose vacuum fails is logged, does not throw, and leaves the bus without incremental auto-vacuum', () => {
+    const live = bench(1)
+    let lines: string[] = []
+
+    expect(() => {
+      lines = convertBusAtStart(live.busPath, { freeBytes: () => Number.MAX_SAFE_INTEGER, backup: (bus, _from, to) => {
+        writeFileSync(to, '')
+        bus.exec('BEGIN')
+      } })
+    }).not.toThrow()
+    expect(lines).toEqual([expect.stringMatching(/the one-time conversion of .* to incremental auto-vacuum failed: .*VACUUM.*; the bus starts as is/)])
+    const fresh = openDatabase(live.busPath, { readOnly: true })
+    expect(autoVacuumOf(fresh)).toBe(AUTO_VACUUM_NONE)
+    fresh.close()
+    expect(autoVacuumOf(live.db)).toBe(AUTO_VACUUM_NONE)
+    expect(cardsInTheLiveBus(live.db)).toEqual([1, ...OPEN_CARDS])
   })
 })
 
