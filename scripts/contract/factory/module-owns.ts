@@ -143,6 +143,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/factory-paths.ts`,
     `${FACTORY_ROOT}/core/factory-paths-tail.ts`,
     `${FACTORY_ROOT}/core/generated-files.ts`,
+    `${FACTORY_ROOT}/core/known-sites.ts`,
     `${FACTORY_ROOT}/core/declarations.ts`,
     `${FACTORY_ROOT}/core/declared-events.ts`,
     `${FACTORY_ROOT}/core/bus-path.ts`,

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
+import { knownSiteRatchet } from '../core/known-sites.js'
 
 export { beatsLive, SILENT_MS } from '../core/cadence.js'
 
@@ -27,13 +28,7 @@ const PATTERNS: Record<LivenessKind, RegExp> = {
   'live-session': /\b(?:function|const|let)\s+(?:liveSession(?!s\b)\w*|isSessionAlive|sessionLiveness)\b/,
 }
 
-function siteKey(site: LivenessSite): string {
-  return `${site.file} ${site.kind}`
-}
-
-export function sortedLivenessSites(sites: LivenessSite[]): LivenessSite[] {
-  return [...new Map(sites.map(site => [siteKey(site), site])).values()].sort((a, b) => siteKey(a).localeCompare(siteKey(b)))
-}
+export const { sorted: sortedLivenessSites, unrecorded: unrecordedLivenessSites, stale: staleLivenessSites } = knownSiteRatchet<LivenessSite>(site => `${site.file} ${site.kind}`)
 
 export function livenessSites(sources: ReadonlyMap<string, string>): LivenessSite[] {
   return sortedLivenessSites([...sources].filter(([file]) => file !== LIVENESS_JUDGE && file !== LIVENESS_RULE).flatMap(([file, text]) =>
@@ -55,13 +50,4 @@ export function livenessSources(root: string): Map<string, string> {
 
 export function knownLivenessSites(root: string): LivenessSite[] {
   return JSON.parse(readFileSync(path.join(root, KNOWN_LIVENESS_SITES), 'utf8')) as LivenessSite[]
-}
-
-export function unrecordedLivenessSites(found: LivenessSite[], known: LivenessSite[]): LivenessSite[] {
-  const recorded = new Set(known.map(siteKey))
-  return found.filter(site => !recorded.has(siteKey(site)))
-}
-
-export function staleLivenessSites(found: LivenessSite[], known: LivenessSite[]): LivenessSite[] {
-  return unrecordedLivenessSites(known, found)
 }
