@@ -1,4 +1,4 @@
-import type { GitRunner } from '../../../ports/git.js'
+import type { GitOptions, GitRunner } from '../../../ports/git.js'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -26,10 +26,12 @@ function repoWith(ratchet: string | null): string {
   return root
 }
 
-function fetches(): { git: GitRunner, asked: string[][] } {
+function fetches(): { git: GitRunner, asked: string[][], options: (GitOptions | undefined)[] } {
   const asked: string[][] = []
-  return { asked, git: { readOrNull: (_tree: string, args: readonly string[]) => {
+  const options: (GitOptions | undefined)[] = []
+  return { asked, options, git: { readOrNull: (_tree: string, args: readonly string[], given?: GitOptions) => {
     asked.push([...args])
+    options.push(given)
     return null
   } } as unknown as GitRunner }
 }
@@ -40,6 +42,12 @@ describe('the merge measures the new bus-reaching test files of the merge commit
     const { git, asked } = fetches()
     expect(newBusTestFilesAt(MERGE_COMMIT, repoWith(printsItsArguments), git)).toEqual([NEW_BUS_TEST_FILES_FLAG, MERGE_COMMIT])
     expect(asked).toEqual([['fetch', 'origin', 'main']])
+  })
+
+  it('the fetch of main has a timeout and never waits on a credential prompt', () => {
+    const { git, options } = fetches()
+    newBusTestFilesAt(MERGE_COMMIT, repoWith('process.stdout.write(\'[]\')\n'), git)
+    expect(options).toEqual([expect.objectContaining({ timeoutMs: expect.any(Number), env: expect.objectContaining({ GIT_TERMINAL_PROMPT: '0' }) })])
   })
 
   it('a repository with no ratchet script has no gate:bus row to raise and measures nothing', () => {

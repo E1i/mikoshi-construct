@@ -24,6 +24,9 @@ const LINE_SCOPE_KEY = 'lines-scope:non-test-code-in-scripts-and-src'
 const MAIN_REFS = ['origin/main', 'main']
 const DEPENDENCIES = 'node_modules'
 const OUTPUT_LIMIT = 1 << 30
+const GIT_TIMEOUT_MS = 60_000
+const TIMED = { timeoutMs: GIT_TIMEOUT_MS }
+const TIMED_LISTING = { maxBuffer: OUTPUT_LIMIT, timeoutMs: GIT_TIMEOUT_MS }
 const RENAMED = /^R\d*$/
 const CI_EVENT = 'GITHUB_EVENT_NAME'
 const MERGE_COMMIT_EVENTS = new Set(['pull_request', 'merge_group'])
@@ -135,7 +138,7 @@ export function grownBoundaryRows(recorded: RatchetNumbers, generated: RatchetNu
 }
 
 function commitOf(root: string, revision: string, git: GitRunner): string | undefined {
-  const commit = git.readOrNull(root, ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`])?.trim()
+  const commit = git.readOrNull(root, ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], TIMED)?.trim()
   return commit === '' ? undefined : commit
 }
 
@@ -144,7 +147,7 @@ function firstParentOfMergeCommit(root: string, git: GitRunner): string | undefi
 }
 
 function mergeBaseWith(root: string, mainRefs: readonly string[], git: GitRunner): string | undefined {
-  return mainRefs.map(ref => git.readOrNull(root, ['merge-base', 'HEAD', ref])?.trim()).find(base => base !== undefined && base !== '')
+  return mainRefs.map(ref => git.readOrNull(root, ['merge-base', 'HEAD', ref], TIMED)?.trim()).find(base => base !== undefined && base !== '')
 }
 
 function unreachableBase(mainRefs: readonly string[], event: string | undefined): string {
@@ -164,13 +167,13 @@ export function branchBase(root: string, sources: BaseSources = {}): string {
 }
 
 export function renamesSince(root: string, base: string, git: GitRunner = processGit): Map<string, string> {
-  const rows = (git.readOrNull(root, ['diff', '--name-status', '-M', base], { maxBuffer: OUTPUT_LIMIT }) ?? '').split('\n').map(line => line.split('\t'))
+  const rows = (git.readOrNull(root, ['diff', '--name-status', '-M', base], TIMED_LISTING) ?? '').split('\n').map(line => line.split('\t'))
   return new Map(rows.filter(([status, was, now]) => RENAMED.test(status ?? '') && was !== undefined && now !== undefined).map(([, was, now]) => [was!, now!]))
 }
 
 function treeAt(root: string, commit: string, git: GitRunner): string {
   const tree = mkdtempSync(path.join(tmpdir(), 'ratchet-base-'))
-  execFileSync('tar', ['-x', '-C', tree], { input: git.readBytes(root, ['archive', '--format=tar', commit], OUTPUT_LIMIT) })
+  execFileSync('tar', ['-x', '-C', tree], { timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL', input: git.readBytes(root, ['archive', '--format=tar', commit], OUTPUT_LIMIT, TIMED) })
   if (existsSync(path.join(root, DEPENDENCIES)))
     symlinkSync(path.join(root, DEPENDENCIES), path.join(tree, DEPENDENCIES))
   return tree
@@ -201,7 +204,7 @@ export function ownershipMoves(root: string, grown: readonly string[], sources: 
 }
 
 function recordAt(root: string, commit: string, git: GitRunner): RatchetNumbers {
-  return JSON.parse(git.readOrNull(root, ['show', `${commit}:${RATCHET_RECORD}`]) ?? '{}') as RatchetNumbers
+  return JSON.parse(git.readOrNull(root, ['show', `${commit}:${RATCHET_RECORD}`], TIMED) ?? '{}') as RatchetNumbers
 }
 
 export function rowsGrownOverBase(root: string, head: RatchetNumbers, judged: (key: string) => boolean, sources: MoveSources = {}): string[] {
@@ -218,12 +221,15 @@ function gateBase(root: string, sources: BaseSources): string {
 }
 
 function addedIn(root: string, range: readonly string[], git: GitRunner): string[] {
-  const rows = (git.readOrNull(root, ['diff', '--name-status', '-M', ...range], { maxBuffer: OUTPUT_LIMIT }) ?? '').split('\n').map(line => line.split('\t'))
+  const listed = git.readOrNull(root, ['diff', '--name-status', '-M', ...range], TIMED_LISTING)
+  if (listed === null)
+    throw new Error(`the bus gate cannot list the files added over ${range.join('..')} within ${GIT_TIMEOUT_MS / 1000}s: the base is not in this clone or git did not answer, so the new bus witness files are not counted — fetch the base, or check out with fetch-depth 2 in CI`)
+  const rows = listed.split('\n').map(line => line.split('\t'))
   return rows.filter(([status, file]) => status === ADDED && file !== undefined).map(([, file]) => file!)
 }
 
 export function addedSince(root: string, base: string, git: GitRunner = processGit): Set<string> {
-  const untracked = (git.readOrNull(root, ['ls-files', '--others', '--exclude-standard'], { maxBuffer: OUTPUT_LIMIT }) ?? '').split('\n')
+  const untracked = (git.readOrNull(root, ['ls-files', '--others', '--exclude-standard'], TIMED_LISTING) ?? '').split('\n')
   return new Set([...addedIn(root, [base], git), ...untracked.filter(file => file !== '')])
 }
 

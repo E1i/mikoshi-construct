@@ -131,6 +131,16 @@ describe('the bus gate', () => {
     expect(checkRatchet(root, raised, gateNumbers(root), { mainRefs: ['main'] })).toEqual([])
   })
 
+  it('on a shallow clone with no base the count goes red with the reason, never waits and never counts zero', () => {
+    const origin = branchedFrom(FIXTURE_TREE)
+    write(origin, { [NEW_BUS_TEST]: REACHES_BUS })
+    commitAll(origin)
+    const clone = mkdtempSync(path.join(tmpdir(), 'bus-gate-shallow-'))
+    roots.push(clone)
+    execFileSync('git', ['clone', '-q', '--depth=1', '--branch', 'card', `file://${origin}`, clone], { stdio: 'ignore' })
+    expect(() => newBusTestFilesAt(clone, 'HEAD', { readSpec: () => MODULE_GRAPH })).toThrow(/cannot list the files added over HEAD\^1\.\.HEAD within 60s: the base is not in this clone/)
+  })
+
   it('the bus gate is a ratchet row and grows only by the bus witness files this branch adds', { timeout: MEASURE_TIMEOUT }, () => {
     const recorded = readRatchet(ROOT)
     expect(recorded[GATE_KEY]).toBeGreaterThan(0)
