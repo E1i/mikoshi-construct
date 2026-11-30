@@ -20,7 +20,7 @@ import { answersWithdrawnByAClosedHold, holdRecheckAt, LIVE_SESSION_IN_THE_TREE,
 import { closedWaitIds, downgradeWaitOpenOn, openDecisionWaitsOfCard } from '../../core/card-readings.js'
 import { appendEvent, inTransaction, liftHeldAtOpen, openBusWait } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
-import { ANSWER_STEP, CARD_ANSWERED, CARD_RELEASED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, SCOPE_WIDENED } from '../../core/events.js'
+import { ANSWER_STEP, CARD_ANSWERED, CARD_RELEASED, GATE_RUN, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, SCOPE_WIDENED } from '../../core/events.js'
 import { assertHeld, completeTask, cutByRestart, failTask, releaseTask, RESTART_CUT, StaleLease, waitTask } from '../../core/lease.js'
 import { timeoutUnderLoadOutside } from '../../core/observations.js'
 import { answerOnAnOldCardBody, DOWNGRADE_WAIT_OPEN, latestAnswerOf, latestReleaseOf, latestWidenStopOf, LEASED, QUEUED } from '../../core/queue.js'
@@ -257,6 +257,28 @@ export function noGateDecisionLine(cardId: number, answered: Pick<Answered, 'ses
   return `card #${cardId}: the answer session ${answered.session} left work in its tree and recorded no gate decision (no outcome of every gate command, and no gate that could not run), so the bus pushed nothing from it; the answer goes again on ${answered.before ?? 'the same head'} and runs the gate${offFormLine(answered.offFormGateCommands)}`
 }
 
+export const ROUND_GATE_DECISION = 'answer-round'
+export const GATE_SKIPPED = 'skipped'
+
+function skippedBecause(answered: Answered): string {
+  if (answered.owner !== null)
+    return 'the session asked the owner before every gate command ran'
+  if (answered.atContextWarn === true)
+    return 'the session ended at the context warn before every gate command ran'
+  return 'the session ended before every gate command ran'
+}
+
+export function gateDecisionOfRound(round: Answered | AnswerDenial): { mode: string, reason: string } {
+  if ('kind' in round)
+    return { mode: GATE_SKIPPED, reason: `the round ended without a gate decision, ${round.reason}: ${round.detail}` }
+  const gate = (round.gate ?? []).join(', ')
+  if (round.gateDecision === 'undeclared')
+    return { mode: round.gateDecision, reason: 'the tree declares no gate command, so none ran' }
+  if (round.gateDecision === undefined || round.gateDecision === null)
+    return { mode: GATE_SKIPPED, reason: `${skippedBecause(round)}${gate === '' ? '' : ` (${gate})`}` }
+  return { mode: round.gateDecision, reason: `ran ${gate === '' ? 'the gate' : gate}: ${round.gateDecision}` }
+}
+
 const REPUBLISHED: Answering = { kind: 'question', detail: 'an answered card with a pushed head and no pull request, published by the bus', widen: null, events: [], decisions: [] }
 
 export function strandedDirtyLine(cardId: number, stranded: StrandedAnswer, card: CardSession): string {
@@ -468,16 +490,30 @@ export class AnswerExecutor {
     const prepared = this.parts.clock().getTime()
     const beforeTheSession = { lease: secondsOf(preparing - leased), tree: secondsOf(prepared - preparing) }
     this.recordSteps(lease, preparing, beforeTheSession)
+    let round: Answered | AnswerDenial
     try {
       const allowances = [...(this.parts.allowances?.(lease.cardId) ?? []), ...this.witnessGrowth(lease, () => card.worktree)]
       const answered = await this.parts.answerer({ lease, source, widened: widened?.reason ?? null, card, fresh, outsideTouches: this.outsideTouchesOf(lease, widened, card.worktree), allowances, concept: this.conceptOf(lease), findingsToProve: prove, stepped: steps => this.recordSteps(lease, preparing, steps) })
-      return answered.steps === undefined ? answered : { ...answered, steps: { ...beforeTheSession, ...answered.steps } }
+      round = answered.steps === undefined ? answered : { ...answered, steps: { ...beforeTheSession, ...answered.steps } }
     }
     catch (error) {
-      return { kind: 'technical', reason: reasonOfFailure(error), detail: messageOf(error) }
+      round = { kind: 'technical', reason: reasonOfFailure(error), detail: messageOf(error) }
     }
     finally {
       this.drainGateRuns(lease, card)
+    }
+    this.recordGateDecision(lease, preparing, round)
+    return round
+  }
+
+  private recordGateDecision(lease: Lease, sessionStart: number, round: Answered | AnswerDenial): void {
+    try {
+      assertHeld(this.parts.db, lease)
+      const key = `${lease.taskKey}:${lease.leaseGen}:${sessionStart}`
+      appendEvent(this.parts.db, { ...this.outcomes.event(lease, GATE_RUN, { source: ROUND_GATE_DECISION, round: key, ...gateDecisionOfRound(round) }), dedupeKey: `${GATE_RUN}:${ROUND_GATE_DECISION}:${key}` })
+    }
+    catch (error) {
+      console.error(`${PREFIX}card #${lease.cardId}: the gate decision of the round was not recorded: ${messageOf(error)}`)
     }
   }
 
