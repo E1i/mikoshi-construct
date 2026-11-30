@@ -32,6 +32,7 @@ const SECOND_PARENT = 'HEAD^2'
 const GATED_MODULE = 'bus'
 const GATE_TREES = [...SOURCE_TREES, 'tests']
 const TEST_FILE = /\.test\.m?ts$/
+const ADDED = 'A'
 
 export type SpecReader = (tree: string) => ModuleGraphSpec
 
@@ -53,6 +54,8 @@ export const LAW_GAP_PREFIX = 'law-gaps:'
 export const GATE_PREFIX = 'gate:'
 
 export const RATCHET_RECORD = 'contract/ratchet.json'
+
+export const GATE_BUS_KEY = `${GATE_PREFIX}${GATED_MODULE}`
 
 export type RatchetNumbers = Record<string, number>
 
@@ -91,19 +94,25 @@ function reachedBackFrom(seeds: readonly string[], importers: ReadonlyMap<string
   return reached
 }
 
-export function gateNumbers(root: string, spec: ModuleGraphSpec = MODULE_GRAPH, module: string = GATED_MODULE): RatchetNumbers {
+function gatedTestFiles(root: string, spec: ModuleGraphSpec, module: string): string[] {
   const files = sourceFiles(root, GATE_TREES.filter(tree => existsSync(path.join(root, tree))))
   const code = files.filter(isCodeFile)
   const reached = reachedBackFrom(code.filter(file => ownerOf(spec, file).includes(module)), importersOf(root, files, code))
-  return { [`${GATE_PREFIX}${module}`]: code.filter(file => TEST_FILE.test(file) && reached.has(file)).length }
+  return code.filter(file => TEST_FILE.test(file) && reached.has(file))
+}
+
+export function gateNumbers(root: string, spec: ModuleGraphSpec = MODULE_GRAPH, module: string = GATED_MODULE): RatchetNumbers {
+  return { [`${GATE_PREFIX}${module}`]: gatedTestFiles(root, spec, module).length }
 }
 
 export function generateNumbers(root: string, threshold: number): RatchetNumbers {
   return { [THRESHOLD_KEY]: threshold, [LINE_SCOPE_KEY]: 1, ...overlapNumbers(overlapsSection(findSites(root))), ...bigFileNumbers(root, threshold), ...lawGapNumbers(), ...boundaryNumbers(boundaryReport(root).violations), ...gateNumbers(root) }
 }
 
-function beyondMoved(moved: number, growth: number): string {
-  return moved === 0 ? '' : `, ${growth - moved} beyond the ${moved} edges an ownership move carries`
+function beyondMoved(key: string, moved: number, growth: number): string {
+  if (moved === 0)
+    return ''
+  return key === GATE_BUS_KEY ? `, ${growth - moved} beyond the ${moved} new bus witness files the merge raises it by` : `, ${growth - moved} beyond the ${moved} edges an ownership move carries`
 }
 
 export function ratchetBreaks(recorded: RatchetNumbers, generated: RatchetNumbers, movedByOwnership: ReadonlyMap<string, number> = new Map()): string[] {
@@ -114,7 +123,7 @@ export function ratchetBreaks(recorded: RatchetNumbers, generated: RatchetNumber
     if (now > held && now - held <= moved)
       return []
     if (now > held)
-      return [`${key} grew from ${held} to ${now}${beyondMoved(moved, now - held)}: raising it is a change of ${RATCHET_RECORD} that carries the owner's decision`]
+      return [`${key} grew from ${held} to ${now}${beyondMoved(key, moved, now - held)}: raising it is a change of ${RATCHET_RECORD} that carries the owner's decision`]
     if (now < held)
       return [`${key} went down from ${held} to ${now}: lower it in ${RATCHET_RECORD} in this pull request`]
     return []
@@ -202,8 +211,27 @@ export function rowsGrownOverBase(root: string, head: RatchetNumbers, judged: (k
   return grown.filter(key => head[key]! - (base[key] ?? 0) > (moved.get(key) ?? 0))
 }
 
+function gateBase(root: string, sources: BaseSources): string {
+  const git = sources.git ?? processGit
+  const base = branchBase(root, sources)
+  return base === commitOf(root, 'HEAD', git) ? commitOf(root, FIRST_PARENT, git) ?? base : base
+}
+
+export function addedSince(root: string, base: string, git: GitRunner = processGit): Set<string> {
+  const rows = (git.readOrNull(root, ['diff', '--name-status', '-M', base], { maxBuffer: OUTPUT_LIMIT }) ?? '').split('\n').map(line => line.split('\t'))
+  const untracked = (git.readOrNull(root, ['ls-files', '--others', '--exclude-standard'], { maxBuffer: OUTPUT_LIMIT }) ?? '').split('\n')
+  return new Set([...rows.filter(([status, file]) => status === ADDED && file !== undefined).map(([, file]) => file!), ...untracked.filter(file => file !== '')])
+}
+
+export function gateGrowthCarriedByMerge(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources = {}): MovedEdges {
+  if ((generated[GATE_BUS_KEY] ?? 0) <= (recorded[GATE_BUS_KEY] ?? 0))
+    return new Map()
+  const added = addedSince(root, gateBase(root, sources), sources.git ?? processGit)
+  return new Map([[GATE_BUS_KEY, gatedTestFiles(root, sources.headSpec ?? MODULE_GRAPH, GATED_MODULE).filter(file => added.has(file)).length]])
+}
+
 export function checkRatchet(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources = {}): string[] {
-  return ratchetBreaks(recorded, generated, ownershipMoves(root, grownBoundaryRows(recorded, generated), sources))
+  return ratchetBreaks(recorded, generated, new Map([...ownershipMoves(root, grownBoundaryRows(recorded, generated), sources), ...gateGrowthCarriedByMerge(root, recorded, generated, sources)]))
 }
 
 export function readRatchet(root: string): RatchetNumbers {

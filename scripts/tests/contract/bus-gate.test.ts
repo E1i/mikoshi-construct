@@ -1,19 +1,48 @@
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { gateNumbers, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
+import { checkRatchet, gateNumbers, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const GATE_KEY = 'gate:bus'
 const BUS_FILE = 'scripts/core/db.ts'
 const MEASURE_TIMEOUT = 180_000
+const GIT_IDENTITY = ['-c', 'user.name=bus-gate', '-c', 'user.email=bus-gate@example.invalid', '-c', 'commit.gpgsign=false']
+const NEW_BUS_TEST = 'scripts/tests/new-witness.test.ts'
+const REACHES_BUS = 'import { openBus } from \'../core/db.js\'\nexport const n = openBus\n'
 const roots: string[] = []
 
 afterAll(() => {
   for (const root of roots)
     rmSync(root, { recursive: true, force: true })
 })
+
+function write(root: string, files: Readonly<Record<string, string>>): void {
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), text)
+  }
+}
+
+function git(root: string, ...args: string[]): void {
+  execFileSync('git', ['-C', root, ...GIT_IDENTITY, ...args], { stdio: 'ignore' })
+}
+
+function branchedFrom(files: Readonly<Record<string, string>>): string {
+  const root = treeOf(files)
+  git(root, 'init', '-q', '-b', 'main')
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'main')
+  git(root, 'checkout', '-q', '-b', 'card')
+  return root
+}
+
+function commitAll(root: string): void {
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'card')
+}
 
 function treeOf(files: Readonly<Record<string, string>>): string {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-gate-'))
@@ -47,9 +76,49 @@ describe('the bus gate', () => {
     expect(ratchetBreaks(fallen, fallen)).toEqual([])
   })
 
-  it('the bus gate is a ratchet row and does not grow', { timeout: MEASURE_TIMEOUT }, () => {
+  it('a pull request that adds one bus witness file passes with the row unraised, because the merge raises it', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    const recorded = gateNumbers(root)
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS })
+    commitAll(root)
+    expect(checkRatchet(root, recorded, gateNumbers(root), { mainRefs: ['main'] })).toEqual([])
+  })
+
+  it('a bus witness file not yet committed counts as added over the merge-base', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    const recorded = gateNumbers(root)
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS })
+    expect(checkRatchet(root, recorded, gateNumbers(root), { mainRefs: ['main'] })).toEqual([])
+  })
+
+  it('growth beyond the bus witness files the pull request adds is red and stays the owner\'s', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    const recorded = gateNumbers(root)
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS, 'tests/free.test.ts': 'import { openBus } from \'../scripts/core/db.js\'\nexport const c = openBus\n' })
+    commitAll(root)
+    expect(checkRatchet(root, recorded, gateNumbers(root), { mainRefs: ['main'] })).toEqual([expect.stringContaining(`${GATE_KEY} grew from 2 to 4, 1 beyond the 1 new bus witness files the merge raises it by`)])
+  })
+
+  it('a test file that already existed on the merge-base and now reaches bus is red', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    const recorded = gateNumbers(root)
+    write(root, { 'tests/free.test.ts': 'import { openBus } from \'../scripts/core/db.js\'\nexport const c = openBus\n' })
+    commitAll(root)
+    expect(checkRatchet(root, recorded, gateNumbers(root), { mainRefs: ['main'] })).toEqual([expect.stringContaining(`${GATE_KEY} grew from 2 to 3: raising it`)])
+  })
+
+  it('on main, the squashed merge is judged against its first parent until the bus commits the raise', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    const recorded = gateNumbers(root)
+    git(root, 'checkout', '-q', 'main')
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS })
+    commitAll(root)
+    expect(checkRatchet(root, recorded, gateNumbers(root), { mainRefs: ['main'] })).toEqual([])
+  })
+
+  it('the bus gate is a ratchet row and grows only by the bus witness files this branch adds', { timeout: MEASURE_TIMEOUT }, () => {
     const recorded = readRatchet(ROOT)
     expect(recorded[GATE_KEY]).toBeGreaterThan(0)
-    expect(ratchetBreaks({ [GATE_KEY]: recorded[GATE_KEY]! }, gateNumbers(ROOT))).toEqual([])
+    expect(checkRatchet(ROOT, { [GATE_KEY]: recorded[GATE_KEY]! }, gateNumbers(ROOT))).toEqual([])
   })
 })
