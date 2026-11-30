@@ -182,10 +182,15 @@ function deleteFromLive(db: DatabaseSync): void {
     db.exec(`DELETE FROM main.${DIRTY_ROWS}`)
 }
 
+export function autoVacuumOf(db: DatabaseSync): number {
+  return Number((db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum: number }).auto_vacuum)
+}
+
 export function reclaimSpace(db: DatabaseSync): void {
-  const mode = Number((db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum: number }).auto_vacuum)
-  if (mode === INCREMENTAL_VACUUM)
+  if (autoVacuumOf(db) === INCREMENTAL_VACUUM)
     db.exec('PRAGMA incremental_vacuum;')
+  else
+    db.exec('PRAGMA auto_vacuum = INCREMENTAL; VACUUM;')
   db.exec('PRAGMA wal_checkpoint(PASSIVE);')
 }
 
