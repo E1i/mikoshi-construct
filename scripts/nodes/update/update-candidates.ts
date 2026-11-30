@@ -37,8 +37,7 @@ function updateDue(order: RecordedOrder, mayMerge: Admits, decided: Admits): Adm
     const row = candidate as UpdateCauses
     const ownWork = row.mergeable === 'dirty' ? row.answering === 0 : row.dependency_due === 1
     const turn = holdsTheTurn(order, row.pr) || (decided(row) && noTurnHeldBeside(order, row.pr))
-    const inTurn = turn && mayMerge(row) && (ownWork || row.sent_at !== null || order.needUpdate.has(row.pr!))
-    return inTurn || (ownWork && noTurnHeldBeside(order, row.pr))
+    return turn && mayMerge(row) && (ownWork || row.sent_at !== null || order.needUpdate.has(row.pr!))
   }
 }
 
