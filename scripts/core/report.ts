@@ -162,8 +162,6 @@ function rowsByKey(table: string, rows: ProjectionRow[]): Map<string, Projection
 type EventLog = Record<string, SQLOutputValue>[]
 
 const CARD_LIST_COLUMNS = ['cards', 'scope'] as const
-const CARD_PROSE_COLUMN = 'text'
-const CARD_NUMBER_IN_TEXT = /#(\d+)\b/g
 const ROWID_THE_ARCHIVE_RENUMBERS: Readonly<Record<string, string>> = { tasks: 'id' }
 
 function cardListOf(value: unknown): number[] {
@@ -180,8 +178,7 @@ function cardListOf(value: unknown): number[] {
 
 function cardsNamedBy(row: ProjectionRow): number[] {
   const own = row.card_id === null || row.card_id === undefined ? [] : [Number(row.card_id)]
-  const prose = typeof row[CARD_PROSE_COLUMN] === 'string' ? [...row[CARD_PROSE_COLUMN].matchAll(CARD_NUMBER_IN_TEXT)].map(match => Number(match[1])) : []
-  return [...own, ...CARD_LIST_COLUMNS.flatMap(column => cardListOf(row[column])), ...prose]
+  return [...own, ...CARD_LIST_COLUMNS.flatMap(column => cardListOf(row[column]))]
 }
 
 function namesAnArchivedCard(row: ProjectionRow, archived: ReadonlySet<number>): boolean {
@@ -206,8 +203,7 @@ function openCardsOnly(projection: Projection, archived: ReadonlySet<number>, ar
   return JSON.stringify(Object.fromEntries(Object.entries(projection).map(([table, rows]) => {
     const key = PROJECTION_KEYS[table]
     const open = rows.filter(row => !namesAnArchivedCard(row, archived) && archivedRows.get(table)?.has(keyOf(row, key)) !== true)
-    const keyed = open.map(row => ({ key: keyOf(row, key), row: withoutRenumberedRowid(table, row) }))
-    return [table, keyed.sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0).map(each => each.row)]
+    return [table, open.map(row => withoutRenumberedRowid(table, row))]
   })))
 }
 
@@ -288,7 +284,7 @@ function oneSnapshot(db: DatabaseSync, projections: Projections): Snapshot {
   }
 }
 
-export function replayDifferences(db: DatabaseSync, projections: Projections): { live: number, differences: ReplayDifference[] } {
+export function replayDifferences(db: DatabaseSync, projections: Projections): { live: number, replayed: number, differences: ReplayDifference[] } {
   const snapshot = oneSnapshot(db, projections)
   const { through, incremental } = snapshot
   const { liveDump, log, comparable } = replayInputOf(db, snapshot)
@@ -296,20 +292,20 @@ export function replayDifferences(db: DatabaseSync, projections: Projections): {
   const replay = openBus(':memory:')
   try {
     const insert = replay.prepare(`INSERT INTO events (${ALL_EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    for (const row of log) {
-      if (Number(row.id) <= (incremental.get(String(row.type)) ?? through) || FOLDED_ON_APPEND.has(String(row.type)))
-        insert.run(row.id, row.ts, row.type, row.actor, row.card_id, row.pr, row.head, row.dedupe_key, row.payload, row.legacy)
-    }
+    const replayed = log.filter(row => Number(row.id) <= (incremental.get(String(row.type)) ?? through) || FOLDED_ON_APPEND.has(String(row.type)))
+    for (const row of replayed)
+      insert.run(row.id, row.ts, row.type, row.actor, row.card_id, row.pr, row.head, row.dedupe_key, row.payload, row.legacy)
     reduce(replay, 'pending', projections)
     const replayDump = comparable(projectionDump(replay))
-    const replayed = Buffer.from(replayDump)
-    if (replayed.equals(live))
-      return { live: live.length, differences: [] }
+    const replayBytes = Buffer.from(replayDump)
+    const counts = { live: live.length, replayed: replayed.length }
+    if (replayBytes.equals(live))
+      return { ...counts, differences: [] }
     const differences = rowDifferences(JSON.parse(liveDump) as Projection, JSON.parse(replayDump) as Projection)
     if (differences.length > 0)
-      return { live: live.length, differences }
-    const at = [...live].findIndex((byte, index) => byte !== replayed[index])
-    return { live: live.length, differences: [{ table: null, line: `differs from byte ${at === -1 ? Math.min(live.length, replayed.length) : at} (live ${live.length} bytes, replay ${replayed.length})` }] }
+      return { ...counts, differences }
+    const at = [...live].findIndex((byte, index) => byte !== replayBytes[index])
+    return { ...counts, differences: [{ table: null, line: `differs from byte ${at === -1 ? Math.min(live.length, replayBytes.length) : at} (live ${live.length} bytes, replay ${replayBytes.length})` }] }
   }
   finally {
     replay.close()

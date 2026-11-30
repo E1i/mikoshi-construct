@@ -73,6 +73,7 @@ function emptyBus(): { db: DatabaseSync, busPath: string } {
 function busWithSharedKey(): DatabaseSync {
   const { db, busPath } = emptyBus()
   mergedCard(db, CLOSED_CARD, SHARED_KEY)
+  recordDecision(db, { ts: ENDED_AT, decisionId: 9101, text: 'about the closed card', cards: [CLOSED_CARD] })
   admit(db, OPEN_CARD)
   reduce(db, 'pending', busProjections())
   expect(archiveClosedCards(db, archivePathOf(busPath), cardStandings, NOW_MS).cards).toBe(1)
@@ -147,15 +148,40 @@ describe('the replay check after the archive moved closed cards', () => {
     expect(replayDifferences(db, busProjections()).differences).toEqual([])
   })
 
-  it('a row that names an archived card in its card list or its text is the archive\'s history and is not compared', () => {
+  it('a row that names an archived card in its card list is the archive\'s history and is not compared', () => {
     const db = archivedBus()
     const eventId = events(db, { card: OPEN_CARD })[0]!.id
     db.exec(`INSERT INTO plan_items (plan_id, item_id, title, cards, event_id) VALUES ('p1', 'i1', 'one', '[${CLOSED_CARDS[0]}, ${OPEN_CARD}]', ${eventId})`)
-    recordDecision(db, { ts: ENDED_AT, decisionId: 9002, text: `after #${CLOSED_CARDS[1]}`, cards: [OPEN_CARD] })
-    reduce(db, 'pending', busProjections())
-    db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id = 9002`)
 
     expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  })
+
+  it('a replay row whose key the live bus holds under an archived card is not compared', () => {
+    const db = archivedBus()
+    recordDecision(db, { ts: ENDED_AT, decisionId: 9004, text: 'about the open card', cards: [OPEN_CARD] })
+    reduce(db, 'pending', busProjections())
+    db.exec(`UPDATE decisions SET scope = '[${CLOSED_CARDS[1]}, ${OPEN_CARD}]' WHERE decision_id = 9004`)
+
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  })
+
+  it('a decision about an open card whose text names a pull request numbered like an archived card is still compared', () => {
+    const db = archivedBus()
+    recordDecision(db, { ts: ENDED_AT, decisionId: 9005, text: `after PR #${CLOSED_CARDS[1]} and #${CLOSED_CARDS[0]}`, cards: [OPEN_CARD] })
+    reduce(db, 'pending', busProjections())
+    db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id = 9005`)
+
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9005: state live "archived", replay "in-force"'])
+  })
+
+  it('the events of archived cards still in the live log are not replayed', () => {
+    const db = archivedBus()
+    const archived = CLOSED_CARDS.join(', ')
+    const all = (db.prepare('SELECT count(*) AS n FROM events').get() as { n: number }).n
+    const open = (db.prepare(`SELECT count(*) AS n FROM events WHERE card_id IS NULL OR card_id NOT IN (${archived})`).get() as { n: number }).n
+
+    expect(open).toBeLessThan(all)
+    expect(replayDifferences(db, busProjections()).replayed).toBe(open)
   })
 
   it('a decision that names only open cards is still compared', () => {
