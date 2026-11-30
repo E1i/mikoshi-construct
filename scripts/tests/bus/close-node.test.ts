@@ -280,8 +280,10 @@ describe('the close node', () => {
         readBeforeEdit: { value: 18_000, impliedSize: 'S', verdict: 'matched' },
         diff: { value: { lines: 160, files: 1 }, impliedSize: 'M', verdict: 'over' },
         rounds: { value: 2, impliedSize: 'M', verdict: 'over' },
+        time: { value: null, impliedSize: null, verdict: 'unknown' },
         workType: 'logic',
         workSize: 'M',
+        costSize: 'M',
       },
     }])
   })
