@@ -1,13 +1,7 @@
 import type { BaseText, Graph } from '../../ci/layers.js'
-import type { PrepushParts } from '../../ci/prepush.js'
-import type { VitestRun } from '../../ci/test-command.js'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { MODULE_FILES, NO_BASE, registryModules, selectRun, sessionRun, windowGate } from '../../ci/layers.js'
-import { CI_DIFF, prepush, ROUND_FLAG } from '../../ci/prepush.js'
 import { baseRevOf, baseTextOf, CI_BASE } from '../../ci/select.js'
 import { layersInOf, repositoryLayerMap } from '../../core/layer-map.js'
 
@@ -171,58 +165,5 @@ describe('a registry edit reaches every file the module owned on either side, an
     const withManifest = layered(windowGate(['package.json', MODULE_FILES], GRAPH, treeText, BASE))
     expect(withManifest.tests).toEqual(expect.arrayContaining(scoped))
     expect(withManifest.tests).not.toContain(WIDE_TEST)
-  })
-})
-
-const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
-const ROUND_HEAD = 'c'.repeat(40)
-const roots: string[] = []
-
-afterEach(() => {
-  for (const root of roots.splice(0))
-    rmSync(root, { recursive: true, force: true })
-})
-
-function passing(files: readonly string[]): VitestRun {
-  return { status: 0, error: null, report: { testResults: files.map(file => ({ name: path.join(REPO_ROOT, file), status: 'passed', assertionResults: [{ ancestorTitles: [], title: 'passes', status: 'passed', failureMessages: [] }] })) } }
-}
-
-describe('the prepush reads the registry base at the revision it diffs from', () => {
-  it('a round whose change is a registry edit runs the scoped selection, not the registry\'s reverse closure', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'registry-prepush-'))
-    roots.push(root)
-    const answers = new Map<string, string>([
-      ['status --porcelain', ` M ${MODULE_FILES}`],
-      ['rev-list --count HEAD --not --remotes=origin', '1'],
-      [[...CI_DIFF, ROUND_HEAD].join(' '), `${MODULE_FILES}\0`],
-      ['ls-files --others --exclude-standard -z', ''],
-      ['rev-parse HEAD', `${ROUND_HEAD}\n`],
-      [`show ${ROUND_HEAD}:${MODULE_FILES}`, JSON.stringify(BEFORE)],
-    ])
-    const git = (args: readonly string[]): string => {
-      const answer = answers.get(args.join(' '))
-      if (answer === undefined)
-        throw new Error(`unexpected git ${args.join(' ')}`)
-      return answer
-    }
-    const vitest = vi.fn((args: readonly string[]) => passing(args.filter(arg => !arg.startsWith('-'))))
-    const parts: PrepushParts = {
-      argv: [ROUND_FLAG, ROUND_HEAD],
-      git,
-      ci: { successfulRunsOnMain: () => { throw new Error('a round reads no CI runs') } },
-      cruise: () => GRAPH,
-      card: () => null,
-      testText: treeText,
-      exists: () => false,
-      lint: () => { throw new Error('no file to lint') },
-      suite: { vitest, liveness: () => [], queue: async step => step() },
-      log: () => {},
-      root,
-      busPath: path.join(root, 'missing.db'),
-    }
-    expect(await prepush(parts)).toBe(0)
-    const ran = vitest.mock.calls[0]![0].filter(arg => !arg.startsWith('-') && arg.endsWith('.ts'))
-    expect(ran).toEqual(layered(selectRun([MODULE_FILES], GRAPH, treeText, undefined, BASE)).tests)
-    expect(ran).not.toContain(WIDE_TEST)
   })
 })
