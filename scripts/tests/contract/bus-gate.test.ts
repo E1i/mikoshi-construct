@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { checkRatchet, gateNumbers, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
+import { MODULE_GRAPH } from '../../contract/factory/modules.js'
+import { checkRatchet, gateNumbers, newBusTestFiles, newBusTestFilesAt, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
+import { gateBusRaiseAtMerge } from '../../policy/derived-files.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const GATE_KEY = 'gate:bus'
@@ -114,6 +116,19 @@ describe('the bus gate', () => {
     write(root, { [NEW_BUS_TEST]: REACHES_BUS })
     commitAll(root)
     expect(checkRatchet(root, recorded, gateNumbers(root), { mainRefs: ['main'] })).toEqual([])
+  })
+
+  it('the merge raises by the one count CI applies, so main is green after the raise whatever the files are', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    const recorded = gateNumbers(root)
+    git(root, 'checkout', '-q', 'main')
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS, 'tests/not-a-bus-witness.test.ts': 'export const e = 1\n', 'scripts/tests/direct.test.ts': `${REACHES_BUS}export const a = openBus\n` })
+    commitAll(root)
+    const counted = newBusTestFilesAt(root, 'HEAD', { readSpec: () => MODULE_GRAPH })
+    expect(counted).toEqual([NEW_BUS_TEST])
+    expect(newBusTestFiles(root, { mainRefs: ['main'] })).toEqual(counted)
+    const raised = { [GATE_KEY]: recorded[GATE_KEY]! + gateBusRaiseAtMerge(counted, undefined)!.by }
+    expect(checkRatchet(root, raised, gateNumbers(root), { mainRefs: ['main'] })).toEqual([])
   })
 
   it('the bus gate is a ratchet row and grows only by the bus witness files this branch adds', { timeout: MEASURE_TIMEOUT }, () => {

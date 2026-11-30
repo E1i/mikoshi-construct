@@ -216,12 +216,8 @@ export function witnessTestFilesOf(runs: readonly string[]): string[] {
   return [...new Set(runs.flatMap(run => [...run.matchAll(TEST_FILE_IN_RUN)].map(match => match[1]!)))]
 }
 
-export function addedWitnessFilesOf(witnessRuns: readonly string[], added: (file: string) => boolean): string[] {
-  return witnessTestFilesOf(witnessRuns).filter(added)
-}
-
 export function newWitnessFilesOf(facts: WitnessGrowthFacts): string[] {
-  return facts.underAShard ? addedWitnessFilesOf(facts.witnessRuns, facts.added) : []
+  return facts.underAShard ? witnessTestFilesOf(facts.witnessRuns).filter(facts.added) : []
 }
 
 export const GATE_BUS_RECORD = 'contract/ratchet.json'
@@ -241,8 +237,8 @@ export interface GateBusRaise {
   files: string[]
 }
 
-export function gateBusRaiseAtMerge(witnessRuns: readonly string[], addedInTheMergeResult: (file: string) => boolean, ratchetPatch: string | undefined): GateBusRaise | null {
-  const files = addedWitnessFilesOf(witnessRuns, addedInTheMergeResult)
+export function gateBusRaiseAtMerge(newBusTestFiles: readonly string[], ratchetPatch: string | undefined): GateBusRaise | null {
+  const files = [...newBusTestFiles]
   const by = files.length - gateBusCarriedBy(ratchetPatch)
   return by > 0 ? { by, files } : null
 }
@@ -264,7 +260,7 @@ export function gateBusRaisedOn(recorded: string, raise: GateBusRaise): GateBusR
 }
 
 export function gateBusRaiseMessage(pr: number | null, raised: GateBusRaised, raise: GateBusRaise): string {
-  return `ratchet: ${GATE_BUS_ROW} ${raised.from} → ${raised.to} at the merge of #${pr ?? '?'} under ${WITNESS_GROWTH_DECISION}, one per new witness file: ${raise.files.join(', ')}`
+  return `ratchet: ${GATE_BUS_ROW} ${raised.from} → ${raised.to} at the merge of #${pr ?? '?'} under ${WITNESS_GROWTH_DECISION}, one per new bus-reaching test file: ${raise.files.join(', ')}`
 }
 
 export function witnessGrowthAllowances(facts: WitnessGrowthFacts): string[] {

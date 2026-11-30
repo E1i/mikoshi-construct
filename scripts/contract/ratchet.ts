@@ -217,17 +217,39 @@ function gateBase(root: string, sources: BaseSources): string {
   return base === commitOf(root, 'HEAD', git) ? commitOf(root, FIRST_PARENT, git) ?? base : base
 }
 
+function addedIn(root: string, range: readonly string[], git: GitRunner): string[] {
+  const rows = (git.readOrNull(root, ['diff', '--name-status', '-M', ...range], { maxBuffer: OUTPUT_LIMIT }) ?? '').split('\n').map(line => line.split('\t'))
+  return rows.filter(([status, file]) => status === ADDED && file !== undefined).map(([, file]) => file!)
+}
+
 export function addedSince(root: string, base: string, git: GitRunner = processGit): Set<string> {
-  const rows = (git.readOrNull(root, ['diff', '--name-status', '-M', base], { maxBuffer: OUTPUT_LIMIT }) ?? '').split('\n').map(line => line.split('\t'))
   const untracked = (git.readOrNull(root, ['ls-files', '--others', '--exclude-standard'], { maxBuffer: OUTPUT_LIMIT }) ?? '').split('\n')
-  return new Set([...rows.filter(([status, file]) => status === ADDED && file !== undefined).map(([, file]) => file!), ...untracked.filter(file => file !== '')])
+  return new Set([...addedIn(root, [base], git), ...untracked.filter(file => file !== '')])
+}
+
+function busTestsAmong(gated: readonly string[], added: ReadonlySet<string>): string[] {
+  return gated.filter(file => added.has(file))
+}
+
+export function newBusTestFiles(root: string, sources: MoveSources = {}): string[] {
+  return busTestsAmong(gatedTestFiles(root, sources.headSpec ?? MODULE_GRAPH, GATED_MODULE), addedSince(root, gateBase(root, sources), sources.git ?? processGit))
+}
+
+export function newBusTestFilesAt(root: string, commit: string, sources: MoveSources = {}): string[] {
+  const git = sources.git ?? processGit
+  const tree = treeAt(root, commit, git)
+  try {
+    return busTestsAmong(gatedTestFiles(tree, (sources.readSpec ?? specInTree)(tree), GATED_MODULE), new Set(addedIn(root, [`${commit}^1`, commit], git)))
+  }
+  finally {
+    rmSync(tree, { recursive: true, force: true })
+  }
 }
 
 export function gateGrowthCarriedByMerge(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources = {}): MovedEdges {
   if ((generated[GATE_BUS_KEY] ?? 0) <= (recorded[GATE_BUS_KEY] ?? 0))
     return new Map()
-  const added = addedSince(root, gateBase(root, sources), sources.git ?? processGit)
-  return new Map([[GATE_BUS_KEY, gatedTestFiles(root, sources.headSpec ?? MODULE_GRAPH, GATED_MODULE).filter(file => added.has(file)).length]])
+  return new Map([[GATE_BUS_KEY, newBusTestFiles(root, sources).length]])
 }
 
 export function checkRatchet(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources = {}): string[] {
@@ -249,5 +271,12 @@ export function renderRatchet(numbers: RatchetNumbers): string {
   return `${JSON.stringify(Object.fromEntries(Object.keys(numbers).sort().map(key => [key, numbers[key]!])), null, 2)}\n`
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  writeFileSync(path.join(REPO_ROOT, RATCHET_RECORD), renderRatchet(generateNumbers(REPO_ROOT, thresholdOf(readRatchet(REPO_ROOT)))))
+const NEW_BUS_TEST_FILES_FLAG = '--new-bus-test-files'
+
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const measured = process.argv.indexOf(NEW_BUS_TEST_FILES_FLAG)
+  if (measured !== -1)
+    process.stdout.write(`${JSON.stringify(newBusTestFilesAt(REPO_ROOT, process.argv[measured + 1] ?? 'HEAD'))}\n`)
+  else
+    writeFileSync(path.join(REPO_ROOT, RATCHET_RECORD), renderRatchet(generateNumbers(REPO_ROOT, thresholdOf(readRatchet(REPO_ROOT)))))
+}

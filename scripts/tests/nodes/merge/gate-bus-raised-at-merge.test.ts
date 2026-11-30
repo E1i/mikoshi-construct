@@ -8,7 +8,7 @@ import { GATE_BUS_COMMAND, MergeExecutor } from '../../../nodes/merge/merge-exec
 import { GATE_BUS_RECORD, GATE_BUS_ROW, gateBusCarriedBy, gateBusRaiseAtMerge, gateBusRaisedOn } from '../../../policy/derived-files.js'
 import { busContract, candidateRules, cardTransitions, requiredCheckAt } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { MAIN_1, REPO, sha } from '../../bus/github-fake.js'
+import { MAIN_1, MAIN_2, REPO, sha } from '../../bus/github-fake.js'
 import { eventsOf, liveBench, RUN } from '../../bus/merge-bench.js'
 
 const benches: MergeBench[] = []
@@ -27,11 +27,15 @@ interface Fixture {
   head: string
   witnesses: string[]
   added: string[]
+  modified?: string[]
+  newBusTests: string[]
   ratchetPatch?: string
 }
 
-const PR_2090: Fixture = { card: 2470, pr: 2090, head: sha('b'), witnesses: ['scripts/tests/bus/witness-of-2470.test.ts'], added: ['scripts/tests/bus/witness-of-2470.test.ts'] }
-const PR_2093: Fixture = { card: 2482, pr: 2093, head: sha('c'), witnesses: ['scripts/tests/bus/witness-of-2482.test.ts'], added: ['scripts/tests/bus/witness-of-2482.test.ts'] }
+const WITNESS_OF_2470 = 'scripts/tests/bus/witness-of-2470.test.ts'
+const WITNESS_OF_2482 = 'scripts/tests/bus/witness-of-2482.test.ts'
+const PR_2090: Fixture = { card: 2470, pr: 2090, head: sha('b'), witnesses: [WITNESS_OF_2470], added: [WITNESS_OF_2470], newBusTests: [WITNESS_OF_2470] }
+const PR_2093: Fixture = { card: 2482, pr: 2093, head: sha('c'), witnesses: [WITNESS_OF_2482], added: [WITNESS_OF_2482], newBusTests: [WITNESS_OF_2482] }
 
 function carrying(from: number, to: number): string {
   return `@@ -52,3 +52,3 @@\n   "boundary:a->b": 3,\n-  "${GATE_BUS_ROW}": ${from},\n+  "${GATE_BUS_ROW}": ${to},\n   "threshold": 800\n`
@@ -50,6 +54,9 @@ class MainRatchet {
   blob = 1
   writes: string[] = []
   movedUnderTheFirstWrite = false
+  merging: Fixture | null = null
+  measuredAt: string[] = []
+  measureFails = false
 
   gateBus(): number {
     return (JSON.parse(this.text) as Record<string, number>)[GATE_BUS_ROW]!
@@ -61,13 +68,14 @@ function executorOver(made: MergeBench, main: MainRatchet, fixtures: readonly Fi
   const client: GitHub = (endpoint) => {
     if (endpoint.startsWith(`${RATCHET_ENDPOINT}?ref=`))
       return ok({ content: Buffer.from(main.text).toString('base64'), sha: `blob-${main.blob}` })
-    const content = /^repos\/\{owner\}\/\{repo\}\/contents\/(.+)\?ref=/.exec(endpoint)?.[1]
-    if (content !== undefined && added.has(content))
-      return ok({ content: Buffer.from('it').toString('base64') })
     const response = made.gitHub.client(endpoint)
     if (!/\/pulls\/\d+\/files\?/.test(endpoint))
       return response
     return { ...response, body: (response.body as { filename: string }[]).map(file => added.has(file.filename) ? { ...file, status: 'added' } : file) }
+  }
+  const newBusTestFiles = (commit: string): readonly string[] | null => {
+    main.measuredAt.push(commit)
+    return main.measureFails ? null : main.merging?.newBusTests ?? []
   }
   const put: GitHubPut = (endpoint, fields) => {
     if (endpoint !== RATCHET_ENDPOINT)
@@ -83,7 +91,7 @@ function executorOver(made: MergeBench, main: MainRatchet, fixtures: readonly Fi
     main.writes.push(fields.message!)
     return ok({ commit: { sha: sha('e') } }, 201)
   }
-  return new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db: made.db, gitHub: client, put, publish: made.gitHub.publish, clock: made.clock.now, run: RUN, overlaps: () => false, requiredCheck: () => requiredCheckAt() })
+  return new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db: made.db, gitHub: client, put, publish: made.gitHub.publish, clock: made.clock.now, run: RUN, overlaps: () => false, requiredCheck: () => requiredCheckAt(), newBusTestFiles })
 }
 
 function cardLine(fixture: Fixture): string {
@@ -92,7 +100,7 @@ function cardLine(fixture: Fixture): string {
 
 function admitted(made: MergeBench, fixture: Fixture): void {
   const witnesses = [{ id: 'W1', run: `pnpm exec vitest run ${fixture.witnesses.join(' ')}`, test: null, head: 'pass', base: 'fail', proves: 'the new witness' }]
-  const files = [...fixture.witnesses, ...(fixture.ratchetPatch === undefined ? [] : [GATE_BUS_RECORD])]
+  const files = [...new Set([...fixture.witnesses, ...fixture.added, ...(fixture.modified ?? [])])].concat(fixture.ratchetPatch === undefined ? [] : [GATE_BUS_RECORD])
   const text = `card: ${cardLine(fixture)}\nbranch: feat/card-${fixture.card}\ntouches: ${files.join(', ')}\ncontinue: stop\nwho: shift\n\nwitnesses: ${JSON.stringify(witnesses)}\n`
   const ts = made.clock.now().toISOString()
   appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'policy', cardId: fixture.card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${fixture.card}`, payload: { lane: `lane-${fixture.card}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${fixture.card}`, bodySha: `body-${fixture.card}`, text }, legacy: false })
@@ -105,6 +113,7 @@ function benchOver(fixtures: readonly Fixture[]): { made: MergeBench, main: Main
   const made = liveBench()
   benches.push(made)
   const main = new MainRatchet()
+  main.merging = fixtures[0] ?? null
   return { made, main, executor: executorOver(made, main, fixtures) }
 }
 
@@ -113,6 +122,7 @@ function mergedInOrder(order: readonly Fixture[], underAShard = false): MainRatc
   if (underAShard)
     made.issueShard()
   for (const fixture of order) {
+    main.merging = fixture
     admitted(made, fixture)
     expect(executor.merge(made.lease()!), `#${fixture.pr}`).toMatchObject({ kind: 'merged' })
   }
@@ -159,21 +169,56 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     expect(main.writes).toEqual([])
     expect(main.gateBus()).toBe(ON_MAIN)
 
-    const named = { ...PR_2093, witnesses: [...PR_2093.witnesses, 'scripts/tests/bus/already-on-main.test.ts'] }
+    const named = { ...PR_2093, witnesses: [...PR_2093.witnesses, 'scripts/tests/bus/already-on-main.test.ts'], modified: ['scripts/tests/bus/already-on-main.test.ts'] }
     expect(mergedInOrder([named]).gateBus()).toBe(ON_MAIN + 1)
 
     const carried = mergedInOrder([{ ...PR_2093, ratchetPatch: carrying(ON_MAIN, ON_MAIN + 1) }], true)
     expect(carried.writes).toEqual([])
   })
 
-  it('the count is one per new witness file the merge result holds, less what the pull request already carries', () => {
-    const runs = [`pnpm exec vitest run ${PR_2090.witnesses[0]} ${PR_2093.witnesses[0]}`]
-    const both = (file: string): boolean => file.endsWith('.test.ts')
-    expect(gateBusRaiseAtMerge(runs, both, undefined)).toEqual({ by: 2, files: [...PR_2090.witnesses, ...PR_2093.witnesses] })
-    expect(gateBusRaiseAtMerge(runs, file => file === PR_2090.witnesses[0], undefined)).toEqual({ by: 1, files: PR_2090.witnesses })
-    expect(gateBusRaiseAtMerge(runs, both, carrying(699, 700))).toEqual({ by: 1, files: [...PR_2090.witnesses, ...PR_2093.witnesses] })
-    expect(gateBusRaiseAtMerge(runs, both, carrying(699, 701))).toBeNull()
-    expect(gateBusRaiseAtMerge(runs, () => false, undefined)).toBeNull()
+  it('a new witness file that does not reach bus raises nothing', () => {
+    const main = mergedInOrder([{ ...PR_2090, witnesses: ['tests/foo.test.ts'], added: ['tests/foo.test.ts'], newBusTests: [] }])
+    expect(main.writes).toEqual([])
+    expect(main.gateBus()).toBe(ON_MAIN)
+  })
+
+  it('a new bus-reaching test that no witness names is raised, because CI counts it the same way', () => {
+    const unnamed = 'scripts/tests/bus/not-a-witness.test.ts'
+    const main = mergedInOrder([{ ...PR_2090, added: [...PR_2090.added, unnamed], newBusTests: [...PR_2090.newBusTests, unnamed] }])
+    expect(main.gateBus()).toBe(ON_MAIN + 2)
+    expect(main.writes).toEqual([expect.stringContaining(`${GATE_BUS_ROW} 699 → 701 at the merge of #${PR_2090.pr} under D-883, one per new bus-reaching test file: ${WITNESS_OF_2470}, ${unnamed}`)])
+  })
+
+  it('the count is measured on the merge commit, not on the head, and a file the merge result lacks is not raised', () => {
+    const lost = mergedInOrder([{ ...PR_2090, newBusTests: [] }])
+    expect(lost.measuredAt).toEqual([MAIN_2])
+    expect(lost.writes).toEqual([])
+    expect(lost.gateBus()).toBe(ON_MAIN)
+  })
+
+  it('a pull request that adds no test file and only modifies a bus-reaching test is not measured and raises nothing', () => {
+    const modifiedOnly: Fixture = { ...PR_2090, added: [], modified: [WITNESS_OF_2470], newBusTests: [WITNESS_OF_2470] }
+    const main = mergedInOrder([modifiedOnly])
+    expect(main.measuredAt).toEqual([])
+    expect(main.writes).toEqual([])
+    expect(main.gateBus()).toBe(ON_MAIN)
+  })
+
+  it('a merge whose new bus-reaching test files cannot be measured stays merged and raises a board alarm', () => {
+    const { made, main, executor } = benchOver([PR_2090])
+    main.measureFails = true
+    admitted(made, PR_2090)
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
+    expect(main.writes).toEqual([])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('could not be measured') })])
+  })
+
+  it('the raise is one per measured new bus-reaching test file, less what the pull request already carries', () => {
+    const both = [WITNESS_OF_2470, WITNESS_OF_2482]
+    expect(gateBusRaiseAtMerge(both, undefined)).toEqual({ by: 2, files: both })
+    expect(gateBusRaiseAtMerge(both, carrying(699, 700))).toEqual({ by: 1, files: both })
+    expect(gateBusRaiseAtMerge(both, carrying(699, 701))).toBeNull()
+    expect(gateBusRaiseAtMerge([], undefined)).toBeNull()
     expect(gateBusCarriedBy(carrying(700, 699))).toBe(0)
     expect(gateBusRaisedOn(rendered(699), { by: 1, files: [] })).toEqual({ text: rendered(700), from: 699, to: 700 })
     expect(gateBusRaisedOn('{}', { by: 1, files: [] })).toBeNull()

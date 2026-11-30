@@ -60,11 +60,14 @@ export type MergeDenial
     | { kind: 'authority', rule: AuthorityRule, detail: string }
 
 export const GATE_BUS_COMMAND = 'raise_gate_bus'
+const TEST_FILE = /\.test\.m?ts$/
 const CONTENT_WRITTEN: ReadonlySet<number> = new Set([200, 201])
 
 export type MergeCommand = 'merge' | 'publish' | typeof GATE_BUS_COMMAND
 
 type GateBusWrite = CommandResult & { text?: string }
+
+export type NewBusTestFiles = (commit: string) => readonly string[] | null
 
 export type MergeOutcome
   = | { kind: 'merged', taskKey: string, commit: string, rule: AllowedRule }
@@ -85,6 +88,7 @@ export interface ExecutorParts {
   overlaps: MainOverlap
   rules: MergeRules
   requiredCheck: () => string
+  newBusTestFiles?: NewBusTestFiles
 }
 
 interface Pull {
@@ -101,6 +105,10 @@ interface Pull {
 
 type AddedFile = PatchedFile & { status?: string }
 type Checked = { kind: 'ready', facts: MergeFacts, mergedCommit: string | null, base: string | null, shard: string | null, decidedPastRoundLimit: number | null } | { kind: 'denied', denial: MergeDenial }
+
+function addsATestFile(file: PatchedFile): boolean {
+  return (file as AddedFile).status === 'added' && TEST_FILE.test(file.filename)
+}
 
 function technical(reason: MergeTechnicalReason, detail: string): Checked {
   return { kind: 'denied', denial: { kind: 'technical', reason, detail } }
@@ -463,18 +471,27 @@ export class MergeExecutor {
   }
 
   private gateBusRaisedAt(lease: Lease, commit: string, facts: MergeFacts): void {
-    const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
-    const added = new Set(facts.patched.filter(file => (file as AddedFile).status === 'added').map(file => file.filename))
-    const ratchetPatch = facts.patched.find(file => file.filename === GATE_BUS_RECORD)?.patch
-    const raise = gateBusRaiseAtMerge(facts.witnessRuns ?? [], file => added.has(file) && contentAt(meter, file, commit) !== null, ratchetPatch)
+    if (this.parts.newBusTestFiles === undefined || !facts.patched.some(addsATestFile))
+      return
+    const measured = this.parts.newBusTestFiles(commit)
+    if (measured === null) {
+      this.gateBusAlarm(lease, `#${lease.pr} merged as ${commit}, and the new bus-reaching test files of ${commit} could not be measured, so ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was not raised`)
+      return
+    }
+    const raise = gateBusRaiseAtMerge(measured, facts.patched.find(file => file.filename === GATE_BUS_RECORD)?.patch)
     if (raise === null)
       return
+    const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
     let written = this.gateBusWrittenOn(lease, meter, commit, raise)
     if ('status' in written && written.status === STALE_HEAD_STATUS)
       written = this.gateBusWrittenOn(lease, meter, MAIN_BRANCH, raise)
     this.executed(lease, GATE_BUS_COMMAND, written)
     if (!written.ok)
-      this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: BOARD_ALARM, actor: this.parts.bus.queueActor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${lease.taskKey}:${GATE_BUS_COMMAND}`, payload: { task_key: lease.taskKey, reason: GATE_BUS_COMMAND, detail: `#${lease.pr} merged as ${commit}, and ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was not raised by ${raise.by} for ${raise.files.join(', ')}` }, legacy: false })
+      this.gateBusAlarm(lease, `#${lease.pr} merged as ${commit}, and ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was not raised by ${raise.by} for ${raise.files.join(', ')}`)
+  }
+
+  private gateBusAlarm(lease: Lease, detail: string): void {
+    this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: BOARD_ALARM, actor: this.parts.bus.queueActor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${lease.taskKey}:${GATE_BUS_COMMAND}`, payload: { task_key: lease.taskKey, reason: GATE_BUS_COMMAND, detail }, legacy: false })
   }
 
   private gateBusWrittenOn(lease: Lease, meter: Meter, ref: string, raise: GateBusRaise): GateBusWrite {
