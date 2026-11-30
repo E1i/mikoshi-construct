@@ -1756,6 +1756,7 @@
     "scripts/nodes/answer/duties/source.ts",
     "scripts/nodes/answer/duties/stale-question.ts",
     "scripts/nodes/answer/duties/tree.ts",
+    "scripts/nodes/answer/stream-edits.ts",
     "scripts/ports/card-tree.ts"
   ],
   "node-close": [
