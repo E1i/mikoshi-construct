@@ -100,14 +100,23 @@ describe('a step the session never ran', () => {
     expect(sessionEndingWith(spawnedWith({ status: null, error: new Error('spawn client-bin ENOENT') })).run('launch', steps)[0]!.output).toContain('the session did not start: spawn client-bin ENOENT')
     expect(sessionEndingWith(spawnedWith({ stdout: 'I need your approval first.' })).run('launch', steps)[0]!.output).toContain('the session ended saying: I need your approval first.')
   })
+
+  it('takes the reason from the text of a result event that carries no denials', () => {
+    const said = JSON.stringify({ type: 'result', subtype: 'success', result: 'The tree has no package.json.', permission_denials: [] })
+
+    expect(sessionEndingWith(spawnedWith({ stdout: said })).run('launch', steps)[0]!.output).toBe('the session never ran this command — the session ended saying: The tree has no package.json.')
+    expect(sessionEndingWith(spawnedWith({ status: 1, stdout: said, stderr: 'a stderr line that is not the reason' })).run('launch', steps)[0]!.output).toBe('the session never ran this command — the session exited 1: The tree has no package.json.')
+  })
 })
 
 const SANDBOXED_ROLES = new Set<SmokeRole>(['launch', 'answer'])
 
 const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
 
+const PRODUCT_GRANTED_HOST = 'registry.npmjs.org'
+
 function productLikeInvocation(spec: SessionSpec): Invocation {
-  const own = spec.policy.profile === 'sandboxed' ? ['--settings', JSON.stringify({ sandbox: { enabled: true, network: { allowLocalBinding: true } } })] : []
+  const own = spec.policy.profile === 'sandboxed' ? ['--settings', JSON.stringify({ sandbox: { enabled: true, network: { allowLocalBinding: true, allowedDomains: [PRODUCT_GRANTED_HOST] } } })] : []
   return { command: 'client-bin', args: [...own, '--card'], env: {}, stdin: spec.prompt }
 }
 
@@ -170,6 +179,15 @@ describe('sandbox hosts per capability', () => {
     session.run('launch', smokePlan(SETTING).filter(step => step.role === 'launch'))
 
     expect(settings[0]).toMatchObject({ sandbox: { enabled: true, network: { allowLocalBinding: true } } })
-    expect(granted[0]).toEqual(expect.arrayContaining(['github.com', 'api.github.com']))
+    expect(granted[0]).toEqual(expect.arrayContaining([PRODUCT_GRANTED_HOST, 'github.com', 'api.github.com']))
+  })
+
+  it('grants the push and api hosts of an scp-form remote, which a URL parser cannot read', () => {
+    const plan = smokePlan({ ...SETTING, remote: 'git@github.com:o/scratch.git' })
+    const hostsOf = (capability: SmokeCapability): readonly string[] => plan.find(step => step.capability === capability)!.hosts
+
+    expect(hostsOf('git-push')).toEqual(['github.com'])
+    expect(hostsOf('gh-read')).toEqual(['api.github.com'])
+    expect(hostsOf('pull-request')).toEqual(['api.github.com'])
   })
 })
