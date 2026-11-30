@@ -5,6 +5,7 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { busProjections, pullRequests } from '../supervisor/composition.js'
+import { BUS_CONTRACT } from './bus-adapter.js'
 import { CARD_FOLDED_ON_APPEND } from './card-automaton.js'
 import { defaultBusPath, openBus } from './db.js'
 import { EITHER_JOURNAL, eventLog, events } from './events-query.js'
@@ -149,9 +150,84 @@ function incrementalCutOffs(db: DatabaseSync, through: number, projections: Proj
   }))
 }
 
+function keyOf(row: ProjectionRow, key: string | undefined): string {
+  return key === undefined ? JSON.stringify(row) : key.split(',').map(column => String(row[column.trim()])).join(', ')
+}
+
 function rowsByKey(table: string, rows: ProjectionRow[]): Map<string, ProjectionRow> {
   const key = PROJECTION_KEYS[table]
-  return new Map(rows.map(row => [key === undefined ? JSON.stringify(row) : String(row[key]), row]))
+  return new Map(rows.map(row => [keyOf(row, key), row]))
+}
+
+type EventLog = Record<string, SQLOutputValue>[]
+
+const CARD_LIST_COLUMNS = ['cards', 'scope'] as const
+const ROWID_THE_ARCHIVE_RENUMBERS: Readonly<Record<string, string>> = { tasks: 'id' }
+
+function cardListOf(value: unknown): number[] {
+  if (typeof value !== 'string')
+    return []
+  try {
+    const parsed: unknown = JSON.parse(value)
+    return Array.isArray(parsed) ? parsed.map(Number) : []
+  }
+  catch {
+    return []
+  }
+}
+
+function cardsNamedBy(row: ProjectionRow): number[] {
+  const own = row.card_id === null || row.card_id === undefined ? [] : [Number(row.card_id)]
+  return [...own, ...CARD_LIST_COLUMNS.flatMap(column => cardListOf(row[column]))]
+}
+
+function namesAnArchivedCard(row: ProjectionRow, archived: ReadonlySet<number>): boolean {
+  return cardsNamedBy(row).some(card => archived.has(card))
+}
+
+type ArchivedRows = ReadonlyMap<string, ReadonlySet<string>>
+
+function archivedRowsOf(live: Projection, archived: ReadonlySet<number>): ArchivedRows {
+  return new Map(Object.entries(live).map(([table, rows]) => [table, new Set(rows.filter(row => namesAnArchivedCard(row, archived)).map(row => keyOf(row, PROJECTION_KEYS[table])))]))
+}
+
+function withoutRenumberedRowid(table: string, row: ProjectionRow): ProjectionRow {
+  const rowid = ROWID_THE_ARCHIVE_RENUMBERS[table]
+  if (rowid === undefined)
+    return row
+  const { [rowid]: _renumbered, ...kept } = row
+  return kept
+}
+
+function openCardsOnly(projection: Projection, archived: ReadonlySet<number>, archivedRows: ArchivedRows): string {
+  return JSON.stringify(Object.fromEntries(Object.entries(projection).map(([table, rows]) => {
+    const key = PROJECTION_KEYS[table]
+    const open = rows.filter(row => !namesAnArchivedCard(row, archived) && archivedRows.get(table)?.has(keyOf(row, key)) !== true)
+    return [table, open.map(row => withoutRenumberedRowid(table, row))]
+  })))
+}
+
+function openCardEvents(log: EventLog, archived: ReadonlySet<number>): EventLog {
+  return log.filter(row => row.card_id === null || !archived.has(Number(row.card_id)))
+}
+
+interface ReplayInput {
+  liveDump: string
+  log: EventLog
+  comparable: (replayDump: string) => string
+}
+
+function replayInputOf(db: DatabaseSync, snapshot: Snapshot): ReplayInput {
+  const archived: ReadonlySet<number> = new Set(BUS_CONTRACT.archivedInState(db))
+  if (archived.size === 0)
+    return { liveDump: snapshot.liveDump, log: snapshot.events, comparable: dump => dump }
+  const live = JSON.parse(snapshot.liveDump) as Projection
+  const archivedRows = archivedRowsOf(live, archived)
+  return {
+    liveDump: openCardsOnly(live, archived, archivedRows),
+    log: openCardEvents(snapshot.events, archived),
+    comparable: dump => openCardsOnly(JSON.parse(dump) as Projection, archived, archivedRows),
+  }
 }
 
 function shown(value: unknown): string {
@@ -192,7 +268,7 @@ interface Snapshot {
   liveDump: string
   through: number
   incremental: Map<string, number>
-  events: Record<string, SQLOutputValue>[]
+  events: EventLog
 }
 
 function oneSnapshot(db: DatabaseSync, projections: Projections): Snapshot {
@@ -208,26 +284,28 @@ function oneSnapshot(db: DatabaseSync, projections: Projections): Snapshot {
   }
 }
 
-export function replayDifferences(db: DatabaseSync, projections: Projections): { live: number, differences: ReplayDifference[] } {
-  const { liveDump, through, incremental, events: log } = oneSnapshot(db, projections)
+export function replayDifferences(db: DatabaseSync, projections: Projections): { live: number, replayed: number, differences: ReplayDifference[] } {
+  const snapshot = oneSnapshot(db, projections)
+  const { through, incremental } = snapshot
+  const { liveDump, log, comparable } = replayInputOf(db, snapshot)
   const live = Buffer.from(liveDump)
   const replay = openBus(':memory:')
   try {
     const insert = replay.prepare(`INSERT INTO events (${ALL_EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    for (const row of log) {
-      if (Number(row.id) <= (incremental.get(String(row.type)) ?? through) || FOLDED_ON_APPEND.has(String(row.type)))
-        insert.run(row.id, row.ts, row.type, row.actor, row.card_id, row.pr, row.head, row.dedupe_key, row.payload, row.legacy)
-    }
+    const replayed = log.filter(row => Number(row.id) <= (incremental.get(String(row.type)) ?? through) || FOLDED_ON_APPEND.has(String(row.type)))
+    for (const row of replayed)
+      insert.run(row.id, row.ts, row.type, row.actor, row.card_id, row.pr, row.head, row.dedupe_key, row.payload, row.legacy)
     reduce(replay, 'pending', projections)
-    const replayDump = projectionDump(replay)
-    const replayed = Buffer.from(replayDump)
-    if (replayed.equals(live))
-      return { live: live.length, differences: [] }
+    const replayDump = comparable(projectionDump(replay))
+    const replayBytes = Buffer.from(replayDump)
+    const counts = { live: live.length, replayed: replayed.length }
+    if (replayBytes.equals(live))
+      return { ...counts, differences: [] }
     const differences = rowDifferences(JSON.parse(liveDump) as Projection, JSON.parse(replayDump) as Projection)
     if (differences.length > 0)
-      return { live: live.length, differences }
-    const at = [...live].findIndex((byte, index) => byte !== replayed[index])
-    return { live: live.length, differences: [{ table: null, line: `differs from byte ${at === -1 ? Math.min(live.length, replayed.length) : at} (live ${live.length} bytes, replay ${replayed.length})` }] }
+      return { ...counts, differences }
+    const at = [...live].findIndex((byte, index) => byte !== replayBytes[index])
+    return { ...counts, differences: [{ table: null, line: `differs from byte ${at === -1 ? Math.min(live.length, replayBytes.length) : at} (live ${live.length} bytes, replay ${replayBytes.length})` }] }
   }
   finally {
     replay.close()
