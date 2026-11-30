@@ -1160,6 +1160,7 @@
     "scripts/tests/quality/worker-grant-machine-law.test.ts",
     "scripts/tests/release/cancel-run.test.ts",
     "scripts/tests/release/changesets.test.ts",
+    "scripts/tests/release/consumer-smoke-rerun.test.ts",
     "scripts/tests/release/consumer-smoke.test.ts",
     "scripts/tests/release/evidence.test.ts",
     "scripts/tests/release/registry.test.ts",
