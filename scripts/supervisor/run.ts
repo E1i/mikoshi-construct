@@ -13,8 +13,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { BOARD_PERIOD_MS, startBoardTimer } from '../cli/board-page.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
-import { closedWaitIds } from '../core/card-readings.js'
+import { cardsWithAState, closedWaitIds, openOwnerWaits } from '../core/card-readings.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
+import * as prs from '../core/pr-readings.js'
 import { setStepStatuses, STATUS_CONTEXT, STATUS_OFF_FILE, statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { ghApi, ghApiPost } from '../ports/github.js'
@@ -292,6 +293,16 @@ export function startBus(db: DatabaseSync, clock: () => Date): string[] {
   return busContract().inTransaction(db, () => closeWaitsOfEndedCards(db, clock().toISOString()))
 }
 
+type CardStandings = Parameters<ReturnType<typeof busContract>['archiveOf']>[1]['standings']
+
+export function cardStandings(db: DatabaseSync): ReturnType<CardStandings>[number][] {
+  const [waiting, pulls] = [new Set(openOwnerWaits(db).flatMap(wait => wait.card ?? [])), prs.all(db)]
+  return [...cardsWithAState(db)].map(([card, state]) => {
+    const own = pulls.filter(pull => pull.card_id === card)
+    return { card, state, prs: own.map(pull => pull.pr), openPr: own.some(pull => pull.state === 'open'), openWait: waiting.has(card) }
+  })
+}
+
 async function main(): Promise<number> {
   const busPath = busContract().defaultPath()
   const lock = holdRunLock(busPath, psList())
@@ -299,13 +310,15 @@ async function main(): Promise<number> {
     console.error(lock.stderr.join('\n'))
     return lock.exitCode
   }
+  busContract().convertBusAtStart(busPath, { prefix: PREFIX }).forEach(line => console.log(line))
   const db = openComposedBus(busPath)
   recordOwnStart(db, 'run')
   const closed = startBus(db, () => new Date())
   if (closed.length > 0)
     console.log(`${PREFIX}closed the owner waits of ended cards: ${closed.join(', ')}`)
   const spool = new GateRunSpool(db, gateRunSpoolPlaces(process.env, busPath, process.cwd()), PREFIX)
-  const { busTick } = composeBusTick(db, busPath, ghApi(process.cwd()), ghApiPost(process.cwd()), () => new Date(), os.homedir(), () => spool.step(), 'own-thread')
+  const archive = busContract().archiveOf(busPath, { db, standings: cardStandings, now: () => Date.now(), prefix: PREFIX })
+  const { busTick } = composeBusTick(db, busPath, ghApi(process.cwd()), ghApiPost(process.cwd()), () => new Date(), os.homedir(), () => [...spool.step(), ...archive.step()], 'own-thread')
   const reducer = startReducerLoop(busPath, os.homedir())
   const board = startBoardThread(db, busPath)
   console.log(`${PREFIX}${busPath}, shadow mode: the reducer with the window requests every ${REDUCER_PERIOD_MS / 1000} s on its own connection in its own thread; NetWatch, the queues and the ${STATUS_CONTEXT} status check on each open PR head unless ${STATUS_OFF_FILE} sits beside it every ${TICK_MS / 1000} s; ${board.file} with ${board.dataFile} every ${BOARD_PERIOD_MS / 1000} s on a read-only connection in its own thread; no workers`)

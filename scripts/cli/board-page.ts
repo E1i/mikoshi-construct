@@ -31,6 +31,7 @@ import { BANNER, LORE, PLAIN_LORE } from '../../src/ui/lore.js'
 import { currentVersion } from '../../src/version.js'
 import { cardRunsOf, catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
+import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { staleLine } from '../core/bus-readings.js'
 import { outsideTouchesStops } from '../core/card-hold.js'
 import { linkedPrs } from '../core/card-readings.js'
@@ -89,10 +90,7 @@ export interface CardDetail {
   runs: RunsReading | null
 }
 
-export interface Handoff {
-  file: string
-  text: string | null
-}
+export interface Handoff { file: string, text: string | null }
 
 export interface MachineLoad {
   load: number
@@ -950,7 +948,7 @@ export function busDownText(down: BusDown): string {
 }
 
 export function busJson(db: DatabaseSync, now: Date, liveOnly = false): string {
-  const facts = busFacts(db, now)
+  const facts = BUS_CONTRACT.withArchivedCards(busFacts(db, now), db)
   const prs = linkedPrs(db)
   const events = latestCardEvents(BOARD_BUS, db, EVENTS_PER_CARD)
   return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (liveOnly ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: openTasks(BOARD_BUS, db) }, null, 2)}\n`
@@ -988,7 +986,7 @@ function contextWarnings(contexts: readonly SessionContext[], limits: EddiesLimi
 }
 
 function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute()): BoardPage {
-  const all = busFacts(db, now)
+  const all = BUS_CONTRACT.withArchivedCards(busFacts(db, now), db)
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
   const liveness = factoryLiveness(busPath, now.getTime(), BOARD_BUS.readOnly).state
   const sources: GaugeSources = { windowGauges: projectedWindowGauges(db) }

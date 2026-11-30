@@ -24,6 +24,36 @@ export function markReduced(db: DatabaseSync, table: string, through: number): v
   `).run(table, through)
 }
 
+export interface CursorProjection<S> {
+  start: () => S
+  advance: (db: DatabaseSync, state: S, after: number, through: number) => void
+}
+
+interface FoldedThrough<S> {
+  through: number
+  state: S
+}
+
+export class CursorFold<S> {
+  private readonly held = new WeakMap<DatabaseSync, FoldedThrough<S>>()
+
+  constructor(private readonly projection: CursorProjection<S>) {}
+
+  cursorOf(db: DatabaseSync): number {
+    return this.held.get(db)?.through ?? 0
+  }
+
+  of(db: DatabaseSync): S {
+    const through = lastEventId(db)
+    const was = this.held.get(db)
+    const kept = was !== undefined && was.through <= through ? was : { through: 0, state: this.projection.start() }
+    if (kept.through < through)
+      this.projection.advance(db, kept.state, kept.through, through)
+    this.held.set(db, { through, state: kept.state })
+    return kept.state
+  }
+}
+
 export function reduceProjection(db: DatabaseSync, projection: IncrementalProjection): void {
   const from = watermarkOf(db, projection.table)
   const through = lastEventId(db)
