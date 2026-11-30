@@ -80,13 +80,16 @@ describe('a hold lifts on the card its declared lift names and never on a card i
     `until #${NAMED_IN_THE_REASON} merges`,
     `hold until #${NAMED_IN_THE_REASON} is merged`,
     `do not resume until #${NAMED_IN_THE_REASON} merges and the owner re-reads it`,
-  ])('a hold with no declared lift whose reason reads %j is not released when that card merges', (reason) => {
-    for (const place of [heldBeforeTheLiftWasData, (db: DatabaseSync, text: string) => held(db, ['--reason', text])]) {
-      const db = bus()
-      place(db, reason)
-      expect(liftableHolds(db)).toEqual([])
-      expect(merged(db, NAMED_IN_THE_REASON)).toEqual([])
-      expect(cardHoldOf(db, CARD)).toBe(`card #${CARD} is held for the owner: ${reason}`)
-    }
+  ])('a hold with no declared lift whose reason reads %j is not released when that card merges, and the window can no longer place one', (reason) => {
+    const db = bus()
+    heldBeforeTheLiftWasData(db, reason)
+    expect(liftableHolds(db)).toEqual([])
+    expect(merged(db, NAMED_IN_THE_REASON)).toEqual([])
+    expect(cardHoldOf(db, CARD)).toBe(`card #${CARD} is held for the owner: ${reason}`)
+
+    const fresh = bus()
+    const context = { db: fresh, now: () => TS } as unknown as RequestContext
+    expect(holdFor(context, 1, requestOf(['hold', '--card', String(CARD), '--reason', reason])!, CARD_HELD)).toMatchObject({ done: false })
+    expect(cardHoldOf(fresh, CARD)).toBeNull()
   })
 })
