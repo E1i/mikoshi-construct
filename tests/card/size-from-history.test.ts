@@ -3,13 +3,16 @@ import type { SliceSources } from '../../src/card/grammar.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { runCommand } from 'citty'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { CARD_CLOSED } from '../../scripts/core/events.js'
 import { busCardHistory } from '../../scripts/intake/bus-intake.js'
+import { busIntakePorts } from '../../scripts/intake/intake.js'
 import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
 import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
 import { runIntake } from '../../src/commands/intake/index.js'
+import { createMain } from '../../src/program.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../..')
 const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')
@@ -19,6 +22,7 @@ const TASK = 'Change `sizeTheWork`.'
 const roots: string[] = []
 
 afterEach(() => {
+  vi.restoreAllMocks()
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
@@ -123,5 +127,67 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     finally {
       db.close()
     }
+  })
+
+  it('similarity is by the ratio of readings: a past card of twice the reading is closer than one of a tenth', () => {
+    const twice = [31, 32, 33].map(card => closed(card, 2 * CARD_TOKENS, 150, 2))
+    const tenth = [34, 35, 36].map(card => closed(card, CARD_TOKENS / 10, 5, 1))
+
+    expect(sizeFromHistory(CARD_TOKENS, [...twice, ...tenth])).toMatchObject({ size: 'L', cards: [31, 32, 33, 35, 36] })
+  })
+
+  it('a card cut into slices keeps the history line in the body of every slice it parks', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-slices-'))
+    roots.push(root)
+    const repo = path.join(root, 'repo')
+    const touches = ['scripts/core/queue.ts', 'scripts/core/inbox.ts']
+    mkdirSync(path.join(repo, 'scripts/core'), { recursive: true })
+    writeFileSync(path.join(repo, 'scripts/core/queue.ts'), 'import { inboxOf } from \'./inbox.js\'\n')
+    writeFileSync(path.join(repo, 'scripts/core/inbox.ts'), '')
+    const draft = path.join(root, 'draft.json')
+    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'] }] }))
+    const history = [601, 602, 603].map(card => closed(card, 10, 90, 2))
+    const intake = (confirm?: string) => runIntake({ draft, taken: '-', parking: path.join(root, 'parking'), dir: repo, dryRun: false, autoConfirm: false, readStdin: () => '12', events: () => {}, cardHistory: () => history, ...(confirm === undefined ? {} : { confirm }) })
+    const held = intake()
+    expect(held.status).toBe('awaiting')
+    const written = intake(held.status === 'awaiting' ? held.token : '')
+
+    expect(written.status).toBe('written')
+    const texts = written.status === 'written' ? written.cards.map(card => card.text) : []
+    expect(texts).toHaveLength(2)
+    for (const text of texts)
+      expect(text).toContain(`${HISTORY_PREFIX}size M, not S — the 3 closed cards closest to this one in reading (#601, #602, #603)`)
+  })
+
+  it('the intake command wired to the bus sizes a card from the calibration records on the bus', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'size-from-history-entry-'))
+    roots.push(root)
+    const repo = path.join(root, 'repo')
+    for (const [file, text] of [[EDDIES_FILE, EDDIES], [TOUCH, 'x'.repeat(CARD_TOKENS * CHARACTERS_PER_TOKEN)]] as const) {
+      mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
+      writeFileSync(path.join(repo, file), text)
+    }
+    const draft = path.join(root, 'draft.json')
+    writeFileSync(draft, JSON.stringify({ cards: [{ name: 'sized-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches: [TOUCH], task: TASK, witnesses: ['`pnpm run quality` is green'] }] }))
+    const taken = path.join(root, 'taken.txt')
+    writeFileSync(taken, '12')
+    const db = openBus(path.join(root, 'bus.db'))
+    for (const card of [701, 702, 703])
+      appendEvent(db, { ts: new Date().toISOString(), type: CARD_CLOSED, actor: 'worker:close:c', cardId: card, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${card}`, payload: { verification: 'run', calibration: closed(card, CARD_TOKENS, 90, 2) }, legacy: false })
+    const written: string[] = []
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk))
+      return true
+    })
+    const previousExit = process.exitCode
+    try {
+      await runCommand(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--plain', '--dir', repo, '--parking', path.join(root, 'parking'), '--dry-run', '--draft', draft, '--taken', taken] })
+    }
+    finally {
+      process.exitCode = previousExit
+      db.close()
+    }
+
+    expect(written.join('')).toContain(`${HISTORY_PREFIX}size M, not S — the 3 closed cards closest to this one in reading (#701, #702, #703) took a median of 90 minutes and 2 rounds`)
   })
 })
