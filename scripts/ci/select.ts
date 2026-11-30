@@ -1,17 +1,12 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CiRuns } from '../ports/ci-reading.js'
 import type { BaseText, Graph, Run } from './layers.js'
 import type { TestWeights } from './shard.js'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, readFileSync } from 'node:fs'
+import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { readBodyCard } from '../../src/card/grammar.js'
 import { repositoryRoot } from '../core/built-entry.js'
-import { cardBodyText } from '../core/card-bodies.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { openDatabase } from '../core/sqlite.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { selectRun, windowGate } from './layers.js'
@@ -170,28 +165,6 @@ export function budgetPlan(tests: readonly string[], always: readonly string[], 
 
 export function readTestWeights(root: string = REPO_ROOT): TestWeights {
   return JSON.parse(readFileSync(path.join(root, WEIGHTS_PATH), 'utf8')) as TestWeights
-}
-
-function sizeOfCardIn(db: DatabaseSync, card: number): string | undefined {
-  const text = cardBodyText(db, card)
-  const parsed = text === null ? null : readBodyCard(text)
-  return parsed?.kind === 'card' ? parsed.card.size : undefined
-}
-
-export function cardSizeOf(card: number, busPath: string = defaultBusPath()): string | undefined {
-  if (!existsSync(busPath))
-    return undefined
-  let db: DatabaseSync | undefined
-  try {
-    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-    return sizeOfCardIn(db, card)
-  }
-  catch {
-    return undefined
-  }
-  finally {
-    db?.close()
-  }
 }
 
 function windowMain(): void {

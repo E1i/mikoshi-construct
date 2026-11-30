@@ -1,4 +1,5 @@
 import type { SpawnSyncReturns } from 'node:child_process'
+import type { DatabaseSync } from 'node:sqlite'
 import type { LayerMap } from '../core/layer-map.js'
 import type { BranchCardRuns, BranchTests, CardLayers } from './card-runs.js'
 import type { MutationGate } from './gate-mutations.js'
@@ -13,10 +14,14 @@ import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { readBodyCard } from '../../src/card/grammar.js'
 import { testFoldersOfLayers } from '../cli/check-catalog.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
+import { cardBodyText } from '../core/card-bodies.js'
+import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { readLayerMap } from '../core/layer-map.js'
 import { pnpmCommand } from '../core/owner-commands.js'
+import { openDatabase } from '../core/sqlite.js'
 import { withinTouches } from '../policy/touch-scope.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
@@ -26,7 +31,7 @@ import { GATE_RUN_SPOOL, modeOfArgs, recordGateRun, sourceOf, touchesModuleFiles
 import { isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sessionRun, touchesShared } from './layers.js'
 import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
-import { baseTextOf, budgetPlan, cardSizeOf, cruise, hasSessionBudget, lastGreenMain, readTest, readTestWeights, runSummary, SESSION_BUDGET_SECONDS } from './select.js'
+import { baseTextOf, budgetPlan, cruise, hasSessionBudget, lastGreenMain, readTest, readTestWeights, runSummary, SESSION_BUDGET_SECONDS } from './select.js'
 import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.js'
 import { outcomesOf, testKey } from './vitest-report.js'
 
@@ -58,6 +63,28 @@ export function testsOfBranch(graph: Graph, folders: BranchTests['folders']): Br
 }
 
 export type BranchCard = Extract<BranchCardRuns, { kind: 'card' }> & { size?: string }
+
+function sizeOfCardIn(db: DatabaseSync, card: number): string | undefined {
+  const text = cardBodyText(db, card)
+  const parsed = text === null ? null : readBodyCard(text)
+  return parsed?.kind === 'card' ? parsed.card.size : undefined
+}
+
+export function cardSizeOf(card: number, busPath: string = defaultBusPath()): string | undefined {
+  if (!existsSync(busPath))
+    return undefined
+  let db: DatabaseSync | undefined
+  try {
+    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    return sizeOfCardIn(db, card)
+  }
+  catch {
+    return undefined
+  }
+  finally {
+    db?.close()
+  }
+}
 
 function cardOfBranch(read: Git, graph: Graph): BranchCard | null {
   const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), undefined, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
