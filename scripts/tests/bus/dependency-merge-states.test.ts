@@ -108,7 +108,7 @@ function outcomeOf(result: ReturnType<UpdateExecutor['update']>): string {
 
 describe('the settled update that stands in for a dependency-due update', () => {
   it('an update settled on another head of the PR after the dependency merge leaves this head due', () => {
-    const bench = openDependent([DEPENDENCY])
+    const bench = openDependent([DEPENDENCY], { review: 'success' })
     closeTheDependency(bench, true)
     completeTask(bench.db, cardTransitions(), now(bench), leasedUpdate(bench, OTHER_HEAD)!, [])
 
@@ -268,10 +268,10 @@ type DependencyState = 'merged' | 'open' | 'closed unmerged' | 'two dependencies
 
 const PR_STATES: Record<PrState, { pull: Partial<FakePull>, answerInFlight: boolean }> = {
   behind: { pull: { mergeable_state: 'behind', review: 'success', required: 'success' }, answerInFlight: false },
-  blocked: { pull: { mergeable_state: 'blocked' }, answerInFlight: false },
+  blocked: { pull: { mergeable_state: 'blocked', review: 'success' }, answerInFlight: false },
   clean: { pull: { mergeable_state: 'clean', review: 'success', required: 'success' }, answerInFlight: false },
   unstable: { pull: { mergeable_state: 'unstable', review: 'success', required: 'success' }, answerInFlight: false },
-  dirty: { pull: { mergeable_state: 'dirty' }, answerInFlight: false },
+  dirty: { pull: { mergeable_state: 'dirty', review: 'success' }, answerInFlight: false },
   conflict: { pull: { mergeable_state: 'dirty' }, answerInFlight: true },
 }
 

@@ -168,7 +168,7 @@ describe('a generated file the update rebuilds is no overlap at launch', () => {
     const bench = liveBench()
     const text = `card: #${cardId} task-${cardId} [implement/construct/S/cheap/owner] · depends — · blocks —\nbranch: ${second.branch}\ntouches: ${OWN}, ${MODULE_FILES}\nwho: shift\n\ndo ${cardId}\n`
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { text, textSha: textSha(text), lane: null, decision: 'owner', contour: 'cheap', depends: [] }, legacy: false })
-    bench.gitHub.open({ number: pr, head: second.head, mergeable_state: 'dirty' })
+    bench.gitHub.open({ number: pr, head: second.head, mergeable_state: 'dirty', review: 'success' })
     bench.tick()
     detectUpdate(bench)
     const rebuilds: (readonly string[])[] = []
