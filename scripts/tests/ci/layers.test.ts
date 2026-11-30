@@ -93,6 +93,25 @@ function recordedViolations(): string[] {
   return recorded.map(violation => `${violation.rule.name} ${violation.from} -> ${violation.to}`)
 }
 
+function scriptsImportedBySrc(): Set<string> {
+  const run = spawnSync(process.execPath, [DEPCRUISE, '--config', LAYER_CONFIG, '--output-type', 'json', 'src'], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+  if (run.stdout === '')
+    throw new Error(`depcruise printed no result: ${run.stderr}`)
+  const result = JSON.parse(run.stdout) as { modules: { source: string, dependencies: { resolved: string }[] }[] }
+  return new Set(result.modules
+    .filter(module => module.source.startsWith('src/'))
+    .flatMap(module => module.dependencies.map(dependency => dependency.resolved))
+    .filter(resolved => resolved.startsWith('scripts/')))
+}
+
+function scriptFiles(): string[] {
+  return readdirSync(path.join(REPO_ROOT, 'scripts'), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith('.ts'))
+    .map(entry => path.posix.join(path.relative(REPO_ROOT, entry.parentPath).split(path.sep).join('/'), entry.name))
+    .filter(file => !file.startsWith('scripts/tests/'))
+    .sort()
+}
+
 function nodeShapedFiles(): string[] {
   const found: string[] = []
   for (const entry of readdirSync(path.join(REPO_ROOT, 'scripts'), { recursive: true, withFileTypes: true })) {
@@ -192,6 +211,15 @@ describe('the layer rules of the contours hold over scripts and src', () => {
 
   it('lets the product import the named core files and the owner channel', () => {
     expect(violationsOf([['src/cli.ts', 'scripts/core/events.ts', 'scripts/core/factory-paths.ts', 'scripts/owner/channel.ts']], 'src', 'scripts')).toEqual({ status: 0, violations: [] })
+  }, CRUISE_TIMEOUT_MS)
+
+  it('the script files the product may import are exactly the ones it imports', async () => {
+    const rule = (await configuredRules()).find(candidate => candidate.name === 'src-imports-no-script')!
+    const admitting = [rule.to.pathNot ?? []].flat().map(pattern => new RegExp(pattern))
+    const admitted = scriptFiles().filter(file => admitting.some(pattern => pattern.test(file)))
+    const imported = scriptsImportedBySrc()
+    expect(admitted.length).toBeGreaterThan(0)
+    expect(admitted.filter(file => !imported.has(file))).toEqual([])
   }, CRUISE_TIMEOUT_MS)
 
   it('refuses an import from the core contour into the owner scripts or the commands', () => {
