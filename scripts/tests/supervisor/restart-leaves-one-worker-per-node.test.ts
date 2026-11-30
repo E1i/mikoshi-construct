@@ -15,7 +15,7 @@ import { keyOf, QUEUE_ACTOR, queueTask } from '../../core/queue.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { cardTransitions } from '../../supervisor/composition.js'
-import { DRAIN_WHY, GenerationHandover, supersededProcesses } from '../../supervisor/generation-handover.js'
+import { DRAIN_WHY, GenerationHandover, recordRestarted, supersededProcesses } from '../../supervisor/generation-handover.js'
 import { recordedWorkers } from '../../supervisor/recorded-worker.js'
 import { signalLog } from '../../supervisor/signal-sent.js'
 import { livesIn } from '../../supervisor/supervisor.js'
@@ -222,6 +222,7 @@ describe('a restart leaves exactly one process per node', () => {
     const db = bus()
     const live = new LiveTable()
     started(db, live, oldActor('update'), oldPid('update'), OLD_GENERATION, OLD_STARTED)
+    recordRestarted(db, NEW_STARTED, NEW_GENERATION)
     expect(refusedForAHeldQueue(db, iso(NOW), 'update', newStarter('update'), live.identityOf)).toContain(oldActor('update'))
 
     const { step, stopped } = handover(db, live, true)
