@@ -117,6 +117,23 @@ describe('a window hold until #N merges carries its lift as data and the sweep l
     expect(launchState(db)).toBe('withdrawn')
   })
 
+  it('a hold that names its merge only in the reason is refused, in every wording of the merge', () => {
+    for (const wording of ['merges', 'is merged', 'has merged']) {
+      const db = bus()
+      sequence += 1
+      const payload = requestOf(['hold', '--card', String(CARD), '--reason', `hold until #${BLOCKER} ${wording}`])
+      const executed = holdFor({ db, now: () => TS } as unknown as RequestContext, sequence, payload!, CARD_HELD)
+      expect(executed, wording).toMatchObject({ done: false, why: expect.stringContaining(`--until-merged #${BLOCKER}`) })
+      expect(cardHoldOf(db, CARD), wording).toBeNull()
+    }
+  })
+
+  it('a takeover that carries a card-merged lift is not a liftable owner hold', () => {
+    const db = bus()
+    appendEvent(db, { ts: TS, type: CARD_HELD, actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `fixture:${CARD_HELD}:takeover`, payload: { reason: 'the window takes it over', takeover: 'window', lift: { on: ['card-merged'], card: BLOCKER } }, legacy: false })
+    expect(liftOfTheHold(db)).toBeNull()
+  })
+
   it('a hold placed again after the lift is not lifted by the merge that lifted the first', () => {
     const db = bus()
     held(db, ['--reason', 'the owner waits for the cut', '--until-merged', `#${BLOCKER}`])

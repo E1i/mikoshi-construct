@@ -4,11 +4,21 @@ import { heldLiftOf, releaseHoldAndQueueAgain } from '../../core/card-hold.js'
 import { appendEvent, CARD_HELD, CARD_RELEASED, cardIdOf, holdThatStays, inTransaction, QUEUE_ACTOR, withdrawQueuedTasksOfHeldCard } from './reach.js'
 import { text } from './request.js'
 
+const UNTIL_A_CARD_MERGES = /\buntil\s+#(\d+)\s+(?:merges|is merged|has merged)\b/i
+
+function mergeNamedOnlyInText(reason: string | null, untilMerged: number | null): string | null {
+  const named = reason === null || untilMerged !== null ? null : UNTIL_A_CARD_MERGES.exec(reason)
+  return named === null ? null : `#${named[1]}`
+}
+
 export function holdFor(context: RequestContext, request: number, payload: RequestPayload, type: typeof CARD_HELD | typeof CARD_RELEASED): Executed {
   const cardId = cardIdOf(payload.card)
   const reason = text(payload.reason)
   if (cardId === null || (type === CARD_HELD && reason === null))
     return { done: false, why: type === CARD_HELD ? 'hold needs a card and the reason the owner holds it' : 'release names no card' }
+  const textOnly = type === CARD_HELD ? mergeNamedOnlyInText(reason, cardIdOf(payload.untilMerged)) : null
+  if (textOnly !== null)
+    return { done: false, why: `hold #${cardId} names until ${textOnly} merges only in its reason, and nothing lifts a reason; hold again with --until-merged ${textOnly}` }
   const ts = context.now()
   const dedupeKey = `${type}:request-${request}`
   const { requeued, withdrawn } = inTransaction(context.db, () => {

@@ -23,6 +23,7 @@ export function withReadOnlyBus<T>(open: BusOpener, busPath: string, read: (db: 
 
 export const WATERMARKS = 'projection_watermarks'
 export const IN_ORDER_MARK = 'snapshot'
+export const DIRTY_ROWS = 'projection_dirty'
 
 interface Mark {
   mark: string

@@ -114,6 +114,26 @@ describe('an owner answer to a witness-downgrade wait', () => {
     expect(decisionWords(at)[0]).toContain(downgradeAction(CARD, WITNESS, ADMITTED))
   })
 
+  it.each(['Да', 'Yes', 'OK', 'Можно', 'да!', 'ok.', 'можно)', 'Да, можно!', 'go ahead', 'go  ahead', 'Go ahead.'])('a plain yes as typed (%s) lifts the downgrade', (words) => {
+    const at = room()
+    const wait = downgradeWait(at)
+
+    expect(answer(at, words).kind).toBe('done')
+
+    expect(stateOf(at, wait)).toBe('closed')
+    expect(allowed(at)).toBe(true)
+    expect(decisionWords(at)).toEqual([`${wait}: ${downgradeAction(CARD, WITNESS, ADMITTED)} — the owner's words: ${words}`])
+  })
+
+  it('a waiting that carries an empty action opens no wait, so no answer can join it into an allowance', () => {
+    const at = room()
+    appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:empty`, payload: { reason: WITNESS_DOWNGRADE, witnesses: [WITNESS], actions: [downgradeAction(CARD, WITNESS, ADMITTED), ''], bodySha: 'empty' }, legacy: false })
+    reduce(at.bench.db, 'pending', busProjections())
+
+    expect(openWaitsOfCard(at.bench.db, CARD)).toEqual([])
+    expect(allowed(at)).toBe(false)
+  })
+
   it.each(['нет', 'no, keep the witness', 'не разрешаю', 'нельзя', 'keep the witness', 'не нужно', 'не стоит', 'оставь свидетель', 'don\'t', 'подожди', 'да, но не сейчас', 'yes, but wait for #2494', 'да, оставим свидетель', 'ок, оставить как есть', 'ok, leave the witness as it is', 'ok, skip it', 'давай отменим', 'хорошо, отложим', 'yes — don’t lower it', 'ok, I won’t allow it', 'да, но', 'обсудим', 'спроси ревьюера', 'обсудим, да'])('an answer that is not a plain yes (%s) closes the wait and lifts nothing', (words) => {
     const at = room()
     const wait = downgradeWait(at)

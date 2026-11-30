@@ -144,6 +144,7 @@
     "src/commands/board/view.ts"
   ],
   "bus": [
+    "scripts/core/archive.ts",
     "scripts/core/bus-adapter.ts",
     "scripts/core/bus-history.ts",
     "scripts/core/bus-readings.ts",
@@ -375,6 +376,7 @@
     "scripts/tests/bus/answer-worker-ebadf.test.ts",
     "scripts/tests/bus/answerer.test.ts",
     "scripts/tests/bus/answerfault.test.ts",
+    "scripts/tests/bus/archived-card-holds-no-launch.test.ts",
     "scripts/tests/bus/attachdefaults.test.ts",
     "scripts/tests/bus/autonomy-rounds-queue.test.ts",
     "scripts/tests/bus/autonomy-rounds.test.ts",
@@ -838,6 +840,7 @@
     "scripts/tests/core/last-event-id-one-home.test.ts",
     "scripts/tests/core/layer-map-one-answer.test.ts",
     "scripts/tests/core/layer-map.test.ts",
+    "scripts/tests/core/live-bus-archive.test.ts",
     "scripts/tests/core/merged-card-end.test.ts",
     "scripts/tests/core/node-refuses-a-held-queue.test.ts",
     "scripts/tests/core/owner-commands.test.ts",
@@ -1235,6 +1238,7 @@
     "scripts/tests/wait-for.test.ts",
     "scripts/tests/wait-for.ts",
     "scripts/tests/window/amend-takes-the-bus-contract.test.ts",
+    "scripts/tests/window/hold-until-merged-request.test.ts",
     "scripts/tests/window/merge-through-the-bus.test.ts",
     "scripts/tests/window/owner-answer-moves-the-card.test.ts",
     "scripts/tests/window/owner-merge-refusal.test.ts",

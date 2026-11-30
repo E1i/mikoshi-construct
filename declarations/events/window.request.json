@@ -35,6 +35,7 @@
     "text",
     "title",
     "touches",
-    "until"
+    "until",
+    "untilMerged"
   ]
 }
