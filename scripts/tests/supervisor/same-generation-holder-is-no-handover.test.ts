@@ -11,6 +11,7 @@ import { QUEUE_HELD, queueHeldByGeneration, refusedForAHeldQueue } from '../../c
 import { BusRead } from '../../ports/bus-read.js'
 import { reviewLaunch } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
+import { recordRestarted } from '../../supervisor/generation-handover.js'
 import { recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 
@@ -107,9 +108,10 @@ describe('a live holder of the generation the supervisor hands is no handover', 
     expect(queueHeldAlarms(db)).toBe(0)
   })
 
-  it('a holder of an older generation keeps the refusal and the alarm', () => {
+  it('a holder of an older generation keeps the refusal and the alarm once a restart onto other code is recorded after it started', () => {
     const db = bus()
     holderRunning(db, OLDER)
+    recordRestarted(db, HOLDER_STARTED, HANDED)
     expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
     const supervised = superviseTheUpdateQueue(db)
     expect(supervised.starts).toBeGreaterThan(1)
