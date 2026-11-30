@@ -5,6 +5,8 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { busProjections, pullRequests } from '../supervisor/composition.js'
+import { BUS_CONTRACT } from './bus-adapter.js'
+import { archivePathOf } from './bus-path.js'
 import { CARD_FOLDED_ON_APPEND } from './card-automaton.js'
 import { defaultBusPath, openBus } from './db.js'
 import { EITHER_JOURNAL, eventLog, events } from './events-query.js'
@@ -149,9 +151,55 @@ function incrementalCutOffs(db: DatabaseSync, through: number, projections: Proj
   }))
 }
 
+function keyOf(row: ProjectionRow, key: string | undefined): string {
+  return key === undefined ? JSON.stringify(row) : key.split(',').map(column => String(row[column.trim()])).join(', ')
+}
+
 function rowsByKey(table: string, rows: ProjectionRow[]): Map<string, ProjectionRow> {
   const key = PROJECTION_KEYS[table]
-  return new Map(rows.map(row => [key === undefined ? JSON.stringify(row) : String(row[key]), row]))
+  return new Map(rows.map(row => [keyOf(row, key), row]))
+}
+
+interface ArchivedHistory {
+  cards: ReadonlySet<number>
+  events: Snapshot['events']
+}
+
+const NO_ARCHIVED_HISTORY: ArchivedHistory = { cards: new Set(), events: [] }
+
+function busFileOf(db: DatabaseSync): string | null {
+  const file = (db.prepare(`SELECT file FROM pragma_database_list WHERE name = 'main'`).get() as { file: string } | undefined)?.file
+  return file === undefined || file === '' ? null : file
+}
+
+function archivedHistoryOf(db: DatabaseSync): ArchivedHistory {
+  const cards = new Set(BUS_CONTRACT.archivedInState(db))
+  const busFile = busFileOf(db)
+  if (cards.size === 0 || busFile === null)
+    return NO_ARCHIVED_HISTORY
+  const archive = BUS_CONTRACT.openReadOnly(archivePathOf(busFile))
+  try {
+    return { cards, events: eventLog(archive) }
+  }
+  finally {
+    archive.close()
+  }
+}
+
+function openCardsOnly(dump: string, archived: ReadonlySet<number>): string {
+  if (archived.size === 0)
+    return dump
+  const projection = JSON.parse(dump) as Projection
+  return JSON.stringify(Object.fromEntries(Object.entries(projection).map(([table, rows]) => [table, rows.filter(row => !archived.has(Number(row.card_id)))])))
+}
+
+function withArchivedHistory(live: Snapshot['events'], archived: Snapshot['events']): Snapshot['events'] {
+  if (archived.length === 0)
+    return live
+  const byId = new Map(archived.map(row => [Number(row.id), row]))
+  for (const row of live)
+    byId.set(Number(row.id), row)
+  return [...byId.values()].sort((a, b) => Number(a.id) - Number(b.id))
 }
 
 function shown(value: unknown): string {
@@ -209,7 +257,11 @@ function oneSnapshot(db: DatabaseSync, projections: Projections): Snapshot {
 }
 
 export function replayDifferences(db: DatabaseSync, projections: Projections): { live: number, differences: ReplayDifference[] } {
-  const { liveDump, through, incremental, events: log } = oneSnapshot(db, projections)
+  const snapshot = oneSnapshot(db, projections)
+  const archived = archivedHistoryOf(db)
+  const { through, incremental } = snapshot
+  const log = withArchivedHistory(snapshot.events, archived.events)
+  const liveDump = openCardsOnly(snapshot.liveDump, archived.cards)
   const live = Buffer.from(liveDump)
   const replay = openBus(':memory:')
   try {
@@ -219,7 +271,7 @@ export function replayDifferences(db: DatabaseSync, projections: Projections): {
         insert.run(row.id, row.ts, row.type, row.actor, row.card_id, row.pr, row.head, row.dedupe_key, row.payload, row.legacy)
     }
     reduce(replay, 'pending', projections)
-    const replayDump = projectionDump(replay)
+    const replayDump = openCardsOnly(projectionDump(replay), archived.cards)
     const replayed = Buffer.from(replayDump)
     if (replayed.equals(live))
       return { live: live.length, differences: [] }
