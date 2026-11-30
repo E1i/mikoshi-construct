@@ -840,6 +840,7 @@
     "scripts/tests/core/merged-card-end.test.ts",
     "scripts/tests/core/node-refuses-a-held-queue.test.ts",
     "scripts/tests/core/owner-commands.test.ts",
+    "scripts/tests/core/payload-parse-one-home.test.ts",
     "scripts/tests/core/pr-order.test.ts",
     "scripts/tests/core/projection-stale.test.ts",
     "scripts/tests/core/repo-root.test.ts",
