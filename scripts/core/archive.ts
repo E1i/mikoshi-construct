@@ -190,7 +190,7 @@ export function autoVacuumOf(db: DatabaseSync): number {
 export function reclaimSpace(db: DatabaseSync): void {
   if (autoVacuumOf(db) === INCREMENTAL_VACUUM)
     db.exec('PRAGMA incremental_vacuum;')
-  db.exec('PRAGMA wal_checkpoint(PASSIVE);')
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE);')
 }
 
 export const FREE_DISK_FACTOR = 2
@@ -256,21 +256,52 @@ export function convertBusAtStart(busPath: string, given: Partial<ConversionPart
   }
 }
 
-export function archiveClosedCards(db: DatabaseSync, archiveFile: string, standings: CardStandings, nowMs: number, graceMs: number = ARCHIVE_GRACE_MS): ArchiveCount {
-  const cards = closedCardsToArchive(db, standings, nowMs, graceMs)
-  if (cards.length === 0)
-    return { cards: 0, events: 0 }
+export interface ArchiveChunk extends ArchiveCount {
+  waiting: number
+}
+
+function eventsPerCard(db: DatabaseSync, cards: readonly ClosedCard[]): Map<number, number> {
+  const rows = db.prepare('SELECT card_id, count(*) AS n FROM main.events WHERE card_id IN (SELECT value FROM json_each(?)) GROUP BY card_id').all(JSON.stringify(cards.map(card => card.card))) as { card_id: number, n: number }[]
+  return new Map(rows.map(row => [Number(row.card_id), Number(row.n)]))
+}
+
+function withinEventBudget(db: DatabaseSync, cards: readonly ClosedCard[], eventBudget: number): ClosedCard[] {
+  if (!Number.isFinite(eventBudget))
+    return [...cards]
+  const sizes = eventsPerCard(db, cards)
+  const taken: ClosedCard[] = []
+  let spent = 0
+  for (const card of cards) {
+    const size = sizes.get(card.card) ?? 0
+    if (taken.length > 0 && spent + size > eventBudget)
+      break
+    taken.push(card)
+    spent += size
+  }
+  return taken
+}
+
+export function archiveClosedCardsInChunk(db: DatabaseSync, archiveFile: string, standings: CardStandings, nowMs: number, eventBudget: number, graceMs: number = ARCHIVE_GRACE_MS): ArchiveChunk {
+  const closed = closedCardsToArchive(db, standings, nowMs, graceMs)
+  if (closed.length === 0)
+    return { cards: 0, events: 0, waiting: 0 }
+  const cards = withinEventBudget(db, closed, eventBudget)
   db.prepare(`ATTACH DATABASE ? AS ${ARCHIVE_SCHEMA}`).run(archiveFile)
   try {
     db.exec(ARCHIVE_EVENTS)
     chooseMoving(db, cards)
     const events = inTransaction(db, () => copyIntoArchive(db, cards, new Date(nowMs).toISOString()))
     inTransaction(db, () => deleteFromLive(db))
-    return { cards: cards.length, events }
+    return { cards: cards.length, events, waiting: closed.length - cards.length }
   }
   finally {
     db.exec(`DETACH DATABASE ${ARCHIVE_SCHEMA}`)
   }
+}
+
+export function archiveClosedCards(db: DatabaseSync, archiveFile: string, standings: CardStandings, nowMs: number, graceMs: number = ARCHIVE_GRACE_MS): ArchiveCount {
+  const { cards, events } = archiveClosedCardsInChunk(db, archiveFile, standings, nowMs, Number.POSITIVE_INFINITY, graceMs)
+  return { cards, events }
 }
 
 function readArchive<T>(archiveFile: string, read: (archive: DatabaseSync) => T, none: T): T {
@@ -340,7 +371,10 @@ export interface ArchiveParts {
   prefix: string
   paused?: () => boolean
   reclaim?: (db: DatabaseSync) => void
+  eventsPerStep?: number
 }
+
+export const ARCHIVE_EVENTS_PER_STEP = 10_000
 
 export class BusArchive {
   private ranAt = Number.NEGATIVE_INFINITY
@@ -352,14 +386,21 @@ export class BusArchive {
     if (this.parts.paused?.() === true || nowMs - this.ranAt < ARCHIVE_EVERY_MS)
       return []
     this.ranAt = nowMs
-    let moved: ArchiveCount
+    let moved: ArchiveChunk
     try {
-      moved = archiveClosedCards(this.parts.db, this.parts.file, this.parts.standings, nowMs)
+      moved = archiveClosedCardsInChunk(this.parts.db, this.parts.file, this.parts.standings, nowMs, this.parts.eventsPerStep ?? ARCHIVE_EVENTS_PER_STEP)
     }
     catch (error) {
       return [`${this.parts.prefix}archiving closed cards into ${this.parts.file} failed: ${firstLine(error)}; the live bus keeps them and the next archive step retries`]
     }
-    return moved.cards === 0 ? [] : [`${this.parts.prefix}moved ${moved.events} events of ${moved.cards} closed cards into ${this.parts.file}; the live bus holds open cards and the cursors`, ...this.reclaimed()]
+    if (moved.waiting > 0)
+      this.ranAt = Number.NEGATIVE_INFINITY
+    return moved.cards === 0 ? [] : [this.movedLine(moved), ...this.reclaimed()]
+  }
+
+  private movedLine(moved: ArchiveChunk): string {
+    const rest = moved.waiting > 0 ? `; ${moved.waiting} more closed cards move on the next ticks, at most ${this.parts.eventsPerStep ?? ARCHIVE_EVENTS_PER_STEP} events each` : ''
+    return `${this.parts.prefix}moved ${moved.events} events of ${moved.cards} closed cards into ${this.parts.file}; the live bus holds open cards and the cursors${rest}`
   }
 
   private reclaimed(): string[] {
