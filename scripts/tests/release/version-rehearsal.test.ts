@@ -6,7 +6,7 @@ import process from 'node:process'
 import { afterAll, describe, expect, it } from 'vitest'
 import { processGit } from '../../ports/git.js'
 import { VERSION_PR_BRANCH_PREFIX } from '../../release/version-pr-guard.js'
-import { PRIVACY_STEP, rehearseVersion, VERSION_STEP, VERSIONED_TREE_TESTS } from '../../release/version-rehearsal.js'
+import { NOTHING_TO_REHEARSE, PRIVACY_STEP, rehearseVersion, VERSION_STEP, VERSIONED_TREE_TESTS } from '../../release/version-rehearsal.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const MODULES = path.join(REPO_ROOT, 'node_modules')
@@ -28,7 +28,7 @@ function changeset(summary: string): string {
   return `---\n'mikoshi-construct': patch\n---\n\n${summary}\n`
 }
 
-function fixtureRepository(summary: string, files: Record<string, string> = {}, extra: Record<string, unknown> = {}): string {
+function fixtureRepository(summary: string | null, files: Record<string, string> = {}, extra: Record<string, unknown> = {}): string {
   const root = mkdtempSync(path.join(tmpdir(), 'construct-version-rehearsal-fixture-'))
   roots.push(root)
   const scripts = (JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts
@@ -48,7 +48,7 @@ function fixtureRepository(summary: string, files: Record<string, string> = {}, 
     'docs/release-notes/index.md': '# Release notes\n',
     'templates/README.md': 'templates\n',
     'tests/fixtures/README.md': 'fixtures\n',
-    '.changeset/rehearsed-change.md': changeset(summary),
+    ...(summary === null ? {} : { '.changeset/rehearsed-change.md': changeset(summary) }),
     ...files,
   }
   for (const [file, text] of Object.entries(written)) {
@@ -138,6 +138,16 @@ describe('every pull request rehearses the version step its changesets will take
     const verdict = rehearseVersion({ root, modules: MODULES, tests: [] })
 
     expect(verdict.passed ? null : { step: verdict.step, file: verdict.file }).toEqual({ step: VERSION_STEP, file: '.changeset/rehearsed-change.md' })
+  })
+
+  it('a tree with no pending changeset passes the rehearsal with nothing to rehearse', { timeout: REHEARSAL_TIMEOUT }, () => {
+    const root = fixtureRepository(null, {}, { private: true })
+
+    const verdict = rehearseVersion({ root, modules: MODULES, tests: [] })
+
+    expect(verdict).toEqual({ passed: true, lines: [NOTHING_TO_REHEARSE] })
+    expect(readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')).toBe('# mikoshi-construct\n')
+    expect(processGit.read(root, ['worktree', 'list', '--porcelain']).match(/^worktree /gm)).toHaveLength(1)
   })
 
   it('a clean changeset passes the rehearsal', { timeout: REHEARSAL_TIMEOUT }, () => {
