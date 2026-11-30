@@ -1,11 +1,13 @@
+import type { GitOptions, GitRunner } from '../../ports/git.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { MODULE_GRAPH } from '../../contract/factory/modules.js'
-import { checkRatchet, gateNumbers, newBusTestFiles, newBusTestFilesAt, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
+import { addedSince, checkRatchet, gateNumbers, newBusTestFiles, newBusTestFilesAt, ratchetBreaks, readRatchet, renamesSince } from '../../contract/ratchet.js'
 import { gateBusRaiseAtMerge } from '../../policy/derived-files.js'
+import { processGit } from '../../ports/git.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const GATE_KEY = 'gate:bus'
@@ -129,6 +131,22 @@ describe('the bus gate', () => {
     expect(newBusTestFiles(root, { mainRefs: ['main'] })).toEqual(counted)
     const raised = { [GATE_KEY]: recorded[GATE_KEY]! + gateBusRaiseAtMerge(counted, undefined)!.by }
     expect(checkRatchet(root, raised, gateNumbers(root), { mainRefs: ['main'] })).toEqual([])
+  })
+
+  it('every git listing the count and the renames make carries a timeout, so a git that does not answer never holds CI or the bus', () => {
+    const root = branchedFrom(FIXTURE_TREE)
+    write(root, { [NEW_BUS_TEST]: REACHES_BUS })
+    commitAll(root)
+    write(root, { 'tests/untracked.test.ts': REACHES_BUS })
+    const listings: { args: string[], options: GitOptions | undefined }[] = []
+    const recording: GitRunner = { ...processGit, readOrNull: (tree, args, options) => {
+      listings.push({ args: [...args], options })
+      return processGit.readOrNull(tree, args, options)
+    } }
+    expect(addedSince(root, 'main', recording)).toEqual(new Set([NEW_BUS_TEST, 'tests/untracked.test.ts']))
+    renamesSince(root, 'main', recording)
+    expect(listings.map(listing => listing.args.slice(0, 2))).toEqual([['ls-files', '--others'], ['diff', '--name-status'], ['diff', '--name-status']])
+    expect(listings.filter(listing => !(typeof listing.options?.timeoutMs === 'number' && listing.options.timeoutMs > 0))).toEqual([])
   })
 
   it('on a shallow clone with no base the count goes red with the reason, never waits and never counts zero', () => {
