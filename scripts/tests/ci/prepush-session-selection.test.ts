@@ -16,7 +16,7 @@ import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns } from '../../nodes/answer/answer-executor.js'
+import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
 import { collectReport, TREE_GATE_RUN_SPOOL } from '../../nodes/launch/report-collect.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -84,10 +84,11 @@ function suiteOf(lines: string[], record?: Suite['record']): Suite {
   return { vitest: vi.fn((args: readonly string[]) => passing(args.filter(arg => !arg.startsWith('-')))), liveness: () => [], queue: vi.fn(async (step: () => Promise<number>) => step()), log: line => lines.push(line), ...(record === undefined ? {} : { record }) }
 }
 
-function gateRunsOn(busPath: string): number {
+function gateRunsOn(busPath: string, source?: string): number {
   const db = openBus(busPath)
   try {
-    return (db.prepare('SELECT COUNT(*) AS n FROM events WHERE type = ?').get(GATE_RUN) as { n: number }).n
+    const rows = db.prepare('SELECT payload FROM events WHERE type = ?').all(GATE_RUN) as Array<{ payload: string }>
+    return rows.filter(row => source === undefined || (JSON.parse(row.payload) as { source?: unknown }).source === source).length
   }
   finally {
     db.close()
@@ -214,7 +215,8 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     await executor.answer(lease).catch(() => null)
 
     expect(existsSync(path.join(tree, ANSWER_TREE_GATE_RUN_SPOOL))).toBe(false)
-    expect(gateRunsOn(made.busPath)).toBe(1)
+    expect(gateRunsOn(made.busPath)).toBe(2)
+    expect(gateRunsOn(made.busPath, ROUND_GATE_DECISION)).toBe(1)
   })
 
   it('a file with exactly CENTRAL_REACH readers is not central', () => {
