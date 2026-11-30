@@ -1,5 +1,5 @@
-import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_ROOT, SEAM_SOURCES } from '../../scripts/core/factory-paths.js'
-import { coreReasonOf, entryScope, FACTORY_REASON, PREFIX_SUFFIX, reaches, SECURITY_REASON, under } from '../../scripts/policy/touch-scope.js'
+import { BUS_SERVICE, FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_LISTS, FACTORY_ROOT, GENERATED_FILES, RATCHET_FILE, SEAM_SOURCES } from '../../scripts/core/factory-paths.js'
+import { coreReasonOf, entryScope, FACTORY_REASON, KNOWN_VIOLATIONS, PREFIX_SUFFIX, reaches, SECURITY_REASON, under } from '../../scripts/policy/touch-scope.js'
 
 export const RISK_LEVELS = ['R1', 'R2', 'R3', 'R4'] as const
 export const RISK_PREFIX = 'risk: '
@@ -217,6 +217,36 @@ export function riskReading(touches: readonly string[], complexitySliced: boolea
     ? []
     : [high, rest].map(side => ({ level: highest(side.map(entry => entry.level)), touches: side.map(entry => entry.touch) }))
   return { level, why, slices, capabilityDelivery: slices.length > 0 && isCapabilityDelivery(high, rest) }
+}
+
+export const FAST_LANE_FILES = 10
+const BUS_CORE_ROOTS: readonly string[] = ['scripts/core', 'scripts/nodes', 'scripts/supervisor', ...FACTORY_LISTS.busShared]
+const REGISTRIES: readonly string[] = ['declarations', KNOWN_VIOLATIONS, RATCHET_FILE.path, ...Object.values(GENERATED_FILES).map(row => row.path)]
+const BUS_CORE_REASON = 'the bus core'
+const REGISTRY_REASON = 'a registry the bus or the gate reads'
+const NO_DIFF = 'no recorded diff to read the risk from'
+
+export type FastLane = { fast: true } | { fast: false, why: string }
+
+function ordinaryReasonOf(file: string): string | null {
+  const risk = riskOf(file)
+  if (risk.level === 'R1' || risk.level === 'R2')
+    return `${risk.level}, ${risk.why}`
+  if (BUS_SERVICE.test(file) || BUS_CORE_ROOTS.some(root => under(file, root)))
+    return BUS_CORE_REASON
+  return REGISTRIES.some(root => under(file, root)) ? REGISTRY_REASON : null
+}
+
+export function fastLaneOf(files: readonly string[]): FastLane {
+  if (files.length === 0)
+    return { fast: false, why: NO_DIFF }
+  if (files.length > FAST_LANE_FILES)
+    return { fast: false, why: `${files.length} files, past the bounded scope of ${FAST_LANE_FILES}` }
+  const reached = files.flatMap((file) => {
+    const why = ordinaryReasonOf(file)
+    return why === null ? [] : [`${file}: ${why}`]
+  })
+  return reached.length === 0 ? { fast: true } : { fast: false, why: reached.join('; ') }
 }
 
 const UNSLICED_SIZE = 'XS'
