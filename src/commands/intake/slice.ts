@@ -1,8 +1,9 @@
+import type { PastCard } from '../../card/complexity.js'
 import type { Contour, Decision, Kind, Milestone, Size, SliceParent, SliceSources } from '../../card/grammar.js'
 import type { CheckedCard, Correction } from './check.js'
 import type { DraftCard, UnclearField } from './draft.js'
 import { createdPaths, withinTouches } from '../../../scripts/policy/touch-scope.js'
-import { seamLines, splitSignal, volumeLines, volumeSignal } from '../../card/complexity.js'
+import { historyLines, seamLines, splitSignal, volumeLines, volumeSignal } from '../../card/complexity.js'
 import { cardLine, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parkingFileText, parseParkingFile, WINDOW_WHO } from '../../card/parking.js'
 import { riskLines, riskReading, riskWholeReason, SLICE_PREFIX, TEST_SUFFIX } from '../../card/risk.js'
@@ -70,10 +71,11 @@ function witnessBlock(card: CheckedCard): string[] {
   return [...runs, WITNESSES_HEADING, ...card.witnesses.map(witness => `- ${witness.trim()}`)]
 }
 
-function bodyOf(card: CheckedCard, corrections: readonly Correction[], unclear: readonly UnclearField[], seam: readonly string[], risk: readonly string[]): string {
+function bodyOf(card: CheckedCard, corrections: readonly Correction[], unclear: readonly UnclearField[], seam: readonly string[], risk: readonly string[], sizing: readonly string[]): string {
   const notes = [
     ...unclear.map(entry => `${UNCLEAR_PREFIX}${entry.field} — ${entry.reason}`),
     ...corrections.map(correction => `${CORRECTED_PREFIX}${correctionText(correction)}`),
+    ...sizing,
     ...seam,
     ...(card.whole === undefined ? [] : [`${WHOLE_PREFIX}${card.whole.trim()}`]),
     ...risk,
@@ -115,7 +117,7 @@ function importNotesOf(cards: readonly CheckedCard[], numbers: readonly number[]
   }))
 }
 
-export function sliceCards(cards: readonly CheckedCard[], numbers: readonly number[], sources: SliceSources, parents: readonly (SliceParent | null)[] = []): Slice {
+export function sliceCards(cards: readonly CheckedCard[], numbers: readonly number[], sources: SliceSources, parents: readonly (SliceParent | null)[] = [], history: readonly PastCard[] = []): Slice {
   const ids = new Map(cards.map((card, index) => [card.name, numbers[index]!]))
   const reasons: string[] = []
   const depends = cards.map(card => resolve(card.depends, ids, card.name, reasons))
@@ -142,7 +144,7 @@ export function sliceCards(cards: readonly CheckedCard[], numbers: readonly numb
       blocks: sorted([...blocks[index]!, ...blockedHere]),
     })
     const split = splitSignal({ touches: card.touches, unclear: unclear.length, covering: card.covering })
-    const volume = volumeSignal(card.touches, sources, card.size, card.task)
+    const volume = volumeSignal(card.touches, sources, card.size, card.task, history)
     const volumeSlices = split.slices.length > 0 ? [] : volume.slices
     const read = riskReading(card.touches.filter(entry => !card.covering.includes(entry)), split.slices.length > 0 || volumeSlices.length > 0)
     const keptWhole = card.whole === undefined ? riskWholeReason(read, card.size) : null
@@ -173,7 +175,7 @@ export function sliceCards(cards: readonly CheckedCard[], numbers: readonly numb
       continue: card.continue ?? DEFAULT_CONTINUE,
       who,
       priority: card.priority,
-      body: bodyOf({ ...card, whole }, corrections, unclear, seam, risk),
+      body: bodyOf({ ...card, whole }, corrections, unclear, seam, risk, historyLines(volume)),
     })
     const parsed = parseParkingFile(file, text)
     if (parsed.kind === 'refused')
