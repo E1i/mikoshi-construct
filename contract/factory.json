@@ -2335,8 +2335,7 @@
         "namedIn": [
           "scripts/core/archive.ts",
           "scripts/core/bus-adapter.ts",
-          "scripts/core/bus-path.ts",
-          "scripts/core/report.ts"
+          "scripts/core/bus-path.ts"
         ],
         "owner": "scripts/core/bus-path.ts",
         "source": "owner",

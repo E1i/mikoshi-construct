@@ -5,7 +5,7 @@ import type { RunningProcess } from './bg.js'
 import process from 'node:process'
 import { appendEvent } from '../core/db.js'
 import { BOARD_ALARM, GENERATION_ENDED, RESTARTED, TASK_EXPIRED, WORKER_RETIRING, WORKER_STARTED } from '../core/events.js'
-import { generationStartedAt, HANDOVER_DEADLINE_MS, HOLDER_DEAD, HOLDER_UNPROVEN, leasedBy, QUEUE_HELD, retireHolders, WORKER_HUNG, workerRetiring } from '../core/lease.js'
+import { codeHandedSinceStart, generationStartedAt, HANDOVER_DEADLINE_MS, HOLDER_DEAD, HOLDER_UNPROVEN, leasedBy, QUEUE_HELD, retireHolders, WORKER_HUNG, workerRetiring } from '../core/lease.js'
 import { matchingEvents, UNHANDED } from '../core/node.js'
 import { QUEUE_ACTOR } from '../core/queue.js'
 import { payloadOf } from '../core/stored.js'
@@ -97,9 +97,9 @@ export function supersededProcesses(db: DatabaseSync, lives: Lives | null, hande
   const living = recordedWorkers(db).filter(worker => (WORKERS as readonly string[]).includes(nodeOf(worker.worker)) && worker.pid !== self && lives(worker))
   const claimed = heldQueueClaims(db, handed)
   const handedRuns = handed !== null && generationStartedAt(db, handed) !== null
-  const outOfHand = (generation: string): boolean => handedRuns && generation !== handed && generation !== UNHANDED
+  const outOfHand = (worker: WorkerIdentity): boolean => handedRuns && worker.generation !== handed && worker.generation !== UNHANDED && codeHandedSinceStart(db, nodeOf(worker.worker), worker)
   const newest = new Map(living.map(worker => [nodeOf(worker.worker), worker.pid]))
-  const superseded = living.filter(worker => newest.get(nodeOf(worker.worker)) !== worker.pid || ((claimed.has(worker.worker) || outOfHand(worker.generation)) && worker.generation !== handed))
+  const superseded = living.filter(worker => newest.get(nodeOf(worker.worker)) !== worker.pid || ((claimed.has(worker.worker) || outOfHand(worker)) && worker.generation !== handed))
   const byProcess = new Map<number, WorkerIdentity[]>()
   for (const worker of superseded)
     byProcess.set(worker.pid, [...byProcess.get(worker.pid) ?? [], worker])
