@@ -1,5 +1,15 @@
 # mikoshi-construct
 
+## 0.48.1
+
+### Patch Changes
+
+- [#2099](https://github.com/E1i/mikoshi-construct/pull/2099) [`1f8f595`](https://github.com/E1i/mikoshi-construct/commit/1f8f5958789e97aae4f731f69be54545e64915be) Thanks [@E1i](https://github.com/E1i)! - An answer round checks its touches at the edit. The answer node reads the session's stream as it runs: when an Edit, MultiEdit, NotebookEdit or Write lands on a path inside the card tree, or a Bash command ends and a new path has appeared in the tree, that path is judged against the card's touches, creates and concept at that moment. A path outside them stops the session at once, before any gate runs on it, and the round ends as an outside-touches stop naming the path; a path that was already pending before the session does not stop it. Every answer round now records its gate decision in the bus as one gate-run event with the source `answer-round`: the gate it ran and its outcome, `undeclared` when the tree declares no gate command, or `skipped` with the reason (the session asked the owner, ended at the context warn, ended before every gate command ran, or ended without a gate decision, such as on an outside-touches stop).
+
+- [#2098](https://github.com/E1i/mikoshi-construct/pull/2098) [`f9c8da2`](https://github.com/E1i/mikoshi-construct/commit/f9c8da2cc8e8e23c726b97d440eeee587905b757) Thanks [@E1i](https://github.com/E1i)! - Merge: the bus raises gate:bus itself when it merges a pull request, by one per new bus-reaching test file measured on the merge commit, and CI excuses exactly that count, so pull requests no longer carry the gate:bus raise and no longer wait for each other on that row; any other ratchet growth stays the owner's.
+
+- [#2121](https://github.com/E1i/mikoshi-construct/pull/2121) [`f95e16f`](https://github.com/E1i/mikoshi-construct/commit/f95e16fb23a71a8c65bd8aca3f41414d271316b1) Thanks [@E1i](https://github.com/E1i)! - The bus updates a pull request from main only when it is the next to merge: the turn of its group, with a review pass on its head or a decision past the round limit. A move of main no longer updates a pull request that is in conflict with main, or whose dependency just merged, while it is not that turn, so it gets no new head and no CI run until its turn comes.
+
 ## 0.48.0
 
 ### Minor Changes
