@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { witnessTestsOf } from '../../ci/card-runs.js'
 import { GATE_RUN_SPOOL, recordGateRun } from '../../ci/gate-runs.js'
-import { LAYERS_WHY, selectRun } from '../../ci/layers.js'
+import { LAYERS_WHY, MODULE_FILES, selectRun, sessionRun } from '../../ci/layers.js'
 import { CI_DIFF, gateRecorder, gateSelection, prepush, ROUND_FLAG, sessionRecord, testStep } from '../../ci/prepush.js'
 import { runSummary } from '../../ci/select.js'
 import { openBus } from '../../core/db.js'
@@ -244,5 +244,70 @@ describe('the session prepush runs the CI selection and records every run', () =
     const line = CARD_TEXT.split('\n')[1]!
     expect(witnessTestsOf(`${CARD_TEXT}\n${line}`)).toEqual([])
     expect(witnessTestsOf('no witnesses here')).toEqual([])
+  })
+})
+
+const REGISTRY_ROUND = 'c'.repeat(40)
+const TOUCH_SCOPE = 'scripts/policy/touch-scope.ts'
+const LADDER_PROBE = 'scripts/ladder/probe.ts'
+const LADDER_TEST = 'scripts/tests/ladder/probe.test.ts'
+const REGISTRY_WIDE_TEST = 'scripts/tests/bus/policy.test.ts'
+const REGISTRY_GRAPH: Graph = new Map<string, string[]>([
+  [TOUCH_SCOPE, []],
+  [QUEUE, [TOUCH_SCOPE]],
+  [REGISTRY_WIDE_TEST, [QUEUE]],
+  [LADDER_PROBE, []],
+  [LADDER_TEST, [LADDER_PROBE]],
+])
+const REGISTRY_BEFORE = { ladder: [] }
+const REGISTRY_AFTER = { ladder: [LADDER_PROBE] }
+
+function registryText(file: string): string {
+  if (file === MODULE_FILES)
+    return JSON.stringify(REGISTRY_AFTER)
+  return file === TOUCH_SCOPE ? `const moduleFiles = '${MODULE_FILES}'` : ''
+}
+
+describe('the prepush reads the registry base at the revision it diffs from', () => {
+  it('a round whose change is a registry edit runs the scoped selection, not the registry\'s reverse closure', async () => {
+    const base = (file: string): string | null => file === MODULE_FILES ? JSON.stringify(REGISTRY_BEFORE) : null
+    const scoped = selectRun([MODULE_FILES], REGISTRY_GRAPH, registryText, undefined, base)
+    expect(scoped.kind === 'layers' ? scoped.tests : []).not.toContain(REGISTRY_WIDE_TEST)
+    expect(sessionRun([MODULE_FILES], REGISTRY_GRAPH, registryText).run.tests).toContain(REGISTRY_WIDE_TEST)
+
+    const root = freshRoot()
+    const answers = new Map<string, string>([
+      ['status --porcelain', ` M ${MODULE_FILES}`],
+      ['rev-list --count HEAD --not --remotes=origin', '1'],
+      [[...CI_DIFF, REGISTRY_ROUND].join(' '), `${MODULE_FILES}\0`],
+      ['ls-files --others --exclude-standard -z', ''],
+      ['rev-parse HEAD', `${REGISTRY_ROUND}\n`],
+      [`show ${REGISTRY_ROUND}:${MODULE_FILES}`, JSON.stringify(REGISTRY_BEFORE)],
+    ])
+    const git = (args: readonly string[]): string => {
+      const answer = answers.get(args.join(' '))
+      if (answer === undefined)
+        throw new Error(`unexpected git ${args.join(' ')}`)
+      return answer
+    }
+    const suite = suiteOf([])
+    const parts: PrepushParts = {
+      argv: [ROUND_FLAG, REGISTRY_ROUND],
+      git,
+      ci: { successfulRunsOnMain: () => { throw new Error('a round reads no CI runs') } },
+      cruise: () => REGISTRY_GRAPH,
+      card: () => null,
+      testText: registryText,
+      exists: () => false,
+      lint: () => { throw new Error('no file to lint') },
+      suite: { vitest: suite.vitest, liveness: suite.liveness, queue: suite.queue },
+      log: () => {},
+      root,
+      busPath: path.join(root, 'missing.db'),
+    }
+    expect(await prepush(parts)).toBe(0)
+    const ran = vi.mocked(suite.vitest).mock.calls[0]![0].filter(arg => !arg.startsWith('-') && arg.endsWith('.ts'))
+    expect(ran).toEqual(scoped.kind === 'layers' ? scoped.tests : [])
+    expect(ran).not.toContain(REGISTRY_WIDE_TEST)
   })
 })

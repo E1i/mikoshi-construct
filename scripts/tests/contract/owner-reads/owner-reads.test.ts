@@ -55,8 +55,8 @@ function covers(declared: string, file: string): boolean {
   return declared.endsWith('/') ? file.startsWith(declared) : file === declared
 }
 
-function ownersOf(file: string): string[] {
-  const claims = DECLARATIONS.flatMap(declaration => declaration.exclude.some(excluded => covers(excluded, file)) ? [] : declaration.paths.filter(declared => covers(declared, file)).map(declared => ({ module: declaration.module, depth: declared.length })))
+function ownersOf(file: string, declarations: readonly ModuleDeclaration[] = DECLARATIONS): string[] {
+  const claims = declarations.flatMap(declaration => declaration.exclude.some(excluded => covers(excluded, file)) ? [] : declaration.paths.filter(declared => covers(declared, file)).map(declared => ({ module: declaration.module, depth: declared.length })))
   const nearest = Math.max(...claims.map(claim => claim.depth))
   return [...new Set(claims.filter(claim => claim.depth === nearest).map(claim => claim.module))]
 }
@@ -91,6 +91,15 @@ describe('every listed reader reads the tables of other owners only through thei
   it('each reader belongs to the module of its row, and each replay to its own', () => {
     const owned = Object.fromEntries([...Object.entries(READERS_OF_MODULE).flatMap(([module, files]) => files.map(file => [file, module])), ...Object.entries(REPLAY_TABLES).map(([file, replay]) => [file, replay.module])])
     expect(Object.fromEntries(Object.keys(owned).map(file => [file, ownersOf(file)]))).toEqual(Object.fromEntries(Object.entries(owned).map(([file, module]) => [file, [module]])))
+  })
+
+  it('a file a module excludes falls to the next module that declares it, however near the excluding one claims it', () => {
+    const declarations = [
+      { module: 'near', paths: ['scripts/near/'], exclude: ['scripts/near/left.ts'] },
+      { module: 'far', paths: ['scripts/'], exclude: [] },
+    ]
+    expect(ownersOf('scripts/near/left.ts', declarations)).toEqual(['far'])
+    expect(ownersOf('scripts/near/kept.ts', declarations)).toEqual(['near'])
   })
 
   it('a composition root belongs to no module', () => {
