@@ -28,12 +28,12 @@ interface Cruise { status: number | null, violations: string[] }
 interface Rule { name: string, from: { path: string | string[] }, to: { path: string | string[], pathNot?: string | string[] } }
 
 const CONTOUR_SAMPLES = [
-  { name: 'policy', rank: 2, file: 'scripts/policy/a.ts' },
-  { name: 'nodes', rank: 3, file: 'scripts/nodes/x/a.ts' },
-  { name: 'supervisor', rank: 4, file: 'scripts/supervisor/a.ts' },
-  { name: 'window', rank: 4, file: 'scripts/window/a.ts' },
-  { name: 'intake', rank: 4, file: 'scripts/intake/a.ts' },
-  { name: 'cli', rank: 5, file: 'scripts/cli/a.ts' },
+  { name: 'policy', rank: 0, file: 'scripts/policy/a.ts' },
+  { name: 'nodes', rank: 1, file: 'scripts/nodes/x/a.ts' },
+  { name: 'supervisor', rank: 2, file: 'scripts/supervisor/a.ts' },
+  { name: 'window', rank: 2, file: 'scripts/window/a.ts' },
+  { name: 'intake', rank: 2, file: 'scripts/intake/a.ts' },
+  { name: 'cli', rank: 3, file: 'scripts/cli/a.ts' },
 ]
 
 function depcruise(cwd: string, args: string[]): Cruise {
@@ -202,18 +202,18 @@ describe('the layer rules of the contours hold over scripts and src', () => {
     ])
   }, CRUISE_TIMEOUT_MS)
 
-  it('refuses an import from the ladder into a contour other than core and ports', () => {
+  it('refuses an import from the ladder into a ranked contour, and lets it import the unranked core and ports', () => {
     const result = violationsOf([
       ['scripts/ladder/ladder.ts', 'scripts/core/a.ts', 'scripts/ports/a.ts', 'scripts/policy/a.ts', 'scripts/nodes/x/a.ts', 'scripts/window/a.ts', 'scripts/cli/a.ts'],
       ['scripts/done/check.ts', 'scripts/supervisor/a.ts', 'scripts/intake/a.ts'],
     ], 'scripts')
     expect(result.violations.sort()).toEqual([
-      'ladder-imports-only-core-and-ports scripts/done/check.ts -> scripts/intake/a.ts',
-      'ladder-imports-only-core-and-ports scripts/done/check.ts -> scripts/supervisor/a.ts',
-      'ladder-imports-only-core-and-ports scripts/ladder/ladder.ts -> scripts/cli/a.ts',
-      'ladder-imports-only-core-and-ports scripts/ladder/ladder.ts -> scripts/nodes/x/a.ts',
-      'ladder-imports-only-core-and-ports scripts/ladder/ladder.ts -> scripts/policy/a.ts',
-      'ladder-imports-only-core-and-ports scripts/ladder/ladder.ts -> scripts/window/a.ts',
+      'ladder-imports-no-ranked-contour scripts/done/check.ts -> scripts/intake/a.ts',
+      'ladder-imports-no-ranked-contour scripts/done/check.ts -> scripts/supervisor/a.ts',
+      'ladder-imports-no-ranked-contour scripts/ladder/ladder.ts -> scripts/cli/a.ts',
+      'ladder-imports-no-ranked-contour scripts/ladder/ladder.ts -> scripts/nodes/x/a.ts',
+      'ladder-imports-no-ranked-contour scripts/ladder/ladder.ts -> scripts/policy/a.ts',
+      'ladder-imports-no-ranked-contour scripts/ladder/ladder.ts -> scripts/window/a.ts',
     ])
   }, CRUISE_TIMEOUT_MS)
 
