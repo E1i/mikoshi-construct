@@ -1,0 +1,88 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { RequestTools } from '../../window/window-requests.js'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cardHoldOf, liftableHolds } from '../../core/card-hold.js'
+import { appendEvent } from '../../core/db.js'
+import { CARD_ADMITTED, CARD_HELD, MERGE_DONE, REQUEST_REFUSED } from '../../core/events.js'
+import { queueTask } from '../../core/queue.js'
+import { reduce } from '../../core/reducer.js'
+import { busProjections, openComposedBus, orderAndShardTermTicks } from '../../supervisor/composition.js'
+import { runRequest, WindowRequests } from '../../window/window-requests.js'
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const TS = '2026-11-30T08:00:00.000Z'
+const CARD = 2487
+const BLOCKER = 2494
+
+const buses: DatabaseSync[] = []
+
+afterEach(() => {
+  for (const db of buses.splice(0))
+    db.close()
+})
+
+function bus(): DatabaseSync {
+  const db = openComposedBus(':memory:')
+  buses.push(db)
+  appendEvent(db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `fixture:${CARD}:admitted`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1' }, legacy: false })
+  queueTask(db, TS, { queue: 'launch', cardId: CARD })
+  reduce(db, 'pending', busProjections())
+  return db
+}
+
+function refuse(): never {
+  throw new Error('a hold reaches no tool')
+}
+
+const TOOLS: RequestTools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
+
+function requested(db: DatabaseSync, ...argv: string[]): ReturnType<WindowRequests['run']> {
+  const lines: string[] = []
+  expect(runRequest(['hold', '--card', String(CARD), ...argv], db, new Date(TS), 'test-session', line => lines.push(line)), lines.join('\n')).toBe(0)
+  const outcomes = new WindowRequests(db, () => new Date(TS), TOOLS, path.join(REPO_ROOT, 'no-owner-channel'), () => null, REPO_ROOT, {} as never).run()
+  reduce(db, 'pending', busProjections())
+  return outcomes
+}
+
+function merged(db: DatabaseSync, card: number): string[] {
+  appendEvent(db, { ts: TS, type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: card, pr: null, head: null, dedupeKey: `fixture:${MERGE_DONE}:${card}`, payload: {}, legacy: false })
+  reduce(db, 'pending', busProjections())
+  const lines = orderAndShardTermTicks(db, REPO_ROOT).step()
+  reduce(db, 'pending', busProjections())
+  return lines.filter(line => line.includes('hold '))
+}
+
+describe('a window hold until a card merges reaches the bus with its lift', () => {
+  it('bus:request hold --until-merged writes a card.held that lifts when the named card merges', () => {
+    const db = bus()
+    expect(requested(db, '--reason', `held until #${BLOCKER} merges`, '--until-merged', `#${BLOCKER}`)).toEqual([expect.objectContaining({ kind: 'done' })])
+    const payload = JSON.parse((db.prepare(`SELECT payload FROM events WHERE type = '${CARD_HELD}'`).get() as { payload: string }).payload) as unknown
+    expect(payload).toMatchObject({ lift: { on: ['card-merged'], card: BLOCKER } })
+    expect(liftableHolds(db).find(hold => hold.card === CARD)?.lift).toEqual({ on: ['card-merged'], card: BLOCKER })
+    expect(cardHoldOf(db, CARD)).not.toBeNull()
+
+    expect(merged(db, BLOCKER)).toEqual([expect.stringMatching(new RegExp(`hold \\d+ #${CARD} lifted: card #${BLOCKER} merged`))])
+    expect(cardHoldOf(db, CARD)).toBeNull()
+  })
+
+  it.each([
+    `until #${BLOCKER} merges`,
+    `hold until #${BLOCKER} is merged`,
+    `do not resume until #${BLOCKER} merges and the owner re-reads it`,
+  ])('a hold whose reason names until a card merges without --until-merged is refused: %j', (reason) => {
+    const db = bus()
+    const [outcome] = requested(db, '--reason', reason)
+    expect(outcome).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`--until-merged #${BLOCKER}`) })
+    expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${CARD_HELD}'`).get()).toEqual({ n: 0 })
+    expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${REQUEST_REFUSED}'`).get()).toEqual({ n: 1 })
+    expect(cardHoldOf(db, CARD)).toBeNull()
+  })
+
+  it('a hold whose reason names no merge is still placed without a lift', () => {
+    const db = bus()
+    expect(requested(db, '--reason', 'the owner holds it')).toEqual([expect.objectContaining({ kind: 'done' })])
+    expect(liftableHolds(db)).toEqual([])
+    expect(cardHoldOf(db, CARD)).not.toBeNull()
+  })
+})

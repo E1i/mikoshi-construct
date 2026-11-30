@@ -1346,7 +1346,8 @@
           "text",
           "title",
           "touches",
-          "until"
+          "until",
+          "untilMerged"
         ]
       },
       "window.request.done": {
