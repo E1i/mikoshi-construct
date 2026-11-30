@@ -1,10 +1,11 @@
+import type { SpawnSyncReturns } from 'node:child_process'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { CHANGESET_DIR, gitIn, pendingChangesets } from './changesets.js'
+import { CHANGESET_DIR, pendingChangesets } from './changesets.js'
 import { isVersionPr } from './version-pr-guard.js'
 
 export const VERSIONED_TREE_TESTS = [
@@ -14,39 +15,51 @@ export const VERSIONED_TREE_TESTS = [
   'tests/docs-pending-build.test.ts',
 ] as const
 
-export const WORKTREE_STEP = 'worktree'
+export const SNAPSHOT_STEP = 'snapshot'
 export const VERSION_STEP = 'version-packages'
 export const PRIVACY_STEP = 'privacy:check'
 export const TEST_STEP = 'vitest'
 export const OFFLINE_CHANGELOG = '@changesets/cli/changelog'
+export const GIT_STEP_MS = 60_000
+export const PACKAGE_STEP_MS = 180_000
 
 const CHANGESET_CONFIG = path.join(CHANGESET_DIR, 'config.json')
 const OUTPUT_TAIL_LINES = 40
 const VIOLATION_FILE = /^(\S+?):\d+: /m
+const SNAPSHOT_ARCHIVE = 'head.tar'
+const SNAPSHOT_IDENTITY = ['-c', 'user.name=version-rehearsal', '-c', 'user.email=version-rehearsal@example.invalid', '-c', 'commit.gpgsign=false']
+const OUTPUT_LIMIT = 1 << 28
 
 export interface RehearsalOptions {
   root: string
   modules?: string
   tests?: readonly string[]
+  progress?: (line: string) => void
+  packageStepMs?: number
 }
 
 export type RehearsalVerdict
   = | { passed: true, lines: string[] }
     | { passed: false, step: string, file: string | null, lines: string[] }
 
-interface Ran { status: number | null, output: string }
+interface Ran { status: number | null, output: string, timedOutAfter: number | null }
 
-function packageManager(cwd: string, args: readonly string[]): Ran {
-  const ran = spawnSync('pnpm', [...args], { cwd, encoding: 'utf8', env: { ...process.env, CI: 'true' } })
-  return { status: ran.status, output: ran.error?.message ?? `${ran.stdout}${ran.stderr}` }
+function ranOf(ran: SpawnSyncReturns<string>, timeoutMs: number): Ran {
+  const timedOut = (ran.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT'
+  return { status: ran.status, output: `${ran.stdout ?? ''}${ran.stderr ?? ''}${ran.error === undefined ? '' : `\n${ran.error.message}`}`, timedOutAfter: timedOut ? timeoutMs : null }
+}
+
+function command(program: string, args: readonly string[], cwd: string, timeoutMs: number): Ran {
+  const ran = spawnSync(program, [...args], { cwd, encoding: 'utf8', timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: OUTPUT_LIMIT, env: { ...process.env, CI: 'true', GIT_TERMINAL_PROMPT: '0' } })
+  return ranOf(ran, timeoutMs)
 }
 
 function tail(output: string): string[] {
   return output.trimEnd().split('\n').slice(-OUTPUT_TAIL_LINES).map(line => `  ${line}`)
 }
 
-function readOffline(worktree: string): void {
-  const file = path.join(worktree, CHANGESET_CONFIG)
+function readOffline(tree: string): void {
+  const file = path.join(tree, CHANGESET_CONFIG)
   const config = JSON.parse(readFileSync(file, 'utf8')) as { changelog?: unknown }
   writeFileSync(file, `${JSON.stringify({ ...config, changelog: OFFLINE_CHANGELOG }, null, 2)}\n`)
 }
@@ -55,26 +68,51 @@ function red(step: string, file: string | null, lines: string[]): RehearsalVerdi
   return { passed: false, step, file, lines: [`version rehearsal is red at ${step}${file === null ? '' : `, ${file}`}:`, ...lines] }
 }
 
+function failedRun(step: string, file: string | null, ran: Ran, cause = ''): RehearsalVerdict {
+  if (ran.timedOutAfter !== null)
+    return red(step, file, [`  ${step} was stopped after ${ran.timedOutAfter / 1000}s with no result; nothing in the rehearsal may wait without bound`, ...tail(ran.output)])
+  return red(step, file, [...(cause === '' ? [] : [`  ${cause}`]), ...tail(ran.output)])
+}
+
 export const NOTHING_TO_REHEARSE = `version rehearsal is green: no pending changeset under ${CHANGESET_DIR}, so there is nothing to rehearse and no ${VERSION_STEP} step ran.`
 
-function versionedTreeVerdict(worktree: string, tests: readonly string[]): RehearsalVerdict {
-  if (pendingChangesets(readdirSync(path.join(worktree, CHANGESET_DIR))).length === 0)
+function snapshotFailure(root: string, scratch: string, tree: string): Ran | null {
+  const steps: [string, readonly string[], string][] = [
+    ['git', ['-C', root, 'archive', '--format=tar', '-o', path.join(scratch, SNAPSHOT_ARCHIVE), 'HEAD'], scratch],
+    ['tar', ['-x', '-f', path.join(scratch, SNAPSHOT_ARCHIVE), '-C', tree], scratch],
+    ['git', ['init', '--quiet', '--initial-branch=main'], tree],
+    ['git', ['add', '--all'], tree],
+    ['git', [...SNAPSHOT_IDENTITY, 'commit', '--quiet', '--no-verify', '-m', 'version rehearsal of HEAD'], tree],
+  ]
+  for (const [program, args, cwd] of steps) {
+    const ran = command(program, args, cwd, GIT_STEP_MS)
+    if (ran.status !== 0)
+      return { ...ran, output: `${program} ${args.join(' ')}\n${ran.output}` }
+  }
+  return null
+}
+
+function versionedTreeVerdict(tree: string, tests: readonly string[], progress: (line: string) => void, packageStepMs: number): RehearsalVerdict {
+  if (pendingChangesets(readdirSync(path.join(tree, CHANGESET_DIR))).length === 0)
     return { passed: true, lines: [NOTHING_TO_REHEARSE] }
-  const version = packageManager(worktree, ['run', VERSION_STEP])
+  progress(`version rehearsal: ${VERSION_STEP}`)
+  const version = command('pnpm', ['run', VERSION_STEP], tree, packageStepMs)
   if (version.status !== 0)
-    return red(VERSION_STEP, null, tail(version.output))
-  const unconsumed = pendingChangesets(readdirSync(path.join(worktree, CHANGESET_DIR)))
+    return failedRun(VERSION_STEP, null, version)
+  const unconsumed = pendingChangesets(readdirSync(path.join(tree, CHANGESET_DIR)))
   if (unconsumed.length > 0)
     return red(VERSION_STEP, `${CHANGESET_DIR}/${unconsumed[0]}`, ['  the version step left these changesets unconsumed, so nothing was rehearsed:', ...unconsumed.map(file => `  ${CHANGESET_DIR}/${file}`), ...tail(version.output)])
 
-  const privacy = packageManager(worktree, ['run', PRIVACY_STEP])
+  progress(`version rehearsal: ${PRIVACY_STEP}`)
+  const privacy = command('pnpm', ['run', PRIVACY_STEP], tree, packageStepMs)
   if (privacy.status !== 0)
-    return red(PRIVACY_STEP, VIOLATION_FILE.exec(privacy.output)?.[1] ?? null, tail(privacy.output))
+    return failedRun(PRIVACY_STEP, privacy.timedOutAfter === null ? VIOLATION_FILE.exec(privacy.output)?.[1] ?? null : null, privacy)
 
   for (const test of tests) {
-    const ran = packageManager(worktree, ['exec', TEST_STEP, 'run', test])
+    progress(`version rehearsal: ${TEST_STEP} ${test}`)
+    const ran = command('pnpm', ['exec', TEST_STEP, 'run', test], tree, packageStepMs)
     if (ran.status !== 0)
-      return red(TEST_STEP, test, tail(ran.output))
+      return failedRun(TEST_STEP, test, ran)
   }
 
   return {
@@ -83,21 +121,21 @@ function versionedTreeVerdict(worktree: string, tests: readonly string[]): Rehea
   }
 }
 
-export function rehearseVersion({ root, modules = path.join(root, 'node_modules'), tests = VERSIONED_TREE_TESTS }: RehearsalOptions): RehearsalVerdict {
-  const git = gitIn(root)
+export function rehearseVersion({ root, modules = path.join(root, 'node_modules'), tests = VERSIONED_TREE_TESTS, progress = () => {}, packageStepMs = PACKAGE_STEP_MS }: RehearsalOptions): RehearsalVerdict {
   const scratch = mkdtempSync(path.join(tmpdir(), 'construct-version-rehearsal-'))
-  const worktree = path.join(scratch, 'tree')
+  const tree = path.join(scratch, 'tree')
   try {
-    if (git(['worktree', 'add', '--detach', worktree, 'HEAD']) === null)
-      return red(WORKTREE_STEP, null, [`  no worktree of HEAD could be added under ${scratch}`])
-    symlinkSync(modules, path.join(worktree, 'node_modules'), 'dir')
-    readOffline(worktree)
-    return versionedTreeVerdict(worktree, tests)
+    progress(`version rehearsal: ${SNAPSHOT_STEP} of HEAD into a one-commit repository, so the version step reads no history and fetches nothing`)
+    mkdirSync(tree)
+    const failed = snapshotFailure(root, scratch, tree)
+    if (failed !== null)
+      return failedRun(SNAPSHOT_STEP, null, failed, `no one-commit snapshot of HEAD could be made under ${scratch}`)
+    symlinkSync(modules, path.join(tree, 'node_modules'), 'dir')
+    readOffline(tree)
+    return versionedTreeVerdict(tree, tests, progress, packageStepMs)
   }
   finally {
-    git(['worktree', 'remove', '--force', worktree])
     rmSync(scratch, { recursive: true, force: true })
-    git(['worktree', 'prune'])
   }
 }
 
@@ -107,7 +145,7 @@ function main(): void {
     console.log(`${headRef} is the version pull request; its own tree is the versioned one, nothing to rehearse.`)
     return
   }
-  const verdict = rehearseVersion({ root: process.cwd() })
+  const verdict = rehearseVersion({ root: process.cwd(), progress: console.log })
   const write = verdict.passed ? console.log : console.error
   write(verdict.lines.join('\n'))
   process.exitCode = verdict.passed ? 0 : 1
