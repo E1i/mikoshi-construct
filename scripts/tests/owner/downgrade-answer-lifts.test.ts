@@ -9,7 +9,7 @@ import { downgradeAction, ownerAllowed } from '../../../src/commands/intake/admi
 import { openWaitsOfCard } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
-import { CARD_WAITING, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { CARD_WAITING, OWNER_WAIT_CLOSED, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
 import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -27,7 +27,9 @@ interface Room {
 
 const CARD = 2468
 const WITNESS = 'the owner allows lowering this witness'
+const OTHER_WITNESS = 'a second witness the card was admitted with'
 const ADMITTED = [WITNESS]
+const BOTH_ADMITTED = [WITNESS, OTHER_WITNESS]
 const rooms: { bench: MergeBench, root: string }[] = []
 
 afterEach(() => {
@@ -45,14 +47,20 @@ function room(): Room {
   return { bench, channel: path.join(root, 'owner-answers') }
 }
 
-function downgradeWait(at: Room): string {
-  const actions = [downgradeAction(CARD, WITNESS, ADMITTED)]
-  appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:sha`, payload: { reason: WITNESS_DOWNGRADE, witnesses: [WITNESS], actions, bodySha: 'sha' }, legacy: false })
+function downgradeWait(at: Room, witnesses: readonly string[] = [WITNESS], admitted: readonly string[] = ADMITTED, bodySha = 'sha'): string {
+  const actions = witnesses.map(witness => downgradeAction(CARD, witness, admitted))
+  appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:${bodySha}`, payload: { reason: WITNESS_DOWNGRADE, witnesses, actions, bodySha }, legacy: false })
   reduce(at.bench.db, 'pending', busProjections())
-  const [waiting] = events(at.bench.db, { types: [CARD_WAITING], card: CARD })
+  const waiting = events(at.bench.db, { types: [CARD_WAITING], card: CARD }).find(event => event.data?.bodySha === bodySha)
   const [open] = openWaitsOfCard(at.bench.db, CARD)
   expect(open?.id).toBe(downgradeWaitId(waiting!.id))
   return open!.id
+}
+
+function closeWait(at: Room, wait: string): void {
+  appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: OWNER_WAIT_CLOSED, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait}`, payload: { id: wait, answer: 'the card was admitted again with a new body' }, legacy: false })
+  reduce(at.bench.db, 'pending', busProjections())
+  expect(stateOf(at, wait)).toBe('closed')
 }
 
 function refuse(): never {
@@ -75,8 +83,8 @@ function stateOf(at: Room, wait: string): string {
   return (at.bench.db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(wait) as { state: string }).state
 }
 
-function allowed(at: Room): boolean {
-  return ownerAllowed(new BusDecisions(at.bench.db), CARD, [WITNESS], ADMITTED)
+function allowed(at: Room, witnesses: readonly string[] = [WITNESS], admitted: readonly string[] = ADMITTED): boolean {
+  return ownerAllowed(new BusDecisions(at.bench.db), CARD, witnesses, admitted)
 }
 
 function decisionWords(at: Room): string[] {
@@ -99,7 +107,7 @@ describe('an owner answer to a witness-downgrade wait', () => {
     expect(decisionWords(at)[0]).toContain(downgradeAction(CARD, WITNESS, ADMITTED))
   })
 
-  it.each(['нет', 'no, keep the witness', 'не разрешаю'])('an owner no (%s) closes the wait and lifts nothing', (words) => {
+  it.each(['нет', 'no, keep the witness', 'не разрешаю', 'нельзя', 'keep the witness', 'не нужно', 'не стоит', 'оставь свидетель', 'don\'t', 'подожди', 'да, но не сейчас', 'yes, but wait for #2494'])('an owner no (%s) closes the wait and lifts nothing', (words) => {
     const at = room()
     const wait = downgradeWait(at)
 
@@ -119,5 +127,38 @@ describe('an owner answer to a witness-downgrade wait', () => {
 
     expect(allowed(at)).toBe(true)
     expect(decisionWords(at)).toEqual([`${wait}: ${said}`])
+  })
+
+  it('the allowance comes from the waiting behind the open wait, not from an earlier waiting of the same card', () => {
+    const at = room()
+    closeWait(at, downgradeWait(at, [WITNESS], BOTH_ADMITTED, 'first-body'))
+    downgradeWait(at, [OTHER_WITNESS], BOTH_ADMITTED, 'second-body')
+
+    expect(answer(at, 'да').kind).toBe('done')
+
+    expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(true)
+    expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(false)
+  })
+
+  it('a plain yes to a wait that asks for two witnesses lifts both', () => {
+    const at = room()
+    downgradeWait(at, BOTH_ADMITTED, BOTH_ADMITTED)
+
+    expect(answer(at, 'yes').kind).toBe('done')
+
+    expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(true)
+    expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(true)
+  })
+
+  it('an answer that names one of the two asked allowances lifts only the one it names', () => {
+    const at = room()
+    const wait = downgradeWait(at, BOTH_ADMITTED, BOTH_ADMITTED)
+    const said = `да, ${downgradeAction(CARD, WITNESS, BOTH_ADMITTED)}`
+
+    expect(answer(at, said).kind).toBe('done')
+
+    expect(decisionWords(at)).toEqual([`${wait}: ${said}`])
+    expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(true)
+    expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(false)
   })
 })

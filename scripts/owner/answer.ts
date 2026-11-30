@@ -23,7 +23,8 @@ const A_WAIT = /^Q\d+$/
 const A_CARD = /^#?(\d+)$/
 const STOP_WORD = /^stop:\s*(\S[\s\S]*)$/i
 const TYPOGRAPHIC_QUOTES_AT_ENDS = /^[«»“”‘’\s]+|[«»“”‘’\s]+$/g
-const A_REFUSAL = /^(?:нет|no|nope|не\s+разрешаю|не\s+надо|не\s+понижать|запрещаю|отказ\p{L}*|deny|denied|refuse\p{L}*|reject\p{L}*)(?![\p{L}\d])/iu
+const A_CONSENT = /^(?:да|ага|угу|можно|ок|окей|хорошо|разрешаю|разрешено|согласен|согласна|понижай|понижайте|давай|yes|yep|yeah|ok|okay|sure|allow|allowed|approve|approved|go\s+ahead|lgtm)(?![\p{L}\d])/iu
+const A_RESERVATION = /(?<![\p{L}\d])(?:не|нет|нельзя|ни|оставь\p{L}*|подожд\p{L}*|позже|потом|пока|но|кроме|no|not|nope|never|don't|dont|keep|wait|later|hold|but|except|unless)(?![\p{L}\d])|n't(?![\p{L}\d])/iu
 const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
 
 export const USAGE = 'usage: construct-answer <Q<N>|#<card>> <the owner\'s words, quotes optional>'
@@ -69,8 +70,9 @@ function mergeWaitRefused(db: DatabaseSync, target: Target): string | null {
   return wait?.need === 'merge' && wait.pr !== null ? mergeWaitRefusal(wait.id, wait.pr) : null
 }
 
-function refusesTheDowngrade(words: string): boolean {
-  return A_REFUSAL.test(words.trim())
+function consentsToTheDowngrade(words: string): boolean {
+  const said = words.trim()
+  return A_CONSENT.test(said) && !A_RESERVATION.test(said)
 }
 
 function allowancesAsked(db: DatabaseSync, wait: OwnerWaitRow): string[] {
@@ -84,10 +86,10 @@ function allowancesAsked(db: DatabaseSync, wait: OwnerWaitRow): string[] {
 
 function downgradeAnswerWords(db: DatabaseSync, target: Target, words: string): string {
   const wait = openWaitNamed(db, target)
-  if (wait === null || refusesTheDowngrade(words))
+  if (wait === null || !consentsToTheDowngrade(words))
     return words
   const allowances = allowancesAsked(db, wait)
-  if (allowances.length === 0 || allowances.every(allowance => words.includes(allowance)))
+  if (allowances.length === 0 || allowances.some(allowance => words.includes(allowance)))
     return words
   return `${allowances.join('; ')}${OWNER_WORDS_BESIDE}${words}`
 }
