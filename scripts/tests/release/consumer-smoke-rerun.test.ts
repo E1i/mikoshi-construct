@@ -107,7 +107,7 @@ const SANDBOXED_ROLES = new Set<SmokeRole>(['launch', 'answer'])
 const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
 
 function productLikeInvocation(spec: SessionSpec): Invocation {
-  const own = spec.policy.profile === 'sandboxed' ? ['--setting-sources', 'project,local', '--settings', JSON.stringify({ sandbox: { enabled: true, network: { allowLocalBinding: true } } })] : []
+  const own = spec.policy.profile === 'sandboxed' ? ['--settings', JSON.stringify({ sandbox: { enabled: true, network: { allowLocalBinding: true } } })] : []
   return { command: 'client-bin', args: [...own, '--card'], env: {}, stdin: spec.prompt }
 }
 

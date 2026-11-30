@@ -56,8 +56,6 @@ const NEVER_RAN = 'the session never ran this command'
 
 const SECOND_CLIENT_HOSTS = ['api.openai.com', 'auth.openai.com', 'chatgpt.com', 'ab.chatgpt.com']
 
-const GITHUB_API_HOSTS = ['api.github.com']
-
 const SCP_REMOTE = /^[^@/]+@([^:/]+):/
 
 export interface SmokeSetting {
@@ -131,6 +129,11 @@ function remoteHostOf(remote: string): string {
   }
 }
 
+function apiHostsOf(remote: string): string[] {
+  const host = remoteHostOf(remote)
+  return host.length === 0 ? [] : [`api.${host}`]
+}
+
 const FIRST_STEP: Record<SmokeCapability, (role: SmokeRole, setting: SmokeSetting) => string> = {
   'browser-lab': (role, setting) => `node ${setting.browserLab} page ${setting.url} --shot ${SHOT_DIRECTORY}/${role}.png`,
   'codex-exec': (role, setting) => setting.secondClient(role),
@@ -143,10 +146,10 @@ const FIRST_STEP: Record<SmokeCapability, (role: SmokeRole, setting: SmokeSettin
 const CAPABILITY_HOSTS: Record<SmokeCapability, (setting: SmokeSetting) => readonly string[]> = {
   'browser-lab': setting => [new URL(setting.url).hostname],
   'codex-exec': () => SECOND_CLIENT_HOSTS,
-  'gh-read': () => GITHUB_API_HOSTS,
+  'gh-read': setting => apiHostsOf(setting.remote),
   'git-commit': () => [],
   'git-push': setting => [remoteHostOf(setting.remote)].filter(host => host.length > 0),
-  'pull-request': () => GITHUB_API_HOSTS,
+  'pull-request': setting => apiHostsOf(setting.remote),
 }
 
 export function sandboxHostsOf(steps: readonly SmokeStep[]): string[] {
