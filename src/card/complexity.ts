@@ -51,6 +51,26 @@ const SCRIPT_PATH = /\b(?:scripts|src)\/[\w./-]+\.[cm]?[jt]s\b/g
 const SCRIPTED_EDIT = /\b(?:replace|rename|migrate|migration|codemod|scripted)\b/i
 const COMPOUND_IDENTIFIER = /\b(?:[a-z][a-z\d]*[A-Z][\w$]*|[A-Z][a-z\d]+[A-Z][\w$]*|[A-Za-z][A-Za-z\d]*_[\w$]+)\b/g
 const LINE_BREAK = 1
+export const HISTORY_NEIGHBOURS = 5
+export const HISTORY_MINIMUM = 3
+export const HISTORY_PREFIX = 'history: '
+const HISTORY_PRINCIPLE = 'a card is sized by the measured cost, total time and rounds, of the closed cards closest to it in the reading its work names, and every closed card adds its record, so the size is refined as history grows; a person confirms the size or keeps the declared one with the reason written'
+
+export interface PastCard {
+  card: number
+  estimate: { reading: number | null }
+  readBeforeEdit: { value: number | null }
+  rounds: { value: number }
+  time?: { value: number | null }
+  costSize?: string
+}
+
+export interface HistorySize {
+  size: string
+  cards: number[]
+  minutes: number | null
+  rounds: number | null
+}
 
 interface GeneratedOutput {
   path: string
@@ -99,6 +119,7 @@ export interface VolumeVerdict {
   mixed: boolean
   unsliceable: string[]
   unclear: string[]
+  fromHistory: HistorySize | null
 }
 
 export interface TouchReading {
@@ -343,7 +364,67 @@ function packedByVolume(touches: readonly string[], characters: readonly number[
   return packed
 }
 
-export function volumeSignal(touches: readonly string[], sources: SliceSources, size: string | null = null, task: string = ''): VolumeVerdict {
+function pastReading(past: PastCard): number | null {
+  return past.estimate.reading ?? past.readBeforeEdit.value
+}
+
+function readingDistance(a: number, b: number): number {
+  return Math.abs(Math.log1p(a) - Math.log1p(b))
+}
+
+function median(values: readonly number[]): number | null {
+  const ordered = [...values].sort((a, b) => a - b)
+  return ordered.length === 0 ? null : ordered[Math.floor(ordered.length / 2)]!
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function fieldOf(record: Record<string, unknown>, key: string): Record<string, unknown> {
+  const value = record[key]
+  return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+}
+
+export function pastCardOf(calibration: unknown): PastCard | null {
+  if (typeof calibration !== 'object' || calibration === null)
+    return null
+  const record = calibration as Record<string, unknown>
+  const card = numberOrNull(record.card)
+  const rounds = numberOrNull(fieldOf(record, 'rounds').value)
+  if (card === null || rounds === null)
+    return null
+  return {
+    card,
+    estimate: { reading: numberOrNull(fieldOf(record, 'estimate').reading) },
+    readBeforeEdit: { value: numberOrNull(fieldOf(record, 'readBeforeEdit').value) },
+    rounds: { value: rounds },
+    time: { value: numberOrNull(fieldOf(record, 'time').value) },
+    ...(typeof record.costSize === 'string' ? { costSize: record.costSize } : {}),
+  }
+}
+
+export function sizeFromHistory(tokens: number, history: readonly PastCard[]): HistorySize | null {
+  const measured = history.flatMap((past) => {
+    const reading = pastReading(past)
+    const at = CARD_SIZES.findIndex(each => each === past.costSize)
+    return reading === null || at < 0 ? [] : [{ past, reading, at }]
+  })
+  if (measured.length < HISTORY_MINIMUM)
+    return null
+  const similar = measured
+    .sort((a, b) => readingDistance(a.reading, tokens) - readingDistance(b.reading, tokens) || b.past.card - a.past.card)
+    .slice(0, HISTORY_NEIGHBOURS)
+  const minutes = similar.flatMap(each => (typeof each.past.time?.value === 'number' ? [each.past.time.value] : []))
+  return {
+    size: CARD_SIZES[median(similar.map(each => each.at))!]!,
+    cards: similar.map(each => each.past.card).sort((a, b) => a - b),
+    minutes: median(minutes),
+    rounds: median(similar.map(each => each.past.rounds.value)),
+  }
+}
+
+export function volumeSignal(touches: readonly string[], sources: SliceSources, size: string | null = null, task: string = '', history: readonly PastCard[] = []): VolumeVerdict {
   const readings = workReadings(touches, sources, task)
   const characters = readings.map(reading => reading.characters)
   const unclear = readings.filter(reading => reading.unclear).map(reading => reading.touch)
@@ -353,7 +434,7 @@ export function volumeSignal(touches: readonly string[], sources: SliceSources, 
   const budget = readingBudget(line)
   const budgetCharacters = budget * CHARACTERS_PER_TOKEN
   const tokens = tokensOf(total)
-  const measured = { tokens, size, line, budget, unclear }
+  const measured = { tokens, size, line, budget, unclear, fromHistory: sizeFromHistory(tokens, history) }
   if (total <= budgetCharacters)
     return { ...measured, over: false, raiseTo: null, slices: [], mixed: false, unsliceable: [] }
   if (unclear.length > 0 && named <= budgetCharacters)
@@ -405,4 +486,17 @@ export function volumeLines(verdict: VolumeVerdict, depends: readonly (readonly 
     `${SEAM_PREFIX}${VOLUME_LABEL} — about ${verdict.tokens} tokens of reading in the work the card names; more than ${verdict.budget}, the reading budget ${budgetOrigin(verdict)}${raiseLine(verdict)}${verdict.unclear.length > 0 ? `; ${verdict.unclear.join(', ')} ${UNCLEAR_SCOPE}` : ''}${verdict.unsliceable.length > 0 ? `; ${verdict.unsliceable.join(', ')} ${UNSLICEABLE}` : ''}${verdict.mixed ? `; ${SLICES_MIX_RISK}` : ''} — ${VOLUME_PRINCIPLE}`,
     ...verdict.slices.map((touches, index) => sliceLine(index, VOLUME_LABEL, touches, depends[index])),
   ]
+}
+
+function costText(fromHistory: HistorySize): string {
+  const minutes = fromHistory.minutes === null ? 'no recorded time' : `a median of ${fromHistory.minutes} minutes`
+  return `${minutes} and ${fromHistory.rounds ?? 0} rounds`
+}
+
+export function historyLines(verdict: VolumeVerdict): string[] {
+  const { fromHistory } = verdict
+  if (fromHistory === null || fromHistory.size === verdict.size)
+    return []
+  const cards = fromHistory.cards.map(card => `#${card}`).join(', ')
+  return [`${HISTORY_PREFIX}size ${fromHistory.size}, not ${verdict.size ?? 'unstated'} — the ${fromHistory.cards.length} closed cards closest to this one in reading (${cards}) took ${costText(fromHistory)} — ${HISTORY_PRINCIPLE}`]
 }
