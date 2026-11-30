@@ -53,7 +53,11 @@ class MainRatchet {
   text = rendered(ON_MAIN)
   blob = 1
   writes: string[] = []
-  movedUnderTheFirstWrite = false
+  atMergeCommit: { text: string, blob: number } | null = null
+  readAt: string[] = []
+  refuseWith: number | null = null
+  raisesOnMain: string[] = []
+  historyUnreadable = false
   merging: Fixture | null = null
   measuredAt: string[] = []
   measureFails = false
@@ -66,8 +70,17 @@ class MainRatchet {
 function executorOver(made: MergeBench, main: MainRatchet, fixtures: readonly Fixture[]): MergeExecutor {
   const added = new Set(fixtures.flatMap(fixture => fixture.added))
   const client: GitHub = (endpoint) => {
-    if (endpoint.startsWith(`${RATCHET_ENDPOINT}?ref=`))
-      return ok({ content: Buffer.from(main.text).toString('base64'), sha: `blob-${main.blob}` })
+    if (endpoint.startsWith(`${RATCHET_ENDPOINT}?ref=`)) {
+      const ref = endpoint.slice(`${RATCHET_ENDPOINT}?ref=`.length)
+      main.readAt.push(ref)
+      const seen = ref !== 'main' && main.atMergeCommit !== null ? main.atMergeCommit : { text: main.text, blob: main.blob }
+      return ok({ content: Buffer.from(seen.text).toString('base64'), sha: `blob-${seen.blob}` })
+    }
+    if (endpoint.startsWith(`${REPO}/commits?path=${GATE_BUS_RECORD}&sha=main`)) {
+      if (main.historyUnreadable)
+        return ok({ message: 'Server Error' }, 500)
+      return ok([...main.raisesOnMain, ...main.writes].map(message => ({ commit: { message } })))
+    }
     const response = made.gitHub.client(endpoint)
     if (!/\/pulls\/\d+\/files\?/.test(endpoint))
       return response
@@ -80,10 +93,8 @@ function executorOver(made: MergeBench, main: MainRatchet, fixtures: readonly Fi
   const put: GitHubPut = (endpoint, fields) => {
     if (endpoint !== RATCHET_ENDPOINT)
       return made.gitHub.put(endpoint, fields)
-    if (main.movedUnderTheFirstWrite) {
-      main.movedUnderTheFirstWrite = false
-      main.blob += 1
-    }
+    if (main.refuseWith !== null)
+      return ok({ message: 'refused' }, main.refuseWith)
     if (fields.sha !== `blob-${main.blob}`)
       return ok({ message: 'is at a newer sha' }, 409)
     main.text = Buffer.from(fields.content!, 'base64').toString('utf8')
@@ -141,13 +152,56 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     }
   })
 
-  it('a raise that meets a ratchet main moved under it is measured again on main and still lands once', () => {
+  it('a raise that meets a ratchet main moved under it rereads it on main, not at the merge commit, and still lands once', () => {
     const { made, main, executor } = benchOver([PR_2090])
-    main.movedUnderTheFirstWrite = true
+    main.atMergeCommit = { text: rendered(ON_MAIN), blob: 1 }
+    main.text = rendered(ON_MAIN + 1)
+    main.blob = 2
     admitted(made, PR_2090)
     expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
+    expect(main.readAt).toEqual([MAIN_2, 'main'])
+    expect(main.gateBus()).toBe(ON_MAIN + 2)
+    expect(eventsOf(made.db, COMMAND_EXECUTED).filter(event => event.command === GATE_BUS_COMMAND)).toEqual([expect.objectContaining({ ok: true, status: 201, text: expect.stringContaining(`${GATE_BUS_ROW} 700 → 701`) })])
+  })
+
+  it('a raise that GitHub refuses with a status other than a moved sha is recorded not ok and raises a board alarm', () => {
+    for (const status of [403, 422]) {
+      const { made, main, executor } = benchOver([PR_2090])
+      main.refuseWith = status
+      admitted(made, PR_2090)
+      expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
+      expect(main.gateBus()).toBe(ON_MAIN)
+      expect(eventsOf(made.db, COMMAND_EXECUTED).filter(event => event.command === GATE_BUS_COMMAND)).toEqual([expect.objectContaining({ ok: false, status })])
+      expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('was not raised by 1') })])
+    }
+  })
+
+  it('a merge found already done at the leased head raises gate:bus once, and never again when main already carries its raise', () => {
+    const { made, main, executor } = benchOver([PR_2090])
+    admitted(made, PR_2090)
+    made.gitHub.close(PR_2090.pr, true)
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged', commit: MAIN_2 })
+    expect(main.measuredAt).toEqual([MAIN_2])
     expect(main.gateBus()).toBe(ON_MAIN + 1)
-    expect(eventsOf(made.db, COMMAND_EXECUTED).filter(event => event.command === GATE_BUS_COMMAND)).toEqual([expect.objectContaining({ ok: true, status: 201, text: expect.stringContaining(`${GATE_BUS_ROW} 699 → 700`) })])
+
+    const raised = benchOver([PR_2093])
+    raised.main.raisesOnMain = [`ratchet: ${GATE_BUS_ROW} 699 → 700 at the merge of #${PR_2093.pr} under D-883, one per new bus-reaching test file: ${WITNESS_OF_2482}`]
+    raised.main.text = rendered(ON_MAIN + 1)
+    admitted(raised.made, PR_2093)
+    raised.made.gitHub.close(PR_2093.pr, true)
+    expect(raised.executor.merge(raised.made.lease()!)).toMatchObject({ kind: 'merged' })
+    expect(raised.main.writes).toEqual([])
+    expect(raised.main.gateBus()).toBe(ON_MAIN + 1)
+  })
+
+  it('a merge found already done whose earlier raise cannot be read raises nothing and a board alarm', () => {
+    const { made, main, executor } = benchOver([PR_2090])
+    main.historyUnreadable = true
+    admitted(made, PR_2090)
+    made.gitHub.close(PR_2090.pr, true)
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
+    expect(main.writes).toEqual([])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('interrupted merge') })])
   })
 
   it('a merge whose raise cannot be written stays merged and raises a board alarm', () => {

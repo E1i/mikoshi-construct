@@ -259,8 +259,12 @@ export function gateBusRaisedOn(recorded: string, raise: GateBusRaise): GateBusR
   return { text, from, to: from + raise.by }
 }
 
+export function gateBusRaiseMark(pr: number | null): string {
+  return `at the merge of #${pr ?? '?'} under ${WITNESS_GROWTH_DECISION}`
+}
+
 export function gateBusRaiseMessage(pr: number | null, raised: GateBusRaised, raise: GateBusRaise): string {
-  return `ratchet: ${GATE_BUS_ROW} ${raised.from} → ${raised.to} at the merge of #${pr ?? '?'} under ${WITNESS_GROWTH_DECISION}, one per new bus-reaching test file: ${raise.files.join(', ')}`
+  return `ratchet: ${GATE_BUS_ROW} ${raised.from} → ${raised.to} ${gateBusRaiseMark(pr)}, one per new bus-reaching test file: ${raise.files.join(', ')}`
 }
 
 export function witnessGrowthAllowances(facts: WitnessGrowthFacts): string[] {

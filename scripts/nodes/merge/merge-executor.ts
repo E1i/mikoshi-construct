@@ -17,7 +17,7 @@ import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIE
 import { ofPr } from '../../core/pr-readings.js'
 import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { GATE_BUS_RECORD, GATE_BUS_ROW, gateBusRaiseAtMerge, gateBusRaisedOn, gateBusRaiseMessage } from '../../policy/derived-files.js'
+import { GATE_BUS_RECORD, GATE_BUS_ROW, gateBusRaiseAtMerge, gateBusRaisedOn, gateBusRaiseMark, gateBusRaiseMessage } from '../../policy/derived-files.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { cardWitnessRunsOf, mainAdvanceToUpdateFirst, mergePolicy, OWNER_MERGES, OWNER_MERGES_RULES, underOwnerDecision, VERSION_BRANCH, WITNESS_REASON, witnessDenial, witnessSubjectOf } from '../../policy/policy.js'
 import { activeWindowShards, decisionsInForceAt, expiredWindowShards, shardActive, unspentShard } from '../../policy/shards.js'
@@ -66,6 +66,8 @@ const CONTENT_WRITTEN: ReadonlySet<number> = new Set([200, 201])
 export type MergeCommand = 'merge' | 'publish' | typeof GATE_BUS_COMMAND
 
 type GateBusWrite = CommandResult & { text?: string }
+
+type MergedHow = 'merged' | 'recovered'
 
 export type NewBusTestFiles = (commit: string) => readonly string[] | null
 
@@ -219,6 +221,7 @@ export class MergeExecutor {
       const spent = policy.rule === 'owner_under_shard' ? checked.shard : null
       if (checked.mergedCommit !== null) {
         this.allowed(lease, verdict.rule)
+        this.gateBusRaisedAt(lease, checked.mergedCommit, checked.facts, 'recovered')
         return this.finished(lease, checked.mergedCommit, verdict.rule, spent)
       }
       const locked = this.versionLock(lease)
@@ -466,13 +469,22 @@ export class MergeExecutor {
       return this.denied(lease, { kind: 'technical', reason: 'stale_head', detail: `GitHub answered ${response.status}: the head of #${lease.pr} is no longer ${lease.head}` })
     if (response.status !== 200 || !isFullSha(commit))
       return this.denied(lease, { kind: 'technical', reason: 'github_error', detail: `GitHub answered ${response.status} to the merge of #${lease.pr}` })
-    this.gateBusRaisedAt(lease, commit, facts)
+    this.gateBusRaisedAt(lease, commit, facts, 'merged')
     return this.finished(lease, commit, rule, spent, witnessBase)
   }
 
-  private gateBusRaisedAt(lease: Lease, commit: string, facts: MergeFacts): void {
+  private gateBusRaisedAt(lease: Lease, commit: string, facts: MergeFacts, how: MergedHow): void {
     if (this.parts.newBusTestFiles === undefined || !facts.patched.some(addsATestFile))
       return
+    if (how === 'recovered') {
+      const already = this.gateBusRaisedBefore(lease)
+      if (already === true)
+        return
+      if (already === null) {
+        this.gateBusAlarm(lease, `#${lease.pr} was found merged as ${commit} by an interrupted merge, and whether ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was raised for it could not be read, so it was not raised`)
+        return
+      }
+    }
     const measured = this.parts.newBusTestFiles(commit)
     if (measured === null) {
       this.gateBusAlarm(lease, `#${lease.pr} merged as ${commit}, and the new bus-reaching test files of ${commit} could not be measured, so ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was not raised`)
@@ -488,6 +500,20 @@ export class MergeExecutor {
     this.executed(lease, GATE_BUS_COMMAND, written)
     if (!written.ok)
       this.gateBusAlarm(lease, `#${lease.pr} merged as ${commit}, and ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was not raised by ${raise.by} for ${raise.files.join(', ')}`)
+  }
+
+  private gateBusRaisedBefore(lease: Lease): boolean | null {
+    try {
+      const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
+      const commits = meter.get(`${REPO}/commits?path=${GATE_BUS_RECORD}&sha=${MAIN_BRANCH}&per_page=${OPEN_PULLS_PAGE}`)
+      if (!Array.isArray(commits))
+        return null
+      const mark = gateBusRaiseMark(lease.pr)
+      return (commits as { commit?: { message?: unknown } }[]).some(entry => typeof entry.commit?.message === 'string' && entry.commit.message.includes(mark))
+    }
+    catch {
+      return null
+    }
   }
 
   private gateBusAlarm(lease: Lease, detail: string): void {
