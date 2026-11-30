@@ -165,4 +165,18 @@ describe('a main advance that changes bus code still hands over', () => {
     bus.started('worker:merge:later', HOLDER_PID + 1, HOLDER_GENERATION, iso(ADVANCED_AT + 2 * MINUTE))
     expect(codeHandedSinceStart(bus.db, 'merge', { worker: 'worker:merge:later', generation: HOLDER_GENERATION })).toBe(false)
   })
+
+  it('a restart onto the holder\'s own generation after it started is no change to the holder\'s code: it keeps the queue', () => {
+    const bus = new Bus()
+    recordRestarted(bus.db, iso(ADVANCED_AT), HOLDER_GENERATION)
+    expect(codeHandedSinceStart(bus.db, 'merge', { worker: HOLDER, generation: HOLDER_GENERATION })).toBe(false)
+    expect(queueHeldByGeneration(bus.db, 'merge', REACHED, bus.identityOf)).toBe(true)
+  })
+
+  it('a drain of another node after the holder started is no change to the merge holder\'s code: it keeps the queue', () => {
+    const bus = new Bus()
+    openDrain(bus.db, iso(ADVANCED_AT), REACHED, iso(ADVANCED_AT + HANDOVER_DEADLINE_MS), 'review', HOLDER_GENERATION)
+    expect(codeHandedSinceStart(bus.db, 'merge', { worker: HOLDER, generation: HOLDER_GENERATION })).toBe(false)
+    expect(queueHeldByGeneration(bus.db, 'merge', REACHED, bus.identityOf)).toBe(true)
+  })
 })

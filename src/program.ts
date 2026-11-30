@@ -1,7 +1,7 @@
 import type { ArgsDef, CommandDef, CommandMeta } from 'citty'
 import type { BoardReading } from './commands/board/index.js'
 import type { AdmitOptions } from './commands/intake/admit.js'
-import type { CardAdmissionsPort, CardEventPort, CardStatesPort } from './commands/intake/index.js'
+import type { CardAdmissionsPort, CardEventPort, CardHistoryPort, CardStatesPort } from './commands/intake/index.js'
 import type { MutationJudgedPort } from './commands/mutate/journal.js'
 import type { LadderRunPort } from './commands/run-record.js'
 import { homedir } from 'node:os'
@@ -433,7 +433,7 @@ const sync = withKnownFlags(defineCommand({
 }), ROOT_META)
 
 function intakeCommand(bus: Partial<BusPorts> | undefined) {
-  const { cardEvents: events, cardStates, cardAdmissions: admissions, decisions, cardWaits } = bus ?? {}
+  const { cardEvents: events, cardStates, cardHistory, cardAdmissions: admissions, decisions, cardWaits } = bus ?? {}
   return withKnownFlags(defineCommand({
     meta: { name: 'intake', description: 'Turn a draft of sliced cards into parking cards: assigns the next numbers free in the parking and among the pull requests and issues --taken lists, marks what the retelling left unclear, and checks every card with the parking grammar before writing; the CLI runs no gh and no model' },
     args: {
@@ -496,6 +496,7 @@ function intakeCommand(bus: Partial<BusPorts> | undefined) {
           readStdin: () => readStdinToEnd(),
           events,
           cardStates,
+          cardHistory,
         })
         process.exitCode = printIntake(console, result)
       })
@@ -571,6 +572,7 @@ function mutateCommand(bus: Partial<BusPorts> | undefined) {
 export interface BusPorts {
   cardEvents: CardEventPort
   cardStates: CardStatesPort
+  cardHistory?: CardHistoryPort
   cardAdmissions: CardAdmissionsPort
   mutationJudged?: MutationJudgedPort
   ladderRun?: LadderRunPort

@@ -13,7 +13,7 @@ import { NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
 import { cardStatesAmong } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
-import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_VERIFIED, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
+import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { assertHeld, completeTask, failTask, StaleLease } from '../../core/lease.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { archiveCardFile } from '../../intake/card-archive.js'
@@ -23,7 +23,7 @@ import { portGit as git } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { FREE_TREE_CAPACITY, liveSessionHolds, parkTree } from '../../ports/worktree.js'
 import { cardSessionOf } from '../answer/answer-source.js'
-import { closedCardCalibration } from './card-calibration.js'
+import { closedCardCalibration, totalMinutes } from './card-calibration.js'
 
 export type CloseTechnicalReason = 'card_closed' | 'no_verification' | 'no_merge_commit' | typeof WITNESS_REASON | typeof NOT_MINE
 
@@ -251,7 +251,8 @@ export class CloseExecutor {
       return null
     const heartbeats = events(this.parts.db, { types: [SESSION_HEARTBEAT], card: lease.cardId }).map(row => JSON.parse(row.payload) as Record<string, unknown>)
     const reviews = events(this.parts.db, { types: [REVIEW_RECORDED], card: lease.cardId }).length
-    return closedCardCalibration({ card: lease.cardId, size: card.size, seam: card.seam, heartbeats, reviews, numstat })
+    const started = events(this.parts.db, { types: [CARD_STARTED], card: lease.cardId, limit: 1 })[0]?.ts ?? null
+    return closedCardCalibration({ card: lease.cardId, size: card.size, seam: card.seam, heartbeats, reviews, numstat, minutes: totalMinutes(started, this.ts()) })
   }
 
   private closed(lease: Lease, verification: string, report?: string, calibration: CalibrationRecord | null = null): CloseOutcome {

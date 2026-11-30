@@ -74,8 +74,7 @@ const OPEN_PR_CARDS: CardRead = db => openCardPrs(db).map(row => row.card_id!)
 const ENDED_CARDS = cardsInStates(['dropped', 'closed', 'merged', 'stopped'])
 const NO_LONGER_CANDIDATES = cardsInStates(['dropped', 'closed', 'merged', DEFERRED_CARD])
 const SATISFIED_ARCHIVED = ['merged', 'closed'] as const
-const ARCHIVED = [...SATISFIED_ARCHIVED, 'dropped'] as const
-const ARCHIVED_CARDS: CardRead = db => ARCHIVED.flatMap(state => BUS_CONTRACT.archivedInState(db, state))
+const ARCHIVED_CARDS: CardRead = db => BUS_CONTRACT.archivedInState(db)
 const AMEND_SOURCE = 'amend'
 
 export type TreeReader = (worktree: string) => boolean

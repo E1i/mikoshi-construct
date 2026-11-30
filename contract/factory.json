@@ -1588,7 +1588,7 @@
     "versionRecord": "PRAGMA application_id"
   },
   "card": {
-    "cardVersion": 4,
+    "cardVersion": 5,
     "contracts": {
       "board": [
         "id",
@@ -1712,6 +1712,7 @@
       "draft.whole": "string",
       "draft.witnessFields": "WitnessField[]",
       "draft.witnesses": "string[]",
+      "history:": "body line read by src/card/complexity.ts",
       "id": "number",
       "import:": "body line read by src/commands/intake/slice.ts",
       "kind": "string",
@@ -4946,7 +4947,8 @@
             1,
             2,
             3,
-            4
+            4,
+            5
           ]
         }
       },
@@ -4972,7 +4974,8 @@
             1,
             2,
             3,
-            4
+            4,
+            5
           ]
         }
       },
@@ -5012,7 +5015,8 @@
             1,
             2,
             3,
-            4
+            4,
+            5
           ]
         }
       },
@@ -5042,7 +5046,8 @@
             1,
             2,
             3,
-            4
+            4,
+            5
           ]
         }
       },
@@ -5076,7 +5081,8 @@
             1,
             2,
             3,
-            4
+            4,
+            5
           ]
         }
       },
@@ -5104,7 +5110,8 @@
             1,
             2,
             3,
-            4
+            4,
+            5
           ]
         }
       },
@@ -5129,12 +5136,13 @@
             1,
             2,
             3,
-            4
+            4,
+            5
           ]
         }
       }
     },
-    "nodesVersion": 6
+    "nodesVersion": 7
   },
   "overlaps": {
     "answer-duties": {
@@ -5235,6 +5243,16 @@
         "types": {
           "BusCardStates": "type BusCardStates = ReadonlyMap<string, string>",
           "JournalEntry": "interface JournalEntry { event?: unknown; task?: unknown; verification?: unknown; report?: unknown; pr?: unknown; ts?: unknown; }"
+        }
+      },
+      "src/card/complexity.ts": {
+        "constants": [],
+        "functions": {
+          "pastCardOf": "(calibration: unknown): PastCard | null"
+        },
+        "reexports": [],
+        "types": {
+          "PastCard": "interface PastCard { card: number; estimate: { reading: number | null; }; readBeforeEdit: { value: number | null; }; rounds: { value: number; }; time?: { value: number | null; }; costSize?: string; }"
         }
       },
       "src/card/covering-tests.ts": {
@@ -5999,7 +6017,7 @@
         },
         "reexports": [],
         "types": {
-          "BusPorts": "interface BusPorts { cardEvents: CardEventPort; cardStates: CardStatesPort; cardAdmissions: CardAdmissionsPort; mutationJudged?: MutationJudgedPort; ladderRun?: LadderRunPort; decisions?: AdmitOptions['decisions']; cardWaits?: AdmitOptions['cardWaits']; }"
+          "BusPorts": "interface BusPorts { cardEvents: CardEventPort; cardStates: CardStatesPort; cardHistory?: CardHistoryPort; cardAdmissions: CardAdmissionsPort; mutationJudged?: MutationJudgedPort; ladderRun?: LadderRunPort; decisions?: AdmitOptions['decisions']; cardWaits?: AdmitOptions['cardWaits']; }"
         }
       },
       "src/ui/console.ts": {
@@ -7067,6 +7085,6 @@
         }
       }
     },
-    "portsVersion": 7
+    "portsVersion": 8
   }
 }

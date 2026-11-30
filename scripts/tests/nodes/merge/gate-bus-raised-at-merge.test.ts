@@ -194,6 +194,18 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     expect(raised.main.gateBus()).toBe(ON_MAIN + 1)
   })
 
+  it('a merge found already done still raises its own gate:bus when main\'s ratchet history carries only another pull request\'s raise', () => {
+    const { made, main, executor } = benchOver([PR_2090])
+    main.raisesOnMain = [`ratchet: ${GATE_BUS_ROW} 699 → 700 at the merge of #${PR_2093.pr} under D-883, one per new bus-reaching test file: ${WITNESS_OF_2482}`]
+    main.text = rendered(ON_MAIN + 1)
+    main.blob = 2
+    admitted(made, PR_2090)
+    made.gitHub.close(PR_2090.pr, true)
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged', commit: MAIN_2 })
+    expect(main.writes).toEqual([expect.stringContaining(`${GATE_BUS_ROW} 700 → 701 at the merge of #${PR_2090.pr} under D-883`)])
+    expect(main.gateBus()).toBe(ON_MAIN + 2)
+  })
+
   it('a merge found already done whose earlier raise cannot be read raises nothing and a board alarm', () => {
     const { made, main, executor } = benchOver([PR_2090])
     main.historyUnreadable = true
