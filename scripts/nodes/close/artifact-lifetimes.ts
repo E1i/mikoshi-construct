@@ -4,7 +4,7 @@ import path from 'node:path'
 import { appendEvent } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_CLOSED } from '../../core/events.js'
-import { failureOf } from './close-executor.js'
+import { failureOf } from '../../ports/prepare-tree.js'
 
 export type ArtifactBase = 'home' | 'bus'
 
