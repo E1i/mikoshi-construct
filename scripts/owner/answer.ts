@@ -7,11 +7,12 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { openWaitsOfCard, ownerWaitOf } from '../core/card-readings.js'
 import { OPEN_WAIT } from '../core/db.js'
-import { events } from '../core/events-query.js'
-import { OWNER_WAIT_OPENED } from '../core/events.js'
+import { EITHER_JOURNAL, events } from '../core/events-query.js'
+import { CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveCommand, ownerMoveReasonOf } from '../core/owner-commands.js'
 import { withOwnerShellBus } from '../policy/decisions/add.js'
 import { ANSWER_SOURCE, requestFromWindow, SESSION_VARIABLE } from '../policy/decisions/window-door.js'
+import { downgradeWaitId } from '../supervisor/card-waits.js'
 import { asksForHelp, sayToOwnerChannel } from './channel.js'
 import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from './say.js'
 
@@ -22,6 +23,10 @@ const A_WAIT = /^Q\d+$/
 const A_CARD = /^#?(\d+)$/
 const STOP_WORD = /^stop:\s*(\S[\s\S]*)$/i
 const TYPOGRAPHIC_QUOTES_AT_ENDS = /^[«»“”‘’\s]+|[«»“”‘’\s]+$/g
+const CONSENT_WORDS = ['да', 'ага', 'угу', 'можно', 'ок', 'окей', 'хорошо', 'разрешаю', 'разрешено', 'согласен', 'согласна', 'понижай', 'понижайте', 'давай', 'yes', 'yep', 'yeah', 'ok', 'okay', 'sure', 'allow', 'allowed', 'approve', 'approved', 'go ahead', 'lgtm']
+const A_CONSENT_WORD = `(?:${CONSENT_WORDS.map(word => word.replace(' ', '\\s+')).join('|')})`
+const ONLY_CONSENT = new RegExp(`^${A_CONSENT_WORD}(?:[\\s\\p{P}]+${A_CONSENT_WORD})*[\\s\\p{P}]*$`, 'iu')
+const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
 
 export const USAGE = 'usage: construct-answer <Q<N>|#<card>> <the owner\'s words, quotes optional>'
 
@@ -64,6 +69,29 @@ function openWaitNamed(db: DatabaseSync, target: Target): OwnerWaitRow | null {
 function mergeWaitRefused(db: DatabaseSync, target: Target): string | null {
   const wait = openWaitNamed(db, target)
   return wait?.need === 'merge' && wait.pr !== null ? mergeWaitRefusal(wait.id, wait.pr) : null
+}
+
+function consentsToTheDowngrade(words: string): boolean {
+  return ONLY_CONSENT.test(words.trim())
+}
+
+function allowancesAsked(db: DatabaseSync, wait: OwnerWaitRow): string[] {
+  if (wait.card_id === null)
+    return []
+  const asked = events(db, { types: [CARD_WAITING], card: wait.card_id, legacy: EITHER_JOURNAL })
+    .find(waiting => waiting.data?.reason === WITNESS_DOWNGRADE && downgradeWaitId(waiting.id) === wait.id)
+  const actions = asked?.data?.actions
+  return Array.isArray(actions) ? actions.filter((action): action is string => typeof action === 'string' && action !== '') : []
+}
+
+function downgradeAnswerWords(db: DatabaseSync, target: Target, words: string): string {
+  const wait = openWaitNamed(db, target)
+  if (wait === null || !consentsToTheDowngrade(words))
+    return words
+  const allowances = allowancesAsked(db, wait)
+  if (allowances.length === 0)
+    return words
+  return `${allowances.join('; ')}${OWNER_WORDS_BESIDE}${words}`
 }
 
 function askedMoveOfWait(db: DatabaseSync, target: Target): AskedOwnerMove | null {
@@ -129,9 +157,10 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
     out(`${PREFIX}${refused}`)
     return 2
   }
-  sayToOwnerChannel(channel, answerWord(label, words), now)
-  const request = toWindow(db, now.toISOString(), ANSWER_SESSION, { kind: 'owner.answer', ...target, text: words, from: ANSWER_SOURCE })
-  out(`${PREFIX}window.request ${request} (owner.answer ${label}) written with the owner's word; bus:run answers it on its next tick with window.request.done (the wait closed, or continue-fixes written) or window.request.refused with the reason`)
+  const answered = downgradeAnswerWords(db, target, words)
+  sayToOwnerChannel(channel, answerWord(label, answered), now)
+  const request = toWindow(db, now.toISOString(), ANSWER_SESSION, { kind: 'owner.answer', ...target, text: answered, from: ANSWER_SOURCE })
+  out(`${PREFIX}window.request ${request} (owner.answer ${label}) written with the owner's word${answered === words ? '' : `, as the allowance the downgrade wait asked for: ${answered}`}; bus:run answers it on its next tick with window.request.done (the wait closed, or continue-fixes written) or window.request.refused with the reason`)
   return 0
 }
 
