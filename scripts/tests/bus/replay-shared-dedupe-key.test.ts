@@ -1,0 +1,209 @@
+import type { DatabaseSync } from 'node:sqlite'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { textSha } from '../../../src/card/text-sha.js'
+import { archiveClosedCards, archivedEventsOf, archivedInState } from '../../core/archive.js'
+import { archivePathOf } from '../../core/bus-path.js'
+import { appendEvent, openBus, openBusWait } from '../../core/db.js'
+import { events } from '../../core/events-query.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, OWNER_WAIT_CLOSED, TASK_ENQUEUED } from '../../core/events.js'
+import { reduce } from '../../core/reducer.js'
+import { replayDifferences, shadowReading } from '../../core/report.js'
+import { recordDecision } from '../../policy/decisions/index.js'
+import { prClosed, prObserved } from '../../ports/netwatch.js'
+import { busProjections } from '../../supervisor/composition.js'
+import { cardStandings } from '../../supervisor/run.js'
+import { sha } from './github-fake.js'
+
+const ENDED_AT = '2026-11-04T10:00:00.000Z'
+const NOW_MS = Date.parse('2026-11-30T10:00:00.000Z')
+const CLOSED_CARD = 1229
+const CLOSED_CARDS = [CLOSED_CARD, 1230]
+const OPEN_CARD = 2550
+const SHARED_KEY = `${CARD_STARTED}:${CLOSED_CARD}`
+
+const roots: string[] = []
+const opened: DatabaseSync[] = []
+
+afterEach(() => {
+  for (const db of opened.splice(0))
+    db.close()
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+function hexSha(seed: number): string {
+  return seed.toString(16).padStart(40, '0')
+}
+
+function lineOf(card: number): string {
+  return `#${card} replay [implement/bus/S/cheap/auto] · depends — · blocks —`
+}
+
+function admit(db: DatabaseSync, card: number): void {
+  const text = `card: ${lineOf(card)}\nbranch: feat/${card}\ntouches: scripts/${card}/**\nwho: shift\n\ndo ${card}\n`
+  appendEvent(db, { ts: ENDED_AT, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { card: lineOf(card), lane: 'lane-1', depends: [], text, textSha: textSha(text) }, legacy: false })
+}
+
+function start(db: DatabaseSync, card: number, dedupeKey: string): void {
+  appendEvent(db, { ts: ENDED_AT, type: CARD_STARTED, actor: 'worker:launch:s1', cardId: card, pr: null, head: null, dedupeKey, payload: { session: 's1', worktree: `/trees/${card}`, branch: `feat/${card}` }, legacy: false })
+}
+
+function mergedCard(db: DatabaseSync, card: number, startKey: string): void {
+  const pr = card + 100_000
+  admit(db, card)
+  start(db, card, startKey)
+  appendEvent(db, prObserved(ENDED_AT, { pr, cardId: card, base: 'main', head: hexSha(card), branch: `feat/${card}`, mergeable: 'clean', ciFields: { ci: 'green' }, verdictOnHead: null, autoMerge: false, draft: false, bodySha: sha('d') }, null))
+  appendEvent(db, prClosed(ENDED_AT, { pr, cardId: card, merged: true, commit: hexSha(card * 1000), mergedBy: 'bus', mergedAt: ENDED_AT }))
+  appendEvent(db, { ts: ENDED_AT, type: CARD_CLOSED, actor: 'worker:close:s1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_CLOSED}:${card}`, payload: { verification: 'run' }, legacy: false })
+}
+
+function emptyBus(): { db: DatabaseSync, busPath: string } {
+  const root = mkdtempSync(path.join(tmpdir(), 'replay-shared-dedupe-key-'))
+  roots.push(root)
+  const busPath = path.join(root, 'bus.db')
+  writeFileSync(busPath, '')
+  const db = openBus(busPath)
+  opened.push(db)
+  return { db, busPath }
+}
+
+function busWithSharedKey(): DatabaseSync {
+  const { db, busPath } = emptyBus()
+  mergedCard(db, CLOSED_CARD, SHARED_KEY)
+  recordDecision(db, { ts: ENDED_AT, decisionId: 9101, text: 'about the closed card', cards: [CLOSED_CARD] })
+  admit(db, OPEN_CARD)
+  reduce(db, 'pending', busProjections())
+  expect(archiveClosedCards(db, archivePathOf(busPath), cardStandings, NOW_MS).cards).toBe(1)
+  start(db, OPEN_CARD, SHARED_KEY)
+  reduce(db, 'pending', busProjections())
+  expect(archivedEventsOf(archivePathOf(busPath), CLOSED_CARD).map(row => row.dedupe_key)).toContain(SHARED_KEY)
+  expect(events(db, { card: OPEN_CARD }).map(row => row.dedupe_key)).toContain(SHARED_KEY)
+  return db
+}
+
+function archivedBus(): DatabaseSync {
+  const { db, busPath } = emptyBus()
+  for (const card of CLOSED_CARDS)
+    mergedCard(db, card, `${CARD_STARTED}:${card}`)
+  const waitId = openBusWait(db, [], ENDED_AT, 'owner', { need: 'decision', text: 'about 1229', card: CLOSED_CARDS[0]!, request: 1 })
+  appendEvent(db, { ts: ENDED_AT, type: OWNER_WAIT_CLOSED, actor: 'owner', cardId: CLOSED_CARDS[0]!, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${waitId}`, payload: { id: waitId, by: 'owner' }, legacy: false })
+  recordDecision(db, { ts: ENDED_AT, decisionId: 9001, text: 'about 1230', cards: [CLOSED_CARDS[1]!] })
+  admit(db, OPEN_CARD)
+  reduce(db, 'pending', busProjections())
+  expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  expect(archiveClosedCards(db, archivePathOf(busPath), cardStandings, NOW_MS).cards).toBe(CLOSED_CARDS.length)
+  reduce(db, 'pending', busProjections())
+  return db
+}
+
+describe('a dedupe_key the live bus accepted again after the archive took it', () => {
+  it('replays without a UNIQUE failure and with no byte-diff', () => {
+    const db = busWithSharedKey()
+
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  })
+
+  it('replays the start the live row carries, not the archived row of the closed card', () => {
+    const db = busWithSharedKey()
+    db.exec(`UPDATE cards SET state = 'queued' WHERE card_id = ${OPEN_CARD}`)
+
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual([`cards ${OPEN_CARD}: state live "queued", replay "running"`])
+  })
+})
+
+describe('the replay check after the archive moved closed cards', () => {
+  it('a bus after archiving starts review with no byte-diff', () => {
+    const db = archivedBus()
+
+    expect(events(db, { card: CLOSED_CARDS[0]! }).length).toBeGreaterThan(0)
+    expect(archivedInState(db).sort((a, b) => a - b)).toEqual(CLOSED_CARDS)
+    expect(archivedInState(db, 'dropped')).toEqual([])
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+    expect(shadowReading(db, busProjections()).problems).toEqual([])
+  })
+
+  it('a difference in an open card still shows after archiving', () => {
+    const db = archivedBus()
+    db.exec(`UPDATE cards SET state = 'merged' WHERE card_id = ${OPEN_CARD}`)
+
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual([expect.stringMatching(new RegExp(`^cards ${OPEN_CARD}: state live "merged", replay `))])
+  })
+
+  it('a row of a table keyed by two columns is named by both, not lost in one byte offset', () => {
+    const db = archivedBus()
+    const eventId = events(db, { card: OPEN_CARD })[0]!.id
+    db.exec(`INSERT INTO plan_items (plan_id, item_id, title, cards, event_id) VALUES ('p1', 'i1', 'one', '[]', ${eventId}), ('p1', 'i2', 'two', '[]', ${eventId})`)
+
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['plan_items p1, i1: live only', 'plan_items p1, i2: live only'])
+  })
+
+  it('events and rows of an open card that the archive left live replay with no byte-diff', () => {
+    const db = archivedBus()
+    start(db, OPEN_CARD, `${CARD_STARTED}:${OPEN_CARD}`)
+    reduce(db, 'pending', busProjections())
+
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  })
+
+  it('a row that names an archived card in its card list is the archive\'s history and is not compared', () => {
+    const db = archivedBus()
+    const eventId = events(db, { card: OPEN_CARD })[0]!.id
+    db.exec(`INSERT INTO plan_items (plan_id, item_id, title, cards, event_id) VALUES ('p1', 'i1', 'one', '[${CLOSED_CARDS[0]}, ${OPEN_CARD}]', ${eventId})`)
+
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  })
+
+  it('a replay row whose key the live bus holds under an archived card is not compared', () => {
+    const db = archivedBus()
+    recordDecision(db, { ts: ENDED_AT, decisionId: 9004, text: 'about the open card', cards: [OPEN_CARD] })
+    reduce(db, 'pending', busProjections())
+    db.exec(`UPDATE decisions SET scope = '[${CLOSED_CARDS[1]}, ${OPEN_CARD}]' WHERE decision_id = 9004`)
+
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  })
+
+  it('a decision about an open card whose text names a pull request numbered like an archived card is still compared', () => {
+    const db = archivedBus()
+    recordDecision(db, { ts: ENDED_AT, decisionId: 9005, text: `after PR #${CLOSED_CARDS[1]} and #${CLOSED_CARDS[0]}`, cards: [OPEN_CARD] })
+    reduce(db, 'pending', busProjections())
+    db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id = 9005`)
+
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9005: state live "archived", replay "in-force"'])
+  })
+
+  it('the events of archived cards still in the live log are not replayed', () => {
+    const db = archivedBus()
+    const archived = CLOSED_CARDS.join(', ')
+    const all = (db.prepare('SELECT count(*) AS n FROM events').get() as { n: number }).n
+    const open = (db.prepare(`SELECT count(*) AS n FROM events WHERE card_id IS NULL OR card_id NOT IN (${archived})`).get() as { n: number }).n
+
+    expect(open).toBeLessThan(all)
+    expect(replayDifferences(db, busProjections()).replayed).toBe(open)
+  })
+
+  it('a decision that names only open cards is still compared', () => {
+    const db = archivedBus()
+    recordDecision(db, { ts: ENDED_AT, decisionId: 9003, text: `about #${OPEN_CARD}`, cards: [OPEN_CARD] })
+    reduce(db, 'pending', busProjections())
+    db.exec(`UPDATE decisions SET state = 'archived' WHERE decision_id = 9003`)
+
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual(['decisions 9003: state live "archived", replay "in-force"'])
+  })
+
+  it('a task id the archive renumbered is not a difference, a task state still is', () => {
+    const db = archivedBus()
+    const taskKey = `launch:${OPEN_CARD}:-:-`
+    appendEvent(db, { ts: ENDED_AT, type: TASK_ENQUEUED, actor: 'policy', cardId: OPEN_CARD, pr: null, head: null, dedupeKey: `${TASK_ENQUEUED}:${taskKey}`, payload: { task_key: taskKey, queue: 'launch' }, legacy: false })
+    reduce(db, 'pending', busProjections())
+    db.prepare('UPDATE tasks SET id = id + 1000 WHERE task_key = ?').run(taskKey)
+
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+
+    db.prepare(`UPDATE tasks SET state = 'withdrawn' WHERE task_key = ?`).run(taskKey)
+
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual([expect.stringMatching(new RegExp(`^tasks ${taskKey}: state live "withdrawn", replay `))])
+  })
+})
