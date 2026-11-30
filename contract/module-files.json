@@ -376,6 +376,7 @@
     "scripts/tests/bus/answer-worker-ebadf.test.ts",
     "scripts/tests/bus/answerer.test.ts",
     "scripts/tests/bus/answerfault.test.ts",
+    "scripts/tests/bus/archived-card-holds-no-launch.test.ts",
     "scripts/tests/bus/attachdefaults.test.ts",
     "scripts/tests/bus/autonomy-rounds-queue.test.ts",
     "scripts/tests/bus/autonomy-rounds.test.ts",
