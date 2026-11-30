@@ -136,6 +136,14 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(gateSelection([CENTRAL], GRAPH, null, () => '', MAP, lists).run.tests).toEqual(expect.arrayContaining([K1A, K3]))
   })
 
+  it('a conveyor bus test reached only through a central file stays in the session selection', () => {
+    const conveyor = 'scripts/tests/bus/conveyor/handover.test.ts'
+    const graph = new Map([...GRAPH, [conveyor, [CENTRAL]]])
+    const central = gateSelection([CENTRAL], graph, card(), () => '', MAP, { failing: [], slow: SESSION_SLOW_TESTS })
+    expect(central.run.tests).toContain(conveyor)
+    expect(central.skipped?.slow).toEqual([K1A, K3])
+  })
+
   it('a session end drains the tree gate-run spool into the bus', () => {
     expect(TREE_GATE_RUN_SPOOL).toBe(GATE_RUN_SPOOL)
     expect(ANSWER_TREE_GATE_RUN_SPOOL).toBe(GATE_RUN_SPOOL)

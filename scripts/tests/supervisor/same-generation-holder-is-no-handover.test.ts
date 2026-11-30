@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { BOARD_ALARM, WORKER_DOWN } from '../../core/events.js'
+import { appendEvent, openBus } from '../../core/db.js'
+import { BOARD_ALARM, WORKER_DOWN, WORKER_RETIRING } from '../../core/events.js'
 import { recordWorkerIdentity } from '../../core/handover.js'
 import { QUEUE_HELD, queueHeldByGeneration, refusedForAHeldQueue } from '../../core/lease.js'
 import { BusRead } from '../../ports/bus-read.js'
@@ -115,6 +115,13 @@ describe('a live holder of the generation the supervisor hands is no handover', 
     expect(supervised.starts).toBeGreaterThan(1)
     expect(queueHeldAlarms(db)).toBeGreaterThan(0)
     expect(workersDown(db)).toBeGreaterThan(0)
+  })
+
+  it('a live holder of the handed generation that is retiring holds nothing', () => {
+    const db = bus()
+    holderRunning(db, HANDED)
+    appendEvent(db, { ts: HOLDER_STARTED, type: WORKER_RETIRING, actor: 'reducer', cardId: null, pr: null, head: null, dedupeKey: `${WORKER_RETIRING}:${HOLDER}`, payload: { worker: HOLDER }, legacy: false })
+    expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
   })
 
   it('a holder of the handed generation that has exited holds nothing', () => {
