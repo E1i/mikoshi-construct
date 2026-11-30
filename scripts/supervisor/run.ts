@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardStanding } from '../core/archive.js'
 import type { GitHubPost } from '../core/pr-status.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { GitHub } from '../ports/github.js'
@@ -13,8 +12,6 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { BOARD_PERIOD_MS, startBoardTimer } from '../cli/board-page.js'
-import { BusArchive } from '../core/archive.js'
-import { archivePathOf } from '../core/bus-path.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { cardsWithAState, closedWaitIds, openOwnerWaits } from '../core/card-readings.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
@@ -296,7 +293,9 @@ export function startBus(db: DatabaseSync, clock: () => Date): string[] {
   return busContract().inTransaction(db, () => closeWaitsOfEndedCards(db, clock().toISOString()))
 }
 
-export function cardStandings(db: DatabaseSync): CardStanding[] {
+type CardStandings = Parameters<ReturnType<typeof busContract>['archiveOf']>[1]['standings']
+
+export function cardStandings(db: DatabaseSync): ReturnType<CardStandings>[number][] {
   const [waiting, pulls] = [new Set(openOwnerWaits(db).flatMap(wait => wait.card ?? [])), prs.all(db)]
   return [...cardsWithAState(db)].map(([card, state]) => {
     const own = pulls.filter(pull => pull.card_id === card)
@@ -317,7 +316,7 @@ async function main(): Promise<number> {
   if (closed.length > 0)
     console.log(`${PREFIX}closed the owner waits of ended cards: ${closed.join(', ')}`)
   const spool = new GateRunSpool(db, gateRunSpoolPlaces(process.env, busPath, process.cwd()), PREFIX)
-  const archive = new BusArchive({ db, file: archivePathOf(busPath), standings: cardStandings, now: () => Date.now(), prefix: PREFIX })
+  const archive = busContract().archiveOf(busPath, { db, standings: cardStandings, now: () => Date.now(), prefix: PREFIX })
   const { busTick } = composeBusTick(db, busPath, ghApi(process.cwd()), ghApiPost(process.cwd()), () => new Date(), os.homedir(), () => [...spool.step(), ...archive.step()], 'own-thread')
   const reducer = startReducerLoop(busPath, os.homedir())
   const board = startBoardThread(db, busPath)
