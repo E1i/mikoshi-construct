@@ -833,6 +833,7 @@
     "scripts/tests/core/handoff-status.test.ts",
     "scripts/tests/core/idle-node-reads-nothing.test.ts",
     "scripts/tests/core/journals-readers.test.ts",
+    "scripts/tests/core/known-site-ratchet-one-home.test.ts",
     "scripts/tests/core/known-violations-derived.test.ts",
     "scripts/tests/core/last-event-id-one-home.test.ts",
     "scripts/tests/core/layer-map-one-answer.test.ts",
@@ -1694,6 +1695,7 @@
     "scripts/core/factory-paths.ts",
     "scripts/core/generated-files.ts",
     "scripts/core/handoff-dir.ts",
+    "scripts/core/known-sites.ts",
     "scripts/core/session-marks.ts"
   ],
   "model": [

@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT } from './factory-paths.js'
+import { knownSiteRatchet } from './known-sites.js'
 import { PROJECTION_KEYS } from './reducer.js'
 
 export const KNOWN_WRITES = FACTORY_NAMED.knownProjectionWrites
@@ -285,13 +286,7 @@ function reachedWrites(scan: Scan, inside: Set<string>, ids: string[]): Write[] 
   return writes
 }
 
-function siteKey(site: WriteSite): string {
-  return `${site.file} ${site.unit} ${site.table} ${site.operation}`
-}
-
-export function sortedSites(sites: WriteSite[]): WriteSite[] {
-  return [...new Map(sites.map(site => [siteKey(site), site])).values()].sort((a, b) => siteKey(a).localeCompare(siteKey(b)))
-}
+export const { sorted: sortedSites, unrecorded: unrecordedSites, stale: staleSites } = knownSiteRatchet<WriteSite>(site => `${site.file} ${site.unit} ${site.table} ${site.operation}`)
 
 export function projectionWriteSites(sources: ReadonlyMap<string, string>): WriteSite[] {
   const files = [...sources].map(([file, text]) => new FileScan(file, ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)))
@@ -330,13 +325,4 @@ export function repositorySources(root: string): Map<string, string> {
 
 export function knownWriteSites(root: string): WriteSite[] {
   return JSON.parse(readFileSync(path.join(root, KNOWN_WRITES), 'utf8')) as WriteSite[]
-}
-
-export function unrecordedSites(found: WriteSite[], known: WriteSite[]): WriteSite[] {
-  const recorded = new Set(known.map(siteKey))
-  return found.filter(site => !recorded.has(siteKey(site)))
-}
-
-export function staleSites(found: WriteSite[], known: WriteSite[]): WriteSite[] {
-  return unrecordedSites(known, found)
 }
