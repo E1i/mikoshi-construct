@@ -1087,6 +1087,7 @@
     "scripts/tests/nodes/launch/owner-merge-stall-waits-for-green-ci.test.ts",
     "scripts/tests/nodes/law-reach.ts",
     "scripts/tests/nodes/law-sites.test.ts",
+    "scripts/tests/nodes/merge/gate-bus-raised-at-merge.test.ts",
     "scripts/tests/nodes/node-laws.test.ts",
     "scripts/tests/nodes/owner-only-question-mutations.test.ts",
     "scripts/tests/nodes/owner-only-question.test.ts",

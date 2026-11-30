@@ -216,8 +216,55 @@ export function witnessTestFilesOf(runs: readonly string[]): string[] {
   return [...new Set(runs.flatMap(run => [...run.matchAll(TEST_FILE_IN_RUN)].map(match => match[1]!)))]
 }
 
+export function addedWitnessFilesOf(witnessRuns: readonly string[], added: (file: string) => boolean): string[] {
+  return witnessTestFilesOf(witnessRuns).filter(added)
+}
+
 export function newWitnessFilesOf(facts: WitnessGrowthFacts): string[] {
-  return facts.underAShard ? witnessTestFilesOf(facts.witnessRuns).filter(facts.added) : []
+  return facts.underAShard ? addedWitnessFilesOf(facts.witnessRuns, facts.added) : []
+}
+
+export const GATE_BUS_RECORD = 'contract/ratchet.json'
+const GATE_BUS_LINE = new RegExp(`^([+-])\\s*"${GATE_BUS_ROW}":\\s*(\\d+),?\\s*$`)
+
+export function gateBusCarriedBy(ratchetPatch: string | undefined): number {
+  const sides = new Map((ratchetPatch ?? '').split('\n').flatMap((line) => {
+    const matched = GATE_BUS_LINE.exec(line)
+    return matched === null ? [] : [[matched[1]!, Number(matched[2])] as const]
+  }))
+  const [held, now] = [sides.get('-'), sides.get('+')]
+  return held === undefined || now === undefined ? 0 : Math.max(0, now - held)
+}
+
+export interface GateBusRaise {
+  by: number
+  files: string[]
+}
+
+export function gateBusRaiseAtMerge(witnessRuns: readonly string[], addedInTheMergeResult: (file: string) => boolean, ratchetPatch: string | undefined): GateBusRaise | null {
+  const files = addedWitnessFilesOf(witnessRuns, addedInTheMergeResult)
+  const by = files.length - gateBusCarriedBy(ratchetPatch)
+  return by > 0 ? { by, files } : null
+}
+
+export interface GateBusRaised {
+  text: string
+  from: number
+  to: number
+}
+
+export function gateBusRaisedOn(recorded: string, raise: GateBusRaise): GateBusRaised | null {
+  const parsed = parsedOrNull(recorded)
+  const from = isRecord(parsed) ? parsed[GATE_BUS_ROW] : undefined
+  if (!isRecord(parsed) || typeof from !== 'number')
+    return null
+  const numbers: Record<string, unknown> = { ...parsed, [GATE_BUS_ROW]: from + raise.by }
+  const text = `${JSON.stringify(Object.fromEntries(Object.keys(numbers).sort().map(key => [key, numbers[key]])), null, 2)}\n`
+  return { text, from, to: from + raise.by }
+}
+
+export function gateBusRaiseMessage(pr: number | null, raised: GateBusRaised, raise: GateBusRaise): string {
+  return `ratchet: ${GATE_BUS_ROW} ${raised.from} → ${raised.to} at the merge of #${pr ?? '?'} under ${WITNESS_GROWTH_DECISION}, one per new witness file: ${raise.files.join(', ')}`
 }
 
 export function witnessGrowthAllowances(facts: WitnessGrowthFacts): string[] {
