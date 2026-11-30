@@ -16,6 +16,7 @@ describe('the calibration record of a merged card', () => {
       heartbeats: [{ step: 'launch', read_before_edit: null }, { step: 'launch', read_before_edit: 18_000 }, { step: 'answer', read_before_edit: 24_000 }],
       diff: LOGIC_DIFF,
       rounds: 2,
+      minutes: 150,
     })
 
     expect(record).toEqual({
@@ -24,9 +25,18 @@ describe('the calibration record of a merged card', () => {
       readBeforeEdit: { value: 24_000, impliedSize: 'S', verdict: 'under' },
       diff: { value: { lines: 250, files: 2 }, impliedSize: 'M', verdict: 'matched' },
       rounds: { value: 2, impliedSize: 'M', verdict: 'matched' },
+      time: { value: 150, impliedSize: 'L', verdict: 'over' },
       workType: 'logic',
       workSize: 'M',
+      costSize: 'L',
     })
+  })
+
+  it('a card closed without its total time sizes its cost by rounds alone and records the time as unknown', () => {
+    const record = cardCalibration({ card: 1, size: 'S', estimatedReading: null, heartbeats: [], diff: LOGIC_DIFF, rounds: 2 })
+
+    expect(record.time).toEqual({ value: null, impliedSize: null, verdict: 'unknown' })
+    expect(record.costSize).toBe('M')
   })
 
   it('a card that read little but changed much is not taught to be small: its work size follows the diff and rounds, not the reading', () => {

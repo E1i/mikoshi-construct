@@ -11,6 +11,7 @@ type Bounds = readonly [xs: number, s: number, m: number]
 export const READING_BOUNDS: Bounds = [10_000, 30_000, 55_000]
 export const DIFF_LINE_BOUNDS: Bounds = [30, 150, 600]
 export const ROUND_BOUNDS: Bounds = [1, 1, 2]
+export const MINUTE_BOUNDS: Bounds = [20, 60, 120]
 export const MOVE_MIN_LINES = 20
 export const MOVE_BALANCE = 0.1
 export const MIGRATION_MIN_FILES = 5
@@ -34,6 +35,7 @@ export interface CalibrationInput {
   heartbeats: readonly Readonly<Record<string, unknown>>[]
   diff: readonly DiffFile[]
   rounds: number
+  minutes?: number | null
   workType?: WorkType
 }
 
@@ -49,8 +51,10 @@ export interface CalibrationRecord {
   readBeforeEdit: Measured<number | null>
   diff: Measured<{ lines: number, files: number }>
   rounds: Measured<number>
+  time: Measured<number | null>
   workType: WorkType
   workSize: CalibrationSize
+  costSize: CalibrationSize
 }
 
 export function numstatFiles(numstat: string): DiffFile[] {
@@ -111,19 +115,28 @@ function larger(a: CalibrationSize, b: CalibrationSize): CalibrationSize {
   return CALIBRATION_SIZES.indexOf(a) >= CALIBRATION_SIZES.indexOf(b) ? a : b
 }
 
+function minutesOf(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
+}
+
 export function cardCalibration(input: CalibrationInput): CalibrationRecord {
   const readBeforeEdit = readBeforeEditOf(input.heartbeats)
   const lines = changedLines(input.diff)
   const diff = measured({ lines, files: input.diff.length }, lines, input.size, DIFF_LINE_BOUNDS)
   const rounds = measured(input.rounds, input.rounds, input.size, ROUND_BOUNDS)
+  const minutes = minutesOf(input.minutes)
+  const time = measured(minutes, minutes, input.size, MINUTE_BOUNDS)
+  const roundsSize = impliedSize(input.rounds, ROUND_BOUNDS)
   return {
     card: input.card,
     estimate: { size: input.size, reading: input.estimatedReading },
     readBeforeEdit: measured(readBeforeEdit, readBeforeEdit, input.size, READING_BOUNDS),
     diff,
     rounds,
+    time,
     workType: input.workType ?? workTypeOf(input.diff),
-    workSize: larger(impliedSize(lines, DIFF_LINE_BOUNDS), impliedSize(input.rounds, ROUND_BOUNDS)),
+    workSize: larger(impliedSize(lines, DIFF_LINE_BOUNDS), roundsSize),
+    costSize: time.impliedSize === null ? roundsSize : larger(time.impliedSize, roundsSize),
   }
 }
 
@@ -136,6 +149,7 @@ export interface ClosedCardReadings {
   heartbeats: readonly Readonly<Record<string, unknown>>[]
   reviews: number
   numstat: string
+  minutes?: number | null
 }
 
 export function estimatedReadingOf(seam: readonly string[]): number | null {
@@ -151,5 +165,6 @@ export function closedCardCalibration(readings: ClosedCardReadings): Calibration
     heartbeats: readings.heartbeats,
     diff: numstatFiles(readings.numstat),
     rounds: Math.max(1, readings.reviews),
+    minutes: readings.minutes ?? null,
   })
 }

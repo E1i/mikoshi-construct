@@ -1712,6 +1712,7 @@
       "draft.whole": "string",
       "draft.witnessFields": "WitnessField[]",
       "draft.witnesses": "string[]",
+      "history:": "body line read by src/card/complexity.ts",
       "id": "number",
       "import:": "body line read by src/commands/intake/slice.ts",
       "kind": "string",
