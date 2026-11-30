@@ -649,14 +649,14 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
         : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
       return { followed: touched.followed, widened: within.widened, outside: within.outside }
     }
-    const edits = new EditWatch(card.worktree)
+    const edits = new EditWatch(card.worktree, () => tools.pending?.(card) ?? [])
     const editedOutside: string[] = []
     const atTheEdit = (line: string): void => {
       const written = edits.written(line)
       if (written.length === 0 || editedOutside.length > 0 || request.outsideTouches === undefined)
         return
       const { outside } = scopeOfTheTree(written)
-      if (outside.length === 0)
+      if (outside.length === 0 || onlyAGrownViolationBaseline(outside))
         return
       editedOutside.push(...outside)
       console.log(`${PREFIX}${outsideAtTheEditLine(request.lease.cardId, outside)}`)

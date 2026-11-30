@@ -16,6 +16,8 @@ export function blocksOf(line: string): { type: unknown, blocks: StreamBlock[] }
   }
 }
 
+const SHELL_TOOL = 'Bash'
+
 const EDITING_TOOLS: ReadonlySet<unknown> = new Set(['Edit', 'MultiEdit', 'NotebookEdit', 'Write'])
 
 function treePathOf(roots: readonly string[], file: unknown): string | null {
@@ -31,28 +33,41 @@ function treePathOf(roots: readonly string[], file: unknown): string | null {
 
 export class EditWatch {
   private readonly editing = new Map<string, string>()
+  private readonly shell = new Set<string>()
   private readonly roots: readonly string[]
+  private readonly known: Set<string>
 
-  constructor(worktree: string) {
+  constructor(worktree: string, private readonly pending: () => readonly string[]) {
     this.roots = [...new Set([worktree, existsSync(worktree) ? realpathSync(worktree) : worktree])]
+    this.known = new Set(pending())
   }
 
   written(text: string): string[] {
     const read = blocksOf(text)
     if (read === null)
       return []
-    for (const block of read.blocks.filter(each => each.type === 'tool_use' && typeof each.id === 'string' && EDITING_TOOLS.has(each.name))) {
-      const file = treePathOf(this.roots, block.input?.file_path ?? block.input?.notebook_path)
+    for (const block of read.blocks.filter(each => each.type === 'tool_use' && typeof each.id === 'string')) {
+      if (block.name === SHELL_TOOL)
+        this.shell.add(block.id as string)
+      const file = EDITING_TOOLS.has(block.name) ? treePathOf(this.roots, block.input?.file_path ?? block.input?.notebook_path) : null
       if (file !== null)
         this.editing.set(block.id as string, file)
     }
-    return read.blocks.flatMap((block) => {
-      const file = block.type === 'tool_result' && typeof block.tool_use_id === 'string' ? this.editing.get(block.tool_use_id) : undefined
+    const results = read.blocks.filter(block => block.type === 'tool_result' && typeof block.tool_use_id === 'string')
+    const edited = results.flatMap((block) => {
+      const file = this.editing.get(block.tool_use_id as string)
       if (file === undefined)
         return []
       this.editing.delete(block.tool_use_id as string)
       return block.is_error === true ? [] : [file]
     })
+    const shellResults = results.map(block => this.shell.delete(block.tool_use_id as string))
+    const shellEnded = shellResults.includes(true)
+    const appeared = shellEnded ? this.pending().filter(file => !this.known.has(file)) : []
+    const judged = [...new Set([...edited, ...appeared])]
+    for (const file of judged)
+      this.known.add(file)
+    return judged
   }
 }
 

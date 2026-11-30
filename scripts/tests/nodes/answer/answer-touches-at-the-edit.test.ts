@@ -28,11 +28,27 @@ const GATE = [TYPECHECK, `${PREPUSH_COMMAND} --round ${ROUND}`]
 const TOUCHED = 'scripts/nodes/answer/answerer.ts'
 const OUTSIDE = 'board-page/ui-version.json'
 
-const FIXTURES = {
-  2452: { edits: [TOUCHED], gate: GATE.map(command => ({ command, isError: false })), mode: 'green' },
-  2459: { edits: [TOUCHED], gate: GATE.slice(0, 1).map(command => ({ command, isError: false })), mode: GATE_SKIPPED },
-  2470: { edits: [TOUCHED, OUTSIDE], gate: GATE.map(command => ({ command, isError: false })), mode: GATE_SKIPPED },
-} as const
+const BASH_WRITE = 24700
+const STALE_OUTSIDE = 24701
+const PASSING_GATE = GATE.map(command => ({ command, isError: false }))
+
+interface Write { tool: 'Edit' | 'MultiEdit' | 'NotebookEdit' | 'Write' | 'Bash', file: string }
+
+interface Fixture { stale?: readonly string[], edits: readonly Write[], gate: readonly { command: string, isError: boolean }[], mode: string }
+
+const FIXTURES: Record<number, Fixture> = {
+  2452: { edits: [{ tool: 'Edit', file: TOUCHED }], gate: PASSING_GATE, mode: 'green' },
+  2459: { edits: [{ tool: 'Edit', file: TOUCHED }], gate: PASSING_GATE.slice(0, 1), mode: GATE_SKIPPED },
+  2470: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED },
+  [BASH_WRITE]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Bash', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED },
+  [STALE_OUTSIDE]: { stale: [OUTSIDE], edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Bash', file: TOUCHED }], gate: PASSING_GATE, mode: 'green' },
+}
+
+function inputOf(write: Write, worktree: string): Record<string, unknown> {
+  if (write.tool === 'Bash')
+    return { command: `pnpm exec tsx scripts/render.ts --out ${write.file}` }
+  return write.tool === 'NotebookEdit' ? { notebook_path: path.join(worktree, write.file) } : { file_path: path.join(worktree, write.file) }
+}
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -66,8 +82,8 @@ interface Round {
   made: MergeBench
 }
 
-async function roundOf(card: keyof typeof FIXTURES): Promise<Round> {
-  const fixture = FIXTURES[card]
+async function roundOf(card: number): Promise<Round> {
+  const fixture = FIXTURES[card]!
   const made = mergeBench()
   benches.push(made)
   const trees = mkdtempSync(path.join(tmpdir(), 'answer-edit-'))
@@ -84,7 +100,7 @@ async function roundOf(card: keyof typeof FIXTURES): Promise<Round> {
   made.tick()
   queueTask(made.db, ts, { queue: 'answer', cardId: card, stop })
   const lease = (): Lease => leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-1')!
-  const written: string[] = []
+  const written: string[] = [...(fixture.stale ?? [])]
   let published = 0
   let gateLinesSent = 0
   let aborted = false
@@ -101,9 +117,10 @@ async function roundOf(card: keyof typeof FIXTURES): Promise<Round> {
         lines.push(line)
         run.onLine?.(line)
       }
-      for (const [at, file] of fixture.edits.entries()) {
-        send(toolUse(`e${at}`, 'Edit', { file_path: path.join(worktree, file) }))
-        written.push(file)
+      for (const [at, write] of fixture.edits.entries()) {
+        send(toolUse(`e${at}`, write.tool, inputOf(write, worktree)))
+        if (!written.includes(write.file))
+          written.push(write.file)
         send(toolResult(`e${at}`, false))
         if (run.signal?.aborted === true) {
           aborted = true
@@ -148,8 +165,22 @@ describe('an answer round checks its touches at the edit', () => {
     expect(inside.published).toBe(1)
   })
 
+  it('a write outside the touches made through a Bash command is caught when that command ends, before the gate', async () => {
+    const { outcome, published, gateLinesSent, aborted } = await roundOf(BASH_WRITE)
+    expect(aborted).toBe(true)
+    expect(gateLinesSent).toBe(0)
+    expect(published).toBe(0)
+    expect(JSON.stringify(outcome)).toContain(OUTSIDE)
+  })
+
+  it('an outside path already pending before the session does not stop it on an edit inside the touches', async () => {
+    const { aborted, gateLinesSent } = await roundOf(STALE_OUTSIDE)
+    expect(aborted).toBe(false)
+    expect(gateLinesSent).toBe(GATE.length)
+  })
+
   it('reads a written path from the stream only once the edit lands inside the tree', () => {
-    const watch = new EditWatch('/trees/mc-1')
+    const watch = new EditWatch('/trees/mc-1', () => [])
     expect(watch.written(toolUse('a', 'Write', { file_path: '/trees/mc-1/src/x.ts' }))).toEqual([])
     expect(watch.written(toolResult('a', false))).toEqual(['src/x.ts'])
     watch.written(toolUse('b', 'Edit', { file_path: '/trees/mc-1/src/y.ts' }))
@@ -158,6 +189,20 @@ describe('an answer round checks its touches at the edit', () => {
     expect(watch.written(toolResult('c', false))).toEqual([])
     watch.written(toolUse('d', 'Bash', { command: 'pnpm lint' }))
     expect(watch.written(toolResult('d', false))).toEqual([])
+    watch.written(toolUse('m', 'MultiEdit', { file_path: '/trees/mc-1/src/m.ts' }))
+    expect(watch.written(toolResult('m', false))).toEqual(['src/m.ts'])
+    watch.written(toolUse('n', 'NotebookEdit', { notebook_path: '/trees/mc-1/docs/n.ipynb' }))
+    expect(watch.written(toolResult('n', false))).toEqual(['docs/n.ipynb'])
+  })
+
+  it('a Bash command ending reads the paths that appeared in the tree since the last check, and only those', () => {
+    const pending = ['old/stale.json']
+    const watch = new EditWatch('/trees/mc-1', () => [...pending])
+    watch.written(toolUse('s', 'Bash', { command: 'pnpm lint:fix' }))
+    pending.push('src/fixed.ts')
+    expect(watch.written(toolResult('s', true))).toEqual(['src/fixed.ts'])
+    watch.written(toolUse('t', 'Bash', { command: 'pnpm lint' }))
+    expect(watch.written(toolResult('t', false))).toEqual([])
   })
 })
 
@@ -170,8 +215,13 @@ describe('every answer round records its gate decision', () => {
       expect(decisions[0], `card #${card}`).toMatchObject({ source: ROUND_GATE_DECISION, mode: FIXTURES[card].mode, reason: expect.any(String), round: expect.any(String) })
       expect(String(decisions[0]!.reason).length).toBeGreaterThan(0)
     }
+    const green = gateDecisions((await roundOf(2452)).made)[0]!
+    for (const command of GATE)
+      expect(String(green.reason)).toContain(command)
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'green', gate: GATE }).reason).toContain(TYPECHECK)
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: 'why', gateDecision: null })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('asked the owner') })
+    expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'undeclared' })).toEqual({ mode: 'undeclared', reason: 'the tree declares no gate command, so none ran' })
+    expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, atContextWarn: true, gateDecision: null, gate: GATE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('ended at the context warn') })
     expect(gateDecisionOfRound({ kind: 'technical', reason: 'outside_touches', detail: OUTSIDE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining(OUTSIDE) })
   })
 })
