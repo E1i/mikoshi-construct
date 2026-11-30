@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterAll, describe, expect, it } from 'vitest'
+import YAML from 'yaml'
 import { processGit } from '../../ports/git.js'
 import { VERSION_PR_BRANCH_PREFIX } from '../../release/version-pr-guard.js'
 import { NOTHING_TO_REHEARSE, PRIVACY_STEP, rehearseVersion, SNAPSHOT_STEP, TEST_STEP, VERSION_STEP, VERSIONED_TREE_TESTS } from '../../release/version-rehearsal.js'
@@ -191,6 +192,16 @@ describe('every pull request rehearses the version step its changesets will take
     expect(verdict).toEqual({ passed: true, lines: [expect.stringContaining(VERSION_STEP)] })
     expect(processGit.read(root, ['worktree', 'list', '--porcelain']).match(/^worktree /gm)).toHaveLength(1)
     expect(processGit.read(root, ['status', '--porcelain'])).toBe('')
+  })
+
+  it('the CI step that runs the rehearsal carries its own timeout-minutes', () => {
+    const workflow = YAML.parse(readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')) as { jobs: Record<string, { steps?: { 'run'?: string, 'timeout-minutes'?: unknown }[] }> }
+    const script = path.relative(REPO_ROOT, REHEARSAL_SCRIPT)
+    const rehearsals = Object.values(workflow.jobs).flatMap(job => job.steps ?? []).filter(step => step.run?.includes(script))
+
+    expect(rehearsals.length).toBeGreaterThan(0)
+    expect(rehearsals.map(step => step['timeout-minutes'])).toEqual(rehearsals.map(() => expect.any(Number)))
+    expect(rehearsals.filter(step => !((step['timeout-minutes'] as number) > 0))).toEqual([])
   })
 
   it('rehearses every test that reads .changeset or CHANGELOG.md of this repository', () => {
