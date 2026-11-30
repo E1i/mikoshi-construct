@@ -181,11 +181,9 @@ export const HAND_EVENT_READERS_EXCEPTED = [
   'scripts/nodes/answer/answer-executor.ts',
   'scripts/nodes/close/close-executor.ts',
   'scripts/nodes/launch/lane-assign.ts',
-  'scripts/nodes/launch/launch-candidates.ts',
   'scripts/nodes/launch/launch-worker.ts',
   'scripts/nodes/update/update-executor.ts',
   'scripts/window/requests/owner-wait-close.ts',
-  'scripts/window/watch.ts',
   'scripts/window/window-requests.ts',
 ]
 

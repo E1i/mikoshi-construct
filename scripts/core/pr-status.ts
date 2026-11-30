@@ -6,6 +6,7 @@ import { events, lastStatusSetOnHead } from './events-query.js'
 import { CARD_STOPPED, COMMAND_EXECUTED, DECISION_RECORDED, MERGE_DONE, POLICY_DENIED, PR_OPENED, PR_STATUS_REFUSED, PR_STATUS_SET, REVIEW_RECORDED, TASK_LEASED, WITNESS_RECORDED } from './events.js'
 import { moveCursor, openCursor } from './node.js'
 import { headOf as headOfPr } from './pr-readings.js'
+import { objectOrEmpty } from './stored.js'
 
 export const PREFIX = '[bus:pr-status] '
 export const STATUS_CURSOR = 'pr-status'
@@ -41,18 +42,8 @@ export interface StepEvent {
 
 export type GitHubPost = (endpoint: string, fields: Record<string, string>) => { status: number }
 
-function payloadOf(text: string): Record<string, unknown> {
-  try {
-    const value = JSON.parse(text) as unknown
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-  }
-  catch {
-    return {}
-  }
-}
-
 function stepAndState(event: StepEvent): [string, StatusState] | null {
-  const payload = payloadOf(event.payload)
+  const payload = objectOrEmpty(event.payload)
   switch (event.type) {
     case PR_OPENED: return ['opened', 'pending']
     case TASK_LEASED: return typeof payload.queue === 'string' ? [payload.queue, 'pending'] : null
@@ -74,7 +65,7 @@ function mergeDenialStep(payload: Record<string, unknown>): [string, StatusState
 }
 
 function headOf(event: StepEvent): string | null {
-  const head = event.head ?? payloadOf(event.payload).head
+  const head = event.head ?? objectOrEmpty(event.payload).head
   return typeof head === 'string' && head !== '' ? head : null
 }
 
@@ -89,7 +80,7 @@ function isPermanentRefusal(status: number): boolean {
 const OPEN_HEAD_STARTING_WITH = `SELECT head FROM prs WHERE pr = ? AND state = 'open' AND substr(head, 1, ?) = ?`
 
 function withAllowedPrHead(db: DatabaseSync, event: StepEvent): StepEvent {
-  const text = payloadOf(event.payload).text
+  const text = objectOrEmpty(event.payload).text
   const named = typeof text === 'string' ? ALLOW_MERGE_AT.exec(text) : null
   if (named === null)
     return { ...event, pr: null }

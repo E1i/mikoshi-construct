@@ -6,7 +6,6 @@ import type { CardFileStep } from '../../intake/card-archive.js'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { CardSession } from '../answer/answer-source.js'
 import type { CalibrationRecord } from './card-calibration.js'
-import { Buffer } from 'node:buffer'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
@@ -21,6 +20,7 @@ import { archiveCardFile } from '../../intake/card-archive.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { closeWitnessDenial, MERGE_RECORD, WITNESS_REASON } from '../../policy/policy.js'
 import { portGit as git } from '../../ports/git.js'
+import { failureOf } from '../../ports/prepare-tree.js'
 import { FREE_TREE_CAPACITY, liveSessionHolds, parkTree } from '../../ports/worktree.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { closedCardCalibration } from './card-calibration.js'
@@ -72,12 +72,6 @@ export interface CloseParts {
   trees?: CardTreeRemover
   cwds?: () => ProcessCwds
   mergeDiff?: (commit: string) => string
-}
-
-export function failureOf(error: unknown): string {
-  const stderr = (error as { stderr?: unknown }).stderr
-  const said = Buffer.isBuffer(stderr) || typeof stderr === 'string' ? String(stderr).trim() : ''
-  return said !== '' ? said : error instanceof Error ? error.message : String(error)
 }
 
 function canonical(dir: string): string {

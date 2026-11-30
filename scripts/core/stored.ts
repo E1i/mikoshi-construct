@@ -5,14 +5,29 @@ import { reject } from './stored-event.js'
 export type { Fold, StoredEvent } from './stored-event.js'
 export { reject, Rejection } from './stored-event.js'
 
-export function payloadOf(event: StoredEvent): Record<string, unknown> {
+export interface ObjectShape {
+  arrays: boolean
+}
+
+export const OBJECTS_ONLY: ObjectShape = { arrays: false }
+export const ARRAYS_TOO: ObjectShape = { arrays: true }
+
+function parsedObject(payload: string, shape: ObjectShape): Record<string, unknown> | null {
   try {
-    const payload = JSON.parse(event.payload) as unknown
-    if (payload !== null && typeof payload === 'object' && !Array.isArray(payload))
-      return payload as Record<string, unknown>
+    const parsed = JSON.parse(payload) as unknown
+    if (parsed !== null && typeof parsed === 'object' && (shape.arrays || !Array.isArray(parsed)))
+      return parsed as Record<string, unknown>
   }
   catch {}
-  return reject('payload is not a JSON object')
+  return null
+}
+
+export function objectOrEmpty(text: string, shape: ObjectShape = OBJECTS_ONLY): Record<string, unknown> {
+  return parsedObject(text, shape) ?? {}
+}
+
+export function payloadOf(event: StoredEvent): Record<string, unknown> {
+  return parsedObject(event.payload, OBJECTS_ONLY) ?? reject('payload is not a JSON object')
 }
 
 export const STORED_COLUMNS = 'id, ts, type, card_id, pr, head, dedupe_key, payload'
