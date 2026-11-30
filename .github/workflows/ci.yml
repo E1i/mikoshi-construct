@@ -2,8 +2,8 @@
 #
 # checks · lint · typecheck · vitest (eight shards) · docs — the steps of package.json's `quality`,
 #              split into parallel jobs; scripts/tests/ci/quality-steps.test.ts holds them to exactly
-#              that list. They run on every change, the fast path included, because most of them read
-#              docs/ and architecture/*.md. checks also runs scripts/release/version-pr-guard.ts, red on a
+#              that list. They run on every change of the full lane, the fast path included, because most
+#              of them read docs/ and architecture/*.md; the release and reuse lanes below narrow them. checks also runs scripts/release/version-pr-guard.ts, red on a
 #              changeset-release/* pull request whose merged tree still carries a changeset. On every other
 #              pull request it runs scripts/release/version-rehearsal.ts: in a git worktree of HEAD it runs
 #              pnpm version-packages, then privacy:check and the tests that read .changeset and CHANGELOG.md
@@ -44,7 +44,22 @@
 # The fast path is a pull request whose every changed path is on the allow-list in
 # scripts/ci/fast-path.ts (docs/** and top-level architecture/*.md). Neither the tarball nor a generated
 # project contains those files, so acceptance is skipped; every other job runs.
-# merge_group and push always take the full path.
+#
+# The changes job also names the lane of the run, and every job but required waits on it:
+# full       — every job runs, the fast path aside. merge_group and any other push take it.
+# release    — a changeset-release/* pull request whose diff against its base is only the package
+#              version in package.json, CHANGELOG.md, deleted .changeset/*.md other than README.md, and
+#              the rendered release notes docs/release-notes/*.md. checks (with version-pr-guard), docs,
+#              package, contract-bump and one acceptance leg run; lint, typecheck, vitest, browser,
+#              sandbox-list and the other acceptance legs are skipped, because the base they were green
+#              on carries every line of code this tree carries. Once required is green it uploads the
+#              release-verdict-<tree> artifact, naming the tree of the merge commit it tested.
+# reuse      — a push to main whose tree equals the tree a release lane run on a same-repository
+#              changeset-release/* pull request tested green, read from that artifact through the GitHub
+#              port. That push is the merge of the version pull request with main unmoved since its
+#              run, so only changes and required run, and required reuses the tested verdict.
+# required drops from its needs only the jobs the lane skips by design, and only while they were
+# skipped; a failure or a cancel on any lane stays red. Release starts on the CI run's success.
 #
 # Each acceptance leg installs the publishable tarball into a directory outside the repository and runs
 # the installed binary. That is what publishing ships: the externals tsup leaves out of dist/cli.js must
@@ -68,11 +83,17 @@ jobs:
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       fast-path: ${{ steps.classify.outputs.fast-path }}
       full: ${{ steps.select.outputs.full || 'true' }}
       tests: ${{ steps.select.outputs.tests }}
       liveness: ${{ steps.select.outputs.liveness || 'false' }}
+      lane: ${{ steps.lane.outputs.lane }}
+      tree: ${{ steps.lane.outputs.tree }}
+      acceptance: ${{ steps.lane.outputs.acceptance }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -95,8 +116,52 @@ jobs:
       - id: select
         if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
         run: git diff --name-only --no-renames -z HEAD^1 HEAD | pnpm exec tsx scripts/ci/select.ts --stdin
+      - id: lane
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_REF: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          ACCEPTANCE_LEGS: '{"preset":["node-backend","node-frontend","node-library","monorepo"],"node":[22,24],"release-age":[0],"include":[{"preset":"node-backend","node":24,"release-age":1440}]}'
+          RELEASE_ACCEPTANCE_LEGS: '{"preset":["node-backend"],"node":[24],"release-age":[0]}'
+        run: |
+          node --import tsx --input-type=module -e '
+          import { execFileSync } from "node:child_process"
+          import { appendFileSync } from "node:fs"
+          import { execGh, readGhJson } from "./scripts/ports/gh.ts"
+          const { EVENT, HEAD_REF, GITHUB_REPOSITORY, GITHUB_OUTPUT, ACCEPTANCE_LEGS, RELEASE_ACCEPTANCE_LEGS } = process.env
+          const git = (...args) => execFileSync("git", args, { encoding: "utf8" })
+          const tree = git("rev-parse", "HEAD^{tree}").trim()
+          const withoutVersion = text => JSON.stringify({ ...JSON.parse(text), version: null })
+          const releaseFile = ([status, file]) =>
+            (status === "M" && file === "CHANGELOG.md")
+            || (status === "M" && file === "package.json" && withoutVersion(git("show", "HEAD^1:package.json")) === withoutVersion(git("show", "HEAD:package.json")))
+            || (status === "D" && /^\.changeset\/[^/]+\.md$/.test(file) && file !== ".changeset/README.md")
+            || ((status === "A" || status === "M") && /^docs\/release-notes\/[^/]+\.md$/.test(file))
+          const releaseOnly = () => {
+            const changed = git("diff", "--name-status", "--no-renames", "HEAD^1", "HEAD").split("\n").filter(line => line !== "").map(line => line.split("\t"))
+            return changed.length > 0 && changed.every(releaseFile)
+          }
+          const testedGreen = () => {
+            const read = readGhJson(execGh, ["api", `repos/${GITHUB_REPOSITORY}/actions/artifacts?name=release-verdict-${tree}&per_page=100`])
+            if (read.kind !== "read") {
+              console.log(`The release verdicts are unread: ${read.reason}`)
+              return false
+            }
+            return read.value.artifacts.some(artifact => artifact.name === `release-verdict-${tree}` && !artifact.expired
+              && String(artifact.workflow_run?.head_branch ?? "").startsWith("changeset-release/")
+              && artifact.workflow_run?.head_repository_id === artifact.workflow_run?.repository_id)
+          }
+          const lane = EVENT === "pull_request" && String(HEAD_REF ?? "").startsWith("changeset-release/") && releaseOnly()
+            ? "release"
+            : EVENT === "push" && testedGreen() ? "reuse" : "full"
+          const legs = JSON.stringify(JSON.parse(lane === "release" ? RELEASE_ACCEPTANCE_LEGS : ACCEPTANCE_LEGS))
+          console.log(`Lane ${lane} for tree ${tree}.`)
+          appendFileSync(GITHUB_OUTPUT, `lane=${lane}\ntree=${tree}\nacceptance=${legs}\n`)
+          '
 
   checks:
+    needs: changes
+    if: needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -119,6 +184,8 @@ jobs:
         run: pnpm exec tsx scripts/release/version-rehearsal.ts
 
   lint:
+    needs: changes
+    if: needs.changes.outputs.lane == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -137,6 +204,8 @@ jobs:
       - run: pnpm lint --cache --cache-strategy content
 
   typecheck:
+    needs: changes
+    if: needs.changes.outputs.lane == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -156,6 +225,7 @@ jobs:
 
   vitest:
     needs: changes
+    if: needs.changes.outputs.lane == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
@@ -186,6 +256,7 @@ jobs:
 
   sandbox-list:
     needs: changes
+    if: needs.changes.outputs.lane == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -200,6 +271,8 @@ jobs:
         run: pnpm exec tsx scripts/ci/sandbox-liveness.ts --ci
 
   browser:
+    needs: changes
+    if: needs.changes.outputs.lane == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -225,6 +298,8 @@ jobs:
       - run: node scripts/ci/browser-tests-ran.mjs tests/browser-lab.test.ts tests/daemon-fixture.test.ts
 
   docs:
+    needs: changes
+    if: needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -240,6 +315,8 @@ jobs:
       - run: pnpm docs:anchors
 
   package:
+    needs: changes
+    if: needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -260,6 +337,8 @@ jobs:
           retention-days: 1
 
   contract-bump:
+    needs: changes
+    if: needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -282,19 +361,12 @@ jobs:
 
   acceptance:
     needs: [changes, package]
-    if: needs.changes.outputs.fast-path != 'true'
+    if: needs.changes.outputs.fast-path != 'true' && (needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'release')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     strategy:
       fail-fast: false
-      matrix:
-        preset: [node-backend, node-frontend, node-library, monorepo]
-        node: [22, 24]
-        release-age: [0]
-        include:
-          - preset: node-backend
-            node: 24
-            release-age: 1440
+      matrix: ${{ fromJSON(needs.changes.outputs.acceptance) }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -375,21 +447,51 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - env:
+      - id: lane
+        name: Leave out the jobs the lane skips by design
+        env:
           NEEDS: ${{ toJSON(needs) }}
+          LANE: ${{ needs.changes.outputs.lane }}
+          SKIPPED_ON_LANE: '{"release":["lint","typecheck","vitest","browser","sandbox-list"],"reuse":["checks","lint","typecheck","vitest","sandbox-list","browser","docs","package","contract-bump","acceptance"]}'
+        run: |
+          node --input-type=module -e '
+          import { appendFileSync } from "node:fs"
+          const { NEEDS, LANE, SKIPPED_ON_LANE, GITHUB_OUTPUT } = process.env
+          const skippedByDesign = JSON.parse(SKIPPED_ON_LANE)[LANE] ?? []
+          const kept = Object.entries(JSON.parse(NEEDS)).filter(([job, { result }]) => !(result === "skipped" && skippedByDesign.includes(job)))
+          console.log(`Lane ${LANE || "unnamed"}: the verdict reads ${kept.map(([job]) => job).join(", ")}.`)
+          appendFileSync(GITHUB_OUTPUT, `needs=${JSON.stringify(Object.fromEntries(kept))}\n`)
+          '
+      - env:
+          NEEDS: ${{ steps.lane.outputs.needs }}
           GH_TOKEN: ${{ github.token }}
         run: pnpm exec tsx scripts/ci/verdict.ts
-      - uses: actions/download-artifact@v8
+      - name: Record the green release verdict on the tested tree
+        if: needs.changes.outputs.lane == 'release'
+        env:
+          TREE: ${{ needs.changes.outputs.tree }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-verdict"
+          printf '%s\n' "$TREE" > "$RUNNER_TEMP/release-verdict/tree"
+      - if: needs.changes.outputs.lane == 'release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-verdict-${{ needs.changes.outputs.tree }}
+          path: ${{ runner.temp }}/release-verdict/tree
+          retention-days: 7
+      - if: needs.changes.outputs.lane == 'full'
+        uses: actions/download-artifact@v8
         with:
           pattern: vitest-blob-*
           path: .vitest/blob/
           merge-multiple: true
       - name: doctor reads this repository's harness as checked (decision 0033)
+        if: needs.changes.outputs.lane == 'full'
         run: |
           pnpm vitest run --merge-reports --reporter=json --outputFile=.construct/reports/vitest.json --reporter=./scripts/ci/file-weights-reporter.ts --reporter=github-actions
           pnpm --silent dev doctor --json > "$RUNNER_TEMP/doctor.json"
           node -e 'const state = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).harness.state; if (state !== "checked") { console.error(`doctor reads harness.state ${state}, not "checked"`); process.exit(1) }' "$RUNNER_TEMP/doctor.json"
-      - if: github.event_name == 'push'
+      - if: github.event_name == 'push' && needs.changes.outputs.lane == 'full'
         uses: actions/upload-artifact@v7
         with:
           name: vitest-report
@@ -399,7 +501,7 @@ jobs:
           include-hidden-files: true
           retention-days: 30
       - name: Print the test weights drift (D-600, never fails the job)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && needs.changes.outputs.lane == 'full'
         continue-on-error: true
         run: |
           node --import tsx --input-type=module -e '
