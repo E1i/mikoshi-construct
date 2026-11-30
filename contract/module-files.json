@@ -677,6 +677,7 @@
     "scripts/tests/ci/scripts-run-without-tsx-cli.test.ts",
     "scripts/tests/ci/select-excepted-files.test.ts",
     "scripts/tests/ci/select-layers.test.ts",
+    "scripts/tests/ci/session-gate-budget.test.ts",
     "scripts/tests/ci/session-gate-never-full.test.ts",
     "scripts/tests/ci/session-gate-selects-like-ci.test.ts",
     "scripts/tests/ci/session-gate-width-by-touch.test.ts",

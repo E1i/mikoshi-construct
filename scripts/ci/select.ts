@@ -1,15 +1,23 @@
+import type { DatabaseSync } from 'node:sqlite'
 import type { CiRuns } from '../ports/ci-reading.js'
 import type { BaseText, Graph, Run } from './layers.js'
+import type { TestWeights } from './shard.js'
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { readBodyCard } from '../../src/card/grammar.js'
 import { repositoryRoot } from '../core/built-entry.js'
+import { cardBodyText } from '../core/card-bodies.js'
+import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { pnpmCommand } from '../core/owner-commands.js'
+import { openDatabase } from '../core/sqlite.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { selectRun, windowGate } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
+import { weightOf } from './shard.js'
+import { WEIGHTS_PATH } from './weights-law.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 const DEPCRUISE = path.join(REPO_ROOT, 'node_modules', 'dependency-cruiser', 'bin', 'dependency-cruiser.mjs')
@@ -119,6 +127,71 @@ export function baseRevOf(args: readonly string[]): { rev: string, rest: string[
 
 export function readTest(test: string): string {
   return readFileSync(path.join(REPO_ROOT, test), 'utf8')
+}
+
+export const SESSION_BUDGET_SECONDS = 300
+export const BUDGETED_SIZES: readonly string[] = ['XS', 'S']
+
+export function hasSessionBudget(size: string | undefined): boolean {
+  return size !== undefined && BUDGETED_SIZES.includes(size)
+}
+
+export interface BudgetPlan {
+  kept: string[]
+  trimmed: string[]
+  seconds: number
+}
+
+function secondsOf(tests: readonly string[], weights: TestWeights): number {
+  return tests.reduce((sum, test) => sum + weightOf(test, weights), 0)
+}
+
+function tenths(seconds: number): number {
+  return Math.round(seconds * 10) / 10
+}
+
+export function budgetPlan(tests: readonly string[], always: readonly string[], preferred: readonly string[], weights: TestWeights, budget: number = SESSION_BUDGET_SECONDS): BudgetPlan {
+  const kept = tests.filter(test => always.includes(test))
+  let seconds = secondsOf(kept, weights)
+  const rank = (test: string): number => preferred.includes(test) ? 0 : 1
+  const rest = tests.filter(test => !always.includes(test)).sort((a, b) => rank(a) - rank(b) || weightOf(a, weights) - weightOf(b, weights) || (a < b ? -1 : a > b ? 1 : 0))
+  const trimmed: string[] = []
+  for (const test of rest) {
+    const weight = weightOf(test, weights)
+    if (seconds + weight > budget) {
+      trimmed.push(test)
+      continue
+    }
+    kept.push(test)
+    seconds += weight
+  }
+  return { kept: kept.sort(), trimmed: trimmed.sort(), seconds: tenths(seconds) }
+}
+
+export function readTestWeights(root: string = REPO_ROOT): TestWeights {
+  return JSON.parse(readFileSync(path.join(root, WEIGHTS_PATH), 'utf8')) as TestWeights
+}
+
+function sizeOfCardIn(db: DatabaseSync, card: number): string | undefined {
+  const text = cardBodyText(db, card)
+  const parsed = text === null ? null : readBodyCard(text)
+  return parsed?.kind === 'card' ? parsed.card.size : undefined
+}
+
+export function cardSizeOf(card: number, busPath: string = defaultBusPath()): string | undefined {
+  if (!existsSync(busPath))
+    return undefined
+  let db: DatabaseSync | undefined
+  try {
+    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    return sizeOfCardIn(db, card)
+  }
+  catch {
+    return undefined
+  }
+  finally {
+    db?.close()
+  }
 }
 
 function windowMain(): void {
