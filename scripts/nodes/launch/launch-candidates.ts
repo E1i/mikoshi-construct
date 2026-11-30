@@ -73,6 +73,9 @@ const OPEN_LAUNCHES: CardRead = db => ofQueue(db, 'launch').filter(task => OPEN_
 const OPEN_PR_CARDS: CardRead = db => openCardPrs(db).map(row => row.card_id!)
 const ENDED_CARDS = cardsInStates(['dropped', 'closed', 'merged', 'stopped'])
 const NO_LONGER_CANDIDATES = cardsInStates(['dropped', 'closed', 'merged', DEFERRED_CARD])
+const SATISFIED_ARCHIVED = ['merged', 'closed'] as const
+const ARCHIVED = [...SATISFIED_ARCHIVED, 'dropped'] as const
+const ARCHIVED_CARDS: CardRead = db => ARCHIVED.flatMap(state => BUS_CONTRACT.archivedInState(db, state))
 const AMEND_SOURCE = 'amend'
 
 export type TreeReader = (worktree: string) => boolean
@@ -398,13 +401,14 @@ function launchHeldByItsQuestion(db: DatabaseSync, cardId: number, beating: Read
 }
 
 function holdsOf(db: DatabaseSync, lives: ReadonlyMap<number, CardLife>, merged: ReadonlySet<number>, openPrs: ReadonlySet<number>, beating: ReadonlySet<number>, shared: readonly string[]): Holds {
-  const launching = cardSet(db, OPEN_LAUNCHES)
+  const archived = cardSet(db, ARCHIVED_CARDS)
+  const launching = new Set([...cardSet(db, OPEN_LAUNCHES)].filter(cardId => !archived.has(cardId)))
   const ended = cardSet(db, ENDED_CARDS)
   const stalled = new Set(stalledCards(db).map(stall => stall.cardId))
   const waitingOnOwner = ownerMergeHolders(db)
   const holds: Omit<Holds, 'verdict'> = { busy: [], heldByStalls: new Map(), launching }
   const [holders, launches]: [CardHolder[], [CardLife, CardHolder][]] = [[], []]
-  for (const life of lives.values()) {
+  for (const life of [...lives.values()].filter(each => !archived.has(each.cardId))) {
     const running = runs(life) && !merged.has(life.cardId) && !ended.has(life.cardId)
     const launchHolds = launching.has(life.cardId) && !launchHeldByItsQuestion(db, life.cardId, beating)
     const holding = running || launchHolds || openPrs.has(life.cardId)
@@ -561,8 +565,6 @@ export function startHold(db: DatabaseSync, cardId: number, lanes: number, machi
   const overlap = holdsOf(db, lives, merged, cardSet(db, OPEN_PR_CARDS), cardsBeatingLive(db, nowMs), shared).verdict.of(cardId)
   return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(db))
 }
-
-const SATISFIED_ARCHIVED = ['merged', 'closed'] as const
 
 export const dependencyReadings = (db: DatabaseSync) => ({ pullRequests: () => [...prs.all(db), ...SATISFIED_ARCHIVED.flatMap(state => BUS_CONTRACT.archivedInState(db, state)).map(cardId => ({ card_id: cardId, state: 'merged' }) as prs.PrRow)], journal: () => legacyHistory(db) })
 
