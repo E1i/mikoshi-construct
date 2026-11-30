@@ -1,4 +1,4 @@
-import { BUS_SERVICE, FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_LISTS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_WORKERS, GENERATED_FILES, RATCHET_FILE, SEAM_SOURCES } from '../../scripts/core/factory-paths.js'
+import { FACTORY_FOLDERS, FACTORY_FORMER_FOLDERS, FACTORY_LISTS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_WORKERS, GENERATED_FILES, RATCHET_FILE, SEAM_SOURCES } from '../../scripts/core/factory-paths.js'
 import { coreReasonOf, entryScope, FACTORY_REASON, KNOWN_VIOLATIONS, PREFIX_SUFFIX, reaches, SECURITY_REASON, under } from '../../scripts/policy/touch-scope.js'
 
 export const RISK_LEVELS = ['R1', 'R2', 'R3', 'R4'] as const
@@ -232,7 +232,7 @@ function ordinaryReasonOf(file: string): string | null {
   const risk = riskOf(file)
   if (risk.level === 'R1' || risk.level === 'R2')
     return `${risk.level}, ${risk.why}`
-  if (BUS_SERVICE.test(file) || BUS_CORE_ROOTS.some(root => under(file, root)))
+  if (BUS_CORE_ROOTS.some(root => under(file, root)))
     return BUS_CORE_REASON
   return REGISTRIES.some(root => under(file, root)) ? REGISTRY_REASON : null
 }
