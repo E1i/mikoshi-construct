@@ -316,6 +316,19 @@ describe('the board page script', () => {
     expect(reloaded.byId.get(NAMES.refreshIn)!.textContent).toBe(`${Math.ceil((left - 3_000) / 1000)}s`)
   })
 
+  it('a page with no written time leaves the rendered refresh-in period as it is', () => {
+    for (const rendered of ['10s', '—']) {
+      const stub = boardPage()
+      stub.byId.get(NAMES.refreshIn)!.textContent = rendered
+      const page = run(stub, '')
+      page.paint()
+      page.advance(3_000)
+      page.paint()
+      expect(page.timeouts).toHaveLength(0)
+      expect(stub.byId.get(NAMES.refreshIn)!.textContent).toBe(rendered)
+    }
+  })
+
   it('a shell with no data reads board-data.js at once and reopens the saved dialog only once the data is in', () => {
     const storage = new MemoryStorage()
     storage.setItem(NAMES.viewKey, JSON.stringify({ open: NAMES.handoffDialog }))

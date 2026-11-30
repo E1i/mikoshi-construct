@@ -248,7 +248,7 @@ const WATERMARK_ROWS = 'SELECT projection, through_event_id FROM projection_wate
 const PROCESS_BEATS = 'SELECT process, ts FROM heartbeats WHERE type = ? AND substr(process, 1, ?) = ? ORDER BY process'
 
 export function lastEventId(db: DatabaseSync): number {
-  return Number((db.prepare(LAST_EVENT_ID).get() as { id: number }).id)
+  return (db.prepare(LAST_EVENT_ID).get() as { id: number }).id
 }
 
 export function lastEventIdUnindexed(db: DatabaseSync): number {

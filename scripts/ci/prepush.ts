@@ -22,7 +22,7 @@ import { processGit } from '../ports/git.js'
 import { branchCardRuns } from './card-runs.js'
 import { processMutationGate } from './gate-mutations.js'
 import { GATE_RUN_SPOOL, modeOfArgs, recordGateRun, sourceOf, touchesModuleFiles } from './gate-runs.js'
-import { isTest, NO_BASE, reverseGraph, sessionRun } from './layers.js'
+import { isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sessionRun, touchesShared } from './layers.js'
 import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
 import { baseTextOf, cruise, lastGreenMain, readTest, runSummary } from './select.js'
@@ -132,7 +132,6 @@ function withWitnesses(selection: Selection, witnesses: readonly string[], graph
 }
 
 export const SESSION_SLOW_TESTS: readonly string[] = [
-  'scripts/tests/bus/conveyor/',
   'scripts/tests/bus/launch-node.test.ts',
   'scripts/tests/bus/launch-queue.test.ts',
   'scripts/tests/bus/restart-first-tick.test.ts',
@@ -187,9 +186,35 @@ export function skippedLines(skipped: SessionSkips | undefined): string[] {
   ]
 }
 
-export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS, base: BaseText = NO_BASE): Selection {
-  const selected = withWitnesses(sessionSelection(changed, graph, testText, card?.reading ?? null, map, base), card?.witnesses ?? [], graph)
-  return card === null ? selected : sessionSkips(selected, graph, card, lists)
+export const GATE_ENV = 'MIKOSHI_GATE'
+export const GATE_WIDTHS = ['narrow', 'tier', 'closure'] as const
+export type GateWidth = typeof GATE_WIDTHS[number]
+const DEFAULT_WIDTH: GateWidth = 'tier'
+export const NARROW_ONLY_WHY = `the card's own tests only, as ${GATE_ENV}=narrow; typecheck and lint run beside them`
+
+export function gateWidthOf(env: Readonly<Record<string, string | undefined>> = process.env): GateWidth {
+  const value = env[GATE_ENV]
+  if (value === undefined || value === '')
+    return DEFAULT_WIDTH
+  const width = GATE_WIDTHS.find(known => known === value)
+  if (width === undefined)
+    throw new Error(`${GATE_ENV}=${value} is none of ${GATE_WIDTHS.join(', ')}; set one of them or unset it for ${DEFAULT_WIDTH}`)
+  return width
+}
+
+export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf()): Selection {
+  if (width === 'narrow')
+    return withWitnesses({ changed, run: narrowRun(changed, graph, map), why: NARROW_ONLY_WHY }, card.witnesses, graph)
+  const reached = width === 'closure' || touchesShared(changed)
+    ? sessionSelection(changed, graph, testText, card.reading, map, base)
+    : { changed, run: withCardRuns(narrowRun(changed, graph, map), card.reading, graph), why: NARROW_WHY }
+  return withWitnesses(reached, [...registryTier(graph, testText), ...card.witnesses], graph)
+}
+
+export function gateSelection(changed: readonly string[], graph: Graph, card: SessionCard | null, testText: (test: string) => string = readTest, map?: LayerMap, lists: SessionLists = SESSION_LISTS, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf()): Selection {
+  if (card === null)
+    return sessionSelection(changed, graph, testText, null, map, base)
+  return sessionSkips(cardSelection(changed, graph, card, testText, map, base, width), graph, card, lists)
 }
 
 export const NO_TESTS: Verdict = { kind: 'green', ran: 0 }

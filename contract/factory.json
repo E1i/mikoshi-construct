@@ -5155,10 +5155,10 @@
       "scripts/core/pr-readings.ts": 10,
       "scripts/core/pr-status.ts": 2,
       "scripts/core/queue.ts": 17,
-      "scripts/core/reducer.ts": 2,
+      "scripts/core/reducer.ts": 1,
       "scripts/core/stored.ts": 1,
       "scripts/core/tasks-query.ts": 2,
-      "scripts/core/watermark.ts": 2,
+      "scripts/core/watermark.ts": 1,
       "scripts/intake/card-contract.ts": 1,
       "scripts/intake/parking-reads.ts": 1,
       "scripts/nodes/restart/role-readings.ts": 1,
@@ -5709,7 +5709,6 @@
         ],
         "functions": {
           "admittedReachOf": "(cardId: number, cardBody: string | null): AdmittedReach",
-          "cardRiskOf": "(cardId: number, card: string | null): RiskLevel | null",
           "correctionText": "(correction: Correction): string",
           "movingRefRefusal": "(witnesses: readonly NamedCommand[]): string | null",
           "ownerPathsOf": "(ownerMergesText: string): OwnerPaths",
@@ -6125,15 +6124,11 @@
         },
         "language": "technology",
         "reexports": [
-          "ArtifactRequest",
           "CI_LOG_CEILING",
-          "CheckRun",
           "CiObservation",
           "CiReading",
           "CiState",
-          "CommitCi",
           "FailedJobLog",
-          "PrDetails",
           "RollupCheck",
           "RunIdentity",
           "ciFieldsOfObservation",
@@ -6359,7 +6354,6 @@
           "ghPort": "(overrides: Partial<GhPortOptions> = {}): GhPort",
           "ghRunner": "(timeoutSeconds: number, command = 'gh', port: GhPort = ghPort({ command, timeoutSeconds })): GhCaller",
           "listPrs": "(gh: GhCaller, repo: string): PrList",
-          "lookupPr": "(list: PrList, branch: string | undefined): PrLookup",
           "readGhJson": "<T>(gh: GhCaller, args: string[]): GhRead<T>",
           "recordedAccount": "(env: NodeJS.ProcessEnv): string | null",
           "stdoutOrThrow": "(gh: GhCaller): GhRunner"
@@ -6399,7 +6393,6 @@
           "GhTimedOut": "class GhTimedOut extends GhFailed {  }",
           "InMemoryGh": "class InMemoryGh { calls: GhCalled[]; constructor(private readonly answer: (args: readonly string[]) => GhAnswer); spawn: GhSpawn; port(overrides: Partial<GhPortOptions> = {}): GhPort; caller(overrides: Partial<GhPortOptions> = {}): GhCaller }",
           "PrList": "type PrList = { kind: 'failed'; reason?: string; } | { kind: 'listed'; prs: PullRequest[]; truncated: boolean; }",
-          "PrLookup": "type PrLookup = { kind: 'found'; pr: PullRequest; } | { kind: 'none'; } | { kind: 'unknown'; missing: string; }",
           "PullRequest": "interface PullRequest { number: number; title?: string; headRefName: string; headRefOid: string; state: string; mergedAt: string | null; mergeCommit: { oid: string; } | null; }"
         }
       },
@@ -6678,20 +6671,6 @@
           "PrHistory": "interface PrHistory { knownOpenPrs: (db: DatabaseSync) => number[]; lastMainSha: (db: DatabaseSync) => string | null; lastObservation: (db: DatabaseSync, pr: number) => PreviousObservation | null; unreleasedMainShas?: (db: DatabaseSync) => string[]; }"
         }
       },
-      "scripts/ports/pr-status.ts": {
-        "constants": [
-          "TECHNOLOGY_WORDS"
-        ],
-        "functions": {},
-        "language": "technology",
-        "reexports": [
-          "ghApiPost"
-        ],
-        "technologyWords": [
-          "gh"
-        ],
-        "types": {}
-      },
       "scripts/ports/prepare-tree.ts": {
         "constants": [
           "PREPARE_MS",
@@ -6715,7 +6694,6 @@
       },
       "scripts/ports/process-table.ts": {
         "constants": [
-          "CPU_SAMPLE_COMMAND",
           "REUSED_SAMPLE_MS",
           "TECHNOLOGY_WORDS"
         ],

@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATE_RUN_SPOOL } from '../../ci/gate-runs.js'
-import { LAYERS_WHY } from '../../ci/layers.js'
+import { LAYERS_WHY, NARROW_WHY } from '../../ci/layers.js'
 import { CENTRAL_REACH, centralFiles, gateRecorder, gateSelection, SESSION_SLOW_TESTS, sessionRecord, testStep } from '../../ci/prepush.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events.js'
@@ -28,8 +28,8 @@ const MAP: LayerMap = { files: {}, folders: { 'scripts/core/': 'core', 'scripts/
 
 const CENTRAL = 'scripts/core/events.ts'
 const SUBJECT = 'scripts/conveyor/handover.ts'
-const K3 = 'scripts/tests/bus/conveyor/k3-handover-predicate.test.ts'
-const K1A = 'scripts/tests/bus/conveyor/k1a-process-records.test.ts'
+const K3 = 'scripts/tests/bus/launch-queue.test.ts'
+const K1A = 'scripts/tests/bus/launch-node.test.ts'
 const PS_TEST = 'scripts/tests/bus/needs-ps.test.ts'
 const QUICK = 'scripts/tests/core/events.test.ts'
 const WITNESS = 'scripts/tests/ci/prepush-session-selection.test.ts'
@@ -117,10 +117,10 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(outsideASession.skipped).toBeUndefined()
   })
 
-  it('a central file alone does not pull the conveyor scenario tests into a session selection', async () => {
+  it('a central file alone does not pull the slow launch tests into a session selection', async () => {
     const lists = { failing: [], slow: SESSION_SLOW_TESTS }
     const central = gateSelection([CENTRAL], GRAPH, card(), () => '', MAP, lists)
-    expect(central.why).toBe(LAYERS_WHY)
+    expect(central.why).toBe(NARROW_WHY)
     expect(central.run.tests).not.toContain(K3)
     expect(central.run.tests).not.toContain(K1A)
     expect(central.run.tests).toEqual(expect.arrayContaining([QUICK, WITNESS, ...CENTRAL_READERS]))

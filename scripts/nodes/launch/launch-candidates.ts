@@ -24,6 +24,7 @@ import { prOf } from '../../core/identifiers.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
 import * as prs from '../../core/pr-readings.js'
+import { objectOrEmpty } from '../../core/stored.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
@@ -180,7 +181,7 @@ export interface CardLife {
 }
 
 function closesUnmerged(row: LifeRow): boolean {
-  return row.type === PR_CLOSED && payloadOf(row).merged === false
+  return row.type === PR_CLOSED && objectOrEmpty(row.payload).merged === false
 }
 
 function endedByClosedPullRequest(life: CardLife): boolean {
@@ -190,16 +191,6 @@ function endedByClosedPullRequest(life: CardLife): boolean {
 
 function runs(life: CardLife): boolean {
   return life.started && !life.closed && !endedByClosedPullRequest(life)
-}
-
-function payloadOf(row: Pick<LifeRow, 'payload'>): Record<string, unknown> {
-  try {
-    const payload = JSON.parse(row.payload) as unknown
-    return payload !== null && typeof payload === 'object' && !Array.isArray(payload) ? payload as Record<string, unknown> : {}
-  }
-  catch {
-    return {}
-  }
 }
 
 function laneOf(payload: Record<string, unknown>): string | null {
@@ -253,7 +244,7 @@ function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: nu
   for (const row of cardLifeRows(db, after, through)) {
     const life = lives.get(row.card_id)
     if (row.type === CARD_ADMITTED) {
-      const payload = payloadOf(row)
+      const payload = objectOrEmpty(row.payload)
       const running = life !== undefined && runs(life)
       const admitted = admittedAtOf(db, row, payload)
       const legacyBeforeLive = admitted.legacyLine && beforeLive(admitted.at)
@@ -266,7 +257,7 @@ function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: nu
       if (row.pr !== null)
         life.closedUnmergedByPr.set(row.pr, closesUnmerged(row))
       if (row.type === PR_OBSERVED)
-        life.diff = observedDiff(payloadOf(row)) ?? life.diff
+        life.diff = observedDiff(objectOrEmpty(row.payload)) ?? life.diff
       continue
     }
     if (life !== undefined && row.type === TASK_REQUEUED) {
@@ -282,12 +273,12 @@ function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: nu
       life.startedAt = row.id
       life.freeRow = null
     }
-    if (life !== undefined && row.type === GHOST_ROW && life.startedAt !== null && life.freeRow === null && payloadOf(row).state === FREE_ROW)
+    if (life !== undefined && row.type === GHOST_ROW && life.startedAt !== null && life.freeRow === null && objectOrEmpty(row.payload).state === FREE_ROW)
       life.freeRow = row.id
     if (life !== undefined && (row.type === CARD_CLOSED || row.type === CARD_STOPPED || row.type === CARD_DROPPED)) {
       life.closed = true
       life.ended = row.type !== CARD_STOPPED
-      life.stoppedByFault = row.type === CARD_STOPPED && payloadOf(row).reason === FAULT
+      life.stoppedByFault = row.type === CARD_STOPPED && objectOrEmpty(row.payload).reason === FAULT
     }
   }
 }

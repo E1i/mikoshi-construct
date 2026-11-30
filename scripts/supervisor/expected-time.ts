@@ -84,6 +84,7 @@ function measured(card: number | null, kind: SampleKind, minutes: number | null)
 interface OpenStart {
   ts: string
   session: string | null
+  lastSignMs: Map<string, number>
 }
 
 function sessionOf(value: unknown): string | null {
@@ -137,24 +138,48 @@ export class RoundMeasures {
   }
 
   private launchRounds(read: BusRead): (CardMinutes & { id: number })[] {
-    const starts = read.where({ card: ANY }).slice(CARD_STARTED, ['session']).map(event => ({ event, start: true }))
-    const ends = read.where({ card: ANY }).slice(CARD_SESSION_ENDED, ['session']).map(event => ({ event, start: false }))
-    return [...starts, ...ends].sort((a, b) => a.event.id - b.event.id).flatMap(({ event, start }) => {
+    const cards = read.where({ card: ANY })
+    const starts = cards.slice(CARD_STARTED, ['session', 'pid']).map(event => ({ event, mark: launchOrWindowStart(event.fields.pid) }))
+    const beats = cards.where({ present: ['session'] }).slice(SESSION_HEARTBEAT, ['session']).map(event => ({ event, mark: 'beat' as const }))
+    const ends = cards.slice(CARD_SESSION_ENDED, ['session']).map(event => ({ event, mark: 'end' as const }))
+    return [...starts, ...beats, ...ends].sort((a, b) => a.event.id - b.event.id).flatMap(({ event, mark }) => {
       const card = event.card!
       const session = sessionOf(event.fields.session)
       if (event.ts === null)
         return []
-      if (start) {
-        this.openStarts.set(card, { ts: event.ts, session })
+      if (mark === 'launch') {
+        this.openStarts.set(card, { ts: event.ts, session, lastSignMs: new Map() })
+        return []
+      }
+      if (mark === 'window') {
+        this.openStarts.delete(card)
         return []
       }
       const open = this.openStarts.get(card)
+      if (mark === 'beat') {
+        if (open !== undefined && session !== null)
+          open.lastSignMs.set(session, Math.max(open.lastSignMs.get(session) ?? 0, Date.parse(event.ts)))
+        return []
+      }
       if (open === undefined || !sameSession(open.session, session))
         return []
       this.openStarts.delete(card)
-      return measured(card, 'launch', positive((Date.parse(event.ts) - Date.parse(open.ts)) / MINUTE_MS)).map(sample => ({ ...sample, id: event.id }))
+      const startMs = Date.parse(open.ts)
+      const roundEndMs = lastSignOrEndMs(open, session, startMs, Date.parse(event.ts))
+      const roundMinutes = positive((roundEndMs - startMs) / MINUTE_MS)
+      return measured(card, 'launch', roundMinutes).map(sample => ({ ...sample, id: event.id }))
     })
   }
+}
+
+function launchOrWindowStart(pid: unknown): 'launch' | 'window' {
+  return startedByNoLaunchedSession(pid) ? 'window' : 'launch'
+}
+
+function lastSignOrEndMs(open: OpenStart, endSession: string | null, startMs: number, endMs: number): number {
+  const session = open.session ?? endSession
+  const lastSignMs = session === null ? undefined : open.lastSignMs.get(session)
+  return lastSignMs !== undefined && lastSignMs > startMs && lastSignMs < endMs ? lastSignMs : endMs
 }
 
 export function roundSamples(db: DatabaseSync): RoundSample[] {
@@ -219,9 +244,9 @@ export function coverageLines(samples: readonly RoundSample[]): string[] {
 function roundGateOf(db: DatabaseSync, lease: Pick<Lease, 'cardId' | 'head'>, leasedAt: string): RoundGate {
   const since = Date.parse(leasedAt)
   const sinceTheLease = new BusRead(db).where({ card: lease.cardId }).slice(GATE_RUN, ['seconds']).filter(run => run.ts !== null && Date.parse(run.ts) >= since && (run.head === null || lease.head === null || run.head === lease.head))
-  const runs = sinceTheLease.flatMap(run => positive(run.fields.seconds) ?? [])
-  const seconds = Math.round(runs.reduce((sum, run) => sum + run, 0))
-  return { runs: runs.length, seconds, minutes: Math.ceil(seconds * SECOND_MS / MINUTE_MS) }
+  const runSeconds = sinceTheLease.flatMap(run => positive(run.fields.seconds) ?? [])
+  const seconds = Math.round(runSeconds.reduce((sum, run) => sum + run, 0))
+  return { runs: runSeconds.length, seconds, minutes: Math.ceil(seconds * SECOND_MS / MINUTE_MS) }
 }
 
 function overTimeAt(reading: Pick<RoundReading, 'expected' | 'gate'>): number | null {

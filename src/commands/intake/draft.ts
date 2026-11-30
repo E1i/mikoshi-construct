@@ -61,10 +61,6 @@ const DRAFT_KEYS = ['cards', 'plan']
 const WITNESS_KIND_FIELD = new RegExp(` · (${WITNESS_KINDS.join('|')})$`)
 const WITNESS_ENTRY_KEYS = ['witness', 'kind']
 
-export function witnessKindField(witness: string): WitnessKind | undefined {
-  return WITNESS_KIND_FIELD.exec(witness.trim())?.[1] as WitnessKind | undefined
-}
-
 export function withoutWitnessKind(witness: string): string {
   return witness.trim().replace(WITNESS_KIND_FIELD, '')
 }

@@ -37,16 +37,6 @@ export interface TaskFile {
   text: string
 }
 
-function readRequired(dir: string, name: string): string {
-  const filePath = path.join(dir, name)
-  try {
-    return readFileSync(filePath, 'utf8')
-  }
-  catch {
-    throw new MissingSnapshotFileError(`cannot read ${name} in ${dir}`)
-  }
-}
-
 function tableRows(text: string, headerStart: string): string[][] {
   const lines = text.split('\n')
   const headerIndex = lines.findIndex(line => line.trim().startsWith(headerStart))
@@ -146,28 +136,4 @@ export function readTaskFiles(dir: string): TaskFile[] {
         text: readFileSync(filePath, 'utf8'),
       }
     })
-}
-
-export interface Snapshot {
-  files: string[]
-  windows: WindowRow[]
-  policies: PolicyRow[]
-  ownerMergeKinds: OwnerMergeKind[]
-  openPrs: OpenPr[]
-  tasks: TaskFile[]
-}
-
-export function readSnapshot(dir: string): Snapshot {
-  const statusText = readRequired(dir, 'status.md')
-  const ownerMergesText = readRequired(dir, 'owner-merges.md')
-  const filesText = readRequired(dir, 'files.txt')
-  const openPrsText = readRequired(dir, 'open-prs.json')
-  return {
-    files: filesText.split('\n').map(line => line.trim()).filter(line => line !== ''),
-    windows: readWindowRows(statusText),
-    policies: readPolicyRows(statusText),
-    ownerMergeKinds: readOwnerMergeKinds(ownerMergesText),
-    openPrs: JSON.parse(openPrsText) as OpenPr[],
-    tasks: readTaskFiles(dir),
-  }
 }
