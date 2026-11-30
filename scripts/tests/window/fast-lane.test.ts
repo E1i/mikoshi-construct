@@ -58,7 +58,7 @@ describe('the fast lane: a window edit merges on green CI when its diff reads lo
     expect(fastLaneOf(LOW_RISK_DIFF)).toEqual({ fast: true })
   })
 
-  it('a low-risk window PR on green CI with no review is a merge candidate of the fast lane, and of no other path', () => {
+  it('a window change whose diff touches no R1, bus core, contract or registry path merges on green CI with no card session, local gate or review', () => {
     const bench = aGreenPrWithNoReview(LOW_RISK_DIFF, WINDOW_STARTER)
 
     expect(fastMerges(bench)).toEqual(ONE_PR)
