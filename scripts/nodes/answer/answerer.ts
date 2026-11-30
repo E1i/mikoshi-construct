@@ -11,6 +11,7 @@ import type { FreshBaseGap } from '../launch/tree-pr.js'
 import type { AnswerSource, CardSession } from './answer-source.js'
 import type { CardConcept, Importers } from './concept-scope.js'
 import type { AnswerRun } from './duties/index.js'
+import type { StreamBlock } from './stream-edits.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import os from 'node:os'
@@ -43,6 +44,7 @@ import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBasePr
 import { conceptWidening } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient } from './duties/index.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
+import { blocksOf, EditWatch, outsideAtTheEditLine } from './stream-edits.js'
 
 export const PREFIX = '[bus:answer] '
 export const ANSWER_BEAT_MS = 60_000
@@ -74,6 +76,7 @@ export interface Answered {
   noViolationFreePath?: boolean
   proofs?: FindingProof[]
   gateDecision?: GateDecision | null
+  gate?: readonly string[]
   offFormGateCommands?: string[]
 }
 
@@ -382,21 +385,6 @@ export function secondsOf(ms: number): number {
   return Math.round(ms / MS_PER_TENTH) / 10
 }
 
-interface StreamBlock { type?: unknown, id?: unknown, name?: unknown, input?: { command?: unknown, run_in_background?: unknown }, tool_use_id?: unknown, is_error?: unknown, content?: unknown }
-
-function blocksOf(line: string): { type: unknown, blocks: StreamBlock[] } | null {
-  try {
-    const parsed = JSON.parse(line) as { type?: unknown, message?: { content?: unknown } } | null
-    if (parsed === null || typeof parsed !== 'object')
-      return null
-    const content = parsed.message?.content
-    return { type: parsed.type, blocks: Array.isArray(content) ? content.filter((block): block is StreamBlock => block !== null && typeof block === 'object') : [] }
-  }
-  catch {
-    return null
-  }
-}
-
 const PNPM_IN_A_TREE = /^pnpm (?:--dir \S+ )?(?:run )?/
 
 const PNPM_IN_A_TREE_ANYWHERE = /\bpnpm (?:--dir \S+ )?(?:run )?/g
@@ -649,6 +637,31 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const before = tools.remoteHead(card)
     const stdoutOf = (step: string): string => path.join(dir, `${session}.${request.lease.leaseGen}${step}.out.jsonl`)
     const withdrawn = new AbortController()
+    const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: string[], outside: string[] } => {
+      const pending = tools.pending?.(card) ?? []
+      const outside = request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? []
+      if (outside.length === 0)
+        return { followed: [], widened: [], outside: [] }
+      const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), undefined, undefined, request.allowances)
+      const concept = request.concept
+      const within = concept === undefined || concept === null
+        ? { widened: [], outside: touched.outside }
+        : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
+      return { followed: touched.followed, widened: within.widened, outside: within.outside }
+    }
+    const edits = new EditWatch(card.worktree, () => tools.pending?.(card) ?? [])
+    const editedOutside: string[] = []
+    const atTheEdit = (line: string): void => {
+      const written = edits.written(line)
+      if (written.length === 0 || editedOutside.length > 0 || request.outsideTouches === undefined)
+        return
+      const { outside } = scopeOfTheTree(written)
+      if (outside.length === 0 || onlyAGrownViolationBaseline(outside))
+        return
+      editedOutside.push(...outside)
+      console.log(`${PREFIX}${outsideAtTheEditLine(request.lease.cardId, outside)}`)
+      withdrawn.abort()
+    }
     const beat = (): void => {
       try {
         if (tools.held?.(request.lease) === false) {
@@ -674,7 +687,10 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           stderrPath: path.join(dir, `${session}.${request.lease.leaseGen}${step}.err.log`),
           env: { ...sessionEnv(tools.client, process.env, request.lease.cardId, cardSessionOverlay(projectRoot(process.env), process.env, size)), ...invocation.env },
           signal: withdrawn.signal,
-          onLine: line => timer.line(line),
+          onLine: (line) => {
+            timer.line(line)
+            atTheEdit(line)
+          },
           ...(started === undefined ? {} : { started }),
         })
         return await (tools.children?.around({ actor: request.lease.actor, taskKey: request.lease.taskKey, kind: ANSWER_CHILD, tree: card.worktree }, spawned) ?? spawned())
@@ -688,24 +704,13 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const run = async (invocation: Invocation, step: string): Promise<number> => {
       const code = await beatingWhileRunning(async () => spawnUnlessWithdrawn(invocation, step), beat, ANSWER_BEAT_MS)
       if (withdrawn.signal.aborted)
-        throw new AnswerWithdrawn(request.lease, session)
+        throw editedOutside.length > 0 ? new AnswerOutsideTouches(request.lease, editedOutside) : new AnswerWithdrawn(request.lease, session)
       return code
     }
     const steps = ['']
     const ownerAfter = (step: string): string | null => ownerQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion)
     const widenedInConcept = new Set<string>()
     let noViolationFreePath = false
-    const scopeOfTheTree = (): { followed: string[], widened: string[], outside: string[] } => {
-      const outside = request.outsideTouches?.(tools.pending?.(card) ?? []) ?? []
-      if (outside.length === 0)
-        return { followed: [], widened: [], outside: [] }
-      const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), undefined, undefined, request.allowances)
-      const concept = request.concept
-      const within = concept === undefined || concept === null
-        ? { widened: [], outside: touched.outside }
-        : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
-      return { followed: touched.followed, widened: within.widened, outside: within.outside }
-    }
     const followedOrRefused = (): { followed: string[], widened: string[] } => {
       const { followed, widened, outside } = scopeOfTheTree()
       if (outside.length > 0)
@@ -784,7 +789,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const offForm = timer.offFormGateCommands()
       const owner = reasked ?? (kept || atLine || unprovedNow().length > 0 || gateDecision === null ? null : await publish())
       const measured = measuredOf(tools.client, steps.map(stdoutOf))
-      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
+      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
     }
     finally {
       request.stepped?.(timer.steps())
