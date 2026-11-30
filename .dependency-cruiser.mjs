@@ -20,7 +20,7 @@ const BUS_CORE = '^scripts/core/(db|reducer|sqlite|stored|identifiers)\\.ts$'
 const BUS_SERVICE = '^scripts/(?:nodes/[a-z]+|ladder)/([a-z]+)-(worker|executor|starter)\\.ts$'
 const NODE = '^scripts/nodes/([^/]+)/'
 const SAME_NODE = '^scripts/nodes/$1/'
-const CORE_FILES_SRC_MAY_IMPORT = ['bus-path', 'bus-readings', 'card-readings', 'eddies', 'events', 'factory-paths', 'gh-callers', 'handoff-dir', 'layer-map', 'merge-event', 'owner-commands', 'pr-readings', 'plan-readings', 'verification', 'process-listing']
+const CORE_FILES_SRC_MAY_IMPORT = ['bus-path', 'bus-readings', 'card-readings', 'events', 'factory-paths', 'handoff-dir', 'merge-event', 'owner-commands', 'pr-readings', 'plan-readings', 'process-listing']
 const SRC_MAY_IMPORT = [`^scripts/core/(${CORE_FILES_SRC_MAY_IMPORT.join('|')})\\.ts$`, '^scripts/owner/channel\\.ts$', '^scripts/policy/decisions/decisions\\.ts$', '^scripts/policy/live-decision\\.ts$', '^scripts/policy/touch-scope\\.ts$', '^scripts/nodes/restart/role-readings\\.ts$']
 const COMMANDS = '^(scripts/owner/|src/commands/)'
 const FORMER_EVENT_HOMES = '^src/commands/intake/(index|move)\\.ts$'
@@ -29,12 +29,12 @@ const LADDER = ['^scripts/ladder/', '^scripts/done/']
 const UNRANKED_BY_PATH = ['^scripts/core/', '^scripts/ports/']
 
 const CONTOURS = [
-  { name: 'policy', rank: 2, paths: ['^scripts/policy/'] },
-  { name: 'nodes', rank: 3, paths: ['^scripts/nodes/'] },
-  { name: 'supervisor', rank: 4, paths: ['^scripts/supervisor/'] },
-  { name: 'window', rank: 4, paths: ['^scripts/window/'] },
-  { name: 'intake', rank: 4, paths: ['^scripts/intake/', '^src/card/', '^src/commands/intake/'] },
-  { name: 'cli', rank: 5, paths: ['^scripts/cli/', '^src/commands/(board|cost)/', '^scripts/morse/cli\\.ts$'] },
+  { name: 'policy', rank: 0, paths: ['^scripts/policy/'] },
+  { name: 'nodes', rank: 1, paths: ['^scripts/nodes/'] },
+  { name: 'supervisor', rank: 2, paths: ['^scripts/supervisor/'] },
+  { name: 'window', rank: 2, paths: ['^scripts/window/'] },
+  { name: 'intake', rank: 2, paths: ['^scripts/intake/', '^src/card/', '^src/commands/intake/'] },
+  { name: 'cli', rank: 3, paths: ['^scripts/cli/', '^src/commands/(board|cost)/', '^scripts/morse/cli\\.ts$'] },
 ]
 
 const LADDER_IMPORTERS = [...UNRANKED_BY_PATH, ...CONTOURS.filter(contour => contour.name !== 'cli').flatMap(contour => contour.paths)]
@@ -61,7 +61,7 @@ export default {
       to: { path: BUS_SERVICE },
     },
     {
-      name: 'ladder-imports-only-core-and-ports',
+      name: 'ladder-imports-no-ranked-contour',
       severity: 'error',
       from: { path: LADDER },
       to: { path: CONTOURS.flatMap(contour => contour.paths) },
