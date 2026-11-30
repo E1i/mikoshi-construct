@@ -14,7 +14,7 @@ export interface LaterShards {
 }
 
 export interface MergeParts {
-  rules: CandidateRules
+  rules: MergeRules
   laterShards: LaterShards
 }
 
@@ -58,6 +58,10 @@ export type FastLane = (db: DatabaseSync, row: Candidate) => boolean
 
 export const NO_FAST_LANE: FastLane = () => false
 
+export interface MergeRules extends CandidateRules {
+  fastLane?: FastLane
+}
+
 const CHANGES = 'changes'
 
 function mergeRows(db: DatabaseSync, ts: string, rules: CandidateRules, fastLane: FastLane): Candidate[] {
@@ -72,8 +76,8 @@ function mergeRows(db: DatabaseSync, ts: string, rules: CandidateRules, fastLane
   return [...mergeCandidateRows(db, prs, merged).filter(inTurn).filter(rules.reviewedUnderTheCardDecision(db, ts)), ...mergeCandidateRowsWithoutPass(db, prs, merged).filter(row => (decided(row) || fast(row)) && mayTakeTheTurn(row))]
 }
 
-export function mergeCandidates(db: DatabaseSync, ts: string, rules: CandidateRules, fastLane: FastLane = NO_FAST_LANE): QueuedTask[] {
-  return openCandidates(db, ts, 'merge', mergeRows(db, ts, rules, fastLane), rules)
+export function mergeCandidates(db: DatabaseSync, ts: string, rules: MergeRules): QueuedTask[] {
+  return openCandidates(db, ts, 'merge', mergeRows(db, ts, rules, rules.fastLane ?? NO_FAST_LANE), rules)
 }
 
 export function mergeSource(parts: MergeParts): QueueSource {

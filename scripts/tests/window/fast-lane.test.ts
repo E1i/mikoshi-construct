@@ -1,13 +1,12 @@
 import type { FakePull } from '../bus/github-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FAST_LANE_FILES, fastLaneOf } from '../../../src/card/risk.js'
 import { appendEvent } from '../../core/db.js'
 import { latest } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_STARTED, PR_OBSERVED } from '../../core/events.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { CARD_ADMITTED, CARD_STARTED, PR_GROUPS, PR_OBSERVED } from '../../core/events.js'
+import { mergeCandidates, NO_FAST_LANE } from '../../nodes/merge/merge-candidates.js'
 import { candidateRules } from '../../supervisor/composition.js'
-import { STARTER_ACTOR, windowFastLane } from '../../window/window-prs.js'
+import { FAST_LANE_FILES, fastLaneOf, STARTER_ACTOR } from '../../window/window-prs.js'
 import { sha } from '../bus/github-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
 
@@ -18,6 +17,7 @@ const LOW_RISK_DIFF = ['docs/cli.md', 'scripts/cli/board-warnings.ts', 'scripts/
 const WINDOW_STARTER = `${STARTER_ACTOR}window-session`
 const SHIFT_STARTER = 'worker:launch:shift-session'
 const ONE_PR = [{ pr: PR, head: HEAD }]
+const OTHER_PR = PR + 1
 
 const benches: MergeBench[] = []
 
@@ -45,12 +45,15 @@ function aGreenPrWithNoReview(files: readonly string[], starter: string | null, 
 }
 
 function fastMerges(bench: MergeBench): { pr: number | null | undefined, head: string | undefined }[] {
-  const fastLane = windowFastLane(files => fastLaneOf(files).fast)
-  return mergeCandidates(bench.db, now(bench), candidateRules(), fastLane).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
+  return mergeCandidates(bench.db, now(bench), candidateRules()).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
 }
 
 function ordinaryMerges(bench: MergeBench): unknown[] {
-  return mergeCandidates(bench.db, now(bench), candidateRules()).filter(task => task.cardId === CARD)
+  return mergeCandidates(bench.db, now(bench), { ...candidateRules(), fastLane: NO_FAST_LANE }).filter(task => task.cardId === CARD)
+}
+
+function anotherPrHoldsTheTurn(bench: MergeBench, turn: number | null): void {
+  appendEvent(bench.db, { ts: now(bench), type: PR_GROUPS, actor: 'reducer', cardId: null, pr: null, head: null, dedupeKey: `${PR_GROUPS}:turn-${turn}`, payload: { groups: [{ prs: [OTHER_PR, PR], turn }], needUpdate: [] }, legacy: false })
 }
 
 describe('the fast lane: a window edit merges on green CI when its diff reads low risk', () => {
@@ -91,6 +94,15 @@ describe('the fast lane: a window edit merges on green CI when its diff reads lo
     expect(fastMerges(aGreenPrWithNoReview(pages(FAST_LANE_FILES), WINDOW_STARTER))).toEqual(ONE_PR)
     expect(fastLaneOf(pages(FAST_LANE_FILES + 1)).fast).toBe(false)
     expect(fastMerges(aGreenPrWithNoReview(pages(FAST_LANE_FILES + 1), WINDOW_STARTER))).toEqual([])
+  })
+
+  it('a fast-lane row waits while another pull request of its group holds the merge turn, and merges once it holds the turn', () => {
+    const bench = aGreenPrWithNoReview(LOW_RISK_DIFF, WINDOW_STARTER)
+
+    anotherPrHoldsTheTurn(bench, OTHER_PR)
+    expect(fastMerges(bench)).toEqual([])
+    anotherPrHoldsTheTurn(bench, PR)
+    expect(fastMerges(bench)).toEqual(ONE_PR)
   })
 
   it('a card a shift session started is no window edit and keeps its review', () => {
