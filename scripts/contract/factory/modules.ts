@@ -60,7 +60,7 @@ const SESSION_CONTRACT = [
   factory('ports/result.ts'),
   factory('cli/slot.ts'),
   'src/commands/liveness.ts',
-  ...supervisor('bg', 'heartbeat', 'liveness-sites', 'scheduler', 'stamp', 'workers'),
+  ...supervisor('bg', 'expected-time', 'heartbeat', 'liveness-sites', 'scheduler', 'stamp', 'workers'),
 ]
 
 const INTAKE_COMMAND = 'src/commands/intake'
@@ -159,13 +159,13 @@ export const DRAWN: Readonly<Record<string, DrawnModule>> = {
   'plan': decided('plan'),
   'pr': decided('pr'),
   'command-registry': decided('command-registry'),
-  'node-answer': node('answer', factory('ports/card-tree.ts')),
-  'node-close': node('close'),
-  'node-launch': node('launch'),
+  'node-answer': node('answer', factory('ports/card-tree.ts'), factory('nodes/answer/answer-executor.ts')),
+  'node-close': node('close', ...within(factory('nodes/close'), 'task-close.ts', 'task-merged.ts')),
+  'node-launch': node('launch', ...within(factory('nodes/launch'), 'lane-assign.ts', 'launch-candidates.ts')),
   'node-merge': node('merge'),
-  'node-restart': node('restart'),
-  'node-review': node('review'),
-  'node-update': node('update'),
+  'node-restart': node('restart', ...within(factory('nodes/restart'), 'role.ts', 'role-readings.ts')),
+  'node-review': node('review', factory('nodes/review/review-executor.ts')),
+  'node-update': node('update', factory('nodes/update/update-executor.ts')),
   'node-witness': node('witness'),
   'events': decided('events'),
   'layout': decided('layout'),
