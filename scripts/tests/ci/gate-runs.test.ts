@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionCardRunsOf } from '../../ci/card-runs.js'
-import { modeOfArgs, recordGateRun, sourceOf, touchesModuleFiles } from '../../ci/gate-runs.js'
-import { gateRecorder, sessionSelection, testStep } from '../../ci/prepush.js'
+import { modeOfArgs, sourceOf, touchesModuleFiles } from '../../ci/gate-runs.js'
+import { gateRecorder, recordGateRun, sessionSelection, testStep } from '../../ci/prepush.js'
 import { openBus } from '../../core/db.js'
 import { GATE_RUN } from '../../core/events.js'
 import { GENERATED_FILES } from '../../core/generated-files.js'
@@ -76,7 +76,7 @@ describe('every session gate and prepush run leaves one gate.run event', () => {
     const prepushArgs = await ranRound(null, run => prepushRuns.push(run))
 
     expect(gateArgs).toContain(SOURCE_TEST)
-    expect(gateRuns).toEqual([{ source: 'gate', mode: modeOfArgs(gateArgs), reason: expect.stringMatching(/\S/), seconds: expect.any(Number), round: ROUND, card: CARD, moduleFiles: true, tests: 1 }])
+    expect(gateRuns).toEqual([{ source: 'gate', mode: modeOfArgs(gateArgs), reason: expect.stringMatching(/\S/), seconds: expect.any(Number), round: ROUND, card: CARD, moduleFiles: true, tests: 1, tree: null }])
     expect(gateRuns[0]!.mode).toBe('layered')
     expect(prepushRuns).toEqual([{ ...gateRuns[0]!, source: 'prepush', mode: modeOfArgs(prepushArgs), seconds: expect.any(Number) }])
 

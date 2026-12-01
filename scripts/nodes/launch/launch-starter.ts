@@ -16,6 +16,7 @@ import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { messageOf } from '../../core/errors.js'
 import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
+import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { launchPolicy } from '../../ports/client/role-policy.js'
 import { accountToken, recordedAccount } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
@@ -277,7 +278,10 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const session = this.ports.uuid()
       const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree) }
       const prompt = this.ports.prompt({ ...task, body: body(task, places) }, places)
-      const client = chainedClient(this.ports.client, { kind: 'start', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
+      if (over !== null)
+        return { kind: 'refused', denial: technical('start_failed', over) }
+      const client =chainedClient(this.ports.client, { kind: 'start', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)), id: session }, client.positional),
@@ -292,6 +296,23 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     catch (error) {
       return { kind: 'refused', denial: technical('start_failed', messageOf(error)) }
     }
+  }
+
+  private startOver(cardId: number, worktree: string, size: string, prompt: string): string | null {
+    const line = cardLineIn(worktree, size)
+    if (line === null)
+      return null
+    const tokens = startContextOver(prompt, line.line, this.startOverhead(cardId, worktree))
+    return tokens === null ? null : startOverLineDetail(cardId, tokens, `${line.line} (${line.key})`, size)
+  }
+
+  private startOverhead(cardId: number, worktree: string): number {
+    for (const session of [...this.ports.cardSessions(cardId)].reverse()) {
+      const transcript = this.ports.readTranscript(worktree, session)
+      if (transcript !== null)
+        return startOverheadOf(transcript)
+    }
+    return 0
   }
 
   private groupOrKill(pid: number): number {

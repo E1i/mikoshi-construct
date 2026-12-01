@@ -456,7 +456,9 @@
           "round",
           "seconds",
           "source",
-          "tests"
+          "tests",
+          "tree",
+          "verdict"
         ]
       },
       "generation.ended": {
@@ -6192,6 +6194,7 @@
           "CLIENT_SANDBOX_DIRECTORY",
           "COMPACT_WINDOW_VARIABLE",
           "EDDIES_CONFIG_FILE",
+          "PROMPT_BYTES_PER_TOKEN",
           "SESSION_VARIABLE",
           "USER_SETTINGS",
           "WINDOW_COMMAND_VARIABLE",
@@ -6202,6 +6205,7 @@
         ],
         "functions": {
           "cardIsolationCommand": "(client: string): string[]",
+          "cardLineIn": "(root: string, size: string | undefined): CardLine | null",
           "cardLineOfConfig": "(config: Record<string, unknown>, size: string | undefined): CardLine | null",
           "claudeAdapterWith": "<Settings extends object>(source: ShiftSettingsSource<Settings>): ClientAdapter",
           "clientHome": "(env: NodeJS.ProcessEnv): string",
@@ -6217,9 +6221,13 @@
           "measuredSubagents": "(root: string, transcript: string): MeasuredSubagent[]",
           "ownerMessagesOf": "(transcript: string): number",
           "parseSessionJournal": "(text: string, worktree: string): CommandJournal",
+          "promptTokens": "(prompt: string): number",
           "rawUsageIn": "(stdoutPath: string): unknown | null",
           "spendBasis": "(): string",
           "startContextOf": "(transcript: string, marker: string): StartContext",
+          "startContextOver": "(prompt: string, line: number | null, overhead = 0): number | null",
+          "startOverLineDetail": "(cardId: number, tokens: number, line: string, size: string | null | undefined): string",
+          "startOverheadOf": "(transcript: string | null): number",
           "stoppedTasksOf": "(transcript: string): Set<string>",
           "transcriptContext": "(text: string): number | null",
           "transcriptCounters": "(text: string): { start: TranscriptCounters | null; end: TranscriptCounters | null; startedAt: string | null; }",

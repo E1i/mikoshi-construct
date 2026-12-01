@@ -2,7 +2,7 @@ import type { ShiftGate } from '../../../../src/manifest.js'
 import type { Lease } from '../../../core/lease.js'
 import type { FailedJobLog } from '../../../ports/ci-reading.js'
 import type { AnswerSource, CardSession } from '../answer-source.js'
-import type { AnswerRequest } from '../answerer.js'
+import type { AnswererTools, AnswerRequest } from '../answerer.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { cardDecisionBlock } from '../../../core/card-decisions.js'
 import { ciLogForPrompt } from '../../../ports/ci-reading.js'
@@ -86,6 +86,42 @@ export function answerPrompt(request: AnswerRequest, cardText: string | null, ga
   ].join('\n')
 }
 
+type UnreadGauge = 'at-the-line' | 'below-the-line'
+
+function pastTheLine(warn: number | null, reading: () => number | null, unread: UnreadGauge): boolean {
+  if (warn === null)
+    return false
+  const read = reading()
+  return read === null ? unread === 'at-the-line' : read >= warn
+}
+
+export function atContextWarn(tools: AnswererTools, session: string, size: string | null, unread: UnreadGauge = 'below-the-line'): boolean {
+  return pastTheLine(tools.contextWarn?.(size) ?? null, () => tools.context?.(session) ?? null, unread)
+}
+
+function atSpendWarn(tools: AnswererTools, session: string, unread: UnreadGauge): boolean {
+  return pastTheLine(tools.spendWarn?.() ?? null, () => tools.spent?.(session) ?? null, unread)
+}
+
+export function startsFreshAtWarn(tools: AnswererTools, session: string, size: string | null): boolean {
+  return atContextWarn(tools, session, size, 'at-the-line') || atSpendWarn(tools, session, 'at-the-line')
+}
+
+export type FittedStart ={ kind: 'fits', prompt: string } | { kind: 'over', tokens: number }
+
+export function diffLeftOutLine(worktree: string): string {
+  return `The diff of the tree against ${MAIN_BRANCH} is left out of this prompt so the session starts under the card's context warn line; read it with git diff in ${worktree} as far as the task needs.`
+}
+
+export function fittedStart(promptWith: (diff?: string | null) => string, diff: string | null | undefined, worktree: string, over: (prompt: string) => number | null): FittedStart {
+  const whole = promptWith(diff)
+  if (over(whole) === null)
+    return { kind: 'fits', prompt: whole }
+  const cut = diff === undefined ? whole : `${promptWith()}\n${diffLeftOutLine(worktree)}`
+  const tokens = over(cut)
+  return tokens === null ? { kind: 'fits', prompt: cut } : { kind: 'over', tokens }
+}
+
 export function mergePrompt(lease: Lease, card: CardSession, merge: FreshBaseMerge, ownerQuestion: string): string {
   return [
     `[answer:${lease.taskKey}]`,
@@ -96,7 +132,7 @@ export function mergePrompt(lease: Lease, card: CardSession, merge: FreshBaseMer
 }
 
 export function handoffLines(handoff: string, fresh: boolean): string[] {
-  const stop = `On the context warn (the Eddies warn on the session's context): finish the step you are in, write what is done and what is not to ${handoff}, leave the tree as it is and end the session; the bus pushes nothing and continues in a fresh session from that handoff and the tree.`
+  const stop = `On the context warn (the Eddies warn on the session's context): finish the step you are in, write what is done and what is not to ${handoff}, leave the tree as it is and end the session; when a green gate is recorded on the tree the bus pushes it without running the gate again, otherwise it pushes nothing and continues in a fresh session from that handoff and the tree.`
   const left = fresh && existsSync(handoff) ? readFileSync(handoff, 'utf8').trim() : ''
   return left === '' ? [stop] : ['The session before this one stopped at the context warn and left this handoff; continue from it:', left, stop]
 }

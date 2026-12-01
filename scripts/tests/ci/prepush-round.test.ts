@@ -1,11 +1,11 @@
 import type { CardLayers } from '../../ci/card-runs.js'
 import type { Graph } from '../../ci/layers.js'
-import type { Git, Selection, Suite } from '../../ci/prepush.js'
+import type { Git, PrepushParts, Selection, Suite } from '../../ci/prepush.js'
 import type { VitestRun } from '../../ci/test-command.js'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { selectRun } from '../../ci/layers.js'
-import { changesSince, gateBase, sessionSelection, testStep } from '../../ci/prepush.js'
+import { changesSince, gateBase, prepush, recordedGreenLine, ROUND_FLAG, sessionSelection, testStep } from '../../ci/prepush.js'
 import { InMemoryCi } from '../../ports/ci-reading.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -80,6 +80,42 @@ describe('the window gate reads its base from the last green main and leaves the
         expect(args).toContain(PRINT_TEST)
       expect(gate.lines.join('\n')).toMatch(/prepush: green — \d+ tests of the session selection ran; the full suite is CI's, and the merge waits for its green run; the push may go\./)
     }
+  })
+})
+
+describe('a gate run carries its tree and verdict, and a green tree is not gated twice', () => {
+  const TREE = 'd'.repeat(40)
+
+  function parts(recorded: boolean, gate: Suite & { lines: string[] }): PrepushParts {
+    return {
+      argv: [ROUND_FLAG, ROUND],
+      git: branch,
+      ci: new InMemoryCi({ runsOnMain: [] }),
+      cruise: () => GRAPH,
+      card: () => null,
+      testText: () => '',
+      exists: () => false,
+      lint: () => { throw new Error('no file to lint') },
+      suite: { vitest: gate.vitest, liveness: gate.liveness, queue: gate.queue },
+      log: gate.log,
+      root: path.join(REPO_ROOT, 'no-such-tree'),
+      busPath: path.join(REPO_ROOT, 'no-such-tree', 'bus.db'),
+      tree: () => TREE,
+      recordedGreen: tree => recorded && tree === TREE,
+    }
+  }
+
+  it('a green run records the tree hash and its verdict, and the next prepush on the same tree pushes without running the gate', async () => {
+    const first = suite()
+    expect(await prepush(parts(false, first))).toBe(0)
+    expect(first.vitest).toHaveBeenCalledTimes(1)
+    const recorded = first.lines.find(line => line.includes('gate.run not recorded'))!
+    expect(JSON.parse(recorded.slice(recorded.indexOf('{')))).toMatchObject({ tree: TREE, verdict: 'green' })
+
+    const again = suite()
+    expect(await prepush(parts(true, again))).toBe(0)
+    expect(again.vitest).not.toHaveBeenCalled()
+    expect(again.lines).toContain(recordedGreenLine(TREE))
   })
 })
 

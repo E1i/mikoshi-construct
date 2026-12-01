@@ -18,7 +18,8 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { readShiftGate } from '../../../src/manifest.js'
-import { roundGate } from '../../ci/prepush.js'
+import { leftAtContextLine } from '../../ci/gate-runs.js'
+import { greenGateOfCard, roundGate } from '../../ci/prepush.js'
 import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
 import { spendStopOf } from '../../core/eddies.js'
 import { TOUCHES_FOLLOWED } from '../../core/events.js'
@@ -30,7 +31,7 @@ import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { busCardBodies } from '../../intake/parking-reads.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
-import { hasClientTranscript } from '../../ports/client/claude/adapter.js'
+import { clientTranscript, hasClientTranscript, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { answerPolicy } from '../../ports/client/role-policy.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
@@ -43,6 +44,7 @@ import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../win
 import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBaseProblem, freshBaseTask, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
 import { conceptWidening } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient } from './duties/index.js'
+import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
 import { blocksOf, EditWatch, outsideAtTheEditLine } from './stream-edits.js'
 
@@ -115,6 +117,8 @@ export interface AnswererTools {
   spent?: (session: string) => number | null
   spendWarn?: () => number | null
   overspent?: (card: CardSession) => boolean
+  startOverhead?: (card: CardSession) => number
+  greenGate?: (card: CardSession, cardId: number) => string | null
   diff?: (card: CardSession) => string | null
   ciLog?: (card: CardSession, head: string) => FailedJobLog | null
   held?: (lease: Lease) => boolean
@@ -557,31 +561,12 @@ export function realAnswererTools(client: ClientAdapter, busPath: string = defau
     spent: session => sessionGauges(os.homedir(), projectRoot(process.env), session).spent ?? null,
     spendWarn: spendWarnOfEddies,
     overspent: card => spendStopOf(card.worktree, card.session) !== null,
+    startOverhead: card => startOverheadOf(clientTranscript(process.env, card.worktree, card.session)),
+    greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, busPath),
     diff: diffAgainstBase,
     ciLog: (card, head) => new GhCiRuns().failureLogOn(head, card.worktree),
     children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env),
   }
-}
-
-type UnreadGauge = 'at-the-line' | 'below-the-line'
-
-function pastTheLine(warn: number | null, reading: () => number | null, unread: UnreadGauge): boolean {
-  if (warn === null)
-    return false
-  const read = reading()
-  return read === null ? unread === 'at-the-line' : read >= warn
-}
-
-function atContextWarn(tools: AnswererTools, session: string, size: string | null, unread: UnreadGauge = 'below-the-line'): boolean {
-  return pastTheLine(tools.contextWarn?.(size) ?? null, () => tools.context?.(session) ?? null, unread)
-}
-
-function atSpendWarn(tools: AnswererTools, session: string, unread: UnreadGauge): boolean {
-  return pastTheLine(tools.spendWarn?.() ?? null, () => tools.spent?.(session) ?? null, unread)
-}
-
-function startsFreshAtWarn(tools: AnswererTools, session: string, size: string | null): boolean {
-  return atContextWarn(tools, session, size, 'at-the-line') || atSpendWarn(tools, session, 'at-the-line')
 }
 
 export function claudeAnswerer(dir: string, tools: AnswererTools): Answerer {
@@ -629,7 +614,11 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const handoff = answerHandoffPath(card.worktree)
     if (!keepsHandoff)
       rmSync(handoff, { force: true })
-    const prompt = [answerPrompt(request, cardBody, windowGateRule(card, gate, ownerQuestion), resumed ? undefined : tools.diff?.(card), ciLog), WIDE_VITEST_RULE, ...proofsRule(prove, proofs), ...handoffLines(handoff, keepsHandoff)].join('\n')
+    const promptWith = (diff?: string | null): string => [answerPrompt(request, cardBody, windowGateRule(card, gate, ownerQuestion), diff, ciLog), WIDE_VITEST_RULE, ...proofsRule(prove, proofs), ...handoffLines(handoff, keepsHandoff)].join('\n')
+    const start = resumed ? { kind: 'fits' as const, prompt: promptWith() } : fittedStart(promptWith, tools.diff?.(card), card.worktree, text => startContextOver(text, tools.contextWarn?.(size) ?? null, tools.startOverhead?.(card) ?? 0))
+    if (start.kind === 'over')
+      return { session, resumed, before: tools.remoteHead(card), after: tools.remoteHead(card), owner: startOverLineDetail(request.lease.cardId, start.tokens, String(tools.contextWarn?.(size)), size), gate: gate.prepush }
+    const prompt = start.prompt
     const invocationOf = (kind: 'start' | 'resume', text: string): Invocation => clientInvocation(tools.client, { kind, role: 'answer', session, cwd: card.worktree, prompt: text, addDirs: [dir], pick: { model: null }, policy: answerPolicy(gate.prepush, prove.length === 0 ? [ownerQuestion] : [ownerQuestion, proofs], tools.cardTools?.(request.lease.cardId, cardBody)) })
     mkdirSync(dir, { recursive: true })
     rmSync(ownerQuestion, { force: true })
@@ -776,9 +765,11 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
         throw new Error(`the answer session ${session} exited ${code}`)
       const kept = tools.pushPolicy?.(card) === 'none'
       const atLine = atContextWarn(tools, session, size)
+      const green = atLine ? tools.greenGate?.(card, request.lease.cardId) ?? null : null
+      const leftAtLine = leftAtContextLine(atLine, green !== null)
       const unprovedNow = (): string[] => unprovedFindings(prove, proofsIn(proofs, prove))
       const asked = askedUnlessRetried(request, ownerAfter(''))
-      const reasked = asked !== null || kept || atLine || unprovedNow().length === 0
+      const reasked = asked !== null || kept || leftAtLine || unprovedNow().length === 0
         ? asked
         : await (async () => {
             steps.push(PROOFS_STEP)
@@ -787,7 +778,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           })()
       const gateDecision = timer.decision()
       const offForm = timer.offFormGateCommands()
-      const owner = reasked ?? (kept || atLine || unprovedNow().length > 0 || gateDecision === null ? null : await publish())
+      const owner = reasked ?? (kept || leftAtLine || unprovedNow().length > 0 || (gateDecision === null && green === null) ? null : await publish())
       const measured = measuredOf(tools.client, steps.map(stdoutOf))
       return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
     }

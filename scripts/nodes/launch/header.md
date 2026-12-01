@@ -50,7 +50,8 @@ line instead, naming that decision: the bus opens it as a wait for the window, n
 - On the context warn (the Eddies line on the session's context, `cardContextLineBySize` for the card's size, else `cardContextLine`): finish the step you are in, write the
   report with the handoff in it, exit. The form the bus reads, written in one step to `{{report}}`: the card line, then
   one `<label>: <value>` line for each of {{handoffFields}}; `queue` holds only card numbers (`#N`) and `decisions` holds
-  `none` or a file path; no more than one `## STOP` heading; 6000 bytes at most for the whole file. The bus pushes nothing and
+  `none` or a file path; no more than one `## STOP` heading; 6000 bytes at most for the whole file. When the pre-push run was green on the tree as you
+  leave it, the bus pushes that tree and opens the pull request without running the gate again; otherwise it pushes nothing and
   continues the card in a fresh session from that handoff, whatever the card's `continue` field says. A report without a
   valid handoff does not stop the card: the bus builds a minimal handoff from the tree diff, the card body and your last
   steps, which knows less than you do, so write yours. Past the restart limit the card stops, with no push either way.
