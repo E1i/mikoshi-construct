@@ -8,14 +8,15 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { closedWaitIds, openOwnerWaits } from '../../core/card-readings.js'
-import { appendEvent, openBusWait } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT } from '../../core/events.js'
+import { appendEvent, closeOwnerWait, openBusWait } from '../../core/db.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT } from '../../core/events.js'
 import { REVIEW_ROUNDS } from '../../core/identifiers.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { EMPTY_ROUND_LIFTS } from '../../nodes/answer/duties/source.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
@@ -44,8 +45,11 @@ interface Card {
 
 interface QuestionStop {
   head: string
-  pushedByItsAnswer: boolean
+  answerPushed: string | null
+  reason?: typeof QUESTION_AGENT | typeof QUESTION_OWNER
 }
+
+const ANOTHER_HEAD = sha('a')
 
 function cardWhoseAnswersLeaveNothing(question?: QuestionStop): Card {
   const made = mergeBench()
@@ -58,11 +62,11 @@ function cardWhoseAnswersLeaveNothing(question?: QuestionStop): Card {
   const text = `card: #${CARD} card-${CARD} [implement/construct/M/cheap/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
   appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
   appendEvent(made.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
-  if (question?.pushedByItsAnswer === true)
-    appendEvent(made.db, { ts, type: CARD_ANSWERED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: sha('d'), dedupeKey: `${CARD_ANSWERED}:${CARD}:fix`, payload: { session: SESSION, worktree, source: 'changes', from: sha('d'), to: question.head }, legacy: false })
+  if (question !== undefined && question.answerPushed !== null)
+    appendEvent(made.db, { ts, type: CARD_ANSWERED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: sha('d'), dedupeKey: `${CARD_ANSWERED}:${CARD}:fix`, payload: { session: SESSION, worktree, source: 'changes', from: sha('d'), to: question.answerPushed }, legacy: false })
   const stopHead = question?.head ?? null
   const stopDetail = question === undefined ? `a question on card #${CARD}` : `the fix is pushed on ${question.head}; nothing is left to answer on card #${CARD}`
-  appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: stopHead, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_AGENT, detail: stopDetail }, legacy: false })
+  appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: stopHead, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: question?.reason ?? QUESTION_AGENT, detail: stopDetail }, legacy: false })
   made.tick()
   const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
   queueTask(made.db, ts, { queue: 'answer', cardId: CARD, stop, ...(question === undefined ? {} : { head: question.head }) })
@@ -112,7 +116,7 @@ const EMPTY_ROUND_THEN_WITHDRAWN = [
 
 describe('a question.agent stop after an empty round', () => {
   it('a question stop on a head its own answer pushed opens no owner wait', async () => {
-    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, pushedByItsAnswer: true })
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: HEAD })
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
@@ -120,21 +124,68 @@ describe('a question.agent stop after an empty round', () => {
   })
 
   it('a question stop on a head its own answer pushed closes the empty-round wait standing on it', async () => {
-    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, pushedByItsAnswer: true })
-    const text = `card #${CARD} waits for the owner: an answer round after its ${QUESTION_AGENT} stop left nothing, so no answer round runs until a decision bound to the card, an amend or a new head`
-    const standing = openBusWait(card.made.db, closedWaitIds(card.made.db), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text, card: CARD, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } })
-    card.made.tick()
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: HEAD })
+    const standing = anEmptyRoundWaitStanding(card)
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED)).toMatchObject([{ id: standing, answer: expect.stringContaining('the owner holds no question') as unknown }])
     expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toEqual([])
   })
 
+  it('a question stop on a head its own answer pushed closes no empty-round wait a second time', async () => {
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: HEAD })
+    const alreadyClosed = anEmptyRoundWaitStanding(card)
+    closeOwnerWait(card.made.db, card.made.clock.now().toISOString(), 'owner', alreadyClosed, 'closed by the owner', 1)
+    card.made.tick()
+    expect(closedWaitIds(card.made.db)).toContain(alreadyClosed)
+
+    expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
+    expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED).filter(closed => closed.id === alreadyClosed)).toHaveLength(1)
+  })
+
+  it('a question stop on a head its own answer pushed leaves the card\'s other open owner wait open', async () => {
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: HEAD })
+    const other = openBusWait(card.made.db, closedWaitIds(card.made.db), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD}: which base does the fix go on?`, command: `construct answer #${CARD}`, card: CARD })
+    card.made.tick()
+
+    await anEmptyRoundThenTheNext(card)
+    expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED).filter(closed => closed.id === other)).toEqual([])
+    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD).map(wait => wait.id)).toContain(other)
+  })
+
   it('a question stop on a head no answer pushed still waits for a decision', async () => {
-    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, pushedByItsAnswer: false })
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: null })
+
+    expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
+    expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`card #${CARD} waits for the owner`) as unknown, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } }])
+    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toHaveLength(1)
+  })
+
+  it('a question stop on a head other than the one its answer pushed still waits for a decision', async () => {
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: ANOTHER_HEAD })
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`card #${CARD} waits for the owner`) as unknown, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } }])
     expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 })
+
+describe('a question.owner stop after an empty round', () => {
+  it('a question.owner stop on a head its own answer pushed still waits for a decision', async () => {
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: HEAD, reason: QUESTION_OWNER })
+    appendEvent(card.made.db, { ts: card.made.clock.now().toISOString(), type: POLICY_DENIED, actor: 'policy', cardId: CARD, pr: null, head: HEAD, dedupeKey: `${POLICY_DENIED}:${CARD}:empty-round`, payload: { command: 'answer', kind: 'technical', reason: 'left_nothing', detail: `the answer round on card #${CARD} left nothing` }, legacy: false })
+    card.made.tick()
+
+    expect(await card.executor.answer(card.lease()!)).toMatchObject({ kind: 'denied', next: 'withdrawn' })
+    card.made.tick()
+    expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`${QUESTION_OWNER} stop left nothing`) as unknown }])
+    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toHaveLength(1)
+  })
+})
+
+function anEmptyRoundWaitStanding(card: Card): string {
+  const text = `card #${CARD} waits for the owner: an answer round after its ${QUESTION_AGENT} stop left nothing, so no answer round runs until a decision bound to the card, an amend or a new head`
+  const standing = openBusWait(card.made.db, closedWaitIds(card.made.db), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text, command: cardDecisionCommand(CARD), card: CARD, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } })
+  card.made.tick()
+  return standing
+}
