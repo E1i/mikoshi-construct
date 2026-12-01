@@ -1103,6 +1103,7 @@
     "scripts/tests/nodes/node-laws.test.ts",
     "scripts/tests/nodes/owner-only-question-mutations.test.ts",
     "scripts/tests/nodes/owner-only-question.test.ts",
+    "scripts/tests/nodes/review-body-note-cuts-no-tail.test.ts",
     "scripts/tests/nodes/review-ceiling-goes-to-the-window.test.ts",
     "scripts/tests/nodes/review-mutation-only-tail.test.ts",
     "scripts/tests/nodes/review-owner-decisions.test.ts",
@@ -1821,6 +1822,7 @@
     "scripts/nodes/restart/role.ts"
   ],
   "node-review": [
+    "scripts/nodes/review/bus-tail-intake.ts",
     "scripts/nodes/review/carried-verdict.ts",
     "scripts/nodes/review/depth-sources.ts",
     "scripts/nodes/review/divergence-alarm.ts",
