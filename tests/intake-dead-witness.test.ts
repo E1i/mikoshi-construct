@@ -180,7 +180,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     expect(deadOnTheBase(W1_TEXT, [{ verdict: 'red', detail: `P7: invariant "${W1_TEXT}" exits 1 on the clean base ${BASE}: 1 failed` }])).toBe(false)
   })
 
-  it('a witness whose test filter matches no test name in its file is refused with the names it could use', () => {
+  it('a red-on-the-base witness whose test filter is a file path is refused with the names it could use, and one naming a test the base lacks is admitted', () => {
     const w = world()
     shapesFile(w, LIVE_SHAPES)
     const refused = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([DEAD, W2]) }, () => NOW)
@@ -189,7 +189,8 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     expect(why).toContain(`matches no test name in ${SHAPES}`)
     expect(why).toContain('use a describe or test name the file declares: \'shapes home\', \'reads the home\'')
     expect(w.db.prepare('SELECT count(*) AS n FROM owner_waits').get()).toEqual({ n: 0 })
-    expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test: 'shapes home reads the home' }, W2]), dryRun: true }, () => NOW).status).toBe('refused')
+    expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test: 'shapes home reads the home' }, W2]), dryRun: true }, () => NOW).status).toBe('dryRun')
+    expect(runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test: 'shapes home reads the home', base: 'pass' }, W2]), dryRun: true }, () => NOW).status).toBe('refused')
     for (const test of ['shapes home', 'reads the home', 'shapes home > reads the home']) {
       const live = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test }, W2]), dryRun: true }, () => NOW)
       expect({ test, status: live.status }).toEqual({ test, status: 'dryRun' })
@@ -217,7 +218,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     const w = world()
     shapesFile(w, LIVE_SHAPES)
     const checkedWith = (test: string) => {
-      const witness = witnessText(witnessFieldsOf(body([{ ...DEAD, test }]))![0]!)
+      const witness = witnessText(witnessFieldsOf(body([{ ...DEAD, test, base: 'pass' }]))![0]!)
       const draft: DraftCard = { name: 'dead-witness-card', kind: 'implement', milestone: 'runner', size: 'S', touches: [TOUCH], depends: [], blocks: [], creates: [], task: 'Do the thing.', witnesses: [witness], unclear: [] }
       const [checked] = checkDraft([draft], [CARD], { taken: new Set(), parked: new Set(), done: new Set(), merged: new Set(), repository: new DirectoryFacts(w.repo, process.env.PATH ?? '') })
       return checked!.unclear.filter(field => field.field === 'witnesses' && field.reason.includes('selects no test, so it is dead'))
@@ -233,7 +234,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     const w = world()
     shapesFile(w, `${LIVE_SHAPES}\nit('top level test', () => {})\n`)
     for (const [test, status] of [['top level test', 'dryRun'], ['shapes home > top level test', 'refused']] as const) {
-      const admitted = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test }, W2]), dryRun: true }, () => NOW)
+      const admitted = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test, base: 'pass' }, W2]), dryRun: true }, () => NOW)
       expect({ test, status: admitted.status }).toEqual({ test, status })
     }
     w.db.close()
@@ -243,7 +244,7 @@ describe('replacing a witness the bus recorded dead is an amendment, not a downg
     const w = world()
     shapesFile(w, `import { it } from 'vitest'\n\nit('top level test', () => {})\n\n${SHAPES_DESCRIBED.replace('import { describe, it } from \'vitest\'\n\n', '')}\n`)
     for (const [test, status] of [['top level test', 'dryRun'], ['shapes home > top level test', 'refused']] as const) {
-      const admitted = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test }, W2]), dryRun: true }, () => NOW)
+      const admitted = runAdmit({ ...intakeOf(w), file: path.join(w.root, `${CARD}.md`), body: body([{ ...DEAD, test, base: 'pass' }, W2]), dryRun: true }, () => NOW)
       expect({ test, status: admitted.status }).toEqual({ test, status })
     }
     w.db.close()

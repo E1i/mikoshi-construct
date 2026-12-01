@@ -10,7 +10,7 @@ import { mergeRecordOf, ofCard } from '../core/events-query.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
 import { GENERATED_FILES } from '../core/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
-import { allowedEntry, witnessGrowthAllowances } from './derived-files.js'
+import { listEntriesAddedBy } from './derived-files.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
 import { createdPaths, DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
@@ -66,7 +66,6 @@ export interface MergeFacts {
   shardUnder: number | null
   windowShard: string | null
   decisions: readonly InForceDecision[]
-  witnessRuns?: readonly string[]
 }
 
 function delegatedByShard(facts: MergeFacts): number | null {
@@ -347,15 +346,19 @@ function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
 }
 
 const RATCHET_RECORD = 'contract/ratchet.json'
-const ADDED = 'added'
+const BUS_ADAPTER_SUITE = 'contract/bus-adapter-suite.json'
 const RATCHET_NUMBER = /^[+-]\s*"(?<key>[^"]+)":\s*(?<value>\d+),?\s*$/
-
-function witnessGrowthOf(facts: MergeFacts): string[] {
-  const added = new Set(facts.patched.filter(file => file.status === ADDED).map(file => file.filename))
-  return witnessGrowthAllowances({ underAShard: facts.shardActive || facts.windowShard !== null, witnessRuns: facts.witnessRuns ?? [], added: file => added.has(file) })
+function adapterSuiteGrows(facts: MergeFacts): MergeVerdict | null {
+  if (!facts.files.includes(BUS_ADAPTER_SUITE))
+    return null
+  const patch = facts.patched.find(({ filename }) => filename === BUS_ADAPTER_SUITE)?.patch
+  if (patch === undefined)
+    return denied('ratchet_grows', `GitHub gives no patch for ${BUS_ADAPTER_SUITE}, so whether it admits a file to the adapter-contract suite is unknown, and it stays the owner's`)
+  const added = listEntriesAddedBy(patch)
+  return added.length === 0 ? null : denied('ratchet_grows', `the diff of ${BUS_ADAPTER_SUITE} adds ${added.join(', ')} to the adapter-contract suite, which gate:bus does not count: a file joins it only by the owner's decision`)
 }
 
-function ratchetGrowthIn(patch: string, allowances: readonly string[] = []): string | undefined {
+function ratchetGrowthIn(patch: string): string | undefined {
   const lines = patch.split('\n')
   const lowered = new Map(lines.filter(line => line.startsWith('-')).flatMap((line) => {
     const groups = RATCHET_NUMBER.exec(line)?.groups
@@ -368,7 +371,7 @@ function ratchetGrowthIn(patch: string, allowances: readonly string[] = []): str
     const held = lowered.get(groups.key!)
     if (held === undefined)
       return `adds ${groups.key}`
-    if (Number(groups.value) > held && !allowedEntry(`${groups.key} (${held} → ${groups.value})`, allowances))
+    if (Number(groups.value) > held)
       return `raises ${groups.key} from ${held} to ${groups.value}`
   }
   return undefined
@@ -380,7 +383,7 @@ function ratchetGrows(facts: MergeFacts): MergeVerdict | null {
   const patch = facts.patched.find(({ filename }) => filename === RATCHET_RECORD)?.patch
   if (patch === undefined)
     return denied('ratchet_grows', `GitHub gives no patch for ${RATCHET_RECORD}, so whether it grows is unknown, and it stays the owner's`)
-  const growth = ratchetGrowthIn(patch, witnessGrowthOf(facts))
+  const growth = ratchetGrowthIn(patch)
   return growth === undefined ? null : denied('ratchet_grows', `the diff of ${RATCHET_RECORD} ${growth}: its growth stays the owner's under every shard and every decision`)
 }
 
@@ -475,7 +478,7 @@ function reserved(facts: MergeFacts): MergeVerdict | null {
   const releaseTitle = kinds.find(kind => kind.kind === RELEASE_KIND)?.title ?? null
   if (VERSION_BRANCH.test(facts.headRef) || (releaseTitle !== null && facts.title === releaseTitle))
     return denied('version_pr', `${facts.headRef} is a version pull request and stays the owner's`)
-  const ownersUnderEveryShard = reservedCardOf(facts) ?? changesOwnerMerges(facts) ?? noShardMerge(facts) ?? ratchetGrows(facts) ?? knownViolationsGrow(facts) ?? unsandboxedCommand(facts)
+  const ownersUnderEveryShard = reservedCardOf(facts) ?? changesOwnerMerges(facts) ?? noShardMerge(facts) ?? ratchetGrows(facts) ?? adapterSuiteGrows(facts) ?? knownViolationsGrow(facts) ?? unsandboxedCommand(facts)
   if (ownersUnderEveryShard !== null || delegatedByShard(facts) !== null)
     return ownersUnderEveryShard
   if (facts.windowShard !== null)

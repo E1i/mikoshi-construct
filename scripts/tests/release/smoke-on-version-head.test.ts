@@ -1,3 +1,4 @@
+import type * as ChildProcesses from 'node:child_process'
 import type { SettingReading, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
 import type { GitHub } from '../../ports/github.js'
 import type { SmokeState } from '../../release/version-pr-guard.js'
@@ -6,16 +7,36 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, REVIEW_RECORDED, TASK_LEASED } from '../../core/events.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
-import { CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, SMOKE_SETTING_ENV, SMOKE_URL_ENV, smokeArgs, smokeCommand, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
+import { CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, REQUIRED_SMOKE_FIELDS, RUNNING_DESCRIPTION, smokeArgs, smokeCommand, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { guardVersionPr, SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from '../bus/github-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+
+interface Spawned {
+  file: string
+  args: readonly string[]
+  options: ChildProcesses.SpawnOptions
+}
+
+const spawns = vi.hoisted(() => ({ recording: false, seen: [] as Spawned[] }))
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof ChildProcesses>()
+  const spawn = (file: string, args: readonly string[], options: ChildProcesses.SpawnOptions): ChildProcesses.ChildProcess => {
+    if (!spawns.recording)
+      return actual.spawn(file, args, options)
+    spawns.seen.push({ file, args, options })
+    return { pid: 4242, on: () => undefined, unref: () => undefined } as unknown as ChildProcesses.ChildProcess
+  }
+  return { ...actual, spawn }
+})
 
 const VERSION_HEAD = sha('f')
 const VERSION_PR = 2114
@@ -24,6 +45,13 @@ const CARD_PR = 2200
 const OTHER_PR = 2201
 const OTHER_HEAD = sha('b')
 const SETTING: VersionSmokeSetting = { scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js', url: null }
+
+function machineDirWith(setting: unknown): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'version-smoke-machine-'))
+  if (setting !== null)
+    writeFileSync(path.join(dir, MACHINE_SMOKE_FILE), typeof setting === 'string' ? setting : JSON.stringify(setting))
+  return dir
+}
 
 interface Posted {
   head: string
@@ -61,6 +89,8 @@ class Factory {
 const benches: MergeBench[] = []
 
 afterEach(() => {
+  spawns.recording = false
+  spawns.seen.splice(0)
   for (const bench of benches.splice(0))
     bench.close()
 })
@@ -156,12 +186,13 @@ describe('the merge node starts the consumer smoke on the head of the version pu
 
   it('a version head the factory cannot smoke starts nothing and raises one board alarm naming why', async () => {
     const unset = new Factory()
-    unset.reading = smokeSettingOf({})
+    const dir = machineDirWith(null)
+    unset.reading = smokeSettingOf(dir)
     const made = await aNodePassWithAVersionPrOpen(unset)
 
     expect(unset.started).toEqual([])
     expect(unset.posted).toEqual([])
-    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: VERSION_SMOKE_DUTY, detail: expect.stringContaining(SMOKE_SETTING_ENV.scratchRepo) })])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: VERSION_SMOKE_DUTY, detail: expect.stringContaining(path.join(dir, MACHINE_SMOKE_FILE)) })])
   })
 
   it('a start that fails posts error on the head, so the head never stays pending with nothing running', () => {
@@ -187,6 +218,144 @@ describe('the merge node starts the consumer smoke on the head of the version pu
     expect(odd).toMatchObject({ kind: 'unread' })
     expect(factory.started).toEqual([])
     expect(factory.posted).toEqual([])
+  })
+})
+
+async function aNodePassOnTheHead(made: MergeBench, duty: VersionSmoke, head: string, statuses: unknown = []): Promise<void> {
+  made.gitHub.open({ number: VERSION_PR, head, ref: 'changeset-release/main', body: 'Version Packages', required: 'pending' })
+  const client: GitHub = (endpoint) => {
+    if (!endpoint.includes(`/commits/${head}/statuses`))
+      return made.gitHub.client(endpoint)
+    return { status: 200, headers: { 'x-ratelimit-remaining': '4000' }, body: statuses }
+  }
+  const node = new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, versionSmoke: duty })
+  const controller = new AbortController()
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+function aReviewedBench(): MergeBench {
+  const made = mergeBench()
+  benches.push(made)
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: CARD, pr: CARD_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
+  return made
+}
+
+const REBUILT_HEAD = sha('e')
+const FROM_THE_FILE = { scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }
+const SMOKE_VARIABLES = { CONSTRUCT_SMOKE_SCRATCH_REPO: 'env/scratch', CONSTRUCT_SMOKE_REMOTE: 'https://example.com/env.git', CONSTRUCT_SMOKE_BROWSER_LAB: '/env/browser-lab.js', CONSTRUCT_SMOKE_URL: 'https://example.com/env' }
+
+function dutyOver(dir: () => string, start: () => void = () => {}): VersionSmoke {
+  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, now: Date.now })
+}
+
+describe('the duty reads the smoke setting from smoke.json in the machine directory', () => {
+  it('the smoke setting is read from smoke.json, and the smoke variables are not read', () => {
+    expect(smokeSettingOf(machineDirWith({ ...FROM_THE_FILE, url: 'https://example.org' }))).toEqual({ kind: 'set', setting: { ...FROM_THE_FILE, url: 'https://example.org' } })
+    expect(smokeSettingOf(machineDirWith({ ...FROM_THE_FILE, remote: ' ', browserLab: 7 }))).toEqual({ kind: 'unset', file: expect.stringMatching(/smoke\.json$/), absent: false, missing: ['remote', 'browserLab'] })
+    expect(smokeSettingOf(machineDirWith('not json'))).toMatchObject({ kind: 'unset', absent: true, missing: [...REQUIRED_SMOKE_FIELDS] })
+
+    const gh = new InMemoryGh(() => '{}')
+    const empty = machineDirWith(null)
+    const outcome = versionSmokeOnTheMachine(empty, { [MACHINE_DIR_VARIABLE]: empty, ...SMOKE_VARIABLES }, gh.port()).onHead(VERSION_HEAD, () => [])
+    expect(outcome).toEqual({ kind: 'unset', head: VERSION_HEAD, file: path.join(empty, MACHINE_SMOKE_FILE), absent: true, missing: [...REQUIRED_SMOKE_FIELDS] })
+    expect(gh.calls).toEqual([])
+  })
+
+  it('a smoke.json holding a JSON array reads as absent', () => {
+    expect(smokeSettingOf(machineDirWith([FROM_THE_FILE]))).toMatchObject({ kind: 'unset', absent: true, missing: [...REQUIRED_SMOKE_FIELDS] })
+  })
+
+  it('a smoke.json that exists and lacks a field alarms naming the file and the field, not a missing file', () => {
+    const dir = machineDirWith({ ...FROM_THE_FILE, remote: '' })
+    const file = path.join(dir, MACHINE_SMOKE_FILE)
+    const duty = dutyOver(() => dir)
+
+    expect(duty.onHead(VERSION_HEAD, () => [])).toEqual({ kind: 'unset', head: VERSION_HEAD, file, absent: false, missing: ['remote'] })
+    const [alarm] = versionSmokeAlarms(duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], () => [])
+    expect(alarm!.detail).toContain(`${file} lacks remote`)
+    expect(alarm!.detail).not.toContain('missing or is not a JSON object')
+  })
+
+  it('an unset alarm keeps its cause across heads and changes it with the file and with what the file lacks', () => {
+    const first = machineDirWith(null)
+    const second = machineDirWith(null)
+    let dir = first
+    const duty = dutyOver(() => dir)
+    const causeOn = (head: string): string => versionSmokeAlarms(duty, [{ pr: VERSION_PR, head }], () => [])[0]!.cause
+
+    const absentInFirst = causeOn(VERSION_HEAD)
+    expect(causeOn(REBUILT_HEAD)).toBe(absentInFirst)
+    writeFileSync(path.join(first, MACHINE_SMOKE_FILE), JSON.stringify({ ...FROM_THE_FILE, browserLab: '' }))
+    const lackingInFirst = causeOn(REBUILT_HEAD)
+    dir = second
+    const absentInSecond = causeOn(REBUILT_HEAD)
+
+    expect(new Set([absentInFirst, lackingInFirst, absentInSecond]).size).toBe(3)
+  })
+
+  it('unread and not-started alarms stay one per version head', () => {
+    const set = machineDirWith(FROM_THE_FILE)
+    const heads = [{ pr: VERSION_PR, head: VERSION_HEAD }, { pr: VERSION_PR, head: REBUILT_HEAD }]
+    const failingStart = (): void => {
+      throw new Error('ENOENT')
+    }
+
+    const unread = versionSmokeAlarms(dutyOver(() => set), heads, () => ({ message: 'Not Found' })).map(alarm => alarm.cause)
+    const notStarted = versionSmokeAlarms(dutyOver(() => set, failingStart), heads, () => []).map(alarm => alarm.cause)
+
+    expect(new Set(unread).size).toBe(2)
+    expect(new Set(notStarted).size).toBe(2)
+  })
+})
+
+describe('the merge node raises one smoke alarm per cause of an unset setting and one per unread head', () => {
+  const detailsOf = (made: MergeBench): string[] => eventsOf(made.db, BOARD_ALARM).map(alarm => (alarm as { detail: string }).detail)
+
+  it('a missing smoke.json raises one alarm across two version heads, and names no smoke variable', async () => {
+    const made = aReviewedBench()
+    const dir = machineDirWith(null)
+    const duty = dutyOver(() => dir)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD)
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD)
+
+    const alarms = eventsOf(made.db, BOARD_ALARM)
+    expect(alarms).toEqual([expect.objectContaining({ reason: VERSION_SMOKE_DUTY, detail: expect.stringContaining(path.join(dir, MACHINE_SMOKE_FILE)) })])
+    expect(JSON.stringify(alarms)).not.toContain('CONSTRUCT_SMOKE_')
+  })
+
+  it('a missing smoke.json, then one lacking a field, then another machine directory raise one alarm per cause', async () => {
+    const made = aReviewedBench()
+    const first = machineDirWith(null)
+    const second = machineDirWith(null)
+    let dir = first
+    const duty = dutyOver(() => dir)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD)
+    writeFileSync(path.join(first, MACHINE_SMOKE_FILE), JSON.stringify({ ...FROM_THE_FILE, browserLab: '' }))
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD)
+    dir = second
+    await aNodePassOnTheHead(made, duty, sha('d'))
+
+    const details = detailsOf(made)
+    expect(details).toHaveLength(3)
+    expect(details[0]).toContain(`${path.join(first, MACHINE_SMOKE_FILE)} is missing`)
+    expect(details[1]).toContain(`${path.join(first, MACHINE_SMOKE_FILE)} lacks browserLab`)
+    expect(details[2]).toContain(`${path.join(second, MACHINE_SMOKE_FILE)} is missing`)
+  })
+
+  it('statuses that cannot be read raise one alarm per version head', async () => {
+    const made = aReviewedBench()
+    const set = machineDirWith(FROM_THE_FILE)
+    const duty = dutyOver(() => set)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD, { message: 'Not Found' })
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD, { message: 'Not Found' })
+
+    const details = detailsOf(made)
+    expect(details).toHaveLength(2)
+    expect(details[0]).toContain(VERSION_HEAD)
+    expect(details[1]).toContain(REBUILT_HEAD)
   })
 })
 
@@ -219,12 +388,13 @@ describe('the duty and the smoke speak of one status and one script', () => {
     expect(existsSync(CONSUMER_SMOKE_SCRIPT)).toBe(true)
   })
 
-  it('reads its setting from the environment and names every variable that is unset', () => {
-    expect(smokeSettingOf({})).toEqual({ kind: 'unset', missing: Object.values(SMOKE_SETTING_ENV) })
-    expect(smokeSettingOf({ [SMOKE_SETTING_ENV.scratchRepo]: 'a/b', [SMOKE_SETTING_ENV.remote]: ' ', [SMOKE_SETTING_ENV.browserLab]: '/x' })).toEqual({ kind: 'unset', missing: [SMOKE_SETTING_ENV.remote] })
-    const env = { [SMOKE_SETTING_ENV.scratchRepo]: SETTING.scratchRepo, [SMOKE_SETTING_ENV.remote]: SETTING.remote, [SMOKE_SETTING_ENV.browserLab]: SETTING.browserLab }
-    expect(smokeSettingOf(env)).toEqual({ kind: 'set', setting: SETTING })
-    expect(smokeSettingOf({ ...env, [SMOKE_URL_ENV]: 'https://example.org' })).toEqual({ kind: 'set', setting: { ...SETTING, url: 'https://example.org' } })
+  it('reads its setting from the machine file and names every field that is missing', () => {
+    const empty = machineDirWith(null)
+    expect(smokeSettingOf(empty)).toEqual({ kind: 'unset', file: path.join(empty, MACHINE_SMOKE_FILE), absent: true, missing: [...REQUIRED_SMOKE_FIELDS] })
+    expect(smokeSettingOf(machineDirWith({ scratchRepo: 'a/b', remote: ' ', browserLab: '/x' }))).toMatchObject({ kind: 'unset', absent: false, missing: ['remote'] })
+    const fields = { scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }
+    expect(smokeSettingOf(machineDirWith(fields))).toEqual({ kind: 'set', setting: SETTING })
+    expect(smokeSettingOf(machineDirWith({ ...fields, url: 'https://example.org' }))).toEqual({ kind: 'set', setting: { ...SETTING, url: 'https://example.org' } })
   })
 
   it('starts the smoke on the head it saw and posts its verdict to the repository of the checkout', () => {
@@ -243,6 +413,22 @@ describe('the duty and the smoke speak of one status and one script', () => {
     expect(ran.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
     expect(ran.stderr).toContain('usage: consumer-smoke --head')
   }, 150_000)
+
+  it('the duty on this machine spawns the smoke command, detached in the checkout, for the head it starts', () => {
+    spawns.recording = true
+    const cwd = mkdtempSync(path.join(tmpdir(), 'version-smoke-spawn-'))
+    const env = { [MACHINE_DIR_VARIABLE]: machineDirWith({ scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }) }
+    const gh = new InMemoryGh(() => '{}')
+    const head = sha('d')
+
+    const outcome = versionSmokeOnTheMachine(cwd, env, gh.port()).onHead(head, () => [])
+
+    expect(outcome).toEqual({ kind: 'started', head })
+    const command = smokeCommand(head, SETTING)
+    expect(spawns.seen.map(({ file, args }) => ({ file, args }))).toEqual([{ file: command.file, args: command.args }])
+    expect(spawns.seen[0]!.options).toMatchObject({ cwd, env, detached: true })
+    expect(gh.calls.map(call => call.args.find(arg => arg.startsWith('state=')))).toEqual(['state=pending'])
+  })
 
   it('posts the pending and error statuses through gh in the checkout', () => {
     const gh = new InMemoryGh(() => '{}')

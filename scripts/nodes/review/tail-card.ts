@@ -1,11 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Review } from './reviewer.js'
 import { createHash } from 'node:crypto'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { appendCardEvent, cardBodyText, laid } from '../../core/card-bodies.js'
-import { inTransaction } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_DROPPED } from '../../core/events.js'
-import { latestGitHubNumber } from './pr-close.js'
+import { CARD_ADMITTED } from '../../core/events.js'
 
 export const TAIL_SOURCE = 'review-tail'
 export const TAIL_ACTOR = `worker:intake:${TAIL_SOURCE}`
@@ -42,11 +36,21 @@ export interface TailParent {
   touches: readonly string[]
 }
 
-export function mutationOnlyFindings(review: Review): string[] | null {
+export interface MarkedFindings {
+  findings: readonly string[]
+  survivingMutations?: readonly string[]
+  prBodyNotes?: readonly string[]
+}
+
+export function mutationOnlyFindings(review: MarkedFindings): string[] | null {
   if (review.findings.length === 0)
     return null
-  const marked = new Set([...(review.survivingMutations ?? []), ...(review.prBodyNotes ?? [])].map(finding => finding.trim()))
-  return review.findings.every(finding => marked.has(finding.trim())) ? [...review.findings] : null
+  const mutations = new Set((review.survivingMutations ?? []).map(finding => finding.trim()))
+  const bodyNotes = new Set((review.prBodyNotes ?? []).map(finding => finding.trim()))
+  const isMutation = (finding: string): boolean => mutations.has(finding.trim())
+  if (!review.findings.every(finding => isMutation(finding) || bodyNotes.has(finding.trim())))
+    return null
+  return review.findings.filter(isMutation)
 }
 
 function headerOf(text: string): Map<string, string> {
@@ -72,6 +76,14 @@ export function tailTouches(parent: Pick<TailParent, 'touches'>): string[] {
   return tests.length > 0 ? tests : [...parent.touches]
 }
 
+export function tailFiles(tail: Pick<Tail, 'findings'>): boolean {
+  return tail.findings.length > 0
+}
+
+export function tailCardLine(text: string): string {
+  return text.split('\n')[0]!.slice(CARD_HEADER.length)
+}
+
 export function tailOrigin(tail: Tail): string {
   return `Tail of card #${tail.parent}: the review of PR #${tail.pr ?? '—'} at ${tail.head ?? '—'}`
 }
@@ -86,7 +98,7 @@ export function tailCardText(id: number, parent: TailParent, tail: Tail): string
     `who: ${parent.who}`,
     `priority: ${TAIL_PRIORITY}`,
     '',
-    `${tailOrigin(tail)} recorded pass because every finding was a surviving mutation or a note on the pull request body (D-638). Kill each surviving mutation with a test and settle each body note through the pull request body; the findings, word for word:`,
+    `${tailOrigin(tail)} recorded pass with surviving mutations (D-638). Kill each surviving mutation with a test; the mutations, word for word:`,
     '',
     ...tail.findings.map(finding => `- ${finding}`),
     '',
@@ -136,47 +148,4 @@ export type UnstartedTails = (parent: number) => readonly UnstartedTail[]
 export function supersededReason(pass: TailPass, by: number | null): string {
   const origin = `the review of PR #${pass.pr ?? '—'} at ${pass.head ?? '—'}`
   return by === null ? `superseded: ${origin} recorded pass with no surviving mutation` : `superseded by tail #${by}: ${origin}`
-}
-
-export function dropUnstartedTails(db: DatabaseSync, unstarted: UnstartedTails, ts: string, pass: TailPass, kept: number | null): number[] {
-  return unstarted(pass.parent).filter(({ card }) => card !== kept).flatMap(({ card, bodySha }) => {
-    const payload = { from: null, to: SUPERSEDED_TARGET, bodySha, reason: supersededReason(pass, kept) }
-    return appendCardEvent(BUS_CONTRACT, db, TAIL_ACTOR, { type: CARD_DROPPED, cardId: card, ts, dedupeKey: `${CARD_DROPPED}:${card}:${SUPERSEDED_TARGET}:${pass.taskKey}`, payload }) ? [card] : []
-  })
-}
-
-export interface BusTailParts {
-  db: DatabaseSync
-  gitHub: Parameters<typeof latestGitHubNumber>[0]
-  clock: () => Date
-  cardStates: () => HeldCards
-  unstartedTails: UnstartedTails
-}
-
-export class BusTailIntake implements TailIntake {
-  constructor(private readonly parts: BusTailParts) {}
-
-  file(tail: Tail): number | null {
-    const { db } = this.parts
-    const body = cardBodyText(db, tail.parent)
-    const parent = body === null ? null : tailParentOf(body)
-    if (parent === null)
-      throw new Error(`card #${tail.parent} has no admitted body in the bus, so no tail card is filed`)
-    const onGitHub = latestGitHubNumber(this.parts.gitHub)
-    return inTransaction(db, () => {
-      const id = nextTailNumber(this.parts.cardStates(), [tail.pr ?? 0, onGitHub])
-      const text = tailCardText(id, parent, tail)
-      const line = text.split('\n')[0]!.slice(CARD_HEADER.length)
-      const ts = this.parts.clock().toISOString()
-      if (!appendCardEvent(BUS_CONTRACT, db, TAIL_ACTOR, laid(db, { type: CARD_ADMITTED, cardId: id, ts, dedupeKey: tailKey(tail.taskKey), payload: { card: line, lane: null, depends: [tail.parent], decision: 'auto', contour: 'cheap', confirmation: 'auto', corrections: [], bodySha: tailBodySha(text), text, textSha: tailTextSha(text), source: TAIL_SOURCE } })))
-        return null
-      dropUnstartedTails(db, this.parts.unstartedTails, ts, tail, id)
-      return id
-    })
-  }
-
-  supersede(pass: TailPass): number[] {
-    const { db } = this.parts
-    return inTransaction(db, () => dropUnstartedTails(db, this.parts.unstartedTails, this.parts.clock().toISOString(), pass, null))
-  }
 }

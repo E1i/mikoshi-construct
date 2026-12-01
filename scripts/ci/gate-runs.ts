@@ -1,10 +1,11 @@
-import type { BusEvent } from './card-runs.js'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import type { GitOptions, GitRunner } from '../ports/git.js'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { GATE_RUN } from '../core/events.js'
-import { appendBusEvent, NoBusFile } from './card-runs.js'
-import { MODULE_FILES } from './layers.js'
+import { GENERATED_FILES } from '../core/generated-files.js'
+import { processGit } from '../ports/git.js'
 
 export const GATE_SOURCES = ['gate', 'prepush'] as const
 export type GateSource = typeof GATE_SOURCES[number]
@@ -12,12 +13,15 @@ export type GateSource = typeof GATE_SOURCES[number]
 export const GATE_MODES = ['layered', 'full'] as const
 export type GateMode = typeof GATE_MODES[number]
 
+export const GATE_VERDICTS = ['green', 'red', 'broken'] as const
+export type GateVerdict = typeof GATE_VERDICTS[number]
+
 const GATE_RUN_ACTOR = 'worker'
 const FULL_SHA = /^[0-9a-f]{40}$/
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
-}
+const TREE_HASH = /^[0-9a-f]{40,64}$/
+const TREE_HASH_TIMEOUT_MS = 60_000
+const GREEN_CODE = 0
+const RED_CODE = 1
 
 export interface GateRun {
   source: GateSource
@@ -28,6 +32,20 @@ export interface GateRun {
   card: number | null
   moduleFiles: boolean
   tests: number
+  tree?: string | null
+  verdict?: GateVerdict
+}
+
+export interface GateRunEvent {
+  ts: string | null
+  type: string
+  actor: string | null
+  cardId: number | null
+  pr: number | null
+  head: string | null
+  dedupeKey: string
+  payload: unknown
+  legacy: boolean
 }
 
 export function sourceOf(round: string | null): GateSource {
@@ -35,7 +53,7 @@ export function sourceOf(round: string | null): GateSource {
 }
 
 export function touchesModuleFiles(touches: readonly string[]): boolean {
-  return touches.includes(MODULE_FILES)
+  return touches.includes(GENERATED_FILES.moduleFiles.path)
 }
 
 export function namedTests(args: readonly string[]): string[] {
@@ -47,7 +65,11 @@ export function modeOfArgs(args: readonly string[] | null): GateMode {
   return args === null || namedTests(args).length > 0 ? 'layered' : 'full'
 }
 
-export function gateRunEvent(run: GateRun, ts: string): BusEvent {
+export function verdictOfCode(code: number): GateVerdict {
+  return code === GREEN_CODE ? 'green' : code === RED_CODE ? 'red' : 'broken'
+}
+
+export function gateRunEvent(run: GateRun, ts: string): GateRunEvent {
   const { card, ...payload } = run
   return {
     ts,
@@ -64,50 +86,74 @@ export function gateRunEvent(run: GateRun, ts: string): BusEvent {
 
 export const GATE_RUN_SPOOL = path.join('.construct', 'gate-runs.jsonl')
 
-function spooled(spool: string): BusEvent[] {
+export function spooledGateRuns(spool: string): GateRunEvent[] {
   if (!existsSync(spool))
     return []
-  return readFileSync(spool, 'utf8').split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as BusEvent)
+  return readFileSync(spool, 'utf8').split('\n').filter(line => line.trim() !== '').flatMap((line) => {
+    try {
+      return [JSON.parse(line) as GateRunEvent]
+    }
+    catch {
+      return []
+    }
+  })
 }
 
-function keep(spool: string, event: BusEvent): void {
+export function spoolGateRun(spool: string, event: GateRunEvent): void {
   mkdirSync(path.dirname(spool), { recursive: true })
   appendFileSync(spool, `${JSON.stringify(event)}\n`)
 }
 
-export function drainGateRuns(spool: string, busPath?: string): number {
-  const waiting = spooled(spool)
-  for (const event of waiting)
-    appendBusEvent(event, busPath)
+export function dropSpool(spool: string): void {
   rmSync(spool, { force: true })
-  return waiting.length
 }
 
-function drainedNote(spool: string | null, busPath: string | undefined): string {
-  if (spool === null)
-    return ''
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+export function greenOnTree(payloads: readonly unknown[], tree: string | null): boolean {
+  return tree !== null && payloads.some(payload => isRecord(payload) && payload.tree === tree && payload.verdict === 'green')
+}
+
+export function leftAtContextLine(atContextLine: boolean, greenGate: boolean): boolean {
+  return atContextLine && !greenGate
+}
+
+function indexWithoutStatCache(worktree: string, git: GitRunner, options: GitOptions): void {
   try {
-    const drained = drainGateRuns(spool, busPath)
-    return drained === 0 ? '' : `; ${drained} earlier run${drained === 1 ? '' : 's'} kept in ${GATE_RUN_SPOOL} recorded with it`
+    git.read(worktree, ['read-tree', 'HEAD'], options)
   }
-  catch (error) {
-    return `; the runs kept in ${GATE_RUN_SPOOL} stay there (${messageOf(error)})`
+  catch {
+    git.read(worktree, ['read-tree', '--empty'], options)
   }
 }
 
-export function recordGateRun(run: GateRun, ts: string, busPath?: string, spool: string | null = null): string {
-  const event = gateRunEvent(run, ts)
+export function workingTreeHash(worktree: string, git: GitRunner = processGit): string | null {
+  const scratch = mkdtempSync(path.join(os.tmpdir(), 'gate-tree-'))
   try {
-    appendBusEvent(event, busPath)
-    return `prepush: ${GATE_RUN} recorded on the bus — ${run.source}, ${run.mode}, ${run.seconds} s${drainedNote(spool, busPath)}`
+    const options = { env: { ...process.env, GIT_INDEX_FILE: path.join(scratch, 'index') }, timeoutMs: TREE_HASH_TIMEOUT_MS }
+    indexWithoutStatCache(worktree, git, options)
+    git.read(worktree, ['add', '-A'], options)
+    const tree = git.read(worktree, ['write-tree'], options).trim()
+    return TREE_HASH.test(tree) ? tree : null
   }
-  catch (error) {
-    if (error instanceof NoBusFile)
-      return `prepush: ${GATE_RUN} not recorded, no bus is reachable from here: ${JSON.stringify(event.payload)}`
-    const why = `the bus took no write (${messageOf(error)})`
-    if (spool === null)
-      return `prepush: ${GATE_RUN} not recorded, ${why}: ${JSON.stringify(event.payload)}`
-    keep(spool, event)
-    return `prepush: ${GATE_RUN} kept in ${GATE_RUN_SPOOL}, ${why}; the launch or answer node drains it into the bus when the session ends, or the next run that can write the bus records it: ${JSON.stringify(event.payload)}`
+  catch {
+    return null
+  }
+  finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+export function greenGateOn(worktree: string, busPayloads: () => readonly unknown[], git: GitRunner = processGit): string | null {
+  const tree = workingTreeHash(worktree, git)
+  if (tree === null)
+    return null
+  try {
+    return greenOnTree(busPayloads(), tree) ? tree : null
+  }
+  catch {
+    return null
   }
 }

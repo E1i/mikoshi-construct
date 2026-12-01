@@ -6,12 +6,12 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_HELD, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, PR_OBSERVED, QUESTION_AGENT } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_HELD, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
-import { holdReason, launchCandidates, startableCards, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
+import { heldSessionStop, holdReason, launchCandidates, startableCards, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { busProjections } from '../../supervisor/composition.js'
 
@@ -57,9 +57,13 @@ class Bench {
     return this.reduced()
   }
 
-  stopOutsideTouches(id: number): this {
+  stopOutsideTouches(id: number, code: string = OUTSIDE_TOUCHES): this {
     this.append(CARD_STARTED, id, null, `${CARD_STARTED}:${id}`, {})
-    return this.append(CARD_STOPPED, id, null, `${CARD_STOPPED}:${id}`, { reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES, paths: [MISSED_PATH], widen: [MISSED_PATH] })
+    return this.append(CARD_STOPPED, id, null, `${CARD_STOPPED}:${id}`, { reason: QUESTION_AGENT, code, paths: [MISSED_PATH], widen: [MISSED_PATH] })
+  }
+
+  askTheOwner(id: number): this {
+    return this.append(OWNER_WAIT_OPENED, id, null, `${OWNER_WAIT_OPENED}:${id}`, { id: `Q${id}`, need: 'answer', text: 'which path does it take' })
   }
 
   openPr(id: number, diff: readonly string[]): this {
@@ -161,5 +165,13 @@ describe('a startable card with no holder starts on the tick', () => {
     bench.admit(1, ['scripts/a.ts', MISSED_PATH], 'p1', 'amend')
     expect(bench.withoutHolder()).toEqual([1])
     expect(bench.tick().started).toEqual([1])
+  })
+
+  it('a card whose session stopped on an open question naming a path is not reported as held by an outside-touches stop', () => {
+    const bench = new Bench().admit(1, ['scripts/a.ts']).stopOutsideTouches(1, OPEN_QUESTION).askTheOwner(1).admit(1, ['scripts/a.ts', 'scripts/y.ts'], 'p1', 'amend')
+
+    expect(heldSessionStop(bench.db, 1)).toMatchObject({ code: OPEN_QUESTION })
+    expect(bench.withoutHolder()).toEqual([1])
+    expect(bench.reasonOf(1)).not.toContain('outside its touches')
   })
 })

@@ -8,7 +8,7 @@ import type { RepositoryFacts } from './facts.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
-import { constructCommand } from '../../../scripts/core/owner-commands.js'
+import { constructCommand, movingRefRefusal } from '../../../scripts/core/owner-commands.js'
 import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOf, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
 import { CONTOURS, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
@@ -29,7 +29,6 @@ export const LADDER_GRAMMAR = `a line '${LADDER_PREFIX}owner <where the owner ga
 export const CONTOUR_NOT_FROM_RISK = 'the risk table sets the review depth and who merges, never the contour'
 export const CARD_REFERENCE = /^#(\d+)$/
 const BACKTICKED = /`([^`]+)`/g
-const MOVING_REF = /\borigin\/main\b/
 const PROSE_STEP = /→|->|\b(?:PR body|by hand|manually)\b/i
 const DEVICE_ROOT = '/dev/'
 const INFORMATION_FLAGS = new Set(['-v', '-V', '--version', '-h', '--help'])
@@ -105,13 +104,6 @@ export interface Correction {
 export interface CheckedCard extends DraftCard {
   corrections: Correction[]
   covering: string[]
-}
-
-export interface NamedCommand { criterion: string, command: string }
-
-export function movingRefRefusal(witnesses: readonly NamedCommand[]): string | null {
-  const named = witnesses.find(witness => MOVING_REF.test(witness.command))
-  return named === undefined ? null : `witness "${named.criterion}" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base`
 }
 
 export interface CheckFacts {
@@ -607,7 +599,18 @@ function patternError(pattern: string): string | null {
   }
 }
 
-function filterSelectsNothing(command: string, reach: WitnessReach): string | null {
+const PATH_SHAPED_NAME = /(?:^|\/)[\w.-]+\.[cm]?[jt]sx?$/
+
+function isTestName(pattern: string): boolean {
+  const literal = pattern.replace(/\\(.)/g, '$1').trim()
+  return literal !== '' && !PATH_SHAPED_NAME.test(literal)
+}
+
+function newTestOfTheHead(pattern: string, redOnTheBase: boolean): boolean {
+  return redOnTheBase && isTestName(pattern)
+}
+
+function filterSelectsNothing(command: string, reach: WitnessReach, redOnTheBase: boolean): string | null {
   const patterns = commandTestPatterns(command)
   const files = commandArguments(command).filter(token => TEST_FILE_ARGUMENT.test(token)).map(token => token.replace(/^\.\//, ''))
   if (!VITEST_WORD.test(command) || patterns.length !== 1 || files.length !== 1 || patternError(patterns[0]!) !== null)
@@ -620,12 +623,12 @@ function filterSelectsNothing(command: string, reach: WitnessReach): string | nu
     return null
   const fullNames = calls.filter(call => !call.suite).map(call => calls.filter(other => other.suite && other.open < call.open && call.open < other.close).concat(call).map(each => each.name).join(FULL_NAME_JOINER))
   const declared = [...new Set(calls.map(call => call.name))]
-  return fullNames.some(name => new RegExp(pattern).test(name)) ? null : `-t '${pattern}' matches no test name in ${file}; use a describe or test name the file declares: ${declared.slice(0, NAMED_FIXES).map(name => `'${name}'`).join(', ')}${declared.length > NAMED_FIXES ? ', …' : ''}`
+  return fullNames.some(name => new RegExp(pattern).test(name)) || newTestOfTheHead(pattern, redOnTheBase) ? null : `-t '${pattern}' matches no test name in ${file}; use a describe or test name the file declares: ${declared.slice(0, NAMED_FIXES).map(name => `'${name}'`).join(', ')}${declared.length > NAMED_FIXES ? ', …' : ''}`
 }
 
 export function selectsNothingReasons(card: DraftCard, witness: string, repository: RepositoryFacts): string[] {
   const reach: WitnessReach = { repository, created: createdPaths(card.creates) }
-  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
+  return witnessCommands(witness).flatMap(command => filterSelectsNothing(command, reach, isChangeWitness(witness)) ?? []).map(why => `witness "${witness.trim()}" selects no test, so it is dead: ${why}`)
 }
 
 export function deadFilterRefusals(cards: readonly DraftCard[], repository: RepositoryFacts): string[] {

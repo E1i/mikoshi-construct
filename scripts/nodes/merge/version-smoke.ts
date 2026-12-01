@@ -5,6 +5,7 @@ import { mkdirSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { MACHINE_SMOKE_FILE, machineDir, machineFileOf } from '../../core/machine-sessions.js'
 import { VERSION_BRANCH } from '../../policy/policy.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
@@ -19,13 +20,7 @@ export const CONSUMER_SMOKE_SCRIPT = 'scripts/release/consumer-smoke.ts'
 
 export const REPOSITORY_OF_THE_CHECKOUT = '{owner}/{repo}'
 
-export const SMOKE_SETTING_ENV = {
-  scratchRepo: 'CONSTRUCT_SMOKE_SCRATCH_REPO',
-  remote: 'CONSTRUCT_SMOKE_REMOTE',
-  browserLab: 'CONSTRUCT_SMOKE_BROWSER_LAB',
-} as const
-
-export const SMOKE_URL_ENV = 'CONSTRUCT_SMOKE_URL'
+export const REQUIRED_SMOKE_FIELDS = ['scratchRepo', 'remote', 'browserLab'] as const
 
 export const RUNNING_DESCRIPTION = 'the factory is running the consumer smoke on this head'
 
@@ -50,7 +45,13 @@ export interface VersionSmokeSetting {
   url: string | null
 }
 
-export type SettingReading = { kind: 'set', setting: VersionSmokeSetting } | { kind: 'unset', missing: string[] }
+export interface UnsetSmokeSetting {
+  file: string
+  absent: boolean
+  missing: string[]
+}
+
+export type SettingReading = { kind: 'set', setting: VersionSmokeSetting } | ({ kind: 'unset' } & UnsetSmokeSetting)
 
 export type SmokeStatusPost = (head: string, state: 'pending' | 'error', description: string) => void
 
@@ -60,7 +61,7 @@ export type VersionSmokeOutcome
   = | { kind: 'carried', head: string, state: string }
     | { kind: 'started', head: string }
     | { kind: 'unread', head: string, why: string }
-    | { kind: 'unset', head: string, missing: string[] }
+    | ({ kind: 'unset', head: string } & UnsetSmokeSetting)
     | { kind: 'not_started', head: string, why: string }
 
 export interface VersionSmokeParts {
@@ -70,13 +71,30 @@ export interface VersionSmokeParts {
   now: () => number
 }
 
-export function smokeSettingOf(env: NodeJS.ProcessEnv): SettingReading {
-  const read = Object.fromEntries(Object.entries(SMOKE_SETTING_ENV).map(([key, name]) => [key, env[name]?.trim() ?? '']))
-  const missing = Object.entries(SMOKE_SETTING_ENV).filter(([key]) => read[key] === '').map(([, name]) => name)
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+export function smokeSettingOf(dir: string): SettingReading {
+  const file = path.join(dir, MACHINE_SMOKE_FILE)
+  const stored = machineFileOf(dir, MACHINE_SMOKE_FILE)
+  const absent = typeof stored !== 'object' || stored === null || Array.isArray(stored)
+  const fields = absent ? {} : stored as Record<string, unknown>
+  const missing = REQUIRED_SMOKE_FIELDS.filter(field => textOf(fields[field]) === '')
   if (missing.length > 0)
-    return { kind: 'unset', missing }
-  const url = env[SMOKE_URL_ENV]?.trim() ?? ''
-  return { kind: 'set', setting: { scratchRepo: read.scratchRepo!, remote: read.remote!, browserLab: read.browserLab!, url: url === '' ? null : url } }
+    return { kind: 'unset', file, absent, missing }
+  const url = textOf(fields.url)
+  return { kind: 'set', setting: { scratchRepo: textOf(fields.scratchRepo), remote: textOf(fields.remote), browserLab: textOf(fields.browserLab), url: url === '' ? null : url } }
+}
+
+export function unsetCauseOf(unset: UnsetSmokeSetting): string {
+  return `unset:${unset.file}:${unset.absent ? 'absent' : unset.missing.join(',')}`
+}
+
+function unsetWhy(unset: UnsetSmokeSetting): string {
+  return unset.absent
+    ? `the factory has no smoke setting: ${unset.file} is missing or is not a JSON object; it needs the strings ${REQUIRED_SMOKE_FIELDS.join(', ')} and may carry url`
+    : `the factory has no smoke setting: ${unset.file} lacks ${unset.missing.join(', ')}`
 }
 
 export interface CarriedSmoke {
@@ -124,7 +142,7 @@ export class VersionSmoke {
       return { kind: 'carried', head, state: carried.state }
     const reading = this.parts.setting()
     if (reading.kind === 'unset')
-      return { kind: 'unset', head, missing: reading.missing }
+      return { kind: 'unset', head, file: reading.file, absent: reading.absent, missing: reading.missing }
     try {
       this.parts.post(head, PENDING, RUNNING_DESCRIPTION)
     }
@@ -159,6 +177,7 @@ export interface VersionSmokeAlarm {
   pr: number
   head: string
   kind: 'unset' | 'unread' | 'not_started'
+  cause: string
   detail: string
 }
 
@@ -167,8 +186,9 @@ export function versionSmokeAlarms(duty: VersionSmoke, heads: readonly VersionHe
     const outcome = duty.onHead(head, () => statusesOf(head))
     if (outcome.kind === 'carried' || outcome.kind === 'started')
       return []
-    const why = outcome.kind === 'unset' ? `the factory has no smoke setting: ${outcome.missing.join(', ')} unset in the merge node's environment` : outcome.why
-    return [{ pr, head, kind: outcome.kind, detail: `the consumer smoke was not started on ${head}, the head of version pull request #${pr}: ${why}` }]
+    const why = outcome.kind === 'unset' ? unsetWhy(outcome) : outcome.why
+    const cause = outcome.kind === 'unset' ? unsetCauseOf(outcome) : `${head}:${outcome.kind}`
+    return [{ pr, head, kind: outcome.kind, cause, detail: `the consumer smoke was not started on ${head}, the head of version pull request #${pr}: ${why}` }]
   })
 }
 
@@ -233,5 +253,5 @@ export function ghSmokeStatusPost(cwd: string, port: GhPort = PROCESS_GH_PORT): 
 }
 
 export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv = process.env, port: GhPort = PROCESS_GH_PORT): VersionSmoke {
-  return new VersionSmoke({ setting: () => smokeSettingOf(env), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env), now: Date.now })
+  return new VersionSmoke({ setting: () => smokeSettingOf(machineDir(env)), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env), now: Date.now })
 }

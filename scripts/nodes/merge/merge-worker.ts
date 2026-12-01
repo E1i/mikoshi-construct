@@ -7,7 +7,7 @@ import type { QueuedTask } from '../../core/queue.js'
 import type { StoredEvent } from '../../core/stored.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
-import type { MainOverlap, MergeOutcome, NewBusTestFiles, OwedRaise } from './merge-executor.js'
+import type { MainOverlap, MergeOutcome } from './merge-executor.js'
 import type { VersionSmoke } from './version-smoke.js'
 import type { DriftWatch } from './weights-drift.js'
 import { randomUUID } from 'node:crypto'
@@ -18,20 +18,17 @@ import { fileURLToPath } from 'node:url'
 import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
 import { appendEvent, defaultBusPath } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
-import { events } from '../../core/events-query.js'
-import { BOARD_ALARM, CARD_ADMITTED, COMMAND_EXECUTED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
-import { cursorAt, firstLiveVerdict, Node, NoLiveVerdict, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
+import { BOARD_ALARM, CARD_ADMITTED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
+import { firstLiveVerdict, Node, NoLiveVerdict, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPut } from '../../ports/github.js'
-import { isFullSha } from '../../ports/identifier-shapes.js'
 import { Meter } from '../../ports/meter.js'
 import { busContract, candidateRules, mainOverlapAt, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { mergeCandidates } from './merge-candidates.js'
-import { GATE_BUS_COMMAND, GATE_BUS_MARK, MergeExecutor, OWED, SETTLED } from './merge-executor.js'
-import { newBusTestFilesAt } from './new-bus-test-files.js'
+import { MergeExecutor } from './merge-executor.js'
 import { VERSION_SMOKE_DUTY, VersionHeadWatch, versionSmokeOnTheMachine } from './version-smoke.js'
 import { driftLine } from './weights-drift.js'
 
@@ -43,14 +40,6 @@ export const MERGE_NODE: NodeDeclaration = { kind: 'merge', on: MERGE_ON, unders
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED, PR_GROUPS, MERGE_DONE, DECISION_RECORDED])
 
 export type MergeStep = MergeOutcome
-
-export function owedRaisesOf(db: DatabaseSync): OwedRaise[] {
-  const recorded = events(db, { types: [COMMAND_EXECUTED], mentions: GATE_BUS_MARK })
-  const settled = new Set(recorded.filter(row => row.dedupe_key.endsWith(`:${SETTLED}`)).map(row => row.data?.task_key))
-  return recorded
-    .filter(row => row.dedupe_key.endsWith(`:${OWED}`) && !settled.has(row.data?.task_key))
-    .map(row => ({ taskKey: String(row.data?.task_key ?? row.dedupe_key), cardId: row.card_id, pr: row.pr, head: row.head, commit: row.data?.text }))
-}
 
 export type CatalogRebuild = (ref: string) => CatalogRebuilt | void
 
@@ -66,7 +55,6 @@ export interface MergeWorkerParts {
   rebuildCatalog?: CatalogRebuild
   overlaps?: MainOverlap
   weights?: DriftWatch
-  newBusTestFiles?: NewBusTestFiles
   versionSmoke?: VersionSmoke
 }
 
@@ -88,7 +76,6 @@ export class MergeNode extends Node<MergeStep> {
   private readonly rebuildCatalog: CatalogRebuild | undefined
   private readonly weights: DriftWatch | undefined
   private readonly versionHeads: VersionHeadWatch | undefined
-  private closedSeen: number | null = null
 
   constructor(parts: MergeNodeParts) {
     super('merge', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
@@ -96,7 +83,7 @@ export class MergeNode extends Node<MergeStep> {
     this.rebuildCatalog = parts.rebuildCatalog
     this.weights = parts.weights
     this.versionHeads = parts.versionSmoke === undefined ? undefined : new VersionHeadWatch(parts.versionSmoke, parts.gitHub, () => parts.clock().getTime())
-    this.executor = new MergeExecutor({ bus: busContract(), db: parts.db, cards: this.suppliedCards, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, run: parts.run, silentMs: parts.silentMs, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), rules: candidateRules(), requiredCheck: () => requiredCheckAt(), newBusTestFiles: parts.newBusTestFiles })
+    this.executor = new MergeExecutor({ bus: busContract(), db: parts.db, cards: this.suppliedCards, gitHub: parts.gitHub, put: parts.put, publish: parts.publish, clock: parts.clock, run: parts.run, silentMs: parts.silentMs, pushPolicy: parts.pushPolicy, overlaps: parts.overlaps ?? mainOverlapAt(process.cwd()), rules: candidateRules(), requiredCheck: () => requiredCheckAt() })
     this.declare(MERGE_NODE, scopeOf)
   }
 
@@ -109,8 +96,6 @@ export class MergeNode extends Node<MergeStep> {
   }
 
   protected candidates(scope: Scope = {}): QueuedTask[] {
-    if (this.owedRaisesHoldTheQueue())
-      return []
     return mergeCandidates(this.db, this.ts(), candidateRules()).filter(task => (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId))
   }
 
@@ -124,7 +109,7 @@ export class MergeNode extends Node<MergeStep> {
       return
     try {
       for (const alarm of this.versionHeads.watch())
-        appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: alarm.pr, head: alarm.head, dedupeKey: `${BOARD_ALARM}:${VERSION_SMOKE_DUTY}:${alarm.head}:${alarm.kind}`, payload: { reason: VERSION_SMOKE_DUTY, detail: alarm.detail }, legacy: false })
+        appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: alarm.pr, head: alarm.head, dedupeKey: `${BOARD_ALARM}:${VERSION_SMOKE_DUTY}:${alarm.cause}`, payload: { reason: VERSION_SMOKE_DUTY, detail: alarm.detail }, legacy: false })
     }
     catch (error) {
       this.log(`version heads: not read: ${messageOf(error)}`)
@@ -138,33 +123,6 @@ export class MergeNode extends Node<MergeStep> {
       this.watchWeights()
     }
     return step
-  }
-
-  private owedRaisesHoldTheQueue(): boolean {
-    if (this.parts.mode !== 'live')
-      return false
-    const discovered = this.owedAfterMergesOutside()
-    try {
-      const { held } = this.executor.settleOwedRaises(owedRaisesOf(this.db))
-      return held || !discovered
-    }
-    catch (error) {
-      this.log(`${GATE_BUS_COMMAND} not settled, the merge queue waits: ${messageOf(error)}`)
-      return true
-    }
-  }
-
-  private owedAfterMergesOutside(): boolean {
-    const since = this.closedSeen ?? cursorAt(this.db, this.kind) ?? 0
-    const closed = events(this.db, { types: [PR_CLOSED], since, withPr: true })
-    this.closedSeen = since
-    for (const row of closed) {
-      const commit = row.data?.commit
-      if (row.data?.merged === true && isFullSha(commit) && events(this.db, { types: [MERGE_DONE], pr: row.pr, limit: 1 }).length === 0 && !this.executor.owedAfterAMergeOutside({ pr: row.pr!, cardId: row.card_id, commit }))
-        return false
-      this.closedSeen = row.id
-    }
-    return true
   }
 
   private watchWeights(): void {
@@ -225,18 +183,17 @@ export interface MergeRun {
   rebuildCatalog?: CatalogRebuild
   overlaps?: MainOverlap
   weights?: (db: DatabaseSync) => DriftWatch
-  newBusTestFiles?: NewBusTestFiles
   versionSmoke?: VersionSmoke
   pause: (ms: number) => Promise<unknown>
 }
 
 export async function runMergeWorker(argv: string[], run: MergeRun): Promise<number> {
-  return runNode(argv, 'merge', run.busPath, (db, mode) => new MergeNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), session: run.session, run: null, pushPolicy: run.pushPolicy, rebuildCatalog: run.rebuildCatalog, overlaps: run.overlaps, weights: run.weights?.(db), newBusTestFiles: run.newBusTestFiles, versionSmoke: run.versionSmoke, mode, env: process.env }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+  return runNode(argv, 'merge', run.busPath, (db, mode) => new MergeNode({ ...nodeLiveness(), db, gitHub: run.gitHub, put: run.put, publish: run.publish, clock: () => new Date(), session: run.session, run: null, pushPolicy: run.pushPolicy, rebuildCatalog: run.rebuildCatalog, overlaps: run.overlaps, weights: run.weights?.(db), versionSmoke: run.versionSmoke, mode, env: process.env }), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
 }
 
 export function liveMergeRun(cwd: string, busPath: string): MergeRun {
   const gitHub = ghApi(cwd)
-  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), newBusTestFiles: commit => newBusTestFilesAt(commit, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath), versionSmoke: versionSmokeOnTheMachine(cwd) }
+  return { busPath, rebuildCatalog: ref => rebuildCatalogAt(ref, busPath, cwd), gitHub, put: ghApiPut(cwd), publish: ghStatusPublisher(cwd), session: randomUUID(), pause: sleep, pushPolicy: () => pushPolicyOf(readThroughPort, cwd), weights: weightsDriftWatch(gitHub, busPath), versionSmoke: versionSmokeOnTheMachine(cwd) }
 }
 
 async function main(): Promise<number> {

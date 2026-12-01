@@ -52,6 +52,10 @@ class Bench {
     return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: false }, HEAD)
   }
 
+  start(id: number): this {
+    return this.append(CARD_STARTED, id, null, `${CARD_STARTED}:${id}`, {})
+  }
+
   beat(id: number): this {
     return this.append(SESSION_HEARTBEAT, id, null, `${SESSION_HEARTBEAT}:${id}`, { step: 'answer', session: `s-${id}` })
   }
@@ -115,5 +119,15 @@ describe('a held card\'s open pull request holds no files', () => {
     const bench = withHeldPr().beat(HELD_CARD)
 
     expect(bench.candidates()).toEqual([])
+  })
+
+  it('a held sessionless card that runs with no open pull request still holds its files', () => {
+    const bench = new Bench()
+      .admit(HELD_CARD, [SHARED_PATH], 'p1')
+      .start(HELD_CARD)
+      .hold(HELD_CARD)
+      .admit(2310, [SHARED_PATH], 'p1')
+
+    expect(bench.candidates()).not.toContain(2310)
   })
 })

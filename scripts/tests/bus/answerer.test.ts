@@ -70,15 +70,15 @@ function treeSettings(worktree: string, ownerQuestion: string): unknown {
   }
 }
 
-interface Spend { spent?: number | null, handoff?: string, overspent?: boolean }
+interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null, prove?: string[], gated?: boolean }
 
-async function answerAt(context: number, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
+async function answerAt(context: number | null, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-answerer-'))
   roots.push(root)
   const runs: AnswerRun[] = []
   const published: string[] = []
   const heads = ['a'.repeat(40), 'e'.repeat(40)]
-  const request = requestIn(root)
+  const request = { ...requestIn(root), ...(spend.prove === undefined ? {} : { findingsToProve: spend.prove }) }
   const handoff = answerHandoffPath(request.card.worktree)
   if (spend.handoff !== undefined) {
     mkdirSync(path.dirname(handoff), { recursive: true })
@@ -92,21 +92,24 @@ async function answerAt(context: number, cardTools?: AnswererTools['cardTools'],
     remoteHead: () => heads.shift() ?? null,
     spawn: async (run) => {
       runs.push(run)
-      ranTheGreenGate(run)
+      if (spend.gated !== false)
+        ranTheGreenGate(run)
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
     },
     newSession: () => NEW_SESSION,
     publish: card => published.push(card.branch),
-    context: session => (session === CARD_SESSION ? context : 30_000),
+    context: session => (session === CARD_SESSION ? context : spend.afterContext === undefined ? 30_000 : spend.afterContext),
     contextWarn: () => CONTEXT_WARN,
     spent: session => (session === CARD_SESSION && spend.spent !== undefined ? spend.spent : 0),
     spendWarn: () => SPEND_WARN,
     overspent: card => card.session === CARD_SESSION && spend.overspent === true,
-    diff: () => DIFF,
+    startOverhead: () => spend.overhead ?? 0,
+    greenGate: () => spend.green ?? null,
+    diff: () => spend.diff ?? DIFF,
   })
   const answered = await answerer(request)
-  return { answered, runs, published, prompt: runs[0]!.argv.at(-1)!, handoffKept: existsSync(handoff) }
+  return { answered, runs, published, prompt: runs[0]?.argv.at(-1) ?? '', handoffKept: existsSync(handoff) }
 }
 
 describe('the answerer', () => {
@@ -138,6 +141,49 @@ describe('the answerer', () => {
     expect(prompt).toContain(FINDING)
     expect(prompt).toContain(DIFF)
     expect(published).toEqual(['feat/card-1207'])
+  })
+
+  it('a fresh prompt past the context warn line is cut of its diff before the spawn, and one past it even cut is not spawned and names the size', async () => {
+    const bigDiff = `${DIFF}\n${'+x\n'.repeat(10_000)}`
+    const cut = await answerAt(201_662, undefined, { overhead: CONTEXT_WARN - 5_000, diff: bigDiff })
+    const over = await answerAt(201_662, undefined, { overhead: CONTEXT_WARN, diff: bigDiff })
+
+    expect(cut.runs).toHaveLength(1)
+    expect(cut.prompt).not.toContain(DIFF)
+    expect(cut.prompt).toContain('is left out of this prompt so the session starts under the card\'s context warn line')
+    expect(cut.published).toEqual(['feat/card-1207'])
+    expect(over.runs).toHaveLength(0)
+    expect(over.published).toEqual([])
+    expect(over.answered.owner).toMatch(/card #1207: the start prompt measures about \d+ tokens before the spawn, at or past the context warn line 200000 of a S card, so the session is not spawned/)
+  })
+
+  it('a round that ends at the context warn is pushed by the node when a green gate is recorded on its tree, and left for its handoff when none is', async () => {
+    const green = await answerAt(201_662, undefined, { afterContext: CONTEXT_WARN, green: 'c'.repeat(40) })
+    const none = await answerAt(201_662, undefined, { afterContext: CONTEXT_WARN })
+
+    expect(green.answered).toMatchObject({ atContextWarn: true, owner: null })
+    expect(green.published).toEqual(['feat/card-1207'])
+    expect(none.answered).toMatchObject({ atContextWarn: true })
+    expect(none.published).toEqual([])
+  })
+
+  it('a session that stopped at the context warn before it ran the gate is pushed by the node when its tree carries a recorded green gate, and not without one', async () => {
+    const green = await answerAt(201_662, undefined, { afterContext: CONTEXT_WARN, green: 'c'.repeat(40), gated: false })
+    const none = await answerAt(201_662, undefined, { afterContext: CONTEXT_WARN, gated: false })
+
+    expect(green.answered).toMatchObject({ atContextWarn: true, gateDecision: null, owner: null })
+    expect(green.published).toEqual(['feat/card-1207'])
+    expect(none.answered).toMatchObject({ atContextWarn: true, gateDecision: null })
+    expect(none.published).toEqual([])
+  })
+
+  it('a round at the context warn with a green gate on its tree and an unproved finding resumes no session past the line and pushes nothing', async () => {
+    const { answered, runs, published } = await answerAt(201_662, undefined, { afterContext: CONTEXT_WARN, green: 'c'.repeat(40), prove: [FINDING] })
+
+    expect(runs).toHaveLength(1)
+    expect(runs.some(run => run.argv.includes('--resume'))).toBe(false)
+    expect(answered).toMatchObject({ atContextWarn: true })
+    expect(published).toEqual([])
   })
 
   it('starts a new session when the card session context is exactly at warn', async () => {
@@ -172,6 +218,20 @@ describe('the answerer', () => {
     expect(unread.runs[0]!.argv).not.toContain('--resume')
     expect(unread.prompt).toContain(HANDOFF)
     expect(unread.published).toEqual(['feat/card-1207'])
+  })
+
+  it('a card session whose context the gauge cannot read starts fresh even with its spend below the warn', async () => {
+    const unread = await answerAt(null, undefined, { spent: SPEND_WARN - 1 })
+
+    expect(unread.answered).toMatchObject({ session: NEW_SESSION, resumed: false })
+    expect(unread.runs[0]!.argv).not.toContain('--resume')
+  })
+
+  it('a round whose context cannot be read after the run is not at the warn: it publishes and hands nothing off', async () => {
+    const unreadAfter = await answerAt(201_662, undefined, { afterContext: null })
+
+    expect(unreadAfter.answered).toMatchObject({ session: NEW_SESSION, resumed: false, atContextWarn: false })
+    expect(unreadAfter.published).toEqual(['feat/card-1207'])
   })
 
   it('a round that starts fresh at a warn keeps and reads the answer handoff', async () => {
