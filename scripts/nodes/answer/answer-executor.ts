@@ -36,7 +36,7 @@ import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { admittedScopeOf, carriedTreeOf, decisionAnsweringRepeat, ownerHoldOf } from './answer-source.js'
 import { answerCommitMessage, AnswerOutsideTouches, CardTreeGone, followedEvent, PREFIX, secondsOf, unprovedFindings } from './answerer.js'
 import { CONCEPT_WIDENING_REASON } from './concept-scope.js'
-import { ratchetRefusal, ratchetRowsAskedToGrow } from './derived-refusal.js'
+import { ratchetRefusal, ratchetRowsAskedToGrow, refusalRepeatedLine, REFUSED_GROWTH_REPEATED, refusedAgain } from './derived-refusal.js'
 import { AnswerOutcomes, AnswerPublishing, AnswerSources, leftNoNewHead, localHead, OwnerQuestions, pendingPathsOf, strandedAnswerOf, treeDirtyOf, treeMergeOf } from './duties/index.js'
 import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, WitnessUnselected } from './duties/tree.js'
 
@@ -637,7 +637,7 @@ export class AnswerExecutor {
       if (answered.owner !== null && answered.noViolationFreePath === true)
         return this.outcomes.ownersStop(lease, answered.owner, scope)
       if (answered.owner !== null && !timeoutUnderLoadOutside(answered.owner, this.outsideTouchesOf(lease, widened)))
-        return this.questions.staleQuestion(lease, answered.owner) ?? this.ratchetGrowthRefused(lease, answered.owner, scope) ?? this.askedTwiceInARow(lease, source, answered.owner, scope) ?? await this.questions.asked(lease, answered.owner, widened, card, this.decidedRound(lease, widened, card, prove))
+        return this.questions.staleQuestion(lease, answered.owner) ?? this.ratchetGrowthRefused(lease, source, answered.owner, scope) ?? this.askedTwiceInARow(lease, source, answered.owner, scope) ?? await this.questions.asked(lease, answered.owner, widened, card, this.decidedRound(lease, widened, card, prove))
       if (this.dirty(card))
         return this.publishing.leftDirty(lease, card, answered.session)
       return this.publishing.published(lease, source, card, answered, minutes, scope) ?? this.publishing.leftNothing(lease, answered, scope)
@@ -665,9 +665,14 @@ export class AnswerExecutor {
     return refusal === null ? source : { ...source, detail: refusal }
   }
 
-  private ratchetGrowthRefused(lease: Lease, question: string, scope: BusEvent[]): AnswerOutcome | null {
+  private ratchetGrowthRefused(lease: Lease, source: Answering, question: string, scope: BusEvent[]): AnswerOutcome | null {
     const refusal = this.ratchetRefusalOf(lease, question)
-    return refusal === null ? null : this.outcomes.stopped(lease, QUESTION_AGENT, refusal, {}, scope)
+    if (refusal === null)
+      return null
+    const rows = ratchetRowsAskedToGrow(question)
+    if (source.kind === 'question' && refusedAgain(source.detail, rows))
+      return this.outcomes.stopped(lease, 'fault', refusalRepeatedLine(lease.cardId, rows, question), { code: REFUSED_GROWTH_REPEATED }, scope)
+    return this.outcomes.stopped(lease, QUESTION_AGENT, refusal, {}, scope)
   }
 
   private askedTwiceInARow(lease: Lease, source: Answering, question: string, scope: BusEvent[]): AnswerOutcome | null {

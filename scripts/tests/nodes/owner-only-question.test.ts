@@ -9,7 +9,7 @@ import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
-import { GATE_BUS_ONLY_SHRINKS, RATCHET_ONLY_FALLS, ratchetRefusal, ratchetRowsAskedToGrow } from '../../nodes/answer/derived-refusal.js'
+import { GATE_BUS_ONLY_SHRINKS, RATCHET_ONLY_FALLS, ratchetRefusal, ratchetRowsAskedToGrow, refusalRepeatedLine } from '../../nodes/answer/derived-refusal.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from '../bus/github-fake.js'
@@ -114,14 +114,15 @@ describe('a question the decisions in force answer is refused by the bus, not as
     expect(card.nextAnswer()).not.toBeNull()
   })
 
-  it('a growth ask the card stopped on goes to its answer round as the refusal', async () => {
+  it('a growth ask the card stopped on goes to its answer round as the refusal, and asked again it ends the rounds', async () => {
     const card = startedCard()
     card.stopOnTheAgent(FIRST_ASK)
 
-    expect(await card.asks(REWORDED_ASK)).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT, detail: ratchetRefusal(CARD, [ROW], REWORDED_ASK) })
+    expect(await card.asks(REWORDED_ASK)).toMatchObject({ kind: 'stopped', reason: 'fault', detail: refusalRepeatedLine(CARD, [ROW], REWORDED_ASK) })
     expect(card.sessions()).toBe(1)
     expect(card.prompts[0]).toContain(ratchetRefusal(CARD, [ROW], FIRST_ASK))
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
+    expect(card.nextAnswer()).toBeNull()
   })
 
   it('the refusal a round carries is not refused again', async () => {

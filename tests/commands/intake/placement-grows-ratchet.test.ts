@@ -20,8 +20,10 @@ const GRAPH = {
     'intake': { owns: ['src/commands/intake/**'], contract: [], may_use: ['command-registry'], status: 'undecided', concepts: [] },
     'rules': { owns: [TOUCH_SCOPE, NEW_RULE], contract: [], may_use: [], status: 'undecided', concepts: [] },
     'command-registry': { owns: [OWNER_COMMANDS], contract: [OWNER_COMMANDS], may_use: [], status: 'decided', concepts: [] },
-    'window': { owns: ['scripts/window/**'], contract: [], may_use: ['pr-record'], status: 'undecided', concepts: [] },
+    'window': { owns: ['scripts/window/**'], contract: [], may_use: ['watch-tool', 'pr-record'], status: 'undecided', concepts: [] },
     'pr-record': { owns: [PR_RECORD], contract: [PR_RECORD], may_use: [], status: 'decided', concepts: [] },
+    'watch-tool': { owns: ['scripts/ports/watch-tool.ts'], contract: [], may_use: [], status: 'tool', concepts: [] },
+    'snapshot': { owns: ['scripts/ports/snapshot.ts'], contract: ['scripts/ports/snapshot.ts'], may_use: [], status: 'decided', concepts: [] },
   },
   composition_roots: ['src/program.ts', NETWATCH],
   composition_imports: {},
@@ -57,7 +59,7 @@ describe('intake refuses a placement that grows a ratchet row and names the near
   it('a card whose window file imports netwatch.ts is refused and names an allowed home', () => {
     const refusals = nonPathTouchRefusals([{ ...draft, touches: [WINDOW_REQUESTS], imports: [{ from: WINDOW_REQUESTS, to: NETWATCH }] }], repository)
     expect(refusals).toEqual([
-      `placed: the placement grows boundary:window->composition-root from 0 to 1 over ${RATCHET_FILE.path}: ${WINDOW_REQUESTS} imports ${NETWATCH}; ${ONLY_FALLS}, a non-root module of the same owner as ${NETWATCH}: pr-record`,
+      `placed: the placement grows boundary:window->composition-root from 0 to 1 over ${RATCHET_FILE.path}: ${WINDOW_REQUESTS} imports ${NETWATCH}; ${ONLY_FALLS}, a non-root module of the same owner as ${NETWATCH} that window may use: pr-record`,
     ])
   })
 
@@ -88,12 +90,12 @@ describe('intake refuses a placement that grows a ratchet row and names the near
     ])
   })
 
-  it('a new row starts from zero, and an import into a composition root with no module beside it falls back to the importer', () => {
+  it('a new row starts from zero, and an import into a composition root with no usable module beside it falls back to the importer', () => {
     expect(placementRefusals({ ...draft, imports: [{ from: TOUCH_SCOPE, to: CHECK }] }, repository)).toEqual([
       `placed: the placement grows boundary:rules->intake from 0 to 1 over ${RATCHET_FILE.path}: ${TOUCH_SCOPE} imports ${CHECK}; ${ONLY_FALLS}, rules itself, or move the constant to a leaf`,
     ])
     expect(placementRefusals({ ...draft, imports: [{ from: CHECK, to: 'src/program.ts' }] }, repository)).toEqual([
-      `placed: the placement grows boundary:intake->composition-root from 0 to 1 over ${RATCHET_FILE.path}: ${CHECK} imports src/program.ts; ${ONLY_FALLS}, a non-root module of the same owner as src/program.ts, or intake itself`,
+      `placed: the placement grows boundary:intake->composition-root from 0 to 1 over ${RATCHET_FILE.path}: ${CHECK} imports src/program.ts; ${ONLY_FALLS}, intake itself or a module it may use (command-registry), or move the constant to a leaf`,
     ])
   })
 

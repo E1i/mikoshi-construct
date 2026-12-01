@@ -45,3 +45,13 @@ export function ratchetRowRoute(row: string): string {
 export function ratchetRefusal(cardId: number, rows: readonly string[], question: string): string {
   return `${DERIVED_REFUSAL_MARK}: card #${cardId} asks to grow ${rows.join(', ')} of contract/ratchet.json, and every row of it only falls (${RATCHET_ONLY_FALLS}), so the growth is refused. ${rows.map(ratchetRowRoute).join('; ')}. Continue the card inside the recorded rows. The question was: ${question}`
 }
+
+export const REFUSED_GROWTH_REPEATED = 'refused-growth-repeated'
+
+export function refusedAgain(previous: string, rows: readonly string[]): boolean {
+  return isDerivedRefusal(previous) && rows.length > 0 && rows.every(row => previous.includes(row))
+}
+
+export function refusalRepeatedLine(cardId: number, rows: readonly string[], question: string): string {
+  return `${REFUSED_GROWTH_REPEATED}: card #${cardId} asks again to grow ${rows.join(', ')} after the bus refused it under ${RATCHET_ONLY_FALLS}; no further answer round runs and no owner wait opens, so the window re-places the card inside the recorded rows or drops it. The question was: ${question}`
+}

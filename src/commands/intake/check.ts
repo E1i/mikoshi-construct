@@ -670,8 +670,8 @@ function placementUnclear(card: DraftCard, repository: RepositoryFacts): Unclear
 function nearestHome(graph: Parameters<typeof placementGrowth>[1], row: string, to: string): string {
   const from = row.slice(row.indexOf(':') + 1, row.indexOf('->'))
   const usable = graph.modules[from]?.may_use ?? []
-  const beside = Object.entries(graph.modules).filter(([, held]) => held.status !== 'tool' && held.owns.some(glob => path.posix.dirname(glob.replace(/\/\*\*$/, '/*')) === path.posix.dirname(to))).map(([name]) => name).sort((a, b) => Number(usable.includes(b)) - Number(usable.includes(a)))
-  return !row.endsWith('->composition-root') ? `${from} itself${usable.length === 0 ? '' : ` or a module it may use (${usable.join(', ')})`}, or move the constant to a leaf` : `a non-root module of the same owner as ${to}${beside.length === 0 ? `, or ${from} itself` : `: ${beside.join(', ')}`}`
+  const beside = row.endsWith('->composition-root') ? Object.entries(graph.modules).filter(([name, held]) => usable.includes(name) && held.status !== 'tool' && held.owns.some(glob => path.posix.dirname(glob.replace(/\/\*\*$/, '/*')) === path.posix.dirname(to))).map(([name]) => name) : []
+  return beside.length > 0 ? `a non-root module of the same owner as ${to} that ${from} may use: ${beside.join(', ')}` : `${from} itself${usable.length === 0 ? '' : ` or a module it may use (${usable.join(', ')})`}, or move the constant to a leaf`
 }
 
 export function placementRefusals(card: DraftCard, repository: RepositoryFacts): string[] {
