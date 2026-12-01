@@ -1,7 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusFacts } from '../../src/commands/board/bus.js'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
+import { boardFacts } from '../../src/commands/board/bus.js'
+import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { stateEventsOfCardsIn } from '../core/card-readings.js'
 import { BY_CARD, EITHER_JOURNAL, lastPer } from '../core/events-query.js'
 import { all as everyPr } from '../core/pr-readings.js'
@@ -11,7 +14,7 @@ import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
-import { overheadWarningLines } from '../window/board.js'
+import { overheadReadingOf, overheadWarningLines } from '../window/board.js'
 import { IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
 import { windowOpenPrs } from '../window/window-prs.js'
 import { rerunModeOf } from './check-catalog.js'
@@ -149,7 +152,7 @@ export function stallLines(db: DatabaseSync, pulse: string | null, now: Date): s
 
 export function plannedStallLines(db: DatabaseSync, now: Date): string[] {
   const stalls = readOr(() => plannedStalls(db, now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
-  return [...stalls, ...readOr(() => questionReleasedOverlaps(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => overheadWarningLines(db, [...stateEventsOfCardsIn(db, IN_FLIGHT_CARDS).keys()], now), [])]
+  return [...stalls, ...readOr(() => questionReleasedOverlaps(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => overheadWarningLines(db, now), [])]
 }
 
 function protectionStrict(meter: Meter): boolean {
@@ -185,4 +188,8 @@ export class MainUpToDate {
 
 export function savingOff(env: NodeJS.ProcessEnv, main: MainUpToDate): boolean {
   return readOr(() => rerunModeOf(env) === 'by-layers' && main.required(), false)
+}
+
+export function overheadBusFacts(db: DatabaseSync, now: Date): BusFacts {
+  return boardFacts({ ...BOARD_BUS, overhead: overheadReadingOf }, db, now)
 }

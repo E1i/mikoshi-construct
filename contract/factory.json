@@ -5450,6 +5450,7 @@
           "CARD_STAGES"
         ],
         "functions": {
+          "boardFacts": "(bus: BoardBus, db: BusDb, now: Date, transcripts: TranscriptReader = clientTranscriptReader): BusFacts",
           "latestCardEvents": "(bus: BoardBus, db: BusDb, perCard: number): Map<number, BusCardEvent[]>",
           "openTasks": "(bus: BoardBus, db: BusDb): BusTask[]"
         },
@@ -5459,7 +5460,7 @@
         ],
         "types": {
           "BusCard": "interface BusCard { id: number; state: string | null; stage: CardStage; lane: string | null; line: string | null; since: string | null; body: boolean; closed: boolean; closedAt: string | null; parent?: SliceParent; }",
-          "BusFacts": "interface BusFacts { at: string; goal: Goal | null; waits: OwnerWait[]; waitsStale?: string; cardsStale?: string; pulse: string | null; slots: BusSlot[]; cards: BusCard[]; services: BusService[]; matrices: BusMatrix[]; failure: string | null; reviewQueue: number; groups?: BusGroup[]; shadow?: BusShadow; tails?: BusTail[]; queued?: QueuedStanding[]; laneHeads?: LaneHead[]; window?: BusWindow; panel?: BusPanelFacts; restart?: BusRestart; }",
+          "BusFacts": "interface BusFacts { at: string; goal: Goal | null; waits: OwnerWait[]; waitsStale?: string; cardsStale?: string; pulse: string | null; slots: BusSlot[]; cards: BusCard[]; services: BusService[]; matrices: BusMatrix[]; failure: string | null; reviewQueue: number; groups?: BusGroup[]; shadow?: BusShadow; tails?: BusTail[]; queued?: QueuedStanding[]; laneHeads?: LaneHead[]; window?: BusWindow; panel?: BusPanelFacts; restart?: BusRestart; overhead?: OverheadReading; }",
           "BusMatrix": "interface BusMatrix { pr: number; head: string | null; full: string | null; killed: number; survived: number; notRun: number; }",
           "BusService": "interface BusService { role: string; task: string; tree: string | null; step: string; session?: string; gauges?: ServiceGauges; subagents?: SubagentReading[]; }",
           "BusSlot": "interface BusSlot { queue: string; used: number; total: number | null; }",
@@ -5512,7 +5513,8 @@
           "liftedByTheWindow": "(wait: OwnerWait): boolean",
           "markedName": "(name: string, card: BusCard): string",
           "matrixLines": "(facts: BusFacts, lore: Lore): string[]",
-          "screenLines": "(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map(), overhead: OverheadReading = NO_OVERHEAD): string[]",
+          "overheadLines": "(facts: BusFacts, lore: Lore): string[]",
+          "screenLines": "(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map()): string[]",
           "sliceMark": "(card: BusCard): string | null",
           "slotsReading": "(facts: BusFacts): string",
           "standingLine": "(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string | null",

@@ -10,9 +10,10 @@ import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { readEddiesLimits, renderBoard } from '../../cli/board-page.js'
-import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
-import { BUS_PULSE } from '../../core/events.js'
+import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
+import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE } from '../../core/events.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
+import { overheadReadingOf } from '../../window/board.js'
 import { STALL_MS } from '../../window/watch.js'
 
 const BY_LAYERS = { BUS_RERUN: 'by-layers' }
@@ -141,6 +142,41 @@ describe('the sources the warnings read', () => {
       expect(lines[0]).toContain('stall card 7: no new event for 21 minutes')
       expect(stallLines(db, ago(STALL_MS), now)).toEqual([])
       expect(stallLines(db, null, now)).toEqual([])
+    }
+    finally {
+      db.close()
+    }
+  })
+})
+
+describe('the overhead the board reads from the bus', () => {
+  it('an in-flight card whose pipeline is over twice its work warns amber, and its shape and today\'s summary come from its events', () => {
+    const now = new Date('2026-12-01T12:00:00.000Z')
+    const ago = (minutes: number): string => new Date(now.getTime() - minutes * 60_000).toISOString()
+    const root = mkdtempSync(path.join(tmpdir(), 'bus-board-warnings-'))
+    roots.push(root)
+    const file = writeBus(path.join(root, 'bus.db'), {
+      cards: [
+        { id: 7, state: 'running', lane: null, line: null, since: ago(60) },
+        { id: 9, state: 'merged', lane: null, line: null, since: ago(30) },
+      ],
+      events: [
+        { ts: ago(61), type: CARD_ADMITTED, card: 7, payload: JSON.stringify({ text: '#7 slow-card [implement/x/S/cheap/auto] · depends —' }) },
+        { ts: ago(60), type: CARD_STARTED, card: 7, payload: '{}' },
+        { ts: ago(50), type: CARD_SESSION_ENDED, card: 7, payload: '{}' },
+        { ts: ago(91), type: CARD_ADMITTED, card: 9, payload: JSON.stringify({ text: '#9 done-card [probe/x/XS/cheap/auto]' }) },
+        { ts: ago(90), type: CARD_STARTED, card: 9, payload: '{}' },
+        { ts: ago(60), type: CARD_SESSION_ENDED, card: 9, payload: '{}' },
+        { ts: ago(30), type: MERGE_DONE, card: 9, payload: '{}' },
+      ],
+    })
+    const db = new DatabaseSync(file, { readOnly: true })
+    try {
+      expect(plannedStallLines(db, now)).toContain('#7 pipeline 50 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
+      const reading = overheadReadingOf(db, now)
+      expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, pipelineMs: 3_000_000, totalMs: 3_600_000, endedAt: null }])
+      expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, workMs: 1_800_000, pipelineMs: 1_800_000, totalMs: 3_600_000 }])
+      expect(overheadBusFacts(db, now).overhead).toEqual(reading)
     }
     finally {
       db.close()

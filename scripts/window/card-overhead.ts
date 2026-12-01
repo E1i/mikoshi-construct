@@ -27,6 +27,11 @@ export interface ShapeDay {
   totalMs: number
 }
 
+export interface OverheadReading {
+  cards: CardOverheadRow[]
+  days: ShapeDay[]
+}
+
 export interface OverheadWarning {
   level: 'amber'
   text: string
@@ -78,7 +83,23 @@ function tallyFrom(events: readonly OverheadEvent[], startMs: number): Tally {
   return tally
 }
 
-export function overheadOf(events: readonly OverheadEvent[], nowMs: number): CardOverhead | null {
+function latestRun(events: readonly OverheadEvent[]): readonly OverheadEvent[] {
+  let runFrom = 0
+  let ended = false
+  events.forEach((event, index) => {
+    if (CARD_ENDS.includes(event.type)) {
+      ended = true
+    }
+    else if (event.type === CARD_STARTED && ended) {
+      runFrom = index
+      ended = false
+    }
+  })
+  return events.slice(runFrom)
+}
+
+export function overheadOf(cardEvents: readonly OverheadEvent[], nowMs: number): CardOverhead | null {
+  const events = latestRun(cardEvents)
   const start = events.find(event => SESSION_OPENS.includes(event.type) && !Number.isNaN(Date.parse(event.ts)))
   if (start === undefined)
     return null
