@@ -8,16 +8,17 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { releaseHoldAndQueueAgain } from '../../core/card-hold.js'
 import { cardsWithAState, openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, inTransaction } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CARD_TAKEOVER, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CARD_TAKEOVER, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, REJECTED } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
+import { leaseNext, releaseTask } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { mergeOfTheCard } from '../../ports/gh.js'
 import { prClosed } from '../../ports/netwatch.js'
-import { busProjections, deadEndParts, openComposedBus, waitLiftsTick } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, deadEndParts, openComposedBus, waitLiftsTick } from '../../supervisor/composition.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
+import { MERGES_ASKED_PER_STEP } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench, taskState } from './merge-bench.js'
@@ -177,6 +178,17 @@ describe('a card whose pull request merged is closed by the merge and is never l
     expect(mergesOfTheCard(unseen)).toEqual([{ pr: PR, card_id: CARD }])
     expect(tick(unseen, gh)).toEqual([])
   })
+
+  it('an unmerged pr.closed for a pull request the bus never observed is still rejected', () => {
+    const db = bus()
+    admittedCard(db)
+    appendEvent(db, prClosed(MERGED_AT, { pr: PR, cardId: CARD, branch: BRANCH, merged: false, commit: null, mergedBy: null, mergedAt: null }))
+    reduce(db, 'pending', busProjections())
+
+    expect(db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all().map(row => ({ ...row }))).toEqual([{ reason: `pr ${PR} was never observed` }])
+    expect(pullRequests(db).map(pull => pull.pr)).not.toContain(PR)
+    expect(cardsWithAState(db).get(CARD)).not.toBe('merged')
+  })
 })
 
 describe('a held card has no launch task, and the owner\'s launch goes first', () => {
@@ -201,6 +213,31 @@ describe('a held card has no launch task, and the owner\'s launch goes first', (
     queueTask(bench.db, bench.clock.now().toISOString(), { queue: 'launch', cardId: ownerCard, generation: 'owner-7' })
 
     expect(leaseLaunch(bench)).toMatchObject({ cardId: ownerCard, taskKey: taskKey({ queue: 'launch', cardId: ownerCard, generation: 'owner-7' }) })
+  })
+
+  it('a hold withdraws the derived launch task of the card and never the owner\'s', () => {
+    const bench = benchWithAQueuedLaunch()
+    const ownerLaunch = taskKey({ queue: 'launch', cardId: CARD, generation: 'owner-7' })
+    queueTask(bench.db, bench.clock.now().toISOString(), { queue: 'launch', cardId: CARD, generation: 'owner-7' })
+    ownerHold(bench)
+    bench.tick()
+
+    expect(taskState(bench.db, LAUNCH).state).toBe('withdrawn')
+    expect(taskState(bench.db, ownerLaunch).state).toBe('queued')
+  })
+
+  it('a launch task a node leased and released is a bus route, not a launch nobody took', () => {
+    const bench = benchWithAQueuedLaunch()
+    const lease = leaseLaunch(bench)!
+    expect(lease.taskKey).toBe(LAUNCH)
+    releaseTask(bench.db, cardTransitions(), bench.clock.now().toISOString(), lease, 'the launch node let it go')
+    expect(taskState(bench.db, LAUNCH)).toMatchObject({ state: 'queued', lease_gen: 1 })
+
+    requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
+
+    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS).run()[0]).not.toMatchObject({ kind: 'done' })
+    expect(eventsOf(bench.db, CARD_TAKEOVER)).toEqual([])
+    expect(taskState(bench.db, LAUNCH).state).toBe('queued')
   })
 
   it('a takeover of a card whose only route is a launch task no node ever leased withdraws that task', () => {
@@ -232,5 +269,36 @@ describe('a merge found by branch is the card\'s only when it can be no other ca
     lifts.step()
 
     expect(gh.asked).toEqual([['pr', 'list', '--head', BRANCH, '--state', 'merged', '--json', 'number,headRefName,state,body,mergedAt,mergedBy,mergeCommit']])
+  })
+
+  it('one step asks GitHub about no more cards than its cap', () => {
+    const db = bus()
+    for (let card = CARD; card <= CARD + MERGES_ASKED_PER_STEP; card++)
+      admittedCard(db, ADMITTED_AT, card)
+    reduce(db, 'pending', busProjections())
+    const gh = gitHubWith([])
+    waitLiftsTick(db, () => LATER, gh).step()
+
+    expect(gh.asked).toHaveLength(MERGES_ASKED_PER_STEP)
+  })
+
+  it('a tick does not end a card by a branch merge from before the card was admitted', () => {
+    const db = bus()
+    admittedCard(db)
+    reduce(db, 'pending', busProjections())
+
+    expect(tick(db, gitHubWith([merged({ mergedAt: BEFORE_ADMISSION, body: '' })]))).toEqual([])
+    expect(mergesOfTheCard(db)).toEqual([])
+    expect(cardsWithAState(db).get(CARD)).not.toBe('merged')
+  })
+
+  it('a card with an open merge wait is asked by its pull request and not also by its branch', () => {
+    const db = bus()
+    admittedCard(db)
+    legacyMergeWait(db)
+    const gh = gitHubWith([merged({ state: 'OPEN', mergedAt: null, mergedBy: null, mergeCommit: null })])
+    waitLiftsTick(db, () => LATER, gh).step()
+
+    expect(gh.asked.map(args => args.slice(0, 3))).toEqual([['pr', 'view', String(PR)]])
   })
 })
