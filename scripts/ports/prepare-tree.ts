@@ -202,3 +202,20 @@ export function prepareBeforeSession(tree: string, prepare: TreePreparer = prepa
   const noBrowser = failureLine(preinstall, tree, browserNotPreinstalledLine)
   return unprepared === null || noBrowser === null ? unprepared ?? noBrowser : `${unprepared}\n${noBrowser}`
 }
+
+export class TreePackagesBroken extends Error {}
+
+export function packagesStayBrokenAfterRebuildLine(tree: string, why: string | null): string {
+  return `the packages of ${tree} stay broken after the bus reinstalled them and rebuilt its node_modules from nothing, so no session starts on it${why === null ? '' : `: ${why}`}`
+}
+
+export function readyForSession(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null {
+  const unprepared = prepareBeforeSession(tree, prepare, preinstall)
+  if (!lacksItsPackages(tree))
+    return unprepared
+  rmSync(path.join(tree, NODE_MODULES), { recursive: true, force: true })
+  const rebuilt = failureLine(prepare, tree, notPreparedLine)
+  if (lacksItsPackages(tree))
+    throw new TreePackagesBroken(packagesStayBrokenAfterRebuildLine(tree, rebuilt ?? unprepared))
+  return unprepared
+}

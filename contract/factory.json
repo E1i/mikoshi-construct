@@ -6710,16 +6710,19 @@
           "failureOf": "(error: unknown): string",
           "lacksItsPackages": "(tree: string): boolean",
           "notPreparedLine": "(tree: string, why: string): string",
+          "packagesStayBrokenAfterRebuildLine": "(tree: string, why: string | null): string",
           "packagesStayBrokenLine": "(tree: string): string",
           "preinstallBrowser": "(tree: string, env: NodeJS.ProcessEnv = process.env, factoryLab: string = FACTORY_LAB): void",
           "prepareBeforeSession": "(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null",
           "prepareEnv": "(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv",
-          "prepareTree": "(tree: string, run: InstallRunner = runInstall): void"
+          "prepareTree": "(tree: string, run: InstallRunner = runInstall): void",
+          "readyForSession": "(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null"
         },
         "language": "factory",
         "reexports": [],
         "technologyWords": [],
         "types": {
+          "TreePackagesBroken": "class TreePackagesBroken extends Error {  }",
           "TreePreparer": "type TreePreparer = (tree: string) => void"
         }
       },

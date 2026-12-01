@@ -1,5 +1,5 @@
 import type { ShiftGate } from '../../src/manifest.js'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -28,6 +28,10 @@ const REPOSITORY_SETTINGS_FILES = ['.claude/settings.json', SETTINGS_FILE]
 const GITDIR_POINTER = /^gitdir:[ \t]*(\S.*)$/m
 
 const TREE_PACKAGES = 'node_modules'
+
+const PACKAGE_STORE_RECORDS = ['.pnpm', '.modules.yaml']
+
+const TOOL_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.cache'])
 
 export interface ShiftSettings {
   sandbox: typeof CARD_SESSION_SANDBOX & { excludedCommands?: string[], filesystem?: { allowWrite?: string[], denyWrite?: string[] }, network: { allowedDomains?: string[] } }
@@ -110,14 +114,26 @@ function realPathOf(file: string): string | null {
   }
 }
 
-function treePackagesOf(tree: string): string[] {
+function treePackagesRoots(tree: string): string[] {
   const packages = path.join(tree, TREE_PACKAGES)
   const real = realPathOf(packages)
   return unionOf([packages], real === null ? [] : [real])
 }
 
+function storeEntriesOf(modules: string): string[] {
+  const entries = readdirSync(modules).filter(name => !TOOL_SCRATCH.has(name))
+  return unionOf(PACKAGE_STORE_RECORDS, entries).map(name => path.join(modules, name))
+}
+
+function treePackagesOf(tree: string): string[] {
+  const roots = treePackagesRoots(tree)
+  if (!existsSync(roots[0]!))
+    return [roots[0]!]
+  return unionOf(...roots.map(storeEntriesOf))
+}
+
 function treePackagesEdits(tree: string): string[] {
-  return treePackagesOf(tree).map(packages => `Edit(/${packages}/**)`)
+  return treePackagesRoots(tree).map(packages => `Edit(/${packages}/**)`)
 }
 
 function grantedSandbox(card: number | null, home: string, tree: string): ShiftSettings['sandbox'] {
