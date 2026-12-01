@@ -9,10 +9,11 @@ import { BOARD_ALARM, WORKER_DOWN, WORKER_RETIRING } from '../../core/events.js'
 import { recordWorkerIdentity } from '../../core/handover.js'
 import { QUEUE_HELD, queueHeldByGeneration, refusedForAHeldQueue } from '../../core/lease.js'
 import { BusRead } from '../../ports/bus-read.js'
+import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { reviewLaunch } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
 import { recordRestarted } from '../../supervisor/generation-handover.js'
-import { recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
+import { keeperHeld, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 
 const HANDED = 'da40b0a'.padEnd(40, '0')
@@ -124,6 +125,15 @@ describe('a live holder of the generation the supervisor hands is no handover', 
     holderRunning(db, HANDED)
     appendEvent(db, { ts: HOLDER_STARTED, type: WORKER_RETIRING, actor: 'reducer', cardId: null, pr: null, head: null, dedupeKey: `${WORKER_RETIRING}:${HOLDER}`, payload: { worker: HOLDER }, legacy: false })
     expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
+  })
+
+  it('the supervisor\'s keeper reads the held queue from the bus, the generation it hands and the process table', () => {
+    const db = bus()
+    holderRunning(db, HANDED)
+    const update = workerLaunches(reviewLaunch(() => [])).update
+    const listed = new InMemoryProcessTable({ rows: [{ pid: HOLDER_PID, ppid: 1, pgid: HOLDER_PID, started: HOLDER_STARTED, command: 'node update' }] })
+    expect(keeperHeld(db, { head: () => HANDED }, listed)(update)).toBe(true)
+    expect(keeperHeld(db, { head: () => HANDED }, new InMemoryProcessTable({ rows: [] }))(update)).toBe(false)
   })
 
   it('a holder of the handed generation that has exited holds nothing', () => {
