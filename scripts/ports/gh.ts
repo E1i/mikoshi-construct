@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import process from 'node:process'
 import { GH_ACCOUNT_VARIABLE } from '../core/bus-path.js'
 import { HOST_FAILURES, hostFaultInText } from './host-fault.js'
+import { cardIdOfDescription } from './identifier-shapes.js'
 
 export const TECHNOLOGY_WORDS = ['errno', 'exec', 'gh', 'spawn', 'stderr', 'stdout'] as const
 
@@ -259,6 +260,36 @@ export function listPrs(gh: GhCaller, repo: string): PrList {
   if (read.kind === 'failed')
     return read.cause === 'timeout' ? { kind: 'failed', reason: read.reason } : { kind: 'failed' }
   return { kind: 'listed', prs: read.value, truncated: read.value.length >= PR_LIST_LIMIT }
+}
+
+export interface PullRequestState {
+  number: number
+  headRefName: string
+  state: string
+  body?: string
+  mergedAt: string | null
+  mergedBy: { login: string } | null
+  mergeCommit: { oid: string } | null
+}
+
+const PR_STATE_FIELDS = 'number,headRefName,state,body,mergedAt,mergedBy,mergeCommit'
+const MERGED_STATE = 'MERGED'
+
+export function pullRequestState(gh: GhCaller, pr: number): GhRead<PullRequestState> {
+  return readGhJson<PullRequestState>(gh, ['pr', 'view', String(pr), '--json', PR_STATE_FIELDS])
+}
+
+export function mergedPullRequestsOfBranch(gh: GhCaller, branch: string): GhRead<PullRequestState[]> {
+  return readGhJson<PullRequestState[]>(gh, ['pr', 'list', '--head', branch, '--state', 'merged', '--json', PR_STATE_FIELDS])
+}
+
+export function isMerged(pull: Pick<PullRequestState, 'state' | 'mergedAt'>): boolean {
+  return pull.state === MERGED_STATE && pull.mergedAt !== null
+}
+
+export function mergeOfTheCard(pulls: readonly PullRequestState[], card: number, admittedAt: string | null): PullRequestState | null {
+  const ofTheCard = pulls.filter(pull => isMerged(pull) && (admittedAt === null || Date.parse(pull.mergedAt!) >= Date.parse(admittedAt)) && [null, card].includes(cardIdOfDescription(pull.body)))
+  return ofTheCard.length === 1 ? ofTheCard[0]! : null
 }
 
 export { REQUIRED_CHECK, SECRET_SCAN_CHECK } from '../../src/commands/ci/state.js'

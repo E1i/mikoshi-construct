@@ -24,6 +24,7 @@ import type { DerivedHolds, ThresholdSet } from '../nodes/update/update-executor
 import type { WitnessParts } from '../nodes/witness/witness-candidates.js'
 import type { DecisionEventReads, InForceDecision } from '../policy/decisions/index.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
+import type { GhCaller, PullRequestState } from '../ports/gh.js'
 import type { GitHub } from '../ports/github.js'
 import type { PrHistory } from '../ports/netwatch.js'
 import type { PlanParts } from '../window/plan-folds.js'
@@ -33,7 +34,7 @@ import type { DeadEndEvents, DeadEndParts } from './dead-ends.js'
 import type { QueuePass } from './derive-queues.js'
 import type { SpoolPlaces } from './gate-run-spool.js'
 import type { SessionMeasure } from './heartbeat.js'
-import type { LiftedStop, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
+import type { LiftedStop, MergeAsk, MergeReadingParts, MergeSeen, UnliftedWait, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import process from 'node:process'
@@ -63,6 +64,7 @@ import { previousObservationOf } from '../core/observations.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
 import { orderEventsFrom, prOrderTickAt } from '../core/order/turn.js'
 import { ownerWaitCommand, shardRenewalCommand } from '../core/owner-commands.js'
+import { ghInRepositoryOf } from '../core/places.js'
 import { plans } from '../core/plan-readings.js'
 import { linkRefusal, openedPrOf, prFolds, prRow } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
@@ -91,7 +93,9 @@ import { ANY, BusRead } from '../ports/bus-read.js'
 import { cardTreeReading } from '../ports/card-tree.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
+import { execGh, isMerged, mergedPullRequestsOfBranch, mergeOfTheCard, pullRequestState } from '../ports/gh.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
+import { prClosed } from '../ports/netwatch.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { requiredCheckOf } from '../ports/snapshot.js'
 import { launchDirOf } from '../ports/tree-publish.js'
@@ -110,7 +114,7 @@ import { detachedChildIdentity, ownIdentity, snapshotIdentities } from './record
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
 import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
-import { WaitLifts } from './wait-lifts.js'
+import { UnrecordedMerges, WaitLifts } from './wait-lifts.js'
 import { FACTORY_MODES } from './workers.js'
 
 export const REVIEW_PREFIX = '[bus:review:bg] '
@@ -666,9 +670,38 @@ export function liftOfAWaitOpenedBeforeLifts(wait: UnliftedWait): WaitLift | nul
   return null
 }
 
-export function waitLiftsTick(db: DatabaseSync, clock: () => Date = () => new Date()): { step: () => string[] } {
+const UNENDED_STATES: readonly string[] = ['queued', 'stopped']
+
+function mergeSeenOf(pull: PullRequestState, card: number | null): MergeSeen {
+  const commit = pull.mergeCommit?.oid ?? null
+  return { pr: pull.number, card, branch: pull.headRefName, commit: isFullSha(commit) ? commit : null, mergedBy: pull.mergedBy?.login ?? null, mergedAt: pull.mergedAt }
+}
+
+function mergeOnGitHub(gh: GhCaller, ask: MergeAsk): MergeSeen | null {
+  if (ask.pr !== null) {
+    const read = pullRequestState(gh, ask.pr)
+    return read.kind === 'read' && isMerged(read.value) ? mergeSeenOf(read.value, ask.card) : null
+  }
+  if (ask.card === null || ask.branch === null)
+    return null
+  const read = mergedPullRequestsOfBranch(gh, ask.branch)
+  const pull = read.kind === 'read' ? mergeOfTheCard(read.value, ask.card, ask.admittedAt) : null
+  return pull === null ? null : mergeSeenOf(pull, ask.card)
+}
+
+export function mergeReadingParts(db: DatabaseSync, gh: GhCaller): MergeReadingParts {
+  return {
+    unendedCards: () => [...cardsWithAState(db)].flatMap(([card, state]) => UNENDED_STATES.includes(state) ? [card] : []),
+    branchOf: card => cardContract(db, card)?.branch ?? null,
+    mergeOnGitHub: ask => mergeOnGitHub(gh, ask),
+    recordMerge: (ts, seen) => appendEvent(db, prClosed(ts, { pr: seen.pr, cardId: seen.card, branch: seen.branch, merged: true, commit: seen.commit, mergedBy: seen.mergedBy, mergedAt: seen.mergedAt })),
+  }
+}
+
+export function waitLiftsTick(db: DatabaseSync, clock: () => Date = () => new Date(), gh: GhCaller | null = null): { step: () => string[] } {
+  const merges = gh === null ? null : new UnrecordedMerges(db, clock, mergeReadingParts(db, gh))
   const lifts = new WaitLifts(db, clock, waitLiftParts(db, clock))
-  return { step: () => lifts.step().map(line => `${PREFIX}${line}`) }
+  return { step: () => [...merges?.step() ?? [], ...lifts.step()].map(line => `${PREFIX}${line}`) }
 }
 
 function prefixed(tick: { step: () => string[] }): { step: () => string[] } {
@@ -676,6 +709,6 @@ function prefixed(tick: { step: () => string[] }): { step: () => string[] } {
 }
 
 export function orderAndShardTermTicks(db: DatabaseSync, root: string): { step: () => string[] } {
-  const ticks = [busOrderTick(db, root), shardTermTick(db), waitLiftsTick(db), prefixed(releaseWaitsTick(db, () => new Date()))]
+  const ticks = [busOrderTick(db, root), shardTermTick(db), waitLiftsTick(db, () => new Date(), ghInRepositoryOf(root, execGh)), prefixed(releaseWaitsTick(db, () => new Date()))]
   return { step: () => ticks.flatMap(tick => tick.step()) }
 }

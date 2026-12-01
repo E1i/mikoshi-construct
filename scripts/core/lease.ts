@@ -73,7 +73,9 @@ const LEASABLE_FROM = `
   WHERE tasks.queue = ? AND tasks.state = '${QUEUED}' AND (tasks.pr IS NULL OR (tasks.pr || ':' || tasks.head) IN (SELECT value FROM json_each(?)))
 `
 
-const GRANT_ORDER = `ORDER BY tasks.card_id IN (SELECT value FROM json_each(?)) DESC, CASE WHEN tasks.queue = '${REQUEUED_TO_THE_BACK}' THEN tasks.event_id ELSE tasks.id END`
+const OWNER_TASK = `tasks.task_key GLOB tasks.queue || ':' || tasks.card_id || ':owner-*'`
+
+const GRANT_ORDER = `ORDER BY ${OWNER_TASK} DESC, tasks.card_id IN (SELECT value FROM json_each(?)) DESC, CASE WHEN tasks.queue = '${REQUEUED_TO_THE_BACK}' THEN tasks.event_id ELSE tasks.id END`
 
 const HELD_CARD = `EXISTS (SELECT 1 FROM tasks AS held WHERE held.queue = tasks.queue AND held.state = '${LEASED}' AND held.card_id = tasks.card_id)`
 

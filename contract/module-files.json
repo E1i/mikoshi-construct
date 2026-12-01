@@ -525,6 +525,7 @@
     "scripts/tests/bus/merge-requeue.test.ts",
     "scripts/tests/bus/merge-spares-live-answer.test.ts",
     "scripts/tests/bus/merged-card-end.test.ts",
+    "scripts/tests/bus/merged-card-gets-no-launch.test.ts",
     "scripts/tests/bus/meter.test.ts",
     "scripts/tests/bus/mutate.test.ts",
     "scripts/tests/bus/net-watch-bench.ts",
@@ -1173,6 +1174,7 @@
     "scripts/tests/release/evidence.test.ts",
     "scripts/tests/release/registry.test.ts",
     "scripts/tests/release/security-diff.test.ts",
+    "scripts/tests/release/smoke-on-version-head.test.ts",
     "scripts/tests/release/smoke-status-gate.test.ts",
     "scripts/tests/release/stage.test.ts",
     "scripts/tests/release/version-pr-guard.test.ts",
@@ -1809,6 +1811,7 @@
     "scripts/nodes/merge/merge-executor.ts",
     "scripts/nodes/merge/merge-worker.ts",
     "scripts/nodes/merge/new-bus-test-files.ts",
+    "scripts/nodes/merge/version-smoke.ts",
     "scripts/nodes/merge/weights-drift.ts"
   ],
   "node-restart": [
