@@ -24,6 +24,7 @@ export interface BoardBus extends BoardReads {
   currentLane: (db: BusDb, card: number) => string | null
   windowRoles: (db: BusDb) => WindowRole[]
   reviewVerdict: (db: BusDb, pr: number) => string | null
+  overhead?: (db: BusDb, now: Date) => OverheadReading
 }
 
 export interface WindowRole {
@@ -147,6 +148,19 @@ export interface BusSlot {
   total: number | null
 }
 
+export interface OverheadSplit {
+  workMs: number
+  pipelineMs: number
+  totalMs: number
+}
+
+export interface OverheadReading {
+  cards: readonly (OverheadSplit & { card: number })[]
+  days: readonly (OverheadSplit & { day: string, shape: string, cards: number })[]
+}
+
+export const NO_OVERHEAD: OverheadReading = { cards: [], days: [] }
+
 export interface BusFacts {
   at: string
   goal: Goal | null
@@ -168,6 +182,7 @@ export interface BusFacts {
   window?: BusWindow
   panel?: BusPanelFacts
   restart?: BusRestart
+  overhead?: OverheadReading
 }
 
 export interface BusRestart {
@@ -728,6 +743,7 @@ export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: Tra
     ...queuedFacts(bus, db),
     ...laneHeadFacts(events, cards),
     ...lastRestart(bus, db),
+    ...bus.overhead === undefined ? {} : { overhead: bus.overhead(db, now) },
     panel,
   }
 }
