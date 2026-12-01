@@ -19,6 +19,7 @@ import { ENDED_IN_BUS, endedCards } from '../../card/closed.js'
 import { parseCard } from '../../card/grammar.js'
 import { WINDOW_WHO } from '../../card/parking.js'
 import { textSha } from '../../card/text-sha.js'
+import { readMilestones } from '../../manifest.js'
 import { DROPPED_CARD } from './admit.js'
 import { checkDraft, checkPlan, correctionText, invalidTestPatterns, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, PLAN_FIELD, publishedRootsOf } from './check.js'
 import { awaitsConfirmation, bodySha, confirmationOf, confirmationToken, tokenConfirmation, windowShard } from './confirm.js'
@@ -252,6 +253,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   let takenText: string
   let ownerMerges: string | null
   let published: string[] | undefined
+  let milestones: string[] | undefined
   if (!isDirectory(options.dir))
     return refused('unreadable', [`${options.dir} is not a directory`])
   try {
@@ -261,6 +263,7 @@ export function runIntake(options: IntakeOptions): IntakeResult {
     ownerMerges = existsSync(ownerMergesFile) ? readFileSync(ownerMergesFile, 'utf8') : null
     const packageManifestFile = path.join(options.dir, PACKAGE_MANIFEST)
     published = existsSync(packageManifestFile) ? publishedRootsOf(readFileSync(packageManifestFile, 'utf8')) : undefined
+    milestones = readMilestones(options.dir)
   }
   catch (error) {
     return refused('unreadable', [error instanceof Error ? error.message : String(error)])
@@ -303,6 +306,9 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const slice = sliceCards(checked, numbers, repository, [], history)
   if (slice.kind === 'refused')
     return refused('invalid', slice.reasons)
+  const unlisted = unlistedMilestones(slice.cards, milestones)
+  if (unlisted.length > 0)
+    return refused('invalid', unlisted)
   if (options.dryRun)
     return { status: 'dryRun', parking: options.parking, cards: slice.cards }
   const token = confirmationToken(slice.cards)
@@ -319,6 +325,13 @@ export function runIntake(options: IntakeOptions): IntakeResult {
   const admitted = written.map((card, index) => withPlan(admittedRecord(card, confirmation(card), at), plan?.link, cut[index]?.item))
   recordIntake([...admitted, ...written.flatMap(card => windowEvent(card, at))], options.events)
   return { status: 'written', parking: options.parking, cards: written, autoConfirm: options.autoConfirm, inBus: options.events !== undefined, windowShard: windowShard() }
+}
+
+function unlistedMilestones(cards: readonly SlicedCard[], milestones: readonly string[] | undefined): string[] {
+  return cards.flatMap((card) => {
+    const parsed = parseCard(card.line, milestones)
+    return parsed.kind === 'refused' ? [parsed.reason] : []
+  })
 }
 
 export function knownCards(parked: Iterable<number>, bus: BusCardStates | undefined): Set<number> {
