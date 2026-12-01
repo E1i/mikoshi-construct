@@ -14,14 +14,18 @@ describe('architecture/owner-merges.md: the catch-up gate:bus exception to ratch
     expect(catchUp).toContain('the one exception to «ratchet growth')
   })
 
-  it.each([
-    ['the whole diff is the gate:bus line', 'whose whole diff is the `gate:bus` line of `contract/ratchet.json`'],
-    ['set to the value measured on main', 'set to the value measured on main'],
-    ['merged by the window under the shard', 'is merged by the window under the shard'],
-    ['recorded == measured is checked before the merge', 'the value recorded after the merge equals the value measured'],
-    ['every other ratchet growth stays the owner\'s', 'Every other ratchet growth stays Eli\'s'],
-    ['ends when #2574 is in main', 'The exception ends when #2574 is in main'],
-  ])('states that %s', (_, phrase) => {
-    expect(catchUp).toContain(phrase)
+  it.each<[string, string[]]>([
+    ['the whole diff is the gate:bus line', ['whose whole diff is the `gate:bus` line of `contract/ratchet.json`']],
+    ['set to the value measured on main', ['set to the value measured on main']],
+    ['merged by the window under the shard', ['is merged by the window under the shard']],
+    ['recorded == measured is checked before the merge', [
+      'Before the merge the window checks that the value recorded',
+      'the value recorded after the merge equals the value measured',
+    ]],
+    ['every other ratchet growth stays the owner\'s', ['Every other ratchet growth stays Eli\'s']],
+    ['ends when #2574 is in main', ['The exception ends when #2574 is in main']],
+  ])('states that %s', (_, phrases) => {
+    for (const phrase of phrases)
+      expect(catchUp).toContain(phrase)
   })
 })
