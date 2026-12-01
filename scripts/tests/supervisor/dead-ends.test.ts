@@ -7,12 +7,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
-import { BOARD_ALARM, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
+import { answeredStopRoute } from '../../nodes/answer/answered-stop-route.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { busProjections, deadEndEvents, deadEndParts, openComposedBus } from '../../supervisor/composition.js'
-import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
+import { ANSWERED_ADMISSION, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -313,6 +314,63 @@ describe('a stopped card the window holds, or one already raised, gets no new ow
     reduced(db)
     expect(ticksPastTheRound(db, 5)).toEqual([])
     expect(waitsOf(db, FAULT_STOP.card)).toEqual([])
+  })
+})
+
+describe('an owner-answered stop with no pull request is admitted again instead of raised', () => {
+  const ANSWERED: DeadEndShape = { card: 2551, state: 'stopped', events: [{ type: CARD_STOPPED, payload: { reason: QUESTION_OWNER } }], named: `stopped (${QUESTION_OWNER})` }
+
+  function admitted(db: DatabaseSync, card: number): void {
+    appendEvent(db, { ts: LAST_EVENT_AT, type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `fixture:admitted:${card}`, payload: { lane: 'lane-a', contour: 'cheap', depends: [], admission: `fixture-${card}` }, legacy: false })
+  }
+
+  function routed(db: DatabaseSync): DeadEnds {
+    return new DeadEnds(db, () => PAST_THE_ROUND, { ...deadEndParts(db), answeredStopRoute })
+  }
+
+  function readmissionsOf(db: DatabaseSync, card: number): string[] {
+    return (db.prepare(`SELECT json_extract(payload, '$.admission') AS admission FROM events WHERE type = '${CARD_ADMITTED}' AND card_id = ? AND dedupe_key LIKE '${CARD_ADMITTED}:${ANSWERED_ADMISSION}:%'`).all(card) as { admission: string }[]).map(row => row.admission)
+  }
+
+  it('the owner answer of a stop with no open pull request readmits the card once and raises no dead end', () => {
+    const db = bus()
+    admitted(db, ANSWERED.card)
+    placed(db, ANSWERED)
+    windowOf(db).ownerAnswers(ANSWERED.card, 'go on with the narrower scope')
+
+    expect(routed(db).step()).toEqual([expect.stringContaining(`${CARD_ADMITTED} #${ANSWERED.card}`)])
+    expect(readmissionsOf(db, ANSWERED.card)).toEqual([expect.stringMatching(new RegExp(`^${ANSWERED_ADMISSION}:\\d+$`))])
+    reduced(db)
+    expect(db.prepare('SELECT state FROM cards WHERE card_id = ?').get(ANSWERED.card)).toEqual({ state: 'queued' })
+    expect(routed(db).step()).toEqual([])
+    expect(alarmsOf(db, ANSWERED.card)).toEqual([])
+  })
+
+  it('an unanswered stop with no pull request is not readmitted', () => {
+    const db = bus()
+    admitted(db, ANSWERED.card)
+    placed(db, ANSWERED)
+    routed(db).step()
+    expect(readmissionsOf(db, ANSWERED.card)).toEqual([])
+  })
+
+  it('with no route composed the answered stop stays a dead end', () => {
+    const db = bus()
+    admitted(db, ANSWERED.card)
+    placed(db, ANSWERED)
+    windowOf(db).ownerAnswers(ANSWERED.card, 'go on')
+    expect(detector(db).step()).toHaveLength(1)
+    expect(readmissionsOf(db, ANSWERED.card)).toEqual([])
+  })
+
+  it('an answered stop on an open pull request keeps the answer route and is not readmitted', () => {
+    const db = bus()
+    admitted(db, ANSWERED.card)
+    placed(db, ANSWERED)
+    windowOf(db).ownerAnswers(ANSWERED.card, 'go on')
+    db.prepare('INSERT INTO prs (pr, card_id, state, event_id) VALUES (?, ?, ?, 1)').run(4243, ANSWERED.card, 'open')
+    routed(db).step()
+    expect(readmissionsOf(db, ANSWERED.card)).toEqual([])
   })
 })
 
