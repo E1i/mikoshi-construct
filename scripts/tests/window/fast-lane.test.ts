@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CARD_STARTED, PR_OBSERVED } from '../../core/events.js'
 import { FAST_LANE_FILES, fastLaneOf, STARTER_ACTOR, windowFastLane } from '../../window/fast-lane.js'
 import { BusFake } from '../bus/bus-fake.js'
@@ -15,7 +15,7 @@ const ROW = { card_id: CARD, pr: PR, head: HEAD }
 const FAST_LANE = windowFastLane((bus: BusFake) => bus, files => fastLaneOf(files).fast)
 
 interface Observation {
-  paths?: readonly string[]
+  paths?: readonly unknown[]
   pathsTruncated?: boolean
 }
 
@@ -28,9 +28,17 @@ function aBusWith(starter: string | null, observed: Observation | null = { paths
   return bus
 }
 
-function aWindowDiff(paths: readonly string[]): BusFake {
+function aWindowDiff(paths: readonly unknown[]): BusFake {
   return aBusWith(WINDOW_STARTER, { paths, pathsTruncated: false })
 }
+
+const REGISTRY_REASON = 'a registry the bus or the gate reads'
+
+afterEach(() => {
+  vi.doUnmock('../../core/factory-paths.js')
+  vi.doUnmock('../../../src/card/risk.js')
+  vi.resetModules()
+})
 
 describe('the fast lane: a window edit merges on green CI when its diff reads low risk', () => {
   it('a diff of files that reach no R1, bus core, contract or registry path reads as the fast lane', () => {
@@ -123,5 +131,37 @@ describe('the fast lane: a window edit merges on green CI when its diff reads lo
 
   it('no recorded diff reads as no fast lane', () => {
     expect(fastLaneOf([])).toEqual({ fast: false, why: expect.any(String) })
+  })
+
+  it('a recorded diff hands the risk reading only its string paths, dropping any other element', () => {
+    const read: (readonly string[])[] = []
+    const lane = windowFastLane((bus: BusFake) => bus, (files) => {
+      read.push(files)
+      return true
+    })
+
+    expect(lane(aWindowDiff([...LOW_RISK_DIFF, 42, null, { path: 'contract/surface.json' }]), ROW)).toBe(true)
+    expect(read).toEqual([LOW_RISK_DIFF])
+  })
+
+  it('the known-violations list and the ratchet are registries in their own right, not only through the generated-files rows or their risk level', async () => {
+    vi.resetModules()
+    const { KNOWN_VIOLATIONS } = await import('../../policy/touch-scope.js')
+    const { RATCHET_FILE } = await import('../../core/factory-paths.js')
+    const named: readonly string[] = [KNOWN_VIOLATIONS, RATCHET_FILE.path]
+    vi.doMock('../../core/factory-paths.js', async (importOriginal) => {
+      const real = await importOriginal<typeof import('../../core/factory-paths.js')>()
+      return { ...real, GENERATED_FILES: Object.fromEntries(Object.entries(real.GENERATED_FILES).filter(([, row]) => !named.includes(row.path))) }
+    })
+    vi.doMock('../../../src/card/risk.js', async (importOriginal) => {
+      const real = await importOriginal<typeof import('../../../src/card/risk.js')>()
+      return { ...real, riskOf: (touch: string) => named.includes(touch) ? { touch, level: 'R3', why: 'ordinary' } : real.riskOf(touch) }
+    })
+    const { fastLaneOf: readingWithoutTheirOtherNames } = await import('../../window/fast-lane.js')
+
+    for (const file of named) {
+      const reading = readingWithoutTheirOtherNames([file])
+      expect(reading.fast ? '' : reading.why, file).toBe(`${file}: ${REGISTRY_REASON}`)
+    }
   })
 })
