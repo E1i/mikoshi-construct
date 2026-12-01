@@ -1,5 +1,8 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
+import { pathsIn } from '../../policy/touch-scope.js'
+import { processGit } from '../../ports/git.js'
+import { MAIN_BRANCH } from '../../ports/snapshot.js'
 
 export interface StreamBlock { type?: unknown, id?: unknown, name?: unknown, input?: { command?: unknown, run_in_background?: unknown, file_path?: unknown, notebook_path?: unknown }, tool_use_id?: unknown, is_error?: unknown, content?: unknown }
 
@@ -69,6 +72,50 @@ export class EditWatch {
       this.known.add(file)
     return judged
   }
+}
+
+export interface ProbeTree {
+  untracked: () => readonly string[]
+  onBase: (file: string) => boolean
+}
+
+export function gitProbeTree(worktree: string): ProbeTree {
+  return {
+    untracked: () => (processGit.readOrNull(worktree, ['ls-files', '--others', '--exclude-standard', '-z']) ?? '').split('\0').filter(file => file !== ''),
+    onBase: file => processGit.succeeds(worktree, ['cat-file', '-e', `origin/${MAIN_BRANCH}:${file}`], { errorsShown: false }),
+  }
+}
+
+const NAMED_GLOB_TAIL = /\/(?:\*\*?(?:\/\*+)*)?$/
+
+function namedByTheCard(file: string, cardBody: string | null): boolean {
+  return pathsIn(cardBody ?? '').map(named => named.replace(NAMED_GLOB_TAIL, '')).some(named => file === named || file.startsWith(`${named}/`))
+}
+
+export class ProbeWatch {
+  private readonly before: ReadonlySet<string>
+
+  constructor(private readonly tree: ProbeTree | undefined, private readonly cardBody: string | null) {
+    this.before = new Set(tree?.untracked() ?? [])
+  }
+
+  probes(outside: readonly string[]): string[] {
+    const tree = this.tree
+    if (tree === undefined || outside.length === 0)
+      return []
+    const untracked = new Set(tree.untracked())
+    return outside.filter(file => untracked.has(file) && !this.before.has(file) && !tree.onBase(file) && !namedByTheCard(file, this.cardBody))
+  }
+}
+
+export function removeProbes(worktree: string, probes: readonly string[]): readonly string[] {
+  for (const probe of probes)
+    rmSync(path.join(worktree, probe), { force: true })
+  return probes
+}
+
+export function probeRemovedLine(cardId: number, probes: readonly string[]): string {
+  return `card #${cardId}: the answer session created ${probes.join(', ')} in this round, untracked, absent from the base and outside the touches and creates the card names; the bus removed it from the tree and commits the rest of the answer`
 }
 
 export function outsideAtTheEditLine(cardId: number, outside: readonly string[]): string {
