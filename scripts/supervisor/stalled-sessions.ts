@@ -193,7 +193,10 @@ interface Silence {
 
 export interface OverTime {
   check: (rounds: readonly LeasedRound[]) => string[]
+  roundMinutes?: (round: LeasedRound) => number | null
 }
+
+export const UNMEASURED_REVIEW_ROUND_MS = STALLED_AFTER_MS
 
 export interface StalledSessionPorts {
   cards: CardTransitions
@@ -479,10 +482,22 @@ export class StalledSessions {
     return Math.floor((nowMs - Date.parse(since)) / 60_000)
   }
 
-  private endReview({ lease, session, since, signals }: Silence, life: SessionLife, nowMs: number): string[] {
+  private reviewRoundMinutes(round: LeasedRound): number {
+    return this.overTime.roundMinutes?.(round) ?? UNMEASURED_REVIEW_ROUND_MS / 60_000
+  }
+
+  private withinReviewRound({ lease, session, leasedAt }: Silence, nowMs: number): boolean {
+    return this.minutesSince(leasedAt, nowMs) <= this.reviewRoundMinutes({ lease, session, leasedAt })
+  }
+
+  private endReview(silence: Silence, life: SessionLife, nowMs: number): string[] {
+    const { lease, session, since, signals } = silence
     const minutes = this.minutesSince(since, nowMs)
-    if (session === null || life !== 'live')
-      return this.raise(lease, nowMs, { session, life, since, reason: `the review task ${lease.taskKey} of card #${lease.cardId} made no step and no output for ${minutes} min, and ${unliveReview(session, life)}` }, since)
+    if (session === null || life !== 'live') {
+      if (this.withinReviewRound(silence, nowMs))
+        return []
+      return this.raise(lease, nowMs, { session, life, since, reason: `the review task ${lease.taskKey} of card #${lease.cardId} made no step and no output for ${minutes} min, past its round time, and ${unliveReview(session, life)}` }, since)
+    }
     const stale = this.staleSignals(signals, 'review', nowMs)
     if (stale.length < STALE_SIGNALS_TO_STOP)
       return this.raise(lease, nowMs, { session, life, since, reason: `the review session ${session} of card #${lease.cardId} is alive and only ${stale.join(', ') || 'no signal'} stood still for ${minutes} min; one stale signal stops nothing, the session runs on` }, since)
