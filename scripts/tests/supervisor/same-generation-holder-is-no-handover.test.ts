@@ -1,18 +1,20 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BgResult, DetachedLaunch } from '../../supervisor/bg.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, WORKER_DOWN, WORKER_RETIRING } from '../../core/events.js'
 import { recordWorkerIdentity } from '../../core/handover.js'
 import { QUEUE_HELD, queueHeldByGeneration, refusedForAHeldQueue } from '../../core/lease.js'
 import { BusRead } from '../../ports/bus-read.js'
+import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { reviewLaunch } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
 import { recordRestarted } from '../../supervisor/generation-handover.js'
-import { recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
+import { keeperHeld, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 
 const HANDED = 'da40b0a'.padEnd(40, '0')
@@ -90,6 +92,23 @@ function workersDown(db: DatabaseSync): number {
   return new BusRead(db).slice(WORKER_DOWN, ['worker']).length
 }
 
+const SUPERVISOR = path.resolve(import.meta.dirname, '../../supervisor/supervisor.ts')
+
+function nodesOf(node: ts.Node): ts.Node[] {
+  return [node, ...node.getChildren().flatMap(nodesOf)]
+}
+
+function keeperHeldInSupervise(): { callee: string, args: string[] } | null {
+  const source = ts.createSourceFile(SUPERVISOR, readFileSync(SUPERVISOR, 'utf8'), ts.ScriptTarget.Latest, true)
+  const supervise = source.statements.find((each): each is ts.FunctionDeclaration => ts.isFunctionDeclaration(each) && each.name?.text === 'supervise')
+  const keeper = nodesOf(supervise!).find((each): each is ts.NewExpression => ts.isNewExpression(each) && each.expression.getText(source) === 'WorkerKeeper')
+  const parts = keeper?.arguments?.[0]
+  const held = parts !== undefined && ts.isObjectLiteralExpression(parts) ? parts.properties.find(each => each.name?.getText(source) === 'held') : undefined
+  if (held === undefined || !ts.isPropertyAssignment(held) || !ts.isCallExpression(held.initializer))
+    return null
+  return { callee: held.initializer.expression.getText(source), args: held.initializer.arguments.map(each => each.getText(source)) }
+}
+
 describe('a live holder of the generation the supervisor hands is no handover', () => {
   it('a live holder of the handed generation gets no second worker and no queue_held alarm', () => {
     const db = bus()
@@ -124,6 +143,19 @@ describe('a live holder of the generation the supervisor hands is no handover', 
     holderRunning(db, HANDED)
     appendEvent(db, { ts: HOLDER_STARTED, type: WORKER_RETIRING, actor: 'reducer', cardId: null, pr: null, head: null, dedupeKey: `${WORKER_RETIRING}:${HOLDER}`, payload: { worker: HOLDER }, legacy: false })
     expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
+  })
+
+  it('the supervisor\'s keeper reads the held queue from the bus, the generation it hands and the process table', () => {
+    const db = bus()
+    holderRunning(db, HANDED)
+    const update = workerLaunches(reviewLaunch(() => [])).update
+    const listed = new InMemoryProcessTable({ rows: [{ pid: HOLDER_PID, ppid: 1, pgid: HOLDER_PID, started: HOLDER_STARTED, command: 'node update' }] })
+    expect(keeperHeld(db, { head: () => HANDED }, listed)(update)).toBe(true)
+    expect(keeperHeld(db, { head: () => HANDED }, new InMemoryProcessTable({ rows: [] }))(update)).toBe(false)
+  })
+
+  it('the supervisor hands its keeper the held reading of the bus, the generation it hands and the process table', () => {
+    expect(keeperHeldInSupervise()).toEqual({ callee: 'keeperHeld', args: ['db', 'generation', 'table'] })
   })
 
   it('a holder of the handed generation that has exited holds nothing', () => {

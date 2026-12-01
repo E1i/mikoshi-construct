@@ -167,10 +167,14 @@ export function readTestWeights(root: string = REPO_ROOT): TestWeights {
   return JSON.parse(readFileSync(path.join(root, WEIGHTS_PATH), 'utf8')) as TestWeights
 }
 
+export function windowRun(read: Git, ci: GreenRuns, graph: () => Graph, testText: (test: string) => string): Run {
+  const base = lastGreenMain(read, ci).sha
+  const changed = changedPathsOf(read(['diff', '--name-only', base]), read(['ls-files', '--others', '--exclude-standard']))
+  return reportedRun(changed.length === 0 ? windowGate([], new Map(), () => '') : windowGate(changed, graph(), testText, baseTextOf(read, base)))
+}
+
 function windowMain(): void {
-  const base = lastGreenMain(git, new GhCiRuns()).sha
-  const changed = changedPathsOf(git(['diff', '--name-only', base]), git(['ls-files', '--others', '--exclude-standard']))
-  console.log(windowLines(reportedRun(changed.length === 0 ? windowGate([], new Map(), () => '') : windowGate(changed, cruise(), readTest, baseTextOf(git, base)))))
+  console.log(windowLines(windowRun(git, new GhCiRuns(), cruise, readTest)))
 }
 
 function main(): void {
