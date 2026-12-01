@@ -280,10 +280,35 @@ describe('the close node', () => {
         readBeforeEdit: { value: 18_000, impliedSize: 'S', verdict: 'matched' },
         diff: { value: { lines: 160, files: 1 }, impliedSize: 'M', verdict: 'over' },
         rounds: { value: 2, impliedSize: 'M', verdict: 'over' },
+        time: { value: null, impliedSize: null, verdict: 'unknown' },
         workType: 'logic',
         workSize: 'M',
+        costSize: 'M',
       },
     }])
+  })
+
+  it('a merged card that was started records its total time from its first card.started to the close, and its cost is sized by that time', async () => {
+    const made = bench()
+    admittedBody(made, 1090)
+    const startedAt = made.clock.now().getTime() - 150 * 60_000
+    for (const [at, id] of [[startedAt, 'first'], [startedAt + 120 * 60_000, 'restart']] as const)
+      appendEvent(made.db, { ts: new Date(at).toISOString(), type: CARD_STARTED, actor: 'worker:launch:l', cardId: 1090, pr: null, head: null, dedupeKey: `${CARD_STARTED}:time:${id}`, payload: { session: 's' }, legacy: false })
+    opened(made, 990)
+    verified(made, 990)
+    merged(made, 990)
+    const node = nodeOf(made, { mode: 'live', mergeDiff: () => '10\t2\tscripts/a.ts\n' })
+    await once(node)
+    made.tick()
+    const closedAt = made.clock.now().getTime()
+    await once(node)
+
+    const [closed] = eventsOf(made.db, CARD_CLOSED) as { calibration: { time: { value: number, impliedSize: string }, costSize: string } }[]
+    const elapsed = (closedAt - startedAt) / 60_000
+    expect(closed!.calibration.time.value).toBeGreaterThanOrEqual(150)
+    expect(closed!.calibration.time.value).toBeLessThanOrEqual(Math.ceil(elapsed) + 1)
+    expect(closed!.calibration.time.impliedSize).toBe('L')
+    expect(closed!.calibration.costSize).toBe('L')
   })
 
   it('i2: a failure in the middle of a batch rolls back the cursor with its records, and the restart detects each candidate once', async () => {

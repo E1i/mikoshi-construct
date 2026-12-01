@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { PastCard } from '../../src/card/complexity.js'
 import type { CardEvent } from '../../src/card/grammar.js'
 import type { CardAdmissionsPort, CardEventPort, RecordedIntake } from '../../src/commands/intake/index.js'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
@@ -6,6 +7,7 @@ import type { CreatesOwnerRefusal, ModuleDeclaration } from '../core/declaration
 import type { EventSlice } from '../ports/bus-read.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { pastCardOf } from '../../src/card/complexity.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { PLAN_FIELD } from '../../src/commands/intake/check.js'
@@ -14,7 +16,7 @@ import { admittedBodyText, appendCardEvent, laid } from '../core/card-bodies.js'
 import { heldCardStates } from '../core/card-readings.js'
 import { appendEvent, BUSY_TIMEOUT_MS, inTransaction } from '../core/db.js'
 import { createsOwnerRefusals, MODULE_FILES, MODULES_KIND, readDeclarations } from '../core/declarations.js'
-import { CARD_ADMITTED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, PLAN_CLOSED, PLAN_OPENED } from '../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, PLAN_CLOSED, PLAN_OPENED } from '../core/events.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
 import { OWNER } from '../core/inbox.js'
 import { pnpmCommand } from '../core/owner-commands.js'
@@ -228,4 +230,11 @@ export function busHeldCards(db: DatabaseSync): CardsOfTheBus {
   const held = new Map([...heldCardStates(db)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
   const foreign = foreignNumbers(db)
   return foreign.size === 0 ? held : Object.assign(held, { foreign })
+}
+
+export function busCardHistory(db: DatabaseSync): PastCard[] {
+  return new BusRead(db).slice(CARD_CLOSED, ['calibration']).flatMap((slice) => {
+    const past = pastCardOf(slice.fields.calibration)
+    return past === null ? [] : [past]
+  })
 }
