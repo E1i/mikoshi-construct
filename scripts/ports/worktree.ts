@@ -439,6 +439,18 @@ function heldTreeKept(deps: TreeDeps, repo: string, worktree: string, branch: st
   }
 }
 
+function staleBranch(deps: TreeDeps, repo: string, branch: string): boolean | string {
+  if (!branchExists(deps, repo, branch))
+    return false
+  try {
+    const own = Number(deps.git(repo, ['rev-list', '--count', `origin/main..refs/heads/${branch}`]).trim())
+    return own === 0 ? true : `with ${own} commit(s) of its own over origin/main`
+  }
+  catch (error) {
+    return `and its commits over origin/main could not be counted (${firstLine(error)})`
+  }
+}
+
 export function cutTree(deps: TreeDeps, id: string, branch: string): ReadyTree | RefusedTree {
   let repo: string
   try {
@@ -453,8 +465,6 @@ export function cutTree(deps: TreeDeps, id: string, branch: string): ReadyTree |
     if (kept !== null)
       return { refused: `${worktree} already exists and is kept (${kept}); nothing written` }
   }
-  if (branchExists(deps, repo, branch))
-    return { refused: `branch ${branch} already exists; nothing written` }
   let absent: string[] = []
   try {
     deps.git(repo, FETCH_MAIN_OVER_HTTPS)
@@ -462,6 +472,9 @@ export function cutTree(deps: TreeDeps, id: string, branch: string): ReadyTree |
   catch (error) {
     return { refused: `could not cut ${worktree}: ${firstLine(error)}; nothing written` }
   }
+  const stale = staleBranch(deps, repo, branch)
+  if (typeof stale === 'string')
+    return { refused: `branch ${branch} already exists ${stale}; nothing written` }
   const unindexed = deps.treeOf === undefined || excludedFromIndexing(path.dirname(worktree))
   const reused = reuseFreeTree(deps, repo, worktree, branch)
   if (typeof reused === 'string')
@@ -488,6 +501,6 @@ export function cutTree(deps: TreeDeps, id: string, branch: string): ReadyTree |
   catch (error) {
     return { refused: `pnpm ${installArgs.join(' ')} failed in ${worktree}: ${firstLine(error)}; ${removeTree(deps, repo, worktree, branch)}; nothing written` }
   }
-  const left = `${absent.length === 0 ? '' : `; absent from the tree, kept out of git status with skip-worktree because the sandbox refused the write: ${absent.join(', ')}`}${unindexed ? '' : `; the Spotlight marker could not be written in ${path.dirname(worktree)}`}`
+  const left = `${absent.length === 0 ? '' : `; absent from the tree, kept out of git status with skip-worktree because the sandbox refused the write: ${absent.join(', ')}`}${unindexed ? '' : `; the Spotlight marker could not be written in ${path.dirname(worktree)}`}${stale ? `; branch ${branch} held no commit off origin/main and was reset to it` : ''}`
   return { worktree, origin: reused ? 'reused' : 'cut', how: `${reused ? 'reused a free tree as' : 'cut'} ${worktree} from origin/main${left}`, failedAppend: `${worktree} was cut on ${branch}${left}` }
 }
