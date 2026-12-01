@@ -1109,6 +1109,7 @@
     "scripts/tests/nodes/review-reachability.test.ts",
     "scripts/tests/nodes/review-reads-decisions-in-force.test.ts",
     "scripts/tests/nodes/review-sandbox-norm.test.ts",
+    "scripts/tests/nodes/review-verdict-follows-the-findings.test.ts",
     "scripts/tests/nodes/widen-from-the-tree-question-path.test.ts",
     "scripts/tests/nodes/widen-from-the-tree.test.ts",
     "scripts/tests/nodes/witness-title-before-push.test.ts",
@@ -1819,6 +1820,7 @@
     "scripts/nodes/restart/role.ts"
   ],
   "node-review": [
+    "scripts/nodes/review/carried-verdict.ts",
     "scripts/nodes/review/depth-sources.ts",
     "scripts/nodes/review/divergence-alarm.ts",
     "scripts/nodes/review/reachability.ts",

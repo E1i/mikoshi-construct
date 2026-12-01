@@ -8,6 +8,7 @@ import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
+import type { CardDiffSource, Carried } from './carried-verdict.js'
 import type { TestSource } from './depth-sources.js'
 import type { RoundLimitAt, RoundLimitRecut } from './pr-close.js'
 import type { ReachSource } from './reachability.js'
@@ -30,7 +31,8 @@ import { BODIES_OWNER_AMENDED_FOR_A_PR, changesRoundsOf, limitRuleOf, ownerAmend
 import { activeDecisionsShard } from '../../policy/shards.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
-import { gitDepthSources, gitTestSource, provenWitnesses } from './depth-sources.js'
+import { carriedVerdict, carriedVerdictLine, recordedVerdictOf, RULES_VERSION_KEY } from './carried-verdict.js'
+import { gitCardDiff, gitDepthSources, gitTestSource, provenWitnesses } from './depth-sources.js'
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
 import { freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
@@ -110,7 +112,6 @@ export const REVIEW_RULES_SHA = 'eb1f7a6f297465dc86437f2f4d64c6de76d1782178f6cb7
 export function reviewRulesSha(rulesFileText: string): string {
   return createHash('sha256').update(`${rulesFileText}\n${REVIEW_BAR_LINE}`).digest('hex')
 }
-export const RULES_VERSION_KEY = 'rules_version'
 
 export type Step
   = | { kind: 'idle' }
@@ -138,6 +139,7 @@ export interface ExecutorParts {
   recut?: RoundLimitRecut
   dripSources?: DripSources
   testSource?: TestSource
+  cardDiff?: CardDiffSource
   tail?: TailIntake
   reach?: ReachSource
 }
@@ -178,16 +180,23 @@ function ownVerdictKey(lease: Lease): string {
   return `${REVIEW_RECORDED}:${lease.taskKey}:`
 }
 
-export function earlierVerdict(db: DatabaseSync, lease: Lease): EarlierVerdict | null {
+function earlierVerdictRow(db: DatabaseSync, lease: Lease): EventRow | undefined {
   if (lease.pr === null || lease.head === null)
-    return null
-  const row = verdictsOn(db, lease.pr, { newestFirst: true }).find(verdict => !verdict.dedupe_key.startsWith(ownVerdictKey(lease)))
+    return undefined
+  return verdictsOn(db, lease.pr, { newestFirst: true }).find(verdict => !verdict.dedupe_key.startsWith(ownVerdictKey(lease)))
+}
+
+function verdictOfRow(row: EventRow | undefined): EarlierVerdict | null {
   if (row === undefined)
     return null
   const payload = row.data ?? {}
   return typeof payload.head === 'string' && typeof payload.verdict === 'string'
     ? { head: payload.head, verdict: payload.verdict, findings: strings(payload.findings) }
     : null
+}
+
+export function earlierVerdict(db: DatabaseSync, lease: Lease): EarlierVerdict | null {
+  return verdictOfRow(earlierVerdictRow(db, lease))
 }
 
 export function planned(planner: ReviewPlanner, lease: Lease, earlier: EarlierVerdict | null): ReviewPlan {
@@ -462,15 +471,18 @@ export class ReviewExecutor {
     const { db, gitHub, publish, clock, requiredCheck } = this.parts
     if ('kind' in reviewed)
       return this.denied(lease, reviewed)
-    const { plan } = reviewed
     const marked = this.markedDrip(lease, reviewed.review)
-    const { review, tailCard } = this.withTail(lease, withUnreached(notReopened(db, lease, marked.review), reviewed.unreached))
+    const judged = withUnreached(notReopened(db, lease, marked.review), reviewed.unreached)
+    const earlier = this.carriedFrom(lease, [withUnreached(reviewed.review, reviewed.unreached), judged])
+    const { review, tailCard } = earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }
+    const plan = earlier === null ? reviewed.plan : { ...reviewed.plan, why: carriedVerdictLine(earlier) }
     const outcome = recordVerdict(db, gitHub, publish, { lease, verdict: review.verdict, reviewerSession: review.session }, () => clock().getTime(), requiredCheck())
     if (outcome.kind === 'denied')
       return this.denied(lease, outcome.denial)
     const repeats = this.repeatsAnEarlierRound(lease, review)
     const limit = this.roundLimit(lease, review, repeats)
-    completeTask(db, this.parts.cards, this.ts(), lease, [this.recorded(lease, { ...reviewed, review }, marked.drip, tailCard), ...this.dripEvents(lease, marked.drip), ...(limit === null ? [] : [limit.event])])
+    const drip = earlier === null ? marked.drip : []
+    completeTask(db, this.parts.cards, this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard), ...this.dripEvents(lease, drip), ...(limit === null ? [] : [limit.event])])
     if (review.verdict === 'pass' && review.findings.length === 0)
       this.supersededTails(lease)
     if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null) {
@@ -479,6 +491,14 @@ export class ReviewExecutor {
       this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: review.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
     }
     return { kind: 'recorded', taskKey: lease.taskKey, verdict: review.verdict, depth: plan.depth, model: review.model }
+  }
+
+  private carriedFrom(lease: Lease, readings: readonly Review[]): Carried | null {
+    const earlier = recordedVerdictOf(earlierVerdictRow(this.parts.db, lease)?.data)
+    const now = { head: lease.head, cardBody: reviewInputOfKey(lease.taskKey)?.cardBody ?? null, rulesVersion: REVIEW_RULES_VERSION, readings: readings.map(review => review.findings) }
+    return carriedVerdict(earlier, now, this.parts.cardDiff ?? gitCardDiff(process.cwd()), (error) => {
+      console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${earlier?.head} and ${lease.head} could not be compared, so the review is judged afresh: ${error instanceof Error ? error.message : String(error)}`)
+    })
   }
 
   private withTail(lease: Lease, review: Review): Tailed {
