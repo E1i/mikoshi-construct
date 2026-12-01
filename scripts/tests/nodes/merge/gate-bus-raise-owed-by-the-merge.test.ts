@@ -13,7 +13,7 @@ import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, WITNESS_RECORDED } from '../../
 import { STORED_COLUMNS } from '../../../core/stored.js'
 import { GATE_BUS_COMMAND, MergeExecutor } from '../../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../../nodes/merge/merge-worker.js'
-import { newBusTestFilesAt, RATCHET_SCRIPT } from '../../../nodes/merge/new-bus-test-files.js'
+import { MEASURE_TREE, newBusTestFilesAt, RATCHET_SCRIPT } from '../../../nodes/merge/new-bus-test-files.js'
 import { GATE_BUS_RECORD, GATE_BUS_ROW } from '../../../policy/derived-files.js'
 import { busContract, candidateRules, cardTransitions, requiredCheckAt } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
@@ -31,6 +31,7 @@ const NEXT_PR = 2114
 const HEAD = sha('b')
 const NEXT_HEAD = sha('c')
 const NEXT_WITNESS = 'scripts/tests/bus/witness-of-2575.test.ts'
+const OUTSIDE_PR = 2200
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -126,6 +127,21 @@ function nextWorker(made: MergeBench, ports: ReturnType<typeof world>['ports']):
   return new HandoverNode({ silentMs: SILENT_MS, db: made.db, gitHub: ports.client, put: ports.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'next-generation', run: RUN, overlaps: () => false, newBusTestFiles: ports.measure, mode: 'live', env: {} })
 }
 
+function repoWhoseRatchetIs(script: (marker: string) => string): { root: string, commit: string, marker: string } {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'owed-raise-repo-')))
+  roots.push(root)
+  const marker = path.join(root, '..', `${path.basename(root)}-cwd`)
+  roots.push(marker)
+  const git = (...args: string[]): string => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+  git('init', '-q')
+  mkdirSync(path.dirname(path.join(root, RATCHET_SCRIPT)), { recursive: true })
+  writeFileSync(path.join(root, RATCHET_SCRIPT), script(marker))
+  git('add', '-A')
+  git('commit', '-q', '-m', 'merge commit')
+  symlinkSync(path.join(ROOT, 'node_modules'), path.join(root, 'node_modules'))
+  return { root, marker, commit: git('rev-parse', 'HEAD') }
+}
+
 function mergedThenTheWorkerStops(): ReturnType<typeof world> {
   const built = world()
   admitted(built.made, CARD, PR, HEAD, WITNESS)
@@ -164,18 +180,7 @@ describe('the gate:bus raise is owed by the merge commit and settled by whoever 
   })
 
   it('the measurement runs in a detached tree at the merge commit, never in the main checkout', () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'owed-raise-repo-')))
-    roots.push(root)
-    const marker = path.join(root, '..', `${path.basename(root)}-cwd`)
-    roots.push(marker)
-    const git = (...args: string[]): string => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
-    git('init', '-q')
-    mkdirSync(path.dirname(path.join(root, RATCHET_SCRIPT)), { recursive: true })
-    writeFileSync(path.join(root, RATCHET_SCRIPT), `process.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(marker)}, process.cwd())\nprocess.stdout.write(JSON.stringify([${JSON.stringify(WITNESS)}]))\n`)
-    git('add', '-A')
-    git('commit', '-q', '-m', 'merge commit')
-    symlinkSync(path.join(ROOT, 'node_modules'), path.join(root, 'node_modules'))
-    const real = git('rev-parse', 'HEAD')
+    const { root, marker, commit: real } = repoWhoseRatchetIs(marker => `process.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(marker)}, process.cwd())\nprocess.stdout.write(JSON.stringify([${JSON.stringify(WITNESS)}]))\n`)
 
     const { made, main, ports } = mergedThenTheWorkerStops()
     nextWorker(made, { ...ports, measure: () => newBusTestFilesAt(real, root) }).deliverTheLatestMerge()
@@ -225,5 +230,50 @@ describe('the gate:bus raise is owed by the merge commit and settled by whoever 
     refusing = false
     expect(node.queued()).toContain(NEXT_PR)
     expect(main.gateBus()).toBe(ON_MAIN + 1)
+  })
+
+  it('a measurement whose stderr names its random tree raises one alarm across ticks, the tree named by a stable mark', () => {
+    const { root, commit } = repoWhoseRatchetIs(() => `process.stderr.write(process.cwd() + '/${RATCHET_SCRIPT}: boom')\nprocess.exit(1)\n`)
+    const { made, main, ports } = mergedThenTheWorkerStops()
+    const node = nextWorker(made, { ...ports, measure: () => newBusTestFilesAt(commit, root) })
+    expect(node.queued()).toEqual([])
+    expect(node.queued()).toEqual([])
+    const alarms = eventsOf(made.db, BOARD_ALARM)
+    expect(alarms).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining(`stderr: ${MEASURE_TREE}/${RATCHET_SCRIPT}: boom`) })])
+    expect(String(alarms[0]!.detail)).not.toContain('new-bus-test-files-')
+    expect(main.gateBus()).toBe(ON_MAIN)
+  })
+
+  it('an outside merge whose changed files cannot be read holds the queue until they can', () => {
+    const { made, main, ports } = world()
+    admitted(made, NEXT_CARD, NEXT_PR, NEXT_HEAD, NEXT_WITNESS)
+    made.gitHub.open({ number: OUTSIDE_PR, head: sha('d'), review: 'success', files: [WITNESS], body: 'merged by hand' })
+    made.tick()
+    made.gitHub.close(OUTSIDE_PR, true)
+    made.tick()
+    let unreadable = true
+    const node = nextWorker(made, { ...ports, client: endpoint => unreadable && endpoint.includes(`/pulls/${OUTSIDE_PR}/files`) ? ok({ message: 'unavailable' }, 502) : ports.client(endpoint) })
+    expect(node.queued()).toEqual([])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('could not be read') })])
+    unreadable = false
+    expect(node.queued()).toContain(NEXT_PR)
+    expect(main.gateBus()).toBe(ON_MAIN + 1)
+  })
+
+  it('a merge adding no bus-reaching test file is settled once and not measured again on the next tick', () => {
+    const { made, main, ports } = mergedThenTheWorkerStops()
+    main.measureAnswer = { files: [] }
+    const node = nextWorker(made, ports)
+    expect(node.queued()).toContain(NEXT_PR)
+    expect(node.queued()).toContain(NEXT_PR)
+    expect(main.measuredAt).toEqual([MAIN_2])
+    expect(main.writes).toEqual([])
+  })
+
+  it('an owed raise whose commit is not a full sha is an alarm that holds the queue, never measured', () => {
+    const { made, main, ports } = world()
+    expect(executorOf(made, ports).settleOwedRaises([{ taskKey: `merge:${PR}`, cardId: CARD, pr: PR, head: HEAD, commit: 'abc1234' }])).toEqual({ held: true })
+    expect(main.measuredAt).toEqual([])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('names no merge commit') })])
   })
 })

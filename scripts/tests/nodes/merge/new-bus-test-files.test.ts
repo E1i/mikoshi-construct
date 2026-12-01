@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { liveMergeRun } from '../../../nodes/merge/merge-worker.js'
-import { measureCauseText, NEW_BUS_TEST_FILES_FLAG, newBusTestFilesAt, RATCHET_SCRIPT } from '../../../nodes/merge/new-bus-test-files.js'
+import { MEASURE_TREE, measureCauseText, NEW_BUS_TEST_FILES_FLAG, newBusTestFilesAt, RATCHET_SCRIPT } from '../../../nodes/merge/new-bus-test-files.js'
 import { processGit } from '../../../ports/git.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
@@ -110,6 +110,25 @@ describe('the merge measures the new bus-reaching test files of the merge commit
   it('a timeout and a signal read as such in the cause', () => {
     expect(measureCauseText({ exit: null, signal: null, timedOut: true, stderrTail: '' })).toContain('timed out')
     expect(measureCauseText({ exit: null, signal: 'SIGKILL', timedOut: false, stderrTail: '' })).toBe('killed by SIGKILL')
+  })
+
+  it('a ratchet script that outlives its limit is a timeout in the cause, not a kill', () => {
+    const { root, commit } = repoWith('setTimeout(() => {}, 60_000)\n')
+    const measured = newBusTestFilesAt(commit, root, fetches().runner, 300)
+    expect(measured).toEqual({ cause: expect.objectContaining({ timedOut: true }) })
+    expect(measureCauseText((measured as { cause: Parameters<typeof measureCauseText>[0] }).cause)).toContain('timed out')
+  })
+
+  it('a failure with no stderr carries the error message as its cause', () => {
+    const { root, commit } = repoWith('process.stdout.write(\'not json\')\n')
+    expect(newBusTestFilesAt(commit, root, fetches().runner)).toEqual({ cause: expect.objectContaining({ exit: null, stderrTail: expect.stringContaining('not valid JSON') }) })
+  })
+
+  it('stderr naming the random tree reads the same on every attempt, the tree named by a stable mark', () => {
+    const { root, commit } = repoWith('process.stderr.write(process.cwd() + \' failed\')\nprocess.exit(1)\n')
+    const first = newBusTestFilesAt(commit, root, fetches().runner)
+    expect(first).toEqual({ cause: expect.objectContaining({ stderrTail: `${MEASURE_TREE} failed` }) })
+    expect(newBusTestFilesAt(commit, root, fetches().runner)).toEqual(first)
   })
 
   it('the live merge worker measures the merge commit in its own repository through the ratchet script', () => {
