@@ -342,9 +342,13 @@ function minutes(ms: number): number {
   return Math.round(ms / MINUTE_MS)
 }
 
+function splitStep(split: OverheadSplit): string {
+  return `work ${minutes(split.workMs)} min \u00B7 pipeline ${minutes(split.pipelineMs)} min \u00B7 total ${minutes(split.totalMs)} min`
+}
+
 export function overheadLines(reading: OverheadReading, lore: Lore): string[] {
-  const cards = reading.cards.map(card => lore.boardServiceLine(OVERHEAD_ROLE, `#${card.card}`, undefined, lore.boardOverheadCard(minutes(card.workMs), minutes(card.pipelineMs), minutes(card.totalMs))))
-  const days = reading.days.map(day => lore.boardServiceLine(OVERHEAD_DAY_ROLE, `${day.day} ${day.shape}`, undefined, lore.boardOverheadDay(day.cards, minutes(day.workMs), minutes(day.pipelineMs), minutes(day.totalMs))))
+  const cards = reading.cards.map(card => lore.boardServiceLine(OVERHEAD_ROLE, `#${card.card}`, undefined, splitStep(card)))
+  const days = reading.days.map(day => lore.boardServiceLine(OVERHEAD_DAY_ROLE, `${day.day} ${day.shape}`, undefined, `${day.cards} card${day.cards === 1 ? '' : 's'} done \u00B7 ${splitStep(day)}`))
   return [...cards, ...days]
 }
 
