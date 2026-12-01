@@ -1173,6 +1173,7 @@
     "scripts/tests/release/evidence.test.ts",
     "scripts/tests/release/registry.test.ts",
     "scripts/tests/release/security-diff.test.ts",
+    "scripts/tests/release/smoke-on-version-head.test.ts",
     "scripts/tests/release/smoke-status-gate.test.ts",
     "scripts/tests/release/stage.test.ts",
     "scripts/tests/release/version-pr-guard.test.ts",
@@ -1809,6 +1810,7 @@
     "scripts/nodes/merge/merge-executor.ts",
     "scripts/nodes/merge/merge-worker.ts",
     "scripts/nodes/merge/new-bus-test-files.ts",
+    "scripts/nodes/merge/version-smoke.ts",
     "scripts/nodes/merge/weights-drift.ts"
   ],
   "node-restart": [

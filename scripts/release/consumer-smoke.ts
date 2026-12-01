@@ -92,7 +92,7 @@ export interface SmokeRun {
 }
 
 export interface SmokeStatus {
-  state: 'success' | 'failure'
+  state: 'success' | 'failure' | 'error'
   context: string
   description: string
 }
@@ -488,6 +488,71 @@ export function prepareConsumer(head: string, run: string, options: ConsumerOpti
   return treeOf
 }
 
+export interface ConsumerSmokeOptions {
+  head: string
+  scratchRepo: string
+  remote: string
+  browserLab: string
+  url: string
+  construct: string
+  preset: string
+  out: string | null
+}
+
+export interface ConsumerSmokeParts {
+  prepare: (head: string, run: string, options: ConsumerOptions) => (role: SmokeRole) => string
+  sessionOf: (treeOf: (role: SmokeRole) => string) => RoleSession
+  secondClientOf: (treeOf: (role: SmokeRole) => string) => (role: SmokeRole) => string
+  root: () => string
+}
+
+export const MACHINE_SMOKE_PARTS: ConsumerSmokeParts = {
+  prepare: (head, run, options) => prepareConsumer(head, run, options),
+  sessionOf: (treeOf) => {
+    const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
+    return new AdapterRoleSession(treeOf, { invocationOf: spec => claude.invocation(spec) })
+  },
+  secondClientOf: treeOf => secondClientStep(codexAdapter, treeOf),
+  root: () => mkdtempSync(path.join(tmpdir(), 'consumer-smoke-')),
+}
+
+export interface ConsumerSmokeResult {
+  smoke: SmokeRun
+  out: string
+}
+
+export function consumerSmoke(options: ConsumerSmokeOptions, parts: ConsumerSmokeParts = MACHINE_SMOKE_PARTS): ConsumerSmokeResult {
+  const { head, remote } = options
+  const root = parts.root()
+  const run = smokeRunId()
+  const treeOf = parts.prepare(head, run, { root, remote, construct: options.construct, preset: options.preset })
+  const plan = smokePlan({ head, run, browserLab: options.browserLab, url: options.url, remote, ghRepo: options.scratchRepo, secondClient: parts.secondClientOf(treeOf) })
+  const smoke = runSmoke(head, plan, parts.sessionOf(treeOf))
+  const out = options.out ?? path.join(root, 'consumer-smoke.json')
+  writeFileSync(out, `${JSON.stringify(smoke, null, 2)}\n`)
+  return { smoke, out }
+}
+
+export function smokeErrorStatus(error: unknown): SmokeStatus {
+  const why = error instanceof Error ? error.message : String(error)
+  return { state: 'error', context: SMOKE_STATUS_CONTEXT, description: `the smoke did not finish: ${why}`.slice(0, STATUS_DESCRIPTION_LIMIT) }
+}
+
+export function smokeAndPost(options: ConsumerSmokeOptions, repo: string | null, parts: ConsumerSmokeParts = MACHINE_SMOKE_PARTS, port: GhPort = PROCESS_GH_PORT): ConsumerSmokeResult {
+  let result: ConsumerSmokeResult
+  try {
+    result = consumerSmoke(options, parts)
+  }
+  catch (error) {
+    if (repo !== null)
+      postSmokeStatus(repo, options.head, smokeErrorStatus(error), port)
+    throw error
+  }
+  if (repo !== null)
+    postSmokeStatus(repo, options.head, smokeStatus(result.smoke), port)
+  return result
+}
+
 function main(): void {
   const { values } = parseArgs({
     options: {
@@ -508,18 +573,10 @@ function main(): void {
   const browserLab = values['browser-lab']
   if (head === undefined || repo === undefined || scratchRepo === undefined || remote === undefined || browserLab === undefined)
     throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--out <file>] [--no-status]')
-  const root = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-'))
-  const run = smokeRunId()
-  const treeOf = prepareConsumer(head, run, { root, remote, construct: values.construct, preset: values.preset })
-  const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
-  const plan = smokePlan({ head, run, browserLab, url: values.url, remote, ghRepo: scratchRepo, secondClient: secondClientStep(codexAdapter, treeOf) })
-  const smoke = runSmoke(head, plan, new AdapterRoleSession(treeOf, { invocationOf: spec => claude.invocation(spec) }))
-  const out = values.out ?? path.join(root, 'consumer-smoke.json')
-  writeFileSync(out, `${JSON.stringify(smoke, null, 2)}\n`)
+  const options = { head, scratchRepo, remote, browserLab, url: values.url, construct: values.construct, preset: values.preset, out: values.out ?? null }
+  const { smoke, out } = smokeAndPost(options, values['no-status'] ? null : repo)
   const write = smoke.verdict.passed ? console.log : console.error
   write([...smoke.verdict.lines, `record: ${out}`].join('\n'))
-  if (!values['no-status'])
-    postSmokeStatus(repo, head, smokeStatus(smoke))
   process.exitCode = smoke.verdict.passed ? 0 : 1
 }
 
