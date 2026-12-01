@@ -14,7 +14,7 @@ export interface LaterShards {
 }
 
 export interface MergeParts {
-  rules: CandidateRules
+  rules: MergeRules
   laterShards: LaterShards
 }
 
@@ -54,17 +54,30 @@ function withdrawnMergesALaterShardOf(db: DatabaseSync, shards: string, ...shard
     .map(requeueRowOf)
 }
 
-function mergeRows(db: DatabaseSync, ts: string, rules: CandidateRules): Candidate[] {
+export type FastLane = (db: DatabaseSync, row: Candidate) => boolean
+
+export const NO_FAST_LANE: FastLane = () => false
+
+export interface MergeRules extends CandidateRules {
+  fastLane?: FastLane
+}
+
+const CHANGES = 'changes'
+
+function mergeRows(db: DatabaseSync, ts: string, rules: CandidateRules, fastLane: FastLane): Candidate[] {
   const order = recordedOrder(db)
   const inTurn: Admits = row => holdsTheTurn(order, row.pr) && !order.needUpdate.has(row.pr!)
+  const mayTakeTheTurn: Admits = row => inTurn(row) || noTurnHeldBeside(order, row.pr)
   const decided = decidedPastRoundLimit(db, ts, rules)
   const merged = rules.mergedCards(db)
   const prs = rules.prs(db)
-  return [...mergeCandidateRows(db, prs, merged).filter(inTurn).filter(rules.reviewedUnderTheCardDecision(db, ts)), ...mergeCandidateRowsWithoutPass(db, prs, merged).filter(row => decided(row) && (inTurn(row) || noTurnHeldBeside(order, row.pr)))]
+  const changesAsked = new Set(prs.filter(pr => pr.verdict_on_head === CHANGES).map(pr => pr.pr))
+  const fast: Admits = row => !changesAsked.has(row.pr!) && fastLane(db, row)
+  return [...mergeCandidateRows(db, prs, merged).filter(inTurn).filter(rules.reviewedUnderTheCardDecision(db, ts)), ...mergeCandidateRowsWithoutPass(db, prs, merged).filter(row => (decided(row) || fast(row)) && mayTakeTheTurn(row))]
 }
 
-export function mergeCandidates(db: DatabaseSync, ts: string, rules: CandidateRules): QueuedTask[] {
-  return openCandidates(db, ts, 'merge', mergeRows(db, ts, rules), rules)
+export function mergeCandidates(db: DatabaseSync, ts: string, rules: MergeRules): QueuedTask[] {
+  return openCandidates(db, ts, 'merge', mergeRows(db, ts, rules, rules.fastLane ?? NO_FAST_LANE), rules)
 }
 
 export function mergeSource(parts: MergeParts): QueueSource {

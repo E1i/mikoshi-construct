@@ -1,5 +1,14 @@
 export type OwnerCommandArgument = string | number
 
+const MOVING_REF = /\borigin\/main\b/
+
+export interface NamedCommand { criterion: string, command: string }
+
+export function movingRefRefusal(witnesses: readonly NamedCommand[]): string | null {
+  const named = witnesses.find(witness => MOVING_REF.test(witness.command))
+  return named === undefined ? null : `witness "${named.criterion}" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base`
+}
+
 function commandLine(program: string, head: string, args: readonly OwnerCommandArgument[]): string {
   return [program, head, ...args.map(String)].join(' ')
 }

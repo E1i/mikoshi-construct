@@ -3,10 +3,11 @@ import type { Timer } from '../ports/witnesses.js'
 import type { Shell } from '../ports/worktree.js'
 import type { Sketch } from './sketch.js'
 import process from 'node:process'
+import { movingRefRefusal } from '../core/owner-commands.js'
 import { DISK_LOW, diskLowDetail, statfsReader } from '../ports/disk.js'
 import { runOnTree } from '../ports/witnesses.js'
 import { gitIn, lastLine, realShell, withWorktree } from '../ports/worktree.js'
-import { generatorRefusal, ghostsFilesRefusal, immutableRefusal, invariantWitnesses, movingRefRefusal, unreadInvariantRefusal } from './preflight-static.js'
+import { generatorRefusal, ghostsFilesRefusal, immutableRefusal, invariantWitnesses, unreadInvariantRefusal } from './preflight-static.js'
 
 export interface PreflightEnv { repo: string, shell: Shell, log: (line: string) => void, clock: () => number, disk?: DiskReader }
 export interface PreflightInput { briefPath: string, text: string, sketch: Sketch, buildStdout: string, base?: string }

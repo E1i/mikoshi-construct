@@ -109,7 +109,7 @@ export class MergeNode extends Node<MergeStep> {
       return
     try {
       for (const alarm of this.versionHeads.watch())
-        appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: alarm.pr, head: alarm.head, dedupeKey: `${BOARD_ALARM}:${VERSION_SMOKE_DUTY}:${alarm.head}:${alarm.kind}`, payload: { reason: VERSION_SMOKE_DUTY, detail: alarm.detail }, legacy: false })
+        appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: alarm.pr, head: alarm.head, dedupeKey: `${BOARD_ALARM}:${VERSION_SMOKE_DUTY}:${alarm.cause}`, payload: { reason: VERSION_SMOKE_DUTY, detail: alarm.detail }, legacy: false })
     }
     catch (error) {
       this.log(`version heads: not read: ${messageOf(error)}`)
