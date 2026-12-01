@@ -270,6 +270,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/policy/shard.ts`,
     `${FACTORY_ROOT}/policy/shards.ts`,
     `${FACTORY_ROOT}/policy/shredder/**`,
+    `${FACTORY_ROOT}/policy/version-branch.ts`,
     `${FACTORY_ROOT}/policy/widening.ts`,
     `${FACTORY_ROOT}/morse/**`,
     `${FACTORY_ROOT}/core/push-policy.ts`,
