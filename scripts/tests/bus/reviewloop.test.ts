@@ -4,15 +4,17 @@ import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_DRIP, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_DECIDED, SHARD_ISSUED, WITNESS_RECORDED } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -24,8 +26,10 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerWithdrawn, claudeAnswerer, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { carriedVerdictLine } from '../../nodes/review/carried-verdict.js'
+import { gitCardDiff } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { AMEND_KEEPS_CHANGES, earlierVerdict } from '../../nodes/review/review-executor.js'
+import { AMEND_KEEPS_CHANGES, earlierVerdict, REVIEW_RULES_VERSION } from '../../nodes/review/review-executor.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
 import { reviewPrompt } from '../../nodes/review/reviewer.js'
 import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
@@ -37,7 +41,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
 import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
 
@@ -403,5 +407,114 @@ describe('the review loop', () => {
     expect(await asked()).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: 'answer_failed' } })
     expect(answerTasksOf(made.db, 905)).toEqual([expect.objectContaining({ state: 'queued' })])
     made.close()
+  })
+})
+
+describe('the review executor records the verdict its findings carry', () => {
+  const CARRIED_PR = 2506
+  const GOAL_FILE = 'src/commands/board/goal.ts'
+  const FIRST_ROUND = `${GOAL_FILE}: planLine prints the wrong count for a card with no witness`
+  const COUNTED = `${GOAL_FILE}: the fix for planLine now divides by zero when the plan has no card`
+  const DRIP = 'scripts/core/queue.ts: the answer candidates query reads tasks without the generation filter'
+  const FINDINGS = [COUNTED, DRIP]
+  const DRIP_SOURCES = { changed: () => [GOAL_FILE], files: () => [GOAL_FILE, 'scripts/core/queue.ts'] }
+
+  interface Round { head: string, verdict: 'pass' | 'changes', findings: string[] }
+
+  async function rounds(cardDiff: (head: string) => string, played: readonly Round[]): Promise<{ recorded: Record<string, unknown>, drips: Record<string, unknown>[] }> {
+    const bench = liveBench()
+    const session: { verdict: 'pass' | 'changes', findings: string[] } = { verdict: 'pass', findings: [] }
+    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: session.verdict, findings: session.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', cardDiff, dripSources: DRIP_SOURCES })
+    try {
+      for (const round of played) {
+        session.verdict = round.verdict
+        session.findings = round.findings
+        bench.gitHub.open({ number: CARRIED_PR, head: round.head })
+        bench.tick()
+        expect(await worker.step()).toMatchObject({ kind: 'recorded' })
+      }
+      return { recorded: eventsOf(bench.db, REVIEW_RECORDED).at(-1)!, drips: eventsOf(bench.db, REVIEW_DRIP) }
+    }
+    finally {
+      bench.close()
+    }
+  }
+
+  const unchanged = (): string => 'the same card diff'
+
+  it('records the earlier pass and its own list of findings when the re-review on an unchanged card diff lists the same findings in another order', async () => {
+    const { recorded } = await rounds(unchanged, [{ head: sha('a'), verdict: 'pass', findings: FINDINGS }, { head: sha('b'), verdict: 'changes', findings: [...FINDINGS].reverse() }])
+
+    expect(recorded).toMatchObject({ head: sha('b'), verdict: 'pass', findings: FINDINGS, rules_version: REVIEW_RULES_VERSION, depth_why: carriedVerdictLine({ head: sha('a'), verdict: 'pass' }) })
+  })
+
+  it('records the session verdict when the card diff changed', async () => {
+    const { recorded } = await rounds(head => `the card diff at ${head}`, [{ head: sha('a'), verdict: 'pass', findings: FINDINGS }, { head: sha('b'), verdict: 'changes', findings: FINDINGS }])
+
+    expect(recorded).toMatchObject({ head: sha('b'), verdict: 'changes', depth_why: 'a fixed plan' })
+  })
+
+  it('carries the earlier pass on the session\'s own findings when marking a drip changes the judged list, and records no drip for it', async () => {
+    const { recorded, drips } = await rounds(unchanged, [
+      { head: sha('a'), verdict: 'changes', findings: [FIRST_ROUND] },
+      { head: sha('b'), verdict: 'pass', findings: FINDINGS },
+      { head: sha('c'), verdict: 'changes', findings: [...FINDINGS].reverse() },
+    ])
+
+    expect(recorded).toMatchObject({ head: sha('c'), verdict: 'pass', findings: FINDINGS })
+    expect(recorded).not.toHaveProperty('drip')
+    expect(drips).toEqual([])
+  })
+
+  it('carries the earlier pass on the judged findings once the drip is marked off them, and records no drip for it', async () => {
+    const { recorded, drips } = await rounds(unchanged, [
+      { head: sha('a'), verdict: 'changes', findings: [FIRST_ROUND] },
+      { head: sha('b'), verdict: 'pass', findings: [COUNTED] },
+      { head: sha('c'), verdict: 'changes', findings: FINDINGS },
+    ])
+
+    expect(recorded).toMatchObject({ head: sha('c'), verdict: 'pass', findings: [COUNTED] })
+    expect(drips).toEqual([])
+  })
+})
+
+describe('the card diff is the card\'s own diff from its merge-base', () => {
+  function gitIn(repo: string): (args: string[]) => string {
+    return args => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' } })
+  }
+
+  function commit(run: (args: string[]) => string, repo: string, file: string, text: string): string {
+    writeFileSync(path.join(repo, file), text)
+    run(['add', file])
+    run(['commit', '-q', '-m', file])
+    return run(['rev-parse', 'HEAD']).trim()
+  }
+
+  it('hashes the same for a head whose main moved on, and for the merge of that main, and differently once the card changes', () => {
+    const repo = scratch('card-diff-')
+    const run = gitIn(repo)
+    run(['init', '-q', '-b', 'main'])
+    commit(run, repo, 'base.txt', 'base\n')
+    run(['checkout', '-q', '-b', 'card'])
+    const head = commit(run, repo, 'card.txt', 'card\n')
+    run(['update-ref', 'refs/remotes/origin/main', 'main'])
+    const cardDiff = gitCardDiff(repo, (_repo, args) => run(args))
+    const before = cardDiff(head)
+
+    run(['checkout', '-q', 'main'])
+    commit(run, repo, 'main.txt', 'main moved\n')
+    run(['update-ref', 'refs/remotes/origin/main', 'main'])
+
+    expect(cardDiff(head)).toBe(before)
+
+    run(['checkout', '-q', 'card'])
+    run(['merge', '-q', '--no-edit', 'main'])
+    const merged = run(['rev-parse', 'HEAD']).trim()
+
+    expect(cardDiff(merged)).toBe(before)
+
+    const changed = commit(run, repo, 'card.txt', 'card changed\n')
+
+    expect(cardDiff(changed)).not.toBe(before)
   })
 })
