@@ -8,7 +8,7 @@ import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
-import type { TestSource } from './depth-sources.js'
+import type { CardDiffSource, TestSource } from './depth-sources.js'
 import type { RoundLimitAt, RoundLimitRecut } from './pr-close.js'
 import type { ReachSource } from './reachability.js'
 import type { Denial, VerdictWord } from './record-verdict.js'
@@ -30,7 +30,7 @@ import { BODIES_OWNER_AMENDED_FOR_A_PR, changesRoundsOf, limitRuleOf, ownerAmend
 import { activeDecisionsShard } from '../../policy/shards.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
-import { gitDepthSources, gitTestSource, provenWitnesses } from './depth-sources.js'
+import { gitCardDiff, gitDepthSources, gitTestSource, provenWitnesses } from './depth-sources.js'
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
 import { freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
@@ -138,6 +138,7 @@ export interface ExecutorParts {
   recut?: RoundLimitRecut
   dripSources?: DripSources
   testSource?: TestSource
+  cardDiff?: CardDiffSource
   tail?: TailIntake
   reach?: ReachSource
 }
@@ -178,16 +179,28 @@ function ownVerdictKey(lease: Lease): string {
   return `${REVIEW_RECORDED}:${lease.taskKey}:`
 }
 
-export function earlierVerdict(db: DatabaseSync, lease: Lease): EarlierVerdict | null {
+function earlierVerdictRow(db: DatabaseSync, lease: Lease): EventRow | undefined {
   if (lease.pr === null || lease.head === null)
-    return null
-  const row = verdictsOn(db, lease.pr, { newestFirst: true }).find(verdict => !verdict.dedupe_key.startsWith(ownVerdictKey(lease)))
+    return undefined
+  return verdictsOn(db, lease.pr, { newestFirst: true }).find(verdict => !verdict.dedupe_key.startsWith(ownVerdictKey(lease)))
+}
+
+function verdictOfRow(row: EventRow | undefined): EarlierVerdict | null {
   if (row === undefined)
     return null
   const payload = row.data ?? {}
   return typeof payload.head === 'string' && typeof payload.verdict === 'string'
     ? { head: payload.head, verdict: payload.verdict, findings: strings(payload.findings) }
     : null
+}
+
+export function earlierVerdict(db: DatabaseSync, lease: Lease): EarlierVerdict | null {
+  return verdictOfRow(earlierVerdictRow(db, lease))
+}
+
+function cardBodyOfRow(row: EventRow | undefined): string | null {
+  const body = row?.data?.card_body
+  return typeof body === 'string' ? body : null
 }
 
 export function planned(planner: ReviewPlanner, lease: Lease, earlier: EarlierVerdict | null): ReviewPlan {
@@ -224,6 +237,38 @@ function keptChanges(db: DatabaseSync, lease: Lease, review: Review): Review {
   return review.verdict === 'pass' && changesUnderTheSameBodies(db, lease)
     ? { ...review, verdict: 'changes', findings: [AMEND_KEEPS_CHANGES] }
     : review
+}
+
+const VERDICT_WORDS: ReadonlySet<string> = new Set<VerdictWord>(['pass', 'changes'])
+
+function isVerdictWord(word: string): word is VerdictWord {
+  return VERDICT_WORDS.has(word)
+}
+
+interface Carried extends EarlierVerdict {
+  verdict: VerdictWord
+}
+
+export function carriedVerdictLine(earlier: EarlierVerdict): string {
+  return `the findings equal those of the ${earlier.verdict} verdict at ${earlier.head} on an unchanged card diff, so that verdict is recorded again`
+}
+
+function sameFindings(now: readonly string[], then: readonly string[]): boolean {
+  const listed = new Set(then)
+  const found = new Set(now)
+  return found.size === listed.size && [...found].every(finding => listed.has(finding))
+}
+
+function sameCardDiff(source: CardDiffSource, lease: Lease, earlier: EarlierVerdict): boolean {
+  if (lease.head === null)
+    return false
+  try {
+    return earlier.head === lease.head || source(earlier.head) === source(lease.head)
+  }
+  catch (error) {
+    console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${earlier.head} and ${lease.head} could not be compared, so the review is judged afresh: ${error instanceof Error ? error.message : String(error)}`)
+    return false
+  }
 }
 
 function closedOnTheHead(db: DatabaseSync, lease: Lease): Set<string> {
@@ -462,15 +507,18 @@ export class ReviewExecutor {
     const { db, gitHub, publish, clock, requiredCheck } = this.parts
     if ('kind' in reviewed)
       return this.denied(lease, reviewed)
-    const { plan } = reviewed
     const marked = this.markedDrip(lease, reviewed.review)
-    const { review, tailCard } = this.withTail(lease, withUnreached(notReopened(db, lease, marked.review), reviewed.unreached))
+    const judged = withUnreached(notReopened(db, lease, marked.review), reviewed.unreached)
+    const earlier = this.carriedFrom(lease, [withUnreached(reviewed.review, reviewed.unreached), judged])
+    const { review, tailCard } = earlier === null ? this.withTail(lease, judged) : { review: { ...judged, verdict: earlier.verdict, findings: earlier.findings }, tailCard: null }
+    const plan = earlier === null ? reviewed.plan : { ...reviewed.plan, why: carriedVerdictLine(earlier) }
     const outcome = recordVerdict(db, gitHub, publish, { lease, verdict: review.verdict, reviewerSession: review.session }, () => clock().getTime(), requiredCheck())
     if (outcome.kind === 'denied')
       return this.denied(lease, outcome.denial)
     const repeats = this.repeatsAnEarlierRound(lease, review)
     const limit = this.roundLimit(lease, review, repeats)
-    completeTask(db, this.parts.cards, this.ts(), lease, [this.recorded(lease, { ...reviewed, review }, marked.drip, tailCard), ...this.dripEvents(lease, marked.drip), ...(limit === null ? [] : [limit.event])])
+    const drip = earlier === null ? marked.drip : []
+    completeTask(db, this.parts.cards, this.ts(), lease, [this.recorded(lease, { ...reviewed, review, plan }, drip, tailCard), ...this.dripEvents(lease, drip), ...(limit === null ? [] : [limit.event])])
     if (review.verdict === 'pass' && review.findings.length === 0)
       this.supersededTails(lease)
     if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null) {
@@ -479,6 +527,15 @@ export class ReviewExecutor {
       this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: review.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
     }
     return { kind: 'recorded', taskKey: lease.taskKey, verdict: review.verdict, depth: plan.depth, model: review.model }
+  }
+
+  private carriedFrom(lease: Lease, readings: readonly Review[]): Carried | null {
+    const row = earlierVerdictRow(this.parts.db, lease)
+    const earlier = verdictOfRow(row)
+    const cardBody = reviewInputOfKey(lease.taskKey)?.cardBody ?? null
+    if (earlier === null || !isVerdictWord(earlier.verdict) || cardBodyOfRow(row) !== cardBody || !readings.some(review => sameFindings(review.findings, earlier.findings)))
+      return null
+    return sameCardDiff(this.parts.cardDiff ?? gitCardDiff(process.cwd()), lease, earlier) ? { ...earlier, verdict: earlier.verdict } : null
   }
 
   private withTail(lease: Lease, review: Review): Tailed {

@@ -6,6 +6,7 @@ import type { Backoff } from '../../ports/git.js'
 import type { CardScope, DepthSources, ReviewPlanner } from './review-depth.js'
 import type { ProvenWitness } from './reviewer.js'
 import type { UnstartedTail, UnstartedTails } from './tail-card.js'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { parseParkingFile } from '../../../src/card/parking.js'
@@ -88,6 +89,15 @@ function witnessGreenOnHead(db: DatabaseSync, lease: Lease): boolean {
 }
 
 export type TestSource = (head: string, file: string) => string | null
+
+export type CardDiffSource = (head: string) => string
+
+export function gitCardDiff(repo: string, run: GitRun = git): CardDiffSource {
+  return (head) => {
+    const base = run(repo, ['merge-base', MAIN, head]).trim()
+    return createHash('sha256').update(run(repo, ['diff', '--no-renames', '--raw', '--no-abbrev', '-z', base, head])).digest('hex')
+  }
+}
 
 export function gitTestSource(repo: string, run: GitRun = git): TestSource {
   return (head, file) => {
