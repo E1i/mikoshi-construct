@@ -96,7 +96,8 @@ export class MergeNode extends Node<MergeStep> {
   }
 
   protected candidates(scope: Scope = {}): QueuedTask[] {
-    this.raiseAfterMergesOutside()
+    if (this.owedRaisesHoldTheQueue())
+      return []
     return mergeCandidates(this.db, this.ts(), candidateRules()).filter(task => (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId))
   }
 
@@ -113,23 +114,31 @@ export class MergeNode extends Node<MergeStep> {
     return step
   }
 
-  private raiseAfterMergesOutside(): void {
+  private owedRaisesHoldTheQueue(): boolean {
     if (this.parts.mode !== 'live')
-      return
+      return false
+    const discovered = this.owedAfterMergesOutside()
+    try {
+      const { held } = this.executor.settleOwedRaises()
+      return held || !discovered
+    }
+    catch (error) {
+      this.log(`${GATE_BUS_COMMAND} not settled, the merge queue waits: ${messageOf(error)}`)
+      return true
+    }
+  }
+
+  private owedAfterMergesOutside(): boolean {
     const since = this.closedSeen ?? cursorAt(this.db, this.kind) ?? 0
     const closed = events(this.db, { types: [PR_CLOSED], since, withPr: true })
-    this.closedSeen = closed.at(-1)?.id ?? since
+    this.closedSeen = since
     for (const row of closed) {
       const commit = row.data?.commit
-      if (row.data?.merged !== true || !isFullSha(commit) || events(this.db, { types: [MERGE_DONE], pr: row.pr, limit: 1 }).length > 0)
-        continue
-      try {
-        this.executor.raiseAfterAMergeOutside({ pr: row.pr!, cardId: row.card_id, commit })
-      }
-      catch (error) {
-        this.log(`#${row.pr} merged outside the bus as ${commit}: ${GATE_BUS_COMMAND} not run: ${messageOf(error)}`)
-      }
+      if (row.data?.merged === true && isFullSha(commit) && events(this.db, { types: [MERGE_DONE], pr: row.pr, limit: 1 }).length === 0 && !this.executor.owedAfterAMergeOutside({ pr: row.pr!, cardId: row.card_id, commit }))
+        return false
+      this.closedSeen = row.id
     }
+    return true
   }
 
   private watchWeights(): void {
