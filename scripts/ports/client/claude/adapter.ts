@@ -1,4 +1,5 @@
 import type { BudgetPlace, ClientAdapter, Denial, Effort, Invocation, JournalChange, ModelChoice, ModelOffer, ModelPick, ReadBudget, Refusal, Role, SessionJournal, SessionPlace, SessionPolicy, SessionReading, SessionSpec, SessionTool, ToolUse, Usage } from '../contract.js'
+import { Buffer } from 'node:buffer'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -127,6 +128,26 @@ export function cardLineOfConfig(config: Record<string, unknown>, size: string |
     return sized
   const line = positiveNumber(config[CARD_LINE])
   return line === null ? null : { line, key: CARD_LINE }
+}
+
+export const PROMPT_BYTES_PER_TOKEN = 3
+
+export function promptTokens(prompt: string): number {
+  return Math.ceil(Buffer.byteLength(prompt) / PROMPT_BYTES_PER_TOKEN)
+}
+
+export function startContextOver(prompt: string, line: number | null, overhead = 0): number | null {
+  const start = overhead + promptTokens(prompt)
+  return line !== null && start >= line ? start : null
+}
+
+export function cardLineIn(root: string, size: string | undefined): CardLine | null {
+  const config = eddiesConfigIn(root)
+  return config === null ? null : cardLineOfConfig(config, size)
+}
+
+export function startOverLineDetail(cardId: number, tokens: number, line: string, size: string | null | undefined): string {
+  return `card #${cardId}: the start prompt measures about ${tokens} tokens before the spawn, at or past the context warn line ${line} of a ${size ?? 'unsized'} card, so the session is not spawned to die at the warn and be leased again; cut the card or raise its size`
 }
 
 function compactWindowOf(value: unknown): number | null {
@@ -469,6 +490,13 @@ function promptText(content: unknown): string {
 function firstPromptOf(transcript: string): string {
   const prompt = entriesOf(transcript).find(entry => entry.type === 'user' && entry.isMeta !== true && entry.isSidechain !== true)
   return promptText(prompt?.message?.content)
+}
+
+export function startOverheadOf(transcript: string | null): number {
+  if (transcript === null)
+    return 0
+  const first = startContextOf(transcript, '').firstTurn
+  return first === null ? 0 : Math.max(0, first - promptTokens(firstPromptOf(transcript)))
 }
 
 export function lastSessionPrompted(env: NodeJS.ProcessEnv, worktree: string, promptStart: string): string | null {

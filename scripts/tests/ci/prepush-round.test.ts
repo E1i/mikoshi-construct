@@ -1,11 +1,12 @@
 import type { CardLayers } from '../../ci/card-runs.js'
 import type { Graph } from '../../ci/layers.js'
-import type { Git, Selection, Suite } from '../../ci/prepush.js'
+import type { Git, PrepushParts, Selection, Suite } from '../../ci/prepush.js'
 import type { VitestRun } from '../../ci/test-command.js'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { greenOnTree } from '../../ci/gate-runs.js'
 import { selectRun } from '../../ci/layers.js'
-import { changesSince, gateBase, sessionSelection, testStep } from '../../ci/prepush.js'
+import { changesSince, gateBase, prepush, recordedGreenLine, ROUND_FLAG, sessionSelection, testStep } from '../../ci/prepush.js'
 import { InMemoryCi } from '../../ports/ci-reading.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
@@ -80,6 +81,67 @@ describe('the window gate reads its base from the last green main and leaves the
         expect(args).toContain(PRINT_TEST)
       expect(gate.lines.join('\n')).toMatch(/prepush: green — \d+ tests of the session selection ran; the full suite is CI's, and the merge waits for its green run; the push may go\./)
     }
+  })
+})
+
+describe('a gate run carries its tree and verdict, and a green tree is not gated twice', () => {
+  const TREE = 'd'.repeat(40)
+
+  function parts(recorded: readonly unknown[], gate: Suite & { lines: string[] }): PrepushParts {
+    return {
+      argv: [ROUND_FLAG, ROUND],
+      git: branch,
+      ci: new InMemoryCi({ runsOnMain: [] }),
+      cruise: () => GRAPH,
+      card: () => null,
+      testText: () => '',
+      exists: () => false,
+      lint: () => { throw new Error('no file to lint') },
+      suite: { vitest: gate.vitest, liveness: gate.liveness, queue: gate.queue },
+      log: gate.log,
+      root: path.join(REPO_ROOT, 'no-such-tree'),
+      busPath: path.join(REPO_ROOT, 'no-such-tree', 'bus.db'),
+      tree: () => TREE,
+      recordedGreen: tree => greenOnTree(recorded, tree),
+    }
+  }
+
+  function recordedPayloads(lines: readonly string[]): unknown[] {
+    return lines.filter(line => line.includes('gate.run not recorded')).map(line => JSON.parse(line.slice(line.indexOf('{'))) as unknown)
+  }
+
+  function failing(file: string): VitestRun {
+    return {
+      status: 1,
+      error: null,
+      report: { testResults: [{ name: path.join(REPO_ROOT, file), status: 'failed', assertionResults: [{ ancestorTitles: [], title: 'fails', status: 'failed', failureMessages: ['expected green'] }] }] },
+    }
+  }
+
+  it('a green run records the tree hash and its verdict, and the next prepush on the same tree pushes without running the gate', async () => {
+    const first = suite()
+    expect(await prepush(parts([], first))).toBe(0)
+    expect(first.vitest).toHaveBeenCalledTimes(1)
+    const recorded = recordedPayloads(first.lines)
+    expect(recorded).toEqual([expect.objectContaining({ tree: TREE, verdict: 'green' })])
+
+    const again = suite()
+    expect(await prepush(parts(recorded, again))).toBe(0)
+    expect(again.vitest).not.toHaveBeenCalled()
+    expect(again.lines).toContain(recordedGreenLine(TREE))
+  })
+
+  it('a red run records its verdict red on the tree, and the next prepush on the same tree runs the gate again', async () => {
+    const first = suite()
+    first.vitest = vi.fn(() => failing(PRINT_TEST))
+    expect(await prepush(parts([], first))).not.toBe(0)
+    const recorded = recordedPayloads(first.lines)
+    expect(recorded).toEqual([expect.objectContaining({ tree: TREE, verdict: 'red' })])
+
+    const again = suite()
+    expect(await prepush(parts(recorded, again))).toBe(0)
+    expect(again.vitest).toHaveBeenCalledTimes(1)
+    expect(again.lines).not.toContain(recordedGreenLine(TREE))
   })
 })
 

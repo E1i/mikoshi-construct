@@ -2,7 +2,7 @@ import type { CardStart, StartedCard } from '../../nodes/launch/launch-executor.
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { TreeFile } from '../../nodes/launch/session-journal.js'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -110,7 +110,7 @@ const earlierSession: Partial<StarterPorts> = {
 
 const CARD_TEXT = parkingFileText({ card: `#${CARD} card-${CARD} [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: `feat/card-${CARD}`, touches: ['src/**'], continue: 'auto', who: 'shift', body: 'Do the card.' })
 
-function heldTree(changed: string[], overrides: Partial<StarterPorts> = {}): { start: () => CardStart, startQueued: () => CardStart, spawned: string[] } {
+function heldTree(changed: string[], overrides: Partial<StarterPorts> = {}): { start: () => CardStart, startQueued: () => CardStart, startFresh: () => CardStart, spawned: string[] } {
   const spawned: string[] = []
   const ports: StarterPorts = {
     client: claudeClient,
@@ -141,9 +141,30 @@ function heldTree(changed: string[], overrides: Partial<StarterPorts> = {}): { s
   return {
     start: () => starter.continueFrom({ cardId: CARD, lane: 'lane-1' }, from),
     startQueued: () => starter.start({ cardId: CARD, lane: 'lane-1', continueIn: { worktree: TREE, base: null } }),
+    startFresh: () => starter.start({ cardId: CARD, lane: 'lane-1' }),
     spawned,
   }
 }
+
+function treeWithCardLine(line: number): string {
+  const tree = mkdtempSync(path.join(tmpdir(), 'start-line-'))
+  mkdirSync(path.join(tree, '.claude'))
+  writeFileSync(path.join(tree, '.claude', 'eddies.json'), JSON.stringify({ cardContextLine: 1_000_000, cardContextLineBySize: { S: line } }))
+  return tree
+}
+
+describe('the start context of a launch', () => {
+  it('a start prompt at or past the context warn line of the card\'s size is not spawned and names the size; one under it is spawned', () => {
+    const trees = [1000, 1_000_000].map(treeWithCardLine)
+    const outcomes = trees.map((tree) => {
+      const held = heldTree([], { cut: () => tree, prompt: () => 'x'.repeat(6000), cardSessions: () => [] })
+      return { outcome: held.startFresh(), spawned: held.spawned.length }
+    })
+    trees.forEach(tree => rmSync(tree, { recursive: true, force: true }))
+    expect(outcomes[0]).toEqual({ outcome: { kind: 'refused', denial: { kind: 'technical', reason: 'start_failed', detail: expect.stringMatching(/about 2000 tokens before the spawn, at or past the context warn line 1000 \(cardContextLineBySize\.S\) of a S card, so the session is not spawned/) } }, spawned: 0 })
+    expect(outcomes[1]).toMatchObject({ outcome: { kind: 'started' }, spawned: 1 })
+  })
+})
 
 function refusedPaths(outcome: CardStart): string[] | undefined {
   return outcome.kind === 'refused' ? outcome.denial.paths : undefined
