@@ -7,7 +7,7 @@ import type { GateMode, GateRun } from './gate-runs.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
 import type { Capability, SandboxFailing } from './sandbox-failing.js'
 import type { Stale } from './sandbox-liveness.js'
-import type { GateBase, Git, GreenRuns } from './select.js'
+import type { GateBase, Git, GreenRuns, SizedBudget } from './select.js'
 import type { TestWeights } from './shard.js'
 import type { VitestRun } from './test-command.js'
 import { spawnSync } from 'node:child_process'
@@ -33,7 +33,7 @@ import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, mode
 import { isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sessionRun, touchesShared } from './layers.js'
 import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
-import { baseTextOf, budgetPlan, cruise, hasSessionBudget, lastGreenMain, readTest, readTestWeights, runSummary, SESSION_BUDGET_SECONDS } from './select.js'
+import { baseTextOf, budgetLine, budgetOf, budgetPlan, cruise, hasNarrowGate, lastGreenMain, readTest, readTestWeights, runSummary } from './select.js'
 import { PASS_WITH_NO_TESTS, REPO_ROOT, RETRY, runVitest } from './test-command.js'
 import { outcomesOf, testKey } from './vitest-report.js'
 
@@ -142,7 +142,7 @@ function brokenGate(why: string): Gate {
 export interface SessionSkips {
   sandbox: readonly string[]
   slow: readonly string[]
-  budget?: { trimmed: readonly string[], seconds: number }
+  budget?: SizedBudget
 }
 
 export interface Selection {
@@ -215,7 +215,7 @@ export function skippedLines(skipped: SessionSkips | undefined): string[] {
   return [
     ...(skipped.sandbox.length === 0 ? [] : [`prepush: skipped in this card session, ${skipped.sandbox.length} test files scripts/ci/sandbox-failing.jsonl lists; CI and the witness node run them: ${skipped.sandbox.join(', ')}`]),
     ...(skipped.slow.length === 0 ? [] : [`prepush: skipped in this card session, ${skipped.slow.length} slow test files reached only through a central file; CI runs them: ${skipped.slow.join(', ')}`]),
-    ...(skipped.budget === undefined ? [] : [budgetLine(skipped.budget)]),
+    ...(skipped.budget === undefined ? [] : [budgetLine('prepush', skipped.budget)]),
   ]
 }
 
@@ -238,7 +238,7 @@ export function gateWidthOf(env: Readonly<Record<string, string | undefined>> = 
 export function cardSelection(changed: readonly string[], graph: Graph, card: SessionCard, testText: (test: string) => string, map?: LayerMap, base: BaseText = NO_BASE, width: GateWidth = gateWidthOf()): Selection {
   if (width === 'narrow')
     return withWitnesses({ changed, run: narrowRun(changed, graph, map), why: NARROW_ONLY_WHY }, card.witnesses, graph)
-  const reached = width === 'closure' || (touchesShared(changed) && !hasSessionBudget(card.size))
+  const reached = width === 'closure' || (touchesShared(changed) && !hasNarrowGate(card.size))
     ? sessionSelection(changed, graph, testText, card.reading, map, base)
     : { changed, run: withCardRuns(narrowRun(changed, graph, map), card.reading, graph), why: NARROW_WHY }
   return withWitnesses(reached, [...registryTier(graph, testText), ...card.witnesses], graph)
@@ -248,18 +248,15 @@ export function gateSelection(changed: readonly string[], graph: Graph, card: Se
   if (card === null)
     return sessionSelection(changed, graph, testText, null, map, base)
   const skipped = sessionSkips(cardSelection(changed, graph, card, testText, map, base, width), graph, card, lists)
-  return width === 'closure' || !hasSessionBudget(card.size) ? skipped : withinBudget(skipped, graph, card, lists.weights?.() ?? {}, map)
+  return width === 'closure' ? skipped : withinBudget(skipped, graph, card, lists.weights?.() ?? {}, map)
 }
 
 export function withinBudget(selection: Selection, graph: Graph, card: SessionCard, weights: TestWeights, map?: LayerMap): Selection {
-  const plan = budgetPlan(selection.run.tests, card.witnesses, narrowRun(selection.changed, graph, map).tests, weights)
+  const limit = budgetOf(card.size)
+  const plan = budgetPlan(selection.run.tests, card.witnesses, narrowRun(selection.changed, graph, map).tests, weights, limit)
   const skipped = selection.skipped ?? { sandbox: [], slow: [] }
-  return { ...selection, run: { ...selection.run, tests: plan.kept }, skipped: { ...skipped, budget: { trimmed: plan.trimmed, seconds: plan.seconds } } }
-}
-
-function budgetLine(budget: NonNullable<SessionSkips['budget']>): string {
-  const over = budget.trimmed.length === 0 ? 'nothing is left out' : `${budget.trimmed.length} test files over it are left to CI: ${budget.trimmed.join(', ')}`
-  return `prepush: an XS or S card's gate is planned at ${budget.seconds} s of its ${SESSION_BUDGET_SECONDS} s budget by the measured test weights, the card's witnesses kept; ${over}`
+  const budget: SizedBudget = { trimmed: plan.trimmed, seconds: plan.seconds, limit, ...(card.size === undefined ? {} : { size: card.size }) }
+  return { ...selection, run: { ...selection.run, tests: plan.kept }, skipped: { ...skipped, budget } }
 }
 
 export const NO_TESTS: Verdict = { kind: 'green', ran: 0 }
