@@ -6713,9 +6713,7 @@
           "watchTheNetwork": "(requiredCheck: () => string, once: boolean, history: PrHistory): Promise<number>"
         },
         "language": "technology",
-        "reexports": [
-          "prClosed"
-        ],
+        "reexports": [],
         "technologyWords": [
           "database",
           "git"
@@ -6925,6 +6923,7 @@
         ],
         "functions": {
           "closedPrOf": "(pull: Pull): ClosedPr",
+          "prClosed": "(ts: string, closed: ClosedPr, reopening: number | null = null): BusEvent",
           "requiredCheckOf": "(readAttachRecord: AttachRecordReader, root: string = watchedRoot()): string",
           "takeSnapshot": "(meter: Meter, known: number[], lastMain: string | null, requiredCheck = REQUIRED_CHECK, recordedPathsOf: RecordedPathsOf = () => null): Snapshot",
           "touchesMechanics": "(files: string[]): boolean",

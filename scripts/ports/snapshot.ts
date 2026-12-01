@@ -1,10 +1,13 @@
+import type { BusEvent } from '../core/db.js'
 import type { CiObservation } from './ci-reading.js'
 import type { GitHub } from './github.js'
 import process from 'node:process'
 import { commitCi } from '../../src/commands/ci/state.js'
 import { ABANDONED_TITLE } from '../ci/required.js'
 import { repositoryRoot } from '../core/bus-path.js'
+import { PR_CLOSED } from '../core/events.js'
 import { FACTORY_FORMER_FOLDERS, inScopes } from '../core/factory-paths.js'
+import { closedKey, NETWATCH } from '../core/observations.js'
 import { annotationTitles, ciFieldsOfObservation } from './ci-reading.js'
 import { REQUIRED_CHECK } from './gh.js'
 import { REVIEW_STATUS_CONTEXT } from './github-status.js'
@@ -206,6 +209,17 @@ export function closedPrOf(pull: Pull): ClosedPr {
     mergedBy: merged ? pull.merged_by?.login ?? null : null,
     mergedAt: merged ? pull.merged_at ?? null : null,
   }
+}
+
+export function prClosed(ts: string, closed: ClosedPr, reopening: number | null = null): BusEvent {
+  const payload = {
+    merged: closed.merged,
+    ...(closed.branch == null ? {} : { branch: closed.branch }),
+    ...(closed.commit === null ? {} : { commit: closed.commit }),
+    ...(closed.mergedBy === null ? {} : { merged_by: closed.mergedBy }),
+    ...(closed.mergedAt === null ? {} : { merged_at: closed.mergedAt }),
+  }
+  return { ts, type: PR_CLOSED, actor: NETWATCH, legacy: false, cardId: closed.cardId, pr: closed.pr, head: null, dedupeKey: closedKey(closed.pr, reopening), payload }
 }
 
 export function touchesMechanics(files: string[]): boolean {

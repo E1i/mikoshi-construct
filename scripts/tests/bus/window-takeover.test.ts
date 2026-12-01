@@ -12,7 +12,6 @@ import { CLOSED_CARD } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
 import { failTask, leaseNext } from '../../core/lease.js'
-import { prClosed } from '../../core/observations.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodyShaOfCard, queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
@@ -20,7 +19,7 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { closedPrOf } from '../../ports/snapshot.js'
+import { closedPrOf, prClosed } from '../../ports/snapshot.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
@@ -462,6 +461,62 @@ describe('a close-delivered request answered end to end by the bus', () => {
     expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is not recorded by the bus, not merged`) as unknown })
     expect(closingEvents(made)).toEqual([])
     expect(eventsOf(made.db, PR_CLOSED)).toEqual([])
+  })
+
+  const NOT_A_PULL: Record<string, (pull: Record<string, unknown>) => Record<string, unknown>> = {
+    'a head that is not an object': pull => ({ ...pull, head: String(sha('b')) }),
+    'a state that is not a string': pull => ({ ...pull, state: 7 }),
+  }
+
+  for (const [shape, reshaped] of Object.entries(NOT_A_PULL)) {
+    it(`reads no merge from a 200 reply with ${shape}, though the rest of it says merged`, () => {
+      const made = unobservedCard('merged')
+      const merged = made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body as Record<string, unknown>
+      made.gitHub.limited = { status: 200, headers: {}, body: reshaped(merged) }
+
+      expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is not recorded by the bus, not merged`) as unknown })
+      expect(closingEvents(made)).toEqual([])
+      expect(eventsOf(made.db, PR_CLOSED)).toEqual([])
+    })
+  }
+
+  it('takes the state GitHub reports over its merged flag, so a PR it calls open is refused and gets no closed reading', () => {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    made.gitHub.open({ number: DELIVERED_BY, head: sha('b'), merged: true, merge_commit_sha: MAIN_2 })
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is open, not merged`) as unknown })
+    expect(eventsOf(made.db, PR_CLOSED)).toEqual([])
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('says nothing of another card when the merged PR\'s body names none', () => {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    onGitHub(made, 'merged', 'a body that names no card')
+
+    const outcome = deliveredBy(made)
+    expect(outcome).toMatchObject({ kind: 'done', detail: expect.stringContaining(`as delivered by merged PR #${DELIVERED_BY}`) as unknown })
+    expect(outcome.detail).not.toContain('which keeps it')
+    expect(outcome.detail).not.toContain('card #null')
+  })
+
+  it('records a merge GitHub holds after a reopening the bus saw under the key after that reopening', () => {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    made.gitHub.open({ number: DELIVERED_BY, head: sha('b') })
+    made.tick()
+    made.gitHub.close(DELIVERED_BY, false)
+    made.tick()
+    made.gitHub.reopen(DELIVERED_BY)
+    made.tick()
+    const reopening = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = \'pr.observed\' AND pr = ?').get(DELIVERED_BY) as { id: number }).id)
+    made.db.prepare('DELETE FROM prs WHERE pr = ?').run(DELIVERED_BY)
+    made.gitHub.close(DELIVERED_BY, true)
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'done' })
+    const keys = made.db.prepare('SELECT dedupe_key AS key, payload FROM events WHERE type = ? ORDER BY id').all(PR_CLOSED) as { key: string, payload: string }[]
+    expect(keys.map(row => [row.key, (JSON.parse(row.payload) as { merged: boolean }).merged])).toEqual([[`pr:${DELIVERED_BY}:closed`, false], [`pr:${DELIVERED_BY}:closed:after-${reopening}`, true]])
   })
 
   const REFUSALS: Record<Exclude<Delivery, 'merged'>, string> = {

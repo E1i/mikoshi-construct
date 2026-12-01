@@ -16,7 +16,7 @@ import { CARD_VERIFIED } from '../../core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
-import { prClosed } from '../../ports/netwatch.js'
+import { prClosed } from '../../ports/snapshot.js'
 import { busMergeSet, runEvidence } from '../../release/evidence.js'
 
 const BUS = '/construct/bus.db'
