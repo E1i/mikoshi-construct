@@ -23,6 +23,7 @@ import { processGit } from '../ports/git.js'
 import { StoredProcessTable } from '../ports/process-table.js'
 import { firstPushAfter, firstReleaseAfter, RoundOverTime, unendedStarts } from './expected-time.js'
 import { beatsOfLease, heartbeatsOfLease } from './heartbeat.js'
+import { minutesSince, withinReviewRound } from './review-round.js'
 import { transcriptActionIn } from './session-view.js'
 import { signal } from './signal-sent.js'
 
@@ -193,6 +194,7 @@ interface Silence {
 
 export interface OverTime {
   check: (rounds: readonly LeasedRound[]) => string[]
+  roundMinutes?: (round: LeasedRound) => number | null
 }
 
 export interface StalledSessionPorts {
@@ -476,13 +478,21 @@ export class StalledSessions {
   }
 
   private minutesSince(since: string, nowMs: number): number {
-    return Math.floor((nowMs - Date.parse(since)) / 60_000)
+    return minutesSince(since, nowMs)
   }
 
-  private endReview({ lease, session, since, signals }: Silence, life: SessionLife, nowMs: number): string[] {
+  private withinReviewRound({ lease, session, leasedAt }: Silence, nowMs: number): boolean {
+    return withinReviewRound(leasedAt, nowMs, this.overTime.roundMinutes?.({ lease, session, leasedAt }))
+  }
+
+  private endReview(silence: Silence, life: SessionLife, nowMs: number): string[] {
+    const { lease, session, since, signals } = silence
     const minutes = this.minutesSince(since, nowMs)
-    if (session === null || life !== 'live')
-      return this.raise(lease, nowMs, { session, life, since, reason: `the review task ${lease.taskKey} of card #${lease.cardId} made no step and no output for ${minutes} min, and ${unliveReview(session, life)}` }, since)
+    if (session === null || life !== 'live') {
+      if (this.withinReviewRound(silence, nowMs))
+        return []
+      return this.raise(lease, nowMs, { session, life, since, reason: `the review task ${lease.taskKey} of card #${lease.cardId} made no step and no output for ${minutes} min, past its round time, and ${unliveReview(session, life)}` }, since)
+    }
     const stale = this.staleSignals(signals, 'review', nowMs)
     if (stale.length < STALE_SIGNALS_TO_STOP)
       return this.raise(lease, nowMs, { session, life, since, reason: `the review session ${session} of card #${lease.cardId} is alive and only ${stale.join(', ') || 'no signal'} stood still for ${minutes} min; one stale signal stops nothing, the session runs on` }, since)

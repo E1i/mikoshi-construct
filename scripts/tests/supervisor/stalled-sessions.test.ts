@@ -15,6 +15,7 @@ import { keyOf, queueTask } from '../../core/queue.js'
 import { REVIEW_CEILING_MS } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { cardTransitions } from '../../supervisor/composition.js'
+import { UNMEASURED_REVIEW_ROUND_MS } from '../../supervisor/review-round.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
@@ -86,6 +87,17 @@ const REVIEW: QueuedTask = { queue: 'review', cardId: 1882, pr: 1882, head: 'b'.
 const launchLine = NO_PROGRESS_LINES.launch / 60_000
 const reviewLine = NO_PROGRESS_LINES.review / 60_000
 const reviewCeiling = REVIEW_CEILING_MS / 60_000
+const REVIEW_ROUND_MINUTES = 15
+const unmeasuredRound = UNMEASURED_REVIEW_ROUND_MS / 60_000
+
+function watchingRound(db: DatabaseSync, life: SessionLife, roundMinutes: number | null): (minutes: number) => string[] {
+  let now = at(0)
+  const watch = new StalledSessions(db, () => now, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => life, stop: () => {}, spendOf: () => null, pulseOf: () => null, overTime: { check: () => [], roundMinutes: () => roundMinutes } })
+  return (minutes) => {
+    now = at(minutes)
+    return watch.step().filter(line => line.includes(SESSION_STALLED))
+  }
+}
 
 describe('the silent card and answer sessions', () => {
   it('a session expected to push with no push and no new step past the line is closed and requeued when its process is dead', () => {
@@ -260,5 +272,36 @@ describe('the silent review sessions', () => {
 
     expect(watch.sweepAt(reviewLine + 2)).toEqual([expect.stringContaining('context, process stood still')])
     expect(watch.stopped).toEqual([])
+  })
+
+  it('a held review lease with no live process does not stall within its round time and stalls past it', () => {
+    const { db, lease } = busWith(REVIEW)
+    beat(db, lease, 1, 4000)
+    const sweepAt = watchingRound(db, 'dead', REVIEW_ROUND_MINUTES)
+
+    expect(sweepAt(reviewLine + 2)).toEqual([])
+    expect(sweepAt(REVIEW_ROUND_MINUTES)).toEqual([])
+    expect(payloadsOf(db, SESSION_STALLED)).toEqual([])
+    expect(sweepAt(REVIEW_ROUND_MINUTES + 2)).toEqual([expect.stringContaining(`no live process names its session ${SESSION}`)])
+    expect(payloadsOf(db, SESSION_STALLED)).toMatchObject([{ reason: expect.stringContaining('past its round time') }])
+    expect(stateOf(db, lease)).toBe('leased')
+  })
+
+  it('a review with no measured round time waits for the unmeasured round time before it stalls', () => {
+    const { db, lease } = busWith(REVIEW)
+    beat(db, lease, 1, 4000)
+    const sweepAt = watchingRound(db, 'dead', null)
+
+    expect(sweepAt(unmeasuredRound)).toEqual([])
+    expect(sweepAt(unmeasuredRound + 2)).toEqual([expect.stringContaining('no live process names its session')])
+  })
+
+  it('a review whose process table cannot be read waits for its round time as well', () => {
+    const { db, lease } = busWith(REVIEW)
+    beat(db, lease, 1, 4000)
+    const sweepAt = watchingRound(db, 'unknown', REVIEW_ROUND_MINUTES)
+
+    expect(sweepAt(reviewLine + 2)).toEqual([])
+    expect(sweepAt(REVIEW_ROUND_MINUTES + 2)).toEqual([expect.stringContaining('the process table could not be read')])
   })
 })
