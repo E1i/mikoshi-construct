@@ -1175,6 +1175,7 @@
     "scripts/tests/release/registry.test.ts",
     "scripts/tests/release/security-diff.test.ts",
     "scripts/tests/release/smoke-on-version-head.test.ts",
+    "scripts/tests/release/smoke-setting-from-machine-file.test.ts",
     "scripts/tests/release/smoke-status-gate.test.ts",
     "scripts/tests/release/stage.test.ts",
     "scripts/tests/release/version-pr-guard.test.ts",
@@ -2996,7 +2997,6 @@
   ],
   "window": [
     "scripts/conveyor/measures.ts",
-    "scripts/policy/decisions/window-door.ts",
     "scripts/supervisor/window-subagent-tick.ts",
     "scripts/window/board.ts",
     "scripts/window/card-measure.ts",
@@ -3053,6 +3053,7 @@
     "scripts/window/watch-store.ts",
     "scripts/window/watch.ts",
     "scripts/window/window-agents.ts",
+    "scripts/window/window-door.ts",
     "scripts/window/window-heartbeat.ts",
     "scripts/window/window-mcp.json",
     "scripts/window/window-prs.ts",

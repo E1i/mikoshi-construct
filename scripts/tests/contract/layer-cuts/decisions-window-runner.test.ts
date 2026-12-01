@@ -12,7 +12,7 @@ import { requestDecision, requestFromOwnerShell } from '../../../policy/decision
 const ADD = 'scripts/policy/decisions/add.ts'
 const ANSWER = 'scripts/owner/answer.ts'
 const WINDOW_REQUESTS = 'scripts/window/window-requests.ts'
-const DOOR = 'scripts/policy/decisions/window-door.ts'
+const DOOR = 'scripts/window/window-door.ts'
 const INBOX = 'scripts/core/inbox.ts'
 const REPO = path.resolve(import.meta.dirname, '../../../..')
 const MAIN_GUARD = /^if \(process\.argv\[1\] !== undefined/
@@ -61,7 +61,7 @@ describe('add.ts and answer.ts take the window runner from their entry block', (
     const { graph } = repositoryReport()
     const sourceImporters = graph.imports.filter(({ from, to }) => to === DOOR && !from.startsWith('scripts/tests/')).map(({ from }) => from).sort()
     expect(sourceImporters).toEqual([ANSWER, ADD])
-    expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/'))).toEqual([])
+    expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
   })
 
   it('the door carries only the window runners, the session variable and the answer source, and answer.ts takes ANSWER_SOURCE from the door', () => {
