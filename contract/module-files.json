@@ -377,7 +377,7 @@
     "scripts/tests/bus/answer-worker-ebadf.test.ts",
     "scripts/tests/bus/answerer.test.ts",
     "scripts/tests/bus/answerfault.test.ts",
-    "scripts/tests/bus/archived-card-holds-no-launch.test.ts",
+    "scripts/tests/bus/archived-card-is-no-launch-candidate.test.ts",
     "scripts/tests/bus/attachdefaults.test.ts",
     "scripts/tests/bus/autonomy-rounds-queue.test.ts",
     "scripts/tests/bus/autonomy-rounds.test.ts",
@@ -774,6 +774,7 @@
     "scripts/tests/contract/bus-cut/window-owns-door-goal-subagent-tick.test.ts",
     "scripts/tests/contract/bus-cut/witnesses-run-in-quality.test.ts",
     "scripts/tests/contract/bus-cut/witnesses-to-card.test.ts",
+    "scripts/tests/contract/bus-edges/version-smoke-on-fake.test.ts",
     "scripts/tests/contract/bus-gate-only-falls.test.ts",
     "scripts/tests/contract/bus-gate.test.ts",
     "scripts/tests/contract/bus-port-board-reader.test.ts",
@@ -2805,6 +2806,7 @@
     "scripts/policy/shredder/glob.ts",
     "scripts/policy/shredder/reader.ts",
     "scripts/policy/shredder/vocabulary.ts",
+    "scripts/policy/version-branch.ts",
     "scripts/policy/widening.ts"
   ],
   "session": [
