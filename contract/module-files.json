@@ -1093,6 +1093,7 @@
     "scripts/tests/morse/rules.test.ts",
     "scripts/tests/nodes/answer-duties.test.ts",
     "scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts",
+    "scripts/tests/nodes/answer/answered-stop-relaunches.test.ts",
     "scripts/tests/nodes/close/artifact-lifetimes.test.ts",
     "scripts/tests/nodes/close/card-calibration.test.ts",
     "scripts/tests/nodes/close/dropped-card-frees-everything.test.ts",
@@ -1101,6 +1102,7 @@
     "scripts/tests/nodes/launch-latest-admission.test.ts",
     "scripts/tests/nodes/launch-root.test.ts",
     "scripts/tests/nodes/launch/owner-merge-stall-waits-for-green-ci.test.ts",
+    "scripts/tests/nodes/launch/p0-starts-first.test.ts",
     "scripts/tests/nodes/law-reach.ts",
     "scripts/tests/nodes/law-sites.test.ts",
     "scripts/tests/nodes/node-laws.test.ts",
@@ -1772,6 +1774,7 @@
     "scripts/nodes/answer/answer-candidates.ts",
     "scripts/nodes/answer/answer-executor.ts",
     "scripts/nodes/answer/answer-worker.ts",
+    "scripts/nodes/answer/answered-stop-route.ts",
     "scripts/nodes/answer/answerer.ts",
     "scripts/nodes/answer/concept-scope.ts",
     "scripts/nodes/answer/duties/client.ts",
@@ -1812,6 +1815,7 @@
     "scripts/nodes/launch/report-collect.ts",
     "scripts/nodes/launch/session-journal.ts",
     "scripts/nodes/launch/shared-files.ts",
+    "scripts/nodes/launch/start-pick.ts",
     "scripts/nodes/launch/tree-pr-cli.ts"
   ],
   "node-merge": [

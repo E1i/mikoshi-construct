@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { SessionStop } from '../../core/card-hold.js'
 import type { BusEvent } from '../../core/db.js'
 import type { EventsQuery } from '../../core/events-query.js'
-import type { Lease } from '../../core/lease.js'
+import type { Lease, LeaseOrder } from '../../core/lease.js'
 import type { MachineClaimant, MachineSessions } from '../../core/machine-sessions.js'
 import type { DetectionMode, NodeDeclaration, NodeParts, WaitStep } from '../../core/node.js'
 import type { QueuedTask } from '../../core/queue.js'
@@ -50,7 +50,7 @@ import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { currentLane, laneOverlapRecorder, layLanes, repositoryLanes } from './lane-assign.js'
-import { commandRanSince, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchTasks, reportedWindowQuestions, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
+import { commandRanSince, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
 import { continuedAndRecorded, LaunchExecutor } from './launch-executor.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
 import { reportClosingOf } from './tree-pr.js'
@@ -724,9 +724,8 @@ export class LaunchNode extends Node<LaunchStep> {
     return recorded
   }
 
-  protected override executes(): boolean {
-    return this.parts.mode === 'live'
-  }
+  protected override executes(): boolean { return this.parts.mode === 'live' }
+  protected override leaseOrder(): LeaseOrder { return launchLeaseOrder(this.db) }
 
   protected candidates(): QueuedTask[] {
     if (!this.executes())
