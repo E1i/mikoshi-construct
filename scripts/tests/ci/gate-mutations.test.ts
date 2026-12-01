@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { changedMutations, MUTATION_CEILING_MS, mutationGate, SURVIVED_HEADER, UNCHECKED } from '../../ci/gate-mutations.js'
-import { mutationStep } from '../../ci/prepush.js'
+import { changedMutations, MUTATION_CEILING_MS, mutationGate, mutationStep, SURVIVED_HEADER, UNCHECKED } from '../../ci/gate-mutations.js'
+import { guardedRunner } from '../../ci/prepush.js'
 
 const FILE = 'scripts/ci/a.ts'
 const OTHER_FILE = 'scripts/ci/b.ts'
@@ -55,9 +55,9 @@ describe('the pre-push gate runs the catalog mutations on the touched files', ()
     const seen: string[] = []
     const lines: string[] = []
 
-    const code = await mutationStep([FILE], new Map(), { kind: 'card', card: 1956, touches: [FILE], reading: { layers: [], paths: [], tests: [] }, witnesses: [WITNESS] }, {
+    const code = await mutationStep([FILE], new Map(), { witnesses: [WITNESS] }, {
       log: line => lines.push(line),
-      mutations: (changed, _graph, witnesses) => mutationGate({ matrix: () => MATRIX, witnesses, changed, root, runTest: survivingRuns(seen) }),
+      mutations: (changed, _graph, witnesses) => mutationGate({ matrix: () => MATRIX, witnesses, changed, root, run: guardedRunner(root, survivingRuns(seen)) }),
     })
 
     expect(code).toBe(1)
@@ -70,13 +70,13 @@ describe('the pre-push gate runs the catalog mutations on the touched files', ()
     const root = tree()
     const killing: RunTest = at => readFileSync(path.join(at, FILE), 'utf8').includes('const ok = false') ? 'failed' : 'passed'
 
-    expect(await mutationGate({ matrix: () => MATRIX, witnesses: [WITNESS], changed: [FILE], root, runTest: killing })).toEqual({ lines: [], code: 0 })
+    expect(await mutationGate({ matrix: () => MATRIX, witnesses: [WITNESS], changed: [FILE], root, run: guardedRunner(root, killing) })).toEqual({ lines: [], code: 0 })
   })
 
   it('past the time ceiling the gate prints mutations unchecked and pushes', async () => {
     const root = tree()
 
-    const gate = await mutationGate({ matrix: () => MATRIX, witnesses: [WITNESS], changed: [FILE], root, runTest: hanging, ceilingMs: 20 })
+    const gate = await mutationGate({ matrix: () => MATRIX, witnesses: [WITNESS], changed: [FILE], root, run: guardedRunner(root, hanging), ceilingMs: 20 })
 
     expect(gate.code).toBe(0)
     expect(gate.lines).toEqual([`${UNCHECKED}: the 2 mutations on the changed files did not fit under 0 s; review checks them`])
@@ -89,16 +89,16 @@ describe('the pre-push gate runs the catalog mutations on the touched files', ()
     const noBus = (): Matrix => {
       throw new Error('no bus')
     }
-    const unreadable = await mutationGate({ matrix: noBus, witnesses: [WITNESS], changed: [FILE], root })
-    const full = await mutationGate({ matrix: () => ({ full: 'a root config changed', layers: [], skipped: [] }), witnesses: [WITNESS], changed: [FILE], root })
+    const unreadable = await mutationGate({ matrix: noBus, witnesses: [WITNESS], changed: [FILE], root, run: guardedRunner(root) })
+    const full = await mutationGate({ matrix: () => ({ full: 'a root config changed', layers: [], skipped: [] }), witnesses: [WITNESS], changed: [FILE], root, run: guardedRunner(root) })
 
     expect(unreadable).toEqual({ lines: [`${UNCHECKED}: the check catalog could not be read: no bus`], code: 0 })
     expect(full).toEqual({ lines: [`${UNCHECKED}: the change reaches a full run (a root config changed), which has no layered mutations`], code: 0 })
   })
 
   it('every mutation with a predicted test on a touched file is kept, and none on an untouched one', () => {
-    expect(changedMutations(MATRIX, [FILE]).layers.flatMap(layer => layer.mutations)).toEqual([WITNESS_MUTATION, UNPREDICTED_MUTATION])
-    expect(changedMutations(MATRIX, []).layers).toEqual([])
+    expect(changedMutations(MATRIX, [FILE])).toEqual([WITNESS_MUTATION, UNPREDICTED_MUTATION])
+    expect(changedMutations(MATRIX, [])).toEqual([])
   })
 
   it('a branch with no card runs no mutation', async () => {

@@ -1,8 +1,9 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
+import type { MatrixMutation, RunTest } from '../cli/check-matrix.js'
 import type { LayerMap } from '../core/layer-map.js'
 import type { BranchCardRuns, BranchTests, CardLayers } from './card-runs.js'
-import type { MutationGate } from './gate-mutations.js'
+import type { MutationGate, MutationRunner, MutationsOfChange } from './gate-mutations.js'
 import type { GateMode, GateRun } from './gate-runs.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
 import type { Capability, SandboxFailing } from './sandbox-failing.js'
@@ -16,6 +17,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { readBodyCard } from '../../src/card/grammar.js'
 import { testFoldersOfLayers } from '../cli/check-catalog.js'
+import { busMatrix, holdSignalsUntilRestored, MutationGuard, runMatrix, vitestRun } from '../cli/check-matrix.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
 import { cardBodyText } from '../core/card-bodies.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
@@ -28,7 +30,7 @@ import { withinTouches } from '../policy/touch-scope.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { appendBusEvent, branchCardRuns, NoBusFile } from './card-runs.js'
-import { processMutationGate, remainingSeconds } from './gate-mutations.js'
+import { mutationGate, mutationStep } from './gate-mutations.js'
 import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, modeOfArgs, sourceOf, spooledGateRuns, spoolGateRun, touchesModuleFiles, verdictOfCode, workingTreeHash } from './gate-runs.js'
 import { isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sessionRun, touchesShared } from './layers.js'
 import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
@@ -484,18 +486,28 @@ export interface PrepushParts {
   root: string
   busPath?: string
   map?: LayerMap
-  mutations?: (changed: readonly string[], graph: Graph, witnesses: readonly string[], seconds: number | null) => Promise<MutationGate>
+  mutations?: MutationsOfChange
   tree?: () => string | null
   recordedGreen?: (tree: string, card: BranchCard | null) => boolean
 }
 
-export async function mutationStep(changed: readonly string[], graph: Graph, card: BranchCard | null, parts: Pick<PrepushParts, 'mutations' | 'log'>, budget?: SizedBudget): Promise<number> {
-  if (card === null || parts.mutations === undefined)
-    return 0
-  const gate = await parts.mutations(changed, graph, card.witnesses, remainingSeconds(budget))
-  if (gate.lines.length > 0)
-    parts.log(gate.lines.join('\n'))
-  return gate.code
+export function guardedRunner(root: string, runTest: RunTest = vitestRun, guard: MutationGuard = new MutationGuard()): MutationRunner<MatrixMutation> {
+  return async (mutations, ceilingMs) => {
+    const timer = setTimeout(() => guard.abandon(), ceilingMs)
+    try {
+      return await runMatrix({ full: null, layers: [{ layer: 'gate', tests: [], mutations: [...mutations] }], skipped: [] }, root, runTest, guard)
+    }
+    finally {
+      clearTimeout(timer)
+    }
+  }
+}
+
+export async function processMutationGate(changed: readonly string[], graph: Graph, witnesses: readonly string[], seconds: number | null, testText: (test: string) => string, root: string): Promise<MutationGate> {
+  const guard = new MutationGuard()
+  holdSignalsUntilRestored(guard)
+  const budget = seconds === null ? {} : { budget: { seconds, weights: readTestWeights(root) } }
+  return mutationGate({ matrix: () => busMatrix(changed, graph, testText), run: guardedRunner(root, vitestRun, guard), witnesses, changed, root, ...budget })
 }
 
 export async function prepush(parts: PrepushParts): Promise<number> {
