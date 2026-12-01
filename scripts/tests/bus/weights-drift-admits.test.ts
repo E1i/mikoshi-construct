@@ -1,5 +1,6 @@
 import type { TestWeights } from '../../ci/shard.js'
 import type { ArtifactDownload } from '../../ci/weights-law.js'
+import type { RunJob } from '../../ports/ci-reading.js'
 import type { GhResponse, GitHub } from '../../ports/github.js'
 import type { MergeBench } from './merge-bench.js'
 import { Buffer } from 'node:buffer'
@@ -16,11 +17,52 @@ import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, OWNER_WAIT_OPENED, REVIEW_RECOR
 import { BusWeightsRecompute, WEIGHTS_DRIFT_SOURCE, WEIGHTS_DRIFT_UNREAD } from '../../intake/intake.js'
 import { handFile, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
-import { WeightsDriftWatch } from '../../nodes/merge/weights-drift.js'
+import { RUNS_LOOKED_BACK, WeightsDriftWatch } from '../../nodes/merge/weights-drift.js'
+import { weightsDriftWatch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+type JobsOfRun = 'ran' | 'skipped' | 'unlisted'
+
+const ciOnGitHub = vi.hoisted(() => ({
+  armed: false,
+  runs: [] as number[],
+  jobs: {} as Record<number, JobsOfRun>,
+  limits: [] as number[],
+  download: null as null | ArtifactDownload,
+}))
+
+vi.mock('../../ports/ci-reading.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../../ports/ci-reading.js')>()
+  type Runs = InstanceType<typeof original.GhCiRuns>
+  const jobNamed = (name: string, conclusion: string): RunJob => ({ name, conclusion, startedAt: '', completedAt: '' })
+  class GhCiRunsOfTheWorld extends original.GhCiRuns {
+    override successfulRunsOnMain(limit: number): ReturnType<Runs['successfulRunsOnMain']> {
+      if (!ciOnGitHub.armed)
+        return super.successfulRunsOnMain(limit)
+      ciOnGitHub.limits.push(limit)
+      return { kind: 'read', value: ciOnGitHub.runs.slice(0, limit).map(databaseId => ({ databaseId, headSha: 'c'.repeat(40) })) }
+    }
+
+    override jobsOfRun(runId: number): ReturnType<Runs['jobsOfRun']> {
+      if (!ciOnGitHub.armed)
+        return super.jobsOfRun(runId)
+      const jobs = ciOnGitHub.jobs[runId] ?? 'ran'
+      if (jobs === 'unlisted')
+        return { kind: 'failed', reason: `gh run view ${runId} timed out`, cause: 'timeout' }
+      return { kind: 'read', value: { jobs: [jobNamed('changes', 'success'), jobNamed('vitest 1/8', jobs === 'ran' ? 'success' : 'skipped')] } }
+    }
+
+    override downloadArtifact(runId: string | number, artifact: Parameters<Runs['downloadArtifact']>[1]): ReturnType<Runs['downloadArtifact']> {
+      if (!ciOnGitHub.armed || ciOnGitHub.download === null)
+        return super.downloadArtifact(runId, artifact)
+      return ciOnGitHub.download(Number(runId), artifact)
+    }
+  }
+  return { ...original, GhCiRuns: GhCiRunsOfTheWorld }
+})
 
 const FILES = Array.from({ length: 80 }, (_, at) => `scripts/tests/w/f${String(at).padStart(2, '0')}.test.ts`)
 const HEAVY = FILES[0]!
@@ -31,6 +73,7 @@ const roots: string[] = []
 const benches: MergeBench[] = []
 
 afterEach(() => {
+  Object.assign(ciOnGitHub, { armed: false, runs: [], jobs: {}, limits: [], download: null })
   for (const bench of benches.splice(0))
     bench.close()
   for (const root of roots.splice(0))
@@ -250,6 +293,27 @@ describe('the merge node watches the weights after main advances (D-600)', () =>
     expect(eventsOf(bench.db, MERGE_DONE)).toHaveLength(1)
     expect(admitted(bench)).toHaveLength(1)
     vi.restoreAllMocks()
+  })
+
+  it('the composed watch looks back past nine runs without vitest shards and measures the tenth', () => {
+    const skipped = Array.from({ length: 9 }, (_, at) => 7120 - at)
+    const world: World = { runs: [...skipped, 7111], measured: { 7111: measuredWith(2.5) } }
+    const bench = mergeBench()
+    benches.push(bench)
+    Object.assign(ciOnGitHub, { armed: true, runs: world.runs, jobs: Object.fromEntries(skipped.map(run => [run, 'skipped'])), download: downloadOf(world) })
+    const outcome = weightsDriftWatch(gitHubAt(TABLE), bench.busPath)(bench.db).watch()
+    expect(outcome).toMatchObject({ kind: 'fresh', run: 7111 })
+    expect(ciOnGitHub.limits).toEqual([RUNS_LOOKED_BACK])
+  })
+
+  it('the composed watch measures a run whose jobs gh cannot list, so its unreadable report alarms', () => {
+    const world: World = { runs: [7121, 7122], measured: { 7121: null, 7122: measuredWith(2.5) } }
+    const bench = mergeBench()
+    benches.push(bench)
+    Object.assign(ciOnGitHub, { armed: true, runs: world.runs, jobs: { 7121: 'unlisted' }, download: downloadOf(world) })
+    expect(weightsDriftWatch(gitHubAt(TABLE), bench.busPath)(bench.db).watch()).toMatchObject({ kind: 'unread', run: 7121 })
+    expect(eventsOf(bench.db, BOARD_ALARM).map(payload => payload.reason)).toContain(WEIGHTS_DRIFT_UNREAD)
+    expect(admitted(bench)).toEqual([])
   })
 
   it('the live merge worker is wired with the weights watch', () => {
