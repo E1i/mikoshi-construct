@@ -529,12 +529,14 @@ describe('w1: task:start cuts the tree and writes the start', () => {
     expect(git(world.repo, ['branch', '--list', 'feat/t3']).trim()).toBe('')
   })
 
-  it('w1: refuses an existing local branch and writes nothing', () => {
+  it('w1: refuses an existing local branch with a commit of its own and writes nothing', () => {
     const world = newWorld()
-    git(world.repo, ['branch', 'feat/t4'])
+    git(world.repo, ['checkout', '-q', '-b', 'feat/t4'])
+    git(world.repo, ['commit', '-q', '--allow-empty', '-m', 'own'])
+    git(world.repo, ['checkout', '-q', 'main'])
     const result = runTaskStart(['feat/t4', '--card', card(4)], depsOf(world))
     expect(result.exitCode).toBe(1)
-    expect(result.stderr[0]).toMatch(/^\[task:start\] branch feat\/t4 already exists/)
+    expect(result.stderr[0]).toMatch(/^\[task:start\] branch feat\/t4 already exists with 1 commit\(s\) of its own/)
     expect(existsSync(path.join(world.root, 'mc-4'))).toBe(false)
     expect(starts(world)).toEqual([])
   })
