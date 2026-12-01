@@ -5,6 +5,7 @@
     "scripts/contract/",
     "scripts/nodes/laws.ts",
     "contract/action-inputs.json",
+    "contract/bus-adapter-suite.json",
     "contract/surface.json",
     "contract/factory.json",
     "contract/target-closed.spec.json"
