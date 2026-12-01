@@ -11,12 +11,12 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { CHECK_MS, TICK_MS, WAKE_GAP_MS } from '../core/cadence.js'
 import { appendEvent, defaultBusPath, inTransaction, openBus } from '../core/db.js'
 import { BUS_PULSE, declaredPayload, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_OBSERVED, RELEASE_RUN } from '../core/events.js'
-import { NETWATCH, pathsOfTheLastObservation, reopeningOf } from '../core/observations.js'
+import { NETWATCH, pathsOfTheLastObservation, prClosed, reopeningOf } from '../core/observations.js'
 import { recordProcessHeartbeat } from '../supervisor/heartbeat.js'
 import { GhCiRuns } from './ci-reading.js'
 import { ghApi } from './github.js'
 import { Meter, RateLimited } from './meter.js'
-import { prClosed, takeSnapshot } from './snapshot.js'
+import { takeSnapshot } from './snapshot.js'
 
 export const TECHNOLOGY_WORDS = ['database'] as const
 
