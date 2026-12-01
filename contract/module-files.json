@@ -1141,6 +1141,7 @@
     "scripts/tests/ports/git-seal-nodes.test.ts",
     "scripts/tests/ports/git-seal-release-contract.test.ts",
     "scripts/tests/ports/git-seal-window-rest.test.ts",
+    "scripts/tests/ports/git-timeout.test.ts",
     "scripts/tests/ports/github-status.test.ts",
     "scripts/tests/ports/host-fault.test.ts",
     "scripts/tests/ports/host-thermal.test.ts",

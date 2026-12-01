@@ -44,18 +44,56 @@ export interface GitCall {
 
 const execFileAsync = promisify(execFile)
 
-function settings(options: GitOptions = {}) {
+export const GIT_TIMEOUT_MS = 60_000
+export const GIT_NETWORK_TIMEOUT_MS = 300_000
+const NETWORK: ReadonlySet<string> = new Set(['fetch', 'push', 'pull', 'clone', 'ls-remote'])
+const KILL_SIGNAL: NodeJS.Signals = 'SIGKILL'
+
+function commandOf(args: readonly string[]): string | undefined {
+  const at = args[0] === '-C' ? 2 : 0
+  return args.slice(at).find((arg, index, rest) => !arg.startsWith('-') && rest[index - 1] !== '-c')
+}
+
+function gitTimeoutOf(args: readonly string[], options: GitOptions = {}): number {
+  return options.timeoutMs ?? (NETWORK.has(commandOf(args) ?? '') ? GIT_NETWORK_TIMEOUT_MS : GIT_TIMEOUT_MS)
+}
+
+export class GitTimedOut extends Error {
+  readonly stderr: string
+
+  constructor(readonly command: string, readonly timeoutMs: number, cause: unknown) {
+    super(`git ${command} did not answer within ${timeoutMs / 1000}s and was killed`, { cause })
+    this.stderr = stderrOf(cause)
+  }
+}
+
+function timedOut(error: unknown): boolean {
+  const failure = error as { code?: unknown, killed?: unknown, signal?: unknown } | null
+  return failure?.code === 'ETIMEDOUT' || (failure?.killed === true && failure.signal === KILL_SIGNAL)
+}
+
+function bounded<T>(args: readonly string[], timeoutMs: number, call: () => T): T {
+  try {
+    return call()
+  }
+  catch (error) {
+    throw timedOut(error) ? new GitTimedOut(args.join(' '), timeoutMs, error) : error
+  }
+}
+
+function settings(args: readonly string[], options: GitOptions = {}) {
   return {
     stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', options.errorsShown === true ? 'inherit' : 'pipe'] as ('ignore' | 'pipe' | 'inherit')[],
     ...(options.input === undefined ? {} : { input: options.input }),
     ...(options.maxBuffer === undefined ? {} : { maxBuffer: options.maxBuffer }),
-    ...(options.timeoutMs === undefined ? {} : { timeout: options.timeoutMs, killSignal: 'SIGKILL' as const }),
+    timeout: gitTimeoutOf(args, options),
+    killSignal: KILL_SIGNAL,
     ...(options.env === undefined ? {} : { env: options.env }),
   }
 }
 
 function run(args: string[], options?: GitOptions): string {
-  return execFileSync('git', args, { ...settings(options), encoding: 'utf8' })
+  return bounded(args, gitTimeoutOf(args, options), () => execFileSync('git', args, { ...settings(args, options), encoding: 'utf8' }))
 }
 
 export const processGit: GitRunner = {
@@ -71,15 +109,25 @@ export const processGit: GitRunner = {
     }
   },
   readBytes(tree, args, maxBuffer, options) {
-    return execFileSync('git', ['-C', tree, ...args], { ...settings(options), maxBuffer })
+    const full = ['-C', tree, ...args]
+    return bounded(full, gitTimeoutOf(full, options), () => execFileSync('git', full, { ...settings(full, options), maxBuffer }))
   },
   async readLater(tree, args, options) {
-    const { stdout } = await execFileAsync('git', ['-C', tree, ...args], {
-      encoding: 'utf8',
-      ...(options?.maxBuffer === undefined ? {} : { maxBuffer: options.maxBuffer }),
-      ...(options?.env === undefined ? {} : { env: options.env }),
-    })
-    return stdout
+    const full = ['-C', tree, ...args]
+    const timeoutMs = gitTimeoutOf(full, options)
+    try {
+      const { stdout } = await execFileAsync('git', full, {
+        encoding: 'utf8',
+        timeout: timeoutMs,
+        killSignal: KILL_SIGNAL,
+        ...(options?.maxBuffer === undefined ? {} : { maxBuffer: options.maxBuffer }),
+        ...(options?.env === undefined ? {} : { env: options.env }),
+      })
+      return stdout
+    }
+    catch (error) {
+      throw timedOut(error) ? new GitTimedOut(full.join(' '), timeoutMs, error) : error
+    }
   },
   succeeds(tree, args, options) {
     try {
@@ -90,6 +138,27 @@ export const processGit: GitRunner = {
       return false
     }
   },
+}
+
+export class BaseMissing extends Error {
+  constructor(readonly base: string) {
+    super(`the base ${base} is not in this clone: a shallow checkout without it cannot be diffed against it — fetch the base, or check out with a fetch depth that reaches it`)
+  }
+}
+
+export type GitRead = (args: readonly string[]) => string
+
+export function baseRead(read: GitRead, base: string, args: readonly string[]): string {
+  try {
+    return read(args)
+  }
+  catch (error) {
+    throw error instanceof GitTimedOut ? error : new BaseMissing(base)
+  }
+}
+
+export function requireBase(read: GitRead, base: string): string {
+  return baseRead(read, base, ['rev-parse', '--verify', '--quiet', `${base}^{commit}`]).trim()
 }
 
 export class InMemoryGit implements GitRunner {

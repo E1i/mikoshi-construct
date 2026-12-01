@@ -105,17 +105,20 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - id: classify
+        shell: bash
         env:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = pull_request ]; then
-            git diff --name-only --no-renames -z HEAD^1 HEAD | xargs -0 pnpm exec tsx scripts/ci/classify.ts
+            timeout 60 git rev-parse --verify --quiet 'HEAD^1^{commit}' > /dev/null || { echo "the base HEAD^1 is not in this clone, or git did not answer within 60s: check out with fetch-depth 2"; exit 1; }
+            timeout 60 git diff --name-only --no-renames -z HEAD^1 HEAD | xargs -0 pnpm exec tsx scripts/ci/classify.ts
           else
             pnpm exec tsx scripts/ci/classify.ts
           fi
       - id: select
         if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'changeset-release/')
-        run: git diff --name-only --no-renames -z HEAD^1 HEAD | pnpm exec tsx scripts/ci/select.ts --stdin
+        shell: bash
+        run: timeout 60 git diff --name-only --no-renames -z HEAD^1 HEAD | pnpm exec tsx scripts/ci/select.ts --stdin
       - id: lane
         env:
           EVENT: ${{ github.event_name }}
@@ -129,7 +132,15 @@ jobs:
           import { appendFileSync } from "node:fs"
           import { execGh, readGhJson } from "./scripts/ports/gh.ts"
           const { EVENT, HEAD_REF, GITHUB_REPOSITORY, GITHUB_OUTPUT, ACCEPTANCE_LEGS, RELEASE_ACCEPTANCE_LEGS } = process.env
-          const git = (...args) => execFileSync("git", args, { encoding: "utf8" })
+          const GIT_MS = 60000
+          const git = (...args) => {
+            try {
+              return execFileSync("git", args, { encoding: "utf8", timeout: GIT_MS, killSignal: "SIGKILL" })
+            }
+            catch (error) {
+              throw error.code === "ETIMEDOUT" ? new Error(`git ${args.join(" ")} did not answer within ${GIT_MS / 1000}s and was killed`) : error
+            }
+          }
           const tree = git("rev-parse", "HEAD^{tree}").trim()
           const withoutVersion = text => JSON.stringify({ ...JSON.parse(text), version: null })
           const releaseFile = ([status, file]) =>
