@@ -14,9 +14,11 @@ import { listEntriesAddedBy } from './derived-files.js'
 import { matchGlob } from './shredder/glob.js'
 import { readOwnerMergeKinds } from './shredder/reader.js'
 import { createdPaths, DERIVED_REGISTRY, isRegisteredDerived } from './touch-scope.js'
+import { VERSION_BRANCH } from './version-branch.js'
+
+export { VERSION_BRANCH }
 
 export const OWNER_MERGES = 'architecture/owner-merges.md'
-export const VERSION_BRANCH = /^changeset-release\//
 export const RELEASE_KIND = 'release'
 export const MERGES_UNDER_A_SHARD = 'merges under a shard'
 const MERGES_UNDER_A_SHARD_VALUES: Readonly<Record<string, boolean>> = { yes: true, no: false }
