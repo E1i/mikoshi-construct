@@ -20,8 +20,20 @@ export const OWNER_ANSWER_USAGE = `an owner's word from the channel closes a wai
 export const ENDED_CARDS: ReadonlySet<string | null | undefined> = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
 const LIVE_STATES: ReadonlySet<string> = new Set([QUEUED, LEASED])
 
+function liveTasksOf(db: DatabaseSync, cardId: number): TaskRow[] {
+  return tasksOfCard(db, cardId).filter(task => LIVE_STATES.has(task.state))
+}
+
 export function liveTaskOf(db: DatabaseSync, cardId: number): TaskRow | null {
-  return tasksOfCard(db, cardId).filter(task => LIVE_STATES.has(task.state)).reduce<TaskRow | null>((newest, task) => newest === null || task.id > newest.id ? task : newest, null)
+  return liveTasksOf(db, cardId).reduce<TaskRow | null>((newest, task) => newest === null || task.id > newest.id ? task : newest, null)
+}
+
+const NEVER_LEASED = 0
+
+export function launchNobodyTookOf(db: DatabaseSync, cardId: number): TaskRow | null {
+  const live = liveTasksOf(db, cardId)
+  const only = live.length === 1 ? live[0]! : null
+  return only?.queue === 'launch' && only.state === QUEUED && only.lease_gen === NEVER_LEASED ? only : null
 }
 
 export interface CardTask { taskKey: string, cardId: number }

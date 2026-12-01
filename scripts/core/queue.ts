@@ -643,9 +643,17 @@ export function supersedeTask(db: DatabaseSync, ts: string, task: QueuedTask): b
   return written(db, taskEvent(ts, TASK_SUPERSEDED, task, undefined, stateEventOf(db, task)))
 }
 
-export function withdrawTask(db: DatabaseSync, ts: string, task: QueuedTask, reason?: string): boolean {
+function withdrawnEvent(db: DatabaseSync, ts: string, task: QueuedTask, reason?: string): BusEvent {
   const event = taskEvent(ts, TASK_WITHDRAWN, task, undefined, stateEventOf(db, task))
-  return written(db, reason === undefined ? event : { ...event, payload: { ...event.payload as Record<string, unknown>, reason } })
+  return reason === undefined ? event : { ...event, payload: { ...event.payload as Record<string, unknown>, reason } }
+}
+
+export function withdrawTaskWithin(db: DatabaseSync, ts: string, task: QueuedTask, reason?: string): boolean {
+  return appendedAndReduced(db, withdrawnEvent(db, ts, task, reason))
+}
+
+export function withdrawTask(db: DatabaseSync, ts: string, task: QueuedTask, reason?: string): boolean {
+  return written(db, withdrawnEvent(db, ts, task, reason))
 }
 
 export function identityOfRow(row: TaskRow): QueuedTask {

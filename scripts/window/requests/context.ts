@@ -6,7 +6,7 @@ import { byId, EITHER_JOURNAL, events, latest } from '../../core/events-query.js
 import * as prs from '../../core/pr-readings.js'
 import { startStillOpen } from '../window-session-end.js'
 import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, decisionsInForceAt, holdLayersOf, legacyHistory, ownerHoldOf, PR_OBSERVED, REJECTED, sameDecisionWords, settledCards } from './reach.js'
-import { ENDED_CARDS, flagsOf, liveTaskOf, messageOf } from './request.js'
+import { ENDED_CARDS, flagsOf, launchNobodyTookOf, liveTaskOf, messageOf } from './request.js'
 
 export interface PrAsObserved {
   card_id: number | null
@@ -74,7 +74,7 @@ export class RequestContext {
     const hold = layers.owner === null || layers.takeover !== null ? ownerHoldOf(this.db, cardId) : null
     if (hold !== null)
       return `${hold}; release it before a takeover`
-    const task = liveTaskOf(this.db, cardId)
+    const task = launchNobodyTookOf(this.db, cardId) === null ? liveTaskOf(this.db, cardId) : null
     if (task !== null)
       return `card #${cardId} has a bus route: the ${task.queue} task ${task.task_key} is ${task.state}`
     const turn = this.latestTurn(cardId)
