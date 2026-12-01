@@ -48,6 +48,22 @@ function fetches(): { runner: GitRunner, asked: string[][], options: (GitOptions
   return { asked, options, runner }
 }
 
+function withoutItsBlob(root: string): void {
+  const blob = git(root, 'rev-parse', 'HEAD:README.md')
+  rmSync(path.join(root, '.git', 'objects', blob.slice(0, 2), blob.slice(2)))
+}
+
+function addFailingWithItsTreeGone(saying: (tree: string) => string): GitRunner {
+  const { runner } = fetches()
+  return { ...runner, read: (tree: string, args: readonly string[], given?: GitOptions) => {
+    if (args[0] !== 'worktree' || args[1] !== 'add')
+      return runner.read(tree, args, given)
+    const made = args[3]!
+    rmSync(made, { recursive: true, force: true })
+    throw new Error(saying(made))
+  } }
+}
+
 function treesOf(root: string): string[] {
   return git(root, 'worktree', 'list', '--porcelain').split('\n').filter(line => line.startsWith('worktree ')).map(line => line.slice('worktree '.length))
 }
@@ -129,6 +145,23 @@ describe('the merge measures the new bus-reaching test files of the merge commit
     const first = newBusTestFilesAt(commit, root, fetches().runner)
     expect(first).toEqual({ cause: expect.objectContaining({ stderrTail: `${MEASURE_TREE} failed` }) })
     expect(newBusTestFilesAt(commit, root, fetches().runner)).toEqual(first)
+  })
+
+  it('a worktree add that fails and removes its tree is a cause carrying git\'s words, not a throw', () => {
+    const { root, commit } = repoWith('process.stdout.write(\'[]\')\n')
+    withoutItsBlob(root)
+    const measured = newBusTestFilesAt(commit, root, fetches().runner)
+    expect(measured).toEqual({ cause: expect.objectContaining({ exit: 128, stderrTail: expect.stringContaining('unable to read sha1 file') }) })
+    expect(JSON.stringify(measured)).not.toContain('new-bus-test-files-')
+    expect(treesOf(root)).toEqual([root])
+  })
+
+  it('a failure with no stderr whose message names the tree reads the same on every attempt, the tree named by a stable mark', () => {
+    const { root, commit } = repoWith('process.stdout.write(\'[]\')\n')
+    const runner = addFailingWithItsTreeGone(tree => `git worktree add ${tree} failed`)
+    const first = newBusTestFilesAt(commit, root, runner)
+    expect(first).toEqual({ cause: expect.objectContaining({ stderrTail: `git worktree add ${MEASURE_TREE} failed` }) })
+    expect(newBusTestFilesAt(commit, root, runner)).toEqual(first)
   })
 
   it('the live merge worker measures the merge commit in its own repository through the ratchet script', () => {

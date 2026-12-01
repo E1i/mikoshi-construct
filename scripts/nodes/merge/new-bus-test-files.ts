@@ -35,11 +35,11 @@ function stderrTailOf(stderr: unknown): string {
   return typeof stderr === 'string' || stderr instanceof Uint8Array ? String(stderr).trim().slice(-STDERR_TAIL) : ''
 }
 
-function withoutTree(text: string, tree: string): string {
-  return [realpathSync(tree), tree].reduce((stable, spelling) => stable.replaceAll(spelling, MEASURE_TREE), text)
+function withoutTree(text: string, tree: readonly string[]): string {
+  return tree.reduce((stable, spelling) => stable.replaceAll(spelling, MEASURE_TREE), text)
 }
 
-function causeOf(error: unknown, tree: string): MeasureCause {
+function causeOf(error: unknown, tree: readonly string[]): MeasureCause {
   const failed = error as { status?: unknown, signal?: unknown, code?: unknown, stderr?: unknown, message?: unknown } | null
   const timedOut = failed?.code === 'ETIMEDOUT'
   const stderr = stderrTailOf(typeof failed?.stderr === 'string' || failed?.stderr instanceof Uint8Array ? withoutTree(String(failed.stderr), tree) : undefined)
@@ -63,6 +63,7 @@ export function newBusTestFilesAt(commit: string, repo: string, git: GitRunner =
     return { files: [] }
   git.readOrNull(repo, ['fetch', 'origin', MAIN_BRANCH], { timeoutMs: FETCH_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } })
   const tree = mkdtempSync(path.join(tmpdir(), 'new-bus-test-files-'))
+  const spellings = [realpathSync(tree), tree]
   try {
     git.read(repo, ['worktree', 'add', '--detach', tree, commit], { timeoutMs: TREE_MS })
     if (!existsSync(path.join(tree, RATCHET_SCRIPT)))
@@ -76,7 +77,7 @@ export function newBusTestFilesAt(commit: string, repo: string, git: GitRunner =
     return { cause: { exit: 0, signal: null, timedOut: false, stderrTail: `printed ${printed.slice(0, STDERR_TAIL)}, not a list of paths` } }
   }
   catch (error) {
-    return { cause: causeOf(error, tree) }
+    return { cause: causeOf(error, spellings) }
   }
   finally {
     removeTree(repo, tree, git)
