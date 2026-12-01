@@ -2,7 +2,7 @@ import type { BaseText, Graph } from '../../ci/layers.js'
 import { describe, expect, it } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { MODULE_FILES, NO_BASE, registryModules, selectRun, sessionRun, windowGate } from '../../ci/layers.js'
-import { baseRevOf, baseTextOf, CI_BASE } from '../../ci/select.js'
+import { baseRevOf, baseTextOf, CI_BASE, windowRun } from '../../ci/select.js'
 import { layersInOf, repositoryLayerMap } from '../../core/layer-map.js'
 
 const LADDER_TEST = 'scripts/tests/ladder/probe.test.ts'
@@ -165,5 +165,28 @@ describe('a registry edit reaches every file the module owned on either side, an
     const withManifest = layered(windowGate(['package.json', MODULE_FILES], GRAPH, treeText, BASE))
     expect(withManifest.tests).toEqual(expect.arrayContaining(scoped))
     expect(withManifest.tests).not.toContain(WIDE_TEST)
+  })
+
+  it('the window selection reads the registry base at the revision it diffs against', () => {
+    const merged = 'b4a5e00'
+    const shown: string[] = []
+    const read = (args: readonly string[]): string => {
+      if (args[0] === 'merge-base')
+        return `${merged}\n`
+      if (args[0] === 'diff')
+        return args[2] === merged ? `${MODULE_FILES}\n` : ''
+      if (args[0] === 'show') {
+        shown.push(args[1]!)
+        if (args[1] !== `${merged}:${MODULE_FILES}`)
+          throw new Error('not in the revision')
+        return JSON.stringify(BEFORE)
+      }
+      return ''
+    }
+    const ci = { successfulRunsOnMain: () => ({ kind: 'failed' as const, reason: 'offline', cause: 'unparsed' as const }) }
+    const run = layered(windowRun(read, ci, () => GRAPH, treeText))
+    expect(run.tests).toEqual(layered(selectRun([MODULE_FILES], GRAPH, treeText, undefined, BASE)).tests)
+    expect(run.tests).not.toContain(WIDE_TEST)
+    expect(shown).toContain(`${merged}:${MODULE_FILES}`)
   })
 })
