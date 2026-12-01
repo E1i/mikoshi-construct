@@ -836,6 +836,10 @@ export interface SwitchControl {
   stop: (running: RunningProcess, launch: DetachedLaunch) => Promise<void>
 }
 
+export function keeperHeld(db: DatabaseSync, generation: { head: () => string }, table: ProcessTable): (launch: DetachedLaunch) => boolean {
+  return launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, handedGeneration(generation)(), tableIdentity(table)))
+}
+
 async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLaunch, table: ProcessTable = sampledMachineTable()): Promise<number> {
   const busPath = defaultBusPath()
   const db = openBus(busPath)
@@ -879,7 +883,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     reduce: () => runReducer(cwd),
     journal,
     down: down => recordWorkerDown(db, new Date().toISOString(), down),
-    held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, handedGeneration(generation)(), tableIdentity(table))),
+    held: keeperHeld(db, generation, table),
     now: () => Date.now(),
   })
   const restartJudged = (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(db, RESTART_WHY)) })
