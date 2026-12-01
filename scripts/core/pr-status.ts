@@ -2,10 +2,11 @@ import type { DatabaseSync } from 'node:sqlite'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { appendEvent } from './db.js'
-import { events, lastStatusSetOnHead } from './events-query.js'
-import { CARD_STOPPED, COMMAND_EXECUTED, DECISION_RECORDED, MERGE_DONE, POLICY_DENIED, PR_OPENED, PR_STATUS_REFUSED, PR_STATUS_SET, REVIEW_RECORDED, TASK_LEASED, WITNESS_RECORDED } from './events.js'
+import { events, lastStatusSetOnHead, statusBeforeTheTask } from './events-query.js'
+import { CARD_STOPPED, COMMAND_EXECUTED, DECISION_RECORDED, MERGE_DONE, POLICY_DENIED, PR_OPENED, PR_STATUS_REFUSED, PR_STATUS_SET, REVIEW_RECORDED, TASK_FAILED, TASK_LEASED, TASK_WITHDRAWN, WITNESS_RECORDED } from './events.js'
 import { moveCursor, openCursor } from './node.js'
 import { headOf as headOfPr } from './pr-readings.js'
+import { WITHDRAWN } from './queue.js'
 import { objectOrEmpty } from './stored.js'
 
 export const PREFIX = '[bus:pr-status] '
@@ -14,7 +15,7 @@ export const STATUS_BATCH = 20
 export const STATUS_OFF_FILE = 'pr-status.off'
 export const STATUS_CONTEXT = 'mikoshi'
 export const STATUS_ACTOR = 'worker:status:bus'
-export const STEP_EVENTS = [PR_OPENED, TASK_LEASED, REVIEW_RECORDED, 'card.answered', 'update.done', MERGE_DONE, CARD_STOPPED, WITNESS_RECORDED, DECISION_RECORDED, POLICY_DENIED] as const
+export const STEP_EVENTS = [PR_OPENED, TASK_LEASED, REVIEW_RECORDED, 'card.answered', 'update.done', MERGE_DONE, CARD_STOPPED, WITNESS_RECORDED, DECISION_RECORDED, POLICY_DENIED, TASK_FAILED, TASK_WITHDRAWN] as const
 
 const ALLOW_MERGE_AT = /allow-merge PR #(\d+) at ([0-9a-f]{7,40})(?![0-9a-f])/
 
@@ -106,6 +107,23 @@ export function stepStatusOf(event: StepEvent): StepStatus | null {
   return { pr: event.pr, head, step: step[0], state: step[1] }
 }
 
+function isWithdrawal(event: StepEvent): boolean {
+  return event.type === TASK_WITHDRAWN || (event.type === TASK_FAILED && objectOrEmpty(event.payload).next === WITHDRAWN)
+}
+
+function statusTheWithdrawalRestores(db: DatabaseSync, event: StepEvent): StepStatus | null {
+  const head = headOf(event)
+  const taskKey = objectOrEmpty(event.payload).task_key
+  if (!isWithdrawal(event) || event.pr === null || head === null || typeof taskKey !== 'string')
+    return null
+  const before = statusBeforeTheTask(db, event.pr, head, taskKey)
+  return before === null ? null : { pr: event.pr, head, step: String(before.step), state: before.state as StatusState }
+}
+
+function statusOf(db: DatabaseSync, event: StepEvent): StepStatus | null {
+  return event.type === TASK_WITHDRAWN || event.type === TASK_FAILED ? statusTheWithdrawalRestores(db, event) : stepStatusOf(event)
+}
+
 export function statusFields(status: StepStatus): Record<string, string> {
   return { state: status.state, context: STATUS_CONTEXT, description: `${STATUS_CONTEXT}: ${status.step}` }
 }
@@ -132,7 +150,7 @@ function isWitnessLeaseAfterItsVerdict(db: DatabaseSync, event: StepEvent, statu
 export function setStepStatuses(db: DatabaseSync, post: GitHubPost, now: () => Date = () => new Date(), batch = STATUS_BATCH): StepStatus[] {
   const set: StepStatus[] = []
   for (let event = nextStepAfter(db, openCursor(db, STATUS_CURSOR)); event !== undefined && set.length < batch; event = nextStepAfter(db, event.id)) {
-    const status = stepStatusOf(withPrHead(db, event))
+    const status = statusOf(db, withPrHead(db, event))
     if (status === null || !isOnOpenHead(db, status) || isWitnessLeaseAfterItsVerdict(db, event, status) || isAlreadySet(db, status)) {
       moveCursor(db, STATUS_CURSOR, event.id)
       continue

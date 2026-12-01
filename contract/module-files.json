@@ -857,6 +857,7 @@
     "scripts/tests/core/owner-commands.test.ts",
     "scripts/tests/core/payload-parse-one-home.test.ts",
     "scripts/tests/core/pr-order.test.ts",
+    "scripts/tests/core/pr-status-withdrawn-task.test.ts",
     "scripts/tests/core/projection-stale.test.ts",
     "scripts/tests/core/repo-root.test.ts",
     "scripts/tests/core/run-node-reads-events-stamp.test.ts",
