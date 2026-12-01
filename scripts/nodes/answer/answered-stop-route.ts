@@ -19,3 +19,7 @@ export function answeredStopRoute(stopped: StoppedCard): StopRoute | null {
     return null
   return stopped.openPr === null ? 'launch' : 'answer'
 }
+
+export function relaunchesOnItsAnswer(stopped: StoppedCard): boolean {
+  return answeredStopRoute(stopped) === 'launch'
+}

@@ -50,19 +50,17 @@ export interface DeadEndEvents {
   unmergedDependencies: (card: number) => readonly number[]
 }
 
-export interface StopWaitFacts {
-  closed: boolean
-  byTheOwner: boolean
+export interface StoppedCardFacts {
+  openPr: number | null
+  waits: readonly { closed: boolean, byTheOwner: boolean }[]
 }
 
-export type AnsweredStopRoute = (stopped: { openPr: number | null, waits: readonly StopWaitFacts[] }) => string | null
-
-const RELAUNCH_ROUTE = 'launch'
+export type RelaunchesOnItsAnswer = (stopped: StoppedCardFacts) => boolean
 
 export interface DeadEndParts {
   selecting: Selecting
   events: DeadEndEvents
-  answeredStopRoute?: AnsweredStopRoute
+  relaunchesOnItsAnswer: RelaunchesOnItsAnswer
 }
 
 interface LastEvent {
@@ -111,7 +109,7 @@ export class DeadEnds {
     const now = at.getTime()
     const held = this.cardsUnderAnOpenOwnerWait()
     const unheld = this.parts.events.cardsNobodyHolds(HELD_ELSEWHERE_STATES, DEAD_END_ACTOR)
-      .filter(card => !held.has(card.card) && !this.waitsOnItsLift(card) && !this.lastMoveIsItsOwnRejectedRaise(card) && !this.windowCarriesAnOwnerAnswer(card) && this.answeredRelaunchOf(card) === null)
+      .filter(card => !held.has(card.card) && !this.waitsOnItsLift(card) && !this.lastMoveIsItsOwnRejectedRaise(card) && !this.windowCarriesAnOwnerAnswer(card))
     if (unheld.length === 0)
       return []
     const samples = this.measures.samples()
@@ -159,8 +157,7 @@ export class DeadEnds {
   }
 
   private answeredRelaunchOf(card: UnheldCard): AnsweredRelaunch | null {
-    const route = this.parts.answeredStopRoute
-    if (route === undefined || card.state !== STOPPED_CARD || this.waitsOnItsLift(card))
+    if (card.state !== STOPPED_CARD || this.waitsOnItsLift(card))
       return null
     const stop = ofCard(this.db, card.card, { types: CARD_TURNS, newestFirst: true, limit: 1 })[0]
     if (stop?.type !== CARD_STOPPED)
@@ -169,10 +166,10 @@ export class DeadEnds {
     const admitted = ofCard(this.db, card.card, { types: [CARD_ADMITTED], newestFirst: true }).map(row => row.data).find(data => data !== null && !isBackfill(data))
     if (admitted === undefined || admitted === null)
       return null
-    return route({ openPr, waits: this.waitsAfter(card.card, stop.id) }) === RELAUNCH_ROUTE ? { card: card.card, stop: stop.id, admitted } : null
+    return this.parts.relaunchesOnItsAnswer({ openPr, waits: this.waitsAfter(card.card, stop.id) }) ? { card: card.card, stop: stop.id, admitted } : null
   }
 
-  private waitsAfter(card: number, stop: number): StopWaitFacts[] {
+  private waitsAfter(card: number, stop: number): StoppedCardFacts['waits'] {
     const reduced = new Set<unknown>(closedWaitIds(this.db))
     const closes = events(this.db, { types: [OWNER_WAIT_CLOSED] })
     return ofCard(this.db, card, { types: [OWNER_WAIT_OPENED], since: stop }).map((opened) => {

@@ -12,6 +12,7 @@ import { CARD_ADMITTED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECO
 import { completeTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
 import { cardTransitions, waitLiftsTick } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds } from '../../supervisor/dead-ends.js'
@@ -210,7 +211,7 @@ describe('an owner wait over a card is opened from its current state and closes 
     expect(card.bench.lease()).toBeNull()
 
     reviewPass(card, NEW_HEAD)
-    expect(new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK }).step()).toEqual([])
+    expect(new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK, relaunchesOnItsAnswer }).step()).toEqual([])
     const lifted = swept(card.bench)
 
     expect(lifted).toEqual([expect.stringContaining(`lifted: a new head ${NEW_HEAD} on pull request #${PR}`)])
@@ -224,7 +225,7 @@ describe('an owner wait over a card is opened from its current state and closes 
     openOwnerWait(card.bench.db, card.at(), DEAD_END_ACTOR, { need: 'decision', text: `card #${CARD} is at a dead end`, card: CARD, pr: PR })
     card.bench.tick()
 
-    expect(new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK }).step()).toEqual([])
+    expect(new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK, relaunchesOnItsAnswer }).step()).toEqual([])
     card.bench.tick()
 
     expect(card.waits()).toHaveLength(1)
@@ -312,7 +313,7 @@ describe('a decision is answered unless every merge condition holds on the head 
 
 describe('the dead-end detector closes no owner wait itself: the sweep of wait-lifts is the one closer', () => {
   function deadEndsStep(card: Card): string[] {
-    const lifted = new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK }).step()
+    const lifted = new DeadEnds(card.bench.db, card.bench.clock.now, { selecting: () => [], events: NOBODY_STUCK, relaunchesOnItsAnswer }).step()
     card.bench.tick()
     return lifted
   }

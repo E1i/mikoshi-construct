@@ -10,7 +10,7 @@ import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
-import { answeredStopRoute } from '../../nodes/answer/answered-stop-route.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { busProjections, deadEndEvents, deadEndParts, openComposedBus } from '../../supervisor/composition.js'
 import { ANSWERED_ADMISSION, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
@@ -68,7 +68,7 @@ function placed(db: DatabaseSync, shape: DeadEndShape): void {
     appendEvent(db, { ts: LAST_EVENT_AT, type: event.type, actor: 'netwatch', cardId: shape.card, pr: null, head: null, dedupeKey: `fixture:${shape.card}:${index}`, payload: event.payload, legacy: false })
     last = Number((db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
   })
-  db.prepare('INSERT INTO cards (card_id, state, pr, event_id) VALUES (?, ?, NULL, ?)').run(shape.card, shape.state, last)
+  db.prepare('INSERT OR REPLACE INTO cards (card_id, state, pr, event_id) VALUES (?, ?, NULL, ?)').run(shape.card, shape.state, last)
 }
 
 function alarmsOf(db: DatabaseSync, card: number): string[] {
@@ -102,7 +102,7 @@ describe('a fixture card in each dead-end shape raises the dead-end alarm', () =
   it('a card some node selects with no task to show for it names those nodes in the alarm', () => {
     const db = bus()
     placed(db, DEAD_END_SHAPES['ghost session']!)
-    new DeadEnds(db, () => PAST_THE_ROUND, { selecting: () => ['launch'], events: deadEndEvents(db) }).step()
+    new DeadEnds(db, () => PAST_THE_ROUND, { selecting: () => ['launch'], events: deadEndEvents(db), relaunchesOnItsAnswer }).step()
     expect(alarmsOf(db, 2020)[0]).toContain('the candidates of launch select #2020 as a running card, and none of them holds a live or queued task for it')
   })
 })
@@ -324,10 +324,6 @@ describe('an owner-answered stop with no pull request is admitted again instead 
     appendEvent(db, { ts: LAST_EVENT_AT, type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `fixture:admitted:${card}`, payload: { lane: 'lane-a', contour: 'cheap', depends: [], admission: `fixture-${card}` }, legacy: false })
   }
 
-  function routed(db: DatabaseSync): DeadEnds {
-    return new DeadEnds(db, () => PAST_THE_ROUND, { ...deadEndParts(db), answeredStopRoute })
-  }
-
   function readmissionsOf(db: DatabaseSync, card: number): string[] {
     return (db.prepare(`SELECT json_extract(payload, '$.admission') AS admission FROM events WHERE type = '${CARD_ADMITTED}' AND card_id = ? AND dedupe_key LIKE '${CARD_ADMITTED}:${ANSWERED_ADMISSION}:%'`).all(card) as { admission: string }[]).map(row => row.admission)
   }
@@ -338,11 +334,11 @@ describe('an owner-answered stop with no pull request is admitted again instead 
     placed(db, ANSWERED)
     windowOf(db).ownerAnswers(ANSWERED.card, 'go on with the narrower scope')
 
-    expect(routed(db).step()).toEqual([expect.stringContaining(`${CARD_ADMITTED} #${ANSWERED.card}`)])
+    expect(detector(db).step()).toEqual([expect.stringContaining(`${CARD_ADMITTED} #${ANSWERED.card}`)])
     expect(readmissionsOf(db, ANSWERED.card)).toEqual([expect.stringMatching(new RegExp(`^${ANSWERED_ADMISSION}:\\d+$`))])
     reduced(db)
     expect(db.prepare('SELECT state FROM cards WHERE card_id = ?').get(ANSWERED.card)).toEqual({ state: 'queued' })
-    expect(routed(db).step()).toEqual([])
+    expect(detector(db).step()).toEqual([])
     expect(alarmsOf(db, ANSWERED.card)).toEqual([])
   })
 
@@ -350,16 +346,41 @@ describe('an owner-answered stop with no pull request is admitted again instead 
     const db = bus()
     admitted(db, ANSWERED.card)
     placed(db, ANSWERED)
-    routed(db).step()
+    detector(db).step()
     expect(readmissionsOf(db, ANSWERED.card)).toEqual([])
   })
 
-  it('with no route composed the answered stop stays a dead end', () => {
+  it('the live supervisor parts carry the route, so the composed detector readmits', () => {
+    expect(deadEndParts(bus()).relaunchesOnItsAnswer).toBe(relaunchesOnItsAnswer)
+  })
+
+  it('a wait the bus closed after the stop is no owner answer and readmits nothing', () => {
     const db = bus()
     admitted(db, ANSWERED.card)
     placed(db, ANSWERED)
+    const wait = openOwnerWait(db, LAST_EVENT_AT, 'netwatch', { need: 'decision', text: 'route?', card: ANSWERED.card })
+    appendEvent(db, { ts: LAST_EVENT_AT, type: OWNER_WAIT_CLOSED, actor: 'reducer', cardId: ANSWERED.card, pr: null, head: null, dedupeKey: `fixture:bus-closed:${wait}`, payload: { id: wait, answer: 'the card ended' }, legacy: false })
+    reduced(db)
+    detector(db).step()
+    expect(readmissionsOf(db, ANSWERED.card)).toEqual([])
+  })
+
+  it('an owner answer to a wait opened before the stop readmits nothing', () => {
+    const db = bus()
+    admitted(db, ANSWERED.card)
     windowOf(db).ownerAnswers(ANSWERED.card, 'go on')
-    expect(detector(db).step()).toHaveLength(1)
+    placed(db, ANSWERED)
+    detector(db).step()
+    expect(readmissionsOf(db, ANSWERED.card)).toEqual([])
+  })
+
+  it('a card turn after the stop takes the route away even when a later wait is answered', () => {
+    const db = bus()
+    admitted(db, ANSWERED.card)
+    placed(db, ANSWERED)
+    appendEvent(db, { ts: LAST_EVENT_AT, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: ANSWERED.card, pr: null, head: null, dedupeKey: `fixture:started-after-stop:${ANSWERED.card}`, payload: { session: 'after-the-stop' }, legacy: false })
+    windowOf(db).ownerAnswers(ANSWERED.card, 'go on')
+    detector(db).step()
     expect(readmissionsOf(db, ANSWERED.card)).toEqual([])
   })
 
@@ -369,7 +390,7 @@ describe('an owner-answered stop with no pull request is admitted again instead 
     placed(db, ANSWERED)
     windowOf(db).ownerAnswers(ANSWERED.card, 'go on')
     db.prepare('INSERT INTO prs (pr, card_id, state, event_id) VALUES (?, ?, ?, 1)').run(4243, ANSWERED.card, 'open')
-    routed(db).step()
+    detector(db).step()
     expect(readmissionsOf(db, ANSWERED.card)).toEqual([])
   })
 })
