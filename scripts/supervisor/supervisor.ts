@@ -750,9 +750,8 @@ export interface SupervisingParts {
 }
 
 function replacedBy(head: string, started: BgResult): { lines: string[], replaced: boolean } {
-  if (started.exitCode === 0)
-    return { replaced: true, lines: [...started.stdout, ...started.stderr, `${PREFIX}the supervisor ran the code it started with; a fresh supervisor runs on ${head} and this one exits`] }
-  return { replaced: false, lines: [...started.stdout, ...started.stderr, `${PREFIX}the supervisor could not start a fresh supervisor on ${head}; it keeps running the code it started with and retries on the next tick`] }
+  const replaced = started.exitCode === 0
+  return { replaced, lines: [...started.stdout, ...started.stderr, replaced ? `${PREFIX}the supervisor ran the code it started with; a fresh supervisor runs on ${head} and this one exits` : `${PREFIX}the supervisor could not start a fresh supervisor on ${head}; it keeps running the code it started with and retries on the next tick`] }
 }
 
 export async function superviseUntilReplaced(parts: SupervisingParts): Promise<void> {
@@ -836,9 +835,7 @@ export interface SwitchControl {
   stop: (running: RunningProcess, launch: DetachedLaunch) => Promise<void>
 }
 
-export function keeperHeld(db: DatabaseSync, generation: { head: () => string }, table: ProcessTable): (launch: DetachedLaunch) => boolean {
-  return launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, handedGeneration(generation)(), tableIdentity(table)))
-}
+export const keeperHeld = (db: DatabaseSync, generation: { head: () => string }, table: ProcessTable) => (launch: DetachedLaunch): boolean => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, handedGeneration(generation)(), tableIdentity(table)))
 
 async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLaunch, table: ProcessTable = sampledMachineTable()): Promise<number> {
   const busPath = defaultBusPath()
@@ -886,13 +883,12 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     held: keeperHeld(db, generation, table),
     now: () => Date.now(),
   })
-  const restartJudged = (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(db, RESTART_WHY)) })
   console.log(`${PREFIX}supervising the bus processes over ${busPath}: a main.advanced or a move of the local ${LOCAL_MAIN_REF} restarts, once ${cwd} holds it, each bus process whose code it changed, and this supervisor when its own code changed, and each tick starts a switched-on worker that is not running and stops a switched-off one that is`)
   try {
     await superviseUntilReplaced({
       supervisor,
       keeper,
-      judge: new LivenessJudge(db, () => Date.now(), () => expectedRunning(db, wanted()), restartJudged, { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
+      judge: new LivenessJudge(db, () => Date.now(), () => expectedRunning(db, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(db, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
       windowEnds: new WindowSessionEnds(db, cwd, () => Date.now(), PREFIX),
       windowSubagents: new WindowSubagentTick(db, cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd),
