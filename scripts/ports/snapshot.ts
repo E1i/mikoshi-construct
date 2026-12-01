@@ -84,7 +84,7 @@ export const MERGEABLE_OF_STATE: Record<string, Mergeable> = {
 
 const VERDICT_OF_STATE: Record<string, VerdictOnHead> = { success: 'pass', failure: 'changes' }
 
-interface Pull {
+export interface Pull {
   number: number
   state: string
   draft?: boolean
@@ -195,7 +195,7 @@ function openPrOf(meter: Meter, pull: Pull, requiredCheck: string, recordedPaths
   }
 }
 
-function closedPrOf(pull: Pull): ClosedPr {
+export function closedPrOf(pull: Pull): ClosedPr {
   const merged = pull.merged === true
   return {
     pr: pull.number,

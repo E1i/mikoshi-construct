@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { DeliveredEvent, DeliveredFacts } from './delivered-close.js'
+import type { ClosedPr, Pull } from '../ports/snapshot.js'
+import type { DeliveredFacts } from './delivered-close.js'
 import type { CardBodiesBus } from './requests/context.js'
 import type { GitHub, StoredEvent } from './requests/reach.js'
 import type { RequestOutcome, RequestPayload, RequestTools } from './requests/request.js'
@@ -11,12 +12,12 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { cardBodyLanes, heldCardOf, unclosedDecisionWaitWithText } from '../core/card-readings.js'
 import { unanswered } from '../core/events-query.js'
-import { PR_CLOSED } from '../core/events.js'
 import { WINDOW_ACTOR } from '../core/node.js'
-import { closedKey } from '../core/observations.js'
+import { prClosed, reopeningOf } from '../core/observations.js'
 import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, MERGED_PR_STATE } from './delivered-close.js'
 import { RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
@@ -110,14 +111,14 @@ export class WindowRequests {
     const ask = { request, cardId, pr, reason, actor: this.context.actorOf(request), ts: this.context.now() }
     const onGitHub = this.context.observed(pr) === undefined ? pullOnGitHub(this.context.gitHub, pr) : null
     const verdict = deliveredClose(ask, this.deliveredFacts(cardId, pr, onGitHub))
-    if (verdict.done) {
-      const unrecordedMerge = onGitHub?.state === MERGED_PR_STATE ? [mergeTheBusDidNotRecord(ask, onGitHub)] : []
-      inTransaction(this.db, () => {
-        for (const event of [...unrecordedMerge, ...verdict.events])
-          appendEvent(this.db, event)
-      })
-    }
-    return { kind: verdict.done ? 'done' : 'refused', request, detail: verdict.why }
+    if (!verdict.done)
+      return { kind: 'refused', request, detail: verdict.why }
+    const unrecordedClose = onGitHub?.closed == null ? [] : [prClosed(ask.ts, onGitHub.closed, reopeningOf(this.db)(pr))]
+    inTransaction(this.db, () => {
+      for (const event of [...unrecordedClose, ...verdict.events])
+        appendEvent(this.db, event)
+    })
+    return { kind: 'done', request, detail: `${verdict.why}${ownerOfTheDelivery(cardId, onGitHub?.closed ?? null)}` }
   }
 
   private deliveredFacts(cardId: number, pr: number, onGitHub: PullOnGitHub | null): DeliveredFacts {
@@ -138,51 +139,35 @@ export class WindowRequests {
   }
 }
 
-interface MergeOnGitHub {
-  branch?: string
-  commit?: string
-  merged_by?: string
-  merged_at?: string
-}
-
 interface PullOnGitHub {
   state: string
-  merge: MergeOnGitHub
+  closed: ClosedPr | null
 }
 
-function textOf(value: unknown): string | null {
-  return typeof value === 'string' && value !== '' ? value : null
-}
+const PULL_READ = 200
 
-interface PullReading {
-  state?: unknown
-  merged?: unknown
-  merge_commit_sha?: unknown
-  merged_by?: { login?: unknown } | null
-  merged_at?: unknown
-  head?: { ref?: unknown } | null
-}
-
-function mergeReadingOf(pull: PullReading): MergeOnGitHub {
-  const fields = { branch: textOf(pull.head?.ref), commit: textOf(pull.merge_commit_sha), merged_by: textOf(pull.merged_by?.login), merged_at: textOf(pull.merged_at) }
-  return Object.fromEntries(Object.entries(fields).filter(field => field[1] !== null)) as MergeOnGitHub
+function isPull(body: unknown): body is Pull {
+  const pull = body as Partial<Pull> | null
+  return typeof pull?.state === 'string' && typeof pull.number === 'number' && typeof pull.head === 'object' && pull.head !== null
 }
 
 function pullOnGitHub(gitHub: GitHub, pr: number): PullOnGitHub | null {
   try {
     const read = gitHub(`repos/{owner}/{repo}/pulls/${pr}`)
-    const pull = read.body as PullReading | null
-    if (read.status !== 200 || pull === null || typeof pull.state !== 'string')
+    if (read.status !== PULL_READ || !isPull(read.body))
       return null
-    return pull.merged === true ? { state: MERGED_PR_STATE, merge: mergeReadingOf(pull) } : { state: pull.state, merge: {} }
+    if (read.body.state !== 'closed')
+      return { state: read.body.state, closed: null }
+    const closed = closedPrOf(read.body)
+    return { state: closed.merged ? MERGED_PR_STATE : read.body.state, closed }
   }
   catch {
     return null
   }
 }
 
-function mergeTheBusDidNotRecord(ask: { cardId: number, pr: number, actor: string, ts: string }, onGitHub: PullOnGitHub): DeliveredEvent {
-  return { ts: ask.ts, type: PR_CLOSED, actor: ask.actor, cardId: ask.cardId, pr: ask.pr, head: null, dedupeKey: closedKey(ask.pr, null), payload: { merged: true, ...onGitHub.merge }, legacy: false }
+function ownerOfTheDelivery(cardId: number, closed: ClosedPr | null): string {
+  return closed?.cardId == null || closed.cardId === cardId ? '' : `; PR #${closed.pr} is the PR of card #${closed.cardId}, which keeps it`
 }
 
 function dependentsOf(db: DatabaseSync, cardId: number): number[] {
