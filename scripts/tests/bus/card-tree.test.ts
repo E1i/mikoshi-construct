@@ -1,7 +1,8 @@
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
+import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { ReadyTree, TreeDeps } from '../../ports/worktree.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -13,7 +14,8 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { importJournal } from '../../intake/import.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { cardlessTreeName, cardlessTreeOf, cardTreeOf, gitCardTrees, realCardTrees } from '../../ports/card-tree.js'
+import { cardlessTreeName, cardlessTreeOf, cardTreeOf, CardTreeRefused, gitCardTrees, realCardTrees } from '../../ports/card-tree.js'
+import { packagesStayBrokenAfterRecreateLine } from '../../ports/prepare-tree.js'
 import { cutTree, taskWorktree } from '../../ports/worktree.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -369,5 +371,80 @@ describe('the card tree', () => {
     expect(String(round.denials[0]?.detail)).toMatch(detail)
     expect(String(round.denials[0]?.detail)).toContain(round.head)
     round.close()
+  })
+})
+
+describe('the card tree the answer node takes has whole packages, or the card stops naming it', () => {
+  const PRUNED = 'ERR_PNPM_ENOENT'
+
+  function brokenUntil(fixedBy: 'restore' | 'recreate' | 'never', calls: string[]): CardTreeTools {
+    let whole = false
+    return {
+      home: '/worktrees',
+      exists: () => true,
+      branchOf: () => BRANCH,
+      bringTo: () => {},
+      recreate: (worktree, branch) => {
+        calls.push(`recreate ${worktree} ${branch}`)
+        whole = fixedBy === 'recreate'
+      },
+      packages: {
+        whole: () => whole,
+        restore: (worktree) => {
+          calls.push(`restore ${worktree}`)
+          whole = fixedBy === 'restore'
+          return whole ? null : PRUNED
+        },
+        discard: (worktree, branch) => {
+          calls.push(`discard ${worktree} ${branch}`)
+        },
+      },
+    }
+  }
+
+  function openCard(): Bench {
+    const bench = mergeBench()
+    bench.gitHub.open({ number: 1099, review: 'failure', ref: BRANCH, head: sha('2') })
+    bench.tick()
+    return bench
+  }
+
+  it('a tree the card session start recorded is repaired before the answer takes it', () => {
+    const bench = openCard()
+    const recorded = '/recorded/mc-1199'
+    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: 1199, pr: null, head: null, dedupeKey: `${CARD_STARTED}:1199`, payload: { session: SESSION, worktree: recorded, branch: BRANCH, base: sha('1') }, legacy: false })
+    const calls: string[] = []
+    expect(cardTreeOf(bench.db, 1199, brokenUntil('restore', calls))).toMatchObject({ worktree: recorded, branch: BRANCH })
+    expect(calls).toEqual([`restore ${recorded}`])
+    bench.close()
+  })
+
+  it('a tree found by its pull request is recreated when the reinstall cannot restore it', () => {
+    const bench = openCard()
+    const worktree = taskWorktree('/worktrees', '1199')
+    const calls: string[] = []
+    cardTreeOf(bench.db, 1199, brokenUntil('recreate', calls))
+    expect(calls).toEqual([`restore ${worktree}`, `discard ${worktree} ${BRANCH}`, `recreate ${worktree} ${BRANCH}`])
+    bench.close()
+  })
+
+  it('a tree still broken after it was recreated is a CardTreeRefused naming the tree', () => {
+    const bench = openCard()
+    const worktree = taskWorktree('/worktrees', '1199')
+    expect(() => cardTreeOf(bench.db, 1199, brokenUntil('never', []))).toThrow(CardTreeRefused)
+    expect(() => cardTreeOf(bench.db, 1199, brokenUntil('never', []))).toThrow(packagesStayBrokenAfterRecreateLine(worktree, BRANCH, PRUNED))
+    bench.close()
+  })
+
+  it('the git and the real card tree tools carry the package check over the store', () => {
+    const tree = mkdtempSync(path.join(tmpdir(), 'card-tree-packages-'))
+    writeFileSync(path.join(tree, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n')
+    writeFileSync(path.join(tree, 'package.json'), JSON.stringify({ name: 'a-tree', dependencies: { citty: '^0.1.0' } }))
+    mkdirSync(path.join(tree, 'node_modules', 'citty'), { recursive: true })
+    const packages = gitCardTrees('/repo', '/worktrees', () => {}).packages!
+    const before = packages.whole(tree)
+    writeFileSync(path.join(tree, 'node_modules', 'citty', 'package.json'), '{"name":"citty"}')
+    expect({ before, after: packages.whole(tree), real: realCardTrees().packages !== undefined }).toEqual({ before: false, after: true, real: true })
+    rmSync(tree, { recursive: true, force: true })
   })
 })

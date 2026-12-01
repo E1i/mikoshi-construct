@@ -90,7 +90,7 @@ describe('the invocation of a card session', () => {
     for (const role of CARD_ROLES) {
       const { args } = clientInvocation(claudeClient, specOf({ role }))
       expect(args[args.indexOf('--setting-sources') + 1], role).toBe('project,local')
-      expect(settingsOf(clientInvocation(claudeClient, specOf({ role }))).sandbox, role).toEqual({ ...CARD_SESSION_SANDBOX, excludedCommands: [PROCESS_TABLE_COMMAND] })
+      expect(settingsOf(clientInvocation(claudeClient, specOf({ role }))).sandbox, role).toEqual({ ...CARD_SESSION_SANDBOX, excludedCommands: [PROCESS_TABLE_COMMAND], filesystem: { denyWrite: ['/tree/node_modules'] } })
     }
     expect(clientInvocation(claudeClient, specOf({ role: 'review', policy: CLIENT_DEFAULT })).args).not.toContain('--setting-sources')
   })

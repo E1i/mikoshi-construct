@@ -15,7 +15,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { realStarterPorts } from '../../nodes/launch/launch-root.js'
-import { lacksItsPackages, PREPARE_TREE, prepareTree } from '../../ports/prepare-tree.js'
+import { lacksItsPackages, packagesStayBrokenAfterRebuildLine, PREPARE_TREE, prepareTree, TreePackagesBroken } from '../../ports/prepare-tree.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -45,8 +45,10 @@ function root(): string {
 function treeIn(dir: string, locked: boolean): string {
   const tree = path.join(dir, `mc-${CARD}`)
   mkdirSync(tree)
-  if (locked)
+  if (locked) {
     writeFileSync(path.join(tree, LOCKFILE), 'lockfileVersion: 9.0\n')
+    mkdirSync(path.join(tree, 'node_modules'))
+  }
   return tree
 }
 
@@ -68,7 +70,7 @@ describe('the launch worker', () => {
     expect(existsSync(spawn.log)).toBe(true)
   })
 
-  it('a card session still starts when the install fails, and the worker says why', () => {
+  it('a card session on a tree whose packages are whole still starts when the install fails, and the worker says why', () => {
     const dir = root()
     const tree = treeIn(dir, true)
     const spawn = sessionSpawn(tree, dir)
@@ -87,7 +89,6 @@ describe('the launch worker', () => {
   function lockedTree(dir: string): string {
     const tree = treeIn(dir, true)
     writeFileSync(path.join(tree, 'package.json'), JSON.stringify({ name: 'a-tree', dependencies: { citty: '^0.1.0' }, devDependencies: { vitest: '^1.0.0' } }))
-    mkdirSync(path.join(tree, 'node_modules'))
     writeFileSync(path.join(tree, 'node_modules', '.modules.yaml'), 'layoutVersion: 5\n')
     return tree
   }
@@ -99,7 +100,10 @@ describe('the launch worker', () => {
 
   function preparedArgs(tree: string): (readonly string[])[] {
     const runs: (readonly string[])[] = []
-    prepareTree(tree, (_tree, args) => runs.push(args))
+    try {
+      prepareTree(tree, (_tree, args) => runs.push(args))
+    }
+    catch {}
     return runs
   }
 
@@ -110,6 +114,37 @@ describe('the launch worker', () => {
 
     expect(lacksItsPackages(tree)).toBe(true)
     expect(preparedArgs(tree)).toEqual([[...PREPARE_TREE.slice(1), '--force']])
+  })
+
+  it('a launch on a tree the reinstall cannot restore rebuilds its node_modules from nothing, and starts once the rebuild restores it', () => {
+    const dir = root()
+    const tree = lockedTree(dir)
+    installed(tree, 'citty')
+    const spawn = sessionSpawn(tree, dir)
+    const runs: string[] = []
+    const ports = realStarterPorts(claudeClient, dir, {}, '', () => 'u', () => null, () => [], null, path.join(dir, 'bus.db'), (each) => {
+      runs.push(existsSync(path.join(each, 'node_modules')) ? 'over' : 'from-nothing')
+      if (!existsSync(path.join(each, 'node_modules'))) {
+        installed(each, 'citty')
+        installed(each, 'vitest')
+      }
+    })
+
+    ports.spawnDetached(spawn)
+
+    expect({ runs, started: existsSync(spawn.log), lacks: lacksItsPackages(tree) }).toEqual({ runs: ['over', 'from-nothing'], started: true, lacks: false })
+  })
+
+  it('a launch on a tree still broken after the rebuild starts no session and names the tree', () => {
+    const dir = root()
+    const tree = lockedTree(dir)
+    installed(tree, 'citty')
+    const spawn = sessionSpawn(tree, dir)
+    const ports = realStarterPorts(claudeClient, dir, {}, '', () => 'u', () => null, () => [], null, path.join(dir, 'bus.db'), () => {})
+
+    expect(() => ports.spawnDetached(spawn)).toThrow(TreePackagesBroken)
+    expect(() => ports.spawnDetached(spawn)).toThrow(packagesStayBrokenAfterRebuildLine(tree, null))
+    expect(existsSync(spawn.log)).toBe(false)
   })
 
   it('a tree whose packages are present is prepared with the plain frozen install', () => {

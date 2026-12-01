@@ -10,9 +10,10 @@ import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STOPPED } from '../../core/events.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
+import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { recordedPid, recordedPidLives, sessionLifeIn } from '../../supervisor/recorded-worker.js'
+import { liveThenStored, recordedPid, recordedPidLives, sessionLifeIn } from '../../supervisor/recorded-worker.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
 const RECORDED_PID = 4242
@@ -102,5 +103,20 @@ describe('the recorded worker pid', () => {
     expect(sessionLifeIn(table)('abc')).toBe('live')
     expect(sessionLifeIn(table)('xyz')).toBe('dead')
     expect(sessionLifeIn({ ...table, snapshot: () => ({ readable: false, reason: 'ps refused' }) })('abc')).toBe('unknown')
+  })
+})
+
+describe('the start reads the live process table and falls back to the snapshot only when ps is refused', () => {
+  const live = { pid: 1, ppid: 0, pgid: 1, started: 'Tue Dec  1 10:00:00 2026', command: 'live' }
+  const stored = { ...live, pid: 2, command: 'stored' }
+
+  it('a readable live table wins over the snapshot, so a process started after the last snapshot is seen', () => {
+    expect(liveThenStored(new InMemoryProcessTable({ rows: [live] }), new InMemoryProcessTable({ rows: [stored] })).snapshot()).toEqual({ readable: true, rows: [live] })
+  })
+
+  it('a refused ps reads the snapshot, and with neither it reports the reason of the snapshot', () => {
+    const refused = new InMemoryProcessTable({ rows: { unreadable: 'spawnSync ps EPERM' } })
+    expect(liveThenStored(refused, new InMemoryProcessTable({ rows: [stored] })).snapshot()).toEqual({ readable: true, rows: [stored] })
+    expect(liveThenStored(refused, new InMemoryProcessTable({ rows: { unreadable: 'no process snapshot' } })).snapshot()).toEqual({ readable: false, reason: 'no process snapshot' })
   })
 })
