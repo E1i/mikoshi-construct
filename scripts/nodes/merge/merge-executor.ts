@@ -13,7 +13,7 @@ import { loadCompositionModels } from '../../composition/files.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { cardHoldOf, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { closedWaitIds } from '../../core/card-readings.js'
-import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, SHARD_USED } from '../../core/events.js'
+import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, SHARD_USED } from '../../core/events.js'
 import { ofPr } from '../../core/pr-readings.js'
 import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -67,7 +67,13 @@ export type MergeCommand = 'merge' | 'publish' | typeof GATE_BUS_COMMAND
 
 type GateBusWrite = CommandResult & { text?: string }
 
-type MergedHow = 'merged' | 'recovered'
+type MergedHow = 'merged' | 'recovered' | 'outside'
+
+const FOUND_MERGED: Record<Exclude<MergedHow, 'merged'>, string> = { recovered: 'by an interrupted merge', outside: 'outside the bus' }
+
+type RaiseSubject = Pick<Lease, 'taskKey' | 'pr' | 'head' | 'actor'> & { cardId: number | null, leaseGen?: number }
+
+export interface MergedOutside { pr: number, cardId: number | null, commit: string }
 
 export type NewBusTestFiles = (commit: string) => readonly string[] | null
 
@@ -221,7 +227,7 @@ export class MergeExecutor {
       const spent = policy.rule === 'owner_under_shard' ? checked.shard : null
       if (checked.mergedCommit !== null) {
         this.allowed(lease, verdict.rule)
-        this.gateBusRaisedAt(lease, checked.mergedCommit, checked.facts, 'recovered')
+        this.gateBusRaisedAt(lease, checked.mergedCommit, checked.facts.patched, 'recovered')
         return this.finished(lease, checked.mergedCommit, verdict.rule, spent)
       }
       const locked = this.versionLock(lease)
@@ -469,19 +475,25 @@ export class MergeExecutor {
       return this.denied(lease, { kind: 'technical', reason: 'stale_head', detail: `GitHub answered ${response.status}: the head of #${lease.pr} is no longer ${lease.head}` })
     if (response.status !== 200 || !isFullSha(commit))
       return this.denied(lease, { kind: 'technical', reason: 'github_error', detail: `GitHub answered ${response.status} to the merge of #${lease.pr}` })
-    this.gateBusRaisedAt(lease, commit, facts, 'merged')
+    this.gateBusRaisedAt(lease, commit, facts.patched, 'merged')
     return this.finished(lease, commit, rule, spent, witnessBase)
   }
 
-  private gateBusRaisedAt(lease: Lease, commit: string, facts: MergeFacts, how: MergedHow): void {
-    if (this.parts.newBusTestFiles === undefined || !facts.patched.some(addsATestFile))
+  raiseAfterAMergeOutside(merged: MergedOutside): void {
+    const subject: RaiseSubject = { taskKey: `${PR_CLOSED}:${merged.pr}`, cardId: merged.cardId, pr: merged.pr, head: null, actor: this.parts.bus.queueActor }
+    const patched = patchedFiles(new Meter(this.parts.gitHub, () => this.parts.clock().getTime()), merged.pr)
+    this.gateBusRaisedAt(subject, merged.commit, patched, 'outside')
+  }
+
+  private gateBusRaisedAt(lease: RaiseSubject, commit: string, patched: readonly PatchedFile[], how: MergedHow): void {
+    if (this.parts.newBusTestFiles === undefined || !patched.some(addsATestFile))
       return
-    if (how === 'recovered') {
+    if (how !== 'merged') {
       const already = this.gateBusRaisedBefore(lease)
       if (already === true)
         return
       if (already === null) {
-        this.gateBusAlarm(lease, `#${lease.pr} was found merged as ${commit} by an interrupted merge, and whether ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was raised for it could not be read, so it was not raised`)
+        this.gateBusAlarm(lease, `#${lease.pr} was found merged as ${commit} ${FOUND_MERGED[how]}, and whether ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was raised for it could not be read, so it was not raised`)
         return
       }
     }
@@ -490,7 +502,7 @@ export class MergeExecutor {
       this.gateBusAlarm(lease, `#${lease.pr} merged as ${commit}, and the new bus-reaching test files of ${commit} could not be measured, so ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was not raised`)
       return
     }
-    const raise = gateBusRaiseAtMerge(measured, facts.patched.find(file => file.filename === GATE_BUS_RECORD)?.patch)
+    const raise = gateBusRaiseAtMerge(measured, patched.find(file => file.filename === GATE_BUS_RECORD)?.patch)
     if (raise === null)
       return
     const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
@@ -502,7 +514,7 @@ export class MergeExecutor {
       this.gateBusAlarm(lease, `#${lease.pr} merged as ${commit}, and ${GATE_BUS_RECORD} on ${MAIN_BRANCH} was not raised by ${raise.by} for ${raise.files.join(', ')}`)
   }
 
-  private gateBusRaisedBefore(lease: Lease): boolean | null {
+  private gateBusRaisedBefore(lease: RaiseSubject): boolean | null {
     try {
       const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
       const commits = meter.get(`${REPO}/commits?path=${GATE_BUS_RECORD}&sha=${MAIN_BRANCH}&per_page=${OPEN_PULLS_PAGE}`)
@@ -516,11 +528,11 @@ export class MergeExecutor {
     }
   }
 
-  private gateBusAlarm(lease: Lease, detail: string): void {
+  private gateBusAlarm(lease: RaiseSubject, detail: string): void {
     this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: BOARD_ALARM, actor: this.parts.bus.queueActor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${lease.taskKey}:${GATE_BUS_COMMAND}`, payload: { task_key: lease.taskKey, reason: GATE_BUS_COMMAND, detail }, legacy: false })
   }
 
-  private gateBusWrittenOn(lease: Lease, meter: Meter, ref: string, raise: GateBusRaise): GateBusWrite {
+  private gateBusWrittenOn(lease: RaiseSubject, meter: Meter, ref: string, raise: GateBusRaise): GateBusWrite {
     try {
       const recorded = meter.get(`${REPO}/contents/${GATE_BUS_RECORD}?ref=${ref}`) as { content?: string, sha?: string }
       const raised = typeof recorded.content === 'string' ? gateBusRaisedOn(Buffer.from(recorded.content, 'base64').toString('utf8'), raise) : null
@@ -543,8 +555,9 @@ export class MergeExecutor {
     this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: POLICY_ALLOWED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_ALLOWED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'merge', rule, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false })
   }
 
-  private executed(lease: Lease, command: MergeCommand, result: GateBusWrite): void {
-    this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: COMMAND_EXECUTED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${COMMAND_EXECUTED}:${lease.taskKey}:${lease.leaseGen}:${command}`, payload: { command, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...result }, legacy: false })
+  private executed(lease: RaiseSubject, command: MergeCommand, result: GateBusWrite): void {
+    const generation = lease.leaseGen === undefined ? '' : `:${lease.leaseGen}`
+    this.parts.bus.appendEvent(this.parts.db, { ts: this.ts(), type: COMMAND_EXECUTED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${COMMAND_EXECUTED}:${lease.taskKey}${generation}:${command}`, payload: { command, task_key: lease.taskKey, ...(lease.leaseGen === undefined ? {} : { lease_gen: lease.leaseGen }), ...result }, legacy: false })
   }
 
   private used(lease: Lease, commit: string, shard: string): BusEventDraft {
