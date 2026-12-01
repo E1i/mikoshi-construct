@@ -1237,7 +1237,7 @@
     "scripts/tests/supervisor/retire-generation-bound.test.ts",
     "scripts/tests/supervisor/retire-previous-generation-workers.test.ts",
     "scripts/tests/supervisor/review-drain-slots.test.ts",
-    "scripts/tests/supervisor/review-stall.test.ts",
+    "scripts/tests/supervisor/review-lease-names-its-session.test.ts",
     "scripts/tests/supervisor/round-expected-unit.test.ts",
     "scripts/tests/supervisor/same-generation-holder-is-no-handover.test.ts",
     "scripts/tests/supervisor/shard-term.test.ts",
