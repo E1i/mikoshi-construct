@@ -6708,13 +6708,14 @@
           "mainAdvanced": "(ts: string, main: MainHead): BusEvent",
           "observationsOf": "(ts: string, snapshot: Snapshot, previousOf: PreviousObservationOf, reopening: ReopeningOf = () => null): BusEvent[]",
           "pollLine": "(poll: Poll): string",
-          "prClosed": "(ts: string, closed: ClosedPr, reopening: number | null = null): BusEvent",
           "prObserved": "(ts: string, open: OpenPr, previous: PreviousObservation | null): BusEvent",
           "releaseRun": "(ts: string, sha: string, releases: ReleaseRuns): BusEvent | null",
           "watchTheNetwork": "(requiredCheck: () => string, once: boolean, history: PrHistory): Promise<number>"
         },
         "language": "technology",
-        "reexports": [],
+        "reexports": [
+          "prClosed"
+        ],
         "technologyWords": [
           "database",
           "git"
@@ -6923,6 +6924,7 @@
           "PULL_FILES_PAGES"
         ],
         "functions": {
+          "closedPrOf": "(pull: Pull): ClosedPr",
           "requiredCheckOf": "(readAttachRecord: AttachRecordReader, root: string = watchedRoot()): string",
           "takeSnapshot": "(meter: Meter, known: number[], lastMain: string | null, requiredCheck = REQUIRED_CHECK, recordedPathsOf: RecordedPathsOf = () => null): Snapshot",
           "touchesMechanics": "(files: string[]): boolean",
@@ -6944,6 +6946,7 @@
           "MainHead": "interface MainHead { sha: string; touchesMechanics: boolean; changed?: ChangedPaths; ci?: string; }",
           "Mergeable": "type Mergeable = 'clean' | 'behind' | 'dirty' | 'blocked'",
           "OpenPr": "interface OpenPr { pr: number; cardId: number | null; base: string; head: string; branch: string | null; mergeable: Mergeable; ciFields: CiObservation; cancelledChecks?: string[]; verdictOnHead: VerdictOnHead | null; autoMerge: boolean; draft: boolean; bodySha: string; changed?: ChangedPaths; }",
+          "Pull": "interface Pull { number: number; state: string; draft?: boolean; body?: string | null; merged?: boolean; merge_commit_sha?: string | null; merged_by?: { login?: string; } | null; merged_at?: string | null; mergeable_state?: string; auto_merge?: unknown; base: { ref: string; }; head: { sha: string; ref?: string; }; }",
           "RecordedPathsOf": "type RecordedPathsOf = (pr: number, head: string) => ChangedPaths | null",
           "Snapshot": "interface Snapshot { open: OpenPr[]; closed: ClosedPr[]; unsettled: number[]; main: MainHead | null; }",
           "VerdictOnHead": "type VerdictOnHead = 'pass' | 'changes'"
