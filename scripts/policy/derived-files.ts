@@ -78,6 +78,17 @@ export function removesEntriesOnly(before: string | null, after: string | null):
   return unmatched(is, was).length === 0
 }
 
+const LIST_ENTRY_LINE = /^([+-])\s*"(?<entry>[^"]+)",?\s*$/
+
+export function listEntriesAddedBy(patch: string): string[] {
+  const entries = (sign: string): string[] => patch.split('\n').flatMap((line) => {
+    const matched = LIST_ENTRY_LINE.exec(line)
+    return matched?.[1] === sign ? [matched.groups!.entry!] : []
+  })
+  const removed = new Set(entries('-'))
+  return entries('+').filter(entry => !removed.has(entry))
+}
+
 function unmatched(entries: readonly string[], among: readonly string[]): string[] {
   const left = [...among]
   return entries.filter((entry) => {
@@ -201,101 +212,13 @@ function valuesAllowedFor(row: string, text: string): number[] {
   return values
 }
 
-export const GATE_BUS_ROW = 'gate:bus'
-const WITNESS_GROWTH_DECISION = 'D-883'
-const GROWTH_BY = /^ \+(\d+)\b/
-const TEST_FILE_IN_RUN = /(?<![\w./-])((?:[\w-]+\/)*[\w.-]+\.test\.m?ts)(?![\w.-])/g
-
-export interface WitnessGrowthFacts {
-  underAShard: boolean
-  witnessRuns: readonly string[]
-  added: (file: string) => boolean
-}
-
-export function witnessTestFilesOf(runs: readonly string[]): string[] {
-  return [...new Set(runs.flatMap(run => [...run.matchAll(TEST_FILE_IN_RUN)].map(match => match[1]!)))]
-}
-
-export function newWitnessFilesOf(facts: WitnessGrowthFacts): string[] {
-  return facts.underAShard ? witnessTestFilesOf(facts.witnessRuns).filter(facts.added) : []
-}
-
-export const GATE_BUS_RECORD = 'contract/ratchet.json'
-const GATE_BUS_LINE = new RegExp(`^([+-])\\s*"${GATE_BUS_ROW}":\\s*(\\d+),?\\s*$`)
-
-export function gateBusCarriedBy(ratchetPatch: string | undefined): number {
-  const sides = new Map((ratchetPatch ?? '').split('\n').flatMap((line) => {
-    const matched = GATE_BUS_LINE.exec(line)
-    return matched === null ? [] : [[matched[1]!, Number(matched[2])] as const]
-  }))
-  const [held, now] = [sides.get('-'), sides.get('+')]
-  return held === undefined || now === undefined ? 0 : Math.max(0, now - held)
-}
-
-export interface GateBusRaise {
-  by: number
-  files: string[]
-}
-
-export function gateBusRaiseAtMerge(newBusTestFiles: readonly string[], ratchetPatch: string | undefined): GateBusRaise | null {
-  const files = [...newBusTestFiles]
-  const by = files.length - gateBusCarriedBy(ratchetPatch)
-  return by > 0 ? { by, files } : null
-}
-
-export interface GateBusRaised {
-  text: string
-  from: number
-  to: number
-}
-
-export function gateBusRaisedOn(recorded: string, raise: GateBusRaise): GateBusRaised | null {
-  const parsed = parsedOrNull(recorded)
-  const from = isRecord(parsed) ? parsed[GATE_BUS_ROW] : undefined
-  if (!isRecord(parsed) || typeof from !== 'number')
-    return null
-  const numbers: Record<string, unknown> = { ...parsed, [GATE_BUS_ROW]: from + raise.by }
-  const text = `${JSON.stringify(Object.fromEntries(Object.keys(numbers).sort().map(key => [key, numbers[key]])), null, 2)}\n`
-  return { text, from, to: from + raise.by }
-}
-
-export function gateBusRaiseMark(pr: number | null): string {
-  return `at the merge of #${pr ?? '?'} under ${WITNESS_GROWTH_DECISION}`
-}
-
-export function gateBusRaiseMessage(pr: number | null, raised: GateBusRaised, raise: GateBusRaise): string {
-  return `ratchet: ${GATE_BUS_ROW} ${raised.from} → ${raised.to} ${gateBusRaiseMark(pr)}, one per new bus-reaching test file: ${raise.files.join(', ')}`
-}
-
-export function witnessGrowthAllowances(facts: WitnessGrowthFacts): string[] {
-  const files = newWitnessFilesOf(facts)
-  return files.length === 0 ? [] : [`${GATE_BUS_ROW} +${files.length} under ${WITNESS_GROWTH_DECISION}, one per new witness file: ${files.join(', ')}`]
-}
-
-function growthAllowedFor(text: string): number[] {
-  const values: number[] = []
-  for (let at = text.indexOf(GATE_BUS_ROW); at !== -1; at = text.indexOf(GATE_BUS_ROW, at + 1)) {
-    const value = at > 0 && ROW_CHARACTER.test(text[at - 1]!) ? undefined : GROWTH_BY.exec(text.slice(at + GATE_BUS_ROW.length))?.[1]
-    if (value !== undefined)
-      values.push(Number(value))
-  }
-  return values
-}
-
-function allowedAsWitnessGrowth(row: string, held: string | undefined, grownTo: string | undefined, allowances: readonly string[]): boolean {
-  if (row !== GATE_BUS_ROW || held === undefined || grownTo === undefined)
-    return false
-  const growth = Number(grownTo) - Number(held)
-  return allowances.some(text => growthAllowedFor(text).some(allowed => growth <= allowed))
-}
-
 export function allowedEntry(entry: string, allowances: readonly string[]): boolean {
   const measured = MEASURED_ROW.exec(entry)
   if (measured === null)
     return allowances.some(text => text.includes(entry))
-  const [, row, held, grownTo, newAt] = measured as unknown as [string, string, string | undefined, string | undefined, string | undefined]
+  const [, row, , grownTo, newAt] = measured as unknown as [string, string, string | undefined, string | undefined, string | undefined]
   const value = Number(grownTo ?? newAt)
-  return allowances.some(text => valuesAllowedFor(row, text).some(allowed => value <= allowed)) || allowedAsWitnessGrowth(row, held, grownTo, allowances)
+  return allowances.some(text => valuesAllowedFor(row, text).some(allowed => value <= allowed))
 }
 
 export function unallowedGrowth(grown: readonly GrownDerived[], allowances: readonly string[]): GrownDerived[] {
