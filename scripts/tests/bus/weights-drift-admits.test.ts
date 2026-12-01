@@ -85,6 +85,7 @@ function fixture(world: World): { bench: MergeBench, launchDir: string, watch: (
   const gitHub = gitHubAt(TABLE, world.history)
   const watch = (): WeightsDriftWatch => new WeightsDriftWatch({
     latestRuns: () => ({ kind: 'read', value: world.runs.map(databaseId => ({ databaseId, headSha: HEAD })) }),
+    shards: () => ({ kind: 'ran' }),
     measure: run => driftOfRun(downloadOf(world), gitHub, run),
     ledger: new BusWeightsRecompute({ db: bench.db, gitHub, hand: (cardId, file, text) => handFile(launchDir, cardId, file, text), clock: bench.clock.now }),
   })

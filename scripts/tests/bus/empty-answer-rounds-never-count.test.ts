@@ -7,13 +7,15 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUESTION_OWNER, REVIEW_ROUNDS_SPENT } from '../../core/events.js'
+import { closedWaitIds, openOwnerWaits } from '../../core/card-readings.js'
+import { appendEvent, openBusWait } from '../../core/db.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT } from '../../core/events.js'
 import { REVIEW_ROUNDS } from '../../core/identifiers.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { EMPTY_ROUND_LIFTS } from '../../nodes/answer/duties/source.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
@@ -40,7 +42,12 @@ interface Card {
   lease: () => Lease | null
 }
 
-function cardWhoseAnswersLeaveNothing(): Card {
+interface QuestionStop {
+  head: string
+  pushedByItsAnswer: boolean
+}
+
+function cardWhoseAnswersLeaveNothing(question?: QuestionStop): Card {
   const made = mergeBench()
   benches.push(made)
   const trees = mkdtempSync(path.join(tmpdir(), 'bus-empty-answer-'))
@@ -51,10 +58,14 @@ function cardWhoseAnswersLeaveNothing(): Card {
   const text = `card: #${CARD} card-${CARD} [implement/construct/M/cheap/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
   appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
   appendEvent(made.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
-  appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: 'question.agent', detail: `a question on card #${CARD}` }, legacy: false })
+  if (question?.pushedByItsAnswer === true)
+    appendEvent(made.db, { ts, type: CARD_ANSWERED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: sha('d'), dedupeKey: `${CARD_ANSWERED}:${CARD}:fix`, payload: { session: SESSION, worktree, source: 'changes', from: sha('d'), to: question.head }, legacy: false })
+  const stopHead = question?.head ?? null
+  const stopDetail = question === undefined ? `a question on card #${CARD}` : `the fix is pushed on ${question.head}; nothing is left to answer on card #${CARD}`
+  appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: stopHead, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_AGENT, detail: stopDetail }, legacy: false })
   made.tick()
   const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
-  queueTask(made.db, ts, { queue: 'answer', cardId: CARD, stop })
+  queueTask(made.db, ts, { queue: 'answer', cardId: CARD, stop, ...(question === undefined ? {} : { head: question.head }) })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
   const answerer: Answerer = async () => ({ session: SESSION, resumed: true, before: HEAD, after: HEAD, owner: null })
   const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
@@ -83,5 +94,47 @@ describe('empty answer rounds never count toward the review round limit', () => 
     expect(eventsOf(card.made.db, CARD_STOPPED).map(each => each.reason)).not.toContain(QUESTION_OWNER)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
     expect(eventsOf(card.made.db, REVIEW_ROUNDS_SPENT)).toEqual([])
+  })
+})
+
+async function anEmptyRoundThenTheNext(card: Card): Promise<unknown[]> {
+  const empty = await card.executor.answer(card.lease()!)
+  card.made.tick()
+  const next = await card.executor.answer(card.lease()!)
+  card.made.tick()
+  return [empty, next]
+}
+
+const EMPTY_ROUND_THEN_WITHDRAWN = [
+  expect.objectContaining({ kind: 'denied', denial: expect.objectContaining({ reason: 'left_nothing' }) as unknown, next: 'queued' }),
+  expect.objectContaining({ kind: 'denied', denial: expect.objectContaining({ reason: 'nothing_to_answer' }) as unknown, next: 'withdrawn' }),
+]
+
+describe('a question.agent stop after an empty round', () => {
+  it('a question stop on a head its own answer pushed opens no owner wait', async () => {
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, pushedByItsAnswer: true })
+
+    expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
+    expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
+    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toEqual([])
+  })
+
+  it('a question stop on a head its own answer pushed closes the empty-round wait standing on it', async () => {
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, pushedByItsAnswer: true })
+    const text = `card #${CARD} waits for the owner: an answer round after its ${QUESTION_AGENT} stop left nothing, so no answer round runs until a decision bound to the card, an amend or a new head`
+    const standing = openBusWait(card.made.db, closedWaitIds(card.made.db), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text, card: CARD, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } })
+    card.made.tick()
+
+    expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
+    expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED)).toMatchObject([{ id: standing, answer: expect.stringContaining('the owner holds no question') as unknown }])
+    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toEqual([])
+  })
+
+  it('a question stop on a head no answer pushed still waits for a decision', async () => {
+    const card = cardWhoseAnswersLeaveNothing({ head: HEAD, pushedByItsAnswer: false })
+
+    expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
+    expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`card #${CARD} waits for the owner`) as unknown, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } }])
+    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 })
