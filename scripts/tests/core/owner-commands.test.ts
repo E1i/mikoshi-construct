@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
-import { ADMIT_COMMAND, constructCommand, isOwnerMoveRequest, npxConstructCommand, OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, pnpmCommand, QUALITY_COMMAND } from '../../core/owner-commands.js'
+import { ADMIT_COMMAND, constructCommand, isOwnerMoveRequest, movingRefRefusal, npxConstructCommand, OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, pnpmCommand, QUALITY_COMMAND } from '../../core/owner-commands.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { isRequestKind, requestOf, USAGE } from '../../window/window-requests.js'
 
@@ -85,6 +85,16 @@ describe('the owner of owner commands', () => {
     expect(ownerMoveRequestOf('owner.requeue', ['owner.requeue'])).toBeNull()
     expect(USAGE).toContain(ownerMoveUsage())
     expect(isOwnerMoveRequest('takeover')).toBe(false)
+  })
+
+  it('refuses the first witness whose command names origin/main and passes one pinned at HEAD', () => {
+    const pinned = { criterion: 'diff against the base', command: 'git diff --quiet HEAD' }
+    const moving = { criterion: 'diff against main', command: 'git diff --quiet origin/main' }
+    expect(movingRefRefusal([pinned])).toBeNull()
+    expect(movingRefRefusal([pinned, moving])).toBe('witness "diff against main" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base')
+    const alsoMoving = { criterion: 'log against main', command: 'git log origin/main..HEAD' }
+    expect(movingRefRefusal([pinned, moving, alsoMoving])).toContain('witness "diff against main"')
+    expect(movingRefRefusal([{ criterion: 'a branch', command: 'git log origin/mainline' }])).toBeNull()
   })
 
   it('is the owner the factory contract names', () => {
