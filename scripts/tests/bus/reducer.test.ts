@@ -1,4 +1,5 @@
 import type { BusEvent } from '../../core/db.js'
+import type { CardLife } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -15,7 +16,7 @@ import { RED_CI } from '../../core/order/turn.js'
 import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
 import { WATERMARKS } from '../../core/watermark.js'
 import { recordFall } from '../../ladder/supervise.js'
-import { droppedDependencyWaitAsk, droppedDependencyWaitText } from '../../nodes/launch/launch-candidates.js'
+import { waitOnDroppedDependencies } from '../../nodes/launch/launch-candidates.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-cli.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { recordDecision } from '../../policy/decisions/index.js'
@@ -885,21 +886,22 @@ describe('the reducer of the owner_waits projection', () => {
 
   it('every producer of an owner wait names an owner action the reducer accepts', () => {
     const redRelease = event(RELEASE_RUN, { payload: { run_id: 41, sha: MAIN, conclusion: 'failure', failed_step: 'publish', verdict: RED_RELEASE, steps: [] } })
-    const db = busWith(redRelease, event(MAIN_ADVANCED, { payload: { sha: MAIN, ci: RED_CI } }))
+    const db = busWith(redRelease, event(MAIN_ADVANCED, { payload: { sha: MAIN, ci: RED_CI } }), event('card.dropped', { actor: 'owner', cardId: 2450, payload: { lane: 'dropped' } }))
     const ts = '2026-10-09T12:00:00.000Z'
     const released = [...openReleaseWaits(db, ts), ...openRedMainWaits(db, ts)].map(line => line.slice(0, line.indexOf(':')))
+    waitOnDroppedDependencies(db, [{ cardId: 2449, depends: [2450] } as CardLife], { ts, actor: 'worker:launch:s1' })
     const opened = [
       ...released,
       openOwnerWait(db, ts, HEAL_ACTOR, healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(2448, 'the derived growth of pull request #2063')),
       openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(null, 'the derived growth of a tree with no card')),
-      openOwnerWait(db, ts, 'worker:launch:s1', droppedDependencyWaitAsk(2449, droppedDependencyWaitText(2449, 2450))),
       openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end')),
       openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2452, 905, 'card #2452 is at a dead end')),
     ]
     reduce(db, 'pending', busProjections())
 
     expect(released).toHaveLength(2)
+    expect(waits(db).filter(wait => wait.card_id === 2449)).toHaveLength(1)
     expect(rejections(db).map(row => String((row.payload as { reason?: string }).reason)).filter(reason => reason.includes('names no owner action'))).toEqual([])
     expect(opened.filter(id => !waits(db).some(wait => wait.id === id))).toEqual([])
     db.close()
