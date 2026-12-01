@@ -35,7 +35,6 @@ const SECOND_PARENT = 'HEAD^2'
 const GATED_MODULE = 'bus'
 const GATE_TREES = [...SOURCE_TREES, 'tests']
 const TEST_FILE = /\.test\.m?ts$/
-const ADDED = 'A'
 
 export type SpecReader = (tree: string) => ModuleGraphSpec
 
@@ -59,6 +58,10 @@ export const GATE_PREFIX = 'gate:'
 export const RATCHET_RECORD = 'contract/ratchet.json'
 
 export const GATE_BUS_KEY = `${GATE_PREFIX}${GATED_MODULE}`
+
+export const BUS_ADAPTER_SUITE = 'contract/bus-adapter-suite.json'
+
+export const BUS_FAKE = 'scripts/tests/bus/bus-fake.ts'
 
 export type RatchetNumbers = Record<string, number>
 
@@ -97,11 +100,48 @@ function reachedBackFrom(seeds: readonly string[], importers: ReadonlyMap<string
   return reached
 }
 
-function gatedTestFiles(root: string, spec: ModuleGraphSpec, module: string): string[] {
+function testFilesReaching(root: string, spec: ModuleGraphSpec, module: string): string[] {
   const files = sourceFiles(root, GATE_TREES.filter(tree => existsSync(path.join(root, tree))))
   const code = files.filter(isCodeFile)
   const reached = reachedBackFrom(code.filter(file => ownerOf(spec, file).includes(module)), importersOf(root, files, code))
   return code.filter(file => TEST_FILE.test(file) && reached.has(file))
+}
+
+export function adapterSuiteOf(root: string): string[] {
+  const file = path.join(root, BUS_ADAPTER_SUITE)
+  if (!existsSync(file))
+    return []
+  const listed = JSON.parse(readFileSync(file, 'utf8')) as unknown
+  if (!Array.isArray(listed) || !listed.every(entry => typeof entry === 'string'))
+    throw new Error(`${BUS_ADAPTER_SUITE} is not a list of test file paths`)
+  return listed as string[]
+}
+
+function gatedTestFiles(root: string, spec: ModuleGraphSpec, module: string): string[] {
+  const suite = new Set(module === GATED_MODULE ? adapterSuiteOf(root) : [])
+  return testFilesReaching(root, spec, module).filter(file => !suite.has(file))
+}
+
+export function adapterSuiteBreaks(root: string, spec: ModuleGraphSpec = MODULE_GRAPH): string[] {
+  const listed = adapterSuiteOf(root)
+  if (listed.length === 0)
+    return []
+  const reaching = new Set(testFilesReaching(root, spec, GATED_MODULE))
+  const twice = listed.filter((file, at) => listed.indexOf(file) !== at)
+  return [
+    ...twice.map(file => `${BUS_ADAPTER_SUITE} lists ${file} more than once`),
+    ...listed.filter(file => !twice.includes(file)).flatMap((file) => {
+      if (!existsSync(path.join(root, file)))
+        return [`${BUS_ADAPTER_SUITE} lists ${file}, which does not exist: take it out of the adapter-contract suite`]
+      return reaching.has(file) ? [] : [`${BUS_ADAPTER_SUITE} lists ${file}, which does not reach the bus core: take it out of the adapter-contract suite`]
+    }),
+  ]
+}
+
+export function gateGrowthCause(files: readonly string[]): string {
+  const one = files.length <= 1
+  const which = files.length === 0 ? 'a test file' : `the test file${one ? '' : 's'} ${files.join(', ')}`
+  return `${which} ${one ? 'reaches' : 'reach'} the bus core outside the adapter-contract suite ${BUS_ADAPTER_SUITE}: write ${one ? 'it' : 'them'} on the bus fake ${BUS_FAKE}. ${GATE_BUS_KEY} only falls; a test that needs the real SQLite joins the suite only by the owner's decision`
 }
 
 export function gateNumbers(root: string, spec: ModuleGraphSpec = MODULE_GRAPH, module: string = GATED_MODULE): RatchetNumbers {
@@ -112,21 +152,22 @@ export function generateNumbers(root: string, threshold: number): RatchetNumbers
   return { [THRESHOLD_KEY]: threshold, [LINE_SCOPE_KEY]: 1, ...overlapNumbers(overlapsSection(findSites(root))), ...bigFileNumbers(root, threshold), ...lawGapNumbers(), ...boundaryNumbers(boundaryReport(root).violations), ...gateNumbers(root) }
 }
 
-function beyondMoved(key: string, moved: number, growth: number): string {
-  if (moved === 0)
-    return ''
-  return key === GATE_BUS_KEY ? `, ${growth - moved} beyond the ${moved} new bus witness files the merge raises it by` : `, ${growth - moved} beyond the ${moved} edges an ownership move carries`
+function beyondMoved(moved: number, growth: number): string {
+  return moved === 0 ? '' : `, ${growth - moved} beyond the ${moved} edges an ownership move carries`
 }
 
-export function ratchetBreaks(recorded: RatchetNumbers, generated: RatchetNumbers, movedByOwnership: ReadonlyMap<string, number> = new Map()): string[] {
+export function ratchetBreaks(recorded: RatchetNumbers, generated: RatchetNumbers, movedByOwnership: ReadonlyMap<string, number> = new Map(), causes: ReadonlyMap<string, string> = new Map()): string[] {
   const keys = [...new Set([...Object.keys(recorded), ...Object.keys(generated)])].sort()
   return keys.flatMap((key) => {
     const [held, now] = [recorded[key] ?? 0, generated[key] ?? 0]
-    const moved = movedByOwnership.get(key) ?? 0
+    const moved = key === GATE_BUS_KEY ? 0 : movedByOwnership.get(key) ?? 0
     if (now > held && now - held <= moved)
       return []
+    const cause = causes.get(key)
+    if (now > held && cause !== undefined)
+      return [`${key} grew from ${held} to ${now}: ${cause}`]
     if (now > held)
-      return [`${key} grew from ${held} to ${now}${beyondMoved(key, moved, now - held)}: raising it is a change of ${RATCHET_RECORD} that carries the owner's decision`]
+      return [`${key} grew from ${held} to ${now}${beyondMoved(moved, now - held)}: raising it is a change of ${RATCHET_RECORD} that carries the owner's decision`]
     if (now < held)
       return [`${key} went down from ${held} to ${now}: lower it in ${RATCHET_RECORD} in this pull request`]
     return []
@@ -220,46 +261,31 @@ function gateBase(root: string, sources: BaseSources): string {
   return base === commitOf(root, 'HEAD', git) ? commitOf(root, FIRST_PARENT, git) ?? base : base
 }
 
-function addedIn(root: string, range: readonly string[], git: GitRunner): string[] {
-  const listed = git.readOrNull(root, ['diff', '--name-status', '-M', ...range], TIMED_LISTING)
-  if (listed === null)
-    throw new Error(`the bus gate cannot list the files added over ${range.join('..')} within ${GIT_TIMEOUT_MS / 1000}s: the base is not in this clone or git did not answer, so the new bus witness files are not counted — fetch the base, or check out with fetch-depth 2 in CI`)
-  const rows = listed.split('\n').map(line => line.split('\t'))
-  return rows.filter(([status, file]) => status === ADDED && file !== undefined).map(([, file]) => file!)
-}
-
-export function addedSince(root: string, base: string, git: GitRunner = processGit): Set<string> {
-  const untracked = (git.readOrNull(root, ['ls-files', '--others', '--exclude-standard'], TIMED_LISTING) ?? '').split('\n')
-  return new Set([...addedIn(root, [base], git), ...untracked.filter(file => file !== '')])
-}
-
-function busTestsAmong(gated: readonly string[], added: ReadonlySet<string>): string[] {
-  return gated.filter(file => added.has(file))
-}
-
-export function newBusTestFiles(root: string, sources: MoveSources = {}): string[] {
-  return busTestsAmong(gatedTestFiles(root, sources.headSpec ?? MODULE_GRAPH, GATED_MODULE), addedSince(root, gateBase(root, sources), sources.git ?? processGit))
-}
-
-export function newBusTestFilesAt(root: string, commit: string, sources: MoveSources = {}): string[] {
-  const git = sources.git ?? processGit
-  const tree = treeAt(root, commit, git)
+export function busTestFilesGainedOverBase(root: string, sources: MoveSources = {}): string[] {
+  const tree = treeAt(root, gateBase(root, sources), sources.git ?? processGit)
   try {
-    return busTestsAmong(gatedTestFiles(tree, (sources.readSpec ?? specInTree)(tree), GATED_MODULE), new Set(addedIn(root, [`${commit}^1`, commit], git)))
+    const before = new Set(gatedTestFiles(tree, (sources.readSpec ?? specInTree)(tree), GATED_MODULE))
+    return gatedTestFiles(root, sources.headSpec ?? MODULE_GRAPH, GATED_MODULE).filter(file => !before.has(file))
   }
   finally {
     rmSync(tree, { recursive: true, force: true })
   }
 }
 
-export function gateGrowthCarriedByMerge(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources = {}): MovedEdges {
+function gateGrowthCauses(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources): Map<string, string> {
   if ((generated[GATE_BUS_KEY] ?? 0) <= (recorded[GATE_BUS_KEY] ?? 0))
     return new Map()
-  return new Map([[GATE_BUS_KEY, newBusTestFiles(root, sources).length]])
+  try {
+    return new Map([[GATE_BUS_KEY, gateGrowthCause(busTestFilesGainedOverBase(root, sources))]])
+  }
+  catch (error) {
+    return new Map([[GATE_BUS_KEY, `${gateGrowthCause([])}; the files themselves are not named, because the base could not be read: ${error instanceof Error ? error.message : String(error)}`]])
+  }
 }
 
 export function checkRatchet(root: string, recorded: RatchetNumbers, generated: RatchetNumbers, sources: MoveSources = {}): string[] {
-  return ratchetBreaks(recorded, generated, new Map([...ownershipMoves(root, grownBoundaryRows(recorded, generated), sources), ...gateGrowthCarriedByMerge(root, recorded, generated, sources)]))
+  const moved = ownershipMoves(root, grownBoundaryRows(recorded, generated), sources)
+  return [...ratchetBreaks(recorded, generated, moved, gateGrowthCauses(root, recorded, generated, sources)), ...adapterSuiteBreaks(root, sources.headSpec ?? MODULE_GRAPH)]
 }
 
 export function readRatchet(root: string): RatchetNumbers {
@@ -277,12 +303,5 @@ export function renderRatchet(numbers: RatchetNumbers): string {
   return `${JSON.stringify(Object.fromEntries(Object.keys(numbers).sort().map(key => [key, numbers[key]!])), null, 2)}\n`
 }
 
-const NEW_BUS_TEST_FILES_FLAG = '--new-bus-test-files'
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const measured = process.argv.indexOf(NEW_BUS_TEST_FILES_FLAG)
-  if (measured !== -1)
-    process.stdout.write(`${JSON.stringify(newBusTestFilesAt(REPO_ROOT, process.argv[measured + 1] ?? 'HEAD'))}\n`)
-  else
-    writeFileSync(path.join(REPO_ROOT, RATCHET_RECORD), renderRatchet(generateNumbers(REPO_ROOT, thresholdOf(readRatchet(REPO_ROOT)))))
-}
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
+  writeFileSync(path.join(REPO_ROOT, RATCHET_RECORD), renderRatchet(generateNumbers(REPO_ROOT, thresholdOf(readRatchet(REPO_ROOT)))))
