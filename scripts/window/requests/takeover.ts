@@ -5,10 +5,12 @@ import { byId, latest } from '../../core/events-query.js'
 import * as prs from '../../core/pr-readings.js'
 import * as tasks from '../../core/tasks-query.js'
 import { windowSessionEndGround } from '../window-session-end.js'
-import { appendEvent, CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, cardIdOf, inTransaction, OPEN_OWNER_STOP_OF_CARD, openPrOfCard, OWNER, ownerHoldGround, WITNESS_RECORDED } from './reach.js'
-import { TAKEOVER_AFTER_MINUTES, text } from './request.js'
+import { appendEvent, CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, cardIdOf, identityOfRow, inTransaction, OPEN_OWNER_STOP_OF_CARD, openPrOfCard, OWNER, ownerHoldGround, withdrawTaskWithin, WITNESS_RECORDED } from './reach.js'
+import { launchNobodyTookOf, TAKEOVER_AFTER_MINUTES, text } from './request.js'
 
 const MS_PER_MINUTE = 60_000
+
+export const TAKEN_OVER = 'the window took the card over before any launch node leased its launch task'
 
 const MOVING_QUEUES: ReadonlySet<string> = new Set(['answer', 'launch'])
 const MOVING_TURNS = [CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED]
@@ -29,6 +31,9 @@ function lastMoveOf(db: DatabaseSync, cardId: number): string | null {
 
 function noRouteGround(context: RequestContext, cardId: number): { named: string } | string {
   const { db } = context
+  const untaken = launchNobodyTookOf(db, cardId)
+  if (untaken !== null)
+    return { named: `its only route is the launch task ${untaken.task_key}, which no launch node ever leased; the takeover withdraws it` }
   const turn = context.latestTurn(cardId)
   const stop = db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as { id: number } | undefined
   if (stop !== undefined && stop.id === turn?.id)
@@ -63,7 +68,10 @@ export function takeover(context: RequestContext, request: number, payload: Requ
   const actor = owner ? OWNER : context.actorOf(request)
   const pr = openPrOfCard(db, cardId)
   const headTaken = pr === null ? null : context.observed(pr)?.head ?? null
+  const untaken = owner ? null : launchNobodyTookOf(db, cardId)
   inTransaction(db, () => {
+    if (untaken !== null)
+      withdrawTaskWithin(db, ts, identityOfRow({ ...untaken, queue: 'launch' }), TAKEN_OVER)
     appendEvent(db, { ts, type: CARD_HELD, actor, cardId, pr: null, head: headTaken, dedupeKey: `${CARD_HELD}:request-${request}`, payload: { request, reason, takeover: true }, legacy: false })
     appendEvent(db, { ts, type: CARD_TAKEOVER, actor, cardId, pr: null, head: null, dedupeKey: `${CARD_TAKEOVER}:request-${request}`, payload: { request, reason, ground: ground.named }, legacy: false })
   })

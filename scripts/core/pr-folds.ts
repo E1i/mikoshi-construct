@@ -107,10 +107,17 @@ function prObserved(db: DatabaseSync, event: StoredEvent, parts: PrFoldParts): v
   `).run(pr, cardId, base, head, mergeable, ci, verdict, autoMerge ? 1 : 0, draft ? 1 : 0, event.id, bodySha)
 }
 
+function mergeOfAnUnobservedPr(db: DatabaseSync, event: StoredEvent, parts: PrFoldParts): PrRow | undefined {
+  const pr = requiredPr(event)
+  const cardId = event.card_id ?? cardOfPr(db, pr) ?? parts.cardOfBranch(db, payloadOf(event).branch)
+  db.prepare(`INSERT INTO prs (pr, card_id, state, event_id) VALUES (?, ?, 'open', ?)`).run(pr, cardId, event.id)
+  return prRow(db, pr)
+}
+
 function prClosed(db: DatabaseSync, event: StoredEvent, parts: PrFoldParts): void {
   const pr = requiredPr(event)
   const merged = boolean(payloadOf(event), 'merged')
-  const known = prRow(db, pr) ?? reject(`pr ${pr} was never observed`)
+  const known = prRow(db, pr) ?? (merged ? mergeOfAnUnobservedPr(db, event, parts) : undefined) ?? reject(`pr ${pr} was never observed`)
   if (known.state === 'merged')
     reject(`pr ${pr} is already merged`)
   db.prepare('UPDATE prs SET state = ?, event_id = ? WHERE pr = ?').run(merged ? 'merged' : 'closed', event.id, pr)

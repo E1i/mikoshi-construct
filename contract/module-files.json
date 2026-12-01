@@ -525,6 +525,7 @@
     "scripts/tests/bus/merge-requeue.test.ts",
     "scripts/tests/bus/merge-spares-live-answer.test.ts",
     "scripts/tests/bus/merged-card-end.test.ts",
+    "scripts/tests/bus/merged-card-gets-no-launch.test.ts",
     "scripts/tests/bus/meter.test.ts",
     "scripts/tests/bus/mutate.test.ts",
     "scripts/tests/bus/net-watch-bench.ts",
