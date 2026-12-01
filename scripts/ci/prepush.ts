@@ -19,15 +19,17 @@ import { testFoldersOfLayers } from '../cli/check-catalog.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
 import { cardBodyText } from '../core/card-bodies.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
+import { events } from '../core/events-query.js'
+import { GATE_RUN } from '../core/events.js'
 import { readLayerMap } from '../core/layer-map.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { openDatabase } from '../core/sqlite.js'
 import { withinTouches } from '../policy/touch-scope.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
-import { branchCardRuns } from './card-runs.js'
+import { appendBusEvent, branchCardRuns, NoBusFile } from './card-runs.js'
 import { processMutationGate } from './gate-mutations.js'
-import { GATE_RUN_SPOOL, modeOfArgs, recordGateRun, sourceOf, touchesModuleFiles } from './gate-runs.js'
+import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, modeOfArgs, sourceOf, spooledGateRuns, spoolGateRun, touchesModuleFiles, verdictOfCode, workingTreeHash } from './gate-runs.js'
 import { isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sessionRun, touchesShared } from './layers.js'
 import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
@@ -285,7 +287,7 @@ export interface Suite {
   record?: (ran: GateOutcome) => void
 }
 
-export type GateOutcome = Pick<GateRun, 'mode' | 'reason' | 'seconds' | 'tests'>
+export type GateOutcome = Pick<GateRun, 'mode' | 'reason' | 'seconds' | 'tests' | 'verdict'>
 
 export async function testStep(selection: Selection, suite: Suite): Promise<number> {
   const { changed, run, why } = selection
@@ -393,8 +395,77 @@ function sandboxLiveness(): Stale[] | null {
   return traced === null ? null : staleInSandbox(SANDBOX_FAILING, traced.outcomes, traced.traced)
 }
 
-export function gateRecorder(round: string | null, head: string, card: BranchCard | null, record: (run: GateRun) => void): (ran: GateOutcome) => void {
-  return ran => record({ ...ran, source: sourceOf(round), round: round ?? head, card: card?.card ?? null, moduleFiles: touchesModuleFiles(card?.touches ?? []) })
+export function gateRecorder(round: string | null, head: string, card: BranchCard | null, record: (run: GateRun) => void, tree: string | null = null): (ran: GateOutcome) => void {
+  return ran => record({ ...ran, source: sourceOf(round), round: round ?? head, card: card?.card ?? null, moduleFiles: touchesModuleFiles(card?.touches ?? []), tree })
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function drainGateRuns(spool: string, busPath?: string): number {
+  const waiting = spooledGateRuns(spool)
+  for (const event of waiting)
+    appendBusEvent(event, busPath)
+  dropSpool(spool)
+  return waiting.length
+}
+
+function drainedNote(spool: string | null, busPath: string | undefined): string {
+  if (spool === null)
+    return ''
+  try {
+    const drained = drainGateRuns(spool, busPath)
+    return drained === 0 ? '' : `; ${drained} earlier run${drained === 1 ? '' : 's'} kept in ${GATE_RUN_SPOOL} recorded with it`
+  }
+  catch (error) {
+    return `; the runs kept in ${GATE_RUN_SPOOL} stay there (${messageOf(error)})`
+  }
+}
+
+export function recordGateRun(run: GateRun, ts: string, busPath?: string, spool: string | null = null): string {
+  const event = gateRunEvent(run, ts)
+  try {
+    appendBusEvent(event, busPath)
+    return `prepush: ${GATE_RUN} recorded on the bus — ${run.source}, ${run.mode}, ${run.seconds} s${drainedNote(spool, busPath)}`
+  }
+  catch (error) {
+    if (error instanceof NoBusFile)
+      return `prepush: ${GATE_RUN} not recorded, no bus is reachable from here: ${JSON.stringify(event.payload)}`
+    const why = `the bus took no write (${messageOf(error)})`
+    if (spool === null)
+      return `prepush: ${GATE_RUN} not recorded, ${why}: ${JSON.stringify(event.payload)}`
+    spoolGateRun(spool, event)
+    return `prepush: ${GATE_RUN} kept in ${GATE_RUN_SPOOL}, ${why}; the launch or answer node drains it into the bus when the session ends, or the next run that can write the bus records it: ${JSON.stringify(event.payload)}`
+  }
+}
+
+export function busGateRunPayloads(cardId: number | null, busPath: string = defaultBusPath()): unknown[] {
+  if (cardId === null || !existsSync(busPath))
+    return []
+  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+  try {
+    return events(db, { card: cardId, types: [GATE_RUN] }).map(row => row.data)
+  }
+  finally {
+    db.close()
+  }
+}
+
+function drainedBeforeReading(worktree: string, busPath: string | undefined): void {
+  try {
+    drainGateRuns(path.join(worktree, GATE_RUN_SPOOL), busPath)
+  }
+  catch {}
+}
+
+export function greenGateOfCard(worktree: string, cardId: number | null, busPath?: string): string | null {
+  drainedBeforeReading(worktree, busPath)
+  return greenGateOn(worktree, () => busGateRunPayloads(cardId, busPath))
+}
+
+export function recordedGreenLine(tree: string): string {
+  return `prepush: green — a green gate is already recorded on this tree (${tree}); the gate does not run again on the same tree, and the push may go.`
 }
 
 export function sessionRecord(log: (line: string) => void, root: string = REPO_ROOT, busPath?: string): (run: GateRun) => void {
@@ -417,6 +488,8 @@ export interface PrepushParts {
   busPath?: string
   map?: LayerMap
   mutations?: (changed: readonly string[], graph: Graph, witnesses: readonly string[]) => Promise<MutationGate>
+  tree?: () => string | null
+  recordedGreen?: (tree: string, card: BranchCard | null) => boolean
 }
 
 export async function mutationStep(changed: readonly string[], graph: Graph, card: BranchCard | null, parts: Pick<PrepushParts, 'mutations' | 'log'>): Promise<number> {
@@ -461,9 +534,39 @@ export async function prepush(parts: PrepushParts): Promise<number> {
       return linted.code
     }
   }
-  const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.busPath))
-  const tested = await testStep(selection, { ...parts.suite, log: parts.log, record })
-  return tested === 0 ? mutationStep(selection.changed, graph, card, parts) : tested
+  const tree = treeOf(parts)
+  if (tree !== null && recordedGreenOn(parts, tree, card)) {
+    parts.log(recordedGreenLine(tree))
+    return 0
+  }
+  const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.busPath), tree)
+  const ran: GateOutcome[] = []
+  const tested = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) })
+  const code = tested === 0 ? await mutationStep(selection.changed, graph, card, parts) : tested
+  ran.forEach(outcome => record({ ...outcome, verdict: verdictOfCode(code) }))
+  return code
+}
+
+function treeOf(parts: Pick<PrepushParts, 'tree'>): string | null {
+  try {
+    return parts.tree?.() ?? null
+  }
+  catch {
+    return null
+  }
+}
+
+function recordedGreenOn(parts: Pick<PrepushParts, 'recordedGreen'>, tree: string, card: BranchCard | null): boolean {
+  try {
+    return parts.recordedGreen?.(tree, card) ?? false
+  }
+  catch {
+    return false
+  }
+}
+
+export function recordedGreenOfTree(busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
+  return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, busPath), tree)
 }
 
 export function processParts(queue: Queue): PrepushParts {
@@ -480,5 +583,7 @@ export function processParts(queue: Queue): PrepushParts {
     log: line => console.log(line),
     root: REPO_ROOT,
     mutations: (changed, graph, witnesses) => processMutationGate(changed, graph, witnesses, readTest, REPO_ROOT),
+    tree: () => workingTreeHash(REPO_ROOT),
+    recordedGreen: recordedGreenOfTree(),
   }
 }
