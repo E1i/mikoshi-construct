@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { OwnerWaitAsk } from '../core/db.js'
 import type { EventPayload } from '../core/events.js'
 import type { Projections } from '../core/reducer.js'
 import type { BgResult, DetachedLaunch } from './bg.js'
@@ -336,12 +337,16 @@ export function healQuestion(busPath: string, failure: string, backup: string | 
   return `question: the bus ${busPath} was not healed (${failure}); its nodes stay stopped${backup === null ? '' : ` and the backup is kept in ${backup}`}. Decide how to repair it by hand (never .recover, it can lose events), then remove ${flag} so the supervisor starts the nodes again`
 }
 
-function recordHeld(busPath: string, at: string, failure: string, backup: string | null, question: string): string[] {
+export function healWaitAsk(question: string, flag: string): OwnerWaitAsk {
+  return { need: 'decision', text: question, command: `rm ${flag}` }
+}
+
+function recordHeld(busPath: string, at: string, failure: string, backup: string | null, question: string, flag: string): string[] {
   let live: DatabaseSync | null = null
   try {
     live = openDatabase(busPath, { timeout: BUSY_TIMEOUT_MS })
     appendEvent(live, { ts: at, type: BUS_HEAL_HELD, actor: HEAL_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BUS_HEAL_HELD}:${at}`, payload: { failure, backup }, legacy: false })
-    openOwnerWait(live, at, HEAL_ACTOR, { need: 'decision', text: question, lift: OWNER_ANSWER_LIFT })
+    openOwnerWait(live, at, HEAL_ACTOR, { ...healWaitAsk(question, flag), lift: OWNER_ANSWER_LIFT })
     return []
   }
   catch (error) {
@@ -375,9 +380,10 @@ export async function healBus(parts: HealParts, cause: string): Promise<HealOutc
   catch (error) {
     live.close()
     const failure = error instanceof HealStepFailed ? error.message : `the heal failed: ${errorText(error)}`
-    const question = healQuestion(busPath, failure, backup, path.join(busDirOf(busPath), HEAL_FLAG))
+    const flag = path.join(busDirOf(busPath), HEAL_FLAG)
+    const question = healQuestion(busPath, failure, backup, flag)
     nodes.hold(question, backup)
-    return { kind: 'held', backup, question, lines: [...lines, ...recordHeld(busPath, at.toISOString(), failure, backup, question), question] }
+    return { kind: 'held', backup, question, lines: [...lines, ...recordHeld(busPath, at.toISOString(), failure, backup, question, flag), question] }
   }
   finally {
     if (live.isOpen)

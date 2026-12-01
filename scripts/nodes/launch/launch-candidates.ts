@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ParkedTask, Priority } from '../../../src/card/parking.js'
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { SessionStopCode } from '../../core/card-hold.js'
+import type { OwnerWaitAsk } from '../../core/db.js'
 import type { EventRow } from '../../core/events-query.js'
 import type { LeaseOrder } from '../../core/lease.js'
 import type { MachineHold, MachineSessions } from '../../core/machine-sessions.js'
@@ -29,6 +30,7 @@ import { objectOrEmpty } from '../../core/stored.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { ANY, BusRead } from '../../ports/bus-read.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
@@ -373,6 +375,10 @@ export function droppedDependencyWaitText(cardId: number, dropped: number): stri
   return `card #${cardId} depends on #${dropped}, which is dropped, so #${cardId} can never launch and every lane chain leaves it: amend its depends to the card that replaces #${dropped}, or drop #${cardId}`
 }
 
+export function droppedDependencyWaitAsk(cardId: number, text: string): OwnerWaitAsk {
+  return { need: 'decision', text, command: cardDecisionCommand(cardId), card: cardId }
+}
+
 function waitOnDroppedDependencies(db: DatabaseSync, queued: readonly CardLife[], stamp: LaunchCatch['stamp']): void {
   const dropped = droppedCards(db)
   for (const life of queued) {
@@ -380,7 +386,7 @@ function waitOnDroppedDependencies(db: DatabaseSync, queued: readonly CardLife[]
     for (const parent of life.depends.filter(each => dropped.has(each))) {
       const text = droppedDependencyWaitText(life.cardId, parent)
       if (!asked.has(text))
-        openOwnerWait(db, stamp.ts, stamp.actor, { need: 'decision', text, card: life.cardId, lift: { on: ['amend', 'decision'] } })
+        openOwnerWait(db, stamp.ts, stamp.actor, { ...droppedDependencyWaitAsk(life.cardId, text), lift: { on: ['amend', 'decision'] } })
     }
   }
 }
