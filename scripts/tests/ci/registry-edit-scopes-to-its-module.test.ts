@@ -2,7 +2,7 @@ import type { BaseText, Graph } from '../../ci/layers.js'
 import { describe, expect, it } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { MODULE_FILES, NO_BASE, registryModules, selectRun, sessionRun, windowGate } from '../../ci/layers.js'
-import { baseRevOf, baseTextOf, CI_BASE, windowRun } from '../../ci/select.js'
+import { baseRevOf, baseTextOf, CI_BASE, UNREAD_WINDOW_CARD, windowGatePlan } from '../../ci/select.js'
 import { layersInOf, repositoryLayerMap } from '../../core/layer-map.js'
 
 const LADDER_TEST = 'scripts/tests/ladder/probe.test.ts'
@@ -184,7 +184,7 @@ describe('a registry edit reaches every file the module owned on either side, an
       return ''
     }
     const ci = { successfulRunsOnMain: () => ({ kind: 'failed' as const, reason: 'offline', cause: 'unparsed' as const }) }
-    const run = layered(windowRun(read, ci, () => GRAPH, treeText))
+    const run = windowGatePlan(read, ci, () => GRAPH, treeText, UNREAD_WINDOW_CARD, {}).run
     expect(run.tests).toEqual(layered(selectRun([MODULE_FILES], GRAPH, treeText, undefined, BASE)).tests)
     expect(run.tests).not.toContain(WIDE_TEST)
     expect(shown).toContain(`${merged}:${MODULE_FILES}`)

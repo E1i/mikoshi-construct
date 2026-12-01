@@ -25,7 +25,7 @@ import { fieldCommand } from '../../src/card/witness-fields.js'
 import { CARD_STAGES, latestCardEvents, openTasks } from '../../src/commands/board/bus.js'
 import { DROPPED, droppedLine, goalOf, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
 import { BOARD_BUS, busFacts } from '../../src/commands/board/index.js'
-import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget, WINDOW_WAITS_ROLE } from '../../src/commands/board/screens.js'
+import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, overheadLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget, WINDOW_WAITS_ROLE } from '../../src/commands/board/screens.js'
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
 import { BANNER, LORE, PLAIN_LORE } from '../../src/ui/lore.js'
 import { currentVersion } from '../../src/version.js'
@@ -60,7 +60,7 @@ import { mikoBay, mikoPanel } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
-import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
+import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
 import { cardChain } from './card-chain.js'
 
 export const PREFIX = '[bus:board] '
@@ -378,7 +378,7 @@ function servicesSlot(page: BoardPage): string {
     `<div class="panel-head"><h2 id="h-services">${PLAIN_LORE.boardTabServices}</h2>${servicesMeta(page)}</div>`,
     '<div class="svc-wrap" data-svc-wrap><div class="svc-grid">',
     ...facts.services.filter(service => service.role !== WINDOW_ROLE).map(service => serviceTile(service, page)),
-    ...matrixLines(facts, PLAIN_LORE).map(line => lineTile('matrix', line)),
+    ...matrixLines(facts, PLAIN_LORE).map(line => lineTile('matrix', line)).concat(overheadLines(facts, PLAIN_LORE).map(line => lineTile('overhead', line))),
     '</div></div>',
     mikoStrip(page),
     busPanel({ facts, freshMs: FRESH_MS, snapshot: page.snapshot ?? null, startCommand: pnpmCommand('bus:run') }),
@@ -986,7 +986,7 @@ function contextWarnings(contexts: readonly SessionContext[], limits: EddiesLimi
 }
 
 function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute()): BoardPage {
-  const all = BUS_CONTRACT.withArchivedCards(busFacts(db, now), db)
+  const all = BUS_CONTRACT.withArchivedCards(overheadBusFacts(db, now), db)
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
   const liveness = factoryLiveness(busPath, now.getTime(), BOARD_BUS.readOnly).state
   const sources: GaugeSources = { windowGauges: projectedWindowGauges(db) }
@@ -1052,7 +1052,7 @@ function boardText(busPath: string, now: Date, handoffFile: string, format: Boar
   const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
   try {
     if (format !== 'html')
-      return format === 'json' ? busJson(db, now, liveOnly) : `${screenLines(busFacts(db, now), PLAIN_LORE, false, ownerHoldsOf(db)).join('\n')}\n`
+      return format === 'json' ? busJson(db, now, liveOnly) : `${screenLines(overheadBusFacts(db, now), PLAIN_LORE, false, ownerHoldsOf(db)).join('\n')}\n`
     return renderBoard(boardPageOf(db, busPath, now, handoffFile, null, mainUpToDateOfThisRepository(), eddiesFile))
   }
   finally {

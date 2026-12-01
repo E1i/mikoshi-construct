@@ -21,6 +21,16 @@ function plan(title: string, delivered: number, total: number): PlanProgress {
 }
 
 describe('the board screens', () => {
+  it('the services screen shows each card\'s work, pipeline and total and the daily per-shape summary', () => {
+    const overhead = { cards: [{ card: 7, workMs: 600_000, pipelineMs: 1_260_000, totalMs: 1_860_000 }], days: [{ day: '2026-10-02', shape: 'implement/construct/S', cards: 2, workMs: 1_200_000, pipelineMs: 2_400_000, totalMs: 3_600_000 }] }
+    const services = boardScreens(noFacts({ overhead }), PLAIN_LORE).screens[2]!.lines
+    expect(services.slice(-2)).toEqual([
+      'overhead · #7 · — · work 10 min · pipeline 21 min · total 31 min',
+      'overhead day · 2026-10-02 implement/construct/S · — · 2 cards done · work 20 min · pipeline 40 min · total 60 min',
+    ])
+    expect(boardScreens(noFacts(), PLAIN_LORE).screens[2]!.lines.some(line => line.startsWith('overhead'))).toBe(false)
+  })
+
   it('the board opens with one plan line per open plan, and has none when the bus holds no open plan', () => {
     const goal: Goal = { plans: [plan('Plan 0.45', 2, 3), plan('Plan 0.46', 0, 1)], backlog: 4 }
     const lines = goal.plans.map(each => `${progressBar(each.delivered, each.total)} ${planLine(each, goal.backlog)}`)

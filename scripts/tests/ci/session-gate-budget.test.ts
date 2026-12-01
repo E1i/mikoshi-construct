@@ -9,7 +9,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { NARROW_WHY, NO_BASE } from '../../ci/layers.js'
 import { cardOfBranch, cardSizeOf, gateSelection, skippedLines } from '../../ci/prepush.js'
-import { budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS } from '../../ci/select.js'
+import { budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
@@ -48,7 +48,7 @@ function cardOf(fixture: Pick<Fixture, 'changed' | 'witnesses'>, size: string): 
 }
 
 function plannedSeconds(tests: readonly string[]): number {
-  return tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0)
+  return Math.round(tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0) * 10) / 10
 }
 
 describe('the session gate of an XS or S card has a five-minute budget', () => {
@@ -81,12 +81,13 @@ describe('the session gate of an XS or S card has a five-minute budget', () => {
     expect(selection.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
   })
 
-  it.each(TODAYS_S_CARDS)('an M card keeps the untrimmed gate (#$card)', (fixture) => {
+  it.each(TODAYS_S_CARDS)('an M card is trimmed to its own larger budget, not to the S one (#$card)', (fixture) => {
     const graph = everyTestReaches(fixture)
-    const untrimmed = gateSelection(fixture.changed, graph, cardOf(fixture, 'M'), NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
-    expect(untrimmed.skipped?.budget).toBeUndefined()
-    expect(plannedSeconds(untrimmed.run.tests)).toBeGreaterThan(SESSION_BUDGET_SECONDS)
-    expect(untrimmed.run.tests).toEqual(expect.arrayContaining(MEASURED_TESTS))
+    const planned = gateSelection(fixture.changed, graph, cardOf(fixture, 'M'), NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
+    expect(planned.skipped?.budget?.limit).toBe(SIZE_BUDGET_SECONDS.M)
+    expect(plannedSeconds(planned.run.tests)).toBeLessThanOrEqual(SIZE_BUDGET_SECONDS.M!)
+    expect(plannedSeconds(planned.run.tests)).toBeGreaterThan(SESSION_BUDGET_SECONDS)
+    expect(planned.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
   })
 
   it('an S card run at the closure width keeps the untrimmed gate', () => {
@@ -115,11 +116,11 @@ describe('the session gate of an XS or S card has a five-minute budget', () => {
   })
 
   it('the prepush output names the budget and every test file left to CI', () => {
-    const lines = skippedLines({ sandbox: [], slow: [], budget: { trimmed: ['scripts/tests/a.test.ts', 'scripts/tests/b.test.ts'], seconds: 287.5 } })
+    const lines = skippedLines({ sandbox: [], slow: [], budget: { trimmed: ['scripts/tests/a.test.ts', 'scripts/tests/b.test.ts'], seconds: 287.5, limit: SESSION_BUDGET_SECONDS, size: 'S' } })
     expect(lines).toHaveLength(1)
-    expect(lines[0]).toContain(`287.5 s of its ${SESSION_BUDGET_SECONDS} s budget`)
+    expect(lines[0]).toContain(`the S card's gate is planned at 287.5 s of its ${SESSION_BUDGET_SECONDS} s budget`)
     expect(lines[0]).toContain('2 test files over it are left to CI: scripts/tests/a.test.ts, scripts/tests/b.test.ts')
-    expect(skippedLines({ sandbox: [], slow: [], budget: { trimmed: [], seconds: 12 } })[0]).toContain('nothing is left out')
+    expect(skippedLines({ sandbox: [], slow: [], budget: { trimmed: [], seconds: 12, limit: SESSION_BUDGET_SECONDS } })[0]).toContain('nothing is left out')
   })
 
   it('a witness heavier than the budget is still kept, and the other tests fill what is left lightest first', () => {
@@ -188,5 +189,23 @@ describe('the size of the branch card is read from the bus', () => {
     const fixture = TODAYS_S_CARDS[3]!
     const selection = gateSelection(fixture.changed, everyTestReaches(fixture), { ...card!, witnesses: fixture.witnesses }, NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
     expect(selection.skipped?.budget?.seconds).toBeLessThanOrEqual(SESSION_BUDGET_SECONDS)
+  })
+})
+
+const MERGED_M_AND_L_CARDS: readonly Pick<Fixture, 'card' | 'changed' | 'witnesses'>[] = [
+  { card: 2508, changed: ['.changeset/answer-touches-at-the-edit.md', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/nodes/answer/answer-executor.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/nodes/answer/stream-edits.ts', 'scripts/tests/ci/prepush-session-selection.test.ts', 'scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'], witnesses: ['scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'] },
+  { card: 2542, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/core/archive.ts', 'scripts/core/report.ts', 'scripts/tests/bus/replay-after-archive.test.ts'], witnesses: ['scripts/tests/bus/replay-after-archive.test.ts'] },
+]
+const M_AND_L_CASES = MERGED_M_AND_L_CARDS.flatMap(fixture => (['M', 'L'] as const).map(size => ({ ...fixture, size })))
+
+describe('the session gate of an M or L card has the budget of its size', () => {
+  it.each(M_AND_L_CASES)('the session gate of #$card as an $size card is planned within its budget, witnesses kept', ({ size, ...fixture }) => {
+    const graph = everyTestReaches(fixture)
+    expect(plannedSeconds([...graph.keys()].filter(file => file.endsWith('.test.ts')))).toBeGreaterThan(budgetOf(size))
+    const selection = gateSelection(fixture.changed, graph, cardOf(fixture, size), NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
+    expect(plannedSeconds(selection.run.tests)).toBeLessThanOrEqual(budgetOf(size))
+    expect(selection.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
+    expect(selection.skipped?.budget).toMatchObject({ limit: budgetOf(size), size })
+    expect(selection.skipped!.budget!.trimmed.length).toBeGreaterThan(0)
   })
 })

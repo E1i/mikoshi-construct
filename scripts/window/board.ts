@@ -8,10 +8,11 @@ import type { Queue } from '../core/identifiers.js'
 import type { LeaseOrder, PullHead } from '../core/lease.js'
 import type { PrRow } from '../core/pr-readings.js'
 import type { WindowShard } from '../policy/shards.js'
+import type { CardOverheadRow, OverheadReading, ShapeDay } from './card-overhead.js'
 import { isLaneName } from '../../src/card/grammar.js'
 import { goalOf } from '../../src/commands/board/goal.js'
 import { DROPPED_CARD, FALLEN_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
-import { cardBodyLanes, cardStatesAmong, cardsWithTheirLines, openCardWaits } from '../core/card-readings.js'
+import { cardBodyLanes, cardStatesAmong, cardsWithTheirLines, openCardWaits, stateEventsOfCardsIn } from '../core/card-readings.js'
 import { chainOfCard, chainOfDir, WAITING } from '../core/chain.js'
 import { BY_CARD, countOf, EITHER_JOURNAL, events, lastPer, lastTsPerActor, latest, latestTs } from '../core/events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_WAITS, CHAIN_OBSERVED, CHAIN_RESTARTED, CUTOVER, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_OPENED, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SHARD_DECIDED, TASK_COMPLETED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
@@ -27,6 +28,8 @@ import { roleReadings } from '../nodes/restart/role.js'
 import { activeWindowShards } from '../policy/shards.js'
 import { ANY, BusRead } from '../ports/bus-read.js'
 import { stillSilent } from '../supervisor/heartbeat.js'
+import { CARD_ENDS, OVERHEAD_EVENTS, overheadOf, overheadWarnings, shapeDays, shapeOf } from './card-overhead.js'
+import { IN_FLIGHT_CARDS } from './watch.js'
 
 export const BOARD_FILE = 'board.html'
 export const FRESH_MS = RENEW_MS
@@ -721,4 +724,32 @@ export function readBoard(sources: BoardSources): Board {
     gauges: cardGauges(db),
     windowGauges: windowGauges(db),
   }
+}
+
+const DAY_CHARS = 10
+
+function overheadRowOf(db: DatabaseSync, card: number, now: Date): CardOverheadRow[] {
+  const overhead = overheadOf(events(db, { types: OVERHEAD_EVENTS, card }), now.getTime())
+  if (overhead === null)
+    return []
+  const admitted = events(db, { types: [CARD_ADMITTED], card, newestFirst: true, limit: 1 })[0]
+  return [{ card, shape: shapeOf(admitted?.data?.text), ...overhead }]
+}
+
+function inFlightOverheads(db: DatabaseSync, now: Date): CardOverheadRow[] {
+  return [...stateEventsOfCardsIn(db, IN_FLIGHT_CARDS).keys()].sort((a, b) => a - b).flatMap(card => overheadRowOf(db, card, now))
+}
+
+function dailyOverheads(db: DatabaseSync, now: Date): ShapeDay[] {
+  const from = now.toISOString().slice(0, DAY_CHARS)
+  const cards = new Set(events(db, { types: CARD_ENDS, from, withCard: true }).flatMap(row => row.card_id === null ? [] : [row.card_id]))
+  return shapeDays([...cards].sort((a, b) => a - b).flatMap(card => overheadRowOf(db, card, now)).filter(row => row.endedAt !== null && row.endedAt >= from))
+}
+
+export function overheadWarningLines(db: DatabaseSync, now: Date): string[] {
+  return overheadWarnings(inFlightOverheads(db, now)).map(warning => warning.text)
+}
+
+export function overheadReadingOf(db: DatabaseSync, now: Date): OverheadReading {
+  return { cards: inFlightOverheads(db, now), days: dailyOverheads(db, now) }
 }
