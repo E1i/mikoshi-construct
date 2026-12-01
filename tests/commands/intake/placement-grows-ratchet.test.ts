@@ -2,24 +2,28 @@ import type { DraftCard } from '../../../src/commands/intake/draft.js'
 import type { RepositoryFacts } from '../../../src/commands/intake/facts.js'
 import { describe, expect, it } from 'vitest'
 import { GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
-import { checkDraft } from '../../../src/commands/intake/check.js'
+import { checkDraft, nonPathTouchRefusals, placementRefusals } from '../../../src/commands/intake/check.js'
 import { parseDraft } from '../../../src/commands/intake/draft.js'
-import { sliceCards } from '../../../src/commands/intake/slice.js'
 
 const CHECK = 'src/commands/intake/check.ts'
 const TOUCH_SCOPE = 'scripts/policy/touch-scope.ts'
 const OWNER_COMMANDS = 'scripts/core/owner-commands.ts'
 const NEW_RULE = 'scripts/policy/new-rule.ts'
+const WINDOW_REQUESTS = 'scripts/window/window-requests.ts'
+const NETWATCH = 'scripts/ports/netwatch.ts'
+const PR_RECORD = 'scripts/ports/pr-record.ts'
 const GROWN_ROW = 'boundary:intake->rules'
-const NO_SOURCES = { read: () => null, filesUnder: () => [] }
+const ONLY_FALLS = 'every row of it only falls (D-1019), so intake admits no card that grows one: re-place the import in the nearest allowed home'
 
 const GRAPH = {
   modules: {
     'intake': { owns: ['src/commands/intake/**'], contract: [], may_use: ['command-registry'], status: 'undecided', concepts: [] },
     'rules': { owns: [TOUCH_SCOPE, NEW_RULE], contract: [], may_use: [], status: 'undecided', concepts: [] },
     'command-registry': { owns: [OWNER_COMMANDS], contract: [OWNER_COMMANDS], may_use: [], status: 'decided', concepts: [] },
+    'window': { owns: ['scripts/window/**'], contract: [], may_use: ['pr-record'], status: 'undecided', concepts: [] },
+    'pr-record': { owns: [PR_RECORD], contract: [PR_RECORD], may_use: [], status: 'decided', concepts: [] },
   },
-  composition_roots: ['src/program.ts'],
+  composition_roots: ['src/program.ts', NETWATCH],
   composition_imports: {},
   exclusions: { tests: ['tests/**'] },
 }
@@ -41,21 +45,33 @@ const facts = { taken: new Set<number>(), parked: new Set<number>(), done: new S
 
 const draft: DraftCard = { name: 'placed', kind: 'implement', milestone: 'netwatch', size: 'S', contour: 'cheap', decision: 'auto', touches: [CHECK], depends: [], blocks: [], creates: [], task: 'Change the code.', witnesses: ['`pnpm exec vitest run tests/a.test.ts` exits 0'], unclear: [] }
 
-function touchesUnclear(card: DraftCard): string[] {
-  return checkDraft([card], [7], facts)[0]!.unclear.filter(entry => entry.field === 'touches').map(entry => entry.reason)
-}
+describe('intake refuses a placement that grows a ratchet row and names the nearest allowed home', () => {
+  it('a placement whose required import grows a boundary row is refused, not marked unclear', () => {
+    const placed = { ...draft, imports: [{ from: CHECK, to: NEW_RULE }] }
+    expect(nonPathTouchRefusals([placed], repository)).toEqual([
+      `placed: the placement grows ${GROWN_ROW} from 6 to 7 over ${RATCHET_FILE.path}: ${CHECK} imports ${NEW_RULE}; ${ONLY_FALLS}, intake itself or a module it may use (command-registry), or move the constant to a leaf`,
+    ])
+    expect(checkDraft([placed], [7], facts)[0]!.unclear).toEqual([])
+  })
 
-describe('intake measures the imports a placement requires against the boundary ratchet', () => {
-  it('a placement whose required import grows a boundary row marks touches unclear', () => {
-    const checked = checkDraft([{ ...draft, imports: [{ from: CHECK, to: NEW_RULE }] }], [7], facts)
-    expect(checked[0]!.unclear.map(entry => entry.field)).toEqual(['touches'])
-    const slice = sliceCards(checked, [7], NO_SOURCES)
-    expect(slice.kind === 'sliced' ? slice.cards[0]!.who : slice.reasons).toBe('window')
-    expect(slice.kind === 'sliced' ? slice.cards[0]!.text : '').toContain(GROWN_ROW)
+  it('a card whose window file imports netwatch.ts is refused and names an allowed home', () => {
+    const refusals = nonPathTouchRefusals([{ ...draft, touches: [WINDOW_REQUESTS], imports: [{ from: WINDOW_REQUESTS, to: NETWATCH }] }], repository)
+    expect(refusals).toEqual([
+      `placed: the placement grows boundary:window->composition-root from 0 to 1 over ${RATCHET_FILE.path}: ${WINDOW_REQUESTS} imports ${NETWATCH}; ${ONLY_FALLS}, a non-root module of the same owner as ${NETWATCH}: pr-record`,
+    ])
+  })
+
+  it('a witness test that imports the bus core is refused toward the bus fake', () => {
+    expect(placementRefusals({ ...draft, imports: [{ from: 'scripts/tests/bus/a-new.test.ts', to: 'scripts/core/db.ts' }] }, repository)).toEqual([
+      'placed: the witness scripts/tests/bus/a-new.test.ts imports scripts/core/db.ts of the bus core, and gate:bus only shrinks (D-1002, D-1019): run the witness on the bus fake',
+    ])
+    const unread = { ...repository, read: () => null }
+    expect(placementRefusals({ ...draft, imports: [{ from: 'scripts/window/a.ts', to: 'scripts/core/db.ts' }] }, unread)).toEqual([])
   })
 
   it('a placement inside an allowed boundary row is admitted unchanged', () => {
     const allowed = { ...draft, imports: [{ from: CHECK, to: 'src/commands/intake/draft.ts' }, { from: 'src/program.ts', to: CHECK }, { from: CHECK, to: OWNER_COMMANDS }, { from: 'tests/a.test.ts', to: NEW_RULE }] }
+    expect(nonPathTouchRefusals([allowed], repository)).toEqual([])
     const [placed] = checkDraft([allowed], [7], facts)
     const [unplaced] = checkDraft([draft], [7], facts)
     expect(placed!.unclear).toEqual([])
@@ -67,17 +83,17 @@ describe('intake measures the imports a placement requires against the boundary 
     expect(parsed.kind).toBe('draft')
     const card = parsed.kind === 'draft' ? parsed.cards[0]! : draft
     expect(card.imports).toEqual([{ from: CHECK, to: NEW_RULE }, { from: 'src/commands/intake/draft.ts', to: NEW_RULE }])
-    expect(touchesUnclear(card)).toEqual([
-      `the placement grows ${GROWN_ROW} from 6 to 8 over ${RATCHET_FILE.path}: ${CHECK} imports ${NEW_RULE}; src/commands/intake/draft.ts imports ${NEW_RULE}; growth is the owner's, so a person re-places the card inside a recorded row`,
+    expect(placementRefusals(card, repository)).toEqual([
+      `placed: the placement grows ${GROWN_ROW} from 6 to 8 over ${RATCHET_FILE.path}: ${CHECK} imports ${NEW_RULE}; src/commands/intake/draft.ts imports ${NEW_RULE}; ${ONLY_FALLS}, intake itself or a module it may use (command-registry), or move the constant to a leaf`,
     ])
   })
 
-  it('a new row starts from zero, and an import into a composition root is a row', () => {
-    expect(touchesUnclear({ ...draft, imports: [{ from: TOUCH_SCOPE, to: CHECK }] })).toEqual([
-      `the placement grows boundary:rules->intake from 0 to 1 over ${RATCHET_FILE.path}: ${TOUCH_SCOPE} imports ${CHECK}; growth is the owner's, so a person re-places the card inside a recorded row`,
+  it('a new row starts from zero, and an import into a composition root with no module beside it falls back to the importer', () => {
+    expect(placementRefusals({ ...draft, imports: [{ from: TOUCH_SCOPE, to: CHECK }] }, repository)).toEqual([
+      `placed: the placement grows boundary:rules->intake from 0 to 1 over ${RATCHET_FILE.path}: ${TOUCH_SCOPE} imports ${CHECK}; ${ONLY_FALLS}, rules itself, or move the constant to a leaf`,
     ])
-    expect(touchesUnclear({ ...draft, imports: [{ from: CHECK, to: 'src/program.ts' }] })).toEqual([
-      `the placement grows boundary:intake->composition-root from 0 to 1 over ${RATCHET_FILE.path}: ${CHECK} imports src/program.ts; growth is the owner's, so a person re-places the card inside a recorded row`,
+    expect(placementRefusals({ ...draft, imports: [{ from: CHECK, to: 'src/program.ts' }] }, repository)).toEqual([
+      `placed: the placement grows boundary:intake->composition-root from 0 to 1 over ${RATCHET_FILE.path}: ${CHECK} imports src/program.ts; ${ONLY_FALLS}, a non-root module of the same owner as src/program.ts, or intake itself`,
     ])
   })
 
@@ -92,6 +108,7 @@ describe('intake measures the imports a placement requires against the boundary 
     const imports = [{ from: CHECK, to: NEW_RULE }]
     const bare = { ...repository, read: () => null }
     expect(checkDraft([{ ...draft, imports }], [7], { ...facts, repository: bare })[0]!.unclear).toEqual([])
+    expect(placementRefusals({ ...draft, imports }, bare)).toEqual([])
     const broken = { ...repository, read: (relative: string) => relative === RATCHET_FILE.path ? RECORDS[relative]! : '{}' }
     expect(checkDraft([{ ...draft, imports }], [7], { ...facts, repository: broken })[0]!.unclear.map(entry => entry.reason)).toEqual([
       `the imports of this card's placement cannot be measured: ${GENERATED_FILES.factory.path} holds no module graph; a person places the card`,

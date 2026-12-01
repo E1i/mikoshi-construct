@@ -36,6 +36,7 @@ import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { admittedScopeOf, carriedTreeOf, decisionAnsweringRepeat, ownerHoldOf } from './answer-source.js'
 import { answerCommitMessage, AnswerOutsideTouches, CardTreeGone, followedEvent, PREFIX, secondsOf, unprovedFindings } from './answerer.js'
 import { CONCEPT_WIDENING_REASON } from './concept-scope.js'
+import { ratchetRefusal, ratchetRowsAskedToGrow } from './derived-refusal.js'
 import { AnswerOutcomes, AnswerPublishing, AnswerSources, leftNoNewHead, localHead, OwnerQuestions, pendingPathsOf, strandedAnswerOf, treeDirtyOf, treeMergeOf } from './duties/index.js'
 import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, WitnessUnselected } from './duties/tree.js'
 
@@ -127,24 +128,6 @@ export function scopeWideningAsked(question: string, scope: AdmittedScope | null
 
 export function questionAskedTwiceLine(cardId: number, question: string): string {
   return `card #${cardId} asks twice in a row, its answer session repeating the question its ${QUESTION_AGENT} stop already carried; another answer round would ask it again, so the card waits for the owner: ${question}`
-}
-
-const RATCHET_ROW = /\b(?:boundary|gate|law-gaps|lines-scope|lines|overlaps):[^\s,;'"`()[\]]+/g
-const NUMERIC_GROWTH = /(\d+)\s*(?:→|->|=>|⟶)\s*(\d+)/g
-const GROWTH_WORD = /\b(?:grow|grows|growing|grown|growth|raise|raises|raising|bump|bumps|increase|increases|lift)\b|рост|подн/i
-const TRAILING_PUNCTUATION = /[.:]+$/
-
-function asksForGrowth(question: string): boolean {
-  return GROWTH_WORD.test(question) || [...question.matchAll(NUMERIC_GROWTH)].some(([, from, to]) => Number(to) > Number(from))
-}
-
-export function ratchetRowsAskedToGrow(question: string): string[] {
-  const rows = [...new Set([...question.matchAll(RATCHET_ROW)].map(([row]) => row.replace(TRAILING_PUNCTUATION, '')))]
-  return rows.length === 0 || !asksForGrowth(question) ? [] : rows
-}
-
-export function ratchetGrowthLine(cardId: number, rows: readonly string[], question: string): string {
-  return `card #${cardId} asks to grow the ratchet row${rows.length === 1 ? '' : 's'} ${rows.join(', ')} of contract/ratchet.json; the merge policy denies ratchet growth under every shard and every decision, so only the owner answers it and no answer round runs until this wait closes: ${question}`
 }
 
 export function derivedAtTheBranchBase(worktree: string, file: string): boolean {
@@ -313,15 +296,13 @@ export class AnswerExecutor {
       const stranded = lease.pr === null && lease.head !== null ? strandedAnswerOf(this.parts.db, lease.cardId, lease.head) : null
       if (stranded !== null)
         return this.republished(lease, stranded)
-      const source = this.sources.sourceOf(lease)
-      if (source === null && !this.sources.dirtyOnHead(lease))
+      const asked = this.sources.sourceOf(lease)
+      if (asked === null && !this.sources.dirtyOnHead(lease))
         return this.outcomes.denied(lease, { kind: 'technical', reason: 'nothing_to_answer', detail: `card #${lease.cardId} has no open question.agent stop, no changes verdict, no red CI, no red witness and no conflict with ${MAIN_BRANCH} on ${lease.head ?? 'its head'}` })
       const hold = ownerHoldOf(this.parts.db, lease.cardId)
       if (hold !== null)
         return this.withdrawnUnderTheHold(lease, hold)
-      const ratchet = source?.kind === 'question' ? this.ratchetGrowthAsked(lease, source.detail, []) : null
-      if (ratchet !== null)
-        return ratchet
+      const source = this.answeredByTheRefusal(lease, asked)
       let widened: Widened | null = null
       if (source?.kind === 'question' && source.widen !== null) {
         const globs = ownerGlobs(this.parts.ownerMerges())
@@ -656,7 +637,7 @@ export class AnswerExecutor {
       if (answered.owner !== null && answered.noViolationFreePath === true)
         return this.outcomes.ownersStop(lease, answered.owner, scope)
       if (answered.owner !== null && !timeoutUnderLoadOutside(answered.owner, this.outsideTouchesOf(lease, widened)))
-        return this.questions.staleQuestion(lease, answered.owner) ?? this.ratchetGrowthAsked(lease, answered.owner, scope) ?? this.askedTwiceInARow(lease, source, answered.owner, scope) ?? await this.questions.asked(lease, answered.owner, widened, card, this.decidedRound(lease, widened, card, prove))
+        return this.questions.staleQuestion(lease, answered.owner) ?? this.ratchetGrowthRefused(lease, answered.owner, scope) ?? this.askedTwiceInARow(lease, source, answered.owner, scope) ?? await this.questions.asked(lease, answered.owner, widened, card, this.decidedRound(lease, widened, card, prove))
       if (this.dirty(card))
         return this.publishing.leftDirty(lease, card, answered.session)
       return this.publishing.published(lease, source, card, answered, minutes, scope) ?? this.publishing.leftNothing(lease, answered, scope)
@@ -670,11 +651,23 @@ export class AnswerExecutor {
     return { kind: 'answered', taskKey: lease.taskKey, session: answered.session, resumed: answered.resumed, head: answered.after }
   }
 
-  private ratchetGrowthAsked(lease: Lease, question: string, scope: BusEvent[]): AnswerOutcome | null {
+  private ratchetRefusalOf(lease: Lease, question: string): string | null {
     const rows = ratchetRowsAskedToGrow(question)
     if (rows.length === 0 || decisionAnsweringRepeat(this.parts.db, lease.cardId, question, this.parts.clock()) !== null)
       return null
-    return this.outcomes.ownersStopOnce(lease, question, ratchetGrowthLine(lease.cardId, rows, question), rows, scope)
+    return ratchetRefusal(lease.cardId, rows, question)
+  }
+
+  private answeredByTheRefusal(lease: Lease, source: Answering | null): Answering | null {
+    if (source?.kind !== 'question')
+      return source
+    const refusal = this.ratchetRefusalOf(lease, source.detail)
+    return refusal === null ? source : { ...source, detail: refusal }
+  }
+
+  private ratchetGrowthRefused(lease: Lease, question: string, scope: BusEvent[]): AnswerOutcome | null {
+    const refusal = this.ratchetRefusalOf(lease, question)
+    return refusal === null ? null : this.outcomes.stopped(lease, QUESTION_AGENT, refusal, {}, scope)
   }
 
   private askedTwiceInARow(lease: Lease, source: Answering, question: string, scope: BusEvent[]): AnswerOutcome | null {

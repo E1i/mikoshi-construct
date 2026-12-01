@@ -7,7 +7,7 @@ import type { DraftCard, DraftPlan, UnclearField } from './draft.js'
 import type { RepositoryFacts } from './facts.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
+import { BUS_CORE, GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
 import { constructCommand, movingRefRefusal } from '../../../scripts/core/owner-commands.js'
 import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOf, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
 import { CONTOURS, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
@@ -305,10 +305,10 @@ function nonPathShape(entry: string, repository: RepositoryFacts, created: reado
 export function nonPathTouchRefusals(cards: readonly DraftCard[], repository: RepositoryFacts): string[] {
   return cards.flatMap((card) => {
     const created = createdPaths(card.creates)
-    return card.touches.flatMap((entry) => {
+    return [...card.touches.flatMap((entry) => {
       const shape = nonPathShape(entry, repository, created)
       return shape === null ? [] : [`${card.name}: touches entry '${entry}' reads as ${shape}, not a repository path; touches hold only paths from the repository root, and a path the change makes is listed under creates`]
-    })
+    }), ...placementRefusals(card, repository)]
   })
 }
 
@@ -654,21 +654,31 @@ function readerOf(repository: RepositoryFacts): RecordReader | undefined {
   return typeof read === 'function' ? relative => (read as RecordReader).call(repository, relative) : undefined
 }
 
-function placementUnclear(card: DraftCard, repository: RepositoryFacts): UnclearField[] {
+const WITNESS_FILE = /\.(?:test|spec)\.ts$/
+
+function placementRecords(card: DraftCard, repository: RepositoryFacts) {
   const read = readerOf(repository)
-  if (card.imports === undefined || card.imports.length === 0 || read === undefined)
-    return []
-  const [factoryText, ratchetText] = [read(GENERATED_FILES.factory.path), read(RATCHET_FILE.path)]
-  if (factoryText === null || ratchetText === null)
-    return []
-  const graph = placementGraphOf(factoryText)
-  const recorded = boundaryRowsOf(ratchetText)
-  if (graph === null || recorded === null)
-    return [{ field: 'touches', reason: `the imports of this card's placement cannot be measured: ${graph === null ? `${GENERATED_FILES.factory.path} holds no module graph` : `${RATCHET_FILE.path} is not a JSON object`}; a person places the card` }]
-  return placementGrowth(card.imports, graph, recorded).map(grown => ({
-    field: 'touches',
-    reason: `the placement grows ${grown.row} from ${grown.now} to ${grown.after} over ${RATCHET_FILE.path}: ${grown.imports.map(placed => `${placed.from} imports ${placed.to}`).join('; ')}; growth is the owner's, so a person re-places the card inside a recorded row`,
-  }))
+  const texts = card.imports === undefined || card.imports.length === 0 || read === undefined ? [null] : [read(GENERATED_FILES.factory.path), read(RATCHET_FILE.path)]
+  return texts.includes(null) ? null : { graph: placementGraphOf(texts[0]!), recorded: boundaryRowsOf(texts[1]!) }
+}
+
+function placementUnclear(card: DraftCard, repository: RepositoryFacts): UnclearField[] {
+  const records = placementRecords(card, repository)
+  return records === null || (records.graph !== null && records.recorded !== null) ? [] : [{ field: 'touches', reason: `the imports of this card's placement cannot be measured: ${records.graph === null ? `${GENERATED_FILES.factory.path} holds no module graph` : `${RATCHET_FILE.path} is not a JSON object`}; a person places the card` }]
+}
+
+function nearestHome(graph: Parameters<typeof placementGrowth>[1], row: string, to: string): string {
+  const from = row.slice(row.indexOf(':') + 1, row.indexOf('->'))
+  const usable = graph.modules[from]?.may_use ?? []
+  const beside = Object.entries(graph.modules).filter(([, held]) => held.status !== 'tool' && held.owns.some(glob => path.posix.dirname(glob.replace(/\/\*\*$/, '/*')) === path.posix.dirname(to))).map(([name]) => name).sort((a, b) => Number(usable.includes(b)) - Number(usable.includes(a)))
+  return !row.endsWith('->composition-root') ? `${from} itself${usable.length === 0 ? '' : ` or a module it may use (${usable.join(', ')})`}, or move the constant to a leaf` : `a non-root module of the same owner as ${to}${beside.length === 0 ? `, or ${from} itself` : `: ${beside.join(', ')}`}`
+}
+
+export function placementRefusals(card: DraftCard, repository: RepositoryFacts): string[] {
+  const { graph = null, recorded = null } = placementRecords(card, repository) ?? {}
+  const core = (card.imports ?? []).filter(placed => WITNESS_FILE.test(placed.from) && BUS_CORE.test(placed.to)).map(placed => `${card.name}: the witness ${placed.from} imports ${placed.to} of the bus core, and gate:bus only shrinks (D-1002, D-1019): run the witness on the bus fake`)
+  const grown = graph === null || recorded === null ? [] : placementGrowth(card.imports!, graph, recorded).map(row => `${card.name}: the placement grows ${row.row} from ${row.now} to ${row.after} over ${RATCHET_FILE.path}: ${row.imports.map(placed => `${placed.from} imports ${placed.to}`).join('; ')}; every row of it only falls (D-1019), so intake admits no card that grows one: re-place the import in the nearest allowed home, ${nearestHome(graph, row.row, row.imports[0]!.to)}`)
+  return [...core, ...grown]
 }
 
 function byFieldOrder(corrections: Correction[]): Correction[] {
