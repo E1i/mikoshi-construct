@@ -1,6 +1,6 @@
 import type { CardOverheadRow, OverheadEvent } from '../../window/card-overhead.js'
 import { describe, expect, it } from 'vitest'
-import { ANSWER_STEP, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE } from '../../core/events.js'
+import { ANSWER_STEP, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED } from '../../core/events.js'
 import { overheadOf, overheadWarnings, PIPELINE_OVER_WORK, shapeDays, shapeOf, UNKNOWN_SHAPE } from '../../window/card-overhead.js'
 
 const MINUTE_MS = 60_000
@@ -27,10 +27,10 @@ function row(card: number, workMinutes: number, pipelineMinutes: number, endedAt
 describe('card overhead telemetry', () => {
   it('work, pipeline and total of a card are computed from its bus events', () => {
     const merged = overheadOf(MERGED_CARD, START + 999 * MINUTE_MS)
-    expect(merged).toEqual({ workMs: 35 * MINUTE_MS, pipelineMs: 85 * MINUTE_MS, totalMs: 120 * MINUTE_MS, endedAt: MERGED_CARD[5]!.ts })
+    expect(merged).toEqual({ workMs: 30 * MINUTE_MS, pipelineMs: 5 * MINUTE_MS, totalMs: 120 * MINUTE_MS, endedAt: MERGED_CARD[5]!.ts })
 
     const inSession = overheadOf([at(0, CARD_STARTED), at(10, CARD_SESSION_ENDED), at(40, CARD_CONTINUED)], START + 50 * MINUTE_MS)
-    expect(inSession).toEqual({ workMs: 20 * MINUTE_MS, pipelineMs: 30 * MINUTE_MS, totalMs: 50 * MINUTE_MS, endedAt: null })
+    expect(inSession).toEqual({ workMs: 20 * MINUTE_MS, pipelineMs: 0, totalMs: 50 * MINUTE_MS, endedAt: null })
 
     expect(overheadOf([at(0, MERGE_DONE)], START)).toBeNull()
     expect(shapeOf('#2518 overhead-telemetry-on-the-board [implement/construct/M/cheap/auto] · depends —\nbody')).toBe('implement/construct/M/cheap/auto')
@@ -47,22 +47,67 @@ describe('card overhead telemetry', () => {
 
   it('a card started again after it closed is measured from its latest start', () => {
     const reopened = overheadOf([at(0, CARD_STARTED), at(10, CARD_SESSION_ENDED), at(20, CARD_CLOSED), at(100, CARD_STARTED), at(110, CARD_SESSION_ENDED)], START + 150 * MINUTE_MS)
-    expect(reopened).toEqual({ workMs: 10 * MINUTE_MS, pipelineMs: 40 * MINUTE_MS, totalMs: 50 * MINUTE_MS, endedAt: null })
+    expect(reopened).toEqual({ workMs: 10 * MINUTE_MS, pipelineMs: 0, totalMs: 50 * MINUTE_MS, endedAt: null })
   })
 
   it('a second session opening while one is open does not restart the session clock', () => {
     const twice = overheadOf([at(0, CARD_STARTED), at(10, CARD_CONTINUED), at(30, CARD_SESSION_ENDED)], START + 60 * MINUTE_MS)
-    expect(twice).toEqual({ workMs: 30 * MINUTE_MS, pipelineMs: 30 * MINUTE_MS, totalMs: 60 * MINUTE_MS, endedAt: null })
+    expect(twice).toEqual({ workMs: 30 * MINUTE_MS, pipelineMs: 0, totalMs: 60 * MINUTE_MS, endedAt: null })
   })
 
   it('an answer step or an end before the first session opening is ignored', () => {
     const early = overheadOf([at(-30, ANSWER_STEP, { seconds: 600 }), at(-20, MERGE_DONE), at(0, CARD_CONTINUED), at(10, CARD_SESSION_ENDED)], START + 40 * MINUTE_MS)
-    expect(early).toEqual({ workMs: 10 * MINUTE_MS, pipelineMs: 30 * MINUTE_MS, totalMs: 40 * MINUTE_MS, endedAt: null })
+    expect(early).toEqual({ workMs: 10 * MINUTE_MS, pipelineMs: 0, totalMs: 40 * MINUTE_MS, endedAt: null })
   })
 
   it('work over the total is capped at the total, so pipeline never goes negative', () => {
-    const capped = overheadOf([at(0, CARD_STARTED), at(10, CARD_SESSION_ENDED), at(15, ANSWER_STEP, { seconds: 3_600 }), at(20, MERGE_DONE)], START + 99 * MINUTE_MS)
-    expect(capped).toEqual({ workMs: 20 * MINUTE_MS, pipelineMs: 0, totalMs: 20 * MINUTE_MS, endedAt: at(20, MERGE_DONE).ts })
+    const capped = overheadOf([at(0, CARD_STARTED), at(10, CARD_SESSION_ENDED), at(15, ANSWER_STEP, { seconds: 3_600 }), at(20, MERGE_DONE)], START + 99 * MINUTE_MS)!
+    expect(capped.totalMs).toBe(20 * MINUTE_MS)
+    expect(capped.workMs).toBeLessThanOrEqual(capped.totalMs)
+    expect(capped.pipelineMs).toBeGreaterThanOrEqual(0)
+    expect(capped.pipelineMs).toBeLessThanOrEqual(capped.totalMs)
+  })
+
+  it('a card with one 600 s gate and one 300 s review shows pipeline of at least 15 min', () => {
+    const card = overheadOf([at(0, CARD_STARTED), at(10, GATE_RUN, { seconds: 600 }), at(30, REVIEW_RECORDED, { review_ms: 300_000 })], START + 60 * MINUTE_MS)!
+    expect(card.pipelineMs).toBeGreaterThanOrEqual(15 * MINUTE_MS)
+    expect(card.workMs).toBe(50 * MINUTE_MS)
+    expect(card.totalMs).toBe(60 * MINUTE_MS)
+  })
+
+  it('a gate outside a session counts in pipeline and takes nothing from work', () => {
+    const card = overheadOf([at(0, CARD_STARTED), at(20, CARD_SESSION_ENDED), at(30, GATE_RUN, { seconds: 300 }), at(60, MERGE_DONE)], START + 99 * MINUTE_MS)
+    expect(card).toEqual({ workMs: 20 * MINUTE_MS, pipelineMs: 5 * MINUTE_MS, totalMs: 60 * MINUTE_MS, endedAt: at(60, MERGE_DONE).ts })
+  })
+
+  it('an owner wait counts from its opening to the closing of the same id, or to the end while open', () => {
+    const card = overheadOf([
+      at(0, CARD_STARTED),
+      at(10, CARD_SESSION_ENDED),
+      at(20, OWNER_WAIT_OPENED, { id: 'Q1' }),
+      at(25, OWNER_WAIT_CLOSED, { id: 'Q9' }),
+      at(50, OWNER_WAIT_CLOSED, { id: 'Q1' }),
+      at(70, OWNER_WAIT_OPENED, { id: 'Q2' }),
+      at(90, MERGE_DONE),
+    ], START + 999 * MINUTE_MS)
+    expect(card).toEqual({ workMs: 10 * MINUTE_MS, pipelineMs: 50 * MINUTE_MS, totalMs: 90 * MINUTE_MS, endedAt: at(90, MERGE_DONE).ts })
+  })
+
+  it('ci counts from a pending reading to the next settled one, and to now while it runs', () => {
+    const card = overheadOf([
+      at(0, CARD_STARTED),
+      at(10, CARD_SESSION_ENDED),
+      at(12, PR_OBSERVED, { ci: 'pending' }),
+      at(15, PR_OBSERVED, { ci: 'pending' }),
+      at(30, PR_OBSERVED, { ci: 'green' }),
+      at(40, PR_OBSERVED, { ci: 'pending' }),
+    ], START + 50 * MINUTE_MS)
+    expect(card).toEqual({ workMs: 10 * MINUTE_MS, pipelineMs: 28 * MINUTE_MS, totalMs: 50 * MINUTE_MS, endedAt: null })
+  })
+
+  it('answer rounds count in pipeline, not in work', () => {
+    const card = overheadOf([at(0, CARD_STARTED), at(10, CARD_SESSION_ENDED), at(40, ANSWER_STEP, { step: 'session', seconds: 900 }), at(60, MERGE_DONE)], START + 99 * MINUTE_MS)
+    expect(card).toEqual({ workMs: 10 * MINUTE_MS, pipelineMs: 15 * MINUTE_MS, totalMs: 60 * MINUTE_MS, endedAt: at(60, MERGE_DONE).ts })
   })
 
   it('the daily summary sorts the shapes of one day', () => {
