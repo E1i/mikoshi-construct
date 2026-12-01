@@ -297,6 +297,11 @@ export class RoundOverTime {
     })
   }
 
+  roundMinutes(round: LeasedRound): number | null {
+    const [reading] = this.readings([round])
+    return reading === undefined ? null : overTimeAt(reading)
+  }
+
   check(rounds: readonly LeasedRound[]): string[] {
     const ts = this.clock().toISOString()
     return this.readings(rounds).flatMap((reading) => {
