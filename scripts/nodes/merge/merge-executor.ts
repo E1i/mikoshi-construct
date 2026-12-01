@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusLease, BusNeedsUpdate, BusQuestionOpen, BusTaskContract } from '../../core/bus-contract.js'
-import type { EventRow } from '../../core/events-query.js'
 import type { GateBusRaise } from '../../policy/derived-files.js'
 import type { AllowedRule, AuthorityRule, MergeFacts, PatchedFile } from '../../policy/policy.js'
 import type { CompositionRecord } from '../../policy/touch-scope.js'
@@ -15,7 +14,6 @@ import { loadCompositionModels } from '../../composition/files.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { cardHoldOf, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { closedWaitIds } from '../../core/card-readings.js'
-import { events } from '../../core/events-query.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, SHARD_USED } from '../../core/events.js'
 import { ofPr } from '../../core/pr-readings.js'
 import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'
@@ -68,9 +66,11 @@ const TEST_FILE = /\.test\.m?ts$/
 const CONTENT_WRITTEN: ReadonlySet<number> = new Set([200, 201])
 
 export const OWE_GATE_BUS_COMMAND = 'owe_gate_bus'
-const OWED = 'owed'
-const SETTLED = 'settled'
-const GATE_BUS_MARK = 'gate_bus'
+export const OWED = 'owed'
+export const SETTLED = 'settled'
+export const GATE_BUS_MARK = 'gate_bus'
+
+export interface OwedRaise { taskKey: string, cardId: number | null, pr: number | null, head: string | null, commit: unknown }
 
 export type MergeCommand = 'merge' | 'publish' | typeof GATE_BUS_COMMAND | typeof OWE_GATE_BUS_COMMAND
 
@@ -496,13 +496,10 @@ export class MergeExecutor {
     }
   }
 
-  settleOwedRaises(): { held: boolean } {
+  settleOwedRaises(owed: readonly OwedRaise[]): { held: boolean } {
     if (this.parts.newBusTestFiles === undefined)
       return { held: false }
-    const recorded = events(this.parts.db, { types: [COMMAND_EXECUTED], mentions: GATE_BUS_MARK })
-    const settled = new Set(recorded.filter(row => row.dedupe_key.endsWith(`:${SETTLED}`)).map(row => row.data?.task_key))
-    const owed = recorded.filter(row => row.dedupe_key.endsWith(`:${OWED}`) && !settled.has(row.data?.task_key))
-    return { held: owed.map(row => this.settledRaise(row)).includes(false) }
+    return { held: owed.map(raise => this.settledRaise(raise)).includes(false) }
   }
 
   private owing(lease: RaiseSubject, commit: string, patched: readonly PatchedFile[]): BusEventDraft[] {
@@ -511,9 +508,9 @@ export class MergeExecutor {
     return [this.commandEvent(lease, OWE_GATE_BUS_COMMAND, { ok: true, text: commit }, OWED)]
   }
 
-  private settledRaise(owed: EventRow): boolean {
-    const commit = owed.data?.text
-    const subject: RaiseSubject = { taskKey: String(owed.data?.task_key ?? owed.dedupe_key), cardId: owed.card_id, pr: owed.pr, head: owed.head, actor: this.parts.bus.queueActor }
+  private settledRaise(owed: OwedRaise): boolean {
+    const commit = owed.commit
+    const subject: RaiseSubject = { taskKey: owed.taskKey, cardId: owed.cardId, pr: owed.pr, head: owed.head, actor: this.parts.bus.queueActor }
     try {
       if (!isFullSha(commit) || owed.pr === null) {
         this.gateBusAlarm(subject, `the ${GATE_BUS_RECORD} raise owed by #${owed.pr} names no merge commit, so it cannot be measured`)

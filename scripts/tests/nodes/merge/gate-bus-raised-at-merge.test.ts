@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent } from '../../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, COMMAND_EXECUTED, OWNER_WAIT_OPENED, WITNESS_RECORDED } from '../../../core/events.js'
 import { GATE_BUS_COMMAND, MergeExecutor } from '../../../nodes/merge/merge-executor.js'
+import { owedRaisesOf } from '../../../nodes/merge/merge-worker.js'
 import { GATE_BUS_RECORD, GATE_BUS_ROW, gateBusCarriedBy, gateBusRaiseAtMerge, gateBusRaisedOn } from '../../../policy/derived-files.js'
 import { busContract, candidateRules, cardTransitions, requiredCheckAt } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
@@ -109,7 +110,7 @@ function executorOver(made: MergeBench, main: MainRatchet, fixtures: readonly Fi
 
 function mergedAndSettled(executor: MergeExecutor, made: MergeBench): MergeOutcome {
   const outcome = executor.merge(made.lease()!)
-  executor.settleOwedRaises()
+  executor.settleOwedRaises(owedRaisesOf(made.db))
   return outcome
 }
 
