@@ -3,6 +3,7 @@ import type { BusCatalog } from '../../ci/card-runs.js'
 import type { Lease } from '../../core/lease.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { Backoff } from '../../ports/git.js'
+import type { CardDiffSource } from './carried-verdict.js'
 import type { CardScope, DepthSources, ReviewPlanner } from './review-depth.js'
 import type { ProvenWitness } from './reviewer.js'
 import type { UnstartedTail, UnstartedTails } from './tail-card.js'
@@ -89,8 +90,6 @@ function witnessGreenOnHead(db: DatabaseSync, lease: Lease): boolean {
 }
 
 export type TestSource = (head: string, file: string) => string | null
-
-export type CardDiffSource = (head: string) => string
 
 export function gitCardDiff(repo: string, run: GitRun = git): CardDiffSource {
   return (head) => {

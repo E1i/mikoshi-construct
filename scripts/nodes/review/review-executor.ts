@@ -8,7 +8,8 @@ import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub } from '../../ports/github.js'
 import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
-import type { CardDiffSource, TestSource } from './depth-sources.js'
+import type { CardDiffSource, Carried } from './carried-verdict.js'
+import type { TestSource } from './depth-sources.js'
 import type { RoundLimitAt, RoundLimitRecut } from './pr-close.js'
 import type { ReachSource } from './reachability.js'
 import type { Denial, VerdictWord } from './record-verdict.js'
@@ -30,6 +31,7 @@ import { BODIES_OWNER_AMENDED_FOR_A_PR, changesRoundsOf, limitRuleOf, ownerAmend
 import { activeDecisionsShard } from '../../policy/shards.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
+import { carriedVerdict, carriedVerdictLine, recordedVerdictOf } from './carried-verdict.js'
 import { gitCardDiff, gitDepthSources, gitTestSource, provenWitnesses } from './depth-sources.js'
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
 import { freshDenial, recordVerdict } from './record-verdict.js'
@@ -198,11 +200,6 @@ export function earlierVerdict(db: DatabaseSync, lease: Lease): EarlierVerdict |
   return verdictOfRow(earlierVerdictRow(db, lease))
 }
 
-function cardBodyOfRow(row: EventRow | undefined): string | null {
-  const body = row?.data?.card_body
-  return typeof body === 'string' ? body : null
-}
-
 export function planned(planner: ReviewPlanner, lease: Lease, earlier: EarlierVerdict | null): ReviewPlan {
   try {
     return planner(lease, earlier)
@@ -237,38 +234,6 @@ function keptChanges(db: DatabaseSync, lease: Lease, review: Review): Review {
   return review.verdict === 'pass' && changesUnderTheSameBodies(db, lease)
     ? { ...review, verdict: 'changes', findings: [AMEND_KEEPS_CHANGES] }
     : review
-}
-
-const VERDICT_WORDS: ReadonlySet<string> = new Set<VerdictWord>(['pass', 'changes'])
-
-function isVerdictWord(word: string): word is VerdictWord {
-  return VERDICT_WORDS.has(word)
-}
-
-interface Carried extends EarlierVerdict {
-  verdict: VerdictWord
-}
-
-export function carriedVerdictLine(earlier: EarlierVerdict): string {
-  return `the findings equal those of the ${earlier.verdict} verdict at ${earlier.head} on an unchanged card diff, so that verdict is recorded again`
-}
-
-function sameFindings(now: readonly string[], then: readonly string[]): boolean {
-  const listed = new Set(then)
-  const found = new Set(now)
-  return found.size === listed.size && [...found].every(finding => listed.has(finding))
-}
-
-function sameCardDiff(source: CardDiffSource, lease: Lease, earlier: EarlierVerdict): boolean {
-  if (lease.head === null)
-    return false
-  try {
-    return earlier.head === lease.head || source(earlier.head) === source(lease.head)
-  }
-  catch (error) {
-    console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${earlier.head} and ${lease.head} could not be compared, so the review is judged afresh: ${error instanceof Error ? error.message : String(error)}`)
-    return false
-  }
 }
 
 function closedOnTheHead(db: DatabaseSync, lease: Lease): Set<string> {
@@ -530,12 +495,11 @@ export class ReviewExecutor {
   }
 
   private carriedFrom(lease: Lease, readings: readonly Review[]): Carried | null {
-    const row = earlierVerdictRow(this.parts.db, lease)
-    const earlier = verdictOfRow(row)
-    const cardBody = reviewInputOfKey(lease.taskKey)?.cardBody ?? null
-    if (earlier === null || !isVerdictWord(earlier.verdict) || cardBodyOfRow(row) !== cardBody || !readings.some(review => sameFindings(review.findings, earlier.findings)))
-      return null
-    return sameCardDiff(this.parts.cardDiff ?? gitCardDiff(process.cwd()), lease, earlier) ? { ...earlier, verdict: earlier.verdict } : null
+    const earlier = recordedVerdictOf(earlierVerdictRow(this.parts.db, lease)?.data)
+    const now = { head: lease.head, cardBody: reviewInputOfKey(lease.taskKey)?.cardBody ?? null, readings: readings.map(review => review.findings) }
+    return carriedVerdict(earlier, now, this.parts.cardDiff ?? gitCardDiff(process.cwd()), (error) => {
+      console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${earlier?.head} and ${lease.head} could not be compared, so the review is judged afresh: ${error instanceof Error ? error.message : String(error)}`)
+    })
   }
 
   private withTail(lease: Lease, review: Review): Tailed {

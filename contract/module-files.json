@@ -1823,6 +1823,7 @@
     "scripts/nodes/restart/role.ts"
   ],
   "node-review": [
+    "scripts/nodes/review/carried-verdict.ts",
     "scripts/nodes/review/depth-sources.ts",
     "scripts/nodes/review/divergence-alarm.ts",
     "scripts/nodes/review/reachability.ts",

@@ -24,6 +24,7 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerWithdrawn, claudeAnswerer, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { carriedVerdictLine } from '../../nodes/review/carried-verdict.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { AMEND_KEEPS_CHANGES, earlierVerdict } from '../../nodes/review/review-executor.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
@@ -37,7 +38,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
 import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
 
@@ -403,5 +404,36 @@ describe('the review loop', () => {
     expect(await asked()).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: 'answer_failed' } })
     expect(answerTasksOf(made.db, 905)).toEqual([expect.objectContaining({ state: 'queued' })])
     made.close()
+  })
+})
+
+describe('the review executor records the verdict its findings carry', () => {
+  const CARRIED_PR = 2506
+  const FINDINGS = ['scripts/core/queue.ts: the generation filter is read twice']
+
+  async function twoRounds(cardDiff: (head: string) => string, second: 'pass' | 'changes'): Promise<Record<string, unknown>> {
+    const bench = liveBench()
+    const session = { verdict: 'pass' as 'pass' | 'changes' }
+    const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: sandboxed, db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: session.verdict, findings: FINDINGS, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', cardDiff })
+    try {
+      for (const [head, verdict] of [[sha('a'), 'pass'], [sha('b'), second]] as const) {
+        session.verdict = verdict
+        bench.gitHub.open({ number: CARRIED_PR, head })
+        bench.tick()
+        expect(await worker.step()).toMatchObject({ kind: 'recorded' })
+      }
+      return eventsOf(bench.db, REVIEW_RECORDED).at(-1)!
+    }
+    finally {
+      bench.close()
+    }
+  }
+
+  it('records the earlier pass when the re-review on an unchanged card diff lists the same findings', async () => {
+    expect(await twoRounds(() => 'the same card diff', 'changes')).toMatchObject({ head: sha('b'), verdict: 'pass', findings: FINDINGS, depth_why: carriedVerdictLine({ head: sha('a'), verdict: 'pass' }) })
+  })
+
+  it('records the session verdict when the card diff changed', async () => {
+    expect(await twoRounds(head => `the card diff at ${head}`, 'changes')).toMatchObject({ head: sha('b'), verdict: 'changes', depth_why: 'a fixed plan' })
   })
 })
