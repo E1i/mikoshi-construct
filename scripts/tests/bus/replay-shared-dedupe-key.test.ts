@@ -184,6 +184,18 @@ describe('the replay check after the archive moved closed cards', () => {
     expect(replayDifferences(db, busProjections()).replayed).toBe(open)
   })
 
+  it('a live event past the reduced cursor that is not folded on append is not replayed', () => {
+    const db = archivedBus()
+    const archived = CLOSED_CARDS.join(', ')
+    const reducedOpen = (db.prepare(`SELECT count(*) AS n FROM events WHERE card_id IS NULL OR card_id NOT IN (${archived})`).get() as { n: number }).n
+    start(db, OPEN_CARD, `${CARD_STARTED}:${OPEN_CARD}`)
+
+    const replay = replayDifferences(db, busProjections())
+
+    expect(replay.replayed).toBe(reducedOpen)
+    expect(replay.differences).toEqual([])
+  })
+
   it('a decision that names only open cards is still compared', () => {
     const db = archivedBus()
     recordDecision(db, { ts: ENDED_AT, decisionId: 9003, text: `about #${OPEN_CARD}`, cards: [OPEN_CARD] })
