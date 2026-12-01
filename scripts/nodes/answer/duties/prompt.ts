@@ -107,7 +107,7 @@ export function startsFreshAtWarn(tools: AnswererTools, session: string, size: s
   return atContextWarn(tools, session, size, 'at-the-line') || atSpendWarn(tools, session, 'at-the-line')
 }
 
-export type FittedStart ={ kind: 'fits', prompt: string } | { kind: 'over', tokens: number }
+export type FittedStart = { kind: 'fits', prompt: string } | { kind: 'over', tokens: number }
 
 export function diffLeftOutLine(worktree: string): string {
   return `The diff of the tree against ${MAIN_BRANCH} is left out of this prompt so the session starts under the card's context warn line; read it with git diff in ${worktree} as far as the task needs.`

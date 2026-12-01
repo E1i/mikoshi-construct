@@ -281,7 +281,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
-      const client =chainedClient(this.ports.client, { kind: 'start', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const client = chainedClient(this.ports.client, { kind: 'start', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)), id: session }, client.positional),

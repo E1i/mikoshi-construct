@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GATE_RUN_SPOOL, gateRunEvent, greenGateOn, leftAtContextLine, verdictOfCode, workingTreeHash } from '../../ci/gate-runs.js'
-import { cardLineIn, startContextOver, startOverheadOf } from '../../ports/client/claude/adapter.js'
+import { cardLineIn, EDDIES_CONFIG_FILE, startContextOver, startOverheadOf } from '../../ports/client/claude/adapter.js'
 
 const GIT_IDENTITY = ['-c', 'user.name=green-gate', '-c', 'user.email=green-gate@example.invalid', '-c', 'commit.gpgsign=false']
 const CARD = 2564
@@ -56,8 +56,8 @@ describe('the start context is measured before the spawn', () => {
   it('an answer or launch session whose start prompt is already past the context warn line of its card is not spawned', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'start-line-'))
     roots.push(root)
-    mkdirSync(path.join(root, '.claude'))
-    writeFileSync(path.join(root, '.claude', 'eddies.json'), JSON.stringify({ cardContextLine: 150_000, cardContextLineBySize: { M: 1_000 } }))
+    mkdirSync(path.dirname(path.join(root, EDDIES_CONFIG_FILE)), { recursive: true })
+    writeFileSync(path.join(root, EDDIES_CONFIG_FILE), JSON.stringify({ cardContextLine: 150_000, cardContextLineBySize: { M: 1_000 } }))
     const line = cardLineIn(root, 'M')
     expect(line).toEqual({ line: 1_000, key: 'cardContextLineBySize.M' })
     expect(startContextOver('x'.repeat(3_000), line!.line)).toBe(1_000)
