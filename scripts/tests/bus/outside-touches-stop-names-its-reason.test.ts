@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { printBoard } from '../../cli/board-page.js'
 import { ownerHolds } from '../../cli/board-page/live-cards.js'
 import { cardHoldOf, outsideTouchesReason, outsideTouchesStops } from '../../core/card-hold.js'
 import { appendEvent, openBus } from '../../core/db.js'
@@ -22,6 +23,7 @@ const LATER_MS = Date.parse(TS) + 20 * 60_000
 const LANES = 4
 const MACHINE_CORES = 16
 const CARD = 2324
+const ANOTHER_CARD = 2325
 const MISSED = ['scripts/cli/card.ts', 'scripts/cli/mutate.ts']
 const BOARD_NO_REASON = 'the hold names no reason'
 const roots: string[] = []
@@ -62,6 +64,17 @@ class Bench {
 
   decideOnTheCard(): this {
     return this.append(DECISION_RECORDED, `${DECISION_RECORDED}:${CARD}`, { decisionId: 1, text: '[owner] no widening is needed', scope: [CARD] }, 'owner')
+  }
+
+  decideOnAnotherCard(): this {
+    appendEvent(this.db, { ts: TS, type: DECISION_RECORDED, actor: 'owner', cardId: ANOTHER_CARD, pr: null, head: null, dedupeKey: `${DECISION_RECORDED}:${ANOTHER_CARD}`, payload: { decisionId: 2, text: '[owner] no widening is needed there', scope: [ANOTHER_CARD] }, legacy: false })
+    return this.reduced()
+  }
+
+  printedBoard(): string {
+    const written: string[] = []
+    expect(printBoard(path.join(this.root, 'bus.db'), new Date(LATER_MS), text => written.push(text), path.join(this.root, 'handoff.md'), 'text')).toBe(0)
+    return written.join('')
   }
 
   latestStop(): number {
@@ -148,6 +161,21 @@ describe('a card stopped on paths outside its touches names that stop', () => {
 
     expect(bench.boardReason()).toBe(BOARD_NO_REASON)
     expect(heldSessionStop(bench.db, CARD)).toBeNull()
+  })
+
+  it('a decision bound to another card does not answer the stop: the board and the launch still name it', () => {
+    const bench = new Bench().admit(['scripts/a.ts']).stopOutsideTouches().decideOnAnotherCard().holdNamingNoReason()
+
+    expect(bench.boardReason()).toBe(outsideTouchesReason(bench.latestStop(), MISSED))
+    expect(heldSessionStop(bench.db, CARD)?.paths).toEqual(MISSED)
+  })
+
+  it('the printed board reads the outside-touches stop as the reason of a hold that names none', () => {
+    const bench = new Bench().admit(['scripts/a.ts']).stopOutsideTouches().holdNamingNoReason()
+    const board = bench.printedBoard()
+
+    expect(board).toContain(outsideTouchesReason(bench.latestStop(), MISSED))
+    expect(board).not.toContain(BOARD_NO_REASON)
   })
 
   it('a latest stop on an open question that names paths is no outside-touches reason', () => {

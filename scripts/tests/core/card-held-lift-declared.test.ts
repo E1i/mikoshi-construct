@@ -92,4 +92,17 @@ describe('a hold lifts on the card its declared lift names and never on a card i
     expect(holdFor(context, 1, requestOf(['hold', '--card', String(CARD), '--reason', reason])!, CARD_HELD)).toMatchObject({ done: false })
     expect(cardHoldOf(fresh, CARD)).toBeNull()
   })
+
+  it.each([
+    ['a valid lift of another kind naming the card', { on: ['dependency-merged'], card: NAMED_BY_THE_FLAG }],
+    ['a card-merged lift that names no card', { on: ['card-merged'] }],
+  ])('a hold carrying %s is not liftable and stays held when that card merges', (_, lift) => {
+    const db = bus()
+    sequence += 1
+    appendEvent(db, { ts: TS, type: CARD_HELD, actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `fixture:${CARD_HELD}:${sequence}`, payload: { request: sequence, reason: 'the owner holds it', lift }, legacy: false })
+    reduce(db, 'pending', busProjections())
+    expect(liftableHolds(db)).toEqual([])
+    expect(merged(db, NAMED_BY_THE_FLAG)).toEqual([])
+    expect(cardHoldOf(db, CARD)).toBe(`card #${CARD} is held for the owner: the owner holds it`)
+  })
 })
