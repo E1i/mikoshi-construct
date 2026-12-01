@@ -45,8 +45,12 @@ export interface TailParent {
 export function mutationOnlyFindings(review: Review): string[] | null {
   if (review.findings.length === 0)
     return null
-  const marked = new Set([...(review.survivingMutations ?? []), ...(review.prBodyNotes ?? [])].map(finding => finding.trim()))
-  return review.findings.every(finding => marked.has(finding.trim())) ? [...review.findings] : null
+  const mutations = new Set((review.survivingMutations ?? []).map(finding => finding.trim()))
+  const bodyNotes = new Set((review.prBodyNotes ?? []).map(finding => finding.trim()))
+  const isMutation = (finding: string): boolean => mutations.has(finding.trim())
+  if (!review.findings.every(finding => isMutation(finding) || bodyNotes.has(finding.trim())))
+    return null
+  return review.findings.filter(isMutation)
 }
 
 function headerOf(text: string): Map<string, string> {
@@ -86,7 +90,7 @@ export function tailCardText(id: number, parent: TailParent, tail: Tail): string
     `who: ${parent.who}`,
     `priority: ${TAIL_PRIORITY}`,
     '',
-    `${tailOrigin(tail)} recorded pass because every finding was a surviving mutation or a note on the pull request body (D-638). Kill each surviving mutation with a test and settle each body note through the pull request body; the findings, word for word:`,
+    `${tailOrigin(tail)} recorded pass with surviving mutations (D-638). Kill each surviving mutation with a test; the mutations, word for word:`,
     '',
     ...tail.findings.map(finding => `- ${finding}`),
     '',
@@ -157,6 +161,8 @@ export class BusTailIntake implements TailIntake {
   constructor(private readonly parts: BusTailParts) {}
 
   file(tail: Tail): number | null {
+    if (tail.findings.length === 0)
+      return null
     const { db } = this.parts
     const body = cardBodyText(db, tail.parent)
     const parent = body === null ? null : tailParentOf(body)

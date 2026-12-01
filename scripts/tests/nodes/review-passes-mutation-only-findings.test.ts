@@ -69,7 +69,7 @@ async function reviewed(findings: string[], marks: Marks, returned: 'pass' | 'ch
 }
 
 describe('a review whose findings are only surviving mutations and pull request body notes', () => {
-  it.each(['changes', 'pass'] as const)('returned %s, records pass and admits one p1 tail card carrying both word for word', async (returned) => {
+  it.each(['changes', 'pass'] as const)('returned %s, records pass and admits one p1 tail card carrying the mutation word for word and not the body note', async (returned) => {
     const { bench, verdict, findings, tails, tailCard } = await reviewed([MUTATION, BODY_NOTE], { survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] }, returned)
     expect({ verdict, findings }).toEqual({ verdict: 'pass', findings: [MUTATION, BODY_NOTE] })
     expect(tails).toHaveLength(1)
@@ -78,14 +78,14 @@ describe('a review whose findings are only surviving mutations and pull request 
     const card = cardContract(bench.db, tails[0]!)
     expect(card).toMatchObject({ id: LATEST_ON_GITHUB + 1, priority: TAIL_PRIORITY, depends: [CARD] })
     expect(card!.text).toContain(`\n- ${MUTATION}\n`)
-    expect(card!.text).toContain(`\n- ${BODY_NOTE}\n`)
+    expect(card!.text).not.toContain(BODY_NOTE)
   })
 
-  it('with only pull request body notes records pass and admits one tail card', async () => {
+  it('with only pull request body notes records pass and admits no tail card', async () => {
     const { verdict, tails, tailCard } = await reviewed([BODY_NOTE], { survivingMutations: [], prBodyNotes: [BODY_NOTE] }, 'changes')
     expect(verdict).toBe('pass')
-    expect(tails).toHaveLength(1)
-    expect(tailCard).toBe(tails[0])
+    expect(tails).toEqual([])
+    expect(tailCard ?? null).toBeNull()
   })
 
   it('with one behaviour finding beside them records changes and admits nothing', async () => {
@@ -100,14 +100,14 @@ describe('the pull request body notes of a verdict', () => {
   it('are read from the verdict file as their own list beside survivingMutations', () => {
     const review = reviewOf(JSON.stringify({ verdict: 'changes', findings: [MUTATION, BODY_NOTE], survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] }), 's')
     expect(review).toMatchObject({ survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] })
-    expect(mutationOnlyFindings(review)).toEqual([MUTATION, BODY_NOTE])
+    expect(mutationOnlyFindings(review)).toEqual([MUTATION])
     expect(reviewOf('{"verdict":"changes","findings":["a"]}', 's').prBodyNotes).toBeUndefined()
     expect(() => reviewOf('{"verdict":"changes","findings":["a"],"prBodyNotes":"a"}', 's')).toThrow(/prBodyNotes/)
     expect(() => reviewOf('{"verdict":"changes","findings":["a"],"prBodyNotes":[1]}', 's')).toThrow(/prBodyNotes/)
   })
 
   it('a mark with surrounding whitespace still matches its finding', () => {
-    expect(mutationOnlyFindings({ verdict: 'changes', findings: [MUTATION, BODY_NOTE], survivingMutations: [`  ${MUTATION}\n`], prBodyNotes: [`\t${BODY_NOTE} `], session: 's' })).toEqual([MUTATION, BODY_NOTE])
+    expect(mutationOnlyFindings({ verdict: 'changes', findings: [MUTATION, BODY_NOTE], survivingMutations: [`  ${MUTATION}\n`], prBodyNotes: [`\t${BODY_NOTE} `], session: 's' })).toEqual([MUTATION])
   })
 
   it('a note that is not a finding of the verdict clears nothing', () => {
