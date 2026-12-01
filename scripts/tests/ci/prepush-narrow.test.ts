@@ -3,14 +3,15 @@ import type { Graph } from '../../ci/layers.js'
 import type { PrepushParts, Suite } from '../../ci/prepush.js'
 import type { VitestRun } from '../../ci/test-command.js'
 import type { LayerMap } from '../../core/layer-map.js'
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { witnessTestsOf } from '../../ci/card-runs.js'
-import { GATE_RUN_SPOOL, gateRunEvent, spoolGateRun } from '../../ci/gate-runs.js'
+import { GATE_RUN_SPOOL, gateRunEvent, spoolGateRun, workingTreeHash } from '../../ci/gate-runs.js'
 import { LAYERS_WHY, MODULE_FILES, selectRun, sessionRun } from '../../ci/layers.js'
-import { CI_DIFF, gateRecorder, gateSelection, prepush, recordedGreenOfTree, recordGateRun, ROUND_FLAG, sessionRecord, testStep } from '../../ci/prepush.js'
+import { CI_DIFF, gateRecorder, gateSelection, greenGateOfCard, prepush, recordedGreenOfTree, recordGateRun, ROUND_FLAG, sessionRecord, testStep } from '../../ci/prepush.js'
 import { runSummary } from '../../ci/select.js'
 import { openBus } from '../../core/db.js'
 import { GATE_RUN } from '../../core/events.js'
@@ -191,6 +192,25 @@ describe('the session prepush runs the CI selection and records every run', () =
     recordGateRun(green, '2026-11-17T00:00:01.000Z', busPath)
     expect(recordedGreen(tree, card)).toBe(true)
     expect(recordedGreen('e'.repeat(40), card)).toBe(false)
+  })
+
+  it('a node reading the green gate drains a green run the bus refused into the bus, sees it on its tree and leaves the spool empty', () => {
+    const root = freshRoot()
+    const tree = path.join(root, 'tree')
+    mkdirSync(tree)
+    writeFileSync(path.join(tree, '.gitignore'), '.construct/\n')
+    writeFileSync(path.join(tree, 'a.ts'), 'export const a = 1\n')
+    execFileSync('git', ['-C', tree, 'init', '-q', '-b', 'main'], { stdio: 'ignore' })
+    const hash = workingTreeHash(tree)!
+    const busPath = path.join(root, 'bus.db')
+    openBus(busPath).close()
+    const spool = path.join(tree, GATE_RUN_SPOOL)
+    spoolGateRun(spool, gateRunEvent({ ...RUN, card: 2564, tree: hash, verdict: 'green' }, '2026-11-17T00:00:00.000Z'))
+
+    expect(gateRunsOn(busPath)).toEqual([])
+    expect(greenGateOfCard(tree, 2564, busPath)).toBe(hash)
+    expect(existsSync(spool)).toBe(false)
+    expect(gateRunsOn(busPath)).toHaveLength(1)
   })
 
   it('a run with no bus file is printed and not spooled', () => {

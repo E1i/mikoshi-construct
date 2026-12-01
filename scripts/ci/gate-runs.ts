@@ -1,5 +1,5 @@
-import type { GitRunner } from '../ports/git.js'
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import type { GitOptions, GitRunner } from '../ports/git.js'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -120,14 +120,20 @@ export function leftAtContextLine(atContextLine: boolean, greenGate: boolean): b
   return atContextLine && !greenGate
 }
 
+function indexWithoutStatCache(worktree: string, git: GitRunner, options: GitOptions): void {
+  try {
+    git.read(worktree, ['read-tree', 'HEAD'], options)
+  }
+  catch {
+    git.read(worktree, ['read-tree', '--empty'], options)
+  }
+}
+
 export function workingTreeHash(worktree: string, git: GitRunner = processGit): string | null {
   const scratch = mkdtempSync(path.join(os.tmpdir(), 'gate-tree-'))
   try {
-    const index = path.resolve(worktree, git.read(worktree, ['rev-parse', '--git-path', 'index'], { timeoutMs: TREE_HASH_TIMEOUT_MS }).trim())
-    const scratchIndex = path.join(scratch, 'index')
-    if (existsSync(index))
-      copyFileSync(index, scratchIndex)
-    const options = { env: { ...process.env, GIT_INDEX_FILE: scratchIndex }, timeoutMs: TREE_HASH_TIMEOUT_MS }
+    const options = { env: { ...process.env, GIT_INDEX_FILE: path.join(scratch, 'index') }, timeoutMs: TREE_HASH_TIMEOUT_MS }
+    indexWithoutStatCache(worktree, git, options)
     git.read(worktree, ['add', '-A'], options)
     const tree = git.read(worktree, ['write-tree'], options).trim()
     return TREE_HASH.test(tree) ? tree : null

@@ -98,6 +98,21 @@ describe('a green gate is recorded by tree hash and reused by any node', () => {
     })).toBeNull()
   })
 
+  it('the tree hash is read from content: an unchanged tree hashes the same every time, and a same-size rewrite right after the commit changes it', () => {
+    for (let round = 0; round < 5; round++) {
+      const root = cardTree()
+      git(root, 'add', '-A')
+      git(root, 'commit', '-q', '-m', 'the node commits the tree')
+      const tree = workingTreeHash(root)
+      expect(workingTreeHash(root)).toBe(tree)
+      writeFileSync(path.join(root, 'a.ts'), 'export const a = 3\n')
+      const rewritten = workingTreeHash(root)
+      expect(rewritten).not.toBe(tree)
+      expect(greenGateOn(root, bus(gateRun(tree, 0)))).toBeNull()
+      expect(greenGateOn(root, bus(gateRun(rewritten, 0)))).toBe(rewritten)
+    }
+  })
+
   it('a green line in the tree\'s own spool is no green gate until the node has drained it into the bus', () => {
     const root = cardTree()
     spool(root, gateRun(workingTreeHash(root), 0))
