@@ -209,8 +209,19 @@ export function readableRows(table: ProcessTable = new OsProcessTable()): () => 
   }
 }
 
-export function storedMachineTable(): ProcessTable {
-  return new StoredProcessTable(machineProcesses())
+export function liveThenStored(live: ProcessTable, stored: ProcessTable): ProcessTable {
+  return {
+    snapshot: () => {
+      const taken = live.snapshot()
+      return taken.readable ? taken : stored.snapshot()
+    },
+    clientCwds: () => live.clientCwds(),
+    cpuSample: () => live.cpuSample(),
+  }
+}
+
+export function startTable(stored: ProcessTable = new StoredProcessTable(machineProcesses())): ProcessTable {
+  return liveThenStored(new OsProcessTable(), stored)
 }
 
 export function readAsNoneRunning(table: ProcessTable): ProcessTable {

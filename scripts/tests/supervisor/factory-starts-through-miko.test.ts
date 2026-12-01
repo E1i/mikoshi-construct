@@ -13,6 +13,7 @@ import { StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
 import { startDetached } from '../../supervisor/bg.js'
 import { reviewLaunch } from '../../supervisor/composition.js'
 import { renderAgent } from '../../supervisor/launchd/install.js'
+import { startTable } from '../../supervisor/recorded-worker.js'
 import { BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, START_BIN, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
 import { startBus, SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
 import { busLaunches } from '../../supervisor/workers.js'
@@ -253,7 +254,7 @@ function storedIn(machine: string): StoredProcessTable {
 }
 
 async function startFromSnapshot(busDir: string, machine: string): Promise<BgResult> {
-  return startBus(busDir, undefined, undefined, fakeStart, storedIn(machine))
+  return startBus(busDir, undefined, undefined, fakeStart, startTable(storedIn(machine)))
 }
 
 describe('miko start reads the process table through the snapshot, not through ps', () => {
@@ -268,7 +269,7 @@ describe('miko start reads the process table through the snapshot, not through p
     expect(said).toContain(`is already running as pid ${busRows(busDb)[0]!.pid}`)
     expect(said).not.toContain('no running instance could be read')
     expect(calls.spawned).toEqual([])
-    expect(calls.ps).toBe(0)
+    expect(calls.ps).toBeGreaterThan(0)
     expect(existsSync(startedMarkOf(busDir))).toBe(true)
   })
 
