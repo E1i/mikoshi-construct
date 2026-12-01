@@ -1111,6 +1111,7 @@
     "scripts/tests/nodes/review-reachability.test.ts",
     "scripts/tests/nodes/review-reads-decisions-in-force.test.ts",
     "scripts/tests/nodes/review-sandbox-norm.test.ts",
+    "scripts/tests/nodes/review-verdict-follows-the-findings.test.ts",
     "scripts/tests/nodes/widen-from-the-tree-question-path.test.ts",
     "scripts/tests/nodes/widen-from-the-tree.test.ts",
     "scripts/tests/nodes/witness-title-before-push.test.ts",
