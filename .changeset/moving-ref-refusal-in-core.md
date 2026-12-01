@@ -2,4 +2,4 @@
 "mikoshi-construct": patch
 ---
 
-The refusal of a witness that names `origin/main` now lives in the factory core, which both intake and the ladder preflight read it from; the preflight no longer reaches into intake for it. What the refusal says is unchanged.
+The `origin/main` witness refusal moves into the factory core and the window door into the window module as a second composition module, taking two rows off the known layer violations and adding none.

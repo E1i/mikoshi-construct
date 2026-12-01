@@ -1577,20 +1577,6 @@
   },
   {
     "type": "dependency",
-    "from": "scripts/policy/decisions/window-door.ts",
-    "to": "scripts/window/window-requests.ts",
-    "unresolvedTo": "../../window/window-requests.js",
-    "dependencyTypes": [
-      "local",
-      "export"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "policy-imports-nothing-to-its-right"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "scripts/policy/morse/rules.ts",
     "to": "src/card/risk.ts",
     "unresolvedTo": "../../../src/card/risk.js",

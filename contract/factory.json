@@ -3468,6 +3468,10 @@
         "scripts/nodes/launch/launch-root.ts",
         "scripts/window/handoff-write.ts",
         "scripts/owner/inbox.ts"
+      ],
+      "scripts/window/window-door.ts": [
+        "scripts/policy/decisions/add.ts",
+        "scripts/owner/answer.ts"
       ]
     },
     "composition_roots": [
@@ -3490,7 +3494,8 @@
       "scripts/owner/session.ts",
       "scripts/policy/decisions/add.ts",
       "scripts/owner/answer.ts",
-      "scripts/supervisor/composition.ts"
+      "scripts/supervisor/composition.ts",
+      "scripts/window/window-door.ts"
     ],
     "exclusions": {
       "fixtures": [],
@@ -3915,8 +3920,7 @@
           "scripts/owner/**",
           "!scripts/owner/answer.ts",
           "!scripts/owner/session.ts",
-          "!scripts/policy/decisions/add.ts",
-          "!scripts/policy/decisions/window-door.ts"
+          "!scripts/policy/decisions/add.ts"
         ],
         "may_use": [
           "layout",
@@ -3938,8 +3942,7 @@
           "scripts/owner/**",
           "!scripts/owner/answer.ts",
           "!scripts/owner/session.ts",
-          "!scripts/policy/decisions/add.ts",
-          "!scripts/policy/decisions/window-door.ts"
+          "!scripts/policy/decisions/add.ts"
         ],
         "status": "decided"
       },
@@ -4866,7 +4869,6 @@
           "scripts/window/window-requests.ts",
           "scripts/window/window-session-end.ts",
           "scripts/window/window-subagents.ts",
-          "scripts/policy/decisions/window-door.ts",
           "scripts/supervisor/window-subagent-tick.ts",
           "src/commands/board/goal.ts"
         ],
@@ -4904,14 +4906,14 @@
         "owns": [
           "scripts/window/**",
           "scripts/conveyor/**",
-          "scripts/policy/decisions/window-door.ts",
           "scripts/supervisor/window-subagent-tick.ts",
           "src/commands/board/goal.ts",
           "!scripts/window/eddies-measure.ts",
           "!scripts/window/handoff-check.ts",
           "!scripts/window/miko.ts",
           "!scripts/window/plan-export.ts",
-          "!scripts/window/plan-folds.ts"
+          "!scripts/window/plan-folds.ts",
+          "!scripts/window/window-door.ts"
         ],
         "status": "decided"
       }

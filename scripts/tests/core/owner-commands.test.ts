@@ -92,6 +92,8 @@ describe('the owner of owner commands', () => {
     const moving = { criterion: 'diff against main', command: 'git diff --quiet origin/main' }
     expect(movingRefRefusal([pinned])).toBeNull()
     expect(movingRefRefusal([pinned, moving])).toBe('witness "diff against main" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base')
+    const alsoMoving = { criterion: 'log against main', command: 'git log origin/main..HEAD' }
+    expect(movingRefRefusal([pinned, moving, alsoMoving])).toContain('witness "diff against main"')
     expect(movingRefRefusal([{ criterion: 'a branch', command: 'git log origin/mainline' }])).toBeNull()
   })
 
