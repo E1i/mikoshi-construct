@@ -7,11 +7,12 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, REVIEW_RECORDED } from '../../core/events.js'
 import { cardContract } from '../../intake/card-contract.js'
+import { BusTailIntake } from '../../nodes/review/bus-tail-intake.js'
 import { busUnstartedTails } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
 import { PR_BODY_NOTES_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
-import { BusTailIntake, mutationOnlyFindings, TAIL_ACTOR, TAIL_PRIORITY } from '../../nodes/review/tail-card.js'
+import { mutationOnlyFindings, TAIL_ACTOR, TAIL_PRIORITY } from '../../nodes/review/tail-card.js'
 import { cardStatesOfTheBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from '../bus/github-fake.js'
@@ -107,11 +108,11 @@ describe('the pull request body notes of a verdict', () => {
   })
 
   it('a mark with surrounding whitespace still matches its finding', () => {
-    expect(mutationOnlyFindings({ verdict: 'changes', findings: [MUTATION, BODY_NOTE], survivingMutations: [`  ${MUTATION}\n`], prBodyNotes: [`\t${BODY_NOTE} `], session: 's' })).toEqual([MUTATION])
+    expect(mutationOnlyFindings({ findings: [MUTATION, BODY_NOTE], survivingMutations: [`  ${MUTATION}\n`], prBodyNotes: [`\t${BODY_NOTE} `] })).toEqual([MUTATION])
   })
 
   it('a note that is not a finding of the verdict clears nothing', () => {
-    expect(mutationOnlyFindings({ verdict: 'changes', findings: [DEFECT], prBodyNotes: [BODY_NOTE], session: 's' })).toBeNull()
+    expect(mutationOnlyFindings({ findings: [DEFECT], prBodyNotes: [BODY_NOTE] })).toBeNull()
   })
 
   it('are asked for in the prompt', () => {
