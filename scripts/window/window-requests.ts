@@ -138,9 +138,16 @@ export class WindowRequests {
   }
 }
 
+interface MergeOnGitHub {
+  branch?: string
+  commit?: string
+  merged_by?: string
+  merged_at?: string
+}
+
 interface PullOnGitHub {
   state: string
-  merge: Record<string, string>
+  merge: MergeOnGitHub
 }
 
 function textOf(value: unknown): string | null {
@@ -156,9 +163,9 @@ interface PullReading {
   head?: { ref?: unknown } | null
 }
 
-function mergeReadingOf(pull: PullReading): Record<string, string> {
+function mergeReadingOf(pull: PullReading): MergeOnGitHub {
   const fields = { branch: textOf(pull.head?.ref), commit: textOf(pull.merge_commit_sha), merged_by: textOf(pull.merged_by?.login), merged_at: textOf(pull.merged_at) }
-  return Object.fromEntries(Object.entries(fields).filter((field): field is [string, string] => field[1] !== null))
+  return Object.fromEntries(Object.entries(fields).filter(field => field[1] !== null)) as MergeOnGitHub
 }
 
 function pullOnGitHub(gitHub: GitHub, pr: number): PullOnGitHub | null {
