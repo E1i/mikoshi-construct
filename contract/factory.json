@@ -4492,6 +4492,7 @@
           "scripts/core/pr-readings.ts",
           "scripts/core/cards-nobody-holds.ts",
           "scripts/core/pr-status.ts",
+          "scripts/core/withdrawn-status.ts",
           "scripts/nodes/answer/answer-source.ts",
           "scripts/nodes/launch/tree-pr.ts"
         ],
@@ -4522,6 +4523,7 @@
           "scripts/core/pr-readings.ts",
           "scripts/core/cards-nobody-holds.ts",
           "scripts/core/pr-status.ts",
+          "scripts/core/withdrawn-status.ts",
           "scripts/nodes/answer/answer-source.ts",
           "scripts/nodes/launch/tree-pr.ts"
         ],
@@ -5168,7 +5170,7 @@
       "scripts/core/chain.ts": 2,
       "scripts/core/db.ts": 3,
       "scripts/core/dependency-wait.ts": 3,
-      "scripts/core/events-query.ts": 31,
+      "scripts/core/events-query.ts": 30,
       "scripts/core/inbox.ts": 1,
       "scripts/core/lease.ts": 18,
       "scripts/core/legacy-history.ts": 1,

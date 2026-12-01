@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
 import type { StoredEvent } from './stored.js'
-import { CARD_ADMITTED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED, TASK_LEASED } from './events.js'
+import { CARD_ADMITTED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from './events.js'
 import { payloadOf, Rejection } from './stored.js'
 
 export type { Reading, ReadProjection, StaleProjection } from './bus-readings.js'
@@ -454,22 +454,6 @@ export interface StatusSetRow {
 
 export function lastStatusSetOnHead(db: DatabaseSync, pr: number, head: string): StatusSetRow | null {
   return db.prepare(LAST_STATUS_SET_ON_HEAD).get(pr, head) as StatusSetRow | undefined ?? null
-}
-
-const STATUS_BEFORE_THE_TASK = `
-  WITH sets AS (
-    SELECT status.id, json_extract(status.payload, '$.step') AS step, json_extract(status.payload, '$.state') AS state,
-      coalesce(source.type = '${TASK_LEASED}' AND json_extract(source.payload, '$.task_key') = ?, 0) AS by_the_task
-    FROM events AS status LEFT JOIN events AS source ON source.id = json_extract(status.payload, '$.event_id')
-    WHERE status.type = '${PR_STATUS_SET}' AND status.legacy = 0 AND status.pr = ? AND status.head = ?
-  )
-  SELECT step, state FROM sets
-  WHERE by_the_task = 0 AND (SELECT by_the_task FROM sets ORDER BY id DESC LIMIT 1) = 1
-  ORDER BY id DESC LIMIT 1
-`
-
-export function statusBeforeTheTask(db: DatabaseSync, pr: number, head: string, taskKey: string): StatusSetRow | null {
-  return db.prepare(STATUS_BEFORE_THE_TASK).get(taskKey, pr, head) as StatusSetRow | undefined ?? null
 }
 
 const UNANSWERED = `
