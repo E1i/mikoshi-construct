@@ -1,5 +1,3 @@
-import type { MergeOutcome } from '../../../nodes/merge/merge-executor.js'
-import type { NewBusTestFilesResult } from '../../../nodes/merge/new-bus-test-files.js'
 import type { GhResponse, GitHub, GitHubPut } from '../../../ports/github.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { Buffer } from 'node:buffer'
@@ -7,7 +5,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent } from '../../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, COMMAND_EXECUTED, OWNER_WAIT_OPENED, WITNESS_RECORDED } from '../../../core/events.js'
 import { GATE_BUS_COMMAND, MergeExecutor } from '../../../nodes/merge/merge-executor.js'
-import { owedRaisesOf } from '../../../nodes/merge/merge-worker.js'
 import { GATE_BUS_RECORD, GATE_BUS_ROW, gateBusCarriedBy, gateBusRaiseAtMerge, gateBusRaisedOn } from '../../../policy/derived-files.js'
 import { busContract, candidateRules, cardTransitions, requiredCheckAt } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
@@ -89,9 +86,9 @@ function executorOver(made: MergeBench, main: MainRatchet, fixtures: readonly Fi
       return response
     return { ...response, body: (response.body as { filename: string }[]).map(file => added.has(file.filename) ? { ...file, status: 'added' } : file) }
   }
-  const newBusTestFiles = (commit: string): NewBusTestFilesResult => {
+  const newBusTestFiles = (commit: string): readonly string[] | null => {
     main.measuredAt.push(commit)
-    return main.measureFails ? { cause: { exit: 1, signal: null, timedOut: false, stderrTail: 'tsx: boom' } } : { files: main.merging?.newBusTests ?? [] }
+    return main.measureFails ? null : main.merging?.newBusTests ?? []
   }
   const put: GitHubPut = (endpoint, fields) => {
     if (endpoint !== RATCHET_ENDPOINT)
@@ -106,12 +103,6 @@ function executorOver(made: MergeBench, main: MainRatchet, fixtures: readonly Fi
     return ok({ commit: { sha: sha('e') } }, 201)
   }
   return new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db: made.db, gitHub: client, put, publish: made.gitHub.publish, clock: made.clock.now, run: RUN, overlaps: () => false, requiredCheck: () => requiredCheckAt(), newBusTestFiles })
-}
-
-function mergedAndSettled(executor: MergeExecutor, made: MergeBench): MergeOutcome {
-  const outcome = executor.merge(made.lease()!)
-  executor.settleOwedRaises(owedRaisesOf(made.db))
-  return outcome
 }
 
 function cardLine(fixture: Fixture): string {
@@ -144,7 +135,7 @@ function mergedInOrder(order: readonly Fixture[], underAShard = false): MainRatc
   for (const fixture of order) {
     main.merging = fixture
     admitted(made, fixture)
-    expect(mergedAndSettled(executor, made), `#${fixture.pr}`).toMatchObject({ kind: 'merged' })
+    expect(executor.merge(made.lease()!), `#${fixture.pr}`).toMatchObject({ kind: 'merged' })
   }
   return main
 }
@@ -167,7 +158,7 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     main.text = rendered(ON_MAIN + 1)
     main.blob = 2
     admitted(made, PR_2090)
-    expect(mergedAndSettled(executor, made)).toMatchObject({ kind: 'merged' })
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
     expect(main.readAt).toEqual([MAIN_2, 'main'])
     expect(main.gateBus()).toBe(ON_MAIN + 2)
     expect(eventsOf(made.db, COMMAND_EXECUTED).filter(event => event.command === GATE_BUS_COMMAND)).toEqual([expect.objectContaining({ ok: true, status: 201, text: expect.stringContaining(`${GATE_BUS_ROW} 700 → 701`) })])
@@ -178,7 +169,7 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
       const { made, main, executor } = benchOver([PR_2090])
       main.refuseWith = status
       admitted(made, PR_2090)
-      expect(mergedAndSettled(executor, made)).toMatchObject({ kind: 'merged' })
+      expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
       expect(main.gateBus()).toBe(ON_MAIN)
       expect(eventsOf(made.db, COMMAND_EXECUTED).filter(event => event.command === GATE_BUS_COMMAND)).toEqual([expect.objectContaining({ ok: false, status })])
       expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('was not raised by 1') })])
@@ -189,7 +180,7 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     const { made, main, executor } = benchOver([PR_2090])
     admitted(made, PR_2090)
     made.gitHub.close(PR_2090.pr, true)
-    expect(mergedAndSettled(executor, made)).toMatchObject({ kind: 'merged', commit: MAIN_2 })
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged', commit: MAIN_2 })
     expect(main.measuredAt).toEqual([MAIN_2])
     expect(main.gateBus()).toBe(ON_MAIN + 1)
 
@@ -198,7 +189,7 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     raised.main.text = rendered(ON_MAIN + 1)
     admitted(raised.made, PR_2093)
     raised.made.gitHub.close(PR_2093.pr, true)
-    expect(mergedAndSettled(raised.executor, raised.made)).toMatchObject({ kind: 'merged' })
+    expect(raised.executor.merge(raised.made.lease()!)).toMatchObject({ kind: 'merged' })
     expect(raised.main.writes).toEqual([])
     expect(raised.main.gateBus()).toBe(ON_MAIN + 1)
   })
@@ -210,7 +201,7 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     main.blob = 2
     admitted(made, PR_2090)
     made.gitHub.close(PR_2090.pr, true)
-    expect(mergedAndSettled(executor, made)).toMatchObject({ kind: 'merged', commit: MAIN_2 })
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged', commit: MAIN_2 })
     expect(main.writes).toEqual([expect.stringContaining(`${GATE_BUS_ROW} 700 → 701 at the merge of #${PR_2090.pr} under D-883`)])
     expect(main.gateBus()).toBe(ON_MAIN + 2)
   })
@@ -220,16 +211,16 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     main.historyUnreadable = true
     admitted(made, PR_2090)
     made.gitHub.close(PR_2090.pr, true)
-    expect(mergedAndSettled(executor, made)).toMatchObject({ kind: 'merged' })
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
     expect(main.writes).toEqual([])
-    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('could not be read') })])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('interrupted merge') })])
   })
 
   it('a merge whose raise cannot be written stays merged and raises a board alarm', () => {
     const { made, main, executor } = benchOver([PR_2090])
     main.text = '{}\n'
     admitted(made, PR_2090)
-    expect(mergedAndSettled(executor, made)).toMatchObject({ kind: 'merged' })
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
     expect(main.writes).toEqual([])
     expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND })])
   })
@@ -239,7 +230,7 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     const { made, main, executor } = benchOver([beyond])
     made.issueShard()
     admitted(made, beyond)
-    expect(mergedAndSettled(executor, made)).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'ratchet_grows' } })
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'ratchet_grows' } })
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toContainEqual(expect.objectContaining({ need: 'merge', pr: beyond.pr, text: expect.stringContaining(`raises ${GATE_BUS_ROW} from 699 to 701`) }))
     expect(main.writes).toEqual([])
     expect(main.gateBus()).toBe(ON_MAIN)
@@ -283,9 +274,9 @@ describe('gate:bus is raised by the bus at the merge, by D-883, on the merge res
     const { made, main, executor } = benchOver([PR_2090])
     main.measureFails = true
     admitted(made, PR_2090)
-    expect(mergedAndSettled(executor, made)).toMatchObject({ kind: 'merged' })
+    expect(executor.merge(made.lease()!)).toMatchObject({ kind: 'merged' })
     expect(main.writes).toEqual([])
-    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('could not be measured (exit 1, stderr: tsx: boom)') })])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: GATE_BUS_COMMAND, detail: expect.stringContaining('could not be measured') })])
   })
 
   it('the raise is one per measured new bus-reaching test file, less what the pull request already carries', () => {

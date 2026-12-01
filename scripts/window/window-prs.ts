@@ -1,12 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EventRow } from '../core/events-query.js'
+import type { PrOnAHead } from './fast-lane.js'
 import { cardStatesAmong, prioritiesAmong } from '../core/card-readings.js'
 import { latest } from '../core/events-query.js'
 import { CARD_STARTED } from '../core/events.js'
 import { open } from '../core/pr-readings.js'
 import { ciWord } from '../ports/ci-reading.js'
+import { fastLaneOf, startedByTheWindow, windowFastLane } from './fast-lane.js'
 
-export const STARTER_ACTOR = 'worker:start:'
+export { startedByTheWindow, STARTER_ACTOR } from './fast-lane.js'
 
 export interface WindowPr {
   pr: number
@@ -17,9 +18,7 @@ export interface WindowPr {
   priority: string | null
 }
 
-export function startedByTheWindow(started: EventRow | null): boolean {
-  return started !== null && (started.actor ?? '').startsWith(STARTER_ACTOR) && (started.data?.shift ?? null) === null
-}
+export const fastLaneOnTheBus: (db: DatabaseSync, row: PrOnAHead) => boolean = windowFastLane((db: DatabaseSync) => ({ latest: query => latest(db, query) }), files => fastLaneOf(files).fast)
 
 export function windowOpenPrs(db: DatabaseSync): WindowPr[] {
   const prs = open(db).flatMap(pr => pr.card_id !== null && startedByTheWindow(latest(db, { card: pr.card_id, types: [CARD_STARTED] })) ? [{ ...pr, card_id: pr.card_id }] : [])

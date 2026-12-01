@@ -1,18 +1,19 @@
 import type { CheckTest } from '../../cli/check-catalog.js'
 import type { DetectionMode, Scope } from '../../core/node.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
+import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, REVIEW_RECORDED, TASK_ENQUEUED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, REVIEW_RECORDED, TASK_ENQUEUED, WITNESS_RECORDED } from '../../core/events.js'
 import { completeTask, leaseNext } from '../../core/lease.js'
 import { NODE_CURSORS } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { keyOf, mergeCandidateRows, NEEDS_UPDATE, queueTask } from '../../core/queue.js'
-import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { mergeCandidates, NO_FAST_LANE } from '../../nodes/merge/merge-candidates.js'
 import { MERGE_QUEUE, MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
@@ -22,6 +23,7 @@ import { SECRET_SCAN_CHECK } from '../../ports/gh.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { busContract, candidateRules, cardTransitions, deriveQueuesOfTheBus, requiredCheckAt } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { fastLaneOnTheBus, STARTER_ACTOR } from '../../window/window-prs.js'
 import { cardBody, MAIN_1, MAIN_2, REPO, sha } from './github-fake.js'
 import { benchOverlaps, eventsOf, liveBench, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
 import { detectMerge } from './merge-detection.js'
@@ -698,5 +700,58 @@ describe('what the order and the check before merge read of main and of the pull
     mainMovedUnder(made, { mainFiles: ['scripts/core/db.ts'], prFiles: ['src/db.ts'] })
 
     expect(await mergeAndUpdate(made, {})).toEqual([`merge ${sha('a')}`])
+  })
+})
+
+describe('the fast lane at the merge candidates', () => {
+  const PR = 2617
+  const CARD = PR + 100
+  const OTHER_PR = PR + 1
+  const LOW_RISK_DIFF = ['docs/cli.md', 'scripts/cli/board-warnings.ts', 'scripts/tests/cli/board-warnings.test.ts']
+  const ONE_PR = [{ pr: PR, head: sha('f') }]
+
+  function aGreenPrWithNoReview(files: readonly string[], starter: string, pull: Partial<FakePull> = {}): MergeBench {
+    const made = mergeBench()
+    benches.push(made)
+    const ts = made.clock.now().toISOString()
+    made.gitHub.open({ number: PR, head: sha('f'), mergeable_state: 'clean', required: 'success', files: [...files], ...pull })
+    appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:admission-1`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1' }, legacy: false })
+    appendEvent(made.db, { ts, type: CARD_STARTED, actor: starter, cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}:${starter}`, payload: { path: 'cheap' }, legacy: false })
+    made.tick()
+    made.tick()
+    return made
+  }
+
+  function merges(made: MergeBench, fastLane = fastLaneOnTheBus): { pr: number | null | undefined, head: string | undefined }[] {
+    return mergeCandidates(made.db, made.clock.now().toISOString(), { ...candidateRules(), fastLane }).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
+  }
+
+  function turnHeldBy(made: MergeBench, turn: number): void {
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_GROUPS, actor: 'reducer', cardId: null, pr: null, head: null, dedupeKey: `${PR_GROUPS}:turn-${turn}`, payload: { groups: [{ prs: [OTHER_PR, PR], turn }], needUpdate: [] }, legacy: false })
+  }
+
+  it('a low-risk window pull request on green CI is a merge candidate with no review, and none without the fast lane', () => {
+    const made = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`)
+
+    expect(merges(made)).toEqual(ONE_PR)
+    expect(merges(made, NO_FAST_LANE)).toEqual([])
+  })
+
+  it('a diff that reaches the bus core, a shift-started card, a red CI or a review that asked for changes is no fast-lane candidate', () => {
+    expect(merges(aGreenPrWithNoReview([...LOW_RISK_DIFF, 'scripts/core/reducer.ts'], `${STARTER_ACTOR}window-session`))).toEqual([])
+    expect(merges(aGreenPrWithNoReview(LOW_RISK_DIFF, 'worker:launch:shift-session'))).toEqual([])
+    expect(merges(aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`, { required: 'failure', mergeable_state: 'blocked' }))).toEqual([])
+    const asked = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`, { review: 'failure' })
+    expect(candidateRules().prs(asked.db).find(pr => pr.pr === PR)?.verdict_on_head).toBe('changes')
+    expect(merges(asked)).toEqual([])
+  })
+
+  it('a fast-lane row waits while another pull request of its group holds the merge turn, and merges once it holds the turn', () => {
+    const made = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`)
+
+    turnHeldBy(made, OTHER_PR)
+    expect(merges(made)).toEqual([])
+    turnHeldBy(made, PR)
+    expect(merges(made)).toEqual(ONE_PR)
   })
 })
