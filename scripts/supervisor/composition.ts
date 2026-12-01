@@ -81,7 +81,7 @@ import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/
 import { LAUNCH_SOURCE, launchGenerationOf } from '../nodes/launch/launch-candidates.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
 import { mergeCandidates, mergeSource } from '../nodes/merge/merge-candidates.js'
-import { WeightsDriftWatch } from '../nodes/merge/weights-drift.js'
+import { RUNS_LOOKED_BACK, vitestShardsOf, WeightsDriftWatch } from '../nodes/merge/weights-drift.js'
 import { ROLES_PROJECTION, roleToOwner } from '../nodes/restart/role.js'
 import { updateCandidates, updateSource } from '../nodes/update/update-candidates.js'
 import { witnessSource } from '../nodes/witness/witness-candidates.js'
@@ -596,7 +596,11 @@ export function gateRunSpoolPlaces(env: NodeJS.ProcessEnv, busPath: string, repo
 export function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: DatabaseSync) => DriftWatch {
   const ci = new GhCiRuns()
   return db => new WeightsDriftWatch({
-    latestRuns: () => ci.successfulRunsOnMain(1),
+    latestRuns: () => ci.successfulRunsOnMain(RUNS_LOOKED_BACK),
+    shards: (run) => {
+      const jobs = ci.jobsOfRun(run.databaseId)
+      return jobs.kind === 'failed' ? { kind: 'unread', reason: jobs.reason } : vitestShardsOf(jobs.value.jobs)
+    },
     measure: run => driftOfRun((id, artifact) => ci.downloadArtifact(id, artifact), gitHub, run),
     ledger: new BusWeightsRecompute({ db, gitHub, hand: (cardId, file, text) => handFile(launchDirOf(homedir(), busPath), cardId, file, text), clock: () => new Date() }),
   })
