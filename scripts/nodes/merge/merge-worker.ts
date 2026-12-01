@@ -17,17 +17,19 @@ import { fileURLToPath } from 'node:url'
 import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
 import { appendEvent, defaultBusPath } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
+import { events } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
-import { firstLiveVerdict, Node, NoLiveVerdict, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
+import { cursorAt, firstLiveVerdict, Node, NoLiveVerdict, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPut } from '../../ports/github.js'
+import { isFullSha } from '../../ports/identifier-shapes.js'
 import { Meter } from '../../ports/meter.js'
 import { busContract, candidateRules, mainOverlapAt, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { mergeCandidates } from './merge-candidates.js'
-import { MergeExecutor } from './merge-executor.js'
+import { GATE_BUS_COMMAND, MergeExecutor } from './merge-executor.js'
 import { newBusTestFilesAt } from './new-bus-test-files.js'
 import { driftLine } from './weights-drift.js'
 
@@ -74,6 +76,7 @@ export class MergeNode extends Node<MergeStep> {
   private readonly gitHub: GitHub
   private readonly rebuildCatalog: CatalogRebuild | undefined
   private readonly weights: DriftWatch | undefined
+  private closedSeen: number | null = null
 
   constructor(parts: MergeNodeParts) {
     super('merge', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
@@ -93,6 +96,7 @@ export class MergeNode extends Node<MergeStep> {
   }
 
   protected candidates(scope: Scope = {}): QueuedTask[] {
+    this.raiseAfterMergesOutside()
     return mergeCandidates(this.db, this.ts(), candidateRules()).filter(task => (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId))
   }
 
@@ -107,6 +111,25 @@ export class MergeNode extends Node<MergeStep> {
       this.watchWeights()
     }
     return step
+  }
+
+  private raiseAfterMergesOutside(): void {
+    if (this.parts.mode !== 'live')
+      return
+    const since = this.closedSeen ?? cursorAt(this.db, this.kind) ?? 0
+    const closed = events(this.db, { types: [PR_CLOSED], since, withPr: true })
+    this.closedSeen = closed.at(-1)?.id ?? since
+    for (const row of closed) {
+      const commit = row.data?.commit
+      if (row.data?.merged !== true || !isFullSha(commit) || events(this.db, { types: [MERGE_DONE], pr: row.pr, limit: 1 }).length > 0)
+        continue
+      try {
+        this.executor.raiseAfterAMergeOutside({ pr: row.pr!, cardId: row.card_id, commit })
+      }
+      catch (error) {
+        this.log(`#${row.pr} merged outside the bus as ${commit}: ${GATE_BUS_COMMAND} not run: ${messageOf(error)}`)
+      }
+    }
   }
 
   private watchWeights(): void {
