@@ -67,4 +67,20 @@ describe('cutTree and a branch that already exists', () => {
     expect(existsSync(path.join(world.root, 'mc-8'))).toBe(false)
     expect(git(world.repo, ['rev-parse', 'refs/heads/feat/own']).trim()).toBe(own)
   })
+
+  it('refuses a branch whose commits over origin/main cannot be counted and writes nothing', () => {
+    const world = newWorld()
+    git(world.repo, ['branch', 'feat/uncounted'])
+    const tip = git(world.repo, ['rev-parse', 'refs/heads/feat/uncounted']).trim()
+    advanceMain(world.repo)
+    const countRefused = (cwd: string, args: string[]): string => {
+      if (args[0] === 'rev-list' && args[1] === '--count')
+        throw new Error('fatal: bad revision')
+      return git(cwd, args)
+    }
+    const cut = cutTree({ ...depsOf(world), git: countRefused }, '9', 'feat/uncounted')
+    expect(cut).toEqual({ refused: 'branch feat/uncounted already exists and its commits over origin/main could not be counted (fatal: bad revision); nothing written' })
+    expect(existsSync(path.join(world.root, 'mc-9'))).toBe(false)
+    expect(git(world.repo, ['rev-parse', 'refs/heads/feat/uncounted']).trim()).toBe(tip)
+  })
 })
