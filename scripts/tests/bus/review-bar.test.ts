@@ -13,7 +13,7 @@ import { REVIEW_RECORDED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
 import { fullReview, planReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
-import { ADVICE_LINE, REVIEW_BAR_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
+import { ADVICE_LINE, ESCAPED_MUTATIONS_LINE, REVIEW_BAR_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { mutationOnlyFindings } from '../../nodes/review/tail-card.js'
 import { classify } from '../../policy/morse/rules.js'
 import { followsTouches, neverFollows } from '../../policy/touch-scope.js'
@@ -222,5 +222,15 @@ describe('one bar', () => {
     expect(reviewPrompt(LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
     expect(reviewPrompt(LEASE, { depth: 'full', why: 'a fixed plan', prediction: null }, '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
     expect(reviewPrompt(LEASE, { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }, '/tmp/t', '/tmp/v.json')).toContain(REVIEW_BAR_LINE)
+  })
+})
+
+describe('mutation findings after the session gate', () => {
+  it('every review depth keeps a surviving mutation only for what escaped the card session\'s pre-push mutation run', () => {
+    expect(reviewPrompt(LEASE, firstPlan(SOURCE), '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
+    expect(reviewPrompt(LEASE, fullReview('a fixed plan'), '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
+    expect(reviewPrompt(LEASE, { depth: 'diff', round: 'again', why: 'after changes', since: BASE, reviewed: BASE, findings: [] }, '/tmp/t', '/tmp/v.json')).toContain(ESCAPED_MUTATIONS_LINE)
+    expect(ESCAPED_MUTATIONS_LINE).toContain('only when it escaped that run')
+    expect(ESCAPED_MUTATIONS_LINE).toContain('do not re-run or re-report a catalog mutation the session already killed')
   })
 })
