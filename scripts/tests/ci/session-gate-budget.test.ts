@@ -9,7 +9,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { NARROW_WHY, NO_BASE } from '../../ci/layers.js'
 import { cardOfBranch, cardSizeOf, gateSelection, skippedLines } from '../../ci/prepush.js'
-import { budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS } from '../../ci/select.js'
+import { budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
@@ -189,5 +189,23 @@ describe('the size of the branch card is read from the bus', () => {
     const fixture = TODAYS_S_CARDS[3]!
     const selection = gateSelection(fixture.changed, everyTestReaches(fixture), { ...card!, witnesses: fixture.witnesses }, NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
     expect(selection.skipped?.budget?.seconds).toBeLessThanOrEqual(SESSION_BUDGET_SECONDS)
+  })
+})
+
+const MERGED_M_AND_L_CARDS: readonly Pick<Fixture, 'card' | 'changed' | 'witnesses'>[] = [
+  { card: 2508, changed: ['.changeset/answer-touches-at-the-edit.md', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/nodes/answer/answer-executor.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/nodes/answer/stream-edits.ts', 'scripts/tests/ci/prepush-session-selection.test.ts', 'scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'], witnesses: ['scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts'] },
+  { card: 2542, changed: ['contract/factory.json', 'contract/module-files.json', 'contract/ratchet.json', 'scripts/core/archive.ts', 'scripts/core/report.ts', 'scripts/tests/bus/replay-after-archive.test.ts'], witnesses: ['scripts/tests/bus/replay-after-archive.test.ts'] },
+]
+const M_AND_L_CASES = MERGED_M_AND_L_CARDS.flatMap(fixture => (['M', 'L'] as const).map(size => ({ ...fixture, size })))
+
+describe('the session gate of an M or L card has the budget of its size', () => {
+  it.each(M_AND_L_CASES)('the session gate of #$card as an $size card is planned within its budget, witnesses kept', ({ size, ...fixture }) => {
+    const graph = everyTestReaches(fixture)
+    expect(plannedSeconds([...graph.keys()].filter(file => file.endsWith('.test.ts')))).toBeGreaterThan(budgetOf(size))
+    const selection = gateSelection(fixture.changed, graph, cardOf(fixture, size), NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
+    expect(plannedSeconds(selection.run.tests)).toBeLessThanOrEqual(budgetOf(size))
+    expect(selection.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
+    expect(selection.skipped?.budget).toMatchObject({ limit: budgetOf(size), size })
+    expect(selection.skipped!.budget!.trimmed.length).toBeGreaterThan(0)
   })
 })

@@ -1,10 +1,8 @@
 import type { Graph } from '../../ci/layers.js'
-import type { SessionCard } from '../../ci/prepush.js'
 import type { LayerMap } from '../../core/layer-map.js'
 import { describe, expect, it } from 'vitest'
-import { NO_BASE } from '../../ci/layers.js'
-import { gateSelection } from '../../ci/prepush.js'
-import { budgetLine, budgetOf, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS, UNREAD_WINDOW_CARD, windowGatePlan, windowLines, windowPlan } from '../../ci/select.js'
+import { narrowRun } from '../../ci/layers.js'
+import { budgetLine, budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS, UNREAD_WINDOW_CARD, windowGatePlan, windowLines, windowPlan } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 import { InMemoryCi } from '../../ports/ci-reading.js'
 
@@ -21,7 +19,6 @@ const WEIGHTS = readTestWeights()
 const MEASURED_TESTS = Object.keys(WEIGHTS)
 const MAP: LayerMap = { files: {}, folders: {} }
 const NO_TEXT = (): string => ''
-const LISTS = { failing: [], slow: [], weights: () => WEIGHTS }
 const BASE = 'f'.repeat(40)
 
 function everyTestReaches(fixture: Fixture): Graph {
@@ -59,15 +56,15 @@ describe('the gate budget holds for every size, M and L too', () => {
     expect(SIZE_BUDGET_SECONDS.S).toBe(SESSION_BUDGET_SECONDS)
   })
 
-  it.each(CASES)('the session gate of #$card as an $size card is planned within its budget, witnesses kept', ({ size, ...fixture }) => {
+  it.each(CASES)('the session planner of #$card as an $size card keeps it within its budget, witnesses kept', ({ size, ...fixture }) => {
     const graph = everyTestReaches(fixture)
-    expect(plannedSeconds([...graph.keys()].filter(file => file.endsWith('.test.ts')))).toBeGreaterThan(budgetOf(size))
-    const card: SessionCard = { reading: { layers: [], paths: [], tests: [] }, witnesses: fixture.witnesses, touches: fixture.changed, size }
-    const selection = gateSelection(fixture.changed, graph, card, NO_TEXT, MAP, LISTS, NO_BASE, 'tier')
-    expect(plannedSeconds(selection.run.tests)).toBeLessThanOrEqual(budgetOf(size))
-    expect(selection.run.tests).toEqual(expect.arrayContaining(fixture.witnesses))
-    expect(selection.skipped?.budget).toMatchObject({ limit: budgetOf(size), size })
-    expect(selection.skipped!.budget!.trimmed.length).toBeGreaterThan(0)
+    const tests = [...graph.keys()].filter(file => file.endsWith('.test.ts'))
+    expect(plannedSeconds(tests)).toBeGreaterThan(budgetOf(size))
+    const plan = budgetPlan(tests, fixture.witnesses, narrowRun(fixture.changed, graph, MAP).tests, WEIGHTS, budgetOf(size))
+    expect(plannedSeconds(plan.kept)).toBeLessThanOrEqual(budgetOf(size))
+    expect(plan.kept).toEqual(expect.arrayContaining(fixture.witnesses))
+    expect(plan.seconds).toBeGreaterThan(SESSION_BUDGET_SECONDS)
+    expect(plan.trimmed.length).toBeGreaterThan(0)
   })
 
   it.each(CASES)('the window gate of #$card as an $size card is planned within its budget, witnesses kept', ({ size, ...fixture }) => {
