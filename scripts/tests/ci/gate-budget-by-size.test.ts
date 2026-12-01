@@ -34,7 +34,7 @@ function everyTestReaches(fixture: Fixture): Graph {
 }
 
 function plannedSeconds(tests: readonly string[]): number {
-  return tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0)
+  return Math.round(tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0) * 10) / 10
 }
 
 function windowGit(fixture: Fixture): (args: readonly string[]) => string {
@@ -43,7 +43,7 @@ function windowGit(fixture: Fixture): (args: readonly string[]) => string {
     ['ls-files --others --exclude-standard', ''],
   ])
   return (args) => {
-    if (args.at(-1) === 'origin/main')
+    if (args.at(-1) === 'origin/main' || args.at(-1) === 'origin/main^{commit}')
       return `${BASE}\n`
     const answer = answers.get(args.join(' '))
     if (answer === undefined)

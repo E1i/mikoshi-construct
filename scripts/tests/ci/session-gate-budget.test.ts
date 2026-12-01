@@ -48,7 +48,7 @@ function cardOf(fixture: Pick<Fixture, 'changed' | 'witnesses'>, size: string): 
 }
 
 function plannedSeconds(tests: readonly string[]): number {
-  return tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0)
+  return Math.round(tests.reduce((sum, test) => sum + weightOf(test, WEIGHTS), 0) * 10) / 10
 }
 
 describe('the session gate of an XS or S card has a five-minute budget', () => {
