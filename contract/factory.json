@@ -5503,7 +5503,7 @@
           "liftedByTheWindow": "(wait: OwnerWait): boolean",
           "markedName": "(name: string, card: BusCard): string",
           "matrixLines": "(facts: BusFacts, lore: Lore): string[]",
-          "screenLines": "(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map()): string[]",
+          "screenLines": "(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map(), overhead: OverheadReading = NO_OVERHEAD): string[]",
           "sliceMark": "(card: BusCard): string | null",
           "slotsReading": "(facts: BusFacts): string",
           "standingLine": "(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string | null",

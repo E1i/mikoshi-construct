@@ -401,6 +401,8 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   boardCardBlockedBy: (cards: string[]) => string
   boardCardWaitsOn: (reason: string) => string
   boardCardNoBlocker: string
+  boardOverheadCard: (work: number, pipeline: number, total: number) => string
+  boardOverheadDay: (cards: number, work: number, pipeline: number, total: number) => string
   boardMikoChip: string
   boardMikoWhere: (hijacked: boolean, path: string) => string
   boardDaemonsHead: { title: string, installed: (count: number) => string }
@@ -492,6 +494,8 @@ const BOARD_TABS_LORE = {
   boardCardBlockedBy: (cards: string[]) => `blocked by ${cards.join(', ')}`,
   boardCardWaitsOn: (reason: string) => `waits: ${reason}`,
   boardCardNoBlocker: 'no blocker recorded',
+  boardOverheadCard: (work: number, pipeline: number, total: number) => `work ${work} min · pipeline ${pipeline} min · total ${total} min`,
+  boardOverheadDay: (cards: number, work: number, pipeline: number, total: number) => `${cards} card${cards === 1 ? '' : 's'} done · work ${work} min · pipeline ${pipeline} min · total ${total} min`,
   boardDaemonsHead: { title: 'DAEMONS', installed: (count: number) => `INSTALLED \u00B7 ${count}` },
   boardDaemonState: (loaded: boolean) => loaded ? 'LOADED' : 'SLEEPING',
   boardBusRestarting: (sha: string | null, elapsed: string) => `RESTARTING · new main ${sha ?? '—'} · ${elapsed}`,

@@ -2,8 +2,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
+import type { CardOverheadRow, ShapeDay } from '../window/card-overhead.js'
 import { stateEventsOfCardsIn } from '../core/card-readings.js'
-import { BY_CARD, EITHER_JOURNAL, lastPer } from '../core/events-query.js'
+import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../core/events-query.js'
+import { CARD_ADMITTED } from '../core/events.js'
 import { all as everyPr } from '../core/pr-readings.js'
 import { holdReason, plannedStalls, questionReleasedLine, questionReleasedOverlaps, unexplainedStall } from '../nodes/launch/launch-candidates.js'
 import { REVIEW_RULES_VERSION } from '../nodes/review/review-executor.js'
@@ -11,6 +13,7 @@ import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
+import { CARD_ENDS, OVERHEAD_EVENTS, overheadOf, overheadWarnings, shapeDays, shapeOf } from '../window/card-overhead.js'
 import { IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
 import { windowOpenPrs } from '../window/window-prs.js'
 import { rerunModeOf } from './check-catalog.js'
@@ -148,7 +151,37 @@ export function stallLines(db: DatabaseSync, pulse: string | null, now: Date): s
 
 export function plannedStallLines(db: DatabaseSync, now: Date): string[] {
   const stalls = readOr(() => plannedStalls(db, now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
-  return [...stalls, ...readOr(() => questionReleasedOverlaps(db, now.getTime()), []).map(questionReleasedLine)]
+  return [...stalls, ...readOr(() => questionReleasedOverlaps(db, now.getTime()), []).map(questionReleasedLine), ...overheadLines(db, now)]
+}
+
+const DAY_CHARS = 10
+
+function overheadRowOf(db: DatabaseSync, card: number, now: Date): CardOverheadRow[] {
+  const overhead = overheadOf(events(db, { types: OVERHEAD_EVENTS, card }), now.getTime())
+  if (overhead === null)
+    return []
+  const admitted = events(db, { types: [CARD_ADMITTED], card, newestFirst: true, limit: 1 })[0]
+  return [{ card, shape: shapeOf(admitted?.data?.text), ...overhead }]
+}
+
+export function inFlightOverheadsOf(db: DatabaseSync, now: Date): CardOverheadRow[] {
+  return readOr(() => [...stateEventsOfCardsIn(db, IN_FLIGHT_CARDS).keys()].sort((a, b) => a - b).flatMap(card => overheadRowOf(db, card, now)), [])
+}
+
+export function finishedOverheadsOf(db: DatabaseSync, now: Date): CardOverheadRow[] {
+  const from = now.toISOString().slice(0, DAY_CHARS)
+  return readOr(() => {
+    const cards = new Set(events(db, { types: CARD_ENDS, from, withCard: true }).flatMap(row => row.card_id === null ? [] : [row.card_id]))
+    return [...cards].sort((a, b) => a - b).flatMap(card => overheadRowOf(db, card, now)).filter(row => row.endedAt !== null && row.endedAt >= from)
+  }, [])
+}
+
+export function dailyOverheadsOf(db: DatabaseSync, now: Date): ShapeDay[] {
+  return shapeDays(finishedOverheadsOf(db, now))
+}
+
+export function overheadLines(db: DatabaseSync, now: Date): string[] {
+  return overheadWarnings(inFlightOverheadsOf(db, now)).map(warning => warning.text)
 }
 
 function protectionStrict(meter: Meter): boolean {
