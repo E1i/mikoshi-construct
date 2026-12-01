@@ -26,8 +26,10 @@ export class BusTailIntake implements TailIntake {
   constructor(private readonly parts: BusTailParts) {}
 
   file(tail: Tail): number | null {
-    if (!tailFiles(tail))
+    if (!tailFiles(tail)) {
+      this.supersede(tail)
       return null
+    }
     const { db } = this.parts
     const body = cardBodyText(db, tail.parent)
     const parent = body === null ? null : tailParentOf(body)

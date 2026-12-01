@@ -1,6 +1,6 @@
 import type { Tail } from '../../nodes/review/tail-card.js'
 import { describe, expect, it } from 'vitest'
-import { mutationOnlyFindings, tailCardText, tailFiles } from '../../nodes/review/tail-card.js'
+import { mutationOnlyFindings, tailCardLine, tailCardText, tailFiles } from '../../nodes/review/tail-card.js'
 
 const MUTATION = 'scripts/nodes/review/tail-card.ts:48 dropping the trim survives the suite'
 const BODY_NOTE = 'the pull request description has no measurement line'
@@ -25,6 +25,10 @@ describe('a pass review whose findings are pull request body notes', () => {
     expect(mutationOnlyFindings({ findings: [MUTATION, BODY_NOTE], survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] })).toEqual([MUTATION])
   })
 
+  it('matches a finding with surrounding whitespace to its bare mark', () => {
+    expect(mutationOnlyFindings({ findings: [`  ${MUTATION}\n`, `\t${BODY_NOTE} `], survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] })).toEqual([`  ${MUTATION}\n`])
+  })
+
   it('beside a behaviour defect clears nothing', () => {
     expect(mutationOnlyFindings({ findings: [MUTATION, BODY_NOTE, DEFECT], survivingMutations: [MUTATION], prBodyNotes: [BODY_NOTE] })).toBeNull()
   })
@@ -36,5 +40,11 @@ describe('the text of a tail cut for surviving mutations', () => {
     expect(text).toContain(`\n- ${MUTATION}\n`)
     expect(text).not.toContain(BODY_NOTE)
     expect(text).not.toMatch(/pull request body|body note/)
+  })
+
+  it('admits its first line without the card header', () => {
+    const text = tailCardText(1600, PARENT, tailOf([MUTATION]))
+    expect(tailCardLine(text)).toBe(text.split('\n')[0]!.replace(/^card: /, ''))
+    expect(tailCardLine(text)).toMatch(/^#1600 /)
   })
 })

@@ -163,7 +163,7 @@ function droppedOf(bench: MergeBench): { card_id: number, payload: string }[] {
   return bench.db.prepare('SELECT card_id, payload FROM events WHERE type = ? ORDER BY id').all(CARD_DROPPED) as { card_id: number, payload: string }[]
 }
 
-async function rounds(answers: { findings: string[], survivingMutations: string[] }[], between: (bench: MergeBench) => void = () => {}): Promise<Rounds> {
+async function rounds(answers: { findings: string[], survivingMutations: string[], prBodyNotes?: string[] }[], between: (bench: MergeBench) => void = () => {}): Promise<Rounds> {
   const bench = liveBench()
   benches.push(bench)
   admitParent(bench)
@@ -198,6 +198,14 @@ describe('a later pass on the same parent card', () => {
     const { tails, dropped } = await rounds([MUTATION_ONLY, CLEAN])
     expect(tails).toHaveLength(1)
     expect(dropped.map(row => row.card_id)).toEqual(tails)
+  })
+
+  it('a later pass whose only finding is a pull request body note drops the earlier tail of that parent and files none', async () => {
+    const BODY_NOTE = 'the pull request description has no measurement line'
+    const { tails, dropped } = await rounds([MUTATION_ONLY, { findings: [BODY_NOTE], survivingMutations: [], prBodyNotes: [BODY_NOTE] }])
+    expect(tails).toHaveLength(1)
+    expect(dropped.map(row => row.card_id)).toEqual(tails)
+    expect(JSON.parse(dropped[0]!.payload)).toMatchObject({ to: SUPERSEDED_TARGET, reason: expect.stringContaining('no surviving mutation') })
   })
 
   it('a tail that has started is not dropped by a later pass', async () => {
@@ -270,6 +278,8 @@ describe('the tail card', () => {
     const row = bench.db.prepare('SELECT payload FROM events WHERE actor = ?').get(TAIL_ACTOR) as { payload: string }
     const payload = JSON.parse(row.payload) as { card: string, depends: number[], text: string }
     expect(payload.card).toContain(`· depends #${CARD} ·`)
+    expect(payload.card).not.toMatch(/^card: /)
+    expect(`card: ${payload.card}`).toBe(payload.text.split('\n')[0])
     expect(payload.depends).toEqual([CARD])
     expect(parseParkingFile(`${id}.md`, payload.text)).toMatchObject({ kind: 'parked', parked: { task: { card: { depends: [CARD] } } } })
   })
