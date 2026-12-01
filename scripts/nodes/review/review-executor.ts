@@ -31,7 +31,7 @@ import { BODIES_OWNER_AMENDED_FOR_A_PR, changesRoundsOf, limitRuleOf, ownerAmend
 import { activeDecisionsShard } from '../../policy/shards.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
-import { carriedVerdict, carriedVerdictLine, recordedVerdictOf } from './carried-verdict.js'
+import { carriedVerdict, carriedVerdictLine, recordedVerdictOf, RULES_VERSION_KEY } from './carried-verdict.js'
 import { gitCardDiff, gitDepthSources, gitTestSource, provenWitnesses } from './depth-sources.js'
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
 import { freshDenial, recordVerdict } from './record-verdict.js'
@@ -112,7 +112,6 @@ export const REVIEW_RULES_SHA = 'eb1f7a6f297465dc86437f2f4d64c6de76d1782178f6cb7
 export function reviewRulesSha(rulesFileText: string): string {
   return createHash('sha256').update(`${rulesFileText}\n${REVIEW_BAR_LINE}`).digest('hex')
 }
-export const RULES_VERSION_KEY = 'rules_version'
 
 export type Step
   = | { kind: 'idle' }
@@ -496,7 +495,7 @@ export class ReviewExecutor {
 
   private carriedFrom(lease: Lease, readings: readonly Review[]): Carried | null {
     const earlier = recordedVerdictOf(earlierVerdictRow(this.parts.db, lease)?.data)
-    const now = { head: lease.head, cardBody: reviewInputOfKey(lease.taskKey)?.cardBody ?? null, readings: readings.map(review => review.findings) }
+    const now = { head: lease.head, cardBody: reviewInputOfKey(lease.taskKey)?.cardBody ?? null, rulesVersion: REVIEW_RULES_VERSION, readings: readings.map(review => review.findings) }
     return carriedVerdict(earlier, now, this.parts.cardDiff ?? gitCardDiff(process.cwd()), (error) => {
       console.error(`${PREFIX}PR #${lease.pr}: the card diff at ${earlier?.head} and ${lease.head} could not be compared, so the review is judged afresh: ${error instanceof Error ? error.message : String(error)}`)
     })

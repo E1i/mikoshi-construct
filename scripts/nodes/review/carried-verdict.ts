@@ -7,6 +7,7 @@ export interface RecordedVerdict {
   verdict: string
   findings: string[]
   cardBody: string | null
+  rulesVersion: number | null
 }
 
 export interface Carried {
@@ -18,10 +19,13 @@ export interface Carried {
 export interface Rereview {
   head: string | null
   cardBody: string | null
+  rulesVersion: number
   readings: readonly (readonly string[])[]
 }
 
 export type UnreadableDiff = (error: unknown) => void
+
+export const RULES_VERSION_KEY = 'rules_version'
 
 const VERDICT_WORDS: ReadonlySet<string> = new Set<VerdictWord>(['pass', 'changes'])
 
@@ -37,7 +41,7 @@ export function recordedVerdictOf(data: Readonly<Record<string, unknown>> | null
   const payload = data ?? {}
   if (typeof payload.head !== 'string' || typeof payload.verdict !== 'string')
     return null
-  return { head: payload.head, verdict: payload.verdict, findings: strings(payload.findings), cardBody: typeof payload.card_body === 'string' ? payload.card_body : null }
+  return { head: payload.head, verdict: payload.verdict, findings: strings(payload.findings), cardBody: typeof payload.card_body === 'string' ? payload.card_body : null, rulesVersion: typeof payload[RULES_VERSION_KEY] === 'number' ? payload[RULES_VERSION_KEY] : null }
 }
 
 export function carriedVerdictLine(earlier: Pick<RecordedVerdict, 'head' | 'verdict'>): string {
@@ -61,7 +65,7 @@ function sameCardDiff(source: CardDiffSource, head: string, earlier: RecordedVer
 }
 
 export function carriedVerdict(earlier: RecordedVerdict | null, now: Rereview, cardDiff: CardDiffSource, unreadable: UnreadableDiff = () => {}): Carried | null {
-  if (earlier === null || now.head === null || !isVerdictWord(earlier.verdict) || earlier.cardBody !== now.cardBody)
+  if (earlier === null || now.head === null || !isVerdictWord(earlier.verdict) || earlier.cardBody !== now.cardBody || earlier.rulesVersion !== now.rulesVersion)
     return null
   if (!now.readings.some(findings => sameFindings(findings, earlier.findings)))
     return null
