@@ -87,6 +87,18 @@ describe('the gate budget holds for every size, M and L too', () => {
     expect(windowLines({ kind: 'layers', layers: [], tests: [] })).toContain('no test file')
   })
 
+  it('a layered window gate keeps its layer selection, and the trim prefers the direct importers of the change', () => {
+    const direct = 'scripts/tests/ci/gate.test.ts'
+    const far = ['scripts/tests/bus/far-a.test.ts', 'scripts/tests/bus/far-b.test.ts']
+    const graph: Graph = new Map([['scripts/ci/gate.ts', []], ['scripts/ci/user.ts', ['scripts/ci/gate.ts']], [direct, ['scripts/ci/gate.ts']], ...far.map((test): [string, string[]] => [test, ['scripts/ci/user.ts']])])
+    const layered = { kind: 'layers' as const, layers: ['ci'], tests: [direct, ...far] }
+    const wide = windowPlan(layered, ['scripts/ci/gate.ts'], graph, { size: 'L', witnesses: [] }, { [direct]: 100, [far[0]!]: 100, [far[1]!]: 100 }, MAP)
+    expect(wide.run).toEqual({ kind: 'layers', layers: ['ci'], tests: [...far, direct].sort() })
+    const tight = windowPlan(layered, ['scripts/ci/gate.ts'], graph, { size: 'M', witnesses: [] }, { [direct]: 400, [far[0]!]: 300, [far[1]!]: 300 }, MAP)
+    expect(tight.run.tests).toEqual([direct])
+    expect(tight.budget.trimmed).toEqual(far)
+  })
+
   it('a window gate whose card is not read is planned at the largest budget, never the full suite', () => {
     const fixture = MERGED_CARDS[1]!
     const graph = everyTestReaches(fixture)

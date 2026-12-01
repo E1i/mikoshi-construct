@@ -63,14 +63,8 @@ export function changedPathsOf(diff: string, untracked: string): string[] {
   return [...new Set([...diff.split('\n'), ...untracked.split('\n')].filter(entry => entry !== ''))].sort()
 }
 
-function windowTests(run: Run): string {
-  if (run.kind === 'full')
-    return pnpmCommand('test')
-  return run.tests.length === 0 ? 'no test file' : pnpmCommand('exec', 'vitest', 'run', ...run.tests)
-}
-
-export function windowLines(run: Run): string {
-  const tests = windowTests(run)
+export function windowLines(run: LayeredRun): string {
+  const tests = run.tests.length === 0 ? 'no test file' : pnpmCommand('exec', 'vitest', 'run', ...run.tests)
   return `${runSummary(run)}\nWindow gate (D-194): the card's witnesses, then ${tests}, ${pnpmCommand('typecheck')} and ${pnpmCommand('lint')}, each as its own command.`
 }
 
@@ -208,10 +202,6 @@ function windowChange(read: Git, ci: GreenRuns, graph: () => Graph, testText: (t
     return { changed, graph: new Map(), run: windowGate([], new Map(), () => '') }
   const cruised = graph()
   return { changed, graph: cruised, run: windowGate(changed, cruised, testText, baseTextOf(read, base)) }
-}
-
-export function windowRun(read: Git, ci: GreenRuns, graph: () => Graph, testText: (test: string) => string): Run {
-  return reportedRun(windowChange(read, ci, graph, testText).run)
 }
 
 export interface WindowCard { size?: string, witnesses: readonly string[] }
