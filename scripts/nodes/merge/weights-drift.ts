@@ -36,8 +36,28 @@ export interface RecomputeLedger {
   unread: (run: number, why: string) => void
 }
 
+export type VitestShards
+  = | { kind: 'ran' }
+    | { kind: 'skipped' }
+    | { kind: 'unread', reason: string }
+
+export interface RunJobState {
+  name: string
+  conclusion: string
+}
+
+export const VITEST_SHARD_JOB_PREFIX = 'vitest '
+export const SKIPPED_CONCLUSION = 'skipped'
+export const RUNS_LOOKED_BACK = 10
+
+export function vitestShardsOf(jobs: readonly RunJobState[]): VitestShards {
+  const shards = jobs.filter(job => job.name.startsWith(VITEST_SHARD_JOB_PREFIX))
+  return shards.some(job => job.conclusion !== SKIPPED_CONCLUSION) ? { kind: 'ran' } : { kind: 'skipped' }
+}
+
 export interface WeightsDriftParts {
   latestRuns: () => LatestMainRuns
+  shards: (run: MainRun) => VitestShards
   measure: (run: MainRun) => MeasuredDrift
   ledger: RecomputeLedger
 }
@@ -50,6 +70,7 @@ export type DriftOutcome
     | { kind: 'superseded', run: number, change: string }
     | { kind: 'unread', run: number | null, why: string }
     | { kind: 'no-run' }
+    | { kind: 'no-shards', passed: number }
 
 export interface DriftWatch {
   watch: () => DriftOutcome
@@ -73,11 +94,14 @@ export function driftLine(outcome: DriftOutcome): string {
       return `test weights: nothing admitted: ${outcome.why}`
     case 'no-run':
       return 'test weights: no successful CI run on main yet'
+    case 'no-shards':
+      return `test weights: none of the last ${outcome.passed} successful CI runs on main ran its vitest shards; nothing to measure`
   }
 }
 
 export class WeightsDriftWatch implements DriftWatch {
   private readonly checked = new Set<number>()
+  private readonly withoutShards = new Set<number>()
 
   constructor(private readonly parts: WeightsDriftParts) {}
 
@@ -85,9 +109,11 @@ export class WeightsDriftWatch implements DriftWatch {
     const listed = this.parts.latestRuns()
     if (listed.kind === 'failed')
       return { kind: 'unread', run: null, why: `the successful CI runs on main could not be listed: ${listed.reason}` }
-    const run = listed.value[0]
-    if (run === undefined)
+    if (listed.value.length === 0)
       return { kind: 'no-run' }
+    const run = listed.value.find(each => this.shardsRan(each))
+    if (run === undefined)
+      return { kind: 'no-shards', passed: listed.value.length }
     if (this.checked.has(run.databaseId) || this.parts.ledger.decided(run.databaseId))
       return { kind: 'seen', run: run.databaseId }
     const open = this.parts.ledger.openCard()
@@ -98,6 +124,17 @@ export class WeightsDriftWatch implements DriftWatch {
       this.parts.ledger.unread(run.databaseId, outcome.why)
     this.checked.add(run.databaseId)
     return outcome
+  }
+
+  private shardsRan(run: MainRun): boolean {
+    if (this.withoutShards.has(run.databaseId))
+      return false
+    if (this.checked.has(run.databaseId))
+      return true
+    if (this.parts.shards(run).kind !== 'skipped')
+      return true
+    this.withoutShards.add(run.databaseId)
+    return false
   }
 
   private outcomeOf(run: MainRun): DriftOutcome {

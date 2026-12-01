@@ -635,6 +635,7 @@
     "scripts/tests/bus/waits-close.test.ts",
     "scripts/tests/bus/watermark.test.ts",
     "scripts/tests/bus/weights-drift-admits.test.ts",
+    "scripts/tests/bus/weights-drift-skips-a-run-without-vitest.test.ts",
     "scripts/tests/bus/window-heartbeat.test.ts",
     "scripts/tests/bus/window-prs.test.ts",
     "scripts/tests/bus/window-requests.test.ts",
