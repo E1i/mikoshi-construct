@@ -298,6 +298,23 @@ describe('tree-pr for a finished card session', () => {
     expect(observed).toEqual(Object.fromEntries(Object.entries(PATH_LINES).map(([name, { line }]) => [name, { code: 0, lines: [`${PREFIX}card #951: PR #901`], bodies: [`<card>\n\n${line}\n\n${OPENED}`] }])))
   })
 
+  it('a session stopped at the context warn is pushed by the node when its tree holds a green gate, and left for its handoff when it does not', () => {
+    const diff = PATH_LINES['docs only on a cheap card']!.diff
+    const observed = [null, 'a'.repeat(40)].map((green) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'tree-pr-cli-'))
+      roots.push(root)
+      const bodies: string[] = []
+      const lines: string[] = []
+      const code = runTreePr(['951', root], { ...shiftedPorts(diff, bodies, busCard(diff.contour).cardText), atContextLine: () => true, greenGate: () => green }, line => lines.push(line))
+      return { code, pushed: bodies.length, last: lines.at(-1) }
+    })
+
+    expect(observed).toEqual([
+      { code: 0, pushed: 0, last: expect.stringContaining('no green gate recorded on its tree') },
+      { code: 0, pushed: 1, last: `${PREFIX}card #951: PR #901` },
+    ])
+  })
+
   it('tree-pr returns to its session a body without the matrix count line or the changeset its change requires', () => {
     const observed = Object.fromEntries(Object.entries(FORMAT_GAPS).map(([name, { diff }]) => {
       const root = mkdtempSync(path.join(tmpdir(), 'tree-pr-cli-'))
