@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 export const MACHINE_DIR_VARIABLE = 'CONSTRUCT_MACHINE_DIR'
 export const MACHINE_LIMIT_FILE = 'limit.json'
+export const MACHINE_SMOKE_FILE = 'smoke.json'
 export const MACHINE_POLL_MS = 30_000
 export const MACHINE_VITALS_FILE = 'vitals.json'
 export const VITALS_FRESH_MS = 2 * 60_000
@@ -276,6 +277,10 @@ export class MachineSessions {
 
 export function machineDir(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
   return env[MACHINE_DIR_VARIABLE] ?? path.join(home, '.construct', 'machine')
+}
+
+export function machineFileOf(dir: string, name: string): unknown {
+  return readJson<unknown>(path.join(dir, name))
 }
 
 export function machineSessions(exists: ProcessExists, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir(), load: MachineLoad = MEASURED_LOAD): MachineSessions {

@@ -2779,7 +2779,8 @@
         "derived": false,
         "directory": true,
         "namedIn": [
-          "scripts/core/machine-sessions.ts"
+          "scripts/core/machine-sessions.ts",
+          "scripts/nodes/merge/version-smoke.ts"
         ],
         "owner": "scripts/core/machine-sessions.ts",
         "source": "owner",
