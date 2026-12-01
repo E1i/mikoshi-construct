@@ -5732,7 +5732,6 @@
         "functions": {
           "admittedReachOf": "(cardId: number, cardBody: string | null): AdmittedReach",
           "correctionText": "(correction: Correction): string",
-          "movingRefRefusal": "(witnesses: readonly NamedCommand[]): string | null",
           "ownerPathsOf": "(ownerMergesText: string): OwnerPaths",
           "publishedRootsOf": "(packageManifestText: string): string[] | undefined"
         },

@@ -3,8 +3,6 @@ import { FACTORY_FORMER_FOLDERS, inScopes, scopeOf } from '../core/factory-paths
 import { GENERATORS } from '../core/generated-files.js'
 import { GHOSTS_FILES, readGhostsFiles } from '../policy/shredder/reader.js'
 
-export { movingRefRefusal } from '../../src/commands/intake/check.js'
-
 export type ShowAt = (file: string) => string | null
 
 function escapeRegExp(text: string): string {
