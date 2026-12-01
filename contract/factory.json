@@ -6374,7 +6374,11 @@
           "accountToken": "(account: string, options: { command?: string; spawn?: GhSpawn; timeoutMs?: number; } = {}): GhAccountToken",
           "ghPort": "(overrides: Partial<GhPortOptions> = {}): GhPort",
           "ghRunner": "(timeoutSeconds: number, command = 'gh', port: GhPort = ghPort({ command, timeoutSeconds })): GhCaller",
+          "isMerged": "(pull: Pick<PullRequestState, 'state' | 'mergedAt'>): boolean",
           "listPrs": "(gh: GhCaller, repo: string): PrList",
+          "mergeOfTheCard": "(pulls: readonly PullRequestState[], card: number, admittedAt: string | null): PullRequestState | null",
+          "mergedPullRequestsOfBranch": "(gh: GhCaller, branch: string): GhRead<PullRequestState[]>",
+          "pullRequestState": "(gh: GhCaller, pr: number): GhRead<PullRequestState>",
           "readGhJson": "<T>(gh: GhCaller, args: string[]): GhRead<T>",
           "recordedAccount": "(env: NodeJS.ProcessEnv): string | null",
           "stdoutOrThrow": "(gh: GhCaller): GhRunner"
@@ -6414,7 +6418,8 @@
           "GhTimedOut": "class GhTimedOut extends GhFailed {  }",
           "InMemoryGh": "class InMemoryGh { calls: GhCalled[]; constructor(private readonly answer: (args: readonly string[]) => GhAnswer); spawn: GhSpawn; port(overrides: Partial<GhPortOptions> = {}): GhPort; caller(overrides: Partial<GhPortOptions> = {}): GhCaller }",
           "PrList": "type PrList = { kind: 'failed'; reason?: string; } | { kind: 'listed'; prs: PullRequest[]; truncated: boolean; }",
-          "PullRequest": "interface PullRequest { number: number; title?: string; headRefName: string; headRefOid: string; state: string; mergedAt: string | null; mergeCommit: { oid: string; } | null; }"
+          "PullRequest": "interface PullRequest { number: number; title?: string; headRefName: string; headRefOid: string; state: string; mergedAt: string | null; mergeCommit: { oid: string; } | null; }",
+          "PullRequestState": "interface PullRequestState { number: number; headRefName: string; state: string; body?: string; mergedAt: string | null; mergedBy: { login: string; } | null; mergeCommit: { oid: string; } | null; }"
         }
       },
       "scripts/ports/git.ts": {
