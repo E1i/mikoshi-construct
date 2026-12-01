@@ -4724,6 +4724,7 @@
           "scripts/policy/shard.ts",
           "scripts/policy/shards.ts",
           "scripts/policy/shredder/**",
+          "scripts/policy/version-branch.ts",
           "scripts/policy/widening.ts",
           "scripts/morse/**",
           "scripts/core/push-policy.ts"
@@ -4751,6 +4752,7 @@
           "scripts/policy/shard.ts",
           "scripts/policy/shards.ts",
           "scripts/policy/shredder/**",
+          "scripts/policy/version-branch.ts",
           "scripts/policy/widening.ts",
           "scripts/morse/**",
           "scripts/core/push-policy.ts"
