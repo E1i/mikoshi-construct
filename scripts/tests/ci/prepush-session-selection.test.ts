@@ -235,7 +235,7 @@ describe('the card session prepush leaves out what only CI can afford', () => {
   it('a test both sandbox-failing and slow is skipped once', async () => {
     const failing: SandboxFailing[] = [{ file: K1A, test: 'process records > reads the process table [needs ps]', refused: 'spawnSync ps EPERM' }]
     const selection = gateSelection([CENTRAL], GRAPH, card(), () => '', MAP, { failing, slow: SESSION_SLOW_TESTS })
-    expect(selection.skipped).toEqual({ sandbox: [K1A], slow: [K3] })
+    expect(selection.skipped).toMatchObject({ sandbox: [K1A], slow: [K3], budget: { trimmed: [] } })
     expect(selection.run.tests).not.toContain(K1A)
     expect(selection.run.tests).not.toContain(K3)
 

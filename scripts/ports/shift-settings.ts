@@ -1,5 +1,5 @@
 import type { ShiftGate } from '../../src/manifest.js'
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -29,7 +29,9 @@ const GITDIR_POINTER = /^gitdir:[ \t]*(\S.*)$/m
 
 const TREE_PACKAGES = 'node_modules'
 
-const PACKAGE_STORE_RECORDS = ['.pnpm', '.modules.yaml']
+const PACKAGE_STORE_FILES: ReadonlySet<string> = new Set(['.modules.yaml'])
+
+const PACKAGE_STORE_RECORDS = ['.pnpm', ...PACKAGE_STORE_FILES]
 
 const TOOL_SCRATCH: ReadonlySet<string> = new Set(['.vite', '.vite-temp', '.cache'])
 
@@ -132,8 +134,17 @@ function treePackagesOf(tree: string): string[] {
   return unionOf(...roots.map(storeEntriesOf))
 }
 
+function isPackageFile(entry: string): boolean {
+  try {
+    return statSync(entry).isFile()
+  }
+  catch {
+    return PACKAGE_STORE_FILES.has(path.basename(entry))
+  }
+}
+
 function treePackagesEdits(tree: string): string[] {
-  return treePackagesRoots(tree).map(packages => `Edit(/${packages}/**)`)
+  return treePackagesOf(tree).map(entry => isPackageFile(entry) ? `Edit(/${entry})` : `Edit(/${entry}/**)`)
 }
 
 function grantedSandbox(card: number | null, home: string, tree: string): ShiftSettings['sandbox'] {

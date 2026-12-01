@@ -13,12 +13,8 @@
 {"file":"scripts/tests/bus/bg.test.ts","test":"pnpm bus:bg > a start over bus B takes no start lock of bus A","refused":"spawnSync ps EPERM"}
 {"file":"scripts/tests/bus/bg.test.ts","test":"pnpm bus:bg > a running process whose bus could not be read is left alone but not counted, so a start that found only such exits 1","refused":"spawnSync ps EPERM"}
 {"file":"scripts/tests/bus/chain-process.test.ts","test":"stopping a running chain before its restart > the signal reaches every process of a real detached chain group","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/bus/launch-pr.test.ts","test":"a card the bus launches > a launched card reaches an open PR with no hand commit","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/bus/launch-pr.test.ts","test":"a card the bus launches > a launched card's PR body carries the matrix count line of its session report","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/bus/launch-pr.test.ts","test":"a card the bus launches > a launched session that exits non-zero leaves its tree uncommitted","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/bus/launch-queue.test.ts","test":"the launch queue > a launch is spawned detached as its own process group leader and records card.started","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/bus/launch-queue.test.ts","test":"the launch queue > a launch worker started from an auto window starts the card session in dontAsk","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/bus/launch-queue.test.ts","test":"the launch queue > a session started while its card was started elsewhere is killed with its process group","refused":"spawnSync ps EPERM"}
+{"file":"scripts/tests/bus/launch-pr.test.ts","test":"a card the bus launches > a launched card reaches an open PR with no hand commit","refused":"listen EPERM on the tsx IPC pipe"}
+{"file":"scripts/tests/bus/launch-pr.test.ts","test":"a card the bus launches > a launched card's PR body carries the matrix count line of its session report","refused":"listen EPERM on the tsx IPC pipe"}
 {"file":"scripts/tests/bus/review-bg.test.ts","test":"pnpm bus:review:bg > a dead recorded pid and a dead start lock are taken over","refused":"spawnSync ps EPERM"}
 {"file":"scripts/tests/bus/review-bg.test.ts","test":"pnpm bus:review:bg > a missing bus.db in the preflight is a prefixed refusal","refused":"spawnSync ps EPERM"}
 {"file":"scripts/tests/bus/review-bg.test.ts","test":"pnpm bus:review:bg > a second review worker is not started while one runs","refused":"spawnSync ps EPERM"}
@@ -381,6 +377,3 @@
 {"file":"tests/hijack-deploy-beside.test.ts","test":"","refused":"npm registry 403"}
 {"file":"tests/intake-from-package.test.ts","test":"","refused":"npm registry 403"}
 {"file":"tests/package-factory.test.ts","test":"","refused":"npm registry 403"}
-{"file":"scripts/tests/witness/one-gib-disk.test.ts","test":"the launch queue > a launch is spawned detached as its own process group leader and records card.started","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/witness/one-gib-disk.test.ts","test":"the launch queue > a session started while its card was started elsewhere is killed with its process group","refused":"spawnSync ps EPERM"}
-{"file":"scripts/tests/witness/one-gib-disk.test.ts","test":"the launch queue > a launch worker started from an auto window starts the card session in dontAsk","refused":"spawnSync ps EPERM"}

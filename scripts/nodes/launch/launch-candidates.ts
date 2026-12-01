@@ -3,6 +3,7 @@ import type { ParkedTask, Priority } from '../../../src/card/parking.js'
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { SessionStopCode } from '../../core/card-hold.js'
 import type { EventRow } from '../../core/events-query.js'
+import type { LeaseOrder } from '../../core/lease.js'
 import type { MachineHold, MachineSessions } from '../../core/machine-sessions.js'
 import type { QueuedTask, QueueSource } from '../../core/queue.js'
 import type { Holder } from './holders.js'
@@ -36,12 +37,14 @@ import { holderOf, HoldRule, observedDiff, unclearField, withDiff } from './hold
 import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
+import { StartPick } from './start-pick.js'
 
 export const FALLS_BEFORE_CUT = 2
 export const PLANNED_STALL_MINUTES = 15
 export const HELD_AT_THE_EXIT = 'held'
 const MINUTE_MS = 60_000
 const HOLDS = new HoldRule(PRIORITIES)
+const START_PICK = new StartPick(PRIORITIES[0])
 
 export type Contour = 'cheap' | 'ladder'
 
@@ -532,7 +535,7 @@ function holdOf(db: DatabaseSync, life: CardLife, holds: Holds, openPrs: Readonl
   const overlap = holds.verdict.on(life)
   if (overlap !== null)
     return overlapHold(overlap, openPrs)
-  return laneHold(life, lanes, holds.busy, holds.heldByStalls, shared) ?? residualHold(life, holds, machine)
+  return (START_PICK.startsFirst(life.priority) ? null : laneHold(life, lanes, holds.busy, holds.heldByStalls, shared)) ?? residualHold(life, holds, machine)
 }
 
 function laneHold(life: CardLife, lanes: number, busy: readonly CardHolder[], heldByStalls: ReadonlyMap<string, CardHolder[]>, shared: readonly string[]): StartableHold | null {
@@ -559,7 +562,7 @@ export function waitHeldAtTheExit(db: DatabaseSync, ts: string, actor: string, e
 export function startHold(db: DatabaseSync, cardId: number, lanes: number, machine: MachineReader, nowMs: number = Date.now(), shared: readonly string[] = sharedAppendFiles()): StartableHold | null {
   const lives = withAssignedLanes(db, cardLives(db))
   const [life, merged] = [lives.get(cardId), cardSet(db, MERGED_CARDS)]
-  if (life !== undefined && outsideTheLanes(life.lane, lanes) && isQueued(life, settledCards(db, merged)))
+  if (life !== undefined && !START_PICK.startsFirst(life.priority) && outsideTheLanes(life.lane, lanes) && isQueued(life, settledCards(db, merged)))
     return { kind: 'lane-outside', lane: life.lane!, lanes }
   const overlap = holdsOf(db, lives, merged, cardSet(db, OPEN_PR_CARDS), cardsBeatingLive(db, nowMs), shared).verdict.of(cardId)
   return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(db))
@@ -741,7 +744,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
   const open = [...lives.values()].filter(life => !noLongerCandidates.has(life.cardId))
   if ('stamp' in onOverlap)
     waitOnDroppedDependencies(db, open.filter(life => isQueued(life, settled)), onOverlap.stamp)
-  for (const life of open.sort(startOrder(open))) {
+  for (const life of START_PICK.firstToStart(open.sort(startOrder(open)))) {
     if (life.windowsToWork || (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT || cardHoldOf(db, life.cardId) !== null)
       continue
     if (reviewDue(life, settled)) {
@@ -758,7 +761,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
     }
     if (!isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
       continue
-    const held = laneHold(life, laneLimit, busy, heldByStalls, shared) ?? stoppedOutsideTouches(db, life.cardId)
+    const held = (START_PICK.startsFirst(life.priority) ? null : laneHold(life, laneLimit, busy, heldByStalls, shared)) ?? stoppedOutsideTouches(db, life.cardId)
     if (held !== null) {
       heldThisTick.set(life.cardId, held)
       continue
@@ -790,5 +793,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
 export function launchTasks(db: DatabaseSync, onOverlap?: OverlapCatch, host?: LaunchHost): QueuedTask[] {
   return launchCandidates(db, undefined, undefined, onOverlap, undefined, host?.lanes, host?.machine, host?.thermal).map(({ cardId, generation }) => ({ queue: 'launch', cardId, generation }))
 }
+
+export const launchLeaseOrder = (db: DatabaseSync, lives = cardLives(db)): LeaseOrder => ({ onePerCard: false, firstCards: START_PICK.firstLeases([...cardSet(db, OPEN_LAUNCHES)], cardId => lives.get(cardId)?.priority ?? null) })
 
 export const LAUNCH_SOURCE: QueueSource = { queue: 'launch', enqueue: db => launchTasks(db) }
