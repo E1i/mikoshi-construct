@@ -2996,7 +2996,6 @@
   ],
   "window": [
     "scripts/conveyor/measures.ts",
-    "scripts/policy/decisions/window-door.ts",
     "scripts/supervisor/window-subagent-tick.ts",
     "scripts/window/board.ts",
     "scripts/window/card-measure.ts",
@@ -3053,6 +3052,7 @@
     "scripts/window/watch-store.ts",
     "scripts/window/watch.ts",
     "scripts/window/window-agents.ts",
+    "scripts/window/window-door.ts",
     "scripts/window/window-heartbeat.ts",
     "scripts/window/window-mcp.json",
     "scripts/window/window-prs.ts",
