@@ -1,3 +1,4 @@
+import type * as ChildProcesses from 'node:child_process'
 import type { SettingReading, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
 import type { GitHub } from '../../ports/github.js'
 import type { SmokeState } from '../../release/version-pr-guard.js'
@@ -6,16 +7,35 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, REVIEW_RECORDED, TASK_LEASED } from '../../core/events.js'
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
-import { CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, SMOKE_SETTING_ENV, SMOKE_URL_ENV, smokeArgs, smokeCommand, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
+import { CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, SMOKE_SETTING_ENV, SMOKE_URL_ENV, smokeArgs, smokeCommand, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { guardVersionPr, SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from '../bus/github-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+
+interface Spawned {
+  file: string
+  args: readonly string[]
+  options: ChildProcesses.SpawnOptions
+}
+
+const spawns = vi.hoisted(() => ({ recording: false, seen: [] as Spawned[] }))
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof ChildProcesses>()
+  const spawn = (file: string, args: readonly string[], options: ChildProcesses.SpawnOptions): ChildProcesses.ChildProcess => {
+    if (!spawns.recording)
+      return actual.spawn(file, args, options)
+    spawns.seen.push({ file, args, options })
+    return { pid: 4242, on: () => undefined, unref: () => undefined } as unknown as ChildProcesses.ChildProcess
+  }
+  return { ...actual, spawn }
+})
 
 const VERSION_HEAD = sha('f')
 const VERSION_PR = 2114
@@ -61,6 +81,8 @@ class Factory {
 const benches: MergeBench[] = []
 
 afterEach(() => {
+  spawns.recording = false
+  spawns.seen.splice(0)
   for (const bench of benches.splice(0))
     bench.close()
 })
@@ -243,6 +265,22 @@ describe('the duty and the smoke speak of one status and one script', () => {
     expect(ran.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
     expect(ran.stderr).toContain('usage: consumer-smoke --head')
   }, 150_000)
+
+  it('the duty on this machine spawns the smoke command, detached in the checkout, for the head it starts', () => {
+    spawns.recording = true
+    const cwd = mkdtempSync(path.join(tmpdir(), 'version-smoke-spawn-'))
+    const env = { [SMOKE_SETTING_ENV.scratchRepo]: SETTING.scratchRepo, [SMOKE_SETTING_ENV.remote]: SETTING.remote, [SMOKE_SETTING_ENV.browserLab]: SETTING.browserLab }
+    const gh = new InMemoryGh(() => '{}')
+    const head = sha('d')
+
+    const outcome = versionSmokeOnTheMachine(cwd, env, gh.port()).onHead(head, () => [])
+
+    expect(outcome).toEqual({ kind: 'started', head })
+    const command = smokeCommand(head, SETTING)
+    expect(spawns.seen.map(({ file, args }) => ({ file, args }))).toEqual([{ file: command.file, args: command.args }])
+    expect(spawns.seen[0]!.options).toMatchObject({ cwd, env, detached: true })
+    expect(gh.calls.map(call => call.args.find(arg => arg.startsWith('state=')))).toEqual(['state=pending'])
+  })
 
   it('posts the pending and error statuses through gh in the checkout', () => {
     const gh = new InMemoryGh(() => '{}')
