@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { ARCHIVE_EVENTS_PER_STEP, ARCHIVE_EVERY_MS, BusArchive, reclaimSpace } from '../../core/archive.js'
 import { archivePathOf } from '../../core/bus-path.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { appendEvent, BUSY_TIMEOUT_MS, openBus } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, PR_OBSERVED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
@@ -78,6 +78,10 @@ function closedCardsLive(db: DatabaseSync): number[] {
 
 function walBytes(busPath: string): number {
   return existsSync(`${busPath}-wal`) ? statSync(`${busPath}-wal`).size : 0
+}
+
+function busyTimeoutOf(db: DatabaseSync): number {
+  return Number(Object.values(db.prepare('PRAGMA busy_timeout').get() as Record<string, number>)[0])
 }
 
 function movedEvents(line: string | undefined): number {
@@ -191,6 +195,21 @@ describe('an archive step is bounded and leaves the write-ahead log truncated', 
     expect(() => admit(writer, 9600)).not.toThrow()
     reader.exec('COMMIT')
     expect(events(live.db, { card: 9600 })).toHaveLength(1)
+  })
+
+  it('the connection keeps the busy timeout openBus set after a draining step and after reclaimSpace truncates', () => {
+    const live = bench((db) => {
+      for (let card = 1; card <= CLOSED_CARDS; card += 1)
+        closedCard(db, card)
+    })
+    expect(busyTimeoutOf(live.db)).toBe(BUSY_TIMEOUT_MS)
+    const archive = new BusArchive({ db: live.db, file: archivePathOf(live.busPath), standings: cardStandings, now: () => NOW_MS, prefix: '[test] ' })
+
+    expect(archive.step()).toHaveLength(1)
+    expect(busyTimeoutOf(live.db)).toBe(BUSY_TIMEOUT_MS)
+
+    reclaimSpace(live.db, true)
+    expect(busyTimeoutOf(live.db)).toBe(BUSY_TIMEOUT_MS)
   })
 
   it('reclaimSpace checkpoints passively while a backlog is left and truncates once it is drained', () => {
