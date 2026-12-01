@@ -58,7 +58,13 @@ export interface LeasedRound {
   leasedAt: string
 }
 
-export type ActionOf = (cardId: number, session: string | null) => string | null
+export type ActionOf = (cardId: number, session: string | null, queue: RoundKind) => string | null
+
+export function unreadAction(session: string | null): string {
+  return session === null
+    ? 'what it does now is not read: no event names its session yet, so its liveness is not read'
+    : `what it does now is not read: no transcript of its session ${session} was found`
+}
 
 const CARD_LINE_SHAPE = /\[[^/\]]+\/[^/\]]+\/([A-Z]+)\/([a-z-]+)(?:\/|\])/
 
@@ -298,7 +304,7 @@ export class RoundOverTime {
       if (limit === null || reading.elapsed <= limit)
         return []
       const { lease, session } = reading.round
-      const action = this.actionOf(reading.card, session) ?? 'what it does now is not read: no transcript of its session was found'
+      const action = this.actionOf(reading.card, session, reading.queue) ?? unreadAction(session)
       const detail = `${reading.line}; the session runs on and is not stopped; ${action}`
       const raised = appendEvent(this.db, { ts, type: BOARD_ALARM, actor: EXPECTED_TIME_ACTOR, cardId: reading.card, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${OVER_TIME}:${lease.taskKey}:${lease.leaseGen}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, reason: OVER_TIME, detail }, legacy: false })
       return raised ? [`${BOARD_ALARM} #${reading.card} ${OVER_TIME}: ${detail}`] : []

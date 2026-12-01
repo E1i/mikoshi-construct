@@ -9,6 +9,7 @@ import type { ActionOf, LeasedRound, UnendedStart } from './expected-time.js'
 import type { LeaseBeat } from './heartbeat.js'
 import type { LifeOf, SessionLife } from './recorded-worker.js'
 import path from 'node:path'
+import process from 'node:process'
 import { appendEvent } from '../core/db.js'
 import { spendStopOf } from '../core/eddies.js'
 import { messageOf } from '../core/errors.js'
@@ -34,6 +35,7 @@ export const REVIEW_STALLED_TWICE = 'review_stalled_twice'
 export const STALE_SIGNALS_TO_STOP = 2
 const REVIEW_ENDED_MARK = 'review-ended'
 const REVIEW_STALL_MARK = 'review-stalled'
+export const LIVENESS_NOT_READ = 'its liveness is not read'
 export const REVIEW_RUNS_ON = 'the session runs on and is not stopped: no stall line and no ceiling ends a review session, it runs until it exits'
 
 export type PulseOf = (session: string) => string | null
@@ -101,6 +103,14 @@ interface SessionEnd {
   pr: number | null
   head: string | null
   detail: string
+}
+
+function unliveReview(session: string | null, life: SessionLife): string {
+  if (session === null)
+    return `no event names its reviewer session yet, so ${LIVENESS_NOT_READ}`
+  return life === 'dead'
+    ? `no live process names its session ${session}`
+    : `the process table could not be read for its session ${session}, so ${LIVENESS_NOT_READ}`
 }
 
 function insideTree(dir: string, tree: string): boolean {
@@ -313,9 +323,9 @@ export function spendInCardTree(db: DatabaseSync): SpendOf {
   }
 }
 
-export function actionInCardTree(db: DatabaseSync, clock: () => Date, actionIn = transcriptActionIn()): ActionOf {
-  return (cardId, session) => {
-    const tree = treeOfCard(db, cardId)
+export function actionInCardTree(db: DatabaseSync, clock: () => Date, actionIn = transcriptActionIn(), reviewRoot: string = process.cwd()): ActionOf {
+  return (cardId, session, queue) => {
+    const tree = queue === 'review' ? reviewRoot : treeOfCard(db, cardId)
     return tree === null || session === null ? null : actionIn(tree, session, clock())
   }
 }
@@ -472,7 +482,7 @@ export class StalledSessions {
   private endReview({ lease, session, since, signals }: Silence, life: SessionLife, nowMs: number): string[] {
     const minutes = this.minutesSince(since, nowMs)
     if (session === null || life !== 'live')
-      return this.raise(lease, nowMs, { session, life, since, reason: `the review task ${lease.taskKey} of card #${lease.cardId} made no step and no output for ${minutes} min, and no live process names its session` }, since)
+      return this.raise(lease, nowMs, { session, life, since, reason: `the review task ${lease.taskKey} of card #${lease.cardId} made no step and no output for ${minutes} min, and ${unliveReview(session, life)}` }, since)
     const stale = this.staleSignals(signals, 'review', nowMs)
     if (stale.length < STALE_SIGNALS_TO_STOP)
       return this.raise(lease, nowMs, { session, life, since, reason: `the review session ${session} of card #${lease.cardId} is alive and only ${stale.join(', ') || 'no signal'} stood still for ${minutes} min; one stale signal stops nothing, the session runs on` }, since)
@@ -503,7 +513,7 @@ export class StalledSessions {
 
   private silentReason({ lease, session }: Silence, life: SessionLife, minutes: number): string {
     if (session === null)
-      return `the ${lease.queue} task ${lease.taskKey} of card #${lease.cardId} made no push and no new step for ${minutes} min, and no heartbeat names its session, so the bus cannot tell whether it lives`
+      return `the ${lease.queue} task ${lease.taskKey} of card #${lease.cardId} made no push and no new step for ${minutes} min, and no heartbeat names its session, so ${LIVENESS_NOT_READ}`
     return life === 'live'
       ? `the ${lease.queue} session ${session} of card #${lease.cardId} is alive but made no push and no new step for ${minutes} min`
       : `the ${lease.queue} session ${session} of card #${lease.cardId} made no push and no new step for ${minutes} min, and the process table could not be read`
