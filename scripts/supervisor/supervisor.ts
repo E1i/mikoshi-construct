@@ -38,7 +38,7 @@ import { HOST_VITALS, lastProcessBeats, ownStart, retiredRowsLines, retirePrevio
 import { expectedRunning, LivenessJudge, processName, recordSupervisorSilent, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from './liveness-judge.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
-import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, recordedPidLives, runningAs, sampledEveryTick, sampledMachineTable, tableIdentity } from './recorded-worker.js'
+import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, readAsNoneRunning, recordedPidLives, runningAs, sampledEveryTick, sampledMachineTable, storedMachineTable, tableIdentity, unreadLines, unreadReason } from './recorded-worker.js'
 import { busShadowProblems, startReviewWorker } from './review-bg.js'
 import { NOTHING_RECORDED, recordedThenSent, RESTART_WHY, signal, signalLog, stopSending } from './signal-sent.js'
 import { stampLogOutput } from './stamp.js'
@@ -960,14 +960,12 @@ function freeLeasesOnBus(stopped: DetachedLaunch[]): string[] {
   return onBus(db => freeLeasesOf(db, cardTransitions(), new Date().toISOString(), stopped))
 }
 
-function withoutRetiringOnBus(processes: () => (RunningProcess & Partial<GroupedProcess>)[]): ProcessList {
-  return () => onBus(db => withoutRetiring(processes, db)())
-}
-
-export async function startBus(busDir: string = pinnedBusDir(), everyProcess: () => (RunningProcess & Partial<GroupedProcess>)[] = identifiedOnBus(defaultBusPath, undefined, [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers)), code: Pick<BusCode, 'head'> = installedGeneration() ?? gitCode(process.cwd()), start: AgentHand['start'] = builtStarts(checkoutBuildOf()).node, wholeTable: () => RunningProcess[] = readableRows()): Promise<BgResult> {
-  const processes = withoutRetiringOnBus(everyProcess)
-  const judged = await restartSilentSupervisorOnBus(busDir, everyProcess)
-  const started = await startUnderAgentEnv(busDir, [...wantedLaunches(busDir, reviewOfTheBus, decisionsInForce()), SUPERVISOR_LAUNCH], {
+export async function startBus(busDir: string = pinnedBusDir(), everyProcess?: () => (RunningProcess & Partial<GroupedProcess>)[], code: Pick<BusCode, 'head'> = installedGeneration() ?? gitCode(process.cwd()), start: AgentHand['start'] = builtStarts(checkoutBuildOf()).node, table: ProcessTable = storedMachineTable()): Promise<BgResult> {
+  const listed = everyProcess ?? identifiedOnBus(defaultBusPath, readAsNoneRunning(table), [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers))
+  const processes: ProcessList = () => onBus(db => withoutRetiring(listed, db)())
+  const blind = unreadReason(table)
+  const judged = [...await restartSilentSupervisorOnBus(busDir, listed), ...unreadLines(PREFIX, blind)]
+  const started = await startUnderAgentEnv(busDir, blind === null ? [...wantedLaunches(busDir, reviewOfTheBus, decisionsInForce()), SUPERVISOR_LAUNCH] : [SUPERVISOR_LAUNCH], {
     env: generationEnv(code),
     processes,
     ownPackage: ownPackage(),
@@ -975,7 +973,7 @@ export async function startBus(busDir: string = pinnedBusDir(), everyProcess: ()
     freeLeases: freeLeasesOnBus,
     start,
   })
-  return { ...started, stdout: [...foreignBusLines(wholeTable(), ownPackage()), ...judged, ...started.stdout] }
+  return { ...started, stdout: [...foreignBusLines(readableRows(table)(), ownPackage()), ...judged, ...started.stdout] }
 }
 
 async function main(): Promise<void> {
