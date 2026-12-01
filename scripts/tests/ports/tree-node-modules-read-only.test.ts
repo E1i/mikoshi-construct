@@ -71,7 +71,7 @@ describe('the tree\'s node_modules reaches a card session read-only', () => {
     symlinkSync(elsewhere, path.join(tree, 'node_modules'))
     const settings = shiftSettings(tree, GATE, [], path.join(root, 'home'))
     expect(settings.sandbox.filesystem?.denyWrite).toEqual([path.join(tree, 'node_modules', '.pnpm'), path.join(tree, 'node_modules', '.modules.yaml'), path.join(elsewhere, '.pnpm'), path.join(elsewhere, '.modules.yaml')])
-    expect(settings.permissions.deny).toEqual([`Edit(/${path.join(tree, 'node_modules')}/**)`, `Edit(/${elsewhere}/**)`])
+    expect(settings.permissions.deny).toEqual([`Edit(/${path.join(tree, 'node_modules', '.pnpm')}/**)`, `Edit(/${path.join(tree, 'node_modules', '.modules.yaml')})`, `Edit(/${path.join(elsewhere, '.pnpm')}/**)`, `Edit(/${path.join(elsewhere, '.modules.yaml')})`])
   })
 
   it('a sandboxed gate still writes the vite config bundle and the vitest cache under node_modules, while the package store stays denied', () => {
