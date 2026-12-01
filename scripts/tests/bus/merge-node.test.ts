@@ -1,21 +1,28 @@
 import type { CheckTest } from '../../cli/check-catalog.js'
 import type { DetectionMode, Scope } from '../../core/node.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
+import type { SettingReading, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
+import type { GitHub } from '../../ports/github.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, REVIEW_RECORDED, TASK_ENQUEUED, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, REVIEW_RECORDED, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
 import { completeTask, leaseNext } from '../../core/lease.js'
+import { MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
 import { NODE_CURSORS } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { keyOf, mergeCandidateRows, NEEDS_UPDATE, queueTask } from '../../core/queue.js'
 import { mergeCandidates, NO_FAST_LANE } from '../../nodes/merge/merge-candidates.js'
 import { MERGE_QUEUE, MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { MergeNode } from '../../nodes/merge/merge-worker.js'
+import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
+import { CONSUMER_SMOKE_CONTEXT, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
@@ -753,5 +760,256 @@ describe('the fast lane at the merge candidates', () => {
     expect(merges(made)).toEqual([])
     turnHeldBy(made, PR)
     expect(merges(made)).toEqual(ONE_PR)
+  })
+})
+
+const VERSION_HEAD = sha('f')
+const VERSION_PR = 2114
+const CARD = 2567
+const CARD_PR = 2200
+const OTHER_PR = 2201
+const OTHER_HEAD = sha('b')
+const SETTING: VersionSmokeSetting = { scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js', url: null }
+
+function machineDirWith(setting: unknown): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'version-smoke-machine-'))
+  if (setting !== null)
+    writeFileSync(path.join(dir, MACHINE_SMOKE_FILE), typeof setting === 'string' ? setting : JSON.stringify(setting))
+  return dir
+}
+
+interface Posted {
+  head: string
+  state: string
+  description: string
+}
+
+class Factory {
+  statuses = new Map<string, { context: string, state: string, updated_at?: string }[]>()
+  posted: Posted[] = []
+  started: { head: string, setting: VersionSmokeSetting }[] = []
+  reading: SettingReading = { kind: 'set', setting: SETTING }
+  startFails = false
+  nowMs = Date.parse('2026-12-01T00:00:00.000Z')
+
+  readonly duty = new VersionSmoke({
+    setting: () => this.reading,
+    post: (head, state, description) => {
+      this.posted.push({ head, state, description })
+      this.statuses.set(head, [{ context: CONSUMER_SMOKE_CONTEXT, state, updated_at: new Date(this.nowMs).toISOString() }, ...(this.statuses.get(head) ?? [])])
+    },
+    start: (head, setting) => {
+      if (this.startFails)
+        throw new Error('spawn node ENOENT')
+      this.started.push({ head, setting })
+    },
+    now: () => this.nowMs,
+  })
+
+  statusesOf(head: string): unknown {
+    return this.statuses.get(head) ?? []
+  }
+}
+
+function nodeOver(made: MergeBench, factory: Factory | null): MergeNode {
+  const client: GitHub = (endpoint) => {
+    if (endpoint === statusesPath(REPOSITORY_OF_THE_CHECKOUT, VERSION_HEAD))
+      return { status: 200, headers: { 'x-ratelimit-remaining': '4000' }, body: factory?.statusesOf(VERSION_HEAD) ?? [] }
+    return made.gitHub.client(endpoint)
+  }
+  return new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, ...(factory === null ? {} : { versionSmoke: factory.duty }) })
+}
+
+async function aNodePassWithAVersionPrOpen(factory: Factory | null, beside: { number: number, head: string, ref: string }[] = []): Promise<MergeBench> {
+  const made = mergeBench()
+  benches.push(made)
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: CARD, pr: CARD_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
+  made.gitHub.open({ number: VERSION_PR, head: VERSION_HEAD, ref: 'changeset-release/main', body: 'Version Packages', required: 'pending' })
+  for (const pull of beside)
+    made.gitHub.open({ ...pull, required: 'pending' })
+  const controller = new AbortController()
+  await nodeOver(made, factory).run({ pause: async () => controller.abort(), signal: controller.signal })
+  return made
+}
+
+describe('the merge node starts the consumer smoke on the head of the version pull request', () => {
+  it('a new head on changeset-release/main starts one consumer smoke on that sha', async () => {
+    const factory = new Factory()
+
+    const made = await aNodePassWithAVersionPrOpen(factory)
+
+    expect(factory.started).toEqual([{ head: VERSION_HEAD, setting: SETTING }])
+    expect(factory.posted).toEqual([{ head: VERSION_HEAD, state: 'pending', description: RUNNING_DESCRIPTION }])
+    expect(eventsOf(made.db, TASK_LEASED)).toEqual([])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([])
+  })
+
+  it('a pull request that is not the version pull request is neither read nor smoked', async () => {
+    const factory = new Factory()
+
+    const made = await aNodePassWithAVersionPrOpen(factory, [{ number: OTHER_PR, head: OTHER_HEAD, ref: 'feat/changeset-release-main-lookalike' }])
+
+    expect(factory.started.map(start => start.head)).toEqual([VERSION_HEAD])
+    expect(factory.posted.map(post => post.head)).toEqual([VERSION_HEAD])
+    expect(made.gitHub.calls.some(call => call.includes(`/commits/${OTHER_HEAD}/statuses`))).toBe(false)
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([])
+  })
+
+  it('the live merge run wires the duty that starts the smoke on this machine', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'version-smoke-live-'))
+    expect(liveMergeRun(root, path.join(root, 'bus.db')).versionSmoke).toBeInstanceOf(VersionSmoke)
+  })
+
+  it('a started smoke raises no alarm, and only a head that was not started does', () => {
+    const factory = new Factory()
+    expect(versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], head => factory.statusesOf(head))).toEqual([])
+    expect(factory.started).toHaveLength(1)
+  })
+
+  it('a pending smoke older than the longest run is started again, and a fresh pending is not', () => {
+    const factory = new Factory()
+    factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))
+    factory.nowMs += STALE_PENDING_MS - 1
+    expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'carried', head: VERSION_HEAD, state: 'pending' })
+    factory.nowMs += 2
+    expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'started', head: VERSION_HEAD })
+    expect(factory.started.map(start => start.head)).toEqual([VERSION_HEAD, VERSION_HEAD])
+  })
+
+  it('a head that already carries construct/consumer-smoke is not smoked again', () => {
+    const factory = new Factory()
+    expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'started', head: VERSION_HEAD })
+    expect(factory.duty.onHead(VERSION_HEAD, () => factory.statusesOf(VERSION_HEAD))).toEqual({ kind: 'carried', head: VERSION_HEAD, state: 'pending' })
+
+    for (const state of ['pending', 'success', 'failure', 'error']) {
+      const carried = new Factory()
+      carried.statuses.set(VERSION_HEAD, [{ context: 'review', state: 'success' }, { context: CONSUMER_SMOKE_CONTEXT, state }])
+      expect(carried.duty.onHead(VERSION_HEAD, () => carried.statusesOf(VERSION_HEAD)), state).toEqual({ kind: 'carried', head: VERSION_HEAD, state })
+      expect(carried.started, state).toEqual([])
+      expect(carried.posted, state).toEqual([])
+    }
+
+    const newHead = sha('e')
+    expect(factory.duty.onHead(newHead, () => factory.statusesOf(newHead))).toEqual({ kind: 'started', head: newHead })
+    expect(factory.started.map(start => start.head)).toEqual([VERSION_HEAD, newHead])
+  })
+
+  it('a node with no version smoke duty reads no statuses of the version head', async () => {
+    const made = await aNodePassWithAVersionPrOpen(null)
+
+    expect(made.gitHub.calls.some(call => call.includes('/statuses'))).toBe(false)
+  })
+
+  it('a version head the factory cannot smoke starts nothing and raises one board alarm naming why', async () => {
+    const unset = new Factory()
+    const dir = machineDirWith(null)
+    unset.reading = smokeSettingOf(dir)
+    const made = await aNodePassWithAVersionPrOpen(unset)
+
+    expect(unset.started).toEqual([])
+    expect(unset.posted).toEqual([])
+    expect(eventsOf(made.db, BOARD_ALARM)).toEqual([expect.objectContaining({ reason: VERSION_SMOKE_DUTY, detail: expect.stringContaining(path.join(dir, MACHINE_SMOKE_FILE)) })])
+  })
+
+  it('a start that fails posts error on the head, so the head never stays pending with nothing running', () => {
+    const factory = new Factory()
+    factory.startFails = true
+
+    const alarms = versionSmokeAlarms(factory.duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], head => factory.statusesOf(head))
+
+    expect(factory.posted.map(post => post.state)).toEqual(['pending', 'error'])
+    expect(factory.posted[1]!.description).toContain('spawn node ENOENT')
+    expect(alarms).toEqual([expect.objectContaining({ pr: VERSION_PR, head: VERSION_HEAD, kind: 'not_started' })])
+  })
+
+  it('statuses that cannot be read start nothing, because an unread head may already be smoking', () => {
+    const factory = new Factory()
+
+    const thrown = factory.duty.onHead(VERSION_HEAD, () => {
+      throw new Error('gh api: connection refused')
+    })
+    const odd = factory.duty.onHead(VERSION_HEAD, () => ({ message: 'Not Found' }))
+
+    expect(thrown).toMatchObject({ kind: 'unread', why: 'gh api: connection refused' })
+    expect(odd).toMatchObject({ kind: 'unread' })
+    expect(factory.started).toEqual([])
+    expect(factory.posted).toEqual([])
+  })
+})
+
+async function aNodePassOnTheHead(made: MergeBench, duty: VersionSmoke, head: string, statuses: unknown = []): Promise<void> {
+  made.gitHub.open({ number: VERSION_PR, head, ref: 'changeset-release/main', body: 'Version Packages', required: 'pending' })
+  const client: GitHub = (endpoint) => {
+    if (!endpoint.includes(`/commits/${head}/statuses`))
+      return made.gitHub.client(endpoint)
+    return { status: 200, headers: { 'x-ratelimit-remaining': '4000' }, body: statuses }
+  }
+  const node = new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, versionSmoke: duty })
+  const controller = new AbortController()
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+function aReviewedBench(): MergeBench {
+  const made = mergeBench()
+  benches.push(made)
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: CARD, pr: CARD_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
+  return made
+}
+
+const REBUILT_HEAD = sha('e')
+const FROM_THE_FILE = { scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }
+
+function dutyOver(dir: () => string, start: () => void = () => {}): VersionSmoke {
+  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, now: Date.now })
+}
+
+describe('the merge node raises one smoke alarm per cause of an unset setting and one per unread head', () => {
+  const detailsOf = (made: MergeBench): string[] => eventsOf(made.db, BOARD_ALARM).map(alarm => (alarm as { detail: string }).detail)
+
+  it('a missing smoke.json raises one alarm across two version heads, and names no smoke variable', async () => {
+    const made = aReviewedBench()
+    const dir = machineDirWith(null)
+    const duty = dutyOver(() => dir)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD)
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD)
+
+    const alarms = eventsOf(made.db, BOARD_ALARM)
+    expect(alarms).toEqual([expect.objectContaining({ reason: VERSION_SMOKE_DUTY, detail: expect.stringContaining(path.join(dir, MACHINE_SMOKE_FILE)) })])
+    expect(JSON.stringify(alarms)).not.toContain('CONSTRUCT_SMOKE_')
+  })
+
+  it('a missing smoke.json, then one lacking a field, then another machine directory raise one alarm per cause', async () => {
+    const made = aReviewedBench()
+    const first = machineDirWith(null)
+    const second = machineDirWith(null)
+    let dir = first
+    const duty = dutyOver(() => dir)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD)
+    writeFileSync(path.join(first, MACHINE_SMOKE_FILE), JSON.stringify({ ...FROM_THE_FILE, browserLab: '' }))
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD)
+    dir = second
+    await aNodePassOnTheHead(made, duty, sha('d'))
+
+    const details = detailsOf(made)
+    expect(details).toHaveLength(3)
+    expect(details[0]).toContain(`${path.join(first, MACHINE_SMOKE_FILE)} is missing`)
+    expect(details[1]).toContain(`${path.join(first, MACHINE_SMOKE_FILE)} lacks browserLab`)
+    expect(details[2]).toContain(`${path.join(second, MACHINE_SMOKE_FILE)} is missing`)
+  })
+
+  it('statuses that cannot be read raise one alarm per version head', async () => {
+    const made = aReviewedBench()
+    const set = machineDirWith(FROM_THE_FILE)
+    const duty = dutyOver(() => set)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD, { message: 'Not Found' })
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD, { message: 'Not Found' })
+
+    const details = detailsOf(made)
+    expect(details).toHaveLength(2)
+    expect(details[0]).toContain(VERSION_HEAD)
+    expect(details[1]).toContain(REBUILT_HEAD)
   })
 })
