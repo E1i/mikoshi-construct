@@ -6,10 +6,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_HELD } from '../../core/events.js'
+import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
-import { holdReason, laneHeadHolds, launchCandidates } from '../../nodes/launch/launch-candidates.js'
+import { holdReason, laneHeadHolds, launchCandidates, launchLeaseOrder, startHold } from '../../nodes/launch/launch-candidates.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { busProjections } from '../../supervisor/composition.js'
 
@@ -23,9 +24,9 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-function cardText(id: number, touches: string, depends: number[]): string {
+function cardText(id: number, touches: string, depends: number[], priority: string | null = null): string {
   const after = depends.length === 0 ? '—' : depends.map(each => `#${each}`).join(', ')
-  return `card: #${id} card-${id} [implement/netwatch/S/cheap/auto] · depends ${after} · blocks —\nbranch: feat/card-${id}\ntouches: ${touches}\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
+  return `card: #${id} card-${id} [implement/netwatch/S/cheap/auto] · depends ${after} · blocks —\nbranch: feat/card-${id}\ntouches: ${touches}\ncontinue: stop\nwho: shift\n${priority === null ? '' : `priority: ${priority}\n`}\nDo the thing.\n`
 }
 
 class Lanes {
@@ -38,8 +39,8 @@ class Lanes {
     this.db = openBus(path.join(root, 'bus.db'))
   }
 
-  admit(id: number, touches: string, depends: number[] = []): this {
-    const text = cardText(id, touches, depends)
+  admit(id: number, touches: string, depends: number[] = [], priority: string | null = null): this {
+    const text = cardText(id, touches, depends, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
     layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
     return this.settle()
@@ -49,6 +50,10 @@ class Lanes {
     this.seq += 1
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${type}:${id}:${this.seq}`, payload: {}, legacy: false })
     return this.settle()
+  }
+
+  candidates(lanes: number, free: number): number[] {
+    return launchCandidates(this.db, () => false, Date.now, () => {}, [], () => lanes, { ...IDLE_MACHINE, free: () => free }).map(candidate => candidate.cardId)
   }
 
   tick(): this {
@@ -93,5 +98,29 @@ describe('the launch node records what holds the head of each lane', () => {
   it('a head chosen to launch leaves its lane with no recorded hold', () => {
     const lanes = new Lanes().admit(3, 'scripts/c.ts').tick()
     expect(lanes.held()).toEqual([])
+  })
+})
+
+describe('a queued p0 starts before any other card, whatever its lane', () => {
+  it('takes the one free slot before a card that blocks another p0', () => {
+    const lanes = new Lanes().admit(4, 'scripts/d.ts', [], 'p2').admit(5, 'scripts/e.ts', [4], 'p0').admit(3, 'scripts/c.ts', [], 'p0')
+    expect(lanes.candidates(LANES, 1)).toEqual([3])
+  })
+
+  it('is not held outside the lane count that holds every other card back', () => {
+    const lanes = new Lanes().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [], 'p0')
+    expect(lanes.candidates(0, LANES)).toEqual([2])
+    expect(startHold(lanes.db, 1, 0, IDLE_MACHINE)).toMatchObject({ kind: 'lane-outside' })
+    expect(startHold(lanes.db, 2, 0, IDLE_MACHINE)).not.toMatchObject({ kind: 'lane-outside' })
+    const heads = laneHeadHolds(lanes.db, () => false, Date.now, [], () => 0, IDLE_MACHINE)
+    expect(heads.filter(head => head.hold.kind === 'lane-outside').map(head => head.cardId)).toEqual([1])
+  })
+
+  it('is leased before an older queued launch task', () => {
+    const lanes = new Lanes().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [], 'p0')
+    queueTask(lanes.db, TS, { queue: 'launch', cardId: 1, generation: 'g1' })
+    queueTask(lanes.db, TS, { queue: 'launch', cardId: 2, generation: 'g2' })
+    reduce(lanes.db, 'pending', busProjections())
+    expect(launchLeaseOrder(lanes.db).firstCards).toEqual([2])
   })
 })

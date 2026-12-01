@@ -76,6 +76,7 @@ import { cardContract } from '../intake/card-contract.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
 import { answerSource } from '../nodes/answer/answer-candidates.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../nodes/answer/answer-executor.js'
+import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
 import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../nodes/answer/duties/source.js'
 import { LAUNCH_SOURCE, launchGenerationOf } from '../nodes/launch/launch-candidates.js'
 import { handFile } from '../nodes/launch/launch-starter.js'
@@ -570,7 +571,7 @@ export function deadEndEvents(db: DatabaseSync): DeadEndEvents {
 }
 
 export function deadEndParts(db: DatabaseSync, candidates: readonly NodeCandidates[] = nodeCandidates()): DeadEndParts {
-  return { selecting: (card, ts) => selectingNodes(db, ts, candidates, card), events: deadEndEvents(db) }
+  return { selecting: (card, ts) => selectingNodes(db, ts, candidates, card), events: deadEndEvents(db), relaunchesOnItsAnswer }
 }
 
 export function queuePass(): QueuePass {

@@ -1,12 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { WaitLift, WaitLiftKind } from '../core/db.js'
 import type { Shape } from './expected-time.js'
+import { isBackfill } from '../core/backfill-source.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { holderOf, holdLayersOf } from '../core/card-hold.js'
 import { closedWaitIds, lastReducedOwnerWaits } from '../core/card-readings.js'
 import { appendEvent, currentHeadOf, inTransaction, liftHeldAtOpen, openOwnerWait } from '../core/db.js'
 import { events, ofCard } from '../core/events-query.js'
-import { BOARD_ALARM, CARD_HELD, CARD_RELEASED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
+import * as prs from '../core/pr-readings.js'
+import { QUEUE_ACTOR } from '../core/queue.js'
 import { expectedMinutes, RoundMeasures } from './expected-time.js'
 
 export const DEAD_END = 'dead_end'
@@ -20,6 +23,14 @@ const REQUEST_TRAIL: readonly string[] = [WINDOW_REQUEST, REQUEST_DONE, REQUEST_
 const NOT_A_MOVE_OF_THE_CARD: readonly string[] = [...RAISED_TYPES, OWNER_WAIT_CLOSED, REJECTED, ...WINDOW_ACTIONS, ...REQUEST_TRAIL]
 
 export const HELD_ELSEWHERE_STATES: readonly string[] = [MERGED_CARD, CLOSED_CARD, DROPPED_CARD, QUEUED_CARD, DEFERRED_CARD]
+export const ANSWERED_ADMISSION = 'answered'
+const CARD_TURNS = [CARD_STOPPED, CARD_STARTED, CARD_CONTINUED, CARD_ANSWERED, CARD_ADMITTED]
+
+export interface AnsweredRelaunch {
+  card: number
+  stop: number
+  admitted: Record<string, unknown>
+}
 
 export type Selecting = (card: number, ts: string) => readonly string[]
 
@@ -39,9 +50,17 @@ export interface DeadEndEvents {
   unmergedDependencies: (card: number) => readonly number[]
 }
 
+export interface StoppedCardFacts {
+  openPr: number | null
+  waits: readonly { closed: boolean, byTheOwner: boolean }[]
+}
+
+export type RelaunchesOnItsAnswer = (stopped: StoppedCardFacts) => boolean
+
 export interface DeadEndParts {
   selecting: Selecting
   events: DeadEndEvents
+  relaunchesOnItsAnswer: RelaunchesOnItsAnswer
 }
 
 interface LastEvent {
@@ -108,9 +127,16 @@ export class DeadEnds {
     })
   }
 
+  relaunches(): AnsweredRelaunch[] {
+    return this.parts.events.cardsNobodyHolds(HELD_ELSEWHERE_STATES, DEAD_END_ACTOR).flatMap((card) => {
+      const relaunch = this.answeredRelaunchOf(card)
+      return relaunch === null ? [] : [relaunch]
+    })
+  }
+
   step(): string[] {
     const ts = this.clock().toISOString()
-    return this.found().flatMap(end => inTransaction(this.db, () => {
+    return [...this.relaunched(ts), ...this.found().flatMap(end => inTransaction(this.db, () => {
       const taskKey = this.parts.events.latestTaskKey(end.card)
       const payload = taskKey === null ? { reason: end.reason, detail: DEAD_END } : { reason: end.reason, detail: DEAD_END, task_key: taskKey }
       const raised = appendEvent(this.db, { ts, type: BOARD_ALARM, actor: DEAD_END_ACTOR, cardId: end.card, pr: end.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END}:${end.card}:${end.lastEvent.id}`, payload, legacy: false })
@@ -118,7 +144,38 @@ export class DeadEnds {
         return []
       const wait = this.ownerWaitOf(end, ts)
       return [`${BOARD_ALARM} #${end.card} ${end.reason}${wait === null ? '' : `; owner wait ${wait}`}`]
+    }))]
+  }
+
+  private relaunched(ts: string): string[] {
+    return this.relaunches().flatMap(({ card, stop, admitted }) => inTransaction(this.db, () => {
+      const admission = `${ANSWERED_ADMISSION}:${stop}`
+      const payload = { ...declaredPart(CARD_ADMITTED, admitted), admission }
+      const readmitted = appendEvent(this.db, { ts, type: CARD_ADMITTED, actor: QUEUE_ACTOR, cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${admission}`, payload, legacy: false })
+      return readmitted ? [`${CARD_ADMITTED} #${card}: the owner answered stop ${stop} and the card has no open pull request, so it is admitted again and launches on its tree`] : []
     }))
+  }
+
+  private answeredRelaunchOf(card: UnheldCard): AnsweredRelaunch | null {
+    if (card.state !== STOPPED_CARD || this.waitsOnItsLift(card))
+      return null
+    const stop = ofCard(this.db, card.card, { types: CARD_TURNS, newestFirst: true, limit: 1 })[0]
+    if (stop?.type !== CARD_STOPPED)
+      return null
+    const openPr = prs.open(this.db).find(row => row.card_id === card.card)?.pr ?? null
+    const admitted = ofCard(this.db, card.card, { types: [CARD_ADMITTED], newestFirst: true }).map(row => row.data).find(data => data !== null && !isBackfill(data))
+    if (admitted === undefined || admitted === null)
+      return null
+    return this.parts.relaunchesOnItsAnswer({ openPr, waits: this.waitsAfter(card.card, stop.id) }) ? { card: card.card, stop: stop.id, admitted } : null
+  }
+
+  private waitsAfter(card: number, stop: number): StoppedCardFacts['waits'] {
+    const reduced = new Set<unknown>(closedWaitIds(this.db))
+    const closes = events(this.db, { types: [OWNER_WAIT_CLOSED] })
+    return ofCard(this.db, card, { types: [OWNER_WAIT_OPENED], since: stop }).map((opened) => {
+      const own = closes.filter(close => close.data?.id === opened.data?.id)
+      return { closed: own.length > 0 || reduced.has(opened.data?.id), byTheOwner: own.some(close => typeof close.data?.request === 'number') }
+    })
   }
 
   private ownerWaitOf(end: DeadEnd, ts: string): string | null {
