@@ -1,6 +1,6 @@
 {
   "bus": {
-    "busVersion": 7,
+    "busVersion": 8,
     "events": {
       "answer.step": {
         "complete": true,
@@ -456,7 +456,9 @@
           "round",
           "seconds",
           "source",
-          "tests"
+          "tests",
+          "tree",
+          "verdict"
         ]
       },
       "generation.ended": {
@@ -2779,7 +2781,8 @@
         "derived": false,
         "directory": true,
         "namedIn": [
-          "scripts/core/machine-sessions.ts"
+          "scripts/core/machine-sessions.ts",
+          "scripts/nodes/merge/version-smoke.ts"
         ],
         "owner": "scripts/core/machine-sessions.ts",
         "source": "owner",
@@ -3468,6 +3471,10 @@
         "scripts/nodes/launch/launch-root.ts",
         "scripts/window/handoff-write.ts",
         "scripts/owner/inbox.ts"
+      ],
+      "scripts/window/window-door.ts": [
+        "scripts/policy/decisions/add.ts",
+        "scripts/owner/answer.ts"
       ]
     },
     "composition_roots": [
@@ -3490,7 +3497,8 @@
       "scripts/owner/session.ts",
       "scripts/policy/decisions/add.ts",
       "scripts/owner/answer.ts",
-      "scripts/supervisor/composition.ts"
+      "scripts/supervisor/composition.ts",
+      "scripts/window/window-door.ts"
     ],
     "exclusions": {
       "fixtures": [],
@@ -3915,8 +3923,7 @@
           "scripts/owner/**",
           "!scripts/owner/answer.ts",
           "!scripts/owner/session.ts",
-          "!scripts/policy/decisions/add.ts",
-          "!scripts/policy/decisions/window-door.ts"
+          "!scripts/policy/decisions/add.ts"
         ],
         "may_use": [
           "layout",
@@ -3938,8 +3945,7 @@
           "scripts/owner/**",
           "!scripts/owner/answer.ts",
           "!scripts/owner/session.ts",
-          "!scripts/policy/decisions/add.ts",
-          "!scripts/policy/decisions/window-door.ts"
+          "!scripts/policy/decisions/add.ts"
         ],
         "status": "decided"
       },
@@ -4866,7 +4872,6 @@
           "scripts/window/window-requests.ts",
           "scripts/window/window-session-end.ts",
           "scripts/window/window-subagents.ts",
-          "scripts/policy/decisions/window-door.ts",
           "scripts/supervisor/window-subagent-tick.ts",
           "src/commands/board/goal.ts"
         ],
@@ -4904,14 +4909,14 @@
         "owns": [
           "scripts/window/**",
           "scripts/conveyor/**",
-          "scripts/policy/decisions/window-door.ts",
           "scripts/supervisor/window-subagent-tick.ts",
           "src/commands/board/goal.ts",
           "!scripts/window/eddies-measure.ts",
           "!scripts/window/handoff-check.ts",
           "!scripts/window/miko.ts",
           "!scripts/window/plan-export.ts",
-          "!scripts/window/plan-folds.ts"
+          "!scripts/window/plan-folds.ts",
+          "!scripts/window/window-door.ts"
         ],
         "status": "decided"
       }
@@ -4941,7 +4946,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "card": [
             1,
@@ -4968,7 +4974,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "card": [
             1,
@@ -5009,7 +5016,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "card": [
             1,
@@ -5040,7 +5048,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "card": [
             1,
@@ -5075,7 +5084,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "card": [
             1,
@@ -5104,7 +5114,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "card": [
             1,
@@ -5130,7 +5141,8 @@
             4,
             5,
             6,
-            7
+            7,
+            8
           ],
           "card": [
             1,
@@ -5732,7 +5744,6 @@
         "functions": {
           "admittedReachOf": "(cardId: number, cardBody: string | null): AdmittedReach",
           "correctionText": "(correction: Correction): string",
-          "movingRefRefusal": "(witnesses: readonly NamedCommand[]): string | null",
           "ownerPathsOf": "(ownerMergesText: string): OwnerPaths",
           "publishedRootsOf": "(packageManifestText: string): string[] | undefined"
         },
@@ -6190,6 +6201,7 @@
           "CLIENT_SANDBOX_DIRECTORY",
           "COMPACT_WINDOW_VARIABLE",
           "EDDIES_CONFIG_FILE",
+          "PROMPT_BYTES_PER_TOKEN",
           "SESSION_VARIABLE",
           "USER_SETTINGS",
           "WINDOW_COMMAND_VARIABLE",
@@ -6200,6 +6212,7 @@
         ],
         "functions": {
           "cardIsolationCommand": "(client: string): string[]",
+          "cardLineIn": "(root: string, size: string | undefined): CardLine | null",
           "cardLineOfConfig": "(config: Record<string, unknown>, size: string | undefined): CardLine | null",
           "claudeAdapterWith": "<Settings extends object>(source: ShiftSettingsSource<Settings>): ClientAdapter",
           "clientHome": "(env: NodeJS.ProcessEnv): string",
@@ -6215,9 +6228,13 @@
           "measuredSubagents": "(root: string, transcript: string): MeasuredSubagent[]",
           "ownerMessagesOf": "(transcript: string): number",
           "parseSessionJournal": "(text: string, worktree: string): CommandJournal",
+          "promptTokens": "(prompt: string): number",
           "rawUsageIn": "(stdoutPath: string): unknown | null",
           "spendBasis": "(): string",
           "startContextOf": "(transcript: string, marker: string): StartContext",
+          "startContextOver": "(prompt: string, line: number | null, overhead = 0): number | null",
+          "startOverLineDetail": "(cardId: number, tokens: number, line: string, size: string | null | undefined): string",
+          "startOverheadOf": "(transcript: string | null): number",
           "stoppedTasksOf": "(transcript: string): Set<string>",
           "transcriptContext": "(text: string): number | null",
           "transcriptCounters": "(text: string): { start: TranscriptCounters | null; end: TranscriptCounters | null; startedAt: string | null; }",
@@ -6426,6 +6443,8 @@
       "scripts/ports/git.ts": {
         "constants": [
           "GIT_BACKOFF: Backoff",
+          "GIT_NETWORK_TIMEOUT_MS",
+          "GIT_TIMEOUT_MS",
           "REF_LOCK_RACE",
           "SYNC_COMMANDS",
           "TECHNOLOGY_WORDS",
@@ -6434,12 +6453,14 @@
           "processGit: GitRunner"
         ],
         "functions": {
+          "baseRead": "(read: GitRead, base: string, args: readonly string[]): string",
           "gitOutcomeOf": "(error: unknown): GitOutcome",
           "gitRefusalIn": "(text: string | null): string | null",
           "loadedCodeSha": "(): string | null",
           "parseWorktrees": "(porcelain: string): WorktreeEntry[]",
           "pnpmRerun": "(cwd: string, args: readonly string[]): { status: number | null; stderr: string; }",
           "readThroughPort": "(tree: string, args: readonly string[]): string",
+          "requireBase": "(read: GitRead, base: string): string",
           "syncThroughPort": "(run: GitCommand, cwd: string, args: string[], backoff: Backoff = GIT_BACKOFF): string",
           "throughGitPort": "(run: GitCommand, backoff: Backoff = GIT_BACKOFF): GitCommand",
           "treeReading": "(read: (cwd: string, args: string[]) => string, worktree: string, base: string, run: TreeRun): TreeReading"
@@ -6456,14 +6477,17 @@
           "stderr"
         ],
         "types": {
+          "BaseMissing": "class BaseMissing extends Error { constructor(readonly base: string) }",
           "GitAnswer": "type GitAnswer = string | Buffer | Error",
           "GitCall": "interface GitCall { tree: string; args: string[]; }",
           "GitCommand": "type GitCommand = (cwd: string, args: string[]) => string",
           "GitOptions": "interface GitOptions { maxBuffer?: number; timeoutMs?: number; input?: string; env?: NodeJS.ProcessEnv; errorsShown?: boolean; }",
           "GitOutcome": "type GitOutcome = { kind: 'race'; detail: string; } | { kind: 'host'; fault: HostFault; } | { kind: 'refused'; refusal: string; }",
           "GitRaceLost": "class GitRaceLost extends Error { stderr: string; constructor(readonly detail: string, attempts: number, cause: unknown) }",
+          "GitRead": "type GitRead = (args: readonly string[]) => string",
           "GitReader": "interface GitReader { dirty: (worktree: string) => number | undefined; worktrees: (repoRoot: string) => WorktreeEntry[] | undefined; }",
           "GitRunner": "interface GitRunner { read: (tree: string, args: readonly string[], options?: GitOptions) => string; readOrNull: (tree: string, args: readonly string[], options?: GitOptions) => string | null; readBytes: (tree: string, args: readonly string[], maxBuffer: number, options?: GitOptions) => Buffer; readLater: (tree: string, args: readonly string[], options?: GitOptions) => Promise<string>; succeeds: (tree: string, args: readonly string[], options?: GitOptions) => boolean; }",
+          "GitTimedOut": "class GitTimedOut extends Error { stderr: string; constructor(readonly command: string, readonly timeoutMs: number, cause: unknown) }",
           "InMemoryGit": "class InMemoryGit implements GitRunner { calls: GitCall[]; constructor(private readonly answer: (call: GitCall) => GitAnswer); read(tree: string, args: readonly string[]): string; readOrNull(tree: string, args: readonly string[]): string | null; readBytes(tree: string, args: readonly string[]): Buffer; readLater(tree: string, args: readonly string[]): Promise<string>; succeeds(tree: string, args: readonly string[]): boolean }",
           "TreeReading": "interface TreeReading { current: (file: string) => string | null; base: (file: string) => string | null; rerun: (command: readonly string[], outputs: readonly string[]) => TreeRerun; }",
           "TreeRerun": "type TreeRerun = { kind: 'ran'; outputs: ReadonlyMap<string, string | null>; } | { kind: 'failed'; why: string; }",

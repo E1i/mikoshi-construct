@@ -8,7 +8,7 @@ import type { RepositoryFacts } from './facts.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
-import { constructCommand } from '../../../scripts/core/owner-commands.js'
+import { constructCommand, movingRefRefusal } from '../../../scripts/core/owner-commands.js'
 import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOf, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
 import { CONTOURS, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
@@ -29,7 +29,6 @@ export const LADDER_GRAMMAR = `a line '${LADDER_PREFIX}owner <where the owner ga
 export const CONTOUR_NOT_FROM_RISK = 'the risk table sets the review depth and who merges, never the contour'
 export const CARD_REFERENCE = /^#(\d+)$/
 const BACKTICKED = /`([^`]+)`/g
-const MOVING_REF = /\borigin\/main\b/
 const PROSE_STEP = /→|->|\b(?:PR body|by hand|manually)\b/i
 const DEVICE_ROOT = '/dev/'
 const INFORMATION_FLAGS = new Set(['-v', '-V', '--version', '-h', '--help'])
@@ -105,13 +104,6 @@ export interface Correction {
 export interface CheckedCard extends DraftCard {
   corrections: Correction[]
   covering: string[]
-}
-
-export interface NamedCommand { criterion: string, command: string }
-
-export function movingRefRefusal(witnesses: readonly NamedCommand[]): string | null {
-  const named = witnesses.find(witness => MOVING_REF.test(witness.command))
-  return named === undefined ? null : `witness "${named.criterion}" names origin/main, which moves while the run goes; compare with HEAD, which the launcher pins at the base`
 }
 
 export interface CheckFacts {

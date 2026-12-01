@@ -8,6 +8,8 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
 import { readShiftGate } from '../../../src/manifest.js'
+import { leftAtContextLine } from '../../ci/gate-runs.js'
+import { greenGateOfCard } from '../../ci/prepush.js'
 import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus, openOwnerWait } from '../../core/db.js'
 import { events, latest } from '../../core/events-query.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
@@ -52,6 +54,7 @@ export interface TreePrCliPorts extends TreePrPorts {
   resume: (cardId: number, worktree: string, prompt: string) => boolean
   collect?: (worktree: string, saved: string) => ReportCollection
   atContextLine?: (cardId: number, worktree: string) => boolean
+  greenGate?: (cardId: number, worktree: string) => string | null
 }
 
 export interface PrOpenedBus {
@@ -240,6 +243,7 @@ function realPorts(client: ClientAdapter): TreePrCliPorts {
     resume: claudeResume(client, REAL_BUS.busPath),
     collect: collectReport,
     atContextLine: busAtContextLine(REAL_BUS.busPath),
+    greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, REAL_BUS.busPath),
   }
 }
 
@@ -262,10 +266,14 @@ export function runTreePr(argv: string[], ports: TreePrCliPorts, out: (line: str
     out(`${PREFIX}usage: tree-pr <card id> <worktree> [<session report>]`)
     return 2
   }
-  if (ports.atContextLine?.(cardId, worktree) === true) {
-    out(`${PREFIX}card #${cardId}: the session stopped at the context warn, so the tree is left as it is and nothing is pushed; the bus continues the card from its handoff`)
+  const atLine = ports.atContextLine?.(cardId, worktree) === true
+  const green = atLine ? ports.greenGate?.(cardId, worktree) ?? null : null
+  if (leftAtContextLine(atLine, green !== null)) {
+    out(`${PREFIX}card #${cardId}: the session stopped at the context warn with no green gate recorded on its tree, so the tree is left as it is and nothing is pushed; the bus continues the card from its handoff`)
     return 0
   }
+  if (green !== null)
+    out(`${PREFIX}card #${cardId}: the session stopped at the context warn after a green gate on its tree ${green}, so the node pushes the tree and the gate does not run again`)
   const refuse = (why: string, reason: RefusalReason): number => {
     ports.stopped(cardId, why, refusalOf([{ reason, task: '', paths: [] }]).code)
     out(`${PREFIX}card #${cardId}: ${why}`)

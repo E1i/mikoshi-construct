@@ -168,21 +168,25 @@ describe('module graph boundary: composition_imports', () => {
     ])
   })
 
-  it('the repository spec admits importers only into the composition module', () => {
-    expect(Object.keys(MODULE_GRAPH.composition_imports)).toEqual(['scripts/supervisor/composition.ts'])
+  it('the repository spec admits importers only into the supervisor composition module and the window door', () => {
+    expect(Object.keys(MODULE_GRAPH.composition_imports)).toEqual(['scripts/supervisor/composition.ts', 'scripts/window/window-door.ts'])
+    expect(MODULE_GRAPH.composition_imports['scripts/window/window-door.ts']).toEqual(['scripts/policy/decisions/add.ts', 'scripts/owner/answer.ts'])
   })
 
   it('the dependency-cruiser config takes composition_imports from contract/factory.json and spawns no process', async () => {
     const config = path.join(REPO_ROOT, '.dependency-cruiser.mjs')
     const { modules: published } = JSON.parse(readFileSync(path.join(REPO_ROOT, FACTORY_CONTRACT), 'utf8')) as { modules: ModuleGraphSpec }
     const { default: { forbidden } } = await import(pathToFileURL(config).href) as { default: { forbidden: CruiserRule[] } }
-    const [module, importers] = Object.entries(published.composition_imports)[0]!
-    const guard = forbidden.find(rule => rule.name === 'composition-module-only-from-its-listed-roots')
+    const guards = forbidden.filter(rule => rule.name === 'composition-module-only-from-its-listed-roots')
 
     expect(readFileSync(config, 'utf8')).not.toMatch(/child_process|execFileSync|--eval/)
     expect(published.composition_imports).toEqual(JSON.parse(JSON.stringify(MODULE_GRAPH.composition_imports)))
-    expect(guard?.to.path).toBe(`^${module.replaceAll('.', '\\.')}$`)
-    expect(guard?.from.pathNot).toEqual(expect.arrayContaining(importers.map(file => `^${file.replaceAll('.', '\\.')}$`)))
+    expect(guards).toHaveLength(Object.keys(published.composition_imports).length)
+    for (const [module, importers] of Object.entries(published.composition_imports)) {
+      const guard = guards.find(rule => rule.to.path === `^${module.replaceAll('.', '\\.')}$`)
+      expect(guard, module).toBeDefined()
+      expect(guard?.from.pathNot).toEqual(expect.arrayContaining(importers.map(file => `^${file.replaceAll('.', '\\.')}$`)))
+    }
   })
 })
 

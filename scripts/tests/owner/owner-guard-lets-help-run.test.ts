@@ -57,6 +57,24 @@ describe('the owner guard refuses only writes into the owner channel', () => {
     expect(asksForHelp(['--help'])).toBe(true)
     expect(asksForHelp(['-h'])).toBe(true)
     expect(asksForHelp([WORDS])).toBe(false)
+    expect(asksForHelp(['--card', '#2451', `[owner] ${WORDS}`])).toBe(false)
+    expect(asksForHelp(['--supersedes', 'D-1', `[owner] ${WORDS}`])).toBe(false)
+  })
+
+  it.each([
+    ['owner:answer', 'no arguments', []],
+    ['owner:answer', 'a target and no words', ['#2451']],
+    ['owner:answer', 'no target it can read', ['twenty-four', WORDS]],
+    ['decisions:add', 'no arguments', []],
+    ['decisions:add', '--file', ['--file', 'owner-decisions.md', `[owner] ${WORDS}`]],
+    ['decisions:add', '--settled', ['--settled', '#2451', `[owner] ${WORDS}`]],
+  ])('%s with %s run from a card session prints the usage before the guard, exits 2 and writes nothing', (command, _shape, args) => {
+    const home = scratch()
+    const ran = run(ENTRY_POINTS[command]!.file, args, home, SESSIONS['a card session']!)
+    expect(ran.status, ran.output).toBe(2)
+    expect(ran.output).toMatch(/usage/i)
+    expect(ran.output).not.toContain('carries no owner identity')
+    expect(wroteNothing(home)).toBe(true)
   })
 
   it.each(CASES)('$command --help run from $session prints the usage, exits 0 and writes nothing', ({ file, marks }) => {

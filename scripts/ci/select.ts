@@ -9,7 +9,7 @@ import process from 'node:process'
 import { repositoryRoot } from '../core/built-entry.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
-import { processGit } from '../ports/git.js'
+import { baseRead, processGit, requireBase } from '../ports/git.js'
 import { narrowRun, selectRun, windowGate } from './layers.js'
 import { livenessApplies } from './sandbox-liveness.js'
 import { weightOf } from './shard.js'
@@ -91,8 +91,15 @@ function inHistory(read: Git, sha: string): boolean {
   }
 }
 
+export const MAIN_BASE = 'origin/main'
+
+export function mergeBaseWithMain(read: Git): string {
+  requireBase(read, MAIN_BASE)
+  return baseRead(read, `the merge-base of HEAD and ${MAIN_BASE}`, ['merge-base', 'HEAD', MAIN_BASE]).trim()
+}
+
 export function lastGreenMain(read: Git, ci: GreenRuns): GateBase {
-  const mergeBase = read(['merge-base', 'HEAD', 'origin/main']).trim()
+  const mergeBase = mergeBaseWithMain(read)
   const runs = ci.successfulRunsOnMain(GREEN_RUNS_READ)
   if (runs.kind === 'failed')
     return { sha: mergeBase, why: `the merge-base with origin/main, because the last green main could not be read: ${runs.reason}` }
@@ -236,6 +243,7 @@ function main(): void {
   if (process.argv.includes('--window'))
     return windowMain()
   const { rev, rest } = baseRevOf(process.argv.slice(2))
+  requireBase(git, rev)
   const changed = pathsOf(rest, () => readFileSync(0, 'utf8'))
   const run = reportedRun(changed.length === 0 ? selectRun([], new Map(), () => '') : selectRun(changed, cruise(), readTest, undefined, baseTextOf(git, rev)))
   console.log(runSummary(run))
