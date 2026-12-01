@@ -1,4 +1,6 @@
+import type { DetectionMode } from '../../../core/node.js'
 import type { StoredEvent } from '../../../core/stored.js'
+import type { NewBusTestFilesResult } from '../../../nodes/merge/new-bus-test-files.js'
 import type { GhResponse, GitHub, GitHubPut } from '../../../ports/github.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
 import { Buffer } from 'node:buffer'
@@ -37,6 +39,7 @@ class MainRatchet {
   blob = 1
   writes: string[] = []
   measuredAt: string[] = []
+  reads: string[] = []
 
   gateBus(): number {
     return (JSON.parse(this.text) as Record<string, number>)[GATE_BUS_ROW]!
@@ -50,8 +53,9 @@ class DeliveringMergeNode extends MergeNode {
   }
 }
 
-function nodeOver(made: MergeBench, main: MainRatchet): DeliveringMergeNode {
+function nodeOver(made: MergeBench, main: MainRatchet, mode: DetectionMode = 'live'): DeliveringMergeNode {
   const client: GitHub = (endpoint) => {
+    main.reads.push(endpoint)
     if (endpoint.startsWith(`${RATCHET_ENDPOINT}?ref=`))
       return ok({ content: Buffer.from(main.text).toString('base64'), sha: `blob-${main.blob}` })
     if (endpoint.startsWith(`${REPO}/commits?path=${GATE_BUS_RECORD}&sha=main`))
@@ -71,22 +75,42 @@ function nodeOver(made: MergeBench, main: MainRatchet): DeliveringMergeNode {
     main.writes.push(fields.message!)
     return ok({ commit: { sha: sha('e') } }, 201)
   }
-  const newBusTestFiles = (commit: string): readonly string[] => {
+  const newBusTestFiles = (commit: string): NewBusTestFilesResult => {
     main.measuredAt.push(commit)
-    return WITNESSES
+    return { files: WITNESSES }
   }
-  return new DeliveringMergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put, publish: made.gitHub.publish, clock: made.clock.now, session: 'hand-merge', run: RUN, overlaps: () => false, newBusTestFiles, mode: 'live', env: {} })
+  return new DeliveringMergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put, publish: made.gitHub.publish, clock: made.clock.now, session: 'hand-merge', run: RUN, overlaps: () => false, newBusTestFiles, mode, env: {} })
 }
 
-function mergedByHand(): { made: MergeBench, main: MainRatchet } {
+function closedByHand(merged: boolean): MergeBench {
   const made = liveBench()
   benches.push(made)
   made.gitHub.open({ number: HAND_MERGED, head: sha('d'), review: 'success', files: WITNESSES, body: 'a change the owner merges by hand' })
   made.tick()
-  made.gitHub.close(HAND_MERGED, true)
+  made.gitHub.close(HAND_MERGED, merged)
   made.tick()
+  return made
+}
+
+function mergedByHand(): { made: MergeBench, main: MainRatchet } {
+  const made = closedByHand(true)
   expect(eventsOf(made.db, PR_CLOSED)).toEqual([expect.objectContaining({ merged: true, commit: MAIN_2 })])
   return { made, main: new MainRatchet() }
+}
+
+function closedWith(payload: { merged: boolean, commit: string }): { made: MergeBench, main: MainRatchet } {
+  const made = liveBench()
+  benches.push(made)
+  made.gitHub.open({ number: HAND_MERGED, head: sha('d'), review: 'success', files: WITNESSES, body: 'a change the owner merges by hand' })
+  made.tick()
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_CLOSED, actor: 'netwatch', cardId: null, pr: HAND_MERGED, head: null, dedupeKey: `${PR_CLOSED}:${HAND_MERGED}`, payload, legacy: false })
+  return { made, main: new MainRatchet() }
+}
+
+function nothingWritten(main: MainRatchet): void {
+  expect(main.measuredAt).toEqual([])
+  expect(main.writes).toEqual([])
+  expect(main.gateBus()).toBe(ON_MAIN)
 }
 
 describe('gate:bus is raised on every merge into main, the owner\'s merge by hand too (Q925)', () => {
@@ -110,7 +134,43 @@ describe('gate:bus is raised on every merge into main, the owner\'s merge by han
     const { made, main } = mergedByHand()
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: null, pr: HAND_MERGED, head: sha('d'), dedupeKey: `${MERGE_DONE}:hand-${HAND_MERGED}`, payload: { commit: MAIN_2, rule: 'owner_under_shard', task_key: `merge:${HAND_MERGED}`, lease_gen: 1 }, legacy: false })
     nodeOver(made, main).deliverTheClose()
-    expect(main.measuredAt).toEqual([])
-    expect(main.writes).toEqual([])
+    nothingWritten(main)
+  })
+
+  it('a node in shadow mode measures and writes nothing for a pull request merged outside the bus', () => {
+    const { made, main } = mergedByHand()
+    nodeOver(made, main, 'shadow').deliverTheClose()
+    nothingWritten(main)
+  })
+
+  it('a pull request closed without a merge is neither measured nor raised', () => {
+    const made = closedByHand(false)
+    const main = new MainRatchet()
+    expect(eventsOf(made.db, PR_CLOSED)).toEqual([expect.objectContaining({ merged: false })])
+    nodeOver(made, main).deliverTheClose()
+    nothingWritten(main)
+  })
+
+  it('a pr.closed not merged is neither measured nor raised even when it carries a full sha', () => {
+    const { made, main } = closedWith({ merged: false, commit: MAIN_2 })
+    nodeOver(made, main).deliverTheClose()
+    nothingWritten(main)
+  })
+
+  it('a merged pr.closed whose commit is not a full sha is neither measured nor raised', () => {
+    const { made, main } = closedWith({ merged: true, commit: 'abc1234' })
+    nodeOver(made, main).deliverTheClose()
+    nothingWritten(main)
+  })
+
+  it('one node reads a pr.closed once across its ticks', () => {
+    const { made, main } = mergedByHand()
+    const node = nodeOver(made, main)
+    node.deliverTheClose()
+    const readsOfTheFirstTick = main.reads.length
+    node.deliverTheClose()
+    expect(main.reads).toHaveLength(readsOfTheFirstTick)
+    expect(main.measuredAt).toEqual([MAIN_2])
+    expect(main.writes).toHaveLength(1)
   })
 })
