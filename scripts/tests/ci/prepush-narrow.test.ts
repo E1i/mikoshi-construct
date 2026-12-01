@@ -8,9 +8,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { witnessTestsOf } from '../../ci/card-runs.js'
-import { GATE_RUN_SPOOL } from '../../ci/gate-runs.js'
+import { GATE_RUN_SPOOL, gateRunEvent, spoolGateRun } from '../../ci/gate-runs.js'
 import { LAYERS_WHY, MODULE_FILES, selectRun, sessionRun } from '../../ci/layers.js'
-import { CI_DIFF, gateRecorder, gateSelection, prepush, recordGateRun, ROUND_FLAG, sessionRecord, testStep } from '../../ci/prepush.js'
+import { CI_DIFF, gateRecorder, gateSelection, prepush, recordedGreenOfTree, recordGateRun, ROUND_FLAG, sessionRecord, testStep } from '../../ci/prepush.js'
 import { runSummary } from '../../ci/select.js'
 import { openBus } from '../../core/db.js'
 import { GATE_RUN } from '../../core/events.js'
@@ -175,6 +175,22 @@ describe('the session prepush runs the CI selection and records every run', () =
     expect(lines).toHaveLength(1)
     expect(lines[0]).toMatch(new RegExp(`^prepush: ${GATE_RUN} kept in ${GATE_RUN_SPOOL.replaceAll('.', '\\.')}`))
     expect(readFileSync(path.join(root, GATE_RUN_SPOOL), 'utf8').trim().split('\n')).toHaveLength(1)
+  })
+
+  it('a green line in the tree\'s spool does not skip the gate where the bus is readable; a green run on the bus does', () => {
+    const root = freshRoot()
+    const busPath = path.join(root, 'bus.db')
+    openBus(busPath).close()
+    const tree = 'd'.repeat(40)
+    const green: GateRun = { ...RUN, card: 2564, tree, verdict: 'green' }
+    const card = { kind: 'card' as const, card: 2564, touches: [], ...cardOf([]) }
+    spoolGateRun(path.join(root, GATE_RUN_SPOOL), gateRunEvent(green, '2026-11-17T00:00:00.000Z'))
+    const recordedGreen = recordedGreenOfTree(busPath)
+
+    expect(recordedGreen(tree, card)).toBe(false)
+    recordGateRun(green, '2026-11-17T00:00:01.000Z', busPath)
+    expect(recordedGreen(tree, card)).toBe(true)
+    expect(recordedGreen('e'.repeat(40), card)).toBe(false)
   })
 
   it('a run with no bus file is printed and not spooled', () => {

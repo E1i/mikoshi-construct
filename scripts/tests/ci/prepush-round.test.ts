@@ -4,6 +4,7 @@ import type { Git, PrepushParts, Selection, Suite } from '../../ci/prepush.js'
 import type { VitestRun } from '../../ci/test-command.js'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { greenOnTree } from '../../ci/gate-runs.js'
 import { selectRun } from '../../ci/layers.js'
 import { changesSince, gateBase, prepush, recordedGreenLine, ROUND_FLAG, sessionSelection, testStep } from '../../ci/prepush.js'
 import { InMemoryCi } from '../../ports/ci-reading.js'
@@ -86,7 +87,7 @@ describe('the window gate reads its base from the last green main and leaves the
 describe('a gate run carries its tree and verdict, and a green tree is not gated twice', () => {
   const TREE = 'd'.repeat(40)
 
-  function parts(recorded: boolean, gate: Suite & { lines: string[] }): PrepushParts {
+  function parts(recorded: readonly unknown[], gate: Suite & { lines: string[] }): PrepushParts {
     return {
       argv: [ROUND_FLAG, ROUND],
       git: branch,
@@ -101,21 +102,46 @@ describe('a gate run carries its tree and verdict, and a green tree is not gated
       root: path.join(REPO_ROOT, 'no-such-tree'),
       busPath: path.join(REPO_ROOT, 'no-such-tree', 'bus.db'),
       tree: () => TREE,
-      recordedGreen: tree => recorded && tree === TREE,
+      recordedGreen: tree => greenOnTree(recorded, tree),
+    }
+  }
+
+  function recordedPayloads(lines: readonly string[]): unknown[] {
+    return lines.filter(line => line.includes('gate.run not recorded')).map(line => JSON.parse(line.slice(line.indexOf('{'))) as unknown)
+  }
+
+  function failing(file: string): VitestRun {
+    return {
+      status: 1,
+      error: null,
+      report: { testResults: [{ name: path.join(REPO_ROOT, file), status: 'failed', assertionResults: [{ ancestorTitles: [], title: 'fails', status: 'failed', failureMessages: ['expected green'] }] }] },
     }
   }
 
   it('a green run records the tree hash and its verdict, and the next prepush on the same tree pushes without running the gate', async () => {
     const first = suite()
-    expect(await prepush(parts(false, first))).toBe(0)
+    expect(await prepush(parts([], first))).toBe(0)
     expect(first.vitest).toHaveBeenCalledTimes(1)
-    const recorded = first.lines.find(line => line.includes('gate.run not recorded'))!
-    expect(JSON.parse(recorded.slice(recorded.indexOf('{')))).toMatchObject({ tree: TREE, verdict: 'green' })
+    const recorded = recordedPayloads(first.lines)
+    expect(recorded).toEqual([expect.objectContaining({ tree: TREE, verdict: 'green' })])
 
     const again = suite()
-    expect(await prepush(parts(true, again))).toBe(0)
+    expect(await prepush(parts(recorded, again))).toBe(0)
     expect(again.vitest).not.toHaveBeenCalled()
     expect(again.lines).toContain(recordedGreenLine(TREE))
+  })
+
+  it('a red run records its verdict red on the tree, and the next prepush on the same tree runs the gate again', async () => {
+    const first = suite()
+    first.vitest = vi.fn(() => failing(PRINT_TEST))
+    expect(await prepush(parts([], first))).not.toBe(0)
+    const recorded = recordedPayloads(first.lines)
+    expect(recorded).toEqual([expect.objectContaining({ tree: TREE, verdict: 'red' })])
+
+    const again = suite()
+    expect(await prepush(parts(recorded, again))).toBe(0)
+    expect(again.vitest).toHaveBeenCalledTimes(1)
+    expect(again.lines).not.toContain(recordedGreenLine(TREE))
   })
 })
 

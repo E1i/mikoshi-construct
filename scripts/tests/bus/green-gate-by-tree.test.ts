@@ -40,6 +40,10 @@ function gateRun(tree: string | null, code: number): GateRun {
   return { source: 'prepush', mode: 'layered', reason: 'the layers the change reaches', seconds: 900, round: 'f'.repeat(40), card: CARD, moduleFiles: false, tests: 12, tree, verdict: verdictOfCode(code) }
 }
 
+function bus(...runs: GateRun[]): () => unknown[] {
+  return () => runs.map(run => gateRunEvent(run, AT).payload)
+}
+
 function spool(root: string, run: GateRun): void {
   mkdirSync(path.join(root, '.construct'), { recursive: true })
   appendFileSync(path.join(root, GATE_RUN_SPOOL), `${JSON.stringify(gateRunEvent(run, AT))}\n`)
@@ -77,32 +81,37 @@ describe('a green gate is recorded by tree hash and reused by any node', () => {
     expect(tree).toMatch(/^[0-9a-f]{40}$/)
     expect(greenGateOn(root, NO_BUS)).toBeNull()
 
-    spool(root, gateRun(tree, 1))
-    expect(greenGateOn(root, NO_BUS)).toBeNull()
-    spool(root, gateRun(tree, 0))
-    expect(greenGateOn(root, NO_BUS)).toBe(tree)
+    expect(greenGateOn(root, bus(gateRun(tree, 1)))).toBeNull()
+    expect(greenGateOn(root, bus(gateRun(tree, 2)))).toBeNull()
+    expect(greenGateOn(root, bus(gateRun(tree, 1), gateRun(tree, 0)))).toBe(tree)
 
     git(root, 'add', '-A')
     git(root, 'commit', '-q', '-m', 'the node commits the tree')
     expect(workingTreeHash(root)).toBe(tree)
-    expect(greenGateOn(root, NO_BUS)).toBe(tree)
+    expect(greenGateOn(root, bus(gateRun(tree, 0)))).toBe(tree)
 
     writeFileSync(path.join(root, 'b.ts'), 'export const b = 2\n')
-    expect(greenGateOn(root, NO_BUS)).toBeNull()
-    expect(greenGateOn(root, () => [gateRun(workingTreeHash(root), 0)])).toBe(workingTreeHash(root))
+    expect(greenGateOn(root, bus(gateRun(tree, 0)))).toBeNull()
+    expect(greenGateOn(root, bus(gateRun(workingTreeHash(root), 0)))).toBe(workingTreeHash(root))
     expect(greenGateOn(root, () => {
       throw new Error('the bus cannot be read')
     })).toBeNull()
+  })
+
+  it('a green line in the tree\'s own spool is no green gate until the node has drained it into the bus', () => {
+    const root = cardTree()
+    spool(root, gateRun(workingTreeHash(root), 0))
+    expect(greenGateOn(root, NO_BUS)).toBeNull()
   })
 })
 
 describe('a context-warn stop never lands between a green gate and its push', () => {
   it('a session that stopped at the context warn after a green gate on its tree is pushed by the node, not left for a continuation', () => {
     const root = cardTree()
-    spool(root, gateRun(workingTreeHash(root), 0))
-    expect(leftAtContextLine(true, greenGateOn(root, NO_BUS) !== null)).toBe(false)
+    const recorded = bus(gateRun(workingTreeHash(root), 0))
+    expect(leftAtContextLine(true, greenGateOn(root, recorded) !== null)).toBe(false)
     writeFileSync(path.join(root, 'a.ts'), 'export const a = 3\n')
-    expect(leftAtContextLine(true, greenGateOn(root, NO_BUS) !== null)).toBe(true)
+    expect(leftAtContextLine(true, greenGateOn(root, recorded) !== null)).toBe(true)
     expect(leftAtContextLine(false, false)).toBe(false)
   })
 })

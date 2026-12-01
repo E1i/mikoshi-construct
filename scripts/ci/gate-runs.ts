@@ -108,10 +108,6 @@ export function dropSpool(spool: string): void {
   rmSync(spool, { force: true })
 }
 
-export function spooledPayloadsIn(worktree: string): unknown[] {
-  return spooledGateRuns(path.join(worktree, GATE_RUN_SPOOL)).filter(event => event.type === GATE_RUN).map(event => event.payload)
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -148,8 +144,6 @@ export function greenGateOn(worktree: string, busPayloads: () => readonly unknow
   const tree = workingTreeHash(worktree, git)
   if (tree === null)
     return null
-  if (greenOnTree(spooledPayloadsIn(worktree), tree))
-    return tree
   try {
     return greenOnTree(busPayloads(), tree) ? tree : null
   }

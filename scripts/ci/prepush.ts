@@ -29,7 +29,7 @@ import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
 import { appendBusEvent, branchCardRuns, NoBusFile } from './card-runs.js'
 import { processMutationGate } from './gate-mutations.js'
-import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, modeOfArgs, sourceOf, spooledGateRuns, spooledPayloadsIn, spoolGateRun, touchesModuleFiles, verdictOfCode, workingTreeHash } from './gate-runs.js'
+import { dropSpool, GATE_RUN_SPOOL, gateRunEvent, greenGateOn, greenOnTree, modeOfArgs, sourceOf, spooledGateRuns, spoolGateRun, touchesModuleFiles, verdictOfCode, workingTreeHash } from './gate-runs.js'
 import { isTest, NARROW_WHY, narrowRun, NO_BASE, registryTier, reverseGraph, sessionRun, touchesShared } from './layers.js'
 import { CAPABILITIES, normLine, probeCapabilities, SANDBOX_FAILING, sandboxNorm } from './sandbox-failing.js'
 import { listedFiles, livenessApplies, runTraced, staleInSandbox, staleLines } from './sandbox-liveness.js'
@@ -452,7 +452,15 @@ export function busGateRunPayloads(cardId: number | null, busPath: string = defa
   }
 }
 
+function drainedBeforeReading(worktree: string, busPath: string | undefined): void {
+  try {
+    drainGateRuns(path.join(worktree, GATE_RUN_SPOOL), busPath)
+  }
+  catch {}
+}
+
 export function greenGateOfCard(worktree: string, cardId: number | null, busPath?: string): string | null {
+  drainedBeforeReading(worktree, busPath)
   return greenGateOn(worktree, () => busGateRunPayloads(cardId, busPath))
 }
 
@@ -557,8 +565,8 @@ function recordedGreenOn(parts: Pick<PrepushParts, 'recordedGreen'>, tree: strin
   }
 }
 
-export function recordedGreenOfTree(root: string, busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
-  return (tree, card) => greenOnTree([...spooledPayloadsIn(root), ...busGateRunPayloads(card?.card ?? null, busPath)], tree)
+export function recordedGreenOfTree(busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
+  return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, busPath), tree)
 }
 
 export function processParts(queue: Queue): PrepushParts {
@@ -576,6 +584,6 @@ export function processParts(queue: Queue): PrepushParts {
     root: REPO_ROOT,
     mutations: (changed, graph, witnesses) => processMutationGate(changed, graph, witnesses, readTest, REPO_ROOT),
     tree: () => workingTreeHash(REPO_ROOT),
-    recordedGreen: recordedGreenOfTree(REPO_ROOT),
+    recordedGreen: recordedGreenOfTree(),
   }
 }

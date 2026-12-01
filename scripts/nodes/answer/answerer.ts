@@ -769,7 +769,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const leftAtLine = leftAtContextLine(atLine, green !== null)
       const unprovedNow = (): string[] => unprovedFindings(prove, proofsIn(proofs, prove))
       const asked = askedUnlessRetried(request, ownerAfter(''))
-      const reasked = asked !== null || kept || leftAtLine || unprovedNow().length === 0
+      const reasked = asked !== null || kept || atLine || unprovedNow().length === 0
         ? asked
         : await (async () => {
             steps.push(PROOFS_STEP)

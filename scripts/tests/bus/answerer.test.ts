@@ -70,7 +70,7 @@ function treeSettings(worktree: string, ownerQuestion: string): unknown {
   }
 }
 
-interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null }
+interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null, prove?: string[], gated?: boolean }
 
 async function answerAt(context: number | null, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-answerer-'))
@@ -78,7 +78,7 @@ async function answerAt(context: number | null, cardTools?: AnswererTools['cardT
   const runs: AnswerRun[] = []
   const published: string[] = []
   const heads = ['a'.repeat(40), 'e'.repeat(40)]
-  const request = requestIn(root)
+  const request = { ...requestIn(root), ...(spend.prove === undefined ? {} : { findingsToProve: spend.prove }) }
   const handoff = answerHandoffPath(request.card.worktree)
   if (spend.handoff !== undefined) {
     mkdirSync(path.dirname(handoff), { recursive: true })
@@ -92,7 +92,8 @@ async function answerAt(context: number | null, cardTools?: AnswererTools['cardT
     remoteHead: () => heads.shift() ?? null,
     spawn: async (run) => {
       runs.push(run)
-      ranTheGreenGate(run)
+      if (spend.gated !== false)
+        ranTheGreenGate(run)
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
     },
@@ -164,6 +165,25 @@ describe('the answerer', () => {
     expect(green.published).toEqual(['feat/card-1207'])
     expect(none.answered).toMatchObject({ atContextWarn: true })
     expect(none.published).toEqual([])
+  })
+
+  it('a session that stopped at the context warn before it ran the gate is pushed by the node when its tree carries a recorded green gate, and not without one', async () => {
+    const green = await answerAt(201_662, undefined, { afterContext: CONTEXT_WARN, green: 'c'.repeat(40), gated: false })
+    const none = await answerAt(201_662, undefined, { afterContext: CONTEXT_WARN, gated: false })
+
+    expect(green.answered).toMatchObject({ atContextWarn: true, gateDecision: null, owner: null })
+    expect(green.published).toEqual(['feat/card-1207'])
+    expect(none.answered).toMatchObject({ atContextWarn: true, gateDecision: null })
+    expect(none.published).toEqual([])
+  })
+
+  it('a round at the context warn with a green gate on its tree and an unproved finding resumes no session past the line and pushes nothing', async () => {
+    const { answered, runs, published } = await answerAt(201_662, undefined, { afterContext: CONTEXT_WARN, green: 'c'.repeat(40), prove: [FINDING] })
+
+    expect(runs).toHaveLength(1)
+    expect(runs.some(run => run.argv.includes('--resume'))).toBe(false)
+    expect(answered).toMatchObject({ atContextWarn: true })
+    expect(published).toEqual([])
   })
 
   it('starts a new session when the card session context is exactly at warn', async () => {
