@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { DeliveredFacts } from './delivered-close.js'
 import type { CardBodiesBus } from './requests/context.js'
 import type { GitHub, StoredEvent } from './requests/reach.js'
 import type { RequestOutcome, RequestPayload, RequestTools } from './requests/request.js'
@@ -8,16 +9,17 @@ import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { unclosedDecisionWaitWithText } from '../core/card-readings.js'
+import { cardBodyLanes, heldCardOf, unclosedDecisionWaitWithText } from '../core/card-readings.js'
 import { unanswered } from '../core/events-query.js'
 import { WINDOW_ACTOR } from '../core/node.js'
 import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { DELIVERED_KIND, deliveredClose } from './delivered-close.js'
 import { RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
-import { ANSWER_SOURCE, appendEvent, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, inTransaction, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, listFlagOf, openBus, openOwnerWait, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, storedByKey, WINDOW_REQUEST } from './requests/reach.js'
-import { foreignIdsOf, HEAD_WORD, isRequestKind, OWNER_ANSWER_USAGE, PLAN_OPS, REQUEST_KINDS, text } from './requests/request.js'
+import { ANSWER_SOURCE, appendEvent, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, inTransaction, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openBus, openOwnerWait, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, storedByKey, WINDOW_REQUEST } from './requests/reach.js'
+import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, liveTaskOf, OWNER_ANSWER_USAGE, PLAN_OPS, REQUEST_KINDS, text } from './requests/request.js'
 
 export { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
 export { ALLOW_MERGE_RECORD, allowMergeRuleInForce } from './requests/allow-merge.js'
@@ -30,7 +32,7 @@ const PLAN_FLAGS = ['op', 'plan', 'title', 'goal', 'file', 'gate', 'card'] as co
 const DECISION_FLAGS: ReadonlyMap<string, string> = new Map([['--card', 'cards'], ['--supersedes', 'supersedes'], ['--until', 'until'], ['--from', 'from']])
 export const REQUEST_RULE = 'window_request'
 export const PREFIX = '[bus:request] '
-export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] | owner.wait.close --id Q<N> --answer <answer> [--from ${ANSWER_SOURCE}] | owner.wait.close --id Q<N> --from ${ANSWER_SOURCE} | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--until <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>" | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()}`
+export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] | owner.wait.close --id Q<N> --answer <answer> [--from ${ANSWER_SOURCE}] | owner.wait.close --id Q<N> --from ${ANSWER_SOURCE} | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--until <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>" | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | ${DELIVERED_KIND} --card <N> --pr <merged PR that delivered it> --reason <text> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()}`
 
 const BY_HAND = 'by-hand'
 const HELP_FLAGS = ['--help', '-h']
@@ -91,11 +93,50 @@ export class WindowRequests {
 
   private execute(request: number, payload: RequestPayload): RequestOutcome {
     const kind = payload.kind
+    if (kind === DELIVERED_KIND)
+      return this.closeDelivered(request, payload)
     if (!isRequestKind(kind))
       return { kind: 'owner', request, detail: `the window asked for ${JSON.stringify(kind ?? null)}, not one of ${REQUEST_KINDS.join(', ')}; refused, the owner decides` }
     const executed = dispatchRequest(this.context, kind, request, payload)
     return { kind: executed.done ? 'done' : 'refused', request, detail: executed.why }
   }
+
+  private closeDelivered(request: number, payload: RequestPayload): RequestOutcome {
+    const [cardId, pr, reason] = [cardIdOf(payload.card), prOf(Number(payload.pr)), text(payload.reason)]
+    if (cardId === null || pr === null || reason === null)
+      return { kind: 'refused', request, detail: `${DELIVERED_KIND} needs a card, the merged PR that delivered it and the reason` }
+    const verdict = deliveredClose({ request, cardId, pr, reason, actor: this.context.actorOf(request), ts: this.context.now() }, this.deliveredFacts(cardId, pr))
+    if (verdict.done) {
+      inTransaction(this.db, () => {
+        for (const event of verdict.events)
+          appendEvent(this.db, event)
+      })
+    }
+    return { kind: verdict.done ? 'done' : 'refused', request, detail: verdict.why }
+  }
+
+  private deliveredFacts(cardId: number, pr: number): DeliveredFacts {
+    const card = heldCardOf(this.db, cardId)
+    const session = this.context.openSessionOf(cardId)
+    const task = liveTaskOf(this.db, cardId)
+    const leased = task?.state === LEASED ? `task ${task.task_key} is leased` : null
+    return {
+      cardState: card?.state ?? null,
+      held: card !== null,
+      ended: ENDED_CARDS.has(card?.state),
+      hasBody: cardBodyText(this.db, cardId) !== null,
+      prState: this.context.observed(pr)?.state ?? null,
+      openPr: openPrOfCard(this.db, cardId),
+      liveSession: session === null ? leased : `the session started at event ${session} is open`,
+      blocks: dependentsOf(this.db, cardId),
+    }
+  }
+}
+
+function dependentsOf(db: DatabaseSync, cardId: number): number[] {
+  return cardBodyLanes(db)
+    .filter(body => body.depends.some(depend => cardIdOf(depend) === cardId) && !ENDED_CARDS.has(heldCardOf(db, body.card_id)?.state))
+    .map(body => body.card_id)
 }
 
 function decisionRequestOf(argv: readonly string[]): RequestPayload | null {
@@ -188,6 +229,10 @@ export function requestOf(argv: readonly string[]): RequestPayload | null {
     if (card === null || (kind === 'hold' && reason === undefined))
       return null
     return { kind, card, ...(reason === undefined ? {} : { reason }), ...(untilMerged === null ? {} : { untilMerged }) }
+  }
+  if (kind === DELIVERED_KIND) {
+    const [card, pr, reason] = [cardIdOf(flag(argv, '--card')), prOf(Number(flag(argv, '--pr'))), flag(argv, '--reason')]
+    return card === null || pr === null || reason === undefined ? null : { kind, card, pr, reason }
   }
   if (kind === 'takeover' || kind === 'drop') {
     const card = cardIdOf(flag(argv, '--card'))
