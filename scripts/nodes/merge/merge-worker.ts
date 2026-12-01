@@ -7,7 +7,7 @@ import type { QueuedTask } from '../../core/queue.js'
 import type { StoredEvent } from '../../core/stored.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
-import type { MainOverlap, MergeOutcome, NewBusTestFiles, OwedRaise } from './merge-executor.js'
+import type { MainOverlap, MergeOutcome, NewBusTestFiles } from './merge-executor.js'
 import type { VersionSmoke } from './version-smoke.js'
 import type { DriftWatch } from './weights-drift.js'
 import { randomUUID } from 'node:crypto'
@@ -19,7 +19,7 @@ import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatal
 import { appendEvent, defaultBusPath } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { events } from '../../core/events-query.js'
-import { BOARD_ALARM, CARD_ADMITTED, COMMAND_EXECUTED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
 import { cursorAt, firstLiveVerdict, Node, NoLiveVerdict, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
@@ -30,7 +30,7 @@ import { Meter } from '../../ports/meter.js'
 import { busContract, candidateRules, mainOverlapAt, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { mergeCandidates } from './merge-candidates.js'
-import { GATE_BUS_COMMAND, GATE_BUS_MARK, MergeExecutor, OWED, SETTLED } from './merge-executor.js'
+import { GATE_BUS_COMMAND, MergeExecutor } from './merge-executor.js'
 import { newBusTestFilesAt } from './new-bus-test-files.js'
 import { VERSION_SMOKE_DUTY, VersionHeadWatch, versionSmokeOnTheMachine } from './version-smoke.js'
 import { driftLine } from './weights-drift.js'
@@ -43,14 +43,6 @@ export const MERGE_NODE: NodeDeclaration = { kind: 'merge', on: MERGE_ON, unders
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED, PR_GROUPS, MERGE_DONE, DECISION_RECORDED])
 
 export type MergeStep = MergeOutcome
-
-export function owedRaisesOf(db: DatabaseSync): OwedRaise[] {
-  const recorded = events(db, { types: [COMMAND_EXECUTED], mentions: GATE_BUS_MARK })
-  const settled = new Set(recorded.filter(row => row.dedupe_key.endsWith(`:${SETTLED}`)).map(row => row.data?.task_key))
-  return recorded
-    .filter(row => row.dedupe_key.endsWith(`:${OWED}`) && !settled.has(row.data?.task_key))
-    .map(row => ({ taskKey: String(row.data?.task_key ?? row.dedupe_key), cardId: row.card_id, pr: row.pr, head: row.head, commit: row.data?.text }))
-}
 
 export type CatalogRebuild = (ref: string) => CatalogRebuilt | void
 
@@ -109,8 +101,7 @@ export class MergeNode extends Node<MergeStep> {
   }
 
   protected candidates(scope: Scope = {}): QueuedTask[] {
-    if (this.owedRaisesHoldTheQueue())
-      return []
+    this.raiseAfterMergesOutside()
     return mergeCandidates(this.db, this.ts(), candidateRules()).filter(task => (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId))
   }
 
@@ -140,31 +131,23 @@ export class MergeNode extends Node<MergeStep> {
     return step
   }
 
-  private owedRaisesHoldTheQueue(): boolean {
+  private raiseAfterMergesOutside(): void {
     if (this.parts.mode !== 'live')
-      return false
-    const discovered = this.owedAfterMergesOutside()
-    try {
-      const { held } = this.executor.settleOwedRaises(owedRaisesOf(this.db))
-      return held || !discovered
-    }
-    catch (error) {
-      this.log(`${GATE_BUS_COMMAND} not settled, the merge queue waits: ${messageOf(error)}`)
-      return true
-    }
-  }
-
-  private owedAfterMergesOutside(): boolean {
+      return
     const since = this.closedSeen ?? cursorAt(this.db, this.kind) ?? 0
     const closed = events(this.db, { types: [PR_CLOSED], since, withPr: true })
-    this.closedSeen = since
+    this.closedSeen = closed.at(-1)?.id ?? since
     for (const row of closed) {
       const commit = row.data?.commit
-      if (row.data?.merged === true && isFullSha(commit) && events(this.db, { types: [MERGE_DONE], pr: row.pr, limit: 1 }).length === 0 && !this.executor.owedAfterAMergeOutside({ pr: row.pr!, cardId: row.card_id, commit }))
-        return false
-      this.closedSeen = row.id
+      if (row.data?.merged !== true || !isFullSha(commit) || events(this.db, { types: [MERGE_DONE], pr: row.pr, limit: 1 }).length > 0)
+        continue
+      try {
+        this.executor.raiseAfterAMergeOutside({ pr: row.pr!, cardId: row.card_id, commit })
+      }
+      catch (error) {
+        this.log(`#${row.pr} merged outside the bus as ${commit}: ${GATE_BUS_COMMAND} not run: ${messageOf(error)}`)
+      }
     }
-    return true
   }
 
   private watchWeights(): void {
