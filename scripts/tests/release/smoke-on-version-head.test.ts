@@ -46,10 +46,10 @@ const OTHER_PR = 2201
 const OTHER_HEAD = sha('b')
 const SETTING: VersionSmokeSetting = { scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js', url: null }
 
-function machineDirWith(setting: object | null): string {
+function machineDirWith(setting: unknown): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'version-smoke-machine-'))
   if (setting !== null)
-    writeFileSync(path.join(dir, MACHINE_SMOKE_FILE), JSON.stringify(setting))
+    writeFileSync(path.join(dir, MACHINE_SMOKE_FILE), typeof setting === 'string' ? setting : JSON.stringify(setting))
   return dir
 }
 
@@ -218,6 +218,144 @@ describe('the merge node starts the consumer smoke on the head of the version pu
     expect(odd).toMatchObject({ kind: 'unread' })
     expect(factory.started).toEqual([])
     expect(factory.posted).toEqual([])
+  })
+})
+
+async function aNodePassOnTheHead(made: MergeBench, duty: VersionSmoke, head: string, statuses: unknown = []): Promise<void> {
+  made.gitHub.open({ number: VERSION_PR, head, ref: 'changeset-release/main', body: 'Version Packages', required: 'pending' })
+  const client: GitHub = (endpoint) => {
+    if (!endpoint.includes(`/commits/${head}/statuses`))
+      return made.gitHub.client(endpoint)
+    return { status: 200, headers: { 'x-ratelimit-remaining': '4000' }, body: statuses }
+  }
+  const node = new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session: 'node-1', run: null, mode: 'live', env: {}, versionSmoke: duty })
+  const controller = new AbortController()
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+function aReviewedBench(): MergeBench {
+  const made = mergeBench()
+  benches.push(made)
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: CARD, pr: CARD_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
+  return made
+}
+
+const REBUILT_HEAD = sha('e')
+const FROM_THE_FILE = { scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }
+const SMOKE_VARIABLES = { CONSTRUCT_SMOKE_SCRATCH_REPO: 'env/scratch', CONSTRUCT_SMOKE_REMOTE: 'https://example.com/env.git', CONSTRUCT_SMOKE_BROWSER_LAB: '/env/browser-lab.js', CONSTRUCT_SMOKE_URL: 'https://example.com/env' }
+
+function dutyOver(dir: () => string, start: () => void = () => {}): VersionSmoke {
+  return new VersionSmoke({ setting: () => smokeSettingOf(dir()), post: () => {}, start, now: Date.now })
+}
+
+describe('the duty reads the smoke setting from smoke.json in the machine directory', () => {
+  it('the smoke setting is read from smoke.json, and the smoke variables are not read', () => {
+    expect(smokeSettingOf(machineDirWith({ ...FROM_THE_FILE, url: 'https://example.org' }))).toEqual({ kind: 'set', setting: { ...FROM_THE_FILE, url: 'https://example.org' } })
+    expect(smokeSettingOf(machineDirWith({ ...FROM_THE_FILE, remote: ' ', browserLab: 7 }))).toEqual({ kind: 'unset', file: expect.stringMatching(/smoke\.json$/), absent: false, missing: ['remote', 'browserLab'] })
+    expect(smokeSettingOf(machineDirWith('not json'))).toMatchObject({ kind: 'unset', absent: true, missing: [...REQUIRED_SMOKE_FIELDS] })
+
+    const gh = new InMemoryGh(() => '{}')
+    const empty = machineDirWith(null)
+    const outcome = versionSmokeOnTheMachine(empty, { [MACHINE_DIR_VARIABLE]: empty, ...SMOKE_VARIABLES }, gh.port()).onHead(VERSION_HEAD, () => [])
+    expect(outcome).toEqual({ kind: 'unset', head: VERSION_HEAD, file: path.join(empty, MACHINE_SMOKE_FILE), absent: true, missing: [...REQUIRED_SMOKE_FIELDS] })
+    expect(gh.calls).toEqual([])
+  })
+
+  it('a smoke.json holding a JSON array reads as absent', () => {
+    expect(smokeSettingOf(machineDirWith([FROM_THE_FILE]))).toMatchObject({ kind: 'unset', absent: true, missing: [...REQUIRED_SMOKE_FIELDS] })
+  })
+
+  it('a smoke.json that exists and lacks a field alarms naming the file and the field, not a missing file', () => {
+    const dir = machineDirWith({ ...FROM_THE_FILE, remote: '' })
+    const file = path.join(dir, MACHINE_SMOKE_FILE)
+    const duty = dutyOver(() => dir)
+
+    expect(duty.onHead(VERSION_HEAD, () => [])).toEqual({ kind: 'unset', head: VERSION_HEAD, file, absent: false, missing: ['remote'] })
+    const [alarm] = versionSmokeAlarms(duty, [{ pr: VERSION_PR, head: VERSION_HEAD }], () => [])
+    expect(alarm!.detail).toContain(`${file} lacks remote`)
+    expect(alarm!.detail).not.toContain('missing or is not a JSON object')
+  })
+
+  it('an unset alarm keeps its cause across heads and changes it with the file and with what the file lacks', () => {
+    const first = machineDirWith(null)
+    const second = machineDirWith(null)
+    let dir = first
+    const duty = dutyOver(() => dir)
+    const causeOn = (head: string): string => versionSmokeAlarms(duty, [{ pr: VERSION_PR, head }], () => [])[0]!.cause
+
+    const absentInFirst = causeOn(VERSION_HEAD)
+    expect(causeOn(REBUILT_HEAD)).toBe(absentInFirst)
+    writeFileSync(path.join(first, MACHINE_SMOKE_FILE), JSON.stringify({ ...FROM_THE_FILE, browserLab: '' }))
+    const lackingInFirst = causeOn(REBUILT_HEAD)
+    dir = second
+    const absentInSecond = causeOn(REBUILT_HEAD)
+
+    expect(new Set([absentInFirst, lackingInFirst, absentInSecond]).size).toBe(3)
+  })
+
+  it('unread and not-started alarms stay one per version head', () => {
+    const set = machineDirWith(FROM_THE_FILE)
+    const heads = [{ pr: VERSION_PR, head: VERSION_HEAD }, { pr: VERSION_PR, head: REBUILT_HEAD }]
+    const failingStart = (): void => {
+      throw new Error('ENOENT')
+    }
+
+    const unread = versionSmokeAlarms(dutyOver(() => set), heads, () => ({ message: 'Not Found' })).map(alarm => alarm.cause)
+    const notStarted = versionSmokeAlarms(dutyOver(() => set, failingStart), heads, () => []).map(alarm => alarm.cause)
+
+    expect(new Set(unread).size).toBe(2)
+    expect(new Set(notStarted).size).toBe(2)
+  })
+})
+
+describe('the merge node raises one smoke alarm per cause of an unset setting and one per unread head', () => {
+  const detailsOf = (made: MergeBench): string[] => eventsOf(made.db, BOARD_ALARM).map(alarm => (alarm as { detail: string }).detail)
+
+  it('a missing smoke.json raises one alarm across two version heads, and names no smoke variable', async () => {
+    const made = aReviewedBench()
+    const dir = machineDirWith(null)
+    const duty = dutyOver(() => dir)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD)
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD)
+
+    const alarms = eventsOf(made.db, BOARD_ALARM)
+    expect(alarms).toEqual([expect.objectContaining({ reason: VERSION_SMOKE_DUTY, detail: expect.stringContaining(path.join(dir, MACHINE_SMOKE_FILE)) })])
+    expect(JSON.stringify(alarms)).not.toContain('CONSTRUCT_SMOKE_')
+  })
+
+  it('a missing smoke.json, then one lacking a field, then another machine directory raise one alarm per cause', async () => {
+    const made = aReviewedBench()
+    const first = machineDirWith(null)
+    const second = machineDirWith(null)
+    let dir = first
+    const duty = dutyOver(() => dir)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD)
+    writeFileSync(path.join(first, MACHINE_SMOKE_FILE), JSON.stringify({ ...FROM_THE_FILE, browserLab: '' }))
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD)
+    dir = second
+    await aNodePassOnTheHead(made, duty, sha('d'))
+
+    const details = detailsOf(made)
+    expect(details).toHaveLength(3)
+    expect(details[0]).toContain(`${path.join(first, MACHINE_SMOKE_FILE)} is missing`)
+    expect(details[1]).toContain(`${path.join(first, MACHINE_SMOKE_FILE)} lacks browserLab`)
+    expect(details[2]).toContain(`${path.join(second, MACHINE_SMOKE_FILE)} is missing`)
+  })
+
+  it('statuses that cannot be read raise one alarm per version head', async () => {
+    const made = aReviewedBench()
+    const set = machineDirWith(FROM_THE_FILE)
+    const duty = dutyOver(() => set)
+
+    await aNodePassOnTheHead(made, duty, VERSION_HEAD, { message: 'Not Found' })
+    await aNodePassOnTheHead(made, duty, REBUILT_HEAD, { message: 'Not Found' })
+
+    const details = detailsOf(made)
+    expect(details).toHaveLength(2)
+    expect(details[0]).toContain(VERSION_HEAD)
+    expect(details[1]).toContain(REBUILT_HEAD)
   })
 })
 
