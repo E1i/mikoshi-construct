@@ -5,7 +5,7 @@ import type { BgResult, ProcessList, RunningProcess } from './bg.js'
 import type { BusWorker, FactoryMode } from './workers.js'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -36,6 +36,7 @@ export const RAISED_WITHIN_S = 20
 export const HOLD_FLAG = '--hold'
 export const MIKO_FLAG = '--miko'
 export const MIKO_START = 'miko start'
+export const SANDBOX_SIGNAL = 'SANDBOX_RUNTIME'
 export const STARTED_MARK = 'factory.started'
 export const HOLD_CHECK_MS = RAISED_WITHIN_S * 1000
 export const BOOT_READ_SLACK_MS = 5_000
@@ -255,6 +256,16 @@ export function restartRefusal(busDir: string, booted: BootTime = bootTime): BgR
     return null
   rmSync(mark, { force: true })
   return { stdout: [`${START_PREFIX}the start mark ${mark} (${text.split('\n')[0]!.trim() || 'no time'}) was written before this boot of the machine (${boot.toISOString()}), so the keep-alive starts nothing and the mark is cleared; ${MIKO_START} starts the factory`], stderr: [], exitCode: 0 }
+}
+
+export function leftToKeepAlive(repository: string, home: string, env: NodeJS.ProcessEnv): BgResult | null {
+  const plist = path.join(home, LAUNCH_AGENTS, `${isOwnerCheckout(repository) ? OWNER_AGENT : agentLabel(repository)}.plist`)
+  const inherited = `${START_PREFIX}${MIKO_START} runs inside a sandbox, and every process it starts inherits it: a supervisor started here could not read the process table and would write no snapshot, so nothing starts here`
+  if ((env[SANDBOX_SIGNAL] ?? '') === '')
+    return null
+  return existsSync(plist)
+    ? { stdout: [`${inherited}; the start is left to the keep-alive ${plist}, which launchd runs outside the sandbox within ${RAISED_WITHIN_S} s of the start mark`], stderr: [], exitCode: 0 }
+    : { stdout: [], stderr: [`${inherited}; no keep-alive is installed at ${plist} to start the factory outside the sandbox, so run ${START_BIN} ${MIKO_FLAG} in ${repository} once from a terminal`], exitCode: 1 }
 }
 
 export async function runStart(repository: string, installed: string | null, parts: KeepAliveParts, start: () => Promise<BgResult> = () => startBus(parts.busDir)): Promise<BgResult> {
@@ -550,7 +561,7 @@ async function main(): Promise<void> {
   })
   const busDir = busDirOf(busDb)
   if (!command.hold) {
-    printBg(await startThroughMiko(busDir, new Date(), start))
+    printBg(await startThroughMiko(busDir, new Date(), async () => leftToKeepAlive(realpathSync(process.cwd()), os.homedir(), process.env) ?? start()))
     return
   }
   await raiseByKeepAlive(busDir, start, { busDb, processes: psList(), wait: async (ms) => {

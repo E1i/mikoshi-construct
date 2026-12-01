@@ -42,7 +42,7 @@ import { cardIsolationCommand, clientLastSteps, clientTranscript } from '../../p
 import { loadedCodeSha, processGit } from '../../ports/git.js'
 import { HOST_THERMAL } from '../../ports/host-thermal.js'
 import { realIsolationReader } from '../../ports/isolation.js'
-import { prepareBeforeSession, prepareTree } from '../../ports/prepare-tree.js'
+import { prepareTree, readyForSession } from '../../ports/prepare-tree.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { cardSessionOverlay, cardSizeIn, clientCommand, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_VARIABLE } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
@@ -251,7 +251,7 @@ export function realStarterPorts(client: ClientAdapter, repo: string, env: NodeJ
     },
     base: worktree => processGit.read(worktree, ['rev-parse', 'HEAD']).trim(),
     spawnDetached: (detached) => {
-      const unprepared = prepareBeforeSession(detached.cwd, prepare)
+      const unprepared = readyForSession(detached.cwd, prepare)
       if (unprepared !== null)
         console.error(`${PREFIX}card session in ${detached.cwd}: ${unprepared}`)
       return spawnDetached(detached)

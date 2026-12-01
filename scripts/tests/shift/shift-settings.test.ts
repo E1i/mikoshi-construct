@@ -27,6 +27,18 @@ vi.mock('../../ports/card-grants.js', async (importOriginal) => {
 const PS = PROCESS_TABLE_COMMAND
 const LISTING_SANDBOX = { ...CARD_SESSION_SANDBOX, excludedCommands: [PS] }
 
+function packagesOf(tree: string): string {
+  return path.join(tree, 'node_modules')
+}
+
+function packagesEdit(tree: string): string {
+  return `Edit(/${packagesOf(tree)}/**)`
+}
+
+function guardedSandbox(tree: string): ShiftSettings['sandbox'] {
+  return { ...LISTING_SANDBOX, filesystem: { denyWrite: [packagesOf(tree)] } }
+}
+
 function editCovers(rule: string, file: string): boolean {
   const pattern = /^Edit\(\/(.+)\)$/.exec(rule)?.[1]
   if (pattern === undefined)
@@ -63,7 +75,7 @@ describe('the settings a card session is started with in a repository after cons
 
   it('allow exactly the gate commands of the tree\'s construct config and edits inside the card tree, and no other rule', () => {
     const command = readManifest(tree)!.harness.command
-    expect(shiftSettings(tree, readShiftGate(tree), [], tree).permissions).toEqual({ allow: [`Bash(${command})`, `Edit(/${tree}/**)`] })
+    expect(shiftSettings(tree, readShiftGate(tree), [], tree).permissions).toEqual({ allow: [`Bash(${command})`, `Edit(/${tree}/**)`], deny: [packagesEdit(tree)] })
   })
 
   it('cover the tree report and a file inside the tree, and nothing beside the tree', () => {
@@ -169,7 +181,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
     const excluded = settings()
     expect(excluded.permissions.deny).toContain(`Edit(/${lab})`)
     expect(excluded.sandbox.filesystem?.denyWrite).toContain(lab)
-    expect({ deny: without.permissions.deny, filesystem: without.sandbox.filesystem }).toEqual({ deny: undefined, filesystem: undefined })
+    expect({ deny: without.permissions.deny, filesystem: without.sandbox.filesystem }).toEqual({ deny: [packagesEdit(tree)], filesystem: { denyWrite: [packagesOf(tree)] } })
   })
 
   it('a session excluded for the lab may not write the lab cache', () => {
@@ -183,7 +195,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
   })
 
   it('a missing file, an unparsable file or a malformed excludedCommands excludes nothing and leaves the settings as they are without the entry', () => {
-    const plain = { sandbox: LISTING_SANDBOX, permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`] }, env: SESSION_BASH_CAP, hooks: WIDE_VITEST_HOOKS }
+    const plain = { sandbox: guardedSandbox(tree), permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`], deny: [packagesEdit(tree)] }, env: SESSION_BASH_CAP, hooks: WIDE_VITEST_HOOKS }
     const missing = settings()
     writeFileSync(path.join(tree, '.claude', 'settings.json'), '{ not json')
     const unparsable = settings()
@@ -242,7 +254,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
     holdSettings('settings.json', [entry])
     const [grant] = CARD_GRANTS
     const built = shiftSettings(tree, GATE, [], home, grant!.card)
-    expect({ excluded: built.sandbox.excludedCommands, domains: built.sandbox.network.allowedDomains, allow: built.permissions.allow.slice(-grant!.allow.length), deny: built.permissions.deny?.length, filesystem: built.sandbox.filesystem }).toEqual({ excluded: [entry, ...grant!.excludedCommands, PS], domains: [...grant!.domains], allow: [...grant!.allow], deny: 2, filesystem: { allowWrite: [path.join(home, '.codex')], denyWrite: [path.join(tree, 'scripts', 'construct', 'browser-lab.mjs'), path.join(home, '.construct', 'browser-lab')] } })
+    expect({ excluded: built.sandbox.excludedCommands, domains: built.sandbox.network.allowedDomains, allow: built.permissions.allow.slice(-grant!.allow.length), deny: built.permissions.deny?.length, filesystem: built.sandbox.filesystem }).toEqual({ excluded: [entry, ...grant!.excludedCommands, PS], domains: [...grant!.domains], allow: [...grant!.allow], deny: 3, filesystem: { allowWrite: [path.join(home, '.codex')], denyWrite: [packagesOf(tree), path.join(tree, 'scripts', 'construct', 'browser-lab.mjs'), path.join(home, '.construct', 'browser-lab')] } })
   })
 })
 
@@ -270,7 +282,7 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
   }
 
   function plainOf(tree: string): ShiftSettings {
-    return { sandbox: LISTING_SANDBOX, permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`] }, env: SESSION_BASH_CAP, hooks: WIDE_VITEST_HOOKS }
+    return { sandbox: guardedSandbox(tree), permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`], deny: [packagesEdit(tree)] }, env: SESSION_BASH_CAP, hooks: WIDE_VITEST_HOOKS }
   }
 
   it('card #2156 gets codex, mkdir and git init of its fixed scratch directory, Write and Edit inside it, the Codex API and sign-in hosts and ~/.codex by D-705, and nothing else', () => {
@@ -280,8 +292,8 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     const resolved = `/private/tmp/claude-${uid}/codex-live-hooks`
     expect(GRANT_SCRATCH_DIRECTORY).toBe(probe)
     expect(shiftSettings(tree, GATE, [], home)).toStrictEqual({
-      sandbox: { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: CODEX_HOSTS }, excludedCommands: ['codex exec *', PS], filesystem: { allowWrite: [path.join(home, '.codex')] } },
-      permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`, 'Bash(codex *)', `Bash(mkdir -p ${probe})`, `Bash(mkdir ${probe})`, `Bash(git init ${probe})`, `Write(/${probe}/**)`, `Edit(/${probe}/**)`, `Write(/${resolved}/**)`, `Edit(/${resolved}/**)`] },
+      sandbox: { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: CODEX_HOSTS }, excludedCommands: ['codex exec *', PS], filesystem: { allowWrite: [path.join(home, '.codex')], denyWrite: [packagesOf(tree)] } },
+      permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`, 'Bash(codex *)', `Bash(mkdir -p ${probe})`, `Bash(mkdir ${probe})`, `Bash(git init ${probe})`, `Write(/${probe}/**)`, `Edit(/${probe}/**)`, `Write(/${resolved}/**)`, `Edit(/${resolved}/**)`], deny: [packagesEdit(tree)] },
       env: SESSION_BASH_CAP,
       hooks: WIDE_VITEST_HOOKS,
     })
@@ -336,7 +348,7 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     const tree = path.join(scratch, 'worktrees', String(PLANTED))
     plantedGrants.rows = [plantedRow([])]
     const { sandbox } = shiftSettings(tree, GATE, [], home)
-    expect(sandbox).toStrictEqual({ ...LISTING_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: [] } })
+    expect(sandbox).toStrictEqual({ ...guardedSandbox(tree), network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: [] } })
   })
 
   it('the card is read from the tree name the bus gives it, in either home', () => {
@@ -355,7 +367,7 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     const hostsOf = (built: ShiftSettings): string[] => built.sandbox.network.allowedDomains ?? []
     expect(LOGIN_HOSTS.every(host => hostsOf(granted).includes(host))).toBe(true)
     expect(hostsOf(granted)).toContain('api.openai.com')
-    expect(others.map(built => ({ hosts: hostsOf(built), filesystem: built.sandbox.filesystem }))).toEqual([{ hosts: [], filesystem: undefined }, { hosts: [], filesystem: undefined }, { hosts: [], filesystem: undefined }])
+    expect(others.map(built => ({ hosts: hostsOf(built), filesystem: built.sandbox.filesystem }))).toEqual([0, 1, 2].map(() => ({ hosts: [], filesystem: { denyWrite: [packagesOf(path.join(scratch, String(GRANTED)))] } })))
   })
 
   it('every row of the table names one card once, an owner decision, Bash rules and file rules confined to its scratch directory only, and bare host names', () => {
