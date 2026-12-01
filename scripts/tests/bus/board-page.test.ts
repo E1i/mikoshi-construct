@@ -26,7 +26,7 @@ import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page
 import { BUS_VERSION } from '../../core/bus-version.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { BOARD_STALE_TICKS, defaultBusPath, HEARTBEATS, lastBoardBeat, openBoardBeatWriter, recordBoardBeat } from '../../core/db.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
 import { nodeProcess } from '../../core/node.js'
 import { witnessFieldsBackfillOf } from '../../intake/witness-fields-backfill.js'
 import { BOARD_THREAD, startBoardThread } from '../../supervisor/run.js'
@@ -515,6 +515,19 @@ describe('board.html', () => {
     const html = pageText(seededBus())
     expect(html).toContain('.banner-wrap { overflow-x: clip; min-inline-size: 0; }')
     expect(html).not.toMatch(/\.banner-wrap\s*\{[^}]*overflow-x:\s*auto/)
+  })
+
+  it('the overhead tile shows its role apart from the lore word', () => {
+    const html = pageText(seededBus([
+      { ts: minutesAgo(30), type: CARD_STARTED, card: 900, payload: '{}' },
+      { ts: minutesAgo(20), type: CARD_SESSION_ENDED, card: 900, payload: '{}' },
+      { ts: minutesAgo(5), type: MERGE_DONE, card: 900, payload: '{}' },
+    ]))
+    const tile = /<div class="svc bevel" data-role="overhead">[\s\S]*?<\/div><\/div>/.exec(html)?.[0]
+    expect(tile).toBeDefined()
+    const label = /<div class="svc-top">([\s\S]*?)<\/div>/.exec(tile!)?.[1] ?? ''
+    expect(label.replace(/<[^>]*>/g, '').split(/\s+/)).toEqual(['overhead', 'ICE'])
+    expect(html.replace(/<[^>]*>/g, '')).not.toContain('overheadICE')
   })
 
   it('an eddies tile has no bar while the bus holds no context or spent for it', () => {
