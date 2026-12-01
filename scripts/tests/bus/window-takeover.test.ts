@@ -8,16 +8,18 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { CLOSED_CARD } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
 import { failTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodyShaOfCard, queueTask } from '../../core/queue.js'
+import { reduce } from '../../core/reducer.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
@@ -341,6 +343,113 @@ describe('a window takeover of a card the bus has no route for', () => {
     expect(requestOf(['takeover', '--card', String(CARD)])).toBeNull()
     expect(requestOf(['takeover', '--reason', REASON])).toBeNull()
     expect(requestOf(['takeover', '--card', String(CARD), '--reason', REASON])).toEqual({ kind: 'takeover', card: CARD, reason: REASON })
+  })
+})
+
+describe('a close-delivered request answered end to end by the bus', () => {
+  const DELIVERED_BY = 1953
+  const DELIVERED_REASON = 'every item is on main'
+  type Delivery = 'merged' | 'open' | 'closed unmerged' | 'never observed'
+
+  function observedDelivery(made: MergeBench, delivery: Delivery): void {
+    if (delivery === 'never observed')
+      return
+    made.gitHub.open({ number: DELIVERED_BY, head: sha('b') })
+    made.tick()
+    if (delivery === 'open')
+      return
+    made.gitHub.close(DELIVERED_BY, delivery === 'merged')
+    made.tick()
+  }
+
+  function quietCard(delivery: Delivery = 'merged'): MergeBench {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    observedDelivery(made, delivery)
+    return made
+  }
+
+  function deliveredBy(made: MergeBench): RequestOutcome {
+    requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['close-delivered', '--card', String(CARD), '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON])!)
+    const outcome = new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, path.join(tmpdir(), 'unused-owner-channel'), () => null, tmpdir(), made.gitHub.client).run()[0]!
+    reduce(made.db, 'pending', busProjections())
+    return outcome
+  }
+
+  function closingEvents(made: MergeBench): unknown[] {
+    return [...eventsOf(made.db, CARD_VERIFIED), ...eventsOf(made.db, CARD_CLOSED)]
+  }
+
+  function cardState(made: MergeBench): string | null {
+    return (made.db.prepare('SELECT state FROM cards WHERE card_id = ?').get(CARD) as { state: string | null } | undefined)?.state ?? null
+  }
+
+  it('a PR the bus observed merged closes the card, and the fold accepts both events', () => {
+    const made = quietCard()
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'done', detail: expect.stringContaining(`as delivered by merged PR #${DELIVERED_BY}`) as unknown })
+    expect(eventsOf(made.db, CARD_VERIFIED)).toEqual([expect.objectContaining({ pr: DELIVERED_BY, sharedBy: expect.stringContaining('close-delivered request') as unknown })])
+    expect(eventsOf(made.db, CARD_CLOSED)).toHaveLength(1)
+    expect(eventsOf(made.db, 'reducer.rejected')).toEqual([])
+    expect(cardState(made)).toBe(CLOSED_CARD)
+  })
+
+  it('a second request for the closed card is refused and appends nothing', () => {
+    const made = quietCard()
+    deliveredBy(made)
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`card #${CARD} is ${CLOSED_CARD}`) as unknown })
+    expect(closingEvents(made)).toHaveLength(2)
+  })
+
+  const REFUSALS: Record<Exclude<Delivery, 'merged'>, string> = {
+    'open': `PR #${DELIVERED_BY} is open, not merged`,
+    'closed unmerged': `PR #${DELIVERED_BY} is closed, not merged`,
+    'never observed': `PR #${DELIVERED_BY} is not recorded by the bus, not merged`,
+  }
+
+  for (const [delivery, refused] of Object.entries(REFUSALS)) {
+    it(`refuses a delivering PR that is ${delivery} and appends nothing`, () => {
+      const made = quietCard(delivery as Delivery)
+
+      expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(refused) as unknown })
+      expect(closingEvents(made)).toEqual([])
+      expect(cardState(made)).not.toBe(CLOSED_CARD)
+    })
+  }
+
+  it('refuses a card with its own open PR', () => {
+    const made = quietCard()
+    made.gitHub.open({ number: PR_OF_THE_CARD })
+    prOpened(made)
+    made.tick()
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`has its own open PR #${PR_OF_THE_CARD}`) as unknown })
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('refuses a card whose session is still open', () => {
+    const { made } = startedCard()
+    observedDelivery(made, 'merged')
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringMatching(/has a live session \(the session started at event \d+ is open\)/) as unknown })
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('refuses a held card with no admitted body', () => {
+    const made = quietCard()
+    made.db.prepare('DELETE FROM card_bodies WHERE card_id = ?').run(CARD)
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('has no admitted body') as unknown })
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('names its card, merged PR and reason at the command line', () => {
+    const argv = ['close-delivered', '--card', String(CARD), '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON]
+    expect(requestOf(argv)).toEqual({ kind: 'close-delivered', card: CARD, pr: DELIVERED_BY, reason: DELIVERED_REASON })
+    expect(requestOf(argv.slice(0, 4))).toBeNull()
+    expect(requestOf(['close-delivered', '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON])).toBeNull()
+    expect(requestOf(['close-delivered', '--card', String(CARD), '--pr', 'x', '--reason', DELIVERED_REASON])).toBeNull()
   })
 })
 
