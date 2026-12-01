@@ -418,8 +418,8 @@ describe('the session a refusal returns the card to', () => {
 
     const argv = readFileSync(seen, 'utf8').trim().split('\n')
     expect(JSON.parse(argv[argv.indexOf('--settings') + 1]!)).toEqual({
-      sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: ['com.apple.trustd*'] }, excludedCommands: [PROCESS_TABLE_COMMAND] },
-      permissions: { allow: [`Bash(${TREE_GATE})`, `Edit(/${tree}/**)`] },
+      sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: ['com.apple.trustd*'] }, excludedCommands: [PROCESS_TABLE_COMMAND], filesystem: { denyWrite: [path.join(tree, 'node_modules')] } },
+      permissions: { allow: [`Bash(${TREE_GATE})`, `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
       env: SESSION_BASH_CAP,
       hooks: WIDE_VITEST_HOOKS,
       autoMemoryEnabled: false,

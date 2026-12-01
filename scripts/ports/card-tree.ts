@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CardSession } from '../nodes/answer/answer-source.js'
 import type { TreeReading, TreeRun } from './git.js'
 import type { GitHub } from './github.js'
+import type { TreePackages } from './prepare-tree.js'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { defaultBusPath } from '../core/bus-path.js'
@@ -9,12 +10,15 @@ import { cardSessionOf, NO_RECORDED_SESSION, openPrHeadOf, openPrOfCard } from '
 import { portGit as git, pnpmRerun, treeReading } from './git.js'
 import { ghApi } from './github.js'
 import { Meter } from './meter.js'
+import { gitTreePackages, TreePackagesBroken, wholeOrRecreated } from './prepare-tree.js'
 import { cardTree, worktreeHome } from './worktree-home.js'
 import { pnpmInstall, takeFreeTree, taskWorktree } from './worktree.js'
 
 export const TECHNOLOGY_WORDS = ['database'] as const
 
 const INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
+
+export class CardTreeRefused extends Error {}
 
 export interface CardTreeTools {
   home: string
@@ -23,6 +27,7 @@ export interface CardTreeTools {
   branchOf: (pr: number) => string
   recreate: (worktree: string, branch: string) => void
   bringTo: (worktree: string, branch: string, head: string) => void
+  packages?: TreePackages
 }
 
 function headRefOf(pull: unknown, pr: number): string {
@@ -46,10 +51,9 @@ export function gitCardTrees(repo: string, home: string, install: (cwd: string) 
       install(worktree)
     },
     bringTo: (worktree, branch, head) => bringToHead(worktree, branch, head),
+    packages: gitTreePackages(repo),
   }
 }
-
-export class CardTreeRefused extends Error {}
 
 function isAncestor(worktree: string, at: string, head: string): boolean {
   try {
@@ -109,6 +113,19 @@ export function cardTreeReading(db: DatabaseSync, cardId: number, tools: CardTre
   return card === null ? null : treeReading(git, card.worktree, DERIVED_BASE, run)
 }
 
+function withWholePackages(worktree: string, branch: string, tools: CardTreeTools): void {
+  if (tools.packages === undefined)
+    return
+  try {
+    wholeOrRecreated(worktree, branch, tools.packages, tools.recreate)
+  }
+  catch (error) {
+    if (error instanceof TreePackagesBroken)
+      throw new CardTreeRefused(error.message)
+    throw error
+  }
+}
+
 export function cardTreeOf(db: DatabaseSync, cardId: number, tools: CardTreeTools): CardSession | null {
   const recorded = cardSessionOf(db, cardId)
   const pr = openPrOfCard(db, cardId)
@@ -116,6 +133,7 @@ export function cardTreeOf(db: DatabaseSync, cardId: number, tools: CardTreeTool
     const head = pr === null ? null : openPrHeadOf(db, pr)
     if (head !== null)
       tools.bringTo(recorded.worktree, recorded.branch, head)
+    withWholePackages(recorded.worktree, recorded.branch, tools)
     return recorded
   }
   if (pr === null)
@@ -130,5 +148,6 @@ export function cardTreeOf(db: DatabaseSync, cardId: number, tools: CardTreeTool
   else {
     tools.recreate(worktree, branch)
   }
+  withWholePackages(worktree, branch, tools)
   return { session: recorded?.session ?? NO_RECORDED_SESSION, worktree, branch }
 }

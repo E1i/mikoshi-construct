@@ -209,6 +209,41 @@ export function readableRows(table: ProcessTable = new OsProcessTable()): () => 
   }
 }
 
+export function liveThenStored(live: ProcessTable, stored: ProcessTable): ProcessTable {
+  return {
+    snapshot: () => {
+      const taken = live.snapshot()
+      return taken.readable ? taken : stored.snapshot()
+    },
+    clientCwds: () => live.clientCwds(),
+    cpuSample: () => live.cpuSample(),
+  }
+}
+
+export function startTable(stored: ProcessTable = new StoredProcessTable(machineProcesses())): ProcessTable {
+  return liveThenStored(new OsProcessTable(), stored)
+}
+
+export function readAsNoneRunning(table: ProcessTable): ProcessTable {
+  return {
+    snapshot: () => {
+      const taken = table.snapshot()
+      return taken.readable ? taken : { readable: true, rows: [] }
+    },
+    clientCwds: () => table.clientCwds(),
+    cpuSample: () => table.cpuSample(),
+  }
+}
+
+export function unreadReason(table: ProcessTable): string | null {
+  const taken = table.snapshot()
+  return taken.readable ? null : taken.reason
+}
+
+export function unreadLines(prefix: string, reason: string | null): string[] {
+  return reason === null ? [] : [`${prefix}no running instance could be read (${reason}); read as none running, so only the supervisor starts, under its start lock, and it starts what is wanted once it reads the process table itself`]
+}
+
 export function sessionLifeIn(table: ProcessTable): LifeOf {
   return (session) => {
     const snapshot = table.snapshot()

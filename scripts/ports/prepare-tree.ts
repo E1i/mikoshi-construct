@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -19,6 +19,8 @@ const BROWSER_LAB = 'scripts/construct/browser-lab.mjs'
 const FACTORY_LAB = path.join(import.meta.dirname, '..', '..', BROWSER_LAB)
 const PUBLIC_REGISTRY = 'https://registry.npmjs.org/'
 const NODE_MODULES = 'node_modules'
+const VIRTUAL_STORE = '.pnpm'
+const PACKAGE_MANIFEST = 'package.json'
 
 const LAB_TOOLS = [
   { declared: /\bPLAYWRIGHT_CORE = '(playwright-core@\d+\.\d+\.\d+)'/, name: 'playwright-core', bin: 'playwright-core', install: 'playwright-core install chromium', readByBrowserWitnessThroughTree: true },
@@ -51,25 +53,60 @@ function directDependencies(tree: string): string[] {
   return [...new Set(DEPENDENCY_FIELDS.flatMap(field => Object.keys(declared[field] ?? {})))]
 }
 
+function holdsAPackage(dir: string): boolean {
+  return existsSync(path.join(dir, PACKAGE_MANIFEST))
+}
+
+function packagesLinkedIn(modules: string): string[] {
+  return readdirSync(modules).filter(name => !name.startsWith('.')).flatMap(name => name.startsWith('@') ? readdirSync(path.join(modules, name)).map(scoped => path.join(modules, name, scoped)) : [path.join(modules, name)])
+}
+
+function modulesOfStoreEntry(store: string, entry: string): string {
+  return entry === NODE_MODULES ? path.join(store, entry) : path.join(store, entry, NODE_MODULES)
+}
+
+function storeIsBroken(tree: string): boolean {
+  const store = path.join(tree, NODE_MODULES, VIRTUAL_STORE)
+  if (!existsSync(store))
+    return false
+  try {
+    const entries = readdirSync(store, { withFileTypes: true }).filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+    return entries.some((entry) => {
+      const modules = modulesOfStoreEntry(store, entry.name)
+      return !existsSync(modules) || packagesLinkedIn(modules).some(linked => !holdsAPackage(linked))
+    })
+  }
+  catch {
+    return true
+  }
+}
+
 export function lacksItsPackages(tree: string): boolean {
   if (!existsSync(path.join(tree, LOCKFILE)))
     return false
   if (!existsSync(path.join(tree, NODE_MODULES)))
     return true
-  return directDependencies(tree).some(name => !existsSync(path.join(tree, NODE_MODULES, name, 'package.json')))
-}
-
-function prepareArgs(tree: string): string[] {
-  const plain = PREPARE_TREE.slice(1)
-  return lacksItsPackages(tree) ? [...plain, RESTORE_PACKAGES] : plain
+  return directDependencies(tree).some(name => !holdsAPackage(path.join(tree, NODE_MODULES, name))) || storeIsBroken(tree)
 }
 
 function runInstall(tree: string, args: readonly string[]): void {
   execFileSync(PREPARE_TREE[0]!, args, { cwd: tree, env: prepareEnv(process.env), timeout: PREPARE_MS, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
+export function packagesStayBrokenLine(tree: string): string {
+  return `the packages of ${tree} stay broken after ${PREPARE_TREE.join(' ')} ${RESTORE_PACKAGES}: a direct dependency or a package of node_modules/${VIRTUAL_STORE} is missing`
+}
+
 export function prepareTree(tree: string, run: InstallRunner = runInstall): void {
-  run(tree, prepareArgs(tree))
+  const plain = PREPARE_TREE.slice(1)
+  const forced = lacksItsPackages(tree)
+  run(tree, forced ? [...plain, RESTORE_PACKAGES] : plain)
+  if (!lacksItsPackages(tree))
+    return
+  if (!forced)
+    run(tree, [...plain, RESTORE_PACKAGES])
+  if (lacksItsPackages(tree))
+    throw new Error(packagesStayBrokenLine(tree))
 }
 
 function labHome(env: NodeJS.ProcessEnv): string {
@@ -164,4 +201,76 @@ export function prepareBeforeSession(tree: string, prepare: TreePreparer = prepa
   const unprepared = existsSync(path.join(tree, LOCKFILE)) ? failureLine(prepare, tree, notPreparedLine) : null
   const noBrowser = failureLine(preinstall, tree, browserNotPreinstalledLine)
   return unprepared === null || noBrowser === null ? unprepared ?? noBrowser : `${unprepared}\n${noBrowser}`
+}
+
+export class TreePackagesBroken extends Error {}
+
+export function packagesStayBrokenAfterRebuildLine(tree: string, why: string | null): string {
+  return `the packages of ${tree} stay broken after the bus reinstalled them and rebuilt its node_modules from nothing, so no session starts on it${why === null ? '' : `: ${why}`}`
+}
+
+export function readyForSession(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null {
+  const unprepared = prepareBeforeSession(tree, prepare, preinstall)
+  if (!lacksItsPackages(tree))
+    return unprepared
+  rmSync(path.join(tree, NODE_MODULES), { recursive: true, force: true })
+  const rebuilt = failureLine(prepare, tree, notPreparedLine)
+  if (lacksItsPackages(tree))
+    throw new TreePackagesBroken(packagesStayBrokenAfterRebuildLine(tree, rebuilt ?? unprepared))
+  return unprepared
+}
+
+export interface TreePackages {
+  whole: (worktree: string) => boolean
+  restore: (worktree: string) => string | null
+  discard: (worktree: string, branch: string) => void
+}
+
+function restoredPackages(worktree: string): string | null {
+  try {
+    prepareTree(worktree)
+    return null
+  }
+  catch (error) {
+    return failureOf(error)
+  }
+}
+
+function holdsCommit(worktree: string, commit: string, tip: string): boolean {
+  try {
+    processGit.read(worktree, ['merge-base', '--is-ancestor', commit, tip])
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+function discardTree(repo: string, worktree: string, branch: string): void {
+  if (processGit.read(worktree, ['status', '--porcelain']).trim() !== '')
+    throw new TreePackagesBroken(`the card tree ${worktree} has broken packages and uncommitted changes; the bus does not recreate it over them`)
+  processGit.read(worktree, ['fetch', '-q', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
+  if (!holdsCommit(worktree, 'HEAD', `origin/${branch}`))
+    throw new TreePackagesBroken(`the card tree ${worktree} has broken packages and commits origin/${branch} lacks; the bus does not recreate it over them`)
+  processGit.read(repo, ['worktree', 'remove', '--force', worktree])
+}
+
+export function gitTreePackages(repo: string): TreePackages {
+  return { whole: worktree => !lacksItsPackages(worktree), restore: restoredPackages, discard: (worktree, branch) => discardTree(repo, worktree, branch) }
+}
+
+export function packagesStayBrokenAfterRecreateLine(worktree: string, branch: string, why: string | null): string {
+  return `the packages of the card tree ${worktree} stay broken after the bus reinstalled them and recreated the tree on ${branch}${why === null ? '' : `: ${why}`}`
+}
+
+export function wholeOrRecreated(worktree: string, branch: string, packages: TreePackages, recreate: (worktree: string, branch: string) => void): void {
+  if (packages.whole(worktree))
+    return
+  const restoring = packages.restore(worktree)
+  if (packages.whole(worktree))
+    return
+  packages.discard(worktree, branch)
+  recreate(worktree, branch)
+  if (!packages.whole(worktree))
+    throw new TreePackagesBroken(packagesStayBrokenAfterRecreateLine(worktree, branch, restoring))
 }
