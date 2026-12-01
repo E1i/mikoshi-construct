@@ -245,6 +245,8 @@ describe('the owner moves a card', () => {
 
   it('an owner takeover gives the card to the window before 30 minutes', () => {
     const made = room()
+    const launch = launchTask(made).task_key
+    expect(leaseWhileFree(made.bench.db, now(made), { queue: 'launch', cardId: CARD, generation: generationOfKey(launch, { queue: 'launch', cardId: CARD })! }, 'worker:launch:node-1', 3)).not.toBeNull()
     requestFromWindow(made.bench.db, now(made), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'no route'])!)
     const [byTheWindow] = requests(made).run()
     expect(byTheWindow).toMatchObject({ kind: 'refused', detail: expect.stringContaining('has a bus route') })

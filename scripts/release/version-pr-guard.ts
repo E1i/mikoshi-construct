@@ -52,14 +52,32 @@ function releaseBodyLines(headRef: string, release: () => ReleaseSource): string
   return fault === null ? [] : [fault, `Do not merge ${headRef}: the publish would reach npm and then fail to create the GitHub release.`]
 }
 
+const SMOKE_NEXT: Record<Exclude<SmokeState, 'success'>, string[]> = {
+  missing: [
+    'The factory is running it: the merge node starts the consumer smoke on every new head of the version pull request and posts its status there.',
+    `Do not merge yet: re-run this check once ${SMOKE_STATUS_CONTEXT} is success on this head.`,
+  ],
+  pending: [
+    'The factory is running it on this head.',
+    `Do not merge yet: re-run this check once ${SMOKE_STATUS_CONTEXT} is success on this head.`,
+  ],
+  failure: [
+    'A capability with no green smoke run is not shipped as working.',
+    'Do not merge: fix on main what the status names; the factory smokes the next head the release bot pushes to the version pull request.',
+  ],
+  error: [
+    'A capability with no green smoke run is not shipped as working.',
+    'Do not merge: the factory could not finish the smoke on this head; the status names why, and the next head the release bot pushes is smoked again.',
+  ],
+  unread: [
+    'Do not merge: this check could not read the status; re-run it.',
+  ],
+}
+
 function smokeLines(headRef: string, smoke: SmokeReading): string[] {
   if (smoke.state === 'success')
     return []
-  return [
-    `${headRef} has no green consumer smoke on its head: ${SMOKE_STATUS_CONTEXT} is ${smoke.state} (${smoke.note}).`,
-    'A capability with no green smoke run is not shipped as working.',
-    `Do not merge: run scripts/release/consumer-smoke.ts on the factory against this head until it posts ${SMOKE_STATUS_CONTEXT} success, then re-run this check.`,
-  ]
+  return [`${headRef} has no green consumer smoke on its head: ${SMOKE_STATUS_CONTEXT} is ${smoke.state} (${smoke.note}).`, ...SMOKE_NEXT[smoke.state]]
 }
 
 export function guardVersionPr(headRef: string | undefined, dir = CHANGESET_DIR, release: () => ReleaseSource = readReleaseSource, smoke: SmokeReading = SMOKE_NOT_READ): VersionPrVerdict {

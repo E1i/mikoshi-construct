@@ -6,12 +6,16 @@ import { liftableHolds, outsideTouchesLift, releaseHoldAndQueueAgain } from '../
 import { closedWaitIds } from '../core/card-readings.js'
 import { closeOwnerWait, currentHeadOf, headPassed, inTransaction, isWaitLift, mergeOfPr } from '../core/db.js'
 import { events } from '../core/events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, REJECTED } from '../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED } from '../core/events.js'
 import { queueTask } from '../core/queue.js'
 
 export const WAIT_LIFT_ACTOR = 'worker:supervisor:wait-lifts'
 
 const AMEND_ADMISSION = 'amend'
+const MERGE_NEED = 'merge'
+export const MERGE_WAIT_LIFT: WaitLift = { on: ['pr-merged'] }
+export const MERGES_ASKED_PER_STEP = 5
+export const ASK_AGAIN_MS = 6 * 3_600_000
 
 export interface UnliftedWait {
   actor: string | null
@@ -49,6 +53,78 @@ function namedPaths(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []
 }
 
+function isMergeWait(event: EventRow): boolean {
+  return event.data?.need === MERGE_NEED && event.pr !== null
+}
+
+function closedWaits(db: DatabaseSync): Set<unknown> {
+  return new Set<unknown>([...events(db, { types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id), ...closedWaitIds(db)])
+}
+
+export interface MergeAsk {
+  card: number | null
+  pr: number | null
+  branch: string | null
+  admittedAt: string | null
+}
+
+export interface MergeSeen {
+  pr: number
+  card: number | null
+  branch: string | null
+  commit: string | null
+  mergedBy: string | null
+  mergedAt: string | null
+}
+
+export interface MergeReadingParts {
+  unendedCards: () => readonly number[]
+  branchOf: (card: number) => string | null
+  mergeOnGitHub: (ask: MergeAsk) => MergeSeen | null
+  recordMerge: (ts: string, seen: MergeSeen) => boolean
+}
+
+function askKey(ask: Pick<MergeAsk, 'card' | 'pr'>): string {
+  return ask.pr === null ? `card ${ask.card}` : `pr ${ask.pr}`
+}
+
+export class UnrecordedMerges {
+  private readonly askedAt = new Map<string, number>()
+
+  constructor(private readonly db: DatabaseSync, private readonly clock: () => Date, private readonly parts: MergeReadingParts) {}
+
+  step(): string[] {
+    const now = this.clock()
+    const ts = now.toISOString()
+    const due = this.asks().filter(ask => (this.askedAt.get(askKey(ask)) ?? Number.NEGATIVE_INFINITY) + ASK_AGAIN_MS <= now.getTime()).slice(0, MERGES_ASKED_PER_STEP)
+    return due.flatMap((ask) => {
+      this.askedAt.set(askKey(ask), now.getTime())
+      const seen = this.parts.mergeOnGitHub(this.withTheCardBranch(ask))
+      if (seen === null || !inTransaction(this.db, () => this.parts.recordMerge(ts, seen)))
+        return []
+      return [`pull request #${seen.pr}${seen.card === null ? '' : ` of card #${seen.card}`} merged on GitHub at ${seen.mergedAt ?? 'an unknown time'} and the bus had no record of it: recorded`]
+    })
+  }
+
+  private withTheCardBranch(ask: MergeAsk): MergeAsk {
+    if (ask.pr !== null || ask.card === null)
+      return ask
+    const admitted = events(this.db, { types: [CARD_ADMITTED], card: ask.card, limit: 1 })[0]
+    return { ...ask, branch: this.parts.branchOf(ask.card), admittedAt: admitted?.ts ?? null }
+  }
+
+  private asks(): MergeAsk[] {
+    const recorded = new Set(events(this.db, { types: [PR_CLOSED] }).map(closed => closed.pr))
+    const closed = closedWaits(this.db)
+    const waits = events(this.db, { types: [OWNER_WAIT_OPENED] })
+      .filter(opened => isMergeWait(opened) && !closed.has(opened.data?.id) && !recorded.has(opened.pr))
+      .map(opened => ({ card: opened.card_id, pr: opened.pr, branch: null, admittedAt: null }))
+    const asked = new Set(waits.map(wait => wait.card))
+    const cards = this.parts.unendedCards().filter(card => !asked.has(card)).map(card => ({ card, pr: null, branch: null, admittedAt: null }))
+    return [...new Map([...waits, ...cards].map(ask => [askKey(ask), ask])).values()]
+  }
+}
+
 export class WaitLifts {
   private readonly liftings: Readonly<Record<WaitLiftKind, Lifting>>
 
@@ -72,7 +148,7 @@ export class WaitLifts {
   }
 
   private ownerWaits(ts: string): string[] {
-    const closed = new Set<unknown>([...events(this.db, { types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id), ...closedWaitIds(this.db)])
+    const closed = closedWaits(this.db)
     return events(this.db, { types: [OWNER_WAIT_OPENED] }).flatMap((event) => {
       const wait = this.openedWaitOf(event)
       if (wait === null || closed.has(wait.id))
@@ -118,7 +194,7 @@ export class WaitLifts {
     if (typeof id !== 'string')
       return null
     const lift = event.data?.lift
-    const carried = isWaitLift(lift) ? lift : this.parts.liftOfAnUnliftedWait({ actor: event.actor, text: String(event.data?.text ?? ''), card: event.card_id })
+    const carried = isWaitLift(lift) ? lift : isMergeWait(event) ? MERGE_WAIT_LIFT : this.parts.liftOfAnUnliftedWait({ actor: event.actor, text: String(event.data?.text ?? ''), card: event.card_id })
     return { event: event.id, id, card: event.card_id, pr: event.pr, lift: carried }
   }
 

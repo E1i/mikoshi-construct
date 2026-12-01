@@ -7,7 +7,7 @@ import { appendEvent, isWaitLift } from './db.js'
 import { EITHER_JOURNAL, events, ofCard } from './events-query.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN } from './events.js'
 import { generationOfKey } from './identifiers.js'
-import { QUEUE_ACTOR, QUEUED, TASK_FOLDS, WITHDRAWN } from './queue.js'
+import { generationField, QUEUE_ACTOR, QUEUED, TASK_FOLDS, WITHDRAWN } from './queue.js'
 import { storedByKey } from './stored.js'
 import * as tasks from './tasks-query.js'
 
@@ -162,14 +162,31 @@ function queueRowOf(row: tasks.TaskRow): QueueTaskRow {
   return { task_key: row.task_key, queue: row.queue as Queue, card_id: row.card_id, pr: row.pr, head: row.head, state: row.state }
 }
 
-export function withdrawQueuedTasksOfHeldCard(db: DatabaseSync, ts: string, cardId: number, request: number): string[] {
-  const queued = tasks.ofCard(db, cardId, { state: QUEUED })
-  for (const row of queued) {
-    const event: BusEvent = { ts, type: TASK_WITHDRAWN, actor: QUEUE_ACTOR, cardId, pr: row.pr, head: row.head, dedupeKey: `${WITHDRAWN_BY_A_HOLD}request-${request}:${row.task_key}`, payload: { task_key: row.task_key, queue: row.queue }, legacy: false }
+function withdrawnByAHold(db: DatabaseSync, ts: string, rows: readonly tasks.TaskRow[], mark: (row: tasks.TaskRow) => string): string[] {
+  for (const row of rows) {
+    const event: BusEvent = { ts, type: TASK_WITHDRAWN, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${WITHDRAWN_BY_A_HOLD}${mark(row)}:${row.task_key}`, payload: { task_key: row.task_key, queue: row.queue, ...generationField(generationOfKey(row.task_key, { queue: row.queue as Queue, cardId: row.card_id })) }, legacy: false }
     if (appendEvent(db, event))
       TASK_FOLDS[TASK_WITHDRAWN]!(db, storedByKey(db, event.dedupeKey))
   }
-  return queued.map(row => row.task_key)
+  return rows.map(row => row.task_key)
+}
+
+export function withdrawQueuedTasksOfHeldCard(db: DatabaseSync, ts: string, cardId: number, request: number): string[] {
+  return withdrawnByAHold(db, ts, tasks.ofCard(db, cardId, { state: QUEUED }), () => `request-${request}`)
+}
+
+const LAUNCH_QUEUE: Queue = 'launch'
+const OWNER_GENERATION = 'owner-'
+
+function isOwnerTask(row: tasks.TaskRow): boolean {
+  return generationOfKey(row.task_key, { queue: row.queue as Queue, cardId: row.card_id })?.startsWith(OWNER_GENERATION) === true
+}
+
+export function withdrawLaunchTasksOfHeldCards(db: DatabaseSync, ts: string): string[] {
+  const queued = tasks.ofQueue(db, LAUNCH_QUEUE).filter(row => row.state === QUEUED && !isOwnerTask(row))
+  const openedOf = new Map(queued.map(row => [row.task_key, holdLayersOf(db, row.card_id).opened]))
+  const held = queued.filter(row => openedOf.get(row.task_key) !== null)
+  return withdrawnByAHold(db, ts, held, row => `hold-${openedOf.get(row.task_key)}:event-${row.event_id}`)
 }
 
 function queuedTasksWithdrawnSince(db: DatabaseSync, cardId: number, opened: number): QueueTaskRow[] {

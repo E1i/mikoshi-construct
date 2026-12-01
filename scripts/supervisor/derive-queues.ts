@@ -5,6 +5,7 @@ import type { BoundDecision } from '../core/identifiers.js'
 import type { Candidate, CandidatePr, CandidateRules, Derived, MayRequeue, QuestionAnswered, QueuedTask, QueueSource, RequeueRow, ReviewedPr, ReviewTaskRow, TaskRow } from '../core/queue.js'
 import type { TaskRow as StoredTask } from '../core/tasks-query.js'
 import { isBackfill } from '../core/backfill-source.js'
+import { withdrawLaunchTasksOfHeldCards } from '../core/card-hold.js'
 import { cardsAmong, openWaitEventsByCard, standingStopOf, waitStatesAmong } from '../core/card-readings.js'
 import { appendEvent, inTransaction, OPEN_WAIT, openOwnerWait } from '../core/db.js'
 import { byId, EITHER_JOURNAL, events, latest } from '../core/events-query.js'
@@ -226,6 +227,13 @@ function deniedOnThisWitness(denials: readonly EventRow[], task: StoredTask): bo
     return denied.card_id === task.card_id && task.head !== null && denied.head === task.head && base !== undefined && base !== null
       && task.task_key.includes(`:base-${String(base)}`)
   })
+}
+
+export const LAUNCH_OF_A_MERGED_CARD = 'the pull request of the card is merged, so its work is on main and is not launched again'
+
+function launchesOfAMergedCard(readings: Readings): TaskRow[] {
+  const merged = new Set([...readings.prs.values()].flatMap(pr => pr.state === MERGED && pr.card_id !== null ? [pr.card_id] : []))
+  return byTaskKey(readings.tasks.filter(task => task.queue === 'launch' && UNFINISHED.has(task.state) && merged.has(task.card_id)).map(rowOfTask))
 }
 
 function tasksOfAClosedPullRequest(db: DatabaseSync, readings: Readings, ts: string): TaskRow[] {
@@ -524,8 +532,12 @@ function supersededAndWithdrawn(db: DatabaseSync, ts: string, pass: QueuePass): 
     if (supersedeTask(db, ts, identityOfRow(row)))
       superseded.push(row.task_key)
   }
-  for (const row of tasksOfAClosedPullRequest(db, readingsOf(db, pass.prs), ts))
+  const readings = readingsOf(db, pass.prs)
+  for (const row of tasksOfAClosedPullRequest(db, readings, ts))
     withdrawTask(db, ts, identityOfRow(row))
+  for (const row of launchesOfAMergedCard(readings))
+    withdrawTask(db, ts, identityOfRow(row), LAUNCH_OF_A_MERGED_CARD)
+  withdrawLaunchTasksOfHeldCards(db, ts)
   for (const row of [...reviewsOfAnOldInput(db, pass.prs.all(db)), ...answersOfAnOldCardBody(db), ...mergesOfAnOldBody(readingsOf(db, pass.prs))]) {
     if (supersedeTask(db, ts, identityOfRow(row)))
       superseded.push(row.task_key)
