@@ -99,7 +99,10 @@ describe('the launch worker', () => {
 
   function preparedArgs(tree: string): (readonly string[])[] {
     const runs: (readonly string[])[] = []
-    prepareTree(tree, (_tree, args) => runs.push(args))
+    try {
+      prepareTree(tree, (_tree, args) => runs.push(args))
+    }
+    catch {}
     return runs
   }
 

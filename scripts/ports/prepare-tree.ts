@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -19,6 +19,8 @@ const BROWSER_LAB = 'scripts/construct/browser-lab.mjs'
 const FACTORY_LAB = path.join(import.meta.dirname, '..', '..', BROWSER_LAB)
 const PUBLIC_REGISTRY = 'https://registry.npmjs.org/'
 const NODE_MODULES = 'node_modules'
+const VIRTUAL_STORE = '.pnpm'
+const PACKAGE_MANIFEST = 'package.json'
 
 const LAB_TOOLS = [
   { declared: /\bPLAYWRIGHT_CORE = '(playwright-core@\d+\.\d+\.\d+)'/, name: 'playwright-core', bin: 'playwright-core', install: 'playwright-core install chromium', readByBrowserWitnessThroughTree: true },
@@ -51,25 +53,60 @@ function directDependencies(tree: string): string[] {
   return [...new Set(DEPENDENCY_FIELDS.flatMap(field => Object.keys(declared[field] ?? {})))]
 }
 
+function holdsAPackage(dir: string): boolean {
+  return existsSync(path.join(dir, PACKAGE_MANIFEST))
+}
+
+function packagesLinkedIn(modules: string): string[] {
+  return readdirSync(modules).filter(name => !name.startsWith('.')).flatMap(name => name.startsWith('@') ? readdirSync(path.join(modules, name)).map(scoped => path.join(modules, name, scoped)) : [path.join(modules, name)])
+}
+
+function modulesOfStoreEntry(store: string, entry: string): string {
+  return entry === NODE_MODULES ? path.join(store, entry) : path.join(store, entry, NODE_MODULES)
+}
+
+function storeIsBroken(tree: string): boolean {
+  const store = path.join(tree, NODE_MODULES, VIRTUAL_STORE)
+  if (!existsSync(store))
+    return false
+  try {
+    const entries = readdirSync(store, { withFileTypes: true }).filter(entry => entry.isDirectory() && !entry.name.startsWith('.'))
+    return entries.some((entry) => {
+      const modules = modulesOfStoreEntry(store, entry.name)
+      return !existsSync(modules) || packagesLinkedIn(modules).some(linked => !holdsAPackage(linked))
+    })
+  }
+  catch {
+    return true
+  }
+}
+
 export function lacksItsPackages(tree: string): boolean {
   if (!existsSync(path.join(tree, LOCKFILE)))
     return false
   if (!existsSync(path.join(tree, NODE_MODULES)))
     return true
-  return directDependencies(tree).some(name => !existsSync(path.join(tree, NODE_MODULES, name, 'package.json')))
-}
-
-function prepareArgs(tree: string): string[] {
-  const plain = PREPARE_TREE.slice(1)
-  return lacksItsPackages(tree) ? [...plain, RESTORE_PACKAGES] : plain
+  return directDependencies(tree).some(name => !holdsAPackage(path.join(tree, NODE_MODULES, name))) || storeIsBroken(tree)
 }
 
 function runInstall(tree: string, args: readonly string[]): void {
   execFileSync(PREPARE_TREE[0]!, args, { cwd: tree, env: prepareEnv(process.env), timeout: PREPARE_MS, stdio: ['ignore', 'pipe', 'pipe'] })
 }
 
+export function packagesStayBrokenLine(tree: string): string {
+  return `the packages of ${tree} stay broken after ${PREPARE_TREE.join(' ')} ${RESTORE_PACKAGES}: a direct dependency or a package of node_modules/${VIRTUAL_STORE} is missing`
+}
+
 export function prepareTree(tree: string, run: InstallRunner = runInstall): void {
-  run(tree, prepareArgs(tree))
+  const plain = PREPARE_TREE.slice(1)
+  const forced = lacksItsPackages(tree)
+  run(tree, forced ? [...plain, RESTORE_PACKAGES] : plain)
+  if (!lacksItsPackages(tree))
+    return
+  if (!forced)
+    run(tree, [...plain, RESTORE_PACKAGES])
+  if (lacksItsPackages(tree))
+    throw new Error(packagesStayBrokenLine(tree))
 }
 
 function labHome(env: NodeJS.ProcessEnv): string {

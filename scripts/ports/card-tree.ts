@@ -9,12 +9,21 @@ import { cardSessionOf, NO_RECORDED_SESSION, openPrHeadOf, openPrOfCard } from '
 import { portGit as git, pnpmRerun, treeReading } from './git.js'
 import { ghApi } from './github.js'
 import { Meter } from './meter.js'
+import { failureOf, lacksItsPackages, prepareTree } from './prepare-tree.js'
 import { cardTree, worktreeHome } from './worktree-home.js'
 import { pnpmInstall, takeFreeTree, taskWorktree } from './worktree.js'
 
 export const TECHNOLOGY_WORDS = ['database'] as const
 
 const INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
+
+export class CardTreeRefused extends Error {}
+
+export interface TreePackages {
+  whole: (worktree: string) => boolean
+  restore: (worktree: string) => string | null
+  discard: (worktree: string, branch: string) => void
+}
 
 export interface CardTreeTools {
   home: string
@@ -23,6 +32,30 @@ export interface CardTreeTools {
   branchOf: (pr: number) => string
   recreate: (worktree: string, branch: string) => void
   bringTo: (worktree: string, branch: string, head: string) => void
+  packages?: TreePackages
+}
+
+function restoredPackages(worktree: string): string | null {
+  try {
+    prepareTree(worktree)
+    return null
+  }
+  catch (error) {
+    return failureOf(error)
+  }
+}
+
+function discardTree(repo: string, worktree: string, branch: string): void {
+  if (git(worktree, ['status', '--porcelain']).trim() !== '')
+    throw new CardTreeRefused(`the card tree ${worktree} has broken packages and uncommitted changes; the bus does not recreate it over them`)
+  git(worktree, ['fetch', '-q', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
+  if (!isAncestor(worktree, 'HEAD', `origin/${branch}`))
+    throw new CardTreeRefused(`the card tree ${worktree} has broken packages and commits origin/${branch} lacks; the bus does not recreate it over them`)
+  git(repo, ['worktree', 'remove', '--force', worktree])
+}
+
+export function gitTreePackages(repo: string): TreePackages {
+  return { whole: worktree => !lacksItsPackages(worktree), restore: restoredPackages, discard: (worktree, branch) => discardTree(repo, worktree, branch) }
 }
 
 function headRefOf(pull: unknown, pr: number): string {
@@ -46,10 +79,9 @@ export function gitCardTrees(repo: string, home: string, install: (cwd: string) 
       install(worktree)
     },
     bringTo: (worktree, branch, head) => bringToHead(worktree, branch, head),
+    packages: gitTreePackages(repo),
   }
 }
-
-export class CardTreeRefused extends Error {}
 
 function isAncestor(worktree: string, at: string, head: string): boolean {
   try {
@@ -109,6 +141,19 @@ export function cardTreeReading(db: DatabaseSync, cardId: number, tools: CardTre
   return card === null ? null : treeReading(git, card.worktree, DERIVED_BASE, run)
 }
 
+function withWholePackages(worktree: string, branch: string, tools: CardTreeTools): void {
+  const packages = tools.packages
+  if (packages === undefined || packages.whole(worktree))
+    return
+  const restoring = packages.restore(worktree)
+  if (packages.whole(worktree))
+    return
+  packages.discard(worktree, branch)
+  tools.recreate(worktree, branch)
+  if (!packages.whole(worktree))
+    throw new CardTreeRefused(`the packages of the card tree ${worktree} stay broken after the bus reinstalled them and recreated the tree on ${branch}${restoring === null ? '' : `: ${restoring}`}`)
+}
+
 export function cardTreeOf(db: DatabaseSync, cardId: number, tools: CardTreeTools): CardSession | null {
   const recorded = cardSessionOf(db, cardId)
   const pr = openPrOfCard(db, cardId)
@@ -116,6 +161,7 @@ export function cardTreeOf(db: DatabaseSync, cardId: number, tools: CardTreeTool
     const head = pr === null ? null : openPrHeadOf(db, pr)
     if (head !== null)
       tools.bringTo(recorded.worktree, recorded.branch, head)
+    withWholePackages(recorded.worktree, recorded.branch, tools)
     return recorded
   }
   if (pr === null)
@@ -130,5 +176,6 @@ export function cardTreeOf(db: DatabaseSync, cardId: number, tools: CardTreeTool
   else {
     tools.recreate(worktree, branch)
   }
+  withWholePackages(worktree, branch, tools)
   return { session: recorded?.session ?? NO_RECORDED_SESSION, worktree, branch }
 }
