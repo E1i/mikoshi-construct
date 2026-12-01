@@ -189,6 +189,28 @@ describe('a card whose pull request merged is closed by the merge and is never l
     expect(pullRequests(db).map(pull => pull.pr)).not.toContain(PR)
     expect(cardsWithAState(db).get(CARD)).not.toBe('merged')
   })
+
+  it('a merged pr.closed for a pull request the bus never observed binds to the card by the event\'s card only, never by its branch', () => {
+    const db = bus()
+    admittedCard(db)
+    appendEvent(db, prClosed(MERGED_AT, { pr: PR, cardId: null, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
+    reduce(db, 'pending', busProjections())
+
+    expect(db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all().map(row => ({ ...row }))).toEqual([{ reason: `pr ${PR} was never observed` }])
+    expect(pullRequests(db).map(pull => pull.pr)).not.toContain(PR)
+    expect(cardsWithAState(db).get(CARD)).not.toBe('merged')
+  })
+
+  it('a merge wait opened with no card stays open when a merged pr.closed of its pull request names no card', () => {
+    const db = bus()
+    const id = 'Q5'
+    appendEvent(db, { ts: ADMITTED_AT, type: OWNER_WAIT_OPENED, actor: 'policy', cardId: null, pr: PR, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:${id}`, payload: { id, need: 'merge', text: 'changes .github/workflows/ci.yml, which stays the owner\'s', card: null, pr: PR }, legacy: false })
+    appendEvent(db, prClosed(MERGED_AT, { pr: PR, cardId: null, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
+    reduce(db, 'pending', busProjections())
+
+    expect(pullRequests(db).map(pull => pull.pr)).not.toContain(PR)
+    expect(stillOpen(db, id)).toBe(true)
+  })
 })
 
 describe('a held card has no launch task, and the owner\'s launch goes first', () => {
