@@ -424,6 +424,24 @@ describe('the PR status check the bus sets', () => {
     expect(count(db, PR_STATUS_SET)).toBe(3)
   })
 
+  it('a withdrawn task posts the status its head had before the lease, once, and a requeued one posts nothing', () => {
+    const db = bus()
+    pullRequest(db, HEAD, 'open')
+    step(db, 'review.recorded', HEAD, { head: HEAD, verdict: 'changes' })
+    step(db, 'task.leased', HEAD, { task_key: 'answer:1091:950', queue: 'answer', lease_gen: 1 })
+    step(db, 'task.failed', HEAD, { task_key: 'answer:1091:950', queue: 'answer', lease_gen: 1, reason: 'fault', next: 'queued' }, 'worker:answer:s2')
+    step(db, 'task.leased', HEAD, { task_key: 'answer:1091:950', queue: 'answer', lease_gen: 2 })
+    step(db, 'task.failed', HEAD, { task_key: 'answer:1091:950', queue: 'answer', lease_gen: 2, reason: 'nothing_to_answer', next: 'withdrawn' }, 'worker:answer:s2')
+    step(db, 'task.withdrawn', HEAD, { task_key: 'answer:1091:950', queue: 'answer' }, 'worker:queue:bus')
+    const { post, calls } = recorder()
+    expect(setStepStatuses(db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
+      ['review changes', 'pending'],
+      ['answer', 'pending'],
+      ['review changes', 'pending'],
+    ])
+    expect(calls.at(-1)).toEqual([`repos/{owner}/{repo}/statuses/${HEAD}`, { state: 'pending', context: STATUS_CONTEXT, description: 'mikoshi: review changes' }])
+  })
+
   it('a status GitHub refuses for now, a 5xx, is not recorded, so the cursor stays and the next run posts it again', () => {
     const db = bus()
     pullRequest(db, HEAD, 'open')
