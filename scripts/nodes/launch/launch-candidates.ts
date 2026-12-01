@@ -75,9 +75,9 @@ const LEGACY_MERGED_CARDS: CardRead = db => events(db, { types: ['merge'], withC
 const OPEN_LAUNCHES: CardRead = db => ofQueue(db, 'launch').filter(task => OPEN_TASK_STATES.includes(task.state)).map(task => task.card_id)
 const OPEN_PR_CARDS: CardRead = db => openCardPrs(db).map(row => row.card_id!)
 const ENDED_CARDS = cardsInStates(['dropped', 'closed', 'merged', 'stopped'])
-const NO_LONGER_CANDIDATES = cardsInStates(['dropped', 'closed', 'merged', DEFERRED_CARD])
-const SATISFIED_ARCHIVED = ['merged', 'closed'] as const
 const ARCHIVED_CARDS: CardRead = db => BUS_CONTRACT.archivedInState(db)
+const NO_LONGER_CANDIDATES: CardRead = db => [...cardsInStates(['dropped', 'closed', 'merged', DEFERRED_CARD])(db), ...ARCHIVED_CARDS(db)]
+const SATISFIED_ARCHIVED = ['merged', 'closed'] as const
 const AMEND_SOURCE = 'amend'
 
 export type TreeReader = (worktree: string) => boolean
