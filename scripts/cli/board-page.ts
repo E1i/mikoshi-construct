@@ -349,7 +349,7 @@ function serviceTile(service: BusService, page: BoardPage): string {
 }
 
 function lineTile(role: string, line: string): string {
-  return `<div class="svc bevel" data-role="${role}"><div class="svc-top"><span class="svc-kind">${role}</span><span class="lore">ICE</span></div><div class="svc-line">${escaped(line)}</div></div>`
+  return `<div class="svc bevel" data-role="${role}"><div class="svc-top"><span class="svc-kind">${role}</span> <span class="lore">ICE</span></div><div class="svc-line">${escaped(line)}</div></div>`
 }
 
 function mikoStrip(page: BoardPage, { facts } = page): string {

@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { readEddiesLimits, renderBoard } from '../../cli/board-page.js'
 import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
-import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE } from '../../core/events.js'
+import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { overheadReadingOf } from '../../window/board.js'
 import { STALL_MS } from '../../window/watch.js'
@@ -164,18 +164,26 @@ describe('the overhead the board reads from the bus', () => {
         { ts: ago(61), type: CARD_ADMITTED, card: 7, payload: JSON.stringify({ text: '#7 slow-card [implement/x/S/cheap/auto] · depends —' }) },
         { ts: ago(60), type: CARD_STARTED, card: 7, payload: '{}' },
         { ts: ago(50), type: CARD_SESSION_ENDED, card: 7, payload: '{}' },
+        { ts: ago(49), type: PR_OPENED, card: 7, pr: 77, payload: JSON.stringify({ pr: 77 }) },
+        { ts: ago(48), type: PR_OBSERVED, card: null, pr: 77, payload: JSON.stringify({ ci: 'pending' }) },
+        { ts: ago(45), type: GATE_RUN, card: 7, payload: JSON.stringify({ seconds: 600 }) },
+        { ts: ago(43), type: PR_OBSERVED, card: null, pr: 77, payload: JSON.stringify({ ci: 'green' }) },
+        { ts: ago(40), type: REVIEW_RECORDED, card: 7, payload: JSON.stringify({ review_ms: 900_000 }) },
+        { ts: ago(35), type: OWNER_WAIT_OPENED, card: 7, payload: JSON.stringify({ id: 'Q5', card: 7 }) },
+        { ts: ago(25), type: OWNER_WAIT_CLOSED, card: null, payload: JSON.stringify({ id: 'Q5' }) },
         { ts: ago(91), type: CARD_ADMITTED, card: 9, payload: JSON.stringify({ text: '#9 done-card [probe/x/XS/cheap/auto]' }) },
         { ts: ago(90), type: CARD_STARTED, card: 9, payload: '{}' },
+        { ts: ago(80), type: GATE_RUN, card: 9, payload: JSON.stringify({ seconds: 300 }) },
         { ts: ago(60), type: CARD_SESSION_ENDED, card: 9, payload: '{}' },
         { ts: ago(30), type: MERGE_DONE, card: 9, payload: '{}' },
       ],
     })
     const db = new DatabaseSync(file, { readOnly: true })
     try {
-      expect(plannedStallLines(db, now)).toContain('#7 pipeline 50 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
+      expect(plannedStallLines(db, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
       const reading = overheadReadingOf(db, now)
-      expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, pipelineMs: 3_000_000, totalMs: 3_600_000, endedAt: null }])
-      expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, workMs: 1_800_000, pipelineMs: 1_800_000, totalMs: 3_600_000 }])
+      expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, pipelineMs: 2_400_000, totalMs: 3_600_000, endedAt: null }])
+      expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, workMs: 1_500_000, pipelineMs: 300_000, totalMs: 3_600_000 }])
       expect(overheadBusFacts(db, now).overhead).toEqual(reading)
     }
     finally {

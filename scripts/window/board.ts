@@ -28,7 +28,7 @@ import { roleReadings } from '../nodes/restart/role.js'
 import { activeWindowShards } from '../policy/shards.js'
 import { ANY, BusRead } from '../ports/bus-read.js'
 import { stillSilent } from '../supervisor/heartbeat.js'
-import { CARD_ENDS, OVERHEAD_EVENTS, overheadOf, overheadWarnings, shapeDays, shapeOf } from './card-overhead.js'
+import { CARD_ENDS, CI_READINGS, OVERHEAD_EVENTS, overheadOf, overheadWarnings, shapeDays, shapeOf, WAIT_CLOSES } from './card-overhead.js'
 import { IN_FLIGHT_CARDS } from './watch.js'
 
 export const BOARD_FILE = 'board.html'
@@ -728,8 +728,17 @@ export function readBoard(sources: BoardSources): Board {
 
 const DAY_CHARS = 10
 
+function overheadEventsOf(db: DatabaseSync, card: number): EventRow[] {
+  const own = events(db, { types: OVERHEAD_EVENTS, card })
+  const from = own[0]?.ts
+  const prs = new Set(events(db, { types: [PR_OPENED], card }).flatMap(row => row.pr ?? (typeof row.data?.pr === 'number' ? [row.data.pr] : [])))
+  const closes = from === undefined ? [] : events(db, { types: WAIT_CLOSES, from })
+  const ci = [...prs].flatMap(pr => events(db, { types: CI_READINGS, pr }))
+  return [...own, ...closes, ...ci].sort((a, b) => a.ts.localeCompare(b.ts))
+}
+
 function overheadRowOf(db: DatabaseSync, card: number, now: Date): CardOverheadRow[] {
-  const overhead = overheadOf(events(db, { types: OVERHEAD_EVENTS, card }), now.getTime())
+  const overhead = overheadOf(overheadEventsOf(db, card), now.getTime())
   if (overhead === null)
     return []
   const admitted = events(db, { types: [CARD_ADMITTED], card, newestFirst: true, limit: 1 })[0]
