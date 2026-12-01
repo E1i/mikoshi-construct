@@ -106,6 +106,10 @@ describe('the pull request body notes of a verdict', () => {
     expect(() => reviewOf('{"verdict":"changes","findings":["a"],"prBodyNotes":[1]}', 's')).toThrow(/prBodyNotes/)
   })
 
+  it('a mark with surrounding whitespace still matches its finding', () => {
+    expect(mutationOnlyFindings({ verdict: 'changes', findings: [MUTATION, BODY_NOTE], survivingMutations: [`  ${MUTATION}\n`], prBodyNotes: [`\t${BODY_NOTE} `], session: 's' })).toEqual([MUTATION, BODY_NOTE])
+  })
+
   it('a note that is not a finding of the verdict clears nothing', () => {
     expect(mutationOnlyFindings({ verdict: 'changes', findings: [DEFECT], prBodyNotes: [BODY_NOTE], session: 's' })).toBeNull()
   })

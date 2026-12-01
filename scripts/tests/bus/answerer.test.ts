@@ -70,9 +70,9 @@ function treeSettings(worktree: string, ownerQuestion: string): unknown {
   }
 }
 
-interface Spend { spent?: number | null, handoff?: string, overspent?: boolean }
+interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null }
 
-async function answerAt(context: number, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
+async function answerAt(context: number | null, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-answerer-'))
   roots.push(root)
   const runs: AnswerRun[] = []
@@ -98,7 +98,7 @@ async function answerAt(context: number, cardTools?: AnswererTools['cardTools'],
     },
     newSession: () => NEW_SESSION,
     publish: card => published.push(card.branch),
-    context: session => (session === CARD_SESSION ? context : 30_000),
+    context: session => (session === CARD_SESSION ? context : spend.afterContext === undefined ? 30_000 : spend.afterContext),
     contextWarn: () => CONTEXT_WARN,
     spent: session => (session === CARD_SESSION && spend.spent !== undefined ? spend.spent : 0),
     spendWarn: () => SPEND_WARN,
@@ -172,6 +172,20 @@ describe('the answerer', () => {
     expect(unread.runs[0]!.argv).not.toContain('--resume')
     expect(unread.prompt).toContain(HANDOFF)
     expect(unread.published).toEqual(['feat/card-1207'])
+  })
+
+  it('a card session whose context the gauge cannot read starts fresh even with its spend below the warn', async () => {
+    const unread = await answerAt(null, undefined, { spent: SPEND_WARN - 1 })
+
+    expect(unread.answered).toMatchObject({ session: NEW_SESSION, resumed: false })
+    expect(unread.runs[0]!.argv).not.toContain('--resume')
+  })
+
+  it('a round whose context cannot be read after the run is not at the warn: it publishes and hands nothing off', async () => {
+    const unreadAfter = await answerAt(201_662, undefined, { afterContext: null })
+
+    expect(unreadAfter.answered).toMatchObject({ session: NEW_SESSION, resumed: false, atContextWarn: false })
+    expect(unreadAfter.published).toEqual(['feat/card-1207'])
   })
 
   it('a round that starts fresh at a warn keeps and reads the answer handoff', async () => {
