@@ -15,7 +15,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
-import { BOARD_ALARM, SESSION_STALLED } from '../../core/events.js'
+import { BOARD_ALARM, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
 import { RENEW_MS, renewLease, StaleLease } from '../../core/lease.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { busWriteAt, ChildLog } from '../../core/node.js'
@@ -478,10 +478,29 @@ export interface ReviewStart {
   verdictPollMs?: number
   children?: ChildLog
   atCeiling?: (lease: Lease, session: string) => void
+  began?: (lease: Lease, session: string) => void
   ceilingMs?: number
 }
 
 export const REVIEW_AT_CEILING = 'review-at-ceiling'
+export const REVIEW_SESSION_BEGAN = 'review-session-began'
+
+export function missedBeganLine(session: string, error: unknown): string {
+  return `${PREFIX}the start of review session ${session} was not recorded on its lease, the review goes on: ${error instanceof Error ? error.message : String(error)}`
+}
+
+export function recordReviewSessionBegan(db: DatabaseSync, ts: string, lease: Lease, session: string): boolean {
+  return appendEvent(db, { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen }, legacy: false })
+}
+
+function announceBegan(start: ReviewStart, lease: Lease, session: string): void {
+  try {
+    start.began?.(lease, session)
+  }
+  catch (error) {
+    console.error(missedBeganLine(session, error))
+  }
+}
 
 export function missedCeilingAlarmLine(session: string, error: unknown): string {
   return `${PREFIX}the ceiling alarm of review session ${session} was not recorded, the review goes on: ${error instanceof Error ? error.message : String(error)}`
@@ -667,7 +686,7 @@ function renewedWhileHeld(busPath: string, now: () => number = Date.now): (lease
 }
 
 export function realReviewStart(busPath: string = defaultBusPath()): ReviewStart {
-  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => busWriteAt(busPath)(db => raiseCeilingAlarm(db, new Date().toISOString(), lease, session)) }
+  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => busWriteAt(busPath)(db => raiseCeilingAlarm(db, new Date().toISOString(), lease, session)), began: (lease, session) => busWriteAt(busPath)(db => recordReviewSessionBegan(db, new Date().toISOString(), lease, session)) }
 }
 
 export function claudeReviewer(client: ClientAdapter, trees: ReviewTrees, spawn: (params: SpawnSessionParams) => Promise<number> = sessionSpawner(client), pulse: SessionPulse = () => {}, beatMs = REVIEW_BEAT_MS, prBodyOf: PrBodyOf = NO_PR_BODY, start: ReviewStart = realReviewStart()): Reviewer {
@@ -714,6 +733,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
       const before = trees.state(tree)
       if (before.status.length > 0)
         throw new Error(`the review tree ${tree} is not clean before the review: ${before.status.join('; ')}`)
+      announceBegan(start, lease, session)
       const review = await beatingWhileGrowing(verdictOfTheSession(underTheBudget, verdictPath, session, start.verdictPollMs ?? VERDICT_POLL_MS), params.stdoutPath, () => pulse(lease, session), beatMs, error => console.error(missedBeatLine(session, error)))
       const after = trees.state(tree)
       const mutated = mutatedPaths(before, after)
