@@ -219,3 +219,58 @@ export function readyForSession(tree: string, prepare: TreePreparer = prepareTre
     throw new TreePackagesBroken(packagesStayBrokenAfterRebuildLine(tree, rebuilt ?? unprepared))
   return unprepared
 }
+
+export interface TreePackages {
+  whole: (worktree: string) => boolean
+  restore: (worktree: string) => string | null
+  discard: (worktree: string, branch: string) => void
+}
+
+function restoredPackages(worktree: string): string | null {
+  try {
+    prepareTree(worktree)
+    return null
+  }
+  catch (error) {
+    return failureOf(error)
+  }
+}
+
+function holdsCommit(worktree: string, commit: string, tip: string): boolean {
+  try {
+    processGit.read(worktree, ['merge-base', '--is-ancestor', commit, tip])
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+function discardTree(repo: string, worktree: string, branch: string): void {
+  if (processGit.read(worktree, ['status', '--porcelain']).trim() !== '')
+    throw new TreePackagesBroken(`the card tree ${worktree} has broken packages and uncommitted changes; the bus does not recreate it over them`)
+  processGit.read(worktree, ['fetch', '-q', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
+  if (!holdsCommit(worktree, 'HEAD', `origin/${branch}`))
+    throw new TreePackagesBroken(`the card tree ${worktree} has broken packages and commits origin/${branch} lacks; the bus does not recreate it over them`)
+  processGit.read(repo, ['worktree', 'remove', '--force', worktree])
+}
+
+export function gitTreePackages(repo: string): TreePackages {
+  return { whole: worktree => !lacksItsPackages(worktree), restore: restoredPackages, discard: (worktree, branch) => discardTree(repo, worktree, branch) }
+}
+
+export function packagesStayBrokenAfterRecreateLine(worktree: string, branch: string, why: string | null): string {
+  return `the packages of the card tree ${worktree} stay broken after the bus reinstalled them and recreated the tree on ${branch}${why === null ? '' : `: ${why}`}`
+}
+
+export function wholeOrRecreated(worktree: string, branch: string, packages: TreePackages, recreate: (worktree: string, branch: string) => void): void {
+  if (packages.whole(worktree))
+    return
+  const restoring = packages.restore(worktree)
+  if (packages.whole(worktree))
+    return
+  packages.discard(worktree, branch)
+  recreate(worktree, branch)
+  if (!packages.whole(worktree))
+    throw new TreePackagesBroken(packagesStayBrokenAfterRecreateLine(worktree, branch, restoring))
+}

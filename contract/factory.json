@@ -6121,7 +6121,6 @@
           "cardlessTreeName": "(branch: string): string",
           "cardlessTreeOf": "(branch: string, tools: CardTreeTools): string",
           "gitCardTrees": "(repo: string, home: string, install: (cwd: string) => void, gitHub: GitHub = ghApi(repo), treeOf?: (cardId: string) => string): CardTreeTools",
-          "gitTreePackages": "(repo: string): TreePackages",
           "realCardTrees": "(): CardTreeTools"
         },
         "language": "technology",
@@ -6134,8 +6133,7 @@
         ],
         "types": {
           "CardTreeRefused": "class CardTreeRefused extends Error {  }",
-          "CardTreeTools": "interface CardTreeTools { home: string; treeOf?: (cardId: string) => string; exists: (dir: string) => boolean; branchOf: (pr: number) => string; recreate: (worktree: string, branch: string) => void; bringTo: (worktree: string, branch: string, head: string) => void; packages?: TreePackages; }",
-          "TreePackages": "interface TreePackages { whole: (worktree: string) => boolean; restore: (worktree: string) => string | null; discard: (worktree: string, branch: string) => void; }"
+          "CardTreeTools": "interface CardTreeTools { home: string; treeOf?: (cardId: string) => string; exists: (dir: string) => boolean; branchOf: (pr: number) => string; recreate: (worktree: string, branch: string) => void; bringTo: (worktree: string, branch: string, head: string) => void; packages?: TreePackages; }"
         }
       },
       "scripts/ports/ci-reading.ts": {
@@ -6708,20 +6706,26 @@
         "functions": {
           "browserNotPreinstalledLine": "(tree: string, why: string): string",
           "failureOf": "(error: unknown): string",
+          "gitTreePackages": "(repo: string): TreePackages",
           "lacksItsPackages": "(tree: string): boolean",
           "notPreparedLine": "(tree: string, why: string): string",
           "packagesStayBrokenAfterRebuildLine": "(tree: string, why: string | null): string",
+          "packagesStayBrokenAfterRecreateLine": "(worktree: string, branch: string, why: string | null): string",
           "packagesStayBrokenLine": "(tree: string): string",
           "preinstallBrowser": "(tree: string, env: NodeJS.ProcessEnv = process.env, factoryLab: string = FACTORY_LAB): void",
           "prepareBeforeSession": "(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null",
           "prepareEnv": "(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv",
           "prepareTree": "(tree: string, run: InstallRunner = runInstall): void",
-          "readyForSession": "(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null"
+          "readyForSession": "(tree: string, prepare: TreePreparer = prepareTree, preinstall: TreePreparer = preinstallBrowser): string | null",
+          "wholeOrRecreated": "(worktree: string, branch: string, packages: TreePackages, recreate: (worktree: string, branch: string) => void): void"
         },
-        "language": "factory",
+        "language": "technology",
         "reexports": [],
-        "technologyWords": [],
+        "technologyWords": [
+          "git"
+        ],
         "types": {
+          "TreePackages": "interface TreePackages { whole: (worktree: string) => boolean; restore: (worktree: string) => string | null; discard: (worktree: string, branch: string) => void; }",
           "TreePackagesBroken": "class TreePackagesBroken extends Error {  }",
           "TreePreparer": "type TreePreparer = (tree: string) => void"
         }

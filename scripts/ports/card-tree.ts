@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CardSession } from '../nodes/answer/answer-source.js'
 import type { TreeReading, TreeRun } from './git.js'
 import type { GitHub } from './github.js'
+import type { TreePackages } from './prepare-tree.js'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { defaultBusPath } from '../core/bus-path.js'
@@ -9,7 +10,7 @@ import { cardSessionOf, NO_RECORDED_SESSION, openPrHeadOf, openPrOfCard } from '
 import { portGit as git, pnpmRerun, treeReading } from './git.js'
 import { ghApi } from './github.js'
 import { Meter } from './meter.js'
-import { failureOf, lacksItsPackages, prepareTree } from './prepare-tree.js'
+import { gitTreePackages, TreePackagesBroken, wholeOrRecreated } from './prepare-tree.js'
 import { cardTree, worktreeHome } from './worktree-home.js'
 import { pnpmInstall, takeFreeTree, taskWorktree } from './worktree.js'
 
@@ -19,12 +20,6 @@ const INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
 
 export class CardTreeRefused extends Error {}
 
-export interface TreePackages {
-  whole: (worktree: string) => boolean
-  restore: (worktree: string) => string | null
-  discard: (worktree: string, branch: string) => void
-}
-
 export interface CardTreeTools {
   home: string
   treeOf?: (cardId: string) => string
@@ -33,29 +28,6 @@ export interface CardTreeTools {
   recreate: (worktree: string, branch: string) => void
   bringTo: (worktree: string, branch: string, head: string) => void
   packages?: TreePackages
-}
-
-function restoredPackages(worktree: string): string | null {
-  try {
-    prepareTree(worktree)
-    return null
-  }
-  catch (error) {
-    return failureOf(error)
-  }
-}
-
-function discardTree(repo: string, worktree: string, branch: string): void {
-  if (git(worktree, ['status', '--porcelain']).trim() !== '')
-    throw new CardTreeRefused(`the card tree ${worktree} has broken packages and uncommitted changes; the bus does not recreate it over them`)
-  git(worktree, ['fetch', '-q', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`])
-  if (!isAncestor(worktree, 'HEAD', `origin/${branch}`))
-    throw new CardTreeRefused(`the card tree ${worktree} has broken packages and commits origin/${branch} lacks; the bus does not recreate it over them`)
-  git(repo, ['worktree', 'remove', '--force', worktree])
-}
-
-export function gitTreePackages(repo: string): TreePackages {
-  return { whole: worktree => !lacksItsPackages(worktree), restore: restoredPackages, discard: (worktree, branch) => discardTree(repo, worktree, branch) }
 }
 
 function headRefOf(pull: unknown, pr: number): string {
@@ -142,16 +114,16 @@ export function cardTreeReading(db: DatabaseSync, cardId: number, tools: CardTre
 }
 
 function withWholePackages(worktree: string, branch: string, tools: CardTreeTools): void {
-  const packages = tools.packages
-  if (packages === undefined || packages.whole(worktree))
+  if (tools.packages === undefined)
     return
-  const restoring = packages.restore(worktree)
-  if (packages.whole(worktree))
-    return
-  packages.discard(worktree, branch)
-  tools.recreate(worktree, branch)
-  if (!packages.whole(worktree))
-    throw new CardTreeRefused(`the packages of the card tree ${worktree} stay broken after the bus reinstalled them and recreated the tree on ${branch}${restoring === null ? '' : `: ${restoring}`}`)
+  try {
+    wholeOrRecreated(worktree, branch, tools.packages, tools.recreate)
+  }
+  catch (error) {
+    if (error instanceof TreePackagesBroken)
+      throw new CardTreeRefused(error.message)
+    throw error
+  }
 }
 
 export function cardTreeOf(db: DatabaseSync, cardId: number, tools: CardTreeTools): CardSession | null {

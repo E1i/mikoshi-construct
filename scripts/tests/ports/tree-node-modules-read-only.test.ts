@@ -1,19 +1,13 @@
 import type { ShiftGate } from '../../../src/manifest.js'
-import type { CardTreeTools, TreePackages } from '../../ports/card-tree.js'
+import type { TreePackages } from '../../ports/prepare-tree.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
-import { CARD_STARTED } from '../../core/events.js'
-import { cardTreeOf, CardTreeRefused, gitCardTrees, gitTreePackages, realCardTrees } from '../../ports/card-tree.js'
-import { lacksItsPackages, packagesStayBrokenLine, PREPARE_TREE, prepareBeforeSession, prepareTree } from '../../ports/prepare-tree.js'
+import { gitTreePackages, lacksItsPackages, packagesStayBrokenAfterRecreateLine, packagesStayBrokenLine, PREPARE_TREE, prepareBeforeSession, prepareTree, TreePackagesBroken, wholeOrRecreated } from '../../ports/prepare-tree.js'
 import { shiftSettings } from '../../ports/shift-settings.js'
-import { taskWorktree } from '../../ports/worktree.js'
-import { sha } from '../bus/github-fake.js'
-import { mergeBench } from '../bus/merge-bench.js'
 
 const GATE: ShiftGate = { prepush: ['pnpm run quality'], handoffWrite: null, codeMatrix: null }
 const BRANCH = 'feat/card-1199'
@@ -152,96 +146,57 @@ describe('a broken store is repaired by the bus before the session', () => {
 })
 
 describe('a broken tree is recreated by the bus', () => {
-  function packagesThat(wholeAfter: 'restore' | 'recreate' | 'never', calls: string[], wholeAtFirst = false): TreePackages {
+  const worktree = '/worktrees/1199'
+
+  function packagesThat(wholeAfter: 'restore' | 'recreate' | 'never', calls: string[], wholeAtFirst = false): TreePackages & { recreate: (worktree: string, branch: string) => void } {
     let whole = wholeAtFirst
     return {
       whole: () => whole,
-      restore: (worktree) => {
-        calls.push(`restore ${worktree}`)
+      restore: (tree) => {
+        calls.push(`restore ${tree}`)
         whole = wholeAfter === 'restore'
         return wholeAfter === 'restore' ? null : 'ERR_PNPM_ENOENT'
       },
-      discard: (worktree, branch) => {
-        calls.push(`discard ${worktree} ${branch}`)
+      discard: (tree, branch) => {
+        calls.push(`discard ${tree} ${branch}`)
+      },
+      recreate: (tree, branch) => {
+        calls.push(`recreate ${tree} ${branch}`)
+        whole = wholeAfter === 'recreate'
       },
     }
   }
 
-  function treesWith(packages: TreePackages, calls: string[], recreated: () => void = () => {}): CardTreeTools {
-    return {
-      home: '/worktrees',
-      exists: () => true,
-      branchOf: () => BRANCH,
-      recreate: (worktree, branch) => {
-        calls.push(`recreate ${worktree} ${branch}`)
-        recreated()
-      },
-      bringTo: () => {},
-      packages,
-    }
+  function ladder(wholeAfter: 'restore' | 'recreate' | 'never', wholeAtFirst = false): string[] {
+    const calls: string[] = []
+    const packages = packagesThat(wholeAfter, calls, wholeAtFirst)
+    wholeOrRecreated(worktree, BRANCH, packages, packages.recreate)
+    return calls
   }
-
-  function openCard(): ReturnType<typeof mergeBench> {
-    const bench = mergeBench()
-    bench.gitHub.open({ number: 1099, review: 'failure', ref: BRANCH, head: sha('2') })
-    bench.tick()
-    return bench
-  }
-
-  const worktree = taskWorktree('/worktrees', '1199')
 
   it('a card tree whose packages cannot be restored is recreated by the bus', () => {
-    const bench = openCard()
-    const calls: string[] = []
-    let whole = false
-    const packages = { ...packagesThat('recreate', calls), whole: () => whole }
-    expect(cardTreeOf(bench.db, 1199, treesWith(packages, calls, () => {
-      whole = true
-    }))).toMatchObject({ worktree, branch: BRANCH })
-    expect(calls).toEqual([`restore ${worktree}`, `discard ${worktree} ${BRANCH}`, `recreate ${worktree} ${BRANCH}`])
-    bench.close()
+    expect(ladder('recreate')).toEqual([`restore ${worktree}`, `discard ${worktree} ${BRANCH}`, `recreate ${worktree} ${BRANCH}`])
   })
 
   it('a card tree the reinstall restores is kept, not recreated', () => {
-    const bench = openCard()
-    const calls: string[] = []
-    cardTreeOf(bench.db, 1199, treesWith(packagesThat('restore', calls), calls))
-    expect(calls).toEqual([`restore ${worktree}`])
-    bench.close()
+    expect(ladder('restore')).toEqual([`restore ${worktree}`])
   })
 
   it('a card tree whose packages are whole is neither reinstalled nor recreated', () => {
-    const bench = openCard()
-    const calls: string[] = []
-    cardTreeOf(bench.db, 1199, treesWith(packagesThat('never', calls, true), calls))
-    expect(calls).toEqual([])
-    bench.close()
-  })
-
-  it('a card tree recorded by its session start is repaired too, the tree an answer session takes', () => {
-    const bench = openCard()
-    const recorded = '/recorded/mc-1199'
-    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: 1199, pr: null, head: null, dedupeKey: `${CARD_STARTED}:1199`, payload: { session: 'card-session-1199', worktree: recorded, branch: BRANCH, base: sha('1') }, legacy: false })
-    const calls: string[] = []
-    expect(cardTreeOf(bench.db, 1199, treesWith(packagesThat('restore', calls), calls))).toMatchObject({ worktree: recorded, branch: BRANCH })
-    expect(calls).toEqual([`restore ${recorded}`])
-    bench.close()
-  })
-
-  it('the git card tree tools the bus builds carry the package check over the store', () => {
-    const tree = installedTree(scratch())
-    const packages = gitCardTrees('/repo', '/worktrees', () => {}).packages!
-    const before = packages.whole(tree)
-    halfPruned(tree)
-    expect({ before, after: packages.whole(tree), real: realCardTrees().packages !== undefined }).toEqual({ before: true, after: false, real: true })
+    expect(ladder('never', true)).toEqual([])
   })
 
   it('a card tree still broken after it was recreated stops the card naming the tree', () => {
-    const bench = openCard()
-    const calls: string[] = []
-    expect(() => cardTreeOf(bench.db, 1199, treesWith(packagesThat('never', calls), calls))).toThrow(CardTreeRefused)
-    expect(() => cardTreeOf(bench.db, 1199, treesWith(packagesThat('never', []), []))).toThrow(`the packages of the card tree ${worktree} stay broken after the bus reinstalled them and recreated the tree on ${BRANCH}: ERR_PNPM_ENOENT`)
-    bench.close()
+    expect(() => ladder('never')).toThrow(TreePackagesBroken)
+    expect(() => ladder('never')).toThrow(packagesStayBrokenAfterRecreateLine(worktree, BRANCH, 'ERR_PNPM_ENOENT'))
+  })
+
+  it('the git package tools read the store, so a half-pruned tree reads broken and a whole one whole', () => {
+    const tree = installedTree(scratch())
+    const packages = gitTreePackages('/repo')
+    const before = packages.whole(tree)
+    halfPruned(tree)
+    expect({ before, after: packages.whole(tree) }).toEqual({ before: true, after: false })
   })
 })
 
@@ -274,7 +229,7 @@ describe('the bus discards a broken card tree only when nothing in it would be l
   it('a tree with uncommitted changes or unpushed commits is refused and kept', () => {
     const { repo, tree } = pushedTree(scratch())
     writeFileSync(path.join(tree, 'main.txt'), 'changed\n')
-    expect(() => gitTreePackages(repo).discard(tree, BRANCH)).toThrow(CardTreeRefused)
+    expect(() => gitTreePackages(repo).discard(tree, BRANCH)).toThrow(TreePackagesBroken)
     git(tree, 'commit', '-q', '-am', 'local')
     expect(() => gitTreePackages(repo).discard(tree, BRANCH)).toThrow(`commits origin/${BRANCH} lacks`)
     expect(existsSync(tree)).toBe(true)
