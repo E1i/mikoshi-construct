@@ -60,8 +60,12 @@ function alive(pid: number): boolean {
   }
 }
 
-async function settledFile(file: string): Promise<string> {
-  await waitFor(() => existsSync(file) && readFileSync(file, 'utf8') !== '', () => `the gh stub to write ${file}`, ARRIVAL_GUARD_MS)
+function launchLogText(log: string): string {
+  return existsSync(log) ? readFileSync(log, 'utf8') : `no launch log at ${log}`
+}
+
+async function settledFile(file: string, log: string): Promise<string> {
+  await waitFor(() => existsSync(file) && readFileSync(file, 'utf8') !== '', () => `the gh stub to write ${file}; the launch log:\n${launchLogText(log)}`, ARRIVAL_GUARD_MS)
   return readFileSync(file, 'utf8')
 }
 
@@ -133,7 +137,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
       treeFile: () => null,
     },
   )
-  return { origin, worktree, ghArgs, start: () => starter.start({ cardId: CARD_ID, lane: 'lane-x' }) }
+  return { origin, worktree, ghArgs, log: path.join(launchDir, `log-${CARD_ID}.txt`), start: () => starter.start({ cardId: CARD_ID, lane: 'lane-x' }) }
 }
 
 describe('a card the bus launches', () => {
@@ -141,7 +145,7 @@ describe('a card the bus launches', () => {
     const world = launchWorld(0)
     expect(world.start()).toMatchObject({ kind: 'started' })
 
-    const args = (await settledFile(world.ghArgs)).split('\n')
+    const args = (await settledFile(world.ghArgs, world.log)).split('\n')
     expect(args.slice(0, 2)).toEqual(['pr', 'create'])
     expect(args[args.indexOf('--body') + 1]).toBe(CARD_LINE)
     expect(git(world.origin, ['show', `${BRANCH}:x.txt`])).toBe('green\n')
@@ -152,7 +156,7 @@ describe('a card the bus launches', () => {
     const world = launchWorld(0, 'verification: run\n\n■ 2 □ 0 · 1')
     expect(world.start()).toMatchObject({ kind: 'started' })
 
-    const args = await settledFile(world.ghArgs)
+    const args = await settledFile(world.ghArgs, world.log)
     expect(args.split('\n').slice(0, 2)).toEqual(['pr', 'create'])
     const body = args.slice(args.indexOf('--body\n') + '--body\n'.length).trimEnd().split('\n')
     expect({ first: body[0], last: body.slice(-2) }).toEqual({ first: CARD_LINE, last: ['', '■ 2 □ 0 · 1'] })
