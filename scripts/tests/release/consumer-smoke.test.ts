@@ -1,6 +1,8 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { Invocation, Refusal, SessionSpec } from '../../ports/client/contract.js'
-import type { RoleSession, SmokeRole, SmokeRun, SmokeSetting, SmokeStep, StepRecord } from '../../release/consumer-smoke.js'
+import type { ConsumerSmokeOptions, ConsumerSmokeParts, RoleSession, SmokeRole, SmokeRun, SmokeSetting, SmokeStep, StepRecord } from '../../release/consumer-smoke.js'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readShiftGate } from '../../../src/manifest.js'
@@ -18,6 +20,7 @@ import {
   recordsOfTranscript,
   runSmoke,
   SMOKE_ROLES,
+  smokeAndPost,
   smokePlan,
   smokeStatus,
   STATUS_DESCRIPTION_LIMIT,
@@ -29,6 +32,8 @@ const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const RUN = 'run00001'
 
 const SETTING: SmokeSetting = { head: HEAD, run: RUN, browserLab: '/opt/construct/bin/browser-lab', url: 'https://example.com', remote: 'https://github.com/o/scratch.git', ghRepo: 'o/scratch', secondClient: role => `second-client exec -C /scratch/trees/${role} ok` }
+
+const SMOKE_OPTIONS: ConsumerSmokeOptions = { head: HEAD, scratchRepo: 'o/scratch', remote: SETTING.remote, browserLab: SETTING.browserLab, url: SETTING.url, construct: 'construct', preset: 'node-backend', out: null }
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -212,6 +217,39 @@ describe('the smoke posts its verdict as a commit status', () => {
 
   it('a smoke with no step recorded is not green', () => {
     expect(smokeStatus({ head: HEAD, records: [], verdict: { passed: true, lines: [] } }).state).toBe('failure')
+  })
+
+  it('smokeAndPost runs the smoke as a function and posts its verdict on the head it was given', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-function-'))
+    const prepared: string[] = []
+    const prepare = (head: string): (role: SmokeRole) => string => {
+      prepared.push(head)
+      return role => path.join(root, role)
+    }
+    const parts: ConsumerSmokeParts = { root: () => root, prepare, sessionOf: () => new StubSession(), secondClientOf: () => role => `second ${role}` }
+    const gh = new InMemoryGh(() => '{}')
+
+    const { smoke, out } = smokeAndPost(SMOKE_OPTIONS, 'o/r', parts, gh.port())
+
+    expect(prepared).toEqual([HEAD])
+    expect(smoke.verdict.passed).toBe(true)
+    expect(out).toBe(path.join(root, 'consumer-smoke.json'))
+    expect(gh.calls.map(call => call.args[3])).toEqual([`repos/o/r/statuses/${HEAD}`])
+    expect(gh.calls[0]!.args).toContain('state=success')
+  })
+
+  it('smokeAndPost posts error when the smoke cannot finish, so the head does not stay pending', () => {
+    const fails = (): never => {
+      throw new Error('construct init failed')
+    }
+    const parts: ConsumerSmokeParts = { root: () => tmpdir(), prepare: fails, sessionOf: () => new StubSession(), secondClientOf: () => role => role }
+    const gh = new InMemoryGh(() => '{}')
+
+    expect(() => smokeAndPost(SMOKE_OPTIONS, 'o/r', parts, gh.port())).toThrow('construct init failed')
+    expect(gh.calls[0]!.args).toContain('state=error')
+    expect(gh.calls[0]!.args).toContain('description=the smoke did not finish: construct init failed')
+    expect(() => smokeAndPost(SMOKE_OPTIONS, null, parts, gh.port())).toThrow('construct init failed')
+    expect(gh.calls).toHaveLength(1)
   })
 
   it('throws when the status could not be posted', () => {
