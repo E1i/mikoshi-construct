@@ -413,7 +413,7 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .bus-flatline[data-restarting] .flatline-stamp { --signal: var(--wire); transform: none; }
 .bus-flatline { display: grid; justify-items: center; gap: var(--space-xs); padding: var(--space-m) var(--space-s); }
 .svc-top { display: flex; gap: var(--space-s); align-items: baseline; }
-.svc-kind { font: 700 0.8125rem var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; }
+.svc-kind { flex: none; white-space: nowrap; font: 700 0.8125rem var(--font-display); letter-spacing: 0.16em; text-transform: uppercase; }
 .svc-target { margin-inline-start: auto; }
 .svc-line { color: var(--dim); font-size: 0.72rem; overflow-wrap: anywhere; }
 .lore { color: var(--amber); font: 700 0.75rem var(--font-display); letter-spacing: 0.1em; text-transform: uppercase; }
