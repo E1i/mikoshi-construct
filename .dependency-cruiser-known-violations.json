@@ -386,20 +386,6 @@
   },
   {
     "type": "dependency",
-    "from": "scripts/ladder/preflight-static.ts",
-    "to": "src/commands/intake/check.ts",
-    "unresolvedTo": "../../src/commands/intake/check.js",
-    "dependencyTypes": [
-      "local",
-      "export"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "ladder-imports-no-ranked-contour"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "scripts/ladder/role-sample.ts",
     "to": "src/commands/cost/expect.ts",
     "unresolvedTo": "../../src/commands/cost/expect.js",
@@ -1583,20 +1569,6 @@
     "dependencyTypes": [
       "local",
       "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "policy-imports-nothing-to-its-right"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "scripts/policy/decisions/window-door.ts",
-    "to": "scripts/window/window-requests.ts",
-    "unresolvedTo": "../../window/window-requests.js",
-    "dependencyTypes": [
-      "local",
-      "export"
     ],
     "rule": {
       "severity": "error",

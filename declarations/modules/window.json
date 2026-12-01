@@ -4,7 +4,6 @@
   "paths": [
     "scripts/window/",
     "scripts/conveyor/",
-    "scripts/policy/decisions/window-door.ts",
     "scripts/supervisor/window-subagent-tick.ts",
     "src/commands/board/goal.ts"
   ],
