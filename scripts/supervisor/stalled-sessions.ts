@@ -23,6 +23,7 @@ import { processGit } from '../ports/git.js'
 import { StoredProcessTable } from '../ports/process-table.js'
 import { firstPushAfter, firstReleaseAfter, RoundOverTime, unendedStarts } from './expected-time.js'
 import { beatsOfLease, heartbeatsOfLease } from './heartbeat.js'
+import { minutesSince, withinReviewRound } from './review-round.js'
 import { transcriptActionIn } from './session-view.js'
 import { signal } from './signal-sent.js'
 
@@ -195,8 +196,6 @@ export interface OverTime {
   check: (rounds: readonly LeasedRound[]) => string[]
   roundMinutes?: (round: LeasedRound) => number | null
 }
-
-export const UNMEASURED_REVIEW_ROUND_MS = STALLED_AFTER_MS
 
 export interface StalledSessionPorts {
   cards: CardTransitions
@@ -479,15 +478,11 @@ export class StalledSessions {
   }
 
   private minutesSince(since: string, nowMs: number): number {
-    return Math.floor((nowMs - Date.parse(since)) / 60_000)
-  }
-
-  private reviewRoundMinutes(round: LeasedRound): number {
-    return this.overTime.roundMinutes?.(round) ?? UNMEASURED_REVIEW_ROUND_MS / 60_000
+    return minutesSince(since, nowMs)
   }
 
   private withinReviewRound({ lease, session, leasedAt }: Silence, nowMs: number): boolean {
-    return this.minutesSince(leasedAt, nowMs) <= this.reviewRoundMinutes({ lease, session, leasedAt })
+    return withinReviewRound(leasedAt, nowMs, this.overTime.roundMinutes?.({ lease, session, leasedAt }))
   }
 
   private endReview(silence: Silence, life: SessionLife, nowMs: number): string[] {
