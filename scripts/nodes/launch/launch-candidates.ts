@@ -35,7 +35,7 @@ import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
 import { holderOf, HoldRule, observedDiff, unclearField, withDiff } from './holders.js'
-import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
+import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
 import { StartPick } from './start-pick.js'
@@ -615,16 +615,15 @@ function dependencyHold(life: CardLife, dropped: ReadonlySet<number>, unsatisfie
 }
 
 export function laneHeadHolds(db: DatabaseSync, treeLive: TreeReader = existsSync, now: () => number = Date.now, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive)): LaneHeadHold[] {
-  const view = queuedView(db, treeLive, now(), shared)
-  const dropped = droppedCards(db)
+  const [view, dropped, laneLimit] = [queuedView(db, treeLive, now(), shared), droppedCards(db), lanes()]
   const laned = view.queued.filter(life => life.lane !== null)
-  const heads = new Map<string, CardLife>()
-  for (const life of laned.sort(startOrder(laned))) {
-    if (!heads.has(life.lane!))
-      heads.set(life.lane!, life)
-  }
-  const laneLimit = lanes()
-  return [...heads.values()].map(life => ({ lane: life.lane!, cardId: life.cardId, hold: dependencyHold(life, dropped, view.unsatisfied) ?? holdOf(db, life, view.holds, view.prNumbers, shared, laneLimit, machine) }))
+  const [order, release] = [startOrder(laned), releaseRankOf(db, laned.map(life => life.cardId))]
+  const queue = laned.sort((a, b) => release(a.cardId) - release(b.cardId) || order(a, b)).map(life => ({ life, hold: dependencyHold(life, dropped, view.unsatisfied) ?? holdOf(db, life, view.holds, view.prNumbers, shared, laneLimit, machine) }))
+  return [...new Set(queue.map(each => each.life.lane!))].map((lane) => {
+    const earliest = queue.filter(each => each.life.lane === lane && release(each.life.cardId) === release(queue.find(first => first.life.lane === lane)!.life.cardId))
+    const head = earliest.find(each => each.hold.kind === 'none') ?? earliest[0]!
+    return { lane, cardId: head.life.cardId, hold: head.hold }
+  })
 }
 
 interface RecordedLaneHold {

@@ -119,6 +119,13 @@ export function isLaneName(name: string): boolean {
   return LANE_NAME.test(name)
 }
 
+export const BUS_LANE = /^lane-\d+$/
+const LANE_FOLDER = /^(?:lane|night)(?:-[\w.-]+)?$/
+
+export function isLaneFolder(name: string): boolean {
+  return LANE_FOLDER.test(name)
+}
+
 export function pathsNamedOutside(parked: ParkedTask, text: string): string[] {
   return pathsOutside(parked.task.touches, parked.creates, pathsIn(text)).filter(named => named !== GENERATED_FILES.factory.path)
 }

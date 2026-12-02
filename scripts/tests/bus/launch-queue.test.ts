@@ -5,7 +5,7 @@ import type { StarterPlaces, StarterPorts } from '../../nodes/launch/launch-star
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -24,17 +24,14 @@ import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
-import { parkingLane } from '../../intake/admissions.js'
 import { busCardAdmissions, busCardEvents, busHeldCards } from '../../intake/bus-intake.js'
-import { ARCHIVE_DIR } from '../../intake/card-archive.js'
-import { importJournal, importJournalFile, legacyEventOf } from '../../intake/import.js'
+import { importJournal } from '../../intake/import.js'
 import { busCardBodies } from '../../intake/parking-reads.js'
 import { currentLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { busStarterPorts } from '../../nodes/launch/launch-root.js'
 import { cardCommand, killQuietly, pathTokens, psPgid, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
-import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
 import { LAUNCH_LIMIT_MINUTES, LaunchNode } from '../../nodes/launch/launch-worker.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
@@ -1179,286 +1176,19 @@ describe('launch candidates', () => {
   })
 })
 
-function cardText(cardId: number, depends = '—'): string {
-  return `#${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends ${depends} · blocks —`
-}
-
-function intakeLine(cardId: number, source: string, minute: number, depends?: string): string {
-  return JSON.stringify({ event: 'intake', task: String(cardId), card: cardText(cardId, depends), confirmation: 'auto', corrections: [], bodySha: `body${minute}`, source, ts: `2026-10-10T13:${String(minute).padStart(2, '0')}:00.000Z` })
-}
-
-function moveLine(cardId: number, from: string, to: string, minute: number): string {
-  return JSON.stringify({ event: 'intake-move', task: String(cardId), from, to, bodySha: `body${minute}`, ts: `2026-10-10T13:${String(minute).padStart(2, '0')}:00.000Z` })
-}
-
-function journalBench(starter: CardStarter = new FakeStarter()) {
-  const root = tempRoot()
-  const parking = path.join(root, 'parking')
-  const journal = path.join(root, 'ghosts.jsonl')
-  writeFileSync(journal, '')
-  const lines: string[] = []
-  const bench = launchBench(starter, (db, clock) => () => void importJournalFile(db, journal, parkingLane(parking), clock.now))
-  return {
-    ...bench,
-    parking,
-    park: (cardId: number, lane: string): void => {
-      mkdirSync(path.join(parking, lane), { recursive: true })
-      writeFileSync(path.join(parking, lane, `${cardId}.md`), cardText(cardId))
-    },
-    append: (line: string): string => {
-      lines.push(line)
-      appendFileSync(journal, `${line}\n`)
-      return legacyEventOf(line, lines.length)!.dedupeKey
-    },
-  }
-}
-
-function admittedRows(db: DatabaseSync): Record<string, unknown>[] {
-  return db.prepare(`SELECT ts, actor, card_id, dedupe_key, payload FROM events WHERE type = '${CARD_ADMITTED}' ORDER BY id`).all() as Record<string, unknown>[]
-}
-
 function launchTasks(db: DatabaseSync): Record<string, unknown>[] {
   return db.prepare(`SELECT task_key, state FROM tasks WHERE queue = 'launch' ORDER BY id`).all() as Record<string, unknown>[]
 }
 
-describe('card.admitted from the intake journal', () => {
-  it('an intake admit line in the journal enqueues a launch task with no manual step', () => {
-    const bench = journalBench()
-    bench.park(970, 'lane-q')
-    const line = bench.append(intakeLine(970, 'admit', 1))
+describe('the intake journal admits no card', () => {
+  it('an intake admit line in the journal imports as a legacy line and queues no launch', () => {
+    const bench = launchBench()
+    const line = JSON.stringify({ event: 'intake', task: '970', card: '#970 card-970 [implement/netwatch/S/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: 'body1', source: 'admit', ts: '2026-10-10T13:01:00.000Z' })
+    expect(importJournal(bench.db, line)).toEqual({ imported: 1, present: 0, unreadable: [] })
     bench.tick()
 
-    expect(eventsOf(bench.db, CARD_ADMITTED)).toEqual([{ lane: 'lane-q', depends: [], decision: 'auto', contour: 'cheap', admission: line }])
-    expect(line).toMatch(/^legacy:1:[0-9a-f]{64}$/)
-    expect(launchTasks(bench.db)).toEqual([{ task_key: `launch:970:${line}`, state: 'queued' }])
-    expect(bench.leaseLaunch()).toMatchObject({ taskKey: `launch:970:${line}`, cardId: 970, pr: null, head: null, leaseGen: 1 })
-    bench.close()
-  })
-
-  it('a card queued in its lane now gets exactly one launch task', () => {
-    const bench = journalBench()
-    bench.park(983, 'lane-q')
-    const line = bench.append(intakeLine(983, 'admit', 1))
-    bench.tick()
-    bench.tick()
-
-    expect(launchTasks(bench.db)).toEqual([{ task_key: `launch:983:${line}`, state: 'queued' }])
-    bench.close()
-  })
-
-  it('a replay of the whole journal queues no launch for a closed or archived card', () => {
-    const bench = journalBench()
-    bench.park(984, 'lane-q')
-    bench.park(985, ARCHIVE_DIR)
-    bench.append(intakeLine(984, 'admit', 1))
-    bench.append(intakeLine(985, 'admit', 2))
-    bench.append(intakeLine(986, 'admit', 3))
-    rmSync(path.join(bench.parking, 'lane-q', '984.md'))
-    bench.tick()
-    bench.tick()
-
+    expect(eventsOf(bench.db, CARD_ADMITTED)).toEqual([])
     expect(launchTasks(bench.db)).toEqual([])
-    expect(bench.leaseLaunch()).toBeNull()
-    bench.close()
-  })
-
-  it('a card moved into a lane and admitted, then closed into the archive with no journal line, queues no launch', () => {
-    const bench = journalBench()
-    bench.park(995, 'lane-q')
-    bench.append(moveLine(995, bench.parking, path.join(bench.parking, 'lane-q'), 1))
-    bench.append(intakeLine(995, 'admit', 2))
-    mkdirSync(path.join(bench.parking, ARCHIVE_DIR), { recursive: true })
-    renameSync(path.join(bench.parking, 'lane-q', '995.md'), path.join(bench.parking, ARCHIVE_DIR, '995.md'))
-    bench.tick()
-    bench.tick()
-
-    expect(admittedRows(bench.db)).toEqual([])
-    expect(launchTasks(bench.db)).toEqual([])
-    expect(bench.leaseLaunch()).toBeNull()
-    bench.close()
-  })
-
-  it('a replay of the whole journal queues no launch for a card parked in dropped, sliced or a topic directory', () => {
-    const bench = journalBench()
-    const parked = [[987, 'dropped'], [988, 'sliced'], [989, 'architecture'], [990, 'self-learning'], [991, '2026-10-10-b'], [992, 'night-4'], [993, 'lane-bus-5']] as const
-    for (const [cardId, lane] of parked)
-      bench.park(cardId, lane)
-    parked.forEach(([cardId], index) => bench.append(intakeLine(cardId, 'admit', index + 1)))
-    bench.park(994, 'dropped')
-    bench.append(intakeLine(994, 'admit', 10))
-    bench.append(moveLine(994, path.join(bench.parking, 'lane-q'), path.join(bench.parking, 'dropped'), 11))
-    bench.tick()
-
-    expect(admittedRows(bench.db).map(row => [row.card_id, JSON.parse(String(row.payload)).lane])).toEqual([
-      [991, '2026-10-10-b'],
-      [992, 'night-4'],
-      [993, 'lane-bus-5'],
-    ])
-    expect(launchTasks(bench.db).map(task => String(task.task_key).split(':')[1])).toEqual(['991', '992', '993'])
-    bench.close()
-  })
-
-  it('a card moved through dropped into a lane is admitted only for the lane', () => {
-    const bench = journalBench()
-    bench.park(996, 'lane-q')
-    bench.append(moveLine(996, bench.parking, path.join(bench.parking, 'dropped'), 1))
-    bench.append(moveLine(996, path.join(bench.parking, 'dropped'), path.join(bench.parking, 'lane-q'), 2))
-    bench.tick()
-
-    expect(admittedRows(bench.db).map(row => JSON.parse(String(row.payload)).lane)).toEqual(['lane-q'])
-    bench.close()
-  })
-
-  it('after card.stopped and after a withdrawal the next legacy card does not join the launch queue', () => {
-    const bench = journalBench()
-    for (const [cardId, minute] of [[990, 1], [991, 2]] as const) {
-      bench.park(cardId, 'lane-q')
-      bench.append(intakeLine(cardId, 'admit', minute))
-    }
-    bench.tick()
-    expect(launchTasks(bench.db).map(task => task.state)).toEqual(['queued'])
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 74, text: 'allow-live launch', cards: [] })
-    withdrawLegacyLaunchTasks(bench.db, bench.clock.now().toISOString())
-    bench.tick()
-    expect(launchTasks(bench.db).map(task => task.state)).toEqual(['withdrawn'])
-
-    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STOPPED, actor: 'policy', cardId: 990, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:990`, payload: { reason: 'fault' }, legacy: false })
-    bench.tick()
-    expect(launchTasks(bench.db).map(task => task.state)).toEqual(['withdrawn'])
-
-    bench.park(992, 'lane-q')
-    const fresh = bench.append(intakeLine(992, 'admit', 3))
-    bench.tick()
-    expect(launchTasks(bench.db).map(task => task.task_key)).toEqual([expect.stringMatching(/^launch:990:/), `launch:992:${fresh}`])
-    bench.close()
-  })
-
-  it('a second admit after the card fell enqueues a new launch', () => {
-    const starter = new FakeStarter()
-    const bench = journalBench(starter)
-    bench.park(971, 'lane-q')
-    const first = bench.append(intakeLine(971, 'admit', 1))
-    bench.tick()
-    expect(bench.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'started', taskKey: `launch:971:${first}` })
-
-    const again = bench.append(intakeLine(971, 'admit', 2))
-    bench.tick()
-    expect(launchTasks(bench.db)).toEqual([{ task_key: `launch:971:${first}`, state: 'completed' }])
-
-    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STOPPED, actor: 'policy', cardId: 971, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:971`, payload: { reason: 'fault' }, legacy: false })
-    const third = bench.append(intakeLine(971, 'admit', 3))
-    bench.tick()
-    expect(launchTasks(bench.db)).toEqual([
-      { task_key: `launch:971:${first}`, state: 'completed' },
-      { task_key: `launch:971:${third}`, state: 'queued' },
-    ])
-    expect(third).not.toBe(again)
-    expect(bench.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'started', taskKey: `launch:971:${third}` })
-    expect(starter.starts).toEqual([{ cardId: 971, lane: 'lane-q' }, { cardId: 971, lane: 'lane-q' }])
-    bench.close()
-  })
-
-  it('a second admit after the card fell enqueues a new launch even after its task:start path line was imported', () => {
-    const starter = new FakeStarter()
-    const bench = journalBench(starter)
-    bench.park(974, 'lane-q')
-    const first = bench.append(intakeLine(974, 'admit', 1))
-    bench.tick()
-    expect(bench.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'started', taskKey: `launch:974:${first}` })
-    bench.append(JSON.stringify({ event: 'path', task: '974', path: 'cheap', started: '2026-10-10T13:01:30.000Z', worktree: '/tmp/mc-974', branch: 'feat/card-974', card: cardText(974), ts: '2026-10-10T13:01:30.000Z' }))
-    bench.tick()
-
-    appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STOPPED, actor: 'policy', cardId: 974, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:974`, payload: { reason: 'fault' }, legacy: false })
-    const again = bench.append(intakeLine(974, 'admit', 2))
-    bench.tick()
-    expect(launchTasks(bench.db)).toEqual([
-      { task_key: `launch:974:${first}`, state: 'completed' },
-      { task_key: `launch:974:${again}`, state: 'queued' },
-    ])
-    expect(bench.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'started', taskKey: `launch:974:${again}` })
-    expect(starter.starts).toEqual([{ cardId: 974, lane: 'lane-q' }, { cardId: 974, lane: 'lane-q' }])
-    bench.close()
-  })
-
-  it('an admit line and its task:start path line imported in one tick offer no launch', () => {
-    const bench = journalBench()
-    bench.park(979, 'lane-q')
-    bench.append(intakeLine(979, 'admit', 1))
-    bench.append(JSON.stringify({ event: 'path', task: '979', path: 'cheap', started: '2026-10-10T13:01:30.000Z', worktree: '/tmp/mc-979', branch: 'feat/card-979', card: cardText(979), ts: '2026-10-10T13:01:30.000Z' }))
-    bench.tick()
-
-    expect(admittedRows(bench.db)).toHaveLength(1)
-    expect(launchTasks(bench.db)).toEqual([])
-    expect(bench.leaseLaunch()).toBeNull()
-    bench.close()
-  })
-
-  it('a redelivered admit line enqueues no second launch task', () => {
-    const bench = journalBench()
-    bench.park(972, 'lane-q')
-    const line = bench.append(intakeLine(972, 'admit', 1))
-    bench.tick()
-    bench.tick()
-    expect(importJournal(bench.db, readFileSync(path.join(path.dirname(bench.parking), 'ghosts.jsonl'), 'utf8'), parkingLane(bench.parking), bench.clock.now)).toMatchObject({ imported: 0, admitted: 0 })
-    bench.tick()
-
-    expect(admittedRows(bench.db)).toHaveLength(1)
-    expect(launchTasks(bench.db)).toEqual([{ task_key: `launch:972:${line}`, state: 'queued' }])
-    expect(bench.launch(bench.leaseLaunch()!)).toMatchObject({ kind: 'started' })
-    bench.tick()
-    expect(launchTasks(bench.db)).toEqual([{ task_key: `launch:972:${line}`, state: 'completed' }])
-    bench.close()
-  })
-
-  it('a replay of the journal yields the same card.admitted events', () => {
-    const root = tempRoot()
-    const parking = path.join(root, 'parking')
-    for (const [cardId, lane] of [[973, 'lane-a'], [974, 'lane-b']] as const) {
-      mkdirSync(path.join(parking, lane), { recursive: true })
-      writeFileSync(path.join(parking, lane, `${cardId}.md`), cardText(cardId))
-    }
-    const journal = [
-      intakeLine(973, 'admit', 1, '#900'),
-      moveLine(973, path.join(parking, 'lane-a'), path.join(parking, 'lane-c'), 2),
-      intakeLine(973, 'admit', 3, '#900'),
-      intakeLine(974, 'admit', 4),
-      intakeLine(974, 'amend', 5),
-    ].join('\n')
-    const clock = () => new Date('2026-10-10T15:00:00.000Z')
-    const first = openBus(path.join(root, 'first.db'))
-    const second = openBus(path.join(root, 'second.db'))
-    importJournal(first, journal, parkingLane(parking), clock)
-    importJournal(second, journal, parkingLane(parking), clock)
-    const recorded = admittedRows(first)
-
-    expect(recorded.map(row => [row.card_id, JSON.parse(String(row.payload)).lane, JSON.parse(String(row.payload)).depends])).toEqual([
-      [973, 'lane-a', [900]],
-      [973, 'lane-c', [900]],
-      [973, 'lane-c', [900]],
-      [974, 'lane-b', []],
-    ])
-    expect(recorded.every(row => row.actor === 'reducer')).toBe(true)
-    expect(admittedRows(second)).toEqual(recorded)
-
-    renameSync(path.join(parking, 'lane-b'), path.join(parking, 'lane-z'))
-    importJournal(first, journal, parkingLane(parking), () => new Date('2026-10-11T00:00:00.000Z'))
-    expect(admittedRows(first)).toEqual(recorded)
-    first.close()
-    second.close()
-  })
-
-  it('an intake amend line produces no card.admitted and no launch', () => {
-    const bench = journalBench()
-    bench.park(975, 'lane-q')
-    bench.append(intakeLine(975, 'amend', 1))
-    bench.append(JSON.stringify({ event: 'intake', task: '975', card: cardText(975), source: 'retell', ts: '2026-10-10T13:02:00.000Z' }))
-    bench.append(JSON.stringify({ event: 'intake', task: '975', card: cardText(975), ts: '2026-10-10T13:03:00.000Z' }))
-    bench.tick()
-    bench.tick()
-
-    expect(admittedRows(bench.db)).toEqual([])
-    expect(launchTasks(bench.db)).toEqual([])
-    expect(bench.leaseLaunch()).toBeNull()
     bench.close()
   })
 })

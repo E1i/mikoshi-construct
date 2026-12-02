@@ -65,8 +65,9 @@ describe('lanes leave intake and the card body', () => {
       const ports = busIntakePorts(w.db, 'by-hand')
       const moved = runMove({ move: `#${PARENT}`, to: 'lane-3', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events: ports.cardEvents, admissions: ports.cardAdmissions }, () => AT)
       expect(moved).toMatchObject({ status: 'moved', event: CARD_MOVED })
-      expect(payloads(w, CARD_ADMITTED)).toHaveLength(3)
-      expect([...payloads(w, CARD_ADMITTED), ...payloads(w, CARD_MOVED)].filter(payload => 'lane' in payload)).toEqual([])
+      expect(payloads(w, CARD_ADMITTED)).toHaveLength(2)
+      expect(payloads(w, CARD_ADMITTED).filter(payload => 'lane' in payload)).toEqual([])
+      expect(payloads(w, CARD_MOVED)).toEqual([{ lane: 'lane-3' }])
       expect(payloads(w, LANE_ASSIGNED)).toEqual([])
     }
     finally {

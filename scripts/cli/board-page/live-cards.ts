@@ -27,8 +27,39 @@ export function uiReading(): string {
   return `<span>${PLAIN_LORE.boardHeaderReadings.ui} <b>${BOARD_UI_VERSION}</b></span>`
 }
 
-export function warningsStrip(items: readonly string[]): string {
-  return items.length === 0 ? '' : `<section class="warning-strip bevel" aria-label="Warnings"><button type="button" class="lbl" data-warnings-toggle aria-expanded="true">warnings<span class="warning-count">${items.length}</span></button>${items.join('')}</section>`
+type WaitsTabName = 'you' | 'miko' | 'warn'
+export const WAITS_FOLD = 'fold'
+export const WAITS_RADIO_NAME = 'waits-tab'
+
+export interface WaitsTab {
+  tab: WaitsTabName
+  label: string
+  items: readonly string[]
+}
+
+function waitsRadioId(tab: string): string {
+  return `${WAITS_RADIO_NAME}-${tab}`
+}
+
+function waitsRadio(tab: string, className: string, checked: boolean): string {
+  return `<input class="vh ${className}" id="${waitsRadioId(tab)}" type="radio" name="${WAITS_RADIO_NAME}" data-waits-tab="${tab}"${checked ? ' checked' : ''}>`
+}
+
+function waitsTabLabel(target: string, role: string, { label, items }: WaitsTab): string {
+  return `<label for="${waitsRadioId(target)}" class="${role}"><span class="l">${label}<span class="n">${items.length}</span></span></label>`
+}
+
+function waitsTabHead(tab: WaitsTab, checked: boolean): string {
+  return `<span class="wtab" data-tab="${tab.tab}">${waitsRadio(tab.tab, `wtab-${tab.tab}`, checked)}${waitsTabLabel(tab.tab, 'to-open', tab)}${waitsTabLabel(WAITS_FOLD, 'to-fold', tab)}</span>`
+}
+
+export function waitsBlock(tabs: readonly WaitsTab[]): string {
+  const shown = tabs.filter(tab => tab.items.length > 0)
+  if (shown.length === 0)
+    return ''
+  const heads = shown.map((tab, at) => waitsTabHead(tab, at === 0)).join('')
+  const panes = shown.map(tab => `<div class="wpane" data-tab="${tab.tab}">${tab.items.join('')}</div>`).join('')
+  return `<section class="waits-block bevel wA" aria-label="Waits"><div class="wtabs">${heads}${waitsRadio(WAITS_FOLD, 'wfold-r', false)}</div>${panes}</section>`
 }
 
 export function cappedCell(inner: string): string {

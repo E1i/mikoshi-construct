@@ -42,10 +42,10 @@ function rows(db: ReturnType<typeof openBus>): Record<string, unknown>[] {
 describe('the one-time journal import', () => {
   it('the journal imports once as legacy events and a second import adds nothing', () => {
     const db = openBus(path.join(newRoot(), 'bus.db'))
-    expect(importJournal(db, JOURNAL)).toEqual({ imported: 6, present: 0, unreadable: [7], admitted: 0 })
+    expect(importJournal(db, JOURNAL)).toEqual({ imported: 6, present: 0, unreadable: [7] })
     const first = db.prepare('SELECT * FROM events ORDER BY id').all()
     expect(first.every(row => row.legacy === 1 && row.actor === null)).toBe(true)
-    expect(importJournal(db, JOURNAL)).toEqual({ imported: 0, present: 6, unreadable: [7], admitted: 0 })
+    expect(importJournal(db, JOURNAL)).toEqual({ imported: 0, present: 6, unreadable: [7] })
     expect(db.prepare('SELECT * FROM events ORDER BY id').all()).toEqual(first)
     db.close()
   })
@@ -54,7 +54,7 @@ describe('the one-time journal import', () => {
     const db = openBus(path.join(newRoot(), 'bus.db'))
     importJournal(db, JOURNAL)
     const grown = `${JOURNAL}${JSON.stringify({ event: 'note', text: 'prose' })}\n`
-    expect(importJournal(db, grown)).toEqual({ imported: 1, present: 6, unreadable: [7], admitted: 0 })
+    expect(importJournal(db, grown)).toEqual({ imported: 1, present: 6, unreadable: [7] })
     db.close()
   })
 
@@ -101,7 +101,7 @@ describe('the tick after the one-time import', () => {
     vi.stubEnv(HANDOFF_DIR_VARIABLE, root)
     const busPath = path.join(root, 'bus.db')
     const db = openBus(busPath)
-    expect(importJournalFile(db, journal, () => null)).toMatchObject({ imported: 6 })
+    expect(importJournalFile(db, journal)).toMatchObject({ imported: 6 })
     appendFileSync(journal, `${JSON.stringify({ event: 'merge', task: '682', pr: 691, commit: 'c0ffee', ts: '2026-10-04T11:00:00.000Z' })}\n`)
     const clock = new Clock()
     const { busTick } = composeBusTick(db, busPath, new FakeGitHub().client, () => ({ status: 201, headers: {}, body: null }), clock.now, root)
