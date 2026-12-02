@@ -15,6 +15,7 @@ import { failTask, leaseQueued } from '../../core/lease.js'
 import { keyOf, queueTask } from '../../core/queue.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, osDescendants, realReviewStart, recordReviewSessionBegan, REVIEW_CEILING_MS, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
@@ -78,7 +79,7 @@ function reasonsOf(db: DatabaseSync, type: string, field: string): string[] {
 describe('a review lease names its reviewer session from its start', () => {
   it('a started and live reviewer is never reported as having no live process, and its over_time alarm reads its transcript', () => {
     const { db, lease } = busWithReview()
-    expect(recordReviewSessionBegan(db, at(0), lease, REVIEWER)).toBe(true)
+    expect(recordReviewSessionBegan(db, at(0), lease, REVIEWER, { ...UNREAD_GAUGES })).toBe(true)
 
     sweep(db, 'live')
 

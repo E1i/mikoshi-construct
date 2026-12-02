@@ -476,6 +476,7 @@
     "scripts/tests/bus/green-gate-by-tree.test.ts",
     "scripts/tests/bus/growth-asked-once-across-nodes.test.ts",
     "scripts/tests/bus/head-poll.test.ts",
+    "scripts/tests/bus/heartbeat-model-and-spend.test.ts",
     "scripts/tests/bus/heartbeat.test.ts",
     "scripts/tests/bus/held-card-pr-holds-no-files.test.ts",
     "scripts/tests/bus/held-stop-generated-twin.test.ts",
