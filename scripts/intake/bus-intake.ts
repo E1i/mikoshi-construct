@@ -5,11 +5,9 @@ import type { CardAdmissionsPort, CardEventPort, RecordedIntake } from '../../sr
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { CreatesOwnerRefusal, ModuleDeclaration } from '../core/declarations.js'
 import type { EventSlice } from '../ports/bus-read.js'
-import { existsSync, readFileSync } from 'node:fs'
-import path from 'node:path'
+import { existsSync } from 'node:fs'
 import { pastCardOf } from '../../src/card/complexity.js'
 import { parseParkingFile } from '../../src/card/parking.js'
-import { textSha } from '../../src/card/text-sha.js'
 import { PLAN_FIELD } from '../../src/commands/intake/check.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { busCardReads } from '../core/bus-readings.js'
@@ -82,31 +80,6 @@ export function busCardAdmissions(db: DatabaseSync): CardAdmissionsPort {
       return null
     const text = admittedBodyText(BUS_CONTRACT, db, cardId)
     return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(db, cardId))
-  }
-}
-
-function parkedText(to: string, cardId: number): string | null {
-  const file = path.join(to, `${cardId}.md`)
-  return existsSync(file) ? readFileSync(file, 'utf8') : null
-}
-
-function admissionOfMove(db: DatabaseSync, move: CardEvent): CardEvent | null {
-  const { to } = move.payload
-  if (typeof to !== 'string')
-    return null
-  const text = admittedBodyText(BUS_CONTRACT, db, move.cardId) ?? parkedText(to, move.cardId)
-  if (text === null)
-    return null
-  const parsed = parseParkingFile(`${move.cardId}.md`, text)
-  if (parsed.kind === 'refused')
-    return null
-  const { card } = parsed.parked.task
-  return {
-    type: CARD_ADMITTED,
-    cardId: move.cardId,
-    ts: move.ts,
-    dedupeKey: `${CARD_ADMITTED}:${move.dedupeKey}`,
-    payload: { card: card.line, depends: card.depends, decision: card.decision, contour: card.contour, moved: move.dedupeKey, text, textSha: textSha(text) },
   }
 }
 
@@ -216,9 +189,6 @@ export function busCardEvents(db: DatabaseSync, session: string = SESSION_BY_HAN
       throw new Error(`Refused: #${event.cardId} has no card.admitted in the bus, so the bus cannot hold its move; admit it first. Nothing was moved.`)
     appendCardEvent(BUS_CONTRACT, db, actor, laid(db, event))
     registerPlan(db, event, release)
-    const admitted = event.type === CARD_MOVED ? admissionOfMove(db, event) : null
-    if (admitted !== null)
-      appendCardEvent(BUS_CONTRACT, db, actor, admitted)
   }
   const recordAll = (events: readonly CardEvent[]): void => {
     if (events.some(event => event.type === CARD_ADMITTED))

@@ -17,6 +17,7 @@ import { busProjections } from '../../supervisor/composition.js'
 const TS = '2026-11-06T10:00:00.000Z'
 const LAUNCH_ACTOR = 'worker:launch:s1'
 const HEAD = 'c'.repeat(40)
+const MOVED_LANES = 2
 const roots: string[] = []
 
 afterEach(() => {
@@ -50,7 +51,7 @@ class Bench {
   }
 
   move(id: number, lane: string): this {
-    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { from: null, to: path.join(this.root, lane), bodySha: 'moved' } })
+    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { lane } })
     assignMovedLane(this.db, id, lane, this.lanes, TS, LAUNCH_ACTOR)
     layLanes(this.db, this.lanes, TS, LAUNCH_ACTOR, id)
     reduce(this.db, 'pending', busProjections())
@@ -59,7 +60,7 @@ class Bench {
 
   moveByIntake(id: number, lane: string): this {
     this.intakeMoves += 1
-    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}:intake:${this.intakeMoves}`, payload: { from: null, to: path.join(this.root, lane), bodySha: 'moved' } })
+    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}:intake:${this.intakeMoves}`, payload: { lane } })
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -296,5 +297,89 @@ describe('what a move or an amend leaves in place', () => {
     expect([bench.lane(1), bench.lane(5), bench.lane(6), bench.lane(7), bench.lane(2)]).toEqual(['lane-1', 'lane-2', 'lane-2', 'lane-3', 'lane-1'])
     bench.admit(2, 'src/b.ts', [5])
     expect([bench.lane(2), bench.reason(2)]).toEqual(['lane-2', 'chain'])
+  })
+})
+
+class OwnerMoves {
+  readonly db: DatabaseSync
+  private moves = 0
+
+  constructor() {
+    const root = mkdtempSync(path.join(tmpdir(), 'moved-card-'))
+    roots.push(root)
+    this.db = openBus(path.join(root, 'bus.db'))
+  }
+
+  admit(id: number, touches: string): this {
+    const text = cardText(id, touches, [])
+    busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
+    return this.tick()
+  }
+
+  start(id: number): this {
+    appendEvent(this.db, { ts: TS, type: CARD_STARTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${id}`, payload: {}, legacy: false })
+    reduce(this.db, 'pending', busProjections())
+    return this
+  }
+
+  move(id: number, lane: string): this {
+    this.moves += 1
+    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}:${this.moves}`, payload: { lane } })
+    reduce(this.db, 'pending', busProjections())
+    return this
+  }
+
+  recompute(id: number, lane: string): this {
+    appendEvent(this.db, { ts: TS, type: LANE_ASSIGNED, actor: 'worker:launch:s1', cardId: id, pr: null, head: null, dedupeKey: `recompute:${id}:${lane}`, payload: { lane, reason: 'reflowed', after: [], lanes: MOVED_LANES }, legacy: false })
+    return this
+  }
+
+  tick(): this {
+    layLanes(this.db, MOVED_LANES, TS, 'worker:launch:s1')
+    reduce(this.db, 'pending', busProjections())
+    return this
+  }
+
+  lane(id: number): string | null {
+    return currentLane(this.db, id)
+  }
+
+  reason(id: number): unknown {
+    return latestAssignment(this.db, id)?.reason
+  }
+
+  launchable(): number[] {
+    return launchCandidates(this.db, () => false, undefined, undefined, undefined, () => MOVED_LANES).map(candidate => candidate.cardId)
+  }
+}
+
+function chainedBehindARunningCard(): OwnerMoves {
+  return new OwnerMoves().admit(1, 'src/a.ts').start(1).admit(5, 'src/y.ts').admit(2, 'src/b.ts')
+}
+
+describe('a card the owner moved launches from its new lane on the next tick', () => {
+  it('a card behind a running card in lane-1 is no launch candidate until the owner moves it', () => {
+    const bench = chainedBehindARunningCard()
+    expect([bench.lane(1), bench.lane(5), bench.lane(2)]).toEqual(['lane-1', 'lane-2', 'lane-1'])
+    expect(bench.launchable()).not.toContain(2)
+  })
+
+  it('card.moved {lane} alone puts the card in that lane on the next tick, and launch takes it from there', () => {
+    const bench = chainedBehindARunningCard().move(2, 'lane-2').tick()
+    expect([bench.lane(2), bench.reason(2)]).toEqual(['lane-2', 'moved'])
+    expect(bench.launchable()).toContain(2)
+  })
+
+  it('a later recompute does not take the move away: the next tick puts the card back where the owner moved it', () => {
+    const bench = chainedBehindARunningCard().move(2, 'lane-2').tick().recompute(2, 'lane-1')
+    expect(bench.lane(2)).toBe('lane-1')
+    bench.tick()
+    expect([bench.lane(2), bench.reason(2)]).toEqual(['lane-2', 'moved'])
+    expect(bench.launchable()).toContain(2)
+  })
+
+  it('the move holds across further ticks of reflow and rechain', () => {
+    const bench = chainedBehindARunningCard().move(2, 'lane-2').tick().tick().tick()
+    expect([bench.lane(2), bench.reason(2)]).toEqual(['lane-2', 'moved'])
   })
 })

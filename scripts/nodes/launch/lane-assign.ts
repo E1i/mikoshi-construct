@@ -17,10 +17,10 @@ import { cardBodyText } from '../../core/card-bodies.js'
 import { cardsWithAState, openWaitPrsOf } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { BY_CARD, events, lastPer, latest } from '../../core/events-query.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, OPEN_PLAN, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, OPEN_PLAN, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
 import { prOf } from '../../core/identifiers.js'
 import { effectivePaths, orderDeclarationsAt } from '../../core/order/overlap.js'
-import { plans } from '../../core/plan-readings.js'
+import { plans, releases } from '../../core/plan-readings.js'
 import * as prs from '../../core/pr-readings.js'
 import { all as allTasks } from '../../core/tasks-query.js'
 import { processGit } from '../../ports/git.js'
@@ -228,6 +228,12 @@ function releaseOrder(cards: readonly LaneCard[]): Precedes {
   const rankOf = (cardId: number): number => Math.min(ownRanks.get(cardId) ?? PRIORITIES.length, ...[...blocked.get(cardId) ?? []].map(each => ownRanks.get(each) ?? PRIORITIES.length))
   const before = (first: LaneCard, then: LaneCard): boolean => (blocked.get(first.cardId)?.has(then.cardId) ?? false) || rankOf(first.cardId) < rankOf(then.cardId)
   return (first, then) => then.started !== true && before(first, then) && !before(then, first)
+}
+
+export function releaseRankOf(db: DatabaseSync, cardIds: readonly number[]): (cardId: number) => number {
+  const of = new Map(cardIds.map(cardId => [cardId, releases.ofCard(db, cardId)]))
+  const named = [...new Set([...of.values()].filter(release => release !== null))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+  return cardId => named.includes(of.get(cardId) ?? '') ? named.indexOf(of.get(cardId)!) : named.length
 }
 
 function chainChoice(card: LaneCard, chained: readonly LiveLane[], current: string | null, precedes: Precedes): LaneChoice {
@@ -467,22 +473,19 @@ export function assignMovedLane(db: DatabaseSync, cardId: number, lane: string, 
   return admission !== null && assign(db, cardId, admission, { lane, reason: 'moved', after: [] }, count, ts, actor)
 }
 
-function movedLane(to: unknown): string | null {
-  return typeof to === 'string' && to.trim() !== '' ? path.basename(to.trim()) : null
+export function movedLaneOf(db: DatabaseSync, cardId: number): string | null {
+  const move = latest(db, { card: cardId, types: [CARD_MOVED] })
+  const lane = move?.data?.lane
+  const since = latest(db, { card: cardId, types: [CARD_ADMITTED, CARD_DEFERRED] })?.id ?? 0
+  return move !== undefined && move !== null && move.id > since && typeof lane === 'string' && CHAIN_LANE.test(lane) ? lane : null
 }
 
 function applyMoves(db: DatabaseSync, count: number, ts: string, actor: string): number {
-  const moves = new Map(lastPer(db, BY_CARD, { types: [CARD_MOVED], withCard: true }).map(row => [row.card_id!, row]))
-  let applied = 0
-  for (const row of liveRows(db).filter(each => each.state !== DEFERRED_CARD)) {
-    const move = moves.get(row.card_id)
-    const lane = movedLane(move?.data?.to)
-    if (move === undefined || lane === null || !withinCount(lane, count) || move.id < (latestAssignment(db, row.card_id)?.id ?? 0))
-      continue
-    if (assignMovedLane(db, row.card_id, lane, count, ts, actor))
-      applied += 1
-  }
-  return applied
+  return liveRows(db).filter(row => row.state !== DEFERRED_CARD).filter((row) => {
+    const lane = movedLaneOf(db, row.card_id)
+    const assigned = latestAssignment(db, row.card_id)
+    return lane !== null && withinCount(lane, count) && (currentLane(db, row.card_id) !== lane || assigned?.reason !== 'moved') && assignMovedLane(db, row.card_id, lane, count, ts, actor)
+  }).length
 }
 
 export function layOutLanes(db: DatabaseSync, count: number, ts: string, actor: string, shared: readonly string[]): number {
@@ -687,7 +690,7 @@ export function relayAmended(db: DatabaseSync, cardId: number, count: number, ts
 
 function relayOne(db: DatabaseSync, row: AdmittedRow, stalled: ReadonlySet<number>, count: number, ts: string, actor: string, shared: readonly string[]): boolean {
   const current = currentLane(db, row.card_id)
-  if (!NOT_STARTED_STATES.includes(row.state))
+  if (!NOT_STARTED_STATES.includes(row.state) || movedLaneOf(db, row.card_id) !== null)
     return false
   const card = laneCardOf(db, row.card_id)
   const live = launchableLanes(db)

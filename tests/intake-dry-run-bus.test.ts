@@ -117,10 +117,10 @@ describe('construct intake --dry-run sees the cards the write would see', () => 
       const { file, ports } = admittedInTheBus(w, db)
       const before = allEvents(db)
       const result = runMove({ move: '#80', to: 'lane-3', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, dryRun: true, events: ports.cardEvents, admissions: ports.cardAdmissions })
-      expect(result).toMatchObject({ status: 'dryRun', from: file })
+      expect(result).toMatchObject({ status: 'dryRun', from: '#80', to: 'lane-3' })
       const lines: string[] = []
       expect(printMove(createUi(resolveTheme({ plain: true }), line => lines.push(line)), result)).toBe(INTAKE_EXIT.dryRun)
-      expect(lines.join('\n')).toContain(path.join(w.parking, 'lane-3', '80.md'))
+      expect(lines.join('\n')).toContain('#80 -> lane-3 (card.moved)')
       expect(lines.join('\n')).toContain(PLAIN_LORE.intakeDryRun(w.parking))
       expect(allEvents(db)).toEqual(before)
       expect(existsSync(file)).toBe(true)
@@ -139,7 +139,7 @@ describe('construct intake --dry-run sees the cards the write would see', () => 
       rmSync(file)
       const before = allEvents(db)
       const result = runMove({ move: '#80', to: 'lane-3', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, dryRun: true, events: ports.cardEvents, admissions: ports.cardAdmissions })
-      expect(result).toMatchObject({ status: 'dryRun', from: '#80', to: path.join(w.parking, 'lane-3') })
+      expect(result).toMatchObject({ status: 'dryRun', from: '#80', to: 'lane-3' })
       expect(allEvents(db)).toEqual(before)
       expect(existsSync(path.join(w.parking, 'lane-3'))).toBe(false)
     }

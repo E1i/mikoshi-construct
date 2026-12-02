@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs'
 import path from 'node:path'
-import { isLane, LANE_FILE } from './lane-json.js'
+import { isLaneFolder } from '../../src/card/grammar.js'
 
 export const ARCHIVE_DIR = 'archive'
 
@@ -13,10 +13,10 @@ export function archivedCardFile(parking: string, cardId: number): string {
 export function parkedCardFile(parking: string, cardId: number): string | undefined {
   if (!existsSync(parking))
     return undefined
-  const lanes = readdirSync(parking, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && entry.name !== ARCHIVE_DIR)
+  const folders = readdirSync(parking, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && entry.name !== ARCHIVE_DIR && !isLaneFolder(entry.name))
     .map(entry => path.join(parking, entry.name))
-  return [parking, ...lanes].map(dir => path.join(dir, `${cardId}.md`)).find(file => existsSync(file))
+  return [parking, ...folders].map(dir => path.join(dir, `${cardId}.md`)).find(file => existsSync(file))
 }
 
 export function archiveCardFile(parking: string, cardId: number): CardFileStep {
@@ -28,11 +28,5 @@ export function archiveCardFile(parking: string, cardId: number): CardFileStep {
     return 'absent'
   mkdirSync(path.dirname(archived), { recursive: true })
   renameSync(parked, archived)
-  removeEmptyLane(path.dirname(parked))
   return 'moved'
-}
-
-function removeEmptyLane(dir: string): void {
-  if (isLane(dir) && readdirSync(dir).every(name => name === LANE_FILE))
-    rmSync(dir, { recursive: true })
 }

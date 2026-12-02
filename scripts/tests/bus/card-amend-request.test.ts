@@ -63,7 +63,7 @@ function admitted(w: World, id: number, text: string = body(id)): void {
 
 function inLane(w: World, id: number): void {
   admitted(w, id)
-  busCardEvents(w.db)({ type: CARD_MOVED, cardId: id, ts: NOW.toISOString(), dedupeKey: `${CARD_MOVED}:${id}:test`, payload: { to: path.join(w.root, LANE) } })
+  busCardEvents(w.db)({ type: CARD_MOVED, cardId: id, ts: NOW.toISOString(), dedupeKey: `${CARD_MOVED}:${id}:test`, payload: { lane: LANE } })
   reduce(w.db, 'pending', busProjections())
 }
 

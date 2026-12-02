@@ -3,7 +3,7 @@
   const dialog = document.getElementById(names.drill)
   const content = document.getElementById(names.drillContent)
   const scroller = document.getElementById(names.backlogScroll)
-  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, warningsCollapsed: false }
+  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, waitsTab: '' }
   let written = document.body.dataset.written
   let period = Number(document.body.dataset.tickMs)
   let due = null
@@ -31,21 +31,23 @@
       view.agents = stored.agents
     if (stored.folds !== null && typeof stored.folds === 'object')
       view.folds = stored.folds
-    if (typeof stored.warningsCollapsed === 'boolean')
-      view.warningsCollapsed = stored.warningsCollapsed
+    if (typeof stored.waitsTab === 'string')
+      view.waitsTab = stored.waitsTab
   }
   catch {}
-  const stampWarnings = () => {
-    document.querySelectorAll('[data-warnings-toggle]').forEach((toggle) => {
-      if (toggle.dataset && toggle.dataset.warningsToggle !== undefined)
-        toggle.setAttribute('aria-expanded', view.warningsCollapsed ? 'false' : 'true')
+  const stampWaits = () => {
+    document.querySelectorAll('[data-waits-tab]').forEach((radio) => {
+      if (view.waitsTab !== '' && radio.dataset.waitsTab === view.waitsTab)
+        radio.checked = true
     })
   }
-  const toggleWarnings = () => {
-    view.warningsCollapsed = !view.warningsCollapsed
-    stampWarnings()
+  document.addEventListener('change', (event) => {
+    const radio = event.target.closest && event.target.closest('[data-waits-tab]')
+    if (!radio || !radio.checked)
+      return
+    view.waitsTab = radio.dataset.waitsTab
     save()
-  }
+  })
   let boardFilters = null
   const showFilter = (hash) => {
     const backlog = document.getElementById(names.backlog)
@@ -234,10 +236,6 @@
     const fold = event.target.closest && event.target.closest('[data-fold]')
     if (fold) {
       toggleFold(fold.dataset.fold)
-      return
-    }
-    if (event.target.closest && event.target.closest('[data-warnings-toggle]')) {
-      toggleWarnings()
       return
     }
     if (event.target.closest && event.target.closest('[data-pull]')) {
@@ -573,7 +571,7 @@
       icon.setAttribute('href', board.alarms.length > 0 ? names.icon.alarm : names.icon.calm)
     stampAgents()
     stampFolds()
-    stampWarnings()
+    stampWaits()
     showDaemon()
     countLoad()
     if (restored)
@@ -742,7 +740,7 @@
     }, delay)
   }
   stampFolds()
-  stampWarnings()
+  stampWaits()
   countLoad()
   if (shell)
     update()

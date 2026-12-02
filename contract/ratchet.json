@@ -43,7 +43,7 @@
   "law-gaps:Z9:answer": 1,
   "law-gaps:Z9:launch": 1,
   "lines-scope:non-test-code-in-scripts-and-src": 1,
-  "lines:scripts/cli/board-page.ts": 1193,
+  "lines:scripts/cli/board-page.ts": 1189,
   "lines:scripts/construct/browser-lab.mjs": 809,
   "lines:scripts/supervisor/supervisor.ts": 1000,
   "lines:src/ui/lore.ts": 1328,

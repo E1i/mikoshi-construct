@@ -48,7 +48,7 @@ class Bench {
   }
 
   move(id: number, lane: string): this {
-    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { from: null, to: path.join(this.root, lane), bodySha: 'moved' } })
+    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: TS, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { lane } })
     assignMovedLane(this.db, id, lane, this.lanes, TS, LAUNCH_ACTOR)
     layLanes(this.db, this.lanes, TS, LAUNCH_ACTOR, id)
     reduce(this.db, 'pending', busProjections())

@@ -19,7 +19,7 @@ import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { decisionCommand, InMemoryDecisions } from '../../../scripts/policy/decisions/decisions.js'
 import { createdPaths, OWNER_MERGES } from '../../../scripts/policy/touch-scope.js'
 import { endedCards } from '../../card/closed.js'
-import { ADMIT_SOURCE, cardLine, isLaneName, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
+import { ADMIT_SOURCE, cardLine, parseCard, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { priorityLineOf, withKeptPriority } from '../../card/text-sha.js'
 import { isWitnessFieldLine, renderedWitness, runsFieldLine, runsFieldOf, witnessesOf, witnessFieldsOf, witnessText } from '../../card/witness-fields.js'
@@ -40,11 +40,6 @@ const BLOCKS_SEPARATOR = ' · blocks '
 const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
 export const CARD_HEADER = 'card: '
 const RUNS_HEADER = 'runs: ['
-export function laneOf(root: string, dir: string): string | null {
-  const name = path.basename(dir)
-  return path.dirname(path.resolve(dir)) === path.resolve(root) && isLaneName(name) ? name : null
-}
-
 export const AMEND_SOURCE = 'amend'
 
 type AdmitSource = typeof ADMIT_SOURCE | typeof AMEND_SOURCE
@@ -564,7 +559,7 @@ function parkedFilesUnder(root: string): string[] {
   return parkingTree(root).flatMap(dir => readdirSync(dir, { withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => entry.name))
 }
 
-function parkedAcrossLanes(file: string, root: string): string[] {
+function parkedBeside(file: string, root: string): string[] {
   const parking = path.dirname(file)
   if (!isWithin(root, parking))
     return existsSync(parking) ? readdirSync(parking) : []
@@ -633,7 +628,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   if (nonPaths.length > 0)
     return { status: 'refused', why: nonPaths.join('; ') }
   const cards = options.cardStates?.()
-  const parked = new Set(parkedNumbers(parkedAcrossLanes(options.file, options.parkingRoot ?? defaultParking())))
+  const parked = new Set(parkedNumbers(parkedBeside(options.file, options.parkingRoot ?? defaultParking())))
   const ended = endedCards(cards)
   const [checked] = checkDraft([draft], [card.id], {
     taken: new Set(),
