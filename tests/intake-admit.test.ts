@@ -27,7 +27,7 @@ import { bodySha, bodyShaWithoutTouches } from '../src/commands/intake/confirm.j
 import { runExport } from '../src/commands/intake/export.js'
 import { HELD_FOR_CONFIRMATION, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { isWithin, parkingTree } from '../src/commands/intake/parking-tree.js'
-import { IMPORTER_REASON } from '../src/commands/intake/settle-touches.js'
+import { IMPORTER_REASON, SHARED_REASON } from '../src/commands/intake/settle-touches.js'
 import { createMain } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
@@ -1443,6 +1443,23 @@ describe('admission settles the touches before launch', () => {
     const w = world()
     const result = settle(w, park(w, 80, CLEAN, SEAM_TOUCHES.join(', ')))
     expect(result).toEqual({ status: 'refused', why: expect.stringContaining('#80 crosses the seam: its touches reach 5 code areas') })
+  })
+
+  it('names a file the card shares with a live card as a touches correction in the admitted text', () => {
+    const w = world()
+    w.cards.set('95', 'queued')
+    w.cards.set('96', 'merged')
+    const other = (id: number): string => `card: #${id} live-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/live-${id}\ntouches: src/board/run.ts\ncontinue: stop\nwho: shift\n\nLive work.\n`
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts'), { admissions: id => (id === 95 || id === 96 ? recorded(`#${id} live-card`, { text: other(id) })() : null) })
+    expect(dryRunText(result)).toContain(`corrected: touches — src/board/run.ts → src/board/run.ts — shared with #95: ${SHARED_REASON}\n`)
+  })
+
+  it('admits a card that only shares a file with a live card without holding it for a person', () => {
+    const w = world()
+    w.cards.set('95', 'queued')
+    const other = `card: #95 live-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/live-95\ntouches: src/board/run.ts\ncontinue: stop\nwho: shift\n\nLive work.\n`
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts'), { dryRun: false, autoConfirm: false, admissions: id => (id === 95 ? recorded('#95 live-card', { text: other })() : null) })
+    expect(result.status).toBe('admitted')
   })
 
   it('leaves an amend whose touches cross the seam to the window that chose them', () => {

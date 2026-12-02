@@ -1,11 +1,11 @@
-import type { SettledTouches } from '../../../src/commands/intake/settle-touches.js'
+import type { LiveCard, SettledTouches } from '../../../src/commands/intake/settle-touches.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
 import { DirectoryFacts } from '../../../src/commands/intake/facts.js'
-import { areaOf, IMPORTER_REASON, importsOf, MODULE_FILES_REASON, NAMED_TARGET_REASON, SEAM_AREAS, seamRefusal, settleTouches, TEST_SUPPORT_REASON } from '../../../src/commands/intake/settle-touches.js'
+import { areaOf, IMPORTER_REASON, importsOf, MODULE_FILES_REASON, NAMED_TARGET_REASON, SEAM_AREAS, seamRefusal, settleTouches, SHARED_REASON, TEST_SUPPORT_REASON } from '../../../src/commands/intake/settle-touches.js'
 
 const roots: string[] = []
 
@@ -23,6 +23,8 @@ interface StopFixture {
   gets: string[]
   reasons?: string[]
   cut?: string[]
+  live?: LiveCard[]
+  shared?: Record<string, string>
   left?: string
 }
 
@@ -94,8 +96,10 @@ const TOUCH_STOPS: Record<number, StopFixture> = {
     tree: { ...CARD_READS_TREE, 'scripts/supervisor/heartbeat.ts': CARD_READINGS_IMPORT },
     touches: ['scripts/supervisor/heartbeat.ts'],
     body: SLICE_BODY,
+    live: [{ id: 2637, touches: ['scripts/core/card-reads.ts', 'src/commands/board/goal.ts'] }, { id: 2603, touches: ['scripts/core/card-readings.ts'] }],
     gets: ['scripts/core/card-reads.ts'],
     reasons: [NAMED_TARGET_REASON],
+    shared: { 'scripts/core/card-reads.ts': '#2637' },
   },
   16579226: {
     card: 2641,
@@ -159,7 +163,7 @@ function treeOf(files: Record<string, string>): DirectoryFacts {
 }
 
 function settled(fixture: StopFixture): SettledTouches {
-  return settleTouches({ touches: fixture.touches, creates: fixture.creates ?? [], body: fixture.body ?? '' }, treeOf(fixture.tree))
+  return settleTouches({ touches: fixture.touches, creates: fixture.creates ?? [], body: fixture.body ?? '' }, treeOf(fixture.tree), fixture.live)
 }
 
 describe('intake settles the touches of today\'s question.agent stops before launch', () => {
@@ -175,6 +179,7 @@ describe('intake settles the touches of today\'s question.agent stops before lau
         expect(result.touches).toContain(file)
       expect(result.widened.map(entry => entry.now).sort()).toEqual([...fixture.gets].sort())
       expect([...new Set(result.widened.map(entry => entry.reason))]).toEqual(fixture.reasons ?? [])
+      expect(Object.fromEntries(result.shared.map(entry => [entry.now, entry.reason]))).toEqual(Object.fromEntries(Object.entries(fixture.shared ?? {}).map(([file, cards]) => [file, `shared with ${cards}: ${SHARED_REASON}`])))
       const refusal = seamRefusal(fixture.card, result)
       if (fixture.cut === undefined) {
         expect(refusal).toBeNull()
@@ -203,10 +208,47 @@ describe('settleTouches', () => {
     expect(settleTouches({ touches: ['src/x/a.ts'], creates: [], body: '' }, tree).widened.map(entry => entry.now)).toEqual(['src/x/b.ts'])
   })
 
-  it('does not widen to a named file the card creates, a named test or a named path that is absent', () => {
-    const tree = treeOf({ 'src/a.ts': '', 'scripts/tests/t.test.ts': '' })
-    const body = 'Touches src/new.ts, scripts/tests/t.test.ts and src/gone.ts.'
+  it('widens to a file the text names as the target the change moves onto, and to nothing it names for context', () => {
+    const tree = treeOf({ 'src/a.ts': '', 'src/b/target.ts': '', 'src/c/pattern.ts': '' })
+    const body = 'Follow the pattern in src/c/pattern.ts. Move the reads onto the contract in src/b/target.ts.\nLater src/c/pattern.ts again.'
+    expect(settleTouches({ touches: ['src/a.ts'], creates: [], body }, tree).widened.map(entry => entry.now)).toEqual(['src/b/target.ts'])
+  })
+
+  it('does not widen to a target the card creates, a test, or a path that is absent, even when the text moves onto them', () => {
+    const tree = treeOf({ 'src/a.ts': '', 'src/new.ts': '', 'scripts/tests/t.test.ts': '' })
+    const body = 'Move onto src/new.ts, scripts/tests/t.test.ts and src/gone.ts.'
     expect(settleTouches({ touches: ['src/a.ts'], creates: ['src/new.ts'], body }, tree).widened.map(entry => entry.now)).toEqual([])
+    expect(settleTouches({ touches: ['src/a.ts'], creates: [], body }, tree).widened.map(entry => entry.now)).toEqual(['src/new.ts'])
+  })
+
+  it('adds only importers in the touched file\'s own directory, never a declaration file or a nested one', () => {
+    const tree = treeOf({ 'src/x/a.ts': '', 'src/x/sub/c.ts': 'import { a } from \'../a.js\'\n', 'src/x/types.d.ts': 'import type { A } from \'./a.js\'\n' })
+    expect(settleTouches({ touches: ['src/x/a.ts'], creates: [], body: '' }, tree).widened).toEqual([])
+  })
+
+  it('reads no importers for a touch that does not exist yet', () => {
+    const tree = treeOf({ 'src/x/b.ts': 'import { n } from \'./new.js\'\n' })
+    expect(settleTouches({ touches: ['src/x/new.ts'], creates: [], body: '' }, tree).widened).toEqual([])
+  })
+
+  it('never adds a test file a covering test imports', () => {
+    const tree = treeOf({ 'src/a.ts': '', 'tests/a.test.ts': 'import { a } from \'../src/a.js\'\nimport { b } from \'./b.test.js\'\n', 'tests/b.test.ts': '' })
+    expect(settleTouches({ touches: ['src/a.ts'], creates: [], body: '' }, tree).widened).toEqual([])
+  })
+
+  it('names a file a live card holds, under a prefix too, and no contract, declaration or changeset touch', () => {
+    const tree = treeOf({ 'src/x/a.ts': '' })
+    const touches = ['contract/ratchet.json', '.changeset/**', 'declarations/modules/x.json', 'src/x/a.ts']
+    const live = [{ id: 9, touches: ['src/x/**'] }, { id: 3, touches }, { id: 4, touches: ['src/y.ts'] }]
+    expect(settleTouches({ touches, creates: [], body: '' }, tree, live).shared).toEqual([{ field: 'touches', was: 'src/x/a.ts', now: 'src/x/a.ts', reason: `shared with #9, #3: ${SHARED_REASON}` }])
+  })
+
+  it('counts the seam on the card\'s own touches, not on the files it was widened with', () => {
+    const tree = treeOf({ 'src/a/x.ts': '', 'src/b/t.ts': '', 'src/c/t.ts': '', 'src/d/t.ts': '', 'src/e/t.ts': '' })
+    const body = 'Move onto src/b/t.ts, src/c/t.ts, src/d/t.ts and src/e/t.ts.'
+    const result = settleTouches({ touches: ['src/a/x.ts'], creates: [], body }, tree)
+    expect(result.widened).toHaveLength(4)
+    expect(seamRefusal(1, result)).toBeNull()
   })
 
   it('adds a helper of a covering test only once, and never the test itself', () => {

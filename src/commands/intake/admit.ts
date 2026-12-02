@@ -11,6 +11,7 @@ import type { Confirmation } from './confirm.js'
 import type { DraftCard } from './draft.js'
 import type { RepositoryFacts } from './facts.js'
 import type { CardAdmissionsPort, CardEventPort, CardStatesPort, RecordedIntake, RecordedWitnessVerdict } from './index.js'
+import type { LiveCard } from './settle-touches.js'
 import type { SlicedCard } from './slice.js'
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -594,6 +595,14 @@ function busBodyOf(options: AdmitOptions): string | null {
   return options.body ?? (existsSync(options.file) ? null : options.admissions?.(Number(path.basename(options.file, '.md')))?.text ?? null)
 }
 
+function liveCardsBeside(cardId: number, cards: BusCardStates | undefined, admissions: CardAdmissionsPort | undefined): LiveCard[] {
+  return openCardTextsBeside(cardId, cards, admissions).flatMap((other) => {
+    const header = parseCard(other.split('\n')[0]!.slice(CARD_HEADER.length))
+    const live = header.kind === 'card' ? parseParkingFile(`${header.card.id}.md`, other) : null
+    return live?.kind === 'parked' ? [{ id: live.parked.task.card.id, touches: live.parked.task.touches }] : []
+  })
+}
+
 export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date()): AdmitResult {
   let text: string
   let ownerMerges: string | null
@@ -631,7 +640,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const cards = options.cardStates?.()
   const parked = new Set(parkedNumbers(parkedBeside(options.file, options.parkingRoot ?? defaultParking())))
   const ended = endedCards(cards)
-  const settled = settleTouches({ touches: draft.touches, creates: createdPaths(draft.creates), body: parsed.parked.task.body }, repository)
+  const settled = settleTouches({ touches: draft.touches, creates: createdPaths(draft.creates), body: parsed.parked.task.body }, repository, liveCardsBeside(card.id, cards, options.admissions))
   const cut = recorded === null ? seamRefusal(card.id, settled) : null
   if (cut !== null)
     return { status: 'refused', why: cut }
@@ -644,7 +653,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
     ...(published === undefined ? {} : { published }),
   }) as [CheckedCard]
-  const checked: CheckedCard = { ...found, corrections: [...settled.widened, ...found.corrections] }
+  const checked: CheckedCard = { ...found, corrections: [...settled.widened, ...found.corrections, ...settled.shared] }
   const masks = sharedCodeMaskRefusals(checked.touches, createdPaths(checked.creates), readContourMap(options.contourMap ?? defaultContourMap()))
   if (masks.length > 0)
     return { status: 'sharedCodeMask', reasons: masks }

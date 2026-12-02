@@ -16,17 +16,24 @@ export interface SettleCard {
   body: string
 }
 
+export interface LiveCard {
+  id: number
+  touches: readonly string[]
+}
+
 export interface SettledTouches {
   touches: string[]
   widened: Correction[]
+  shared: Correction[]
   slices: Map<string, string[]>
 }
 
 export const IMPORTER_REASON = 'a file beside a touched file imports it, so a change of the touched file\'s surface edits it too'
 export const TEST_SUPPORT_REASON = 'a test that covers a touched file builds its fixture with this helper, so the tests of the change edit it too'
-export const NAMED_TARGET_REASON = 'the card text names it and no touched file imports it yet: it is the module the change moves onto'
+export const NAMED_TARGET_REASON = 'the card text names it as the module the change moves onto, and no touched file imports it yet'
 export const MODULE_FILES_REASON = 'the card creates a file, and every created file gets its owner row in the generated module registry'
 export const SEAM_AREAS = 4
+export const SHARED_REASON = 'a live card touches it too; the lane orders the two, so neither session stops on it'
 
 const TEST_ROOTS = ['tests', ...FACTORY_FOLDERS.tests]
 const CODE_ROOTS = ['src', 'scripts']
@@ -35,6 +42,8 @@ const TEST_FILE = /\.(?:test|spec)\.[cm]?tsx?$/
 const PENDING_CHANGESETS = '.changeset/'
 const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*(?:\(\s*)?['"](\.{1,2}\/[^'"]+)['"]/g
 const NAMED_CODE_PATH = /(?<![\w./-])(?:src|scripts)\/[\w./-]+\.ts\b/g
+const MOVE_TARGET = /\bonto\b[^\n]*?(?:\.(?=\s|$)|\n|$)/g
+const UNSHARED_ROOTS = ['contract/', 'declarations/', '.changeset/']
 const SUBCOMMAND_ROOT = 'src/commands'
 
 function isTest(file: string): boolean {
@@ -94,7 +103,7 @@ function helpersOfCoveringTests(tree: SettleTree, code: readonly string[]): stri
 
 function namedTargets(card: SettleCard, tree: SettleTree, code: readonly string[]): string[] {
   const imported = new Set(code.flatMap(file => importsOf(file, tree.read(file) ?? '')))
-  const named = [...new Set(card.body.match(NAMED_CODE_PATH) ?? [])]
+  const named = [...new Set((card.body.match(MOVE_TARGET) ?? []).flatMap(sentence => sentence.match(NAMED_CODE_PATH) ?? []))]
   return named.filter(file => !isTest(file) && !imported.has(file) && !card.creates.includes(file) && tree.exists(file))
 }
 
@@ -112,7 +121,14 @@ function slicesOf(touches: readonly string[]): Map<string, string[]> {
   return slices
 }
 
-export function settleTouches(card: SettleCard, tree: SettleTree): SettledTouches {
+function sharedWith(touches: readonly string[], live: readonly LiveCard[]): Correction[] {
+  return touches.filter(touch => !UNSHARED_ROOTS.some(root => touch.startsWith(root))).flatMap((touch) => {
+    const cards = live.filter(other => other.touches.some(entry => entryCovers(entry, touch) || entryCovers(touch, entry))).map(other => `#${other.id}`)
+    return cards.length === 0 ? [] : [{ field: 'touches', was: touch, now: touch, reason: `shared with ${cards.join(', ')}: ${SHARED_REASON}` }]
+  })
+}
+
+export function settleTouches(card: SettleCard, tree: SettleTree, live: readonly LiveCard[] = []): SettledTouches {
   const widening = new Widening(card.touches)
   const code = touchedCode(card, tree)
   const touched = new Set(code)
@@ -125,7 +141,7 @@ export function settleTouches(card: SettleCard, tree: SettleTree): SettledTouche
   const moduleFiles = GENERATED_FILES.moduleFiles.path
   if (createsModuleFiles(card) && tree.exists(moduleFiles))
     widening.add(moduleFiles, MODULE_FILES_REASON)
-  return { touches: widening.touches, widened: widening.widened, slices: slicesOf(widening.touches) }
+  return { touches: widening.touches, widened: widening.widened, shared: sharedWith(widening.touches, live), slices: slicesOf(card.touches) }
 }
 
 export function seamRefusal(cardId: number, settled: SettledTouches): string | null {
