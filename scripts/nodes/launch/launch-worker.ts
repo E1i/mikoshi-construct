@@ -23,7 +23,7 @@ import { parseParkingFile } from '../../../src/card/parking.js'
 import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { admittedBodies, admittedBodyText, bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOf, HOLD_RECHECK_MS, sessionStopOf } from '../../core/card-hold.js'
 import { appendEvent, inTransaction, openOwnerWait } from '../../core/db.js'
@@ -51,7 +51,7 @@ import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { currentLane, laneOverlapRecorder, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
-import { cardLives, commandRanSince, dependencyReadings, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
+import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
 import { continuedAndRecorded, LaunchExecutor } from './launch-executor.js'
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
@@ -725,7 +725,7 @@ export class LaunchNode extends Node<LaunchStep> {
 
   protected override executes(): boolean { return this.parts.mode === 'live' }
   protected override leaseOrder(): LeaseOrder { return launchLeaseOrder(this.db) }
-  nextCard(ending: StartedCard, cardId: number): NextCardDecision { return nextCardDecision({ ending: cardId, lives: cardLives(this.db), queued: startableCards(this.db, undefined, undefined, undefined, this.lanes, this.machine).map(card => card.cardId), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, unsatisfied: unsatisfiedDependencies(BUS_CONTRACT, this.db, dependencyReadings(this.db)), narrow: withoutDerived }) }
+  nextCard(ending: StartedCard, cardId: number): NextCardDecision { return nextCardDecision({ ending: cardId, lives: cardLives(this.db), queued: startableCards(this.db, undefined, undefined, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
 
   protected candidates(): QueuedTask[] {
     if (!this.executes())

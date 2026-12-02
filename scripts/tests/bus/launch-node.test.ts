@@ -1897,12 +1897,19 @@ describe('the launch node picks the next card when one ends', () => {
   const ENDING = 2701
   const COLLIDING = 2702
   const COMPATIBLE = 2703
+  const SECOND_COMPATIBLE = 2704
+  const HOLDER = 2705
+  const UNMERGED = 2799
   const LAUNCH_WORKER = 'scripts/nodes/launch/launch-worker.ts'
+  const OVERLAP = 'scripts/nodes/launch/overlap.ts'
+  const DERIVED = 'contract/module-files.json'
   const ending: StartedCard = { session: 'ending', worktree: '/trees/mc-2701', branch: 'feat/card-2701', base: 'f'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' }
 
-  function admitTouching(made: MergeBench, cardId: number, touches: readonly string[]): void {
-    const text = `card: #${cardId} card-${cardId} [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: ${touches.join(', ')}\ncontinue: auto\nwho: shift\n\nDo it.\n`
-    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}:${textSha(text)}`, payload: { card: `#${cardId}`, lane: `lane-${cardId}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), bodySha: textSha(text) }, legacy: false })
+  interface Admitted { depends?: number[], priority?: string, lane?: string }
+
+  function admitTouching(made: MergeBench, cardId: number, touches: readonly string[], { depends = [], priority, lane = 'lane-1' }: Admitted = {}): void {
+    const text = `card: #${cardId} card-${cardId} [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: ${touches.join(', ')}\ncontinue: auto\nwho: shift\n${priority === undefined ? '' : `priority: ${priority}\n`}\nDo it.\n`
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}:${textSha(text)}`, payload: { card: `#${cardId}`, lane, decision: 'auto', contour: 'cheap', depends, admission: `admission-${cardId}`, text, textSha: textSha(text), bodySha: textSha(text) }, legacy: false })
   }
 
   function nodeOn(made: MergeBench): LaunchNode {
@@ -1913,8 +1920,8 @@ describe('the launch node picks the next card when one ends', () => {
   function queuedBehindTheEndingCard(): MergeBench {
     const made = bench()
     admitTouching(made, ENDING, [LAUNCH_WORKER])
-    admitTouching(made, COLLIDING, [LAUNCH_WORKER])
-    admitTouching(made, COMPATIBLE, ['scripts/nodes/launch/overlap.ts'])
+    admitTouching(made, COLLIDING, [LAUNCH_WORKER], { lane: 'lane-3' })
+    admitTouching(made, COMPATIBLE, [OVERLAP], { lane: 'lane-2' })
     made.tick()
     return made
   }
@@ -1928,8 +1935,43 @@ describe('the launch node picks the next card when one ends', () => {
     expect(nodeOn(made).nextCard({ ...ending, session: 'at-the-line' }, ENDING)).toEqual({ kind: 'exit', reason: 'context-line' })
     const alone = bench()
     admitTouching(alone, ENDING, [LAUNCH_WORKER])
-    admitTouching(alone, COLLIDING, [LAUNCH_WORKER])
+    admitTouching(alone, COLLIDING, [LAUNCH_WORKER], { lane: 'lane-3' })
     alone.tick()
     expect(nodeOn(alone).nextCard(ending, ENDING)).toEqual({ kind: 'exit', reason: 'no-compatible-card' })
+  })
+
+  it('passes over a compatible card that a third card\'s running session holds on a file', () => {
+    const made = bench()
+    admitTouching(made, ENDING, [LAUNCH_WORKER])
+    admitTouching(made, COMPATIBLE, [OVERLAP], { lane: 'lane-2' })
+    admitTouching(made, HOLDER, [OVERLAP], { lane: 'lane-3' })
+    startedEarlier(made, HOLDER)
+    made.tick()
+    expect(nodeOn(made).nextCard(ending, ENDING)).toEqual({ kind: 'exit', reason: 'no-compatible-card' })
+  })
+
+  it('passes over a compatible card whose depends are not merged', () => {
+    const made = bench()
+    admitTouching(made, ENDING, [LAUNCH_WORKER])
+    admitTouching(made, COMPATIBLE, [OVERLAP], { depends: [UNMERGED], lane: 'lane-2' })
+    made.tick()
+    expect(nodeOn(made).nextCard(ending, ENDING)).toEqual({ kind: 'exit', reason: 'no-compatible-card' })
+  })
+
+  it('takes the compatible card that starts first, not the one admitted first', () => {
+    const made = bench()
+    admitTouching(made, ENDING, [LAUNCH_WORKER])
+    admitTouching(made, COMPATIBLE, [OVERLAP], { lane: 'lane-2' })
+    admitTouching(made, SECOND_COMPATIBLE, ['scripts/nodes/launch/shared-files.ts'], { priority: 'p1', lane: 'lane-3' })
+    made.tick()
+    expect(nodeOn(made).nextCard(ending, ENDING)).toEqual({ kind: 'continue', cardId: SECOND_COMPATIBLE })
+  })
+
+  it('does not count a derived path both cards name as a file collision', () => {
+    const made = bench()
+    admitTouching(made, ENDING, [LAUNCH_WORKER, DERIVED])
+    admitTouching(made, COMPATIBLE, [OVERLAP, DERIVED], { lane: 'lane-2' })
+    made.tick()
+    expect(nodeOn(made).nextCard(ending, ENDING)).toEqual({ kind: 'continue', cardId: COMPATIBLE })
   })
 })

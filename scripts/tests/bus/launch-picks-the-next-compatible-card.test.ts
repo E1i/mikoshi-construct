@@ -24,6 +24,7 @@ const DECLARATIONS: OverlapDeclarations = {
   derived: [],
 }
 
+const FREE = { kind: 'none' }
 const ENDING = 10
 const MERGED = 5
 const OPEN = 6
@@ -37,7 +38,7 @@ function reading(queued: NextCardContender[], overrides: Partial<NextCardReading
   return {
     ending: ENDING,
     lives: new Map([ending, ...queued].map(each => [each.cardId, each])),
-    queued: queued.map(each => each.cardId),
+    queued: queued.map(each => ({ cardId: each.cardId, hold: FREE })),
     atContextLine: false,
     unsatisfied: depends => depends.filter(parent => parent !== MERGED),
     narrow: each => each,
@@ -79,7 +80,7 @@ describe('the launch node continues into the next compatible card', () => {
     const windowCard = { ...life(16, ['scripts/nodes/launch/w.ts']), windowsToWork: true }
     const noTask = { cardId: 17, task: null, depends: [] }
     const self = reading([windowCard, noTask])
-    expect(nextCardDecision({ ...self, queued: [ENDING, ...self.queued] })).toEqual({ kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD })
+    expect(nextCardDecision({ ...self, queued: [{ cardId: ENDING, hold: FREE }, ...self.queued] })).toEqual({ kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD })
   })
 
   it('exits when the ending card has no task to compare against', () => {
@@ -90,6 +91,32 @@ describe('the launch node continues into the next compatible card', () => {
     const order = (): ((a: NextCardContender, b: NextCardContender) => number) => (a, b) => b.cardId - a.cardId
     expect(nextCardDecision(reading([SAME_MODULE, ADJACENT_MODULE], { order }))).toEqual({ kind: 'continue', cardId: ADJACENT_MODULE.cardId })
     expect(nextCardDecision(reading([SAME_MODULE, ADJACENT_MODULE]))).toEqual({ kind: 'continue', cardId: SAME_MODULE.cardId })
+  })
+})
+
+describe('which holds a queued card may carry into a continuation', () => {
+  it.each([
+    ['an overlap with another running session', { kind: 'session', cardId: 99 }],
+    ['an open pull request of another card', { kind: 'open-pr', pr: 7, cardId: 99 }],
+    ['a lane another card keeps', { kind: 'lane', cardId: 99, lane: 'lane-1' }],
+    ['a stop outside its touches', { kind: 'outside-touches' }],
+    ['a body not folded yet', { kind: 'unfolded' }],
+    ['a lane outside the lanes', { kind: 'lane-outside' }],
+  ])('passes over a card held by %s', (_why, hold) => {
+    const held = reading([SAME_MODULE])
+    expect(nextCardDecision({ ...held, queued: [{ cardId: SAME_MODULE.cardId, hold }] })).toEqual({ kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD })
+  })
+
+  it.each([
+    ['nothing', FREE],
+    ['the ending card itself', { kind: 'session', cardId: ENDING }],
+    ['the ending card\'s lane', { kind: 'lane', cardId: ENDING, lane: 'lane-1' }],
+    ['its own queued launch, which the continuation takes in its place', { kind: 'launching' }],
+    ['no free slot, which the continuing session does not need', { kind: 'slots' }],
+    ['the machine limit, which the continuing session does not raise', { kind: 'machine' }],
+  ])('takes a card held by %s', (_why, hold) => {
+    const held = reading([SAME_MODULE])
+    expect(nextCardDecision({ ...held, queued: [{ cardId: SAME_MODULE.cardId, hold }] })).toEqual({ kind: 'continue', cardId: SAME_MODULE.cardId })
   })
 })
 

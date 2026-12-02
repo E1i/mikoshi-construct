@@ -149,13 +149,29 @@ export type QueueOrder<C extends NextCardContender> = (cards: readonly C[]) => (
 export interface NextCardReading<C extends NextCardContender> {
   ending: number
   lives: ReadonlyMap<number, C>
-  queued: readonly number[]
+  queued: readonly QueuedForContinuation[]
   atContextLine: boolean
-  unsatisfied: (depends: number[]) => readonly number[]
+  unsatisfied?: (depends: number[]) => readonly number[]
   narrow: Narrowing
   order?: QueueOrder<C>
   shared?: readonly string[]
   declarations?: OverlapDeclarations
+}
+
+export interface ContinuationHold {
+  kind: string
+  cardId?: number
+}
+
+export interface QueuedForContinuation {
+  cardId: number
+  hold: ContinuationHold
+}
+
+export const WAITING_TO_START_HOLDS: readonly string[] = ['launching', 'slots', 'machine']
+
+export function continuableHold(hold: ContinuationHold, ending: number): boolean {
+  return hold.kind === 'none' || WAITING_TO_START_HOLDS.includes(hold.kind) || hold.cardId === ending
 }
 
 interface Compatibility {
@@ -202,9 +218,9 @@ export function nextCardDecision<C extends NextCardContender>(reading: NextCardR
   const endingTask = reading.lives.get(reading.ending)?.task ?? null
   if (endingTask === null)
     return { kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD }
-  const queued = reading.queued.flatMap(cardId => reading.lives.get(cardId) ?? []).filter(life => life.windowsToWork !== true)
+  const queued = reading.queued.filter(card => continuableHold(card.hold, reading.ending)).flatMap(card => reading.lives.get(card.cardId) ?? []).filter(life => life.windowsToWork !== true)
   const ordered = reading.order === undefined ? queued : [...queued].sort(reading.order(queued))
-  const rule = { unsatisfied: reading.unsatisfied, narrow: reading.narrow, shared: reading.shared ?? sharedAppendFiles(), declarations: reading.declarations ?? orderDeclarationsAt(process.cwd()) }
+  const rule = { unsatisfied: reading.unsatisfied ?? (() => []), narrow: reading.narrow, shared: reading.shared ?? sharedAppendFiles(), declarations: reading.declarations ?? orderDeclarationsAt(process.cwd()) }
   const next = ordered.find(compatibleWith(endingTask, reading.ending, rule))
   return next === undefined ? { kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD } : { kind: 'continue', cardId: next.cardId }
 }
