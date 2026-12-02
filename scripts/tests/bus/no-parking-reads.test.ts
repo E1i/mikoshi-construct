@@ -46,6 +46,19 @@ const PARKING_DIRECTORY_READS = [
   /\bPARKING_FLAG\b/,
 ]
 
+const LANE_FOLDER_HANDLING = [
+  /\bparkingLane\b/,
+  /\bLaneOnDisk\b/,
+  /\bremoveEmptyLane\b/,
+  /\b(?:read|write)LaneJson\b/,
+  /\bisLane\(/,
+  /\badmitFromJournal\b/,
+  /\bparkedAcrossLanes\b/,
+  /\bmovedLane\(/,
+  /\bparkedText\(/,
+  /\bparking\w*,\s*['"`]lane-/,
+]
+
 const CARD = '#90 port-card [implement/netwatch/S/cheap/auto] · depends — · blocks —'
 const TEXT = `card: ${CARD}\nbranch: feat/port-card\ntouches: src/a.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
 const ADMITTED_AT = new Date('2026-10-13T09:00:00.000Z')
@@ -131,6 +144,14 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     expect(readers).toEqual([])
     for (const file of INTAKE_SIDE)
       expect(statSync(path.join(REPO_ROOT, file)).isFile()).toBe(true)
+  })
+
+  it('no runtime module under src/ or scripts/ creates, lists, renames into or deletes a parking lane folder', () => {
+    const offenders = RUNTIME_ROOTS.flatMap(runtimeModules).flatMap((file) => {
+      const text = readFileSync(path.join(REPO_ROOT, file), 'utf8')
+      return LANE_FOLDER_HANDLING.filter(pattern => pattern.test(text)).map(pattern => `${file}: ${pattern.source}`)
+    })
+    expect(offenders).toEqual([])
   })
 
   it('a card moved to another lane mid-session does not stop the card and no reader opened its file', () => {

@@ -230,19 +230,9 @@ function releaseOrder(cards: readonly LaneCard[]): Precedes {
   return (first, then) => then.started !== true && before(first, then) && !before(then, first)
 }
 
-function releaseNumbers(release: string): number[] {
-  return (release.match(/\d+/g) ?? []).map(Number)
-}
-
-function byRelease(a: string, b: string): number {
-  const [first, then] = [releaseNumbers(a), releaseNumbers(b)]
-  const at = first.findIndex((value, index) => value !== (then[index] ?? -1))
-  return at >= 0 ? first[at]! - (then[at] ?? -1) : first.length - then.length || a.localeCompare(b)
-}
-
 export function releaseRankOf(db: DatabaseSync, cardIds: readonly number[]): (cardId: number) => number {
   const of = new Map(cardIds.map(cardId => [cardId, releases.ofCard(db, cardId)]))
-  const named = [...new Set([...of.values()].filter(release => release !== null))].sort(byRelease)
+  const named = [...new Set([...of.values()].filter(release => release !== null))].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
   return cardId => named.includes(of.get(cardId) ?? '') ? named.indexOf(of.get(cardId)!) : named.length
 }
 

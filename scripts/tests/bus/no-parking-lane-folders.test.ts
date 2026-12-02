@@ -8,21 +8,6 @@ import { CARD_MOVED, EVENT_PAYLOADS } from '../../core/events.js'
 import { archiveCardFile } from '../../intake/card-archive.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const RUNTIME_ROOTS = ['scripts', 'src']
-const TESTS_ROOT = 'scripts/tests'
-
-const LANE_FOLDER_HANDLING = [
-  /\bparkingLane\b/,
-  /\bLaneOnDisk\b/,
-  /\bremoveEmptyLane\b/,
-  /\b(?:read|write)LaneJson\b/,
-  /\bisLane\(/,
-  /\badmitFromJournal\b/,
-  /\bparkedAcrossLanes\b/,
-  /\bmovedLane\(/,
-  /\bparkedText\(/,
-  /\bparking\w*,\s*['"`]lane-/,
-]
 
 const roots: string[] = []
 
@@ -30,15 +15,6 @@ afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
-
-function runtimeModules(dir: string): string[] {
-  return readdirSync(path.join(REPO_ROOT, dir), { withFileTypes: true }).flatMap((entry) => {
-    const relative = path.posix.join(dir, entry.name)
-    if (entry.isDirectory())
-      return relative === TESTS_ROOT || entry.name === 'node_modules' ? [] : runtimeModules(relative)
-    return /\.(?:ts|mjs)$/.test(entry.name) ? [relative] : []
-  })
-}
 
 function parkingWithALaneFolder(): { parking: string, lane: string } {
   const root = mkdtempSync(path.join(tmpdir(), 'no-lane-folders-'))
@@ -52,14 +28,6 @@ function parkingWithALaneFolder(): { parking: string, lane: string } {
 }
 
 describe('lanes live only in the bus', () => {
-  it('no runtime source under src/ or scripts/ creates, lists, renames into or deletes a parking lane folder', () => {
-    const offenders = RUNTIME_ROOTS.flatMap(runtimeModules).flatMap((file) => {
-      const text = readFileSync(path.join(REPO_ROOT, file), 'utf8')
-      return LANE_FOLDER_HANDLING.filter(pattern => pattern.test(text)).map(pattern => `${file}: ${pattern.source}`)
-    })
-    expect(offenders).toEqual([])
-  })
-
   it('card.moved is declared with a lane and no from or to path', () => {
     const declared = JSON.parse(readFileSync(path.join(REPO_ROOT, 'declarations/events/card.moved.json'), 'utf8')) as { payload: string[] }
     expect(declared.payload).toEqual(['lane'])
