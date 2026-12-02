@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardOfWho } from '../core/card-readings.js'
+import type { CardOfWho, CardReads } from '../core/card-reads.js'
 import type { WindowMode } from '../ports/session.js'
 import type { Status } from './loop.js'
 import type { SessionOwner } from './window-heartbeat.js'
@@ -9,9 +9,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { WINDOW_WHO } from '../../src/card/parking.js'
-import { CARDS, OWNER_WAITS, readCurrent } from '../core/bus-readings.js'
+import { busCardReads, CARDS, OWNER_WAITS, readCurrent } from '../core/bus-readings.js'
 import { RUNNING_CARD } from '../core/card-automaton.js'
-import { cardsOfWho, openOwnerWaits } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { defaultBusPath, openBus } from '../core/db.js'
 import { events } from '../core/events-query.js'
 import { WINDOW_HEARTBEAT } from '../core/events.js'
@@ -36,12 +36,13 @@ export function ownCardHasNoPr(card: number): string {
   return `turn-watch: window card #${card} is running with no PR and no open owner wait; take its next step, no watch`
 }
 
-function ownCardsWithoutPr(db: DatabaseSync): CardOfWho[] {
-  return cardsOfWho(db, WINDOW_WHO).filter(card => card.state === RUNNING_CARD && card.pr === null)
+function ownCardsWithoutPr(reads: CardReads): CardOfWho[] {
+  return reads.cardsOfWho(WINDOW_WHO).filter(card => card.state === RUNNING_CARD && card.pr === null)
 }
 
 export function ownCardWithoutPr(db: DatabaseSync): number | null {
-  const reading = readCurrent(db, [OWNER_WAITS, CARDS], () => ({ waits: openOwnerWaits(db), cards: ownCardsWithoutPr(db) }))
+  const reads = cardReadsOf(db, busCardReads(db))
+  const reading = readCurrent(db, [OWNER_WAITS, CARDS], () => ({ waits: reads.openOwnerWaits(), cards: ownCardsWithoutPr(reads) }))
   if (reading.stale !== null)
     return null
   const waiting = new Set(reading.rows.waits.map(wait => wait.card))

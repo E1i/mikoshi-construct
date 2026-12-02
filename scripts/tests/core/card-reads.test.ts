@@ -5,7 +5,7 @@ import { cardReadsOf } from '../../core/card-reads.js'
 
 const TABLES = `
   CREATE TABLE cards (card_id INTEGER PRIMARY KEY, state TEXT, pr INTEGER, event_id INTEGER NOT NULL);
-  CREATE TABLE card_bodies (card_id INTEGER PRIMARY KEY, card_line TEXT, lane TEXT, who TEXT, priority TEXT, depends TEXT);
+  CREATE TABLE card_bodies (card_id INTEGER PRIMARY KEY, card_line TEXT, branch TEXT, lane TEXT, who TEXT, priority TEXT, depends TEXT);
   CREATE TABLE owner_waits (id TEXT PRIMARY KEY, need TEXT NOT NULL, text TEXT NOT NULL, command TEXT, card_id INTEGER, pr INTEGER, state TEXT NOT NULL, opened_at TEXT NOT NULL, event_id INTEGER);
 `
 const TS = '2026-12-02T08:00:00.000Z'
@@ -102,6 +102,56 @@ describe('the card reads shape the card tables and the events the bus passes in'
     expect(reads.closedWaitIds()).toEqual(['Q3', 'Q5'])
     expect(reads.waitStatesAmong(['Q3', 'Q7', 'Q99'])).toEqual(new Map([['Q3', 'closed'], ['Q7', 'open']]))
     expect(reads.openWaitEventsByCard()).toEqual(new Map([[1, [60, 70]]]))
+  })
+
+  it('a wait by id carries its state whatever it is, and the open waits of a card come in event order', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, pr, state, opened_at, event_id) VALUES
+      ('Q1', 'decision', 'a', 4, 12, 'closed', '${TS}', 10),
+      ('Q2', 'merge', 'b', 4, NULL, 'open', '${TS}', 30),
+      ('Q3', 'command', 'c', 4, NULL, 'open', '${TS}', 20),
+      ('Q4', 'decision', 'd', NULL, NULL, 'open', '${TS}', 40)`)
+    const reads = cardReadsOf(db, noEvents())
+    expect(reads.ownerWaitOf('Q1')).toEqual({ id: 'Q1', state: 'closed', need: 'decision', card_id: 4, pr: 12 })
+    expect(reads.ownerWaitOf('Q4')).toEqual({ id: 'Q4', state: 'open', need: 'decision', card_id: null, pr: null })
+    expect(reads.ownerWaitOf('Q9')).toBeNull()
+    expect(reads.openWaitsOfCard(4).map(wait => wait.id)).toEqual(['Q3', 'Q2'])
+    expect(reads.openWaitsOfCard(5)).toEqual([])
+  })
+
+  it('open card waits come in event order and leave out those closed by an event and those with no card', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES
+      ('Q9', 'decision', 'a', 1, 'open', '${TS}', 10),
+      ('Q2', 'merge', 'b', 2, 'open', '${TS}', 20),
+      ('Q3', 'decision', 'c', 1, 'open', '${TS}', 30),
+      ('Q4', 'decision', 'd', NULL, 'open', '${TS}', 40),
+      ('Q5', 'decision', 'e', 3, 'closed', '${TS}', 50)`)
+    const reads = cardReadsOf(db, noEvents({ waitIdsClosedByAnEvent: () => new Set(['Q2']) }))
+    expect(reads.openCardWaits()).toEqual([
+      { id: 'Q9', need: 'decision', card: 1, since: TS, event_id: 10 },
+      { id: 'Q3', need: 'decision', card: 1, since: TS, event_id: 30 },
+    ])
+    expect(reads.openWaitEventsByCard()).toEqual(new Map([[1, [10, 30]], [2, [20]]]))
+  })
+
+  it('a body line carries the card line, the branch and the lane, and a card with no body has none', () => {
+    const db = tables()
+    db.exec(`INSERT INTO card_bodies (card_id, card_line, branch, lane) VALUES (7, '#7 line', 'feat/seven', 'implement'), (8, NULL, NULL, NULL)`)
+    const reads = cardReadsOf(db, noEvents())
+    expect(reads.bodyLineOf(7)).toEqual({ card_line: '#7 line', branch: 'feat/seven', lane: 'implement' })
+    expect(reads.bodyLineOf(8)).toEqual({ card_line: null, branch: null, lane: null })
+    expect(reads.bodyLineOf(9)).toBeNull()
+  })
+
+  it('the cards of a who are those whose body names it, in card order, with their state and pr', () => {
+    const db = tables()
+    db.exec(`INSERT INTO cards VALUES (3, 'running', NULL, 5), (1, 'stopped', 12, 6), (2, 'running', NULL, 7)`)
+    db.exec(`INSERT INTO card_bodies (card_id, who) VALUES (3, 'window'), (1, 'window'), (2, 'shift'), (4, 'window')`)
+    expect(cardReadsOf(db, noEvents()).cardsOfWho('window')).toEqual([
+      { id: 1, state: 'stopped', pr: 12 },
+      { id: 3, state: 'running', pr: null },
+    ])
   })
 
   it('the open decision waits of a card come in the order they were opened', () => {

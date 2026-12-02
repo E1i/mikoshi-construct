@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PrOnAHead } from './fast-lane.js'
-import { cardStatesAmong, prioritiesAmong } from '../core/card-readings.js'
+import { busCardReads } from '../core/bus-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { latest } from '../core/events-query.js'
 import { CARD_STARTED } from '../core/events.js'
 import { open } from '../core/pr-readings.js'
@@ -22,8 +23,8 @@ export const fastLaneOnTheBus: (db: DatabaseSync, row: PrOnAHead) => boolean = w
 
 export function windowOpenPrs(db: DatabaseSync): WindowPr[] {
   const prs = open(db).flatMap(pr => pr.card_id !== null && startedByTheWindow(latest(db, { card: pr.card_id, types: [CARD_STARTED] })) ? [{ ...pr, card_id: pr.card_id }] : [])
-  const cards = prs.map(pr => pr.card_id)
-  const states = cardStatesAmong(db, cards)
-  const priorities = prioritiesAmong(db, cards)
-  return prs.map(pr => ({ pr: pr.pr, cardId: pr.card_id, head: pr.head, ci: ciWord(pr.ci), cardState: states.get(pr.card_id) ?? null, priority: priorities.get(pr.card_id) ?? null }))
+  const reads = cardReadsOf(db, busCardReads(db))
+  const cards = reads.cardsAmong(prs.map(pr => pr.card_id))
+  const priorities = new Map(reads.cardBodyLanes().map(body => [body.card_id, body.priority] as const))
+  return prs.map(pr => ({ pr: pr.pr, cardId: pr.card_id, head: pr.head, ci: ciWord(pr.ci), cardState: cards.get(pr.card_id)?.state ?? null, priority: priorities.get(pr.card_id) ?? null }))
 }
