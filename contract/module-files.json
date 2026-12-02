@@ -676,6 +676,7 @@
     "scripts/tests/ci/layers.test.ts",
     "scripts/tests/ci/mutations-before-push.test.ts",
     "scripts/tests/ci/no-match-reporter.test.ts",
+    "scripts/tests/ci/pnpm-install-resilient.test.ts",
     "scripts/tests/ci/pnpm-setup-resilient.test.ts",
     "scripts/tests/ci/prepush-narrow.test.ts",
     "scripts/tests/ci/prepush-round.test.ts",
