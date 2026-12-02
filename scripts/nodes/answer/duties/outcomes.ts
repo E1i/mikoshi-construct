@@ -4,8 +4,9 @@ import type { EventPayload } from '../../../core/events.js'
 import type { AfterFailure, CardTransitions, Lease } from '../../../core/lease.js'
 import type { WaitStep } from '../../../core/node.js'
 import type { AdmittedScope } from '../answer-source.js'
+import { busCardReads } from '../../../core/bus-readings.js'
 import { TICK_MS } from '../../../core/cadence.js'
-import { closedWaitIds, openDecisionWaitsOfCard } from '../../../core/card-readings.js'
+import { cardReadsOf } from '../../../core/card-reads.js'
 import { openBusWait } from '../../../core/db.js'
 import { CARD_STOPPED, POLICY_DENIED, QUESTION_OWNER } from '../../../core/events.js'
 import { completeTask, cutByRestart, failTask, releaseTask, RESTART_CUT, supersedeLease, waitTask } from '../../../core/lease.js'
@@ -80,11 +81,11 @@ export class AnswerOutcomes {
 
   ownersStop(lease: Lease, detail: string, scope: BusEvent[] = [], text = `card #${lease.cardId} asks: ${detail}`, widen = this.windowWidens(lease, detail)): AnswerOutcome {
     const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }
-    return this.stopped(lease, QUESTION_OWNER, detail, widen.length === 0 ? {} : { widen }, scope, db => openBusWait(db, closedWaitIds(db), this.ts(), lease.actor, { ...ask, lift: OWNER_QUESTION_LIFT }))
+    return this.stopped(lease, QUESTION_OWNER, detail, widen.length === 0 ? {} : { widen }, scope, db => openBusWait(db, cardReadsOf(db, busCardReads(db)).closedWaitIds(), this.ts(), lease.actor, { ...ask, lift: OWNER_QUESTION_LIFT }))
   }
 
   ownersStopOnce(lease: Lease, detail: string, text: string, sameAsk: readonly string[], scope: BusEvent[] = []): AnswerOutcome {
-    const waits = openDecisionWaitsOfCard(this.parts.db, lease.cardId)
+    const waits = cardReadsOf(this.parts.db, busCardReads(this.parts.db)).openDecisionWaitsOfCard(lease.cardId)
     if (waits.some(wait => sameAsk.every(key => wait.text.includes(key))))
       return this.stopped(lease, QUESTION_OWNER, detail, {}, scope)
     return this.ownersStop(lease, detail, scope, text, [])

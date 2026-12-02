@@ -14,10 +14,11 @@ import process from 'node:process'
 import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/parking.js'
 import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { busCardReads } from '../../core/bus-readings.js'
 import { DEFERRED_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
 import { cardHoldOf, outsideTouchesReason, pathsStillOutside, SESSION_STOP_CODES } from '../../core/card-hold.js'
-import { cardsWithAState, closedWaitsOfCard, openOwnerWaits } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
@@ -69,7 +70,7 @@ const OPEN_TASK_STATES: readonly string[] = ['queued', 'leased']
 type CardRead = (db: DatabaseSync) => Iterable<number>
 
 const openCardPrs = (db: DatabaseSync): prs.PrRow[] => prs.all(db).filter(row => row.state === 'open' && row.card_id !== null)
-const cardsInStates = (states: readonly string[]): CardRead => db => [...cardsWithAState(db)].filter(([, state]) => states.includes(state)).map(([cardId]) => cardId)
+const cardsInStates = (states: readonly string[]): CardRead => db => [...cardReadsOf(db, busCardReads(db)).cardsWithAState()].filter(([, state]) => states.includes(state)).map(([cardId]) => cardId)
 const MERGED_CARDS: CardRead = prs.mergedCards
 const LEGACY_MERGED_CARDS: CardRead = db => events(db, { types: ['merge'], withCard: true, legacy: true }).map(row => row.card_id!)
 const OPEN_LAUNCHES: CardRead = db => ofQueue(db, 'launch').filter(task => OPEN_TASK_STATES.includes(task.state)).map(task => task.card_id)
@@ -107,7 +108,7 @@ function decidedOnTheCardSince(bus: BusRead, cardId: number, stop: number): bool
 function questionStillOpen(db: DatabaseSync, bus: BusRead, cardId: number, stop: number): boolean {
   if (decidedOnTheCardSince(bus, cardId, stop))
     return false
-  const closed = new Set(closedWaitsOfCard(db, cardId).map(wait => wait.id))
+  const closed = new Set(cardReadsOf(db, busCardReads(db)).closedWaitsOfCard(cardId).map(wait => wait.id))
   const openedSince = bus.where({ from: stop + 1 }).where({ card: cardId }).slice(OWNER_WAIT_OPENED, ['id'])
   return openedSince.some(opened => !closed.has(String(opened.fields.id)))
 }
@@ -129,7 +130,7 @@ export function heldSessionStop(db: DatabaseSync, cardId: number): HeldSessionSt
 export type LatestSessionStart = Pick<EventRow, 'id' | 'ts' | 'dedupe_key' | 'payload'> & { card_id: number, state: string }
 
 export function latestSessionStarts(db: DatabaseSync, held: (state: string, start: EventRow) => boolean): LatestSessionStart[] {
-  const states = cardsWithAState(db)
+  const states = cardReadsOf(db, busCardReads(db)).cardsWithAState()
   return lastPer(db, BY_CARD, { types: [CARD_STARTED, CARD_CONTINUED], withCard: true }).flatMap((start) => {
     const state = states.get(start.card_id!)
     return state !== undefined && held(state, start) ? [{ id: start.id, card_id: start.card_id!, ts: start.ts, dedupe_key: start.dedupe_key, payload: start.payload, state }] : []
@@ -668,7 +669,7 @@ export interface QuestionReleasedOverlap {
 }
 
 function openWaitsOf(db: DatabaseSync, cardId: number): string[] {
-  return openOwnerWaits(db).filter(wait => wait.card === cardId).map(wait => wait.id)
+  return cardReadsOf(db, busCardReads(db)).openOwnerWaits().filter(wait => wait.card === cardId).map(wait => wait.id)
 }
 
 export function questionReleasedOverlaps(db: DatabaseSync, nowMs: number, shared: readonly string[] = sharedAppendFiles()): QuestionReleasedOverlap[] {

@@ -11,9 +11,10 @@ import type { VerdictOnHead } from '../../ports/snapshot.js'
 import type { TechnicalReason } from '../review/record-verdict.js'
 import type { UpdateSourceParts } from './update-candidates.js'
 import { Buffer } from 'node:buffer'
+import { busCardReads } from '../../core/bus-readings.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { pathsOutsideTheBody } from '../../core/card-bodies.js'
-import { closedWaitIds, closedWaitTextsOf } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, openBusWait } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { ofPr as eventsOfPr } from '../../core/events-query.js'
@@ -292,7 +293,7 @@ export class UpdateExecutor {
       return this.denied(lease, technical('github_error', messageOf(error)))
     }
     const hold = this.parts.derived(lease.cardId, card, files)
-    if (hold === null || (hold.kind === 'grown' && growthAskedBefore(hold.detail, closedWaitTextsOf(this.parts.db, lease.cardId))))
+    if (hold === null || (hold.kind === 'grown' && growthAskedBefore(hold.detail, cardReadsOf(this.parts.db, busCardReads(this.parts.db)).closedWaitTextsOf(lease.cardId))))
       return null
     const detail = `pull request #${lease.pr} at ${lease.head}: ${hold.detail}`
     return hold.kind === 'refused' ? this.denied(lease, technical(DERIVED_REFUSED, detail)) : this.grownForTheOwner(lease, detail)
@@ -300,7 +301,7 @@ export class UpdateExecutor {
 
   private grownForTheOwner(lease: Lease, detail: string): UpdateOutcome {
     const ts = this.ts()
-    openBusWait(this.parts.db, closedWaitIds(this.parts.db), ts, lease.actor, { need: 'decision', text: `card #${lease.cardId}, ${detail}`, card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: { on: GROWTH_LIFTS, ...(lease.head === null ? {} : { head: lease.head }) } })
+    openBusWait(this.parts.db, cardReadsOf(this.parts.db, busCardReads(this.parts.db)).closedWaitIds(), ts, lease.actor, { need: 'decision', text: `card #${lease.cardId}, ${detail}`, card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: { on: GROWTH_LIFTS, ...(lease.head === null ? {} : { head: lease.head }) } })
     completeTask(this.parts.db, this.parts.cards, ts, lease, [])
     return { kind: 'stopped', taskKey: lease.taskKey, reason: QUESTION_OWNER, detail }
   }

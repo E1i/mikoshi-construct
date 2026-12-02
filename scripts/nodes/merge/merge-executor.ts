@@ -11,7 +11,7 @@ import { changedFiles, changedPaths, mainFilesSince, REFUSED_NOT_UP_TO_DATE } fr
 import { loadCompositionModels } from '../../composition/files.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { cardHoldOf, HOLD_RECHECK_MS } from '../../core/card-hold.js'
-import { closedWaitIds } from '../../core/card-readings.js'
+import { closedWaitIds } from '../../core/card-reads.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, SHARD_USED } from '../../core/events.js'
 import { ofPr } from '../../core/pr-readings.js'
 import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'

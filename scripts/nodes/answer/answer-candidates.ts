@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BoundDecision } from '../../core/identifiers.js'
 import type { Candidate, CandidateRules, QuestionAnswered, QueuedTask, QueueSource } from '../../core/queue.js'
-import { aDowngradeWaitOpenOn, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-readings.js'
+import { aDowngradeWaitOpenOn, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-reads.js'
 import { eventsWhere, latestEventIdWhere } from '../../core/events-query.js'
 import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
 import { A_RERUN_DUE } from '../../core/observations.js'
@@ -35,6 +35,10 @@ export interface AnswerParts {
   windowWho: string
 }
 
+function downgradeWaitOpenOn(card: string): string {
+  return aDowngradeWaitOpenOn(card, eventsWhere)
+}
+
 function anEvent(alias: string, condition: string): string {
   return `EXISTS (${eventsWhere(alias, '1', condition)})`
 }
@@ -51,9 +55,9 @@ function anOpenQuestionStandsLast(answered: QuestionAnswered): string {
 
 function questionCandidates(notAWindowCard: (card: string) => string): string {
   return latestQuestionStops(
-    latestQuestionStopsWithTheirCard(latestTurnOf),
+    latestQuestionStopsWithTheirCard(latestTurnOf, eventsWhere),
     `stop.card_id, coalesce(stop.pr, cards.pr) AS pr, coalesce(prs.head, stop.head) AS head, stop.id AS stop, ${cardBodyShaOf('stop.card_id')} AS card_body`,
-    `NOT ${THE_WINDOW_AMENDS_THE_CARD_FIRST} AND NOT ${A_LAUNCH_STOP_WITH_NO_PULL_REQUEST} AND ${notAWindowCard('stop.card_id')} AND NOT ${aDowngradeWaitOpenOn('stop.card_id')}
+    `NOT ${THE_WINDOW_AMENDS_THE_CARD_FIRST} AND NOT ${A_LAUNCH_STOP_WITH_NO_PULL_REQUEST} AND ${notAWindowCard('stop.card_id')} AND NOT ${downgradeWaitOpenOn('stop.card_id')}
     AND (prs.pr IS NULL OR NOT ${HELD_BY_A_DEPENDENCY})`,
   )
 }
@@ -64,7 +68,7 @@ const THE_CHANGES_VERDICT_ANSWERED = `CASE WHEN verdict_on_head = 'changes' THEN
 function answerCandidatesWhere(condition: string, parts: AnswerParts, { answeredPastAnUnmergedDependency = false } = {}): string {
   return openPrsWhere(`pr, card_id, head, ${cardBodyShaOf('prs.card_id')} AS card_body, ${THE_CHANGES_VERDICT_ANSWERED} AS verdict`, `${condition} AND card_id IS NOT NULL AND head IS NOT NULL
     AND ${notACardOf(parts.windowWho)('prs.card_id')}
-    AND NOT ${aDowngradeWaitOpenOn('prs.card_id')}
+    AND NOT ${downgradeWaitOpenOn('prs.card_id')}
     ${answeredPastAnUnmergedDependency ? '' : `AND NOT ${HELD_BY_A_DEPENDENCY}`}
     AND NOT ${anOpenQuestionStandsLast(parts.answered)}`)
 }
@@ -101,7 +105,7 @@ export function answerCandidates(db: DatabaseSync, ts: string, parts: AnswerPart
   const merged = rules.mergedCards(db)
   const rows = [...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged).map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(db, parts.windowWho)]
   const planned = rows.flatMap(found => openCandidates(db, ts, 'answer', found, rules)).filter(task => !answering.has(task.cardId) || leasedKeys.has(keyOf(task)))
-  return parts.continuations(db, planned, { decisions: rules.decisionsAt(db, ts), sql: { cardBody: cardBodyShaOf, latestTurn: latestTurnOf, notAWindowCard: notACardOf(parts.windowWho), downgradeWaitOpenOn: aDowngradeWaitOpenOn }, pastTheLimit: (pr, head) => rules.outOfRounds(db, 'answer', pr) && rules.mergeDecided(db, ts, pr, head) === null, cardBodyOf: answerCardBodyOf })
+  return parts.continuations(db, planned, { decisions: rules.decisionsAt(db, ts), sql: { cardBody: cardBodyShaOf, latestTurn: latestTurnOf, notAWindowCard: notACardOf(parts.windowWho), downgradeWaitOpenOn }, pastTheLimit: (pr, head) => rules.outOfRounds(db, 'answer', pr) && rules.mergeDecided(db, ts, pr, head) === null, cardBodyOf: answerCardBodyOf })
 }
 
 export function answerSource(parts: AnswerParts): QueueSource {
