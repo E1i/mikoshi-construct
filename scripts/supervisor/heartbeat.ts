@@ -3,7 +3,7 @@ import type { LastHeartbeat } from '../core/card-reads.js'
 import type { BusEvent } from '../core/db.js'
 import type { EventRow } from '../core/events-query.js'
 import type { HolderStart, Lease } from '../core/lease.js'
-import type { ClientAdapter } from '../ports/client/contract.js'
+import type { ClientAdapter, ReportedGauges } from '../ports/client/contract.js'
 import type { SessionGauges } from '../window/eddies-measure.js'
 import type { HostVitals } from './host-vitals.js'
 import { realpathSync } from 'node:fs'
@@ -20,6 +20,7 @@ import { LEASE_FOLDS } from '../core/lease.js'
 import { machineVitalsWriter } from '../core/machine-sessions.js'
 import { storedByKey } from '../core/stored.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
+import { reportedGauges } from '../ports/client/contract.js'
 import { HOST_DEGRADED, hostAlarmKey, hostDegradedLine } from '../ports/host-fault.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
 import { CARD_VARIABLE } from '../ports/session.js'
@@ -154,8 +155,8 @@ export type SessionMeasure = (session: string) => BeatReading
 
 function budgetReading(client: ClientAdapter, root: string, session: string): BeatReading {
   try {
-    const budget = client.readBudget({ session, cwd: root, stdoutPath: null })
-    return { start_context: budget.startContext, read_before_edit: budget.readBeforeEdit }
+    const { startContext, readBeforeEdit, model, spent } = client.readBudget({ session, cwd: root, stdoutPath: null })
+    return { start_context: startContext, read_before_edit: readBeforeEdit, ...(model === undefined ? {} : { model }), ...(spent === undefined ? {} : { spent }) }
   }
   catch {
     return {}
@@ -163,8 +164,12 @@ function budgetReading(client: ClientAdapter, root: string, session: string): Be
 }
 
 function beatReading(client: ClientAdapter, home: string, root: string, session: string): BeatReading {
-  const gauges = sessionGauges(home, root, session)
+  const { model: _measuredModel, spent: _measuredSpent, ...gauges } = sessionGauges(home, root, session)
   return gauges.reason === undefined ? { ...gauges, ...budgetReading(client, root, session) } : gauges
+}
+
+function beatPayloadGauges(reading: BeatReading): Omit<BeatReading, 'model' | 'spent'> & ReportedGauges {
+  return { ...reading, ...reportedGauges(reading) }
 }
 
 export function measureSession(session: string): BeatReading {
@@ -214,7 +219,7 @@ export function leaseHeartbeat(lease: Lease, session: string): Heartbeat {
 export function recordHeartbeat(db: DatabaseSync, ts: string, beat: Heartbeat, measure: SessionMeasure): void {
   const gauges = measure(beat.session)
   const dedupeKey = `${SESSION_HEARTBEAT}:${beat.card}:${beat.session}:${ts}`
-  const event: BusEvent = { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${beat.session}`, cardId: beat.card, pr: beat.pr, head: beat.head, dedupeKey, payload: JSON.stringify({ step: beat.step, session: beat.session, ...(beat.lease === null ? {} : { task_key: beat.lease.taskKey, lease_gen: beat.lease.leaseGen }), start_context: null, read_before_edit: null, ...gauges }), legacy: false }
+  const event: BusEvent = { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${beat.session}`, cardId: beat.card, pr: beat.pr, head: beat.head, dedupeKey, payload: JSON.stringify({ step: beat.step, session: beat.session, ...(beat.lease === null ? {} : { task_key: beat.lease.taskKey, lease_gen: beat.lease.leaseGen }), start_context: null, read_before_edit: null, ...beatPayloadGauges(gauges) }), legacy: false }
   inTransaction(db, () => {
     if (appendEvent(db, event))
       LEASE_FOLDS[SESSION_HEARTBEAT]!(db, storedByKey(db, dedupeKey))

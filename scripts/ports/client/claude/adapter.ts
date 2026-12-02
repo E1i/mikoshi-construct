@@ -250,11 +250,25 @@ function budgetOf(transcript: string): ReadBudget {
   return { startContext, readBeforeEdit: startContext === null || editContext === null ? null : editContext - startContext }
 }
 
+function reportedSpend(root: string, transcript: string | null, budget: ReadBudget): Pick<ReadBudget, 'spent'> {
+  if (transcript === null || budget.startContext === null)
+    return {}
+  try {
+    return { spent: measuredSpent(root, transcript) }
+  }
+  catch {
+    return {}
+  }
+}
+
 function readBudget(place: BudgetPlace): ReadBudget {
   const home = os.homedir()
   const projects = path.join(home, '.claude', 'projects')
   const transcript = existsSync(projects) ? findTranscript(home, place.session) : null
-  return budgetOf(textOf(transcript) ?? '')
+  const text = textOf(transcript) ?? ''
+  const budget = budgetOf(text)
+  const model = transcriptModel(text)
+  return { ...budget, ...(model === null ? {} : { model }), ...reportedSpend(place.cwd, transcript, budget) }
 }
 
 function isClaudeArgv(argv: string): boolean {

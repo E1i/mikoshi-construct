@@ -29,6 +29,7 @@ import { cardContract } from '../intake/card-contract.js'
 import { roleReadings } from '../nodes/restart/role.js'
 import { activeWindowShards } from '../policy/shards.js'
 import { ANY, BusRead } from '../ports/bus-read.js'
+import { isUnread } from '../ports/client/contract.js'
 import { stillSilent } from '../supervisor/heartbeat.js'
 import { CARD_ENDS, CI_READINGS, OVERHEAD_EVENTS, overheadOf, overheadWarnings, shapeDays, shapeOf, WAIT_CLOSES } from './card-overhead.js'
 import { IN_FLIGHT_CARDS } from './watch.js'
@@ -129,12 +130,15 @@ export interface Progress {
   cause: string | null
 }
 
+export type UnreadGauge = 'model' | 'spent'
+
 export interface CardGauges {
   card: number
   ts: string
   context: number | null
   spent: number | null
   model: string | null
+  unread: UnreadGauge[]
 }
 
 export interface WindowGauges {
@@ -688,14 +692,25 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+function positiveOrNull(value: unknown): number | null {
+  const number = numberOrNull(value)
+  return number !== null && number > 0 ? number : null
+}
+
 function textOrNull(value: unknown): string | null {
   return typeof value === 'string' ? value : null
 }
 
+function unreadOf(gauges: Pick<CardGauges, 'spent' | 'model'>): UnreadGauge[] {
+  return [...(gauges.model === null ? ['model' as const] : []), ...(gauges.spent === null ? ['spent' as const] : [])]
+}
+
 export function cardGauges(db: DatabaseSync): CardGauges[] {
   const beats = new BusRead(db).where({ card: ANY }).slice(SESSION_HEARTBEAT, ['context', 'spent', 'model'], 'last-per-card')
-  const gauges = beats.map(row => ({ card: row.card!, ts: row.ts!, context: numberOrNull(row.fields.context), spent: numberOrNull(row.fields.spent), model: textOrNull(row.fields.model) }))
-  return gauges.filter(row => row.context !== null || row.spent !== null)
+  return beats.map((row) => {
+    const gauges = { card: row.card!, ts: row.ts!, context: numberOrNull(row.fields.context), spent: positiveOrNull(row.fields.spent), model: isUnread(row.fields.model) ? null : textOrNull(row.fields.model) }
+    return { ...gauges, unread: unreadOf(gauges) }
+  })
 }
 
 export function windowGauges(db: DatabaseSync): WindowGauges | null {

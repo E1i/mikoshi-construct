@@ -451,8 +451,8 @@ describe('the factory board', () => {
     recordHeartbeat(bench.db, bench.ts(), { card: 870, pr: null, head: null, step: 'implement', session: 's-870', lease: null }, () => ({ context: 120_000, spent: 1_000_000 }))
     recordHeartbeat(bench.db, bench.ts(), { card: 871, pr: null, head: null, step: 'implement', session: 's-871', lease: null }, () => ({ spent: 50 }))
     expect(cardGauges(bench.db)).toEqual([
-      { card: 870, ts: bench.ts(), context: 120_000, spent: 1_000_000, model: null },
-      { card: 871, ts: bench.ts(), context: null, spent: 50, model: null },
+      { card: 870, ts: bench.ts(), context: 120_000, spent: 1_000_000, model: null, unread: ['model'] },
+      { card: 871, ts: bench.ts(), context: null, spent: 50, model: null, unread: ['model'] },
     ])
     expect(bench.tick().gauges).toEqual(cardGauges(bench.db))
   })
@@ -488,12 +488,13 @@ describe('the factory board', () => {
     }
   })
 
-  it('a card whose heartbeat carries no fields has no bar', () => {
+  it('a card whose heartbeat carries no fields has no bar and reads unread, never spent 0', () => {
     const bench = boardBench()
     recordHeartbeat(bench.db, bench.ts(), { card: 872, pr: null, head: null, step: 'implement', session: 's-872', lease: null }, measureCardSession(claudeClient))
     recordHeartbeat(bench.db, bench.ts(), { card: 873, pr: null, head: null, step: 'implement', session: 's-873', lease: null }, () => ({}))
-    expect(cardGauges(bench.db)).toEqual([])
-    expect(bench.tick().gauges).toEqual([])
+    const unread = { ts: bench.ts(), context: null, spent: null, model: null, unread: ['model', 'spent'] }
+    expect(cardGauges(bench.db)).toEqual([{ card: 872, ...unread }, { card: 873, ...unread }])
+    expect(bench.tick().gauges).toEqual(cardGauges(bench.db))
   })
 
   it('the board shows no progress for N minutes at step X from the last heartbeat', () => {

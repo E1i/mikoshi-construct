@@ -1,5 +1,6 @@
 import type { EventType } from '../../core/events.js'
 import { ANSWER_STEP, CARD_CLOSED, MERGE_DONE, TASK_LEASED, UPDATE_DONE, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import { isUnread } from '../../ports/client/contract.js'
 
 export interface AgentReading {
   name: string
@@ -13,7 +14,7 @@ export interface CardService {
   task: string
   step: string
   session?: string
-  gauges?: { model: string | null }
+  gauges?: { model: string | null, spent?: number | null }
   subagents?: readonly AgentReading[]
 }
 
@@ -268,7 +269,22 @@ export function terminalOf(text: string | null, actions: (text: string) => reado
 const MODEL_VENDOR = /^claude-/
 const VERSION_PART = /^\d{1,2}$/
 
+export const UNREAD_WORD = 'UNREAD'
+
+export function unreadGauges(gauges: CardService['gauges']): string[] {
+  if (gauges === undefined)
+    return []
+  return [...(isUnread(gauges.model) ? ['model'] : []), ...(gauges.spent === null ? ['spent'] : [])]
+}
+
+function unreadLine(service: CardService): string {
+  const unread = unreadGauges(service.gauges)
+  return unread.length === 0 ? '' : `<div class="svc-unread" data-unread>${UNREAD_WORD} · ${escaped(unread.join(' · ').toUpperCase())}</div>`
+}
+
 export function modelLabel(model: string | null | undefined): string | null {
+  if (isUnread(model))
+    return null
   const [family, ...rest] = (model ?? '').trim().replace(MODEL_VENDOR, '').split('-').filter(part => part !== '')
   if (family === undefined)
     return null
@@ -368,6 +384,7 @@ export function sessionCard(service: CardService, view: SessionView, parts: Sess
     `<div class="svc bevel" data-role="${escaped(service.role)}"${parts.opener}>`,
     `<div class="svc-top"><span class="svc-kind">${escaped(service.role)}</span><span class="lore">Runner</span><span class="svc-target">${escaped(service.task)}</span>${parts.hint}</div>`,
     roundBlock(view, service.step, parts.now, modelLabel(service.gauges?.model)),
+    unreadLine(service),
     ...liveLines(service, view, parts),
     parts.bars,
     parts.agents,
