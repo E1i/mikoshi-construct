@@ -454,6 +454,7 @@ export type StartableHold
     | { kind: 'outside-touches', stop: number, paths: string[] }
 
 export type MachineReader = Pick<MachineSessions, 'free' | 'held' | 'waiting'>
+export const freeMachineSlots = (): number => machineSessions(isAlive).free()
 
 export const UNEXPLAINED_HOLD = 'no holder found: it can start and has not, and the scheduler names no reason'
 
