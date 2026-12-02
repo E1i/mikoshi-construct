@@ -601,6 +601,7 @@
     "scripts/tests/bus/securitypath.test.ts",
     "scripts/tests/bus/session-journal.test.ts",
     "scripts/tests/bus/session-process-name.test.ts",
+    "scripts/tests/bus/session-takes-the-next-card.test.ts",
     "scripts/tests/bus/sessioninstall.test.ts",
     "scripts/tests/bus/shadow-report.test.ts",
     "scripts/tests/bus/shardlabel.test.ts",

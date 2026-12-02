@@ -1892,3 +1892,83 @@ describe('a session that ends on the account usage limit', () => {
     expect(usageLimitResetOf('not json\n')).toBeNull()
   })
 })
+
+describe('the launch node hands a freed session the next compatible card', () => {
+  const ORDER = {
+    declarations: {
+      modules: [
+        { module: 'node-launch', layer: 'nodes', paths: ['scripts/nodes/launch/'], exclude: [], shared: [] },
+        { module: 'docs', layer: 'docs', paths: ['docs/'], exclude: [], shared: [] },
+      ],
+      contention: [],
+      derived: [],
+    },
+    uses: [],
+  }
+
+  class TakingStarter extends FakeStarter implements SessionContinuer {
+    taken: { card: QueuedCard, from: StartedCard }[] = []
+
+    continueFrom(card: QueuedCard, from: StartedCard): CardStart {
+      this.taken.push({ card, from })
+      return { kind: 'started', card: { ...from, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, pid: 5151, pgid: 5151 } }
+    }
+  }
+
+  function admitCard(made: MergeBench, cardId: number, lane: string, touches: readonly string[]): void {
+    const text = `card: #${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: ${touches.join(', ')}\ncontinue: stop\nwho: shift\n\nDo it.\n`
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}:${textSha(text)}`, payload: { card: `#${cardId}`, lane, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), bodySha: textSha(text) }, legacy: false })
+  }
+
+  function pullRequestOf(made: MergeBench, cardId: number): void {
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_OPENED, actor: 'worker:launch:tree-pr', cardId, pr: cardId + 5000, head: 'a'.repeat(40), dedupeKey: `${PR_OPENED}:${cardId}`, payload: {}, legacy: false })
+  }
+
+  async function firstCardDone(atContextLine = false): Promise<{ made: MergeBench, node: LaunchNode, starter: TakingStarter }> {
+    const made = bench()
+    const starter = new TakingStarter()
+    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, lanes: () => 3, disk: roomy, isolation: sandboxed, atContextLine: () => atContextLine, taking: { taker: starter, order: () => ORDER } })
+    admitCard(made, 1201, 'lane-a', ['scripts/nodes/launch/a.ts'])
+    made.tick()
+    await once(node)
+    pullRequestOf(made, 1201)
+    made.tick()
+    return { made, node, starter }
+  }
+
+  it('resumes the session of a card whose pull request is open on the next compatible card, in that card\'s own tree, once', async () => {
+    const { made, node, starter } = await firstCardDone()
+    admitCard(made, 1202, 'lane-b', ['scripts/nodes/launch/b.ts'])
+    made.tick()
+    await once(node)
+
+    expect(starter.starts.map(card => card.cardId)).toEqual([1201])
+    expect(starter.taken).toEqual([{ card: expect.objectContaining({ cardId: 1202 }) as unknown, from: expect.objectContaining({ session: 's-1201', worktree: '/trees/mc-1201' }) as unknown }])
+    expect(eventsOf(made.db, CARD_STARTED)).toEqual([expect.objectContaining({ session: 's-1201', worktree: '/trees/mc-1201' }), expect.objectContaining({ session: 's-1201', worktree: '/trees/mc-1202' })])
+
+    admitCard(made, 1203, 'lane-c', ['scripts/nodes/launch/c.ts'])
+    made.tick()
+    await once(node)
+    expect(starter.starts.map(card => card.cardId)).toEqual([1201, 1203])
+    expect(starter.taken).toHaveLength(1)
+  })
+
+  it('starts a fresh session for a card of an unrelated module', async () => {
+    const { made, node, starter } = await firstCardDone()
+    admitCard(made, 1202, 'lane-b', ['docs/b.md'])
+    made.tick()
+    await once(node)
+    expect(starter.starts.map(card => card.cardId)).toEqual([1201, 1202])
+    expect(starter.taken).toEqual([])
+  })
+
+  it('lets a session at its context line end instead of taking the next card', async () => {
+    const { made, node, starter } = await firstCardDone(true)
+    admitCard(made, 1202, 'lane-b', ['scripts/nodes/launch/b.ts'])
+    made.tick()
+    await once(node)
+    expect(starter.starts.map(card => card.cardId)).toEqual([1201, 1202])
+    expect(starter.taken).toEqual([])
+  })
+})

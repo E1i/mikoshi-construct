@@ -1,5 +1,13 @@
+import type { DatabaseSync } from 'node:sqlite'
 import type { ShiftTask } from '../../../src/card/task-file.js'
+import type { FreedSession, SessionOrder } from '../../core/order/overlap.js'
+import type { LatestSessionStart } from './launch-candidates.js'
+import type { CardStart, CardStarter, ChildExit, QueuedCard, StartedCard } from './launch-executor.js'
+import type { SessionContinuer } from './launch-starter.js'
 import { touchesWithoutRuns } from '../../../src/card/grammar.js'
+import { EITHER_JOURNAL, events } from '../../core/events-query.js'
+import { CARD_CONTINUED, CARD_STARTED, PR_OBSERVED, PR_OPENED } from '../../core/events.js'
+import { sessionTaking } from '../../core/order/overlap.js'
 import { PREFIX_SUFFIX } from '../../policy/touch-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 
@@ -141,6 +149,75 @@ export type OverlapHold
 export function overlapHold({ holder, path }: Overlap<Contender>, openPrs: ReadonlyMap<number, number>): OverlapHold {
   const pr = openPrs.get(holder.cardId)
   return pr === undefined ? { kind: 'session', cardId: holder.cardId, path } : { kind: 'open-pr', pr, cardId: holder.cardId, path }
+}
+
+export function pullRequestSince(db: DatabaseSync, start: Pick<LatestSessionStart, 'card_id' | 'id'>): boolean {
+  return pullRequestAt(db, start) !== null
+}
+
+function pullRequestAt(db: DatabaseSync, start: Pick<LatestSessionStart, 'card_id' | 'id'>): number | null {
+  const row = events(db, { card: start.card_id, since: start.id, types: [PR_OPENED, PR_OBSERVED], legacy: EITHER_JOURNAL, limit: 1 })[0]
+  return row === undefined ? null : Date.parse(row.ts)
+}
+
+const SESSION_TAKES_WITHIN_MS = 10 * 60_000
+
+export interface SessionTaking {
+  taker: SessionContinuer
+  order: () => SessionOrder
+}
+
+interface TakeableSession {
+  freed: FreedSession
+  card: StartedCard
+}
+
+export interface SessionReadings {
+  starts: () => readonly LatestSessionStart[]
+  cardOf: (payload: string) => StartedCard | null
+  gone: (card: StartedCard) => boolean
+  atContextLine: (card: StartedCard) => boolean
+  touchesOf: (cardId: number) => readonly string[] | null
+  now: () => number
+}
+
+function sessionTakenSince(db: DatabaseSync, start: LatestSessionStart, session: string): boolean {
+  return events(db, { since: start.id, types: [CARD_STARTED, CARD_CONTINUED] }).some(row => row.data?.session === session)
+}
+
+export function startedCardIn(parsed: Record<string, unknown>): StartedCard | null {
+  const { session, worktree, branch, base, pid, pgid, contour, step } = parsed
+  if (typeof session !== 'string' || typeof worktree !== 'string' || typeof branch !== 'string' || typeof base !== 'string' || typeof pid !== 'number' || typeof pgid !== 'number')
+    return null
+  if (contour !== 'cheap' && contour !== 'ladder')
+    return null
+  return { session, worktree, branch, base, pid, pgid, contour, ...(typeof step === 'string' ? { step } : {}) }
+}
+
+function takeableSessions(db: DatabaseSync, read: SessionReadings): TakeableSession[] {
+  return read.starts().flatMap((start) => {
+    const card = read.cardOf(start.payload)
+    const opened = pullRequestAt(db, start)
+    const touches = read.touchesOf(start.card_id)
+    if (card === null || card.contour !== 'cheap' || opened === null || touches === null || read.now() - opened > SESSION_TAKES_WITHIN_MS || !read.gone(card) || sessionTakenSince(db, start, card.session))
+      return []
+    return [{ freed: { cardId: start.card_id, session: card.session, touches, atContextLine: read.atContextLine(card) }, card }]
+  })
+}
+
+export function sessionTakingStarter(inner: CardStarter, taking: SessionTaking | undefined, db: DatabaseSync, read: SessionReadings): CardStarter {
+  if (taking === undefined)
+    return inner
+  const start = (card: QueuedCard, ended?: ChildExit): CardStart => {
+    const touches = card.continueIn === undefined ? read.touchesOf(card.cardId) : null
+    const sessions = touches === null ? [] : takeableSessions(db, read)
+    const order = sessions.length === 0 ? null : taking.order()
+    const from = touches === null || order === null ? null : sessionTaking({ cardId: card.cardId, touches }, sessions.map(session => session.freed), order.declarations, order.uses)
+    const taken = from === null ? undefined : sessions.find(session => session.freed === from)
+    return taken === undefined ? inner.start(card, ended) : taking.taker.continueFrom(card, taken.card, ended)
+  }
+  const identify = inner.identify?.bind(inner)
+  return { start, stop: card => inner.stop(card), ...(identify === undefined ? {} : { identify }) }
 }
 
 export function openPrWarnings(tasks: readonly ShiftTask[], prs: readonly OpenPr[], shared: readonly string[] = sharedAppendFiles()): string[] {
