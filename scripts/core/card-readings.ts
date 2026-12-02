@@ -349,17 +349,6 @@ export function waitStatesAmong(db: DatabaseSync, ids: readonly string[]): Map<s
   return new Map(rows.map(wait => [String(wait.id), String(wait.state)]))
 }
 
-const OPEN_WAITS_OF_CARDS = `SELECT card_id, event_id FROM ${OWNER_WAITS} WHERE state = '${OPEN_WAIT}' AND card_id IS NOT NULL ORDER BY event_id`
-
-export function openWaitEventsByCard(db: DatabaseSync): Map<number, number[]> {
-  const byCard = new Map<number, number[]>()
-  for (const row of db.prepare(OPEN_WAITS_OF_CARDS).all() as { card_id: number, event_id: number }[]) {
-    const card = Number(row.card_id)
-    byCard.set(card, [...byCard.get(card) ?? [], Number(row.event_id)])
-  }
-  return byCard
-}
-
 const CLOSED_WAITS_OF_THE_CARD = `SELECT id, event_id FROM ${OWNER_WAITS} WHERE card_id = ? AND state = '${CLOSED_WAIT}'`
 
 export interface ClosedWait {
