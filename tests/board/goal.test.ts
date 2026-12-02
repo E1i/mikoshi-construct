@@ -12,6 +12,7 @@ import { payloadOf, STORED_COLUMNS, storedByKey } from '../../scripts/core/store
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { droppedLine, goalOf, planLine } from '../../src/commands/board/goal.js'
+import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { goalLines } from '../../src/commands/board/screens.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
 
@@ -81,7 +82,7 @@ class Bench {
   }
 
   goal(): NonNullable<ReturnType<typeof goalOf>> {
-    const goal = goalOf(this.db, NOW)
+    const goal = goalOf(this.db, NOW, BOARD_BUS)
     expect(goal).not.toBeNull()
     return goal!
   }
@@ -121,8 +122,8 @@ describe('the release on the board', () => {
     const bench = new Bench().card(1, { state: 'merged' }).open().planned(1)
     expect(bench.goal().plans).toHaveLength(1)
     bench.plan(PLAN_CLOSED, { plan: PLAN })
-    expect(goalOf(bench.db, NOW)).toBeNull()
-    expect(goalLines({ at: NOW.toISOString(), goal: goalOf(bench.db, NOW), waits: [], pulse: null, slots: [], cards: [], services: [], matrices: [], failure: null, reviewQueue: 0 }, PLAIN_LORE)).toEqual([])
+    expect(goalOf(bench.db, NOW, BOARD_BUS)).toBeNull()
+    expect(goalLines({ at: NOW.toISOString(), goal: goalOf(bench.db, NOW, BOARD_BUS), waits: [], pulse: null, slots: [], cards: [], services: [], matrices: [], failure: null, reviewQueue: 0 }, PLAIN_LORE)).toEqual([])
     expect(bench.db.prepare('SELECT plan_id, state FROM plans').all()).toEqual([{ plan_id: PLAN, state: 'closed' }])
   })
 
@@ -142,13 +143,13 @@ describe('the release on the board', () => {
   it('a bus without the release tables has no goal', () => {
     const bench = new Bench()
     bench.db.exec('DROP TABLE card_releases;')
-    expect(goalOf(bench.db, NOW)).toBeNull()
+    expect(goalOf(bench.db, NOW, BOARD_BUS)).toBeNull()
   })
 
   it('a bus with an open plan but only one of the two release tables has no goal', () => {
     const bench = new Bench().card(1, { state: 'queued' }).open()
     bench.db.exec('DROP TABLE card_releases;')
-    expect(goalOf(bench.db, NOW)).toBeNull()
+    expect(goalOf(bench.db, NOW, BOARD_BUS)).toBeNull()
   })
 
   it('a card whose pull request merged in the last 24 h counts by the merge, not by its own older state event', () => {

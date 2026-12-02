@@ -23,7 +23,7 @@ function closedByAnEvent(db: DatabaseSync): Set<unknown> {
 }
 
 export function openOwnerWaits(db: DatabaseSync): OwnerWait[] {
-  return cardReadsOf(db, busCardReads(db)).openOwnerWaits().map(wait => ({ ...wait, need: wait.need as OwnerWaitNeed }))
+  return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db)).openOwnerWaits()
 }
 
 export interface OpenCardWait {

@@ -843,6 +843,7 @@
     "scripts/tests/core/archive-bounded-and-wal-truncated.test.ts",
     "scripts/tests/core/card-decisions.test.ts",
     "scripts/tests/core/card-held-lift-declared.test.ts",
+    "scripts/tests/core/card-reads.test.ts",
     "scripts/tests/core/core-runs-no-git.test.ts",
     "scripts/tests/core/dead-code-cleanup.test.ts",
     "scripts/tests/core/events.test.ts",

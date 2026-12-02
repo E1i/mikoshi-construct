@@ -5493,12 +5493,13 @@
         ],
         "functions": {
           "droppedLine": "(plan: PlanProgress, lore: Lore): string | null",
-          "goalOf": "(db: BusDb, now: Date = new Date()): Goal | null",
+          "goalOf": "(db: BusDb, now: Date, ports: CardPorts): Goal | null",
           "planLine": "(plan: PlanProgress, backlog: number): string"
         },
         "reexports": [],
         "types": {
           "CardMark": "type CardMark = typeof DROPPED | ReleaseStage",
+          "CardPorts": "interface CardPorts { busReads: (db: BusDb) => BusCardReads; cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>; }",
           "Goal": "interface Goal { plans: PlanProgress[]; backlog: number; }",
           "PlanProgress": "interface PlanProgress { id: string; title: string; goal: string; delivered: number; total: number; remainder: number; stages: Record<ReleaseStage, number>; cards: ReleaseCard[]; gate: ReleaseGate | null; deliveredRecently: number; }",
           "ReleaseStage": "type ReleaseStage = typeof RELEASE_STAGES[number]"

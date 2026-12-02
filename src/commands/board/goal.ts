@@ -1,10 +1,8 @@
-import type { BusCardReads } from '../../../scripts/core/bus-readings.js'
+import type { BusCardReads, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
 import type { CardReads } from '../../../scripts/core/card-reads.js'
 import type { PlanRow } from '../../../scripts/core/plan-readings.js'
 import type { Lore } from '../../ui/lore.js'
 import type { BusDb } from '../cost/bus.js'
-import { busCardReads } from '../../../scripts/core/bus-readings.js'
-import { cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { OPEN_PLAN, TERMINAL_LANES } from '../../../scripts/core/events.js'
 import { holdsPlans, plans, releases } from '../../../scripts/core/plan-readings.js'
 import { all as allPrs } from '../../../scripts/core/pr-readings.js'
@@ -26,6 +24,11 @@ export const GATE_OPEN = 'open'
 export type ReleaseStage = typeof RELEASE_STAGES[number]
 export const DROPPED = 'dropped'
 export type CardMark = typeof DROPPED | ReleaseStage
+
+export interface CardPorts {
+  busReads: (db: BusDb) => BusCardReads
+  cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>
+}
 
 export interface ReleaseCard {
   card: number
@@ -139,15 +142,15 @@ function backlogOf(reads: CardReads, readings: Map<number, CardReading>, planned
   }).length
 }
 
-export function goalOf(db: BusDb, now: Date = new Date()): Goal | null {
+export function goalOf(db: BusDb, now: Date, ports: CardPorts): Goal | null {
   if (!holdsPlans(db))
     return null
   const open = plans.inState(db, OPEN_PLAN)
   if (open.length === 0)
     return null
   const members = releases.ofPlansIn(db, OPEN_PLAN)
-  const bus = busCardReads(db)
-  const reads = cardReadsOf(db, bus)
+  const bus = ports.busReads(db)
+  const reads = ports.cardReads(db)
   const readings = cardReadings(db, bus, reads)
   const reading = (card: number): CardReading => readings.get(card) ?? { mark: 'queued', at: null }
   return {

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CardReads } from '../core/card-reads.js'
 import type { CardBody, Contract } from '../intake/card-contract.js'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
@@ -21,6 +22,7 @@ const CARD_NUMBER = /^#?([1-9]\d*)$/
 
 export interface CardDeps {
   bus: string
+  cardReads: (db: DatabaseSync) => CardReads
   out: (text: string) => void
   err: (line: string) => void
 }
@@ -57,10 +59,10 @@ function readBodies<T>(bus: string, read: (db: DatabaseSync) => T | null): T | n
   }
 }
 
-function bodyOf(bus: string, card: number): CardBody | null {
+function bodyOf(bus: string, card: number, cardReads: CardDeps['cardReads']): CardBody | null {
   return readBodies(bus, (db) => {
     const row = admittedCardRow(db, card)
-    return row === null ? null : { admissionEventId: row.admission_event_id, text: row.text, textSha: row.text_sha, lane: row.lane, state: row.state, lastHeartbeat: cardReadsOf(db, busCardReads(db)).lastHeartbeat(card) }
+    return row === null ? null : { admissionEventId: row.admission_event_id, text: row.text, textSha: row.text_sha, lane: row.lane, state: row.state, lastHeartbeat: cardReads(db).lastHeartbeat(card) }
   })
 }
 
@@ -75,7 +77,7 @@ export function runCard(args: string[], deps: CardDeps): number {
     deps.out(`${JSON.stringify(chain, null, 2)}\n`)
     return 0
   }
-  const body = bodyOf(deps.bus, request.card)
+  const body = bodyOf(deps.bus, request.card, deps.cardReads)
   if (body === null) {
     deps.err(`${PREFIX}card #${request.card} has no admitted text in ${CARD_BODIES} of ${deps.bus}; admit it through ${ADMIT_COMMAND}, then run ${pnpmCommand('bus:reduce')}`)
     return 1
@@ -96,6 +98,7 @@ export function runCard(args: string[], deps: CardDeps): number {
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = runCard(process.argv.slice(2), {
     bus: defaultBusPath(),
+    cardReads: db => cardReadsOf(db, busCardReads(db)),
     out: text => process.stdout.write(text),
     err: line => console.error(line),
   })

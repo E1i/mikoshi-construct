@@ -1,10 +1,11 @@
-import type { BusCardReads, LastReduced, OwnerWait, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
-import type { CardOwnerWait, CardReads } from '../../../scripts/core/card-reads.js'
+import type { BusCardReads, LastReduced, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
+import type { CardReads } from '../../../scripts/core/card-reads.js'
 import type { Ui } from '../../ui/console.js'
 import type { BusDb } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
 import type { BoardBus, BusFacts, BusReader, BusReading, LastReducedRows } from './bus.js'
 import type { BoardGateRuns } from './gate-runs.js'
+import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { PrsReading } from './prs.js'
 import type { BoardView } from './view.js'
@@ -80,7 +81,7 @@ function behindAsLine<T>(reading: LastReduced<T>): LastReducedRows<T> {
 
 type OnDb<Read> = Read extends (...args: infer Args) => infer Result ? (db: BusDb, ...args: Args) => Result : never
 
-export interface BoardReads {
+export interface BoardReads extends CardPorts {
   eitherJournal: BusCardReads['eitherJournal']
   events: OnDb<BusCardReads['events']>
   latest: OnDb<BusCardReads['latest']>
@@ -92,12 +93,8 @@ export interface BoardReads {
   cardsWithTheirLines: OnDb<CardReads['cardsWithTheirLines']>
 }
 
-function ownerWaitsOf(waits: readonly CardOwnerWait[]): OwnerWait[] {
-  return waits.map(wait => ({ ...wait, need: wait.need as OwnerWaitNeed }))
-}
-
-function cardReadsOn(db: BusDb): CardReads {
-  return cardReadsOf(db, busCardReads(db))
+function cardReadsOn(db: BusDb): CardReads<OwnerWaitNeed> {
+  return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
 }
 
 export const BOARD_BUS: BoardBus = {
@@ -110,11 +107,13 @@ export const BOARD_BUS: BoardBus = {
   busPanelRow: (db, query) => busCardReads(db).busPanelRow(query),
   tasksInStates: (db, states) => busCardReads(db).tasksInStates(states),
   cardsWithTheirLines: db => cardReadsOn(db).cardsWithTheirLines(),
+  busReads: busCardReads,
+  cardReads: cardReadsOn,
   exists: existsSync,
   readOnly: readOnlyBus,
   inOrderMark: IN_ORDER_MARK,
   lastReducedCards: (db, read) => behindAsLine(readLastReduced(db, [CARDS], read)),
-  lastReducedOwnerWaits: db => behindAsLine(readLastReduced(db, [OWNER_WAITS], () => ownerWaitsOf(cardReadsOn(db).openOwnerWaits()))),
+  lastReducedOwnerWaits: db => behindAsLine(readLastReduced(db, [OWNER_WAITS], () => cardReadsOn(db).openOwnerWaits())),
   currentLane,
   windowRoles: windowRoleRows,
   reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,
@@ -135,13 +134,13 @@ export function readBoard(dir: string, options: BoardOptions): BoardReading {
     geek: options.geek ?? false,
     all: options.all,
     bus,
-    heal: bus?.status === 'read' ? healAt(bus.file, now) : null,
+    heal: bus?.status === 'read' ? healAt(bus.file, now, BOARD_BUS.busReads) : null,
     gateRuns: bus?.status === 'read' ? gateRunsOf(bus.gateRuns) : null,
     ledgerPresent: ledger.origin?.kind !== 'absent',
     ledger,
     prs,
     implement: existsSync(path.join(dir, IMPLEMENT_SKILL)),
-    view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now) : [] }),
+    view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now, BOARD_BUS.busReads) : [] }),
   }
 }
 

@@ -7,12 +7,12 @@ import { DatabaseSync as SqliteDatabase } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openDrains } from '../../../../src/commands/board/drain.js'
 import { lastHeal } from '../../../../src/commands/board/heal.js'
-import { busFacts } from '../../../../src/commands/board/index.js'
+import { BOARD_BUS, busFacts } from '../../../../src/commands/board/index.js'
 import { subagent, writeBus } from '../../../../tests/board/bus-fixture.js'
 import { stalePassCountOf, stallLines } from '../../../cli/board-warnings.js'
 import { appendEvent, openBus } from '../../../core/db.js'
 import { lastObjectFieldPerCard, newestEventsOfEachCard } from '../../../core/events-query.js'
-import { BUS_HEAL_HELD, BUS_HEALED, CARD_ADMITTED, LEASES_DRAINING, RESTARTED, REVIEW_RECORDED, SLICE_PARENTS_BACKFILLED, WINDOW_HEARTBEAT } from '../../../core/events.js'
+import { BUS_HEAL_HELD, BUS_HEALED, CARD_ADMITTED, LEASES_DRAINING, OWNER_WAIT_OPENED, RESTARTED, REVIEW_RECORDED, SLICE_PARENTS_BACKFILLED, WINDOW_HEARTBEAT } from '../../../core/events.js'
 import { leaseQueued } from '../../../core/lease.js'
 import { keyOf, queueTask } from '../../../core/queue.js'
 import { inStates } from '../../../core/tasks-query.js'
@@ -35,7 +35,7 @@ describe('the readings the board now takes from the owners keep their filters', 
     event(db, LEASES_DRAINING, 'drain:review:2', { payload: { node: 'review', sha: 'r2', from: 'r1', until: '2026-11-20T11:00:00.000Z' } })
     event(db, LEASES_DRAINING, 'drain:answer', { payload: { node: 'answer', sha: 'a1', until: '2026-11-20T09:00:00.000Z' } })
     event(db, LEASES_DRAINING, 'drain:launch', { payload: { node: 'launch', sha: 'l1', until: '2026-11-20T11:00:00.000Z' } })
-    expect(openDrains(db, new Date(TS))).toEqual([
+    expect(openDrains(db, new Date(TS), BOARD_BUS.busReads)).toEqual([
       { node: 'launch', sha: 'l1', from: null, until: '2026-11-20T11:00:00.000Z' },
       { node: 'review', sha: 'r2', from: 'r1', until: '2026-11-20T11:00:00.000Z' },
     ])
@@ -44,11 +44,33 @@ describe('the readings the board now takes from the owners keep their filters', 
 
   it('the last heal is the newest of either kind, a held one shown at any age', () => {
     const db = openBus(':memory:')
-    expect(lastHeal(db, new Date(TS))).toBeNull()
+    expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toBeNull()
     event(db, BUS_HEALED, 'healed', { ts: '2026-11-18T10:00:00.000Z', payload: { backup: 'b', broken: [1], steps: ['a', 'b'] } })
-    expect(lastHeal(db, new Date(TS))).toBeNull()
+    expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toBeNull()
     event(db, BUS_HEAL_HELD, 'held', { ts: '2026-11-18T11:00:00.000Z', legacy: true, payload: { failure: 'no space' } })
-    expect(lastHeal(db, new Date(TS))).toEqual({ kind: 'held', at: '2026-11-18T11:00:00.000Z', backup: null, done: 'no space' })
+    expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toEqual({ kind: 'held', at: '2026-11-18T11:00:00.000Z', backup: null, done: 'no space' })
+    db.close()
+  })
+
+  it('a heal row whose payload is not JSON is passed over for the valid one before it', () => {
+    const db = openBus(':memory:')
+    event(db, BUS_HEAL_HELD, 'held', { ts: '2026-11-18T11:00:00.000Z', payload: { failure: 'no space' } })
+    db.prepare('INSERT INTO events (ts, type, actor, dedupe_key, payload) VALUES (?, ?, ?, ?, ?)').run('2026-11-18T12:00:00.000Z', BUS_HEALED, ACTOR, 'healed:broken', '{not json')
+    expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toEqual({ kind: 'held', at: '2026-11-18T11:00:00.000Z', backup: null, done: 'no space' })
+    db.close()
+  })
+
+  it('an open owner wait whose opening carries a decision is lifted by the window, one without by the owner', () => {
+    const db = openBus(':memory:')
+    const wait = (id: string, payload: object): void => {
+      event(db, OWNER_WAIT_OPENED, `${OWNER_WAIT_OPENED}:${id}`, { cardId: CARD, payload: { id, ...payload } })
+      const opened = (db.prepare('SELECT id FROM events WHERE dedupe_key = ?').get(`${OWNER_WAIT_OPENED}:${id}`) as { id: number }).id
+      db.prepare('INSERT OR REPLACE INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES (?, \'decision\', \'which?\', ?, \'open\', ?, ?)').run(id, CARD, TS, opened)
+    }
+    wait('Q1', { decision: 'D-9' })
+    wait('Q2', {})
+    expect(BOARD_BUS.busReads(db).decisionsOfWaitOpenings(['Q1', 'Q2'])).toEqual(new Map([['Q1', 'D-9'], ['Q2', null]]))
+    expect(BOARD_BUS.cardReads(db).openOwnerWaits().map(open => [open.id, open.need, open.decision, open.lifter])).toEqual([['Q1', 'decision', 'D-9', 'window'], ['Q2', 'decision', null, 'owner']])
     db.close()
   })
 

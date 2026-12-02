@@ -25,9 +25,9 @@ export interface LastHeartbeat {
   session: string | null
 }
 
-export interface CardOwnerWait {
+export interface CardOwnerWait<Need extends string = string> {
   id: string
-  need: string
+  need: Need
   text: string
   command: string | null
   card: number | null
@@ -51,14 +51,14 @@ export interface CardEventReads {
   latestSessionHeartbeat: (card: number) => CardEventRow | null
 }
 
-export interface CardReads {
+export interface CardReads<Need extends string = string> {
   cardsWithTheirLines: () => CardWithItsLine[]
   cardBodyLanes: () => CardBodyLane[]
   lanesOfCards: () => Map<number, string | null>
   linkedPrs: () => Map<number, number>
   stateEventsOfCardsIn: (states: readonly string[]) => Map<number, number>
   lastHeartbeat: (card: number) => LastHeartbeat | null
-  openOwnerWaits: () => CardOwnerWait[]
+  openOwnerWaits: () => CardOwnerWait<Need>[]
 }
 
 export const CARD_BODIES = 'card_bodies'
@@ -139,9 +139,9 @@ function lastHeartbeat(events: CardEventReads, card: number): LastHeartbeat | nu
   return { ts: row.ts, pr: row.pr, head: row.head, step: textField(payload, 'step'), session: textField(payload, 'session') }
 }
 
-function openOwnerWaits(db: DatabaseSync, events: CardEventReads): CardOwnerWait[] {
+function openOwnerWaits<Need extends string>(db: DatabaseSync, events: CardEventReads): CardOwnerWait<Need>[] {
   const closed = events.waitIdsClosedByAnEvent()
-  const open = (db.prepare(OPEN_OWNER_WAITS).all() as unknown as Omit<CardOwnerWait, 'lifter' | 'decision'>[]).filter(wait => !closed.has(wait.id))
+  const open = (db.prepare(OPEN_OWNER_WAITS).all() as unknown as Omit<CardOwnerWait<Need>, 'lifter' | 'decision'>[]).filter(wait => !closed.has(wait.id))
   const decisions = events.decisionsOfWaitOpenings(open.map(wait => wait.id))
   return open.map((wait) => {
     const decision = decisions.get(wait.id) ?? null
@@ -149,7 +149,7 @@ function openOwnerWaits(db: DatabaseSync, events: CardEventReads): CardOwnerWait
   })
 }
 
-export function cardReadsOf(db: DatabaseSync, events: CardEventReads): CardReads {
+export function cardReadsOf<Need extends string = string>(db: DatabaseSync, events: CardEventReads): CardReads<Need> {
   return {
     cardsWithTheirLines: () => cardsWithTheirLines(db),
     cardBodyLanes: () => cardBodyLanes(db),
@@ -157,6 +157,6 @@ export function cardReadsOf(db: DatabaseSync, events: CardEventReads): CardReads
     linkedPrs: () => linkedPrs(db),
     stateEventsOfCardsIn: states => stateEventsOfCardsIn(db, states),
     lastHeartbeat: card => lastHeartbeat(events, card),
-    openOwnerWaits: () => openOwnerWaits(db, events),
+    openOwnerWaits: () => openOwnerWaits<Need>(db, events),
   }
 }
