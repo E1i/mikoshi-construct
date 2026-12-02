@@ -9,6 +9,10 @@ const NODE_SETUP = 'actions/setup-node@v7'
 const PNPM_FAILED = 'steps.pnpm.outcome != \'success\''
 const NODE_FAILED = 'steps.node.outcome != \'success\''
 const FIRST_ATTEMPT_MINUTES = 1
+const LATER_ATTEMPT_MINUTES = 2
+const ATTEMPT_MINUTES = [FIRST_ATTEMPT_MINUTES, LATER_ATTEMPT_MINUTES, LATER_ATTEMPT_MINUTES, LATER_ATTEMPT_MINUTES, LATER_ATTEMPT_MINUTES]
+const WORST_CASE_CHAIN_MINUTES = ATTEMPT_MINUTES.reduce((sum, minutes) => sum + minutes, 0)
+const JOBS_THE_WORST_CASE_CHAIN_OUTLASTS = ['acceptance', 'changes', 'contract-bump', 'docs', 'lint', 'package', 'required', 'sandbox-list', 'typecheck', 'vitest']
 
 interface Step { 'id'?: string, 'if'?: string, 'uses'?: string, 'timeout-minutes'?: number, 'continue-on-error'?: boolean, 'with'?: Record<string, unknown> }
 interface Job { 'timeout-minutes': number, 'steps': Step[] }
@@ -55,6 +59,20 @@ describe('a slow or failed pnpm self-install on the runner retries instead of tu
     expect(nodeAgain).toMatchObject({ uses: NODE_SETUP, if: NODE_FAILED, with: node!.with })
     expect(nodeAgain!['timeout-minutes']).toBeGreaterThan(0)
     expect(nodeAgain!['continue-on-error']).toBeUndefined()
+  })
+
+  it.each(settingUp)('%s bounds every setup attempt at its pinned minutes, each well inside the job timeout', (_, job) => {
+    const minutes = setupBlock(job).map(step => step['timeout-minutes'])
+    expect(minutes).toEqual(ATTEMPT_MINUTES)
+    for (const attempt of minutes)
+      expect(attempt).toBeLessThan(job['timeout-minutes'])
+  })
+
+  it('the worst-case setup chain fits inside every job timeout except the jobs named as outlasted', () => {
+    const chainSum = (job: Job): number => setupBlock(job).reduce((sum, step) => sum + (step['timeout-minutes'] ?? 0), 0)
+    const outlasted = settingUp.filter(([, job]) => chainSum(job) >= job['timeout-minutes']).map(([name]) => name).sort()
+    expect(settingUp.map(([, job]) => chainSum(job))).toEqual(settingUp.map(() => WORST_CASE_CHAIN_MINUTES))
+    expect(outlasted).toEqual(JOBS_THE_WORST_CASE_CHAIN_OUTLASTS)
   })
 
   it.each(settingUp)('%s has no pnpm or Node setup outside that one guarded block', (_, job) => {
