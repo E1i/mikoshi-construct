@@ -1,4 +1,5 @@
 import type { BusEvent } from '../../core/db.js'
+import type { CardLife } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,18 +10,24 @@ import { ghostLines } from '../../core/bus-history.js'
 import { appendedOnCard } from '../../core/card-automaton.js'
 import { closedWaitIds } from '../../core/card-readings.js'
 import { appendEvent, BUS_DB_VARIABLE, openBus, openBusWait, openOwnerWait } from '../../core/db.js'
-import { CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
+import { RED_CI } from '../../core/order/turn.js'
 import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
 import { WATERMARKS } from '../../core/watermark.js'
 import { recordFall } from '../../ladder/supervise.js'
+import { waitOnDroppedDependencies } from '../../nodes/launch/launch-candidates.js'
+import { shiftWaitAsk } from '../../nodes/launch/tree-pr-cli.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
+import { HEAL_ACTOR, HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCards } from '../../supervisor/card-waits.js'
 import { busProjections, openComposedBus, waitLiftParts } from '../../supervisor/composition.js'
+import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
+import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 
@@ -874,6 +881,29 @@ describe('the reducer of the owner_waits projection', () => {
     expect(rejections(db).some(row => String((row.payload as { reason?: string }).reason).startsWith(`${refused} is refused: `))).toBe(true)
 
     expect(openBusWait(db, closedWaitIds(db), ts, 'policy', ask)).not.toBe(refused)
+    db.close()
+  })
+
+  it('every producer of an owner wait names an owner action the reducer accepts', () => {
+    const redRelease = event(RELEASE_RUN, { payload: { run_id: 41, sha: MAIN, conclusion: 'failure', failed_step: 'publish', verdict: RED_RELEASE, steps: [] } })
+    const db = busWith(redRelease, event(MAIN_ADVANCED, { payload: { sha: MAIN, ci: RED_CI } }), event('card.dropped', { actor: 'owner', cardId: 2450, payload: { lane: 'dropped' } }))
+    const ts = '2026-10-09T12:00:00.000Z'
+    const released = [...openReleaseWaits(db, ts), ...openRedMainWaits(db, ts)].map(line => line.slice(0, line.indexOf(':')))
+    waitOnDroppedDependencies(db, [{ cardId: 2449, depends: [2450] } as CardLife], { ts, actor: 'worker:launch:s1' })
+    const opened = [
+      ...released,
+      openOwnerWait(db, ts, HEAL_ACTOR, healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),
+      openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(2448, 'the derived growth of pull request #2063')),
+      openOwnerWait(db, ts, 'worker:shift:1', shiftWaitAsk(null, 'the derived growth of a tree with no card')),
+      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2451, null, 'card #2451 is at a dead end')),
+      openOwnerWait(db, ts, DEAD_END_ACTOR, deadEndWaitAsk(2452, 905, 'card #2452 is at a dead end')),
+    ]
+    reduce(db, 'pending', busProjections())
+
+    expect(released).toHaveLength(2)
+    expect(waits(db).filter(wait => wait.card_id === 2449)).toHaveLength(1)
+    expect(rejections(db).map(row => String((row.payload as { reason?: string }).reason)).filter(reason => reason.includes('names no owner action'))).toEqual([])
+    expect(opened.filter(id => !waits(db).some(wait => wait.id === id))).toEqual([])
     db.close()
   })
 })

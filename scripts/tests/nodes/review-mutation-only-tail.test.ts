@@ -91,6 +91,7 @@ describe('a review whose every finding is a surviving mutation', () => {
     expect(tail!.text).toContain(`\n- ${MUTATION}\n`)
     expect(tail!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
     expect(tail!.text).toContain(`Tail of card #${CARD}`)
+    expect(tail!.text).toContain('surviving mutations that escaped the card session\'s pre-push mutation run')
     const payload = JSON.parse(tails[0]!.payload) as { text: string, textSha: string, bodySha: string }
     expect(payload).toMatchObject({ textSha: textSha(payload.text), bodySha: bodySha(payload.text) })
     expect(tailTextSha(payload.text)).toBe(textSha(payload.text))

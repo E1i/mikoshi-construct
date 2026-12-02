@@ -19,10 +19,8 @@ const GONE_ROWS = [
   'boundary:node-launch->window',
   'boundary:node-launch->node-restart',
   'boundary:session->node-launch',
+  'boundary:window->node-restart',
 ] as const
-
-const WINDOW_TO_RESTART = 'boundary:window->node-restart'
-const WINDOW_TO_RESTART_RECORDED = 4
 
 const SESSION_TO_INTAKE = 'boundary:session->intake'
 const SESSION_TO_INTAKE_RECORDED = 2
@@ -59,10 +57,9 @@ describe('session owns the window and launch files it runs on', () => {
     expect(MOVED_TO_SESSION.filter(file => held.includes(file))).toEqual([])
   })
 
-  it('the boundary rows the move retires are gone and window->node-restart is recorded as 4', () => {
+  it('the boundary rows the move retires are gone, window->node-restart with them', () => {
     const ratchet = jsonAt<Record<string, number>>('contract/ratchet.json')
     expect(GONE_ROWS.filter(row => row in ratchet)).toEqual([])
-    expect(ratchet[WINDOW_TO_RESTART]).toBe(WINDOW_TO_RESTART_RECORDED)
   })
 
   it('handoff-check reaches parking-reads in card, so session->intake does not grow', () => {
@@ -70,10 +67,9 @@ describe('session owns the window and launch files it runs on', () => {
     expect(declared('intake')).not.toContain(PARKING_READS)
   })
 
-  it('session->intake stays at most 2 beside window->node-restart as 4', () => {
+  it('session->intake stays at most 2', () => {
     const ratchet = jsonAt<Record<string, number>>('contract/ratchet.json')
     expect(ratchet[SESSION_TO_INTAKE] ?? 0).toBeLessThanOrEqual(SESSION_TO_INTAKE_RECORDED)
-    expect(ratchet[WINDOW_TO_RESTART]).toBe(WINDOW_TO_RESTART_RECORDED)
   })
 })
 
