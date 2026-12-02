@@ -5,11 +5,16 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TASK_START_FLAGS } from '../../cli/task-start.js'
+import { ARCHIVED_CARDS } from '../../core/archive.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { archivePathOf } from '../../core/bus-path.js'
+import { unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { openBus } from '../../core/db.js'
+import { openDatabase } from '../../core/sqlite.js'
+import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { runTaskStart } from '../../ports/task-start.js'
+import { journalInBus } from '../ghosts/card-started-bus.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
-import { journalInBus } from './card-started-bus.js'
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#101 task-card [implement/ghosts/M/cheap/owner] · depends #86 #87 · blocks —'
@@ -28,6 +33,29 @@ function holdInBus(bus: string, cardId: number, state: string): void {
   }
 }
 
+function archiveInBus(bus: string, cards: readonly [number, string][]): void {
+  const archive = openDatabase(archivePathOf(bus))
+  try {
+    archive.exec(`CREATE TABLE IF NOT EXISTS ${ARCHIVED_CARDS} (card_id INTEGER PRIMARY KEY, state TEXT NOT NULL, pr INTEGER, events INTEGER NOT NULL, archived_at TEXT NOT NULL)`)
+    const insert = archive.prepare(`INSERT INTO ${ARCHIVED_CARDS} (card_id, state, pr, events, archived_at) VALUES (?, ?, NULL, 1, ?)`)
+    for (const [cardId, state] of cards)
+      insert.run(cardId, state, NOW.toISOString())
+  }
+  finally {
+    archive.close()
+  }
+}
+
+function launchJudges(bus: string, depends: readonly number[]): number[] {
+  const db = openBus(bus)
+  try {
+    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db))(depends)
+  }
+  finally {
+    db.close()
+  }
+}
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
@@ -38,7 +66,7 @@ function git(cwd: string, args: string[]): string {
 }
 
 function world(journalLines: object[]): { root: string, repo: string, deps: TaskStartDeps } {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'task-start-merged-')))
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'task-start-archived-depends-')))
   roots.push(root)
   const origin = path.join(root, 'origin.git')
   const repo = path.join(root, 'main-tree')
@@ -100,6 +128,25 @@ describe('task:start takes a card only when its depends are merged in the bus', 
     const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
     expect(result.stderr).toEqual([])
     expect(result.exitCode).toBe(0)
+  })
+
+  it('takes a depends archived merged or closed as merged, as the launch node judges it startable', () => {
+    const w = world([DONE_86])
+    archiveInBus(w.deps.bus, [[86, 'merged'], [87, 'closed']])
+    expect(launchJudges(w.deps.bus, [86, 87])).toEqual([])
+    const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
+    expect(result.stderr).toEqual([])
+    expect(result.exitCode).toBe(0)
+    expect(existsSync(path.join(w.root, 'mc-101'))).toBe(true)
+  })
+
+  it('does not take a depends archived dropped', () => {
+    const w = world([DONE_86, MERGED_87])
+    archiveInBus(w.deps.bus, [[86, 'dropped']])
+    expect(launchJudges(w.deps.bus, [86])).toEqual([86])
+    const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
+    expect(result.stderr.join(' ')).toContain('#86')
+    expect(result.exitCode).toBe(1)
   })
 
   it('does not take a merge line written once the journal half of history ended, while the bus holds the card running', () => {
