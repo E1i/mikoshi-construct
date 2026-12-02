@@ -30,9 +30,11 @@ import { crossedVitals, hostDegradedCause, MACHINE_PROBE, VitalsSampler } from '
 export type { LastHeartbeat } from '../core/card-reads.js'
 export { pidOfProcess, retirePreviousGeneration } from '../core/db.js'
 
-export function lastHeartbeat(db: DatabaseSync, card: number): LastHeartbeat | null {
+function heartbeatOfTheCardOnTheBus(db: DatabaseSync, card: number): LastHeartbeat | null {
   return cardReadsOf(db, busCardReads(db)).lastHeartbeat(card)
 }
+
+export { heartbeatOfTheCardOnTheBus as lastHeartbeat }
 
 export const PR_VARIABLE = 'CONSTRUCT_PR'
 export const HEAD_VARIABLE = 'CONSTRUCT_HEAD'

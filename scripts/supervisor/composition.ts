@@ -190,7 +190,7 @@ export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {
   return busHeldCards(db)
 }
 
-function cardReadsOfTheBus(db: DatabaseSync): CardReads<OwnerWaitNeed> {
+export function cardReadsOfTheBus(db: DatabaseSync): CardReads<OwnerWaitNeed> {
   return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
 }
 
