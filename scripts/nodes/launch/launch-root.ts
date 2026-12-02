@@ -9,7 +9,7 @@ import type { TreePreparer } from '../../ports/prepare-tree.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
 import type { CardStarter, StartedCard } from './launch-executor.js'
 import type { NextCardOf, SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
-import type { SessionStart } from './launch-worker.js'
+import type { LaunchNodeParts, SessionStart } from './launch-worker.js'
 import type { TreeFile } from './session-journal.js'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -210,17 +210,27 @@ export function shiftLaunchRun(starter: ShiftCardStarter, run: Omit<LaunchRun, '
   return { ...run, starter, continuer: starter, taking: starter }
 }
 
-export async function runLaunchWorker(argv: string[], run: LaunchRun): Promise<number> {
-  if (argv.includes(WITHDRAW_LEGACY_FLAG))
-    return runWithdrawLegacy(run.busPath, () => new Date())
+export interface LaunchNodeBuilder {
+  build: (db: DatabaseSync, mode: DetectionMode) => LaunchNode
+  built: () => LaunchNode | undefined
+}
+
+export function launchNodeBuilder(run: LaunchRun, over: Partial<Omit<LaunchNodeParts, 'db' | 'mode' | 'starter' | 'continuer'>> = {}): LaunchNodeBuilder {
   let node: LaunchNode | undefined
   const { starter, continuer } = takingParts(run, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
   const build = (db: DatabaseSync, mode: DetectionMode): LaunchNode => {
-    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: reportCollector(run.launchDir), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }) })
+    node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: reportCollector(run.launchDir), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }), ...over })
     return node
   }
+  return { build, built: () => node }
+}
+
+export async function runLaunchWorker(argv: string[], run: LaunchRun): Promise<number> {
+  if (argv.includes(WITHDRAW_LEGACY_FLAG))
+    return runWithdrawLegacy(run.busPath, () => new Date())
+  const { build, built } = launchNodeBuilder(run)
   const pause = async (ms: number): Promise<unknown> => {
-    node?.stopOverdue()
+    built()?.stopOverdue()
     return run.pause(ms)
   }
   return runNode(argv, 'launch', run.busPath, build, { pause, codeSha: loadedCodeSha, supply: nodeSupply() })

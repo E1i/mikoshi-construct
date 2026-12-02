@@ -42,13 +42,14 @@ import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { CONTINUE_PROMPT, MAX_RESTARTS } from '../../nodes/launch/continuation.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { CARD_TEXT_HEADING, eddiesWarned, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchIsolationCommand, launchPlaces, realStarterPorts, reportResultLine, reportSince, reportWrittenSince, shiftLaunchRun, takingParts } from '../../nodes/launch/launch-root.js'
+import { CARD_TEXT_HEADING, eddiesWarned, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchIsolationCommand, launchNodeBuilder, launchPlaces, realStarterPorts, reportResultLine, reportSince, reportWrittenSince, shiftLaunchRun, takingParts } from '../../nodes/launch/launch-root.js'
 import { FREED_SESSION_MS, gitChangedPaths, SessionTaking, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED, LaunchNode, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP, splitByRepository } from '../../nodes/launch/launch-worker.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
+import { fixedThermal } from '../../ports/host-thermal.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
 import { busProjections, cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
@@ -2145,11 +2146,12 @@ describe('the launch node picks the next card when one ends', () => {
     made.tick()
     const { starter: shift, spawned } = takingRig()
     const gone: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-    const run = shiftLaunchRun(shift, { busPath: '', session: 'node-1', pause: async () => {}, isolation: sandboxed, launchDir: '/launch' })
-    const holder: { node: LaunchNode | null } = { node: null }
-    const { starter, continuer } = takingParts(run, (ending, cardId) => holder.node!.nextCard(ending, cardId))
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: gone, resulted: () => true, handedOff: () => false, atContextLine, disk: roomy, isolation: sandboxed, lanes: () => 4 })
-    holder.node = node
+    const busDir = mkdtempSync(path.join(tmpdir(), 'taking-bus-'))
+    roots.push(busDir)
+    const run = shiftLaunchRun(shift, { busPath: path.join(busDir, 'bus.db'), session: 'node-1', pause: async () => {}, isolation: sandboxed, launchDir: path.join(busDir, 'launch') })
+    const worker = launchNodeBuilder(run, { silentMs: SILENT_MS, clock: made.clock.now, env: {}, processes: gone, resulted: () => true, handedOff: () => false, atContextLine, disk: roomy, lanes: () => 4, thermal: fixedThermal('nominal') })
+    const node = worker.build(made.db, 'live')
+    expect(worker.built()).toBe(node)
     await once(node)
     made.tick()
     spawned[0]!.exit(0, null)
