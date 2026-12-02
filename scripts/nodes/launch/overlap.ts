@@ -1,13 +1,8 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { FreedSession, SessionOrder } from '../../core/order/overlap.js'
-import type { LatestSessionStart } from './launch-candidates.js'
-import type { CardStart, CardStarter, ChildExit, QueuedCard, StartedCard } from './launch-executor.js'
-import type { SessionContinuer } from './launch-starter.js'
+import type { OverlapDeclarations } from '../../core/order/overlap.js'
+import process from 'node:process'
 import { touchesWithoutRuns } from '../../../src/card/grammar.js'
-import { EITHER_JOURNAL, events } from '../../core/events-query.js'
-import { CARD_CONTINUED, CARD_STARTED, PR_OBSERVED, PR_OPENED } from '../../core/events.js'
-import { sessionTaking } from '../../core/order/overlap.js'
+import { modulesOf, orderDeclarationsAt } from '../../core/order/overlap.js'
 import { PREFIX_SUFFIX } from '../../policy/touch-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 
@@ -39,7 +34,7 @@ export function relation(a: string, b: string): string | null {
 
 const ADDITIVE_ROOTS = ['tests', 'scripts/tests', '.changeset']
 
-function isAdditive(entry: string): boolean {
+export function isAdditive(entry: string): boolean {
   const { path } = scopeOf(entry)
   return ADDITIVE_ROOTS.some(root => path === root || path.startsWith(`${root}/`))
 }
@@ -142,6 +137,94 @@ export class OverlapVerdict<H extends Contender> {
   }
 }
 
+export interface NextCardContender {
+  cardId: number
+  task: ShiftTask | null
+  depends: number[]
+  windowsToWork?: boolean
+}
+
+export type QueueOrder<C extends NextCardContender> = (cards: readonly C[]) => (a: C, b: C) => number
+
+export interface NextCardReading<C extends NextCardContender> {
+  ending: number
+  lives: ReadonlyMap<number, C>
+  queued: readonly QueuedForContinuation[]
+  atContextLine: boolean
+  unsatisfied?: (depends: number[]) => readonly number[]
+  narrow: Narrowing
+  order?: QueueOrder<C>
+  shared?: readonly string[]
+  declarations?: OverlapDeclarations
+}
+
+export interface ContinuationHold {
+  kind: string
+  cardId?: number
+}
+
+export interface QueuedForContinuation {
+  cardId: number
+  hold: ContinuationHold
+}
+
+export const WAITING_TO_START_HOLDS: readonly string[] = ['launching', 'slots', 'machine']
+
+export function continuableHold(hold: ContinuationHold, ending: number): boolean {
+  return hold.kind === 'none' || WAITING_TO_START_HOLDS.includes(hold.kind) || hold.cardId === ending
+}
+
+interface Compatibility {
+  unsatisfied: (depends: number[]) => readonly number[]
+  narrow: Narrowing
+  shared: readonly string[]
+  declarations: OverlapDeclarations
+}
+
+export const EXIT_AT_CONTEXT_LINE = 'context-line'
+export const EXIT_NO_COMPATIBLE_CARD = 'no-compatible-card'
+
+export type NextCardDecision
+  = { kind: 'continue', cardId: number }
+    | { kind: 'exit', reason: typeof EXIT_AT_CONTEXT_LINE | typeof EXIT_NO_COMPATIBLE_CARD }
+
+function modulesTouchedBy(task: ShiftTask, declarations: OverlapDeclarations): string[] {
+  return modulesOf(task.touches.filter(entry => !isAdditive(entry)), declarations)
+}
+
+function moduleLayers(modules: readonly string[], declarations: OverlapDeclarations): Set<string> {
+  return new Set(declarations.modules.filter(declared => modules.includes(declared.module)).map(declared => declared.layer))
+}
+
+export function sameOrAdjacentModule(ending: ShiftTask, next: ShiftTask, declarations: OverlapDeclarations): boolean {
+  const [left, right] = [modulesTouchedBy(ending, declarations), modulesTouchedBy(next, declarations)]
+  if (right.some(module => left.includes(module)))
+    return true
+  const shared = moduleLayers(left, declarations)
+  return [...moduleLayers(right, declarations)].some(layer => shared.has(layer))
+}
+
+function compatibleWith(endingTask: ShiftTask, endingCard: number, rule: Compatibility): (next: NextCardContender) => boolean {
+  return next => next.cardId !== endingCard
+    && next.task !== null
+    && rule.unsatisfied(next.depends).length === 0
+    && overlapPath(next.task, endingTask, rule.shared, rule.narrow) === null
+    && sameOrAdjacentModule(endingTask, next.task, rule.declarations)
+}
+
+export function nextCardDecision<C extends NextCardContender>(reading: NextCardReading<C>): NextCardDecision {
+  if (reading.atContextLine)
+    return { kind: 'exit', reason: EXIT_AT_CONTEXT_LINE }
+  const endingTask = reading.lives.get(reading.ending)?.task ?? null
+  if (endingTask === null)
+    return { kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD }
+  const queued = reading.queued.filter(card => continuableHold(card.hold, reading.ending)).flatMap(card => reading.lives.get(card.cardId) ?? []).filter(life => life.windowsToWork !== true)
+  const ordered = reading.order === undefined ? queued : [...queued].sort(reading.order(queued))
+  const rule = { unsatisfied: reading.unsatisfied ?? (() => []), narrow: reading.narrow, shared: reading.shared ?? sharedAppendFiles(), declarations: reading.declarations ?? orderDeclarationsAt(process.cwd()) }
+  const next = ordered.find(compatibleWith(endingTask, reading.ending, rule))
+  return next === undefined ? { kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD } : { kind: 'continue', cardId: next.cardId }
+}
+
 export type OverlapHold
   = { kind: 'open-pr', pr: number, cardId: number, path: string }
     | { kind: 'session', cardId: number, path: string }
@@ -149,75 +232,6 @@ export type OverlapHold
 export function overlapHold({ holder, path }: Overlap<Contender>, openPrs: ReadonlyMap<number, number>): OverlapHold {
   const pr = openPrs.get(holder.cardId)
   return pr === undefined ? { kind: 'session', cardId: holder.cardId, path } : { kind: 'open-pr', pr, cardId: holder.cardId, path }
-}
-
-export function pullRequestSince(db: DatabaseSync, start: Pick<LatestSessionStart, 'card_id' | 'id'>): boolean {
-  return pullRequestAt(db, start) !== null
-}
-
-function pullRequestAt(db: DatabaseSync, start: Pick<LatestSessionStart, 'card_id' | 'id'>): number | null {
-  const row = events(db, { card: start.card_id, since: start.id, types: [PR_OPENED, PR_OBSERVED], legacy: EITHER_JOURNAL, limit: 1 })[0]
-  return row === undefined ? null : Date.parse(row.ts)
-}
-
-const SESSION_TAKES_WITHIN_MS = 10 * 60_000
-
-export interface SessionTaking {
-  taker: SessionContinuer
-  order: () => SessionOrder
-}
-
-interface TakeableSession {
-  freed: FreedSession
-  card: StartedCard
-}
-
-export interface SessionReadings {
-  starts: () => readonly LatestSessionStart[]
-  cardOf: (payload: string) => StartedCard | null
-  gone: (card: StartedCard) => boolean
-  atContextLine: (card: StartedCard) => boolean
-  touchesOf: (cardId: number) => readonly string[] | null
-  now: () => number
-}
-
-function sessionTakenSince(db: DatabaseSync, start: LatestSessionStart, session: string): boolean {
-  return events(db, { since: start.id, types: [CARD_STARTED, CARD_CONTINUED] }).some(row => row.data?.session === session)
-}
-
-export function startedCardIn(parsed: Record<string, unknown>): StartedCard | null {
-  const { session, worktree, branch, base, pid, pgid, contour, step } = parsed
-  if (typeof session !== 'string' || typeof worktree !== 'string' || typeof branch !== 'string' || typeof base !== 'string' || typeof pid !== 'number' || typeof pgid !== 'number')
-    return null
-  if (contour !== 'cheap' && contour !== 'ladder')
-    return null
-  return { session, worktree, branch, base, pid, pgid, contour, ...(typeof step === 'string' ? { step } : {}) }
-}
-
-function takeableSessions(db: DatabaseSync, read: SessionReadings): TakeableSession[] {
-  return read.starts().flatMap((start) => {
-    const card = read.cardOf(start.payload)
-    const opened = pullRequestAt(db, start)
-    const touches = read.touchesOf(start.card_id)
-    if (card === null || card.contour !== 'cheap' || opened === null || touches === null || read.now() - opened > SESSION_TAKES_WITHIN_MS || !read.gone(card) || sessionTakenSince(db, start, card.session))
-      return []
-    return [{ freed: { cardId: start.card_id, session: card.session, touches, atContextLine: read.atContextLine(card) }, card }]
-  })
-}
-
-export function sessionTakingStarter(inner: CardStarter, taking: SessionTaking | undefined, db: DatabaseSync, read: SessionReadings): CardStarter {
-  if (taking === undefined)
-    return inner
-  const start = (card: QueuedCard, ended?: ChildExit): CardStart => {
-    const touches = card.continueIn === undefined ? read.touchesOf(card.cardId) : null
-    const sessions = touches === null ? [] : takeableSessions(db, read)
-    const order = sessions.length === 0 ? null : taking.order()
-    const from = touches === null || order === null ? null : sessionTaking({ cardId: card.cardId, touches }, sessions.map(session => session.freed), order.declarations, order.uses)
-    const taken = from === null ? undefined : sessions.find(session => session.freed === from)
-    return taken === undefined ? inner.start(card, ended) : taking.taker.continueFrom(card, taken.card, ended)
-  }
-  const identify = inner.identify?.bind(inner)
-  return { start, stop: card => inner.stop(card), ...(identify === undefined ? {} : { identify }) }
 }
 
 export function openPrWarnings(tasks: readonly ShiftTask[], prs: readonly OpenPr[], shared: readonly string[] = sharedAppendFiles()): string[] {

@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { SessionStop } from '../../core/card-hold.js'
 import type { BusEvent } from '../../core/db.js'
 import type { EventsQuery } from '../../core/events-query.js'
@@ -16,7 +15,7 @@ import type { LaunchHost } from './host-gate.js'
 import type { Contour, LatestSessionStart, WindowQuestion } from './launch-candidates.js'
 import type { CardStarter, LaunchOutcome, StartedCard } from './launch-executor.js'
 import type { SessionContinuer } from './launch-starter.js'
-import type { SessionTaking } from './overlap.js'
+import type { NextCardDecision } from './overlap.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -51,15 +50,14 @@ import { launchStillRuns, snapshotProcesses } from '../restart/chain-process.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
-import { currentLane, laneOverlapRecorder, layLanes, repositoryLanes } from './lane-assign.js'
-import { commandRanSince, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
+import { currentLane, laneOverlapRecorder, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
+import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
 import { continuedAndRecorded, LaunchExecutor } from './launch-executor.js'
-import { pullRequestSince, sessionTakingStarter, startedCardIn } from './overlap.js'
+import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
 import { reportClosingOf } from './tree-pr.js'
 
 export { heldSessionStop, launchDirOf }
-
 export const LAUNCH_LIMIT_MINUTES = 600
 const LAUNCH_LIMIT_MS = LAUNCH_LIMIT_MINUTES * 60_000
 export const HEARTBEAT_SILENCE_MINUTES = 20
@@ -68,7 +66,6 @@ export const OWNER_STOP_CAUSE = 'owner-stop'
 export const GIT_DENIED = 'git-denied'
 export const TIME_LIMIT_CAUSE = 'time-limit'
 export const NO_HEARTBEAT_CAUSE = 'no-heartbeat'
-
 interface Stall { cause: string, since: string, why: string }
 
 function runsOnUntilTheOwnerStops(cardId: number): string {
@@ -115,7 +112,6 @@ export interface LaunchNodeParts extends Pick<NodeParts, 'silentMs'> {
   publish?: (card: StartedCard, start: SessionStart) => void
   committed?: (card: StartedCard) => boolean
   continuer?: SessionContinuer
-  taking?: SessionTaking
   isolation: IsolationReader
   prompts?: string
   lanes?: () => number
@@ -171,6 +167,9 @@ function continuationsOf(db: DatabaseSync, cardId: number): number {
   return events(db, { card: cardId, types: [CARD_CONTINUED], since: lastStart }).filter(continued => !waits.has(`${USAGE_LIMIT_WAIT_PREFIX}${continued.dedupe_key.slice(CARD_CONTINUED.length + 1)}`)).length
 }
 
+function pullRequestSince(db: DatabaseSync, start: RunningStart): boolean {
+  return anyEvent(db, { card: start.card_id, since: start.id, types: [PR_OPENED, PR_OBSERVED], legacy: EITHER_JOURNAL })
+}
 export const PULSE_MINUTES = 5
 const PULSE_MS = PULSE_MINUTES * 60_000
 export const SESSIONLESS_LADDER_STEP = 'launch'
@@ -211,7 +210,13 @@ export const WITHDRAWN_TO_CHEAP = 'withdrawn-to-cheap'
 
 function startedCardOf(payload: string): StartedCard | null {
   try {
-    return startedCardIn(JSON.parse(payload) as Record<string, unknown>)
+    const parsed = JSON.parse(payload) as Record<string, unknown>
+    const { session, worktree, branch, base, pid, pgid, contour, step } = parsed
+    if (typeof session !== 'string' || typeof worktree !== 'string' || typeof branch !== 'string' || typeof base !== 'string' || typeof pid !== 'number' || typeof pgid !== 'number')
+      return null
+    if (contour !== 'cheap' && contour !== 'ladder')
+      return null
+    return { session, worktree, branch, base, pid, pgid, contour, ...(typeof step === 'string' ? { step } : {}) }
   }
   catch {
     return null
@@ -230,8 +235,7 @@ export class LaunchNode extends Node<LaunchStep> {
 
   constructor(private readonly launchParts: LaunchNodeParts) {
     super('launch', { db: launchParts.db, clock: launchParts.clock, session: launchParts.session, mode: launchParts.mode, env: launchParts.env, silentMs: launchParts.silentMs })
-    const starter = sessionTakingStarter(launchParts.starter, launchParts.taking, launchParts.db, { starts: () => latestSessionStarts(launchParts.db, () => true), cardOf: startedCardOf, gone: card => this.sessionProcess(card) === 'gone', atContextLine: card => launchParts.atContextLine?.(card) ?? false, touchesOf: cardId => this.parkedTaskOf(cardId)?.touches ?? null, now: () => launchParts.clock().getTime() })
-    this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: this.suppliedCards })
+    this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: this.suppliedCards })
     this.starters = { cheap: launchParts.starter, ladder: launchParts.ladder }
     this.processes = launchParts.processes ?? snapshotProcesses(machineProcesses())
     this.pidAlive = launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true)
@@ -474,14 +478,14 @@ export class LaunchNode extends Node<LaunchStep> {
     return continuationsOf(this.db, start.card_id)
   }
 
-  private parkedTaskOf(cardId: number): ShiftTask | null {
+  private kindOf(cardId: number): string | null {
     const text = admittedBodyText(BUS_CONTRACT, this.db, cardId)
     const parsed = text === null ? null : parseParkingFile(`${cardId}.md`, text)
-    return parsed?.kind === 'parked' ? parsed.parked.task : null
+    return parsed?.kind === 'parked' ? parsed.parked.task.card.kind : null
   }
 
   private closeProbeByReport(start: RunningStart, card: StartedCard, session: SessionStart): boolean {
-    const closing = this.parkedTaskOf(start.card_id)?.card.kind === 'probe' ? reportClosingOf(this.launchParts.reportOf?.(session) ?? null) : null
+    const closing = this.kindOf(start.card_id) === 'probe' ? reportClosingOf(this.launchParts.reportOf?.(session) ?? null) : null
     if (closing === null)
       return false
     const detail = `card #${start.card_id} probe session ${card.session} ended with its report ${closing.report} and no pull request, which a probe does not open`
@@ -721,6 +725,7 @@ export class LaunchNode extends Node<LaunchStep> {
 
   protected override executes(): boolean { return this.parts.mode === 'live' }
   protected override leaseOrder(): LeaseOrder { return launchLeaseOrder(this.db) }
+  nextCard(ending: StartedCard, cardId: number): NextCardDecision { return nextCardDecision({ ending: cardId, lives: cardLives(this.db), queued: startableCards(this.db, undefined, undefined, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
 
   protected candidates(): QueuedTask[] {
     if (!this.executes())
