@@ -1892,3 +1892,44 @@ describe('a session that ends on the account usage limit', () => {
     expect(usageLimitResetOf('not json\n')).toBeNull()
   })
 })
+
+describe('the launch node picks the next card when one ends', () => {
+  const ENDING = 2701
+  const COLLIDING = 2702
+  const COMPATIBLE = 2703
+  const LAUNCH_WORKER = 'scripts/nodes/launch/launch-worker.ts'
+  const ending: StartedCard = { session: 'ending', worktree: '/trees/mc-2701', branch: 'feat/card-2701', base: 'f'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' }
+
+  function admitTouching(made: MergeBench, cardId: number, touches: readonly string[]): void {
+    const text = `card: #${cardId} card-${cardId} [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: ${touches.join(', ')}\ncontinue: auto\nwho: shift\n\nDo it.\n`
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}:${textSha(text)}`, payload: { card: `#${cardId}`, lane: `lane-${cardId}`, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), bodySha: textSha(text) }, legacy: false })
+  }
+
+  function nodeOn(made: MergeBench): LaunchNode {
+    const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    return new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: new FakeStarter(), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, atContextLine: card => card.session === 'at-the-line', disk: roomy, isolation: sandboxed, lanes: () => 4 })
+  }
+
+  function queuedBehindTheEndingCard(): MergeBench {
+    const made = bench()
+    admitTouching(made, ENDING, [LAUNCH_WORKER])
+    admitTouching(made, COLLIDING, [LAUNCH_WORKER])
+    admitTouching(made, COMPATIBLE, ['scripts/nodes/launch/overlap.ts'])
+    made.tick()
+    return made
+  }
+
+  it('continues into the queued card that shares its module and none of its files', () => {
+    expect(nodeOn(queuedBehindTheEndingCard()).nextCard(ending, ENDING)).toEqual({ kind: 'continue', cardId: COMPATIBLE })
+  })
+
+  it('exits at the context line, and when only a colliding card is queued', () => {
+    const made = queuedBehindTheEndingCard()
+    expect(nodeOn(made).nextCard({ ...ending, session: 'at-the-line' }, ENDING)).toEqual({ kind: 'exit', reason: 'context-line' })
+    const alone = bench()
+    admitTouching(alone, ENDING, [LAUNCH_WORKER])
+    admitTouching(alone, COLLIDING, [LAUNCH_WORKER])
+    alone.tick()
+    expect(nodeOn(alone).nextCard(ending, ENDING)).toEqual({ kind: 'exit', reason: 'no-compatible-card' })
+  })
+})

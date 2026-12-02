@@ -1,5 +1,8 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
+import type { OverlapDeclarations } from '../../core/order/overlap.js'
+import process from 'node:process'
 import { touchesWithoutRuns } from '../../../src/card/grammar.js'
+import { modulesOf, orderDeclarationsAt } from '../../core/order/overlap.js'
 import { PREFIX_SUFFIX } from '../../policy/touch-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 
@@ -31,7 +34,7 @@ export function relation(a: string, b: string): string | null {
 
 const ADDITIVE_ROOTS = ['tests', 'scripts/tests', '.changeset']
 
-function isAdditive(entry: string): boolean {
+export function isAdditive(entry: string): boolean {
   const { path } = scopeOf(entry)
   return ADDITIVE_ROOTS.some(root => path === root || path.startsWith(`${root}/`))
 }
@@ -132,6 +135,78 @@ export class OverlapVerdict<H extends Contender> {
   on(card: Contender): Overlap<H> | null {
     return this.of(card.cardId) ?? this.against(card)
   }
+}
+
+export interface NextCardContender {
+  cardId: number
+  task: ShiftTask | null
+  depends: number[]
+  windowsToWork?: boolean
+}
+
+export type QueueOrder<C extends NextCardContender> = (cards: readonly C[]) => (a: C, b: C) => number
+
+export interface NextCardReading<C extends NextCardContender> {
+  ending: number
+  lives: ReadonlyMap<number, C>
+  queued: readonly number[]
+  atContextLine: boolean
+  unsatisfied: (depends: number[]) => readonly number[]
+  narrow: Narrowing
+  order?: QueueOrder<C>
+  shared?: readonly string[]
+  declarations?: OverlapDeclarations
+}
+
+interface Compatibility {
+  unsatisfied: (depends: number[]) => readonly number[]
+  narrow: Narrowing
+  shared: readonly string[]
+  declarations: OverlapDeclarations
+}
+
+export const EXIT_AT_CONTEXT_LINE = 'context-line'
+export const EXIT_NO_COMPATIBLE_CARD = 'no-compatible-card'
+
+export type NextCardDecision
+  = { kind: 'continue', cardId: number }
+    | { kind: 'exit', reason: typeof EXIT_AT_CONTEXT_LINE | typeof EXIT_NO_COMPATIBLE_CARD }
+
+function modulesTouchedBy(task: ShiftTask, declarations: OverlapDeclarations): string[] {
+  return modulesOf(task.touches.filter(entry => !isAdditive(entry)), declarations)
+}
+
+function moduleLayers(modules: readonly string[], declarations: OverlapDeclarations): Set<string> {
+  return new Set(declarations.modules.filter(declared => modules.includes(declared.module)).map(declared => declared.layer))
+}
+
+export function sameOrAdjacentModule(ending: ShiftTask, next: ShiftTask, declarations: OverlapDeclarations): boolean {
+  const [left, right] = [modulesTouchedBy(ending, declarations), modulesTouchedBy(next, declarations)]
+  if (right.some(module => left.includes(module)))
+    return true
+  const shared = moduleLayers(left, declarations)
+  return [...moduleLayers(right, declarations)].some(layer => shared.has(layer))
+}
+
+function compatibleWith(endingTask: ShiftTask, endingCard: number, rule: Compatibility): (next: NextCardContender) => boolean {
+  return next => next.cardId !== endingCard
+    && next.task !== null
+    && rule.unsatisfied(next.depends).length === 0
+    && overlapPath(next.task, endingTask, rule.shared, rule.narrow) === null
+    && sameOrAdjacentModule(endingTask, next.task, rule.declarations)
+}
+
+export function nextCardDecision<C extends NextCardContender>(reading: NextCardReading<C>): NextCardDecision {
+  if (reading.atContextLine)
+    return { kind: 'exit', reason: EXIT_AT_CONTEXT_LINE }
+  const endingTask = reading.lives.get(reading.ending)?.task ?? null
+  if (endingTask === null)
+    return { kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD }
+  const queued = reading.queued.flatMap(cardId => reading.lives.get(cardId) ?? []).filter(life => life.windowsToWork !== true)
+  const ordered = reading.order === undefined ? queued : [...queued].sort(reading.order(queued))
+  const rule = { unsatisfied: reading.unsatisfied, narrow: reading.narrow, shared: reading.shared ?? sharedAppendFiles(), declarations: reading.declarations ?? orderDeclarationsAt(process.cwd()) }
+  const next = ordered.find(compatibleWith(endingTask, reading.ending, rule))
+  return next === undefined ? { kind: 'exit', reason: EXIT_NO_COMPATIBLE_CARD } : { kind: 'continue', cardId: next.cardId }
 }
 
 export type OverlapHold
