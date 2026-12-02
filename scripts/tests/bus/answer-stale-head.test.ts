@@ -11,6 +11,7 @@ import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, POLICY_DENIED, REVIEW_RECOR
 import { taskKey } from '../../core/identifiers.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { AnswerNode, STALE_ANSWER_HEAD } from '../../nodes/answer/answer-worker.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -44,6 +45,7 @@ function reviewedCard() {
   appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}:${SESSION}`, payload: { session: SESSION, worktree, branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
   made.gitHub.open({ number: PR, review: 'failure', head: REVIEWED })
   appendEvent(made.db, { ts: ts(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: CARD, pr: PR, head: REVIEWED, dedupeKey: `${REVIEW_RECORDED}:${PR}:${REVIEWED}`, payload: { head: REVIEWED, verdict: 'changes', reviewer_session: 'reviewer-1', findings: ['the fix is missing'] }, legacy: false })
+  const verdict = (made.db.prepare(`SELECT max(id) AS id FROM events WHERE type = '${REVIEW_RECORDED}'`).get() as { id: number }).id
   made.tick()
   const answerer = vi.fn<Answerer>(async () => ({ session: SESSION, resumed: true, before: REVIEWED, after: REVIEWED, owner: null }))
   const cardTrees: CardTreeTools = { home: path.join(trees, 'worktrees'), exists: existsSync, branchOf: () => `feat/card-${CARD}`, recreate: () => {}, bringTo: () => {} }
@@ -52,7 +54,7 @@ function reviewedCard() {
     made,
     answerer,
     node: new AnswerNodeOnALease(parts),
-    key: taskKey({ queue: 'answer', cardId: CARD, pr: PR, head: REVIEWED }),
+    key: `${taskKey({ queue: 'answer', cardId: CARD, pr: PR, head: REVIEWED })}:act-${answerActionOf(verdict)}`,
     lease: () => leaseNext(made.db, pullRequests(made.db), ts(), 'answer', ACTOR),
     close: () => {
       made.close()

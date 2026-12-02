@@ -313,6 +313,7 @@ export interface Candidate {
   card_id: number
   head: string | null
   verdict_on_head?: string | null
+  action?: string
   stop?: number | null
   body_sha?: string | null
   card_body?: unknown
@@ -358,6 +359,7 @@ export interface QueuedTask extends TaskIdentity {
   cardBody?: string
   base?: string
   prBody?: string
+  action?: string
   decision?: number
 }
 
@@ -371,7 +373,10 @@ export interface QueueSource {
 const CARD_BODY_QUEUES: readonly Queue[] = ['answer', 'witness', 'close']
 const STOP_SUFFIX = /:stop-([1-9]\d*)$/
 const BODY_SHA = /^[0-9a-f]{8,64}$/
-const ANSWER_CARD_BODY = /:card-body-([0-9a-f]{8,64})(?::base-[0-9a-f]{40})?(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
+const ANSWER_CARD_BODY = /:card-body-([0-9a-f]{8,64})(?::base-[0-9a-f]{40})?(?::act-[a-z][a-z0-9-]*)?(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
+const ACTED_QUEUES: readonly string[] = ['answer', 'update']
+const ACTION = /^[a-z][a-z0-9-]*$/
+const ACTION_IN_KEY = /:act-([a-z][a-z0-9-]*)(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
 const MERGE_PR_BODY = /:pr-body-([0-9a-f]{8,64})(?::decision-[1-9]\d*)?$/
 const WITNESS_BASE = /:base-([0-9a-f]{40})(?::stop-[1-9]\d*)?$/
 
@@ -399,12 +404,29 @@ function prBodySegment(task: QueuedTask): string {
   return `:pr-body-${task.prBody}`
 }
 
+function actionFits(queue: string, action: string): boolean {
+  return ACTED_QUEUES.includes(queue) && ACTION.test(action)
+}
+
+function actionSegment(task: QueuedTask): string {
+  if (task.action === undefined)
+    return ''
+  if (!actionFits(task.queue, task.action))
+    throw new Error(`only an answer or an update task carries the action it stands for, a lowercase word: ${task.queue}, ${task.action}`)
+  return `:act-${task.action}`
+}
+
+export function actionOfKey(queue: string, key: unknown): string | undefined {
+  const action = typeof key === 'string' ? ACTION_IN_KEY.exec(key)?.[1] : undefined
+  return action !== undefined && actionFits(queue, action) ? action : undefined
+}
+
 export function baseOfKey(key: string): string | undefined {
   return WITNESS_BASE.exec(key)?.[1]
 }
 
 export function keyOf(task: QueuedTask): string {
-  const key = `${taskKey(task)}${cardBodySegment(task)}${baseSegment(task)}${prBodySegment(task)}${decisionSegment(task)}`
+  const key = `${taskKey(task)}${cardBodySegment(task)}${baseSegment(task)}${prBodySegment(task)}${actionSegment(task)}${decisionSegment(task)}`
   return task.stop === undefined ? key : `${key}:stop-${task.stop}`
 }
 
@@ -428,7 +450,7 @@ export function openCandidates(db: DatabaseSync, ts: string, queue: Queue, rows:
     const cardBody = CARD_BODY_QUEUES.includes(queue) ? answerCardBodyOf(row) : undefined
     const base = queue === 'witness' && cardBody !== undefined ? row.witness_base ?? undefined : undefined
     const prBody = queue === 'merge' && typeof row.body_sha === 'string' && BODY_SHA.test(row.body_sha) ? row.body_sha : undefined
-    return { queue, cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, stop: row.stop ?? undefined, input, cardBody, base, prBody, decision: cardDecisionKeyOf(queue, row.card_id, () => rules.decisionsAt(db, ts)) }
+    return { queue, cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, stop: row.stop ?? undefined, input, cardBody, base, prBody, action: ACTED_QUEUES.includes(queue) ? row.action : undefined, decision: cardDecisionKeyOf(queue, row.card_id, () => rules.decisionsAt(db, ts)) }
   })
 }
 
@@ -449,7 +471,7 @@ export function identityOf(event: StoredEvent): { key: string, queue: Queue } {
     reject(`${event.type} of a review input needs a pr and a head`)
   const base = queue === 'witness' ? baseOfKey(String(payload.task_key)) : undefined
   const prBody = queue === 'merge' ? MERGE_PR_BODY.exec(String(payload.task_key))?.[1] : undefined
-  const key = keyOf({ queue, cardId, pr: event.pr ?? undefined, head: event.head ?? undefined, generation, stop, input, cardBody, base, prBody, decision: decidedTaskDecisionOfKey(queue, payload.task_key) })
+  const key = keyOf({ queue, cardId, pr: event.pr ?? undefined, head: event.head ?? undefined, generation, stop, input, cardBody, base, prBody, action: actionOfKey(queue, payload.task_key), decision: decidedTaskDecisionOfKey(queue, payload.task_key) })
   if (payload.task_key !== key)
     reject(`task_key ${String(payload.task_key)} is not ${key}`)
   return { key, queue }
@@ -662,7 +684,7 @@ export function identityOfRow(row: TaskRow): QueuedTask {
   const cardBody = CARD_BODY_QUEUES.includes(row.queue) ? cardBodyIn(row.task_key) : undefined
   const base = row.queue === 'witness' ? baseOfKey(row.task_key) : undefined
   const prBody = row.queue === 'merge' ? MERGE_PR_BODY.exec(row.task_key)?.[1] : undefined
-  return { ...plain, generation: generationOfKey(row.task_key, plain), stop: stopIn(row.task_key), input, cardBody, base, prBody, decision: decidedTaskDecisionOfKey(row.queue, row.task_key) }
+  return { ...plain, generation: generationOfKey(row.task_key, plain), stop: stopIn(row.task_key), input, cardBody, base, prBody, action: actionOfKey(row.queue, row.task_key), decision: decidedTaskDecisionOfKey(row.queue, row.task_key) }
 }
 
 export interface BodyAdmission { bodySha: string, event: string }

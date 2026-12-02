@@ -1114,6 +1114,7 @@
     "scripts/tests/morse/rules.test.ts",
     "scripts/tests/nodes/answer-duties.test.ts",
     "scripts/tests/nodes/answer/answer-leaves-no-probe-file.test.ts",
+    "scripts/tests/nodes/answer/answer-per-changes-verdict.test.ts",
     "scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts",
     "scripts/tests/nodes/answer/answered-stop-relaunches.test.ts",
     "scripts/tests/nodes/close/artifact-lifetimes.test.ts",
@@ -1139,6 +1140,7 @@
     "scripts/tests/nodes/review-reads-decisions-in-force.test.ts",
     "scripts/tests/nodes/review-sandbox-norm.test.ts",
     "scripts/tests/nodes/review-verdict-follows-the-findings.test.ts",
+    "scripts/tests/nodes/update/update-key-per-action.test.ts",
     "scripts/tests/nodes/widen-from-the-tree-question-path.test.ts",
     "scripts/tests/nodes/widen-from-the-tree.test.ts",
     "scripts/tests/nodes/witness-title-before-push.test.ts",
@@ -1796,6 +1798,7 @@
     "src/model/write.ts"
   ],
   "node-answer": [
+    "scripts/nodes/answer/answer-action.ts",
     "scripts/nodes/answer/answer-candidates.ts",
     "scripts/nodes/answer/answer-executor.ts",
     "scripts/nodes/answer/answer-worker.ts",
@@ -1872,6 +1875,7 @@
   ],
   "node-update": [
     "scripts/nodes/update/head-poll.ts",
+    "scripts/nodes/update/update-action.ts",
     "scripts/nodes/update/update-candidates.ts",
     "scripts/nodes/update/update-done.ts",
     "scripts/nodes/update/update-executor.ts",
@@ -2873,6 +2877,7 @@
     "scripts/supervisor/reducer-loop.ts",
     "scripts/supervisor/reducer-thread.ts",
     "scripts/supervisor/release-waits.ts",
+    "scripts/supervisor/requeuable-key.ts",
     "scripts/supervisor/review-bg.ts",
     "scripts/supervisor/review-round.ts",
     "scripts/supervisor/run.ts",
