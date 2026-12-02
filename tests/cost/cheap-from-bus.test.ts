@@ -4,11 +4,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { ghostLines } from '../../scripts/core/bus-history.js'
-import { cardTurnsOf, ladderRunPayloads, legacyLinePayloads } from '../../scripts/core/card-readings.js'
+import { busCardReads } from '../../scripts/core/bus-readings.js'
 import { openBus } from '../../scripts/core/db.js'
 import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, GHOST_LINE, LADDER_RUN, PR_CLOSED } from '../../scripts/core/events.js'
 import { ladderRunMark, readLadderOutcome } from '../../scripts/ladder/ledger.js'
-import { endedCards, readBusTasks, readLegacyLines } from '../../src/commands/cost/bus.js'
+import { cardTurnsOf, endedCards, ladderRunPayloads, legacyLinePayloads, readBusTasks, readLegacyLines } from '../../src/commands/cost/bus.js'
 import { cheapRows, projectKey, readCheapClasses, readCheapTasks } from '../../src/commands/cost/index.js'
 import { readLedger } from '../../src/commands/cost/ledger.js'
 import { busCard, writeBus, writeLegacy } from '../cost-bus.js'
@@ -205,7 +205,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
 
   it('spend turns match SPEND_EVENTS and leave legacy turns out', () => {
     withBus(bus, (db) => {
-      const turns = cardTurnsOf(db, [CARD_STARTED, CARD_ANSWERED])
+      const turns = cardTurnsOf(busCardReads(db), [CARD_STARTED, CARD_ANSWERED])
       expect(turns).toEqual(plain(db.prepare(SPEND_EVENTS_SQL).all()))
       expect(turns.some(turn => turn.payload.includes('legacy7'))).toBe(false)
     })
@@ -213,7 +213,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
 
   it('ladder runs match LEDGER_EVENTS, legacy runs included', () => {
     withBus(bus, (db) => {
-      const runs = ladderRunPayloads(db)
+      const runs = ladderRunPayloads(busCardReads(db))
       expect(runs).toEqual((db.prepare(LEDGER_EVENTS_SQL).all(LADDER_RUN) as { payload: string }[]).map(row => row.payload))
       expect(runs.map(run => (JSON.parse(run) as { run: string }).run)).toEqual(['wf_live', 'wf_legacy', 'wf_other_card'])
     })
@@ -222,7 +222,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
 
   it('legacy lines match LEGACY_LINES and hold no live line', () => {
     withBus(bus, (db) => {
-      const lines = legacyLinePayloads(db)
+      const lines = legacyLinePayloads(busCardReads(db))
       expect(lines).toEqual((db.prepare(LEGACY_LINES_SQL).all() as { payload: string }[]).map(row => row.payload))
       expect(lines.some(line => line.includes('wf_live') || line.includes('"ghost":"live"'))).toBe(false)
     })
