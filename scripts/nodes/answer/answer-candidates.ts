@@ -9,6 +9,7 @@ import { latestQuestionStops, openPrsWhere } from '../../core/pr-readings.js'
 import { A_LAUNCH_STOP_WITH_NO_PULL_REQUEST, anOpenQuestion, answerCardBodyOf, candidateRows, cardBodyShaOf, everyRow, HELD_BY_A_DEPENDENCY, keyOf, latestTurnOf, LEASED, MERGE_REFUSED, openCandidates, THE_WINDOW_AMENDS_THE_CARD_FIRST } from '../../core/queue.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
+import { answerActionOf } from './answer-action.js'
 import { strandedAnswers } from './duties/index.js'
 
 export interface CardSqlParts {
@@ -98,7 +99,7 @@ export function answerCandidates(db: DatabaseSync, ts: string, parts: AnswerPart
   const answering = new Set(leased.map(row => row.card_id))
   const leasedKeys = new Set(leased.map(row => row.task_key))
   const merged = rules.mergedCards(db)
-  const rows = [...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged)), strandedAnswerCandidates(db, parts.windowWho)]
+  const rows = [...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged).map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(db, parts.windowWho)]
   const planned = rows.flatMap(found => openCandidates(db, ts, 'answer', found, rules)).filter(task => !answering.has(task.cardId) || leasedKeys.has(keyOf(task)))
   return parts.continuations(db, planned, { decisions: rules.decisionsAt(db, ts), sql: { cardBody: cardBodyShaOf, latestTurn: latestTurnOf, notAWindowCard: notACardOf(parts.windowWho), downgradeWaitOpenOn: aDowngradeWaitOpenOn }, pastTheLimit: (pr, head) => rules.outOfRounds(db, 'answer', pr) && rules.mergeDecided(db, ts, pr, head) === null, cardBodyOf: answerCardBodyOf })
 }

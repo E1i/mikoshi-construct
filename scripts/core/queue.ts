@@ -313,8 +313,7 @@ export interface Candidate {
   card_id: number
   head: string | null
   verdict_on_head?: string | null
-  verdict?: number | null
-  rerun?: boolean
+  action?: string
   stop?: number | null
   body_sha?: string | null
   card_body?: unknown
@@ -374,10 +373,10 @@ export interface QueueSource {
 const CARD_BODY_QUEUES: readonly Queue[] = ['answer', 'witness', 'close']
 const STOP_SUFFIX = /:stop-([1-9]\d*)$/
 const BODY_SHA = /^[0-9a-f]{8,64}$/
-const ANSWER_CARD_BODY = /:card-body-([0-9a-f]{8,64})(?::base-[0-9a-f]{40})?(?::verdict-[1-9]\d*)?(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
-export const CI_RERUN_ACTION = 'ci-rerun'
-const VERDICT_ACTION = /^verdict-[1-9]\d*$/
-const ACTION_IN_KEY = /:(verdict-[1-9]\d*|ci-rerun)(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
+const ANSWER_CARD_BODY = /:card-body-([0-9a-f]{8,64})(?::base-[0-9a-f]{40})?(?::act-[a-z][a-z0-9-]*)?(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
+const ACTED_QUEUES: readonly string[] = ['answer', 'update']
+const ACTION = /^[a-z][a-z0-9-]*$/
+const ACTION_IN_KEY = /:act-([a-z][a-z0-9-]*)(?::decision-[1-9]\d*)?(?::stop-[1-9]\d*)?$/
 const MERGE_PR_BODY = /:pr-body-([0-9a-f]{8,64})(?::decision-[1-9]\d*)?$/
 const WITNESS_BASE = /:base-([0-9a-f]{40})(?::stop-[1-9]\d*)?$/
 
@@ -406,26 +405,20 @@ function prBodySegment(task: QueuedTask): string {
 }
 
 function actionFits(queue: string, action: string): boolean {
-  return (queue === 'answer' && VERDICT_ACTION.test(action)) || (queue === 'update' && action === CI_RERUN_ACTION)
+  return ACTED_QUEUES.includes(queue) && ACTION.test(action)
 }
 
 function actionSegment(task: QueuedTask): string {
   if (task.action === undefined)
     return ''
   if (!actionFits(task.queue, task.action))
-    throw new Error(`only an answer task carries the verdict it answers, or an update task the CI rerun it spends: ${task.queue}, ${task.action}`)
-  return `:${task.action}`
+    throw new Error(`only an answer or an update task carries the action it stands for, a lowercase word: ${task.queue}, ${task.action}`)
+  return `:act-${task.action}`
 }
 
 export function actionOfKey(queue: string, key: unknown): string | undefined {
   const action = typeof key === 'string' ? ACTION_IN_KEY.exec(key)?.[1] : undefined
   return action !== undefined && actionFits(queue, action) ? action : undefined
-}
-
-function actionOf(queue: Queue, row: Candidate): string | undefined {
-  if (queue === 'answer' && typeof row.verdict === 'number')
-    return `verdict-${row.verdict}`
-  return queue === 'update' && row.rerun === true ? CI_RERUN_ACTION : undefined
 }
 
 export function baseOfKey(key: string): string | undefined {
@@ -457,7 +450,7 @@ export function openCandidates(db: DatabaseSync, ts: string, queue: Queue, rows:
     const cardBody = CARD_BODY_QUEUES.includes(queue) ? answerCardBodyOf(row) : undefined
     const base = queue === 'witness' && cardBody !== undefined ? row.witness_base ?? undefined : undefined
     const prBody = queue === 'merge' && typeof row.body_sha === 'string' && BODY_SHA.test(row.body_sha) ? row.body_sha : undefined
-    return { queue, cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, stop: row.stop ?? undefined, input, cardBody, base, prBody, action: actionOf(queue, row), decision: cardDecisionKeyOf(queue, row.card_id, () => rules.decisionsAt(db, ts)) }
+    return { queue, cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, stop: row.stop ?? undefined, input, cardBody, base, prBody, action: ACTED_QUEUES.includes(queue) ? row.action : undefined, decision: cardDecisionKeyOf(queue, row.card_id, () => rules.decisionsAt(db, ts)) }
   })
 }
 

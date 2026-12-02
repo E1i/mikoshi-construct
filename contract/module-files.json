@@ -1795,6 +1795,7 @@
     "src/model/write.ts"
   ],
   "node-answer": [
+    "scripts/nodes/answer/answer-action.ts",
     "scripts/nodes/answer/answer-candidates.ts",
     "scripts/nodes/answer/answer-executor.ts",
     "scripts/nodes/answer/answer-worker.ts",
@@ -1871,6 +1872,7 @@
   ],
   "node-update": [
     "scripts/nodes/update/head-poll.ts",
+    "scripts/nodes/update/update-action.ts",
     "scripts/nodes/update/update-candidates.ts",
     "scripts/nodes/update/update-done.ts",
     "scripts/nodes/update/update-executor.ts",
@@ -2872,6 +2874,7 @@
     "scripts/supervisor/reducer-loop.ts",
     "scripts/supervisor/reducer-thread.ts",
     "scripts/supervisor/release-waits.ts",
+    "scripts/supervisor/requeuable-key.ts",
     "scripts/supervisor/review-bg.ts",
     "scripts/supervisor/review-round.ts",
     "scripts/supervisor/run.ts",

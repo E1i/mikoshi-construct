@@ -11,10 +11,11 @@ import { appendEvent, currentHeadOf, inTransaction, liftHeldAtOpen, openOwnerWai
 import { events, ofCard } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
-import { actionOfKey, CI_RERUN_ACTION, LEASED, QUEUE_ACTOR, QUEUED } from '../core/queue.js'
+import { LEASED, QUEUE_ACTOR, QUEUED } from '../core/queue.js'
 import * as tasks from '../core/tasks-query.js'
 import { cardDecisionCommand } from '../policy/shards.js'
 import { expectedMinutes, RoundMeasures } from './expected-time.js'
+import { requeuableKeyOf } from './requeuable-key.js'
 
 export const DEAD_END = 'dead_end'
 export const DEAD_END_ACTOR = 'worker:supervisor:dead-ends'
@@ -160,9 +161,7 @@ export class DeadEnds {
 
   private requeuableKeyOf(end: DeadEnd): string | null {
     const head = end.pr === null ? null : currentHeadOf(this.db, end.pr)
-    const own = tasks.ofCard(this.db, end.card).filter(task => end.movers.includes(task.queue) && !LIVE_TASK_STATES.includes(task.state)
-      && task.pr === end.pr && task.head === head && actionOfKey(task.queue, task.task_key) !== CI_RERUN_ACTION)
-    return own.at(-1)?.task_key ?? null
+    return requeuableKeyOf(tasks.ofCard(this.db, end.card), { movers: end.movers, pr: end.pr, head }, task => !LIVE_TASK_STATES.includes(task.state))
   }
 
   private relaunched(ts: string): string[] {
