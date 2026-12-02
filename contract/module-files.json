@@ -958,7 +958,6 @@
     "scripts/tests/ghosts/task-close.test.ts",
     "scripts/tests/ghosts/task-merged.test.ts",
     "scripts/tests/ghosts/task-start-entry.test.ts",
-    "scripts/tests/ghosts/task-start-merged.test.ts",
     "scripts/tests/ghosts/task-start-printed.test.ts",
     "scripts/tests/ghosts/task-start.test.ts",
     "scripts/tests/ghosts/tasks.test.ts",

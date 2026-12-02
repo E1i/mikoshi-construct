@@ -14,14 +14,16 @@ import { RISK_LEVELS, RISK_PREFIX } from '../../src/card/risk.js'
 import { bodySha, bodyShaWithoutTouches } from '../../src/commands/intake/confirm.js'
 import { readMilestones } from '../../src/manifest.js'
 import { PLAIN_STYLE, renderSignal } from '../../src/ui/signal.js'
+import { archivedInState } from '../core/archive.js'
 import { isBackfill } from '../core/backfill-source.js'
-import { unsatisfiedDependencies } from '../core/card-automaton.js'
+import { dependencyReadings, unsatisfiedDependencies } from '../core/card-automaton.js'
 import { appendEvent, inTransaction, openBus } from '../core/db.js'
 import { ENTRY_RESULT, ENTRY_SCHEMA } from '../core/entry.js'
 import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT } from '../core/events.js'
+import { legacyHistory } from '../core/legacy-history.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
+import * as prs from '../core/pr-readings.js'
 import { cardBodyAdmissionOf, LEASED } from '../core/queue.js'
-import { dependencyReadings } from '../nodes/launch/launch-candidates.js'
 import { slotsVariable } from '../supervisor/scheduler.js'
 import { STARTER_ACTOR, windowOpenPrs } from '../window/window-prs.js'
 import { SESSION_VARIABLE } from './client/claude/adapter.js'
@@ -82,7 +84,7 @@ function unsatisfiedIn(contract: TaskStartContract, bus: string, depends: readon
     return [...depends]
   const db = openBus(bus)
   try {
-    return unsatisfiedDependencies(contract, db, dependencyReadings(db))(depends)
+    return unsatisfiedDependencies(contract, db, dependencyReadings(db, { pullRequests: prs.all, archivedInState, journal: legacyHistory }))(depends)
   }
   finally {
     db.close()

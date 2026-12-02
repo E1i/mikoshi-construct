@@ -2,4 +2,4 @@
 'mikoshi-construct': patch
 ---
 
-`task:start` judges a card's depends on the launch node's own reading: `dependencyReadings` in `scripts/nodes/launch/launch-candidates.ts`, which counts a card archived merged or closed as merged. `task:start` no longer builds a reading of its own. A card whose depends were merged and then archived no longer loops on `start_failed`. No ratchet row grows.
+`task:start` and the launch node now judge a card's depends on one reading: `dependencyReadings` next to `unsatisfiedDependencies` in `scripts/core/card-automaton.ts`, which counts a card archived merged or closed (`SATISFIED_ARCHIVED`) as merged. Each caller passes its bus sources. A card whose depends were merged and then archived no longer loops on `start_failed`. The task:start depends tests move into `scripts/tests/ports/task-start-archived-depends.test.ts`, so gate:bus stays 667.

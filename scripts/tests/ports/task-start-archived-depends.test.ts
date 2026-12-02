@@ -1,34 +1,159 @@
-import { readFileSync } from 'node:fs'
+import type { TaskStartDeps } from '../../ladder/brief-finish.js'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { TASK_START_FLAGS } from '../../cli/task-start.js'
+import { ARCHIVED_CARDS } from '../../core/archive.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { archivePathOf } from '../../core/bus-path.js'
+import { unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { openBus } from '../../core/db.js'
+import { openDatabase } from '../../core/sqlite.js'
+import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
+import { runTaskStart } from '../../ports/task-start.js'
+import { journalInBus } from '../ghosts/card-started-bus.js'
+import { admitCards } from '../shift/fixtures/admitted.js'
 
-const SCRIPTS = path.resolve(import.meta.dirname, '../..')
-const TASK_START = path.join(SCRIPTS, 'ports/task-start.ts')
-const LAUNCH_CANDIDATES = path.join(SCRIPTS, 'nodes/launch/launch-candidates.ts')
-const IMPORTS_THE_LAUNCH_READING = /^import \{[^}]*\bdependencyReadings\b[^}]*\} from '\.\.\/nodes\/launch\/launch-candidates\.js'$/m
-const JUDGES_ON_THE_LAUNCH_READING = /unsatisfiedDependencies\(contract, db, dependencyReadings\(db\)\)/
-const AN_OWN_READING = /pullRequests:\s*\(\)\s*=>/
-const LAUNCH_READING_COUNTS_ARCHIVED = /export const dependencyReadings = \(db: DatabaseSync\) => \(\{ pullRequests: \(\) => \[\.\.\.prs\.all\(db\), \.\.\.SATISFIED_ARCHIVED\.flatMap\(state => BUS_CONTRACT\.archivedInState\(db, state\)\)/
-const SATISFIED_ARCHIVED_STATES = /const SATISFIED_ARCHIVED = \['merged', 'closed'\] as const/
+const NOW = new Date('2026-10-05T08:00:00.000Z')
+const CARD = '#101 task-card [implement/ghosts/M/cheap/owner] · depends #86 #87 · blocks —'
+const DONE_86 = { event: 'path', task: '86', path: 'cheap', pr: 530, verification: 'run' }
+const MERGED_86 = { event: 'merge', task: '86', pr: 530, by: 'owner', commit: 'abc' }
+const MERGED_87 = { event: 'merge', task: '87', pr: 531, by: 'owner', commit: 'def' }
+const roots: string[] = []
 
-function source(file: string): string {
-  return readFileSync(file, 'utf8')
+function holdInBus(bus: string, cardId: number, state: string): void {
+  const db = openBus(bus)
+  try {
+    db.prepare('INSERT INTO cards (card_id, state, pr, event_id) VALUES (?, ?, NULL, 1)').run(cardId, state)
+  }
+  finally {
+    db.close()
+  }
 }
 
-describe('task:start judges depends on the reading the launch node uses', () => {
-  it('imports the launch node\'s dependencyReadings and judges depends on it', () => {
-    const taskStart = source(TASK_START)
-    expect(taskStart).toMatch(IMPORTS_THE_LAUNCH_READING)
-    expect(taskStart).toMatch(JUDGES_ON_THE_LAUNCH_READING)
+function archiveInBus(bus: string, cards: readonly [number, string][]): void {
+  const archive = openDatabase(archivePathOf(bus))
+  try {
+    archive.exec(`CREATE TABLE IF NOT EXISTS ${ARCHIVED_CARDS} (card_id INTEGER PRIMARY KEY, state TEXT NOT NULL, pr INTEGER, events INTEGER NOT NULL, archived_at TEXT NOT NULL)`)
+    const insert = archive.prepare(`INSERT INTO ${ARCHIVED_CARDS} (card_id, state, pr, events, archived_at) VALUES (?, ?, NULL, 1, ?)`)
+    for (const [cardId, state] of cards)
+      insert.run(cardId, state, NOW.toISOString())
+  }
+  finally {
+    archive.close()
+  }
+}
+
+function launchJudges(bus: string, depends: readonly number[]): number[] {
+  const db = openBus(bus)
+  try {
+    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db))(depends)
+  }
+  finally {
+    db.close()
+  }
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+function git(cwd: string, args: string[]): string {
+  return execFileSync('git', ['-C', cwd, '-c', 'user.name=world', '-c', 'user.email=world@example.invalid', ...args], { encoding: 'utf8', stdio: 'pipe' })
+}
+
+function world(journalLines: object[]): { root: string, repo: string, deps: TaskStartDeps } {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'task-start-archived-depends-')))
+  roots.push(root)
+  const origin = path.join(root, 'origin.git')
+  const repo = path.join(root, 'main-tree')
+  mkdirSync(origin)
+  git(origin, ['init', '-q', '--bare', '-b', 'main'])
+  git(root, ['clone', '-q', origin, repo])
+  writeFileSync(path.join(repo, 'README.md'), 'world\n')
+  git(repo, ['checkout', '-q', '-b', 'main'])
+  git(repo, ['add', '.'])
+  git(repo, ['commit', '-q', '-m', 'world'])
+  git(repo, ['push', '-q', 'origin', 'main'])
+  const deps: TaskStartDeps = {
+    contract: BUS_CONTRACT,
+    flags: TASK_START_FLAGS,
+    cwd: repo,
+    git: (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' }),
+    install: () => {},
+    exists: existsSync,
+    bus: path.join(root, 'bus', 'bus.db'),
+    now: () => NOW,
+    session: undefined,
+  }
+  admitCards(deps.bus, [CARD])
+  journalInBus(deps.bus, journalLines.map(line => JSON.stringify(line)))
+  return { root, repo, deps }
+}
+
+describe('task:start takes a card only when its depends are merged in the bus', () => {
+  it('refuses a card with a depends not merged and cuts no tree', () => {
+    const w = world([DONE_86, MERGED_87])
+    const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
+    expect(result.stderr.join(' ')).toContain('#86')
+    expect(result.stderr.join(' ')).not.toContain('#87')
+    expect(result.stderr.join(' ')).toContain('not merged')
+    expect(result.exitCode).toBe(1)
+    expect(existsSync(path.join(w.root, 'mc-101'))).toBe(false)
   })
 
-  it('builds no reading of its own that could leave the archive out', () => {
-    expect(source(TASK_START)).not.toMatch(AN_OWN_READING)
+  it('does not let the intake waiver skip the check', () => {
+    const w = world([DONE_86, MERGED_87])
+    const result = runTaskStart(['feat/t101', '--card', CARD, '--without-intake', 'testing'], w.deps)
+    expect(result.stderr.join(' ')).toContain('#86')
+    expect(result.exitCode).toBe(1)
+    expect(existsSync(path.join(w.root, 'mc-101'))).toBe(false)
   })
 
-  it('reads through the one reading that counts a card archived merged or closed as merged', () => {
-    const launch = source(LAUNCH_CANDIDATES)
-    expect(launch).toMatch(SATISFIED_ARCHIVED_STATES)
-    expect(launch).toMatch(LAUNCH_READING_COUNTS_ARCHIVED)
+  it('starts the card once every depends has a legacy merge line in the bus', () => {
+    const w = world([DONE_86, MERGED_86, MERGED_87])
+    const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
+    expect(result.stderr).toEqual([])
+    expect(result.exitCode).toBe(0)
+    expect(existsSync(path.join(w.root, 'mc-101'))).toBe(true)
+  })
+
+  it('takes a depends the bus holds merged or closed as merged, though no legacy merge line names it', () => {
+    const w = world([DONE_86])
+    holdInBus(w.deps.bus, 86, 'closed')
+    holdInBus(w.deps.bus, 87, 'merged')
+    const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
+    expect(result.stderr).toEqual([])
+    expect(result.exitCode).toBe(0)
+  })
+
+  it('takes a depends archived merged or closed as merged, as the launch node judges it startable', () => {
+    const w = world([DONE_86])
+    archiveInBus(w.deps.bus, [[86, 'merged'], [87, 'closed']])
+    expect(launchJudges(w.deps.bus, [86, 87])).toEqual([])
+    const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
+    expect(result.stderr).toEqual([])
+    expect(result.exitCode).toBe(0)
+    expect(existsSync(path.join(w.root, 'mc-101'))).toBe(true)
+  })
+
+  it('does not take a depends archived dropped', () => {
+    const w = world([DONE_86, MERGED_87])
+    archiveInBus(w.deps.bus, [[86, 'dropped']])
+    expect(launchJudges(w.deps.bus, [86])).toEqual([86])
+    const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
+    expect(result.stderr.join(' ')).toContain('#86')
+    expect(result.exitCode).toBe(1)
+  })
+
+  it('does not take a merge line written once the journal half of history ended, while the bus holds the card running', () => {
+    const w = world([MERGED_86, { ...MERGED_87, ts: '2026-10-12T18:00:00.000Z' }])
+    holdInBus(w.deps.bus, 87, 'running')
+    const result = runTaskStart(['feat/t101', '--card', CARD], w.deps)
+    expect(result.stderr.join(' ')).toContain('#87')
+    expect(result.exitCode).toBe(1)
   })
 })
