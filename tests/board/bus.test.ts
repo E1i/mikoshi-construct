@@ -350,7 +350,7 @@ describe('the board bus reader', () => {
   it('a card moved into parking reads dropped, not planned in its parking directory', () => {
     const root = scratch()
     const parking = path.join(root, 'parking')
-    const file = path.join(parking, 'lane-window', '1425.md')
+    const file = path.join(parking, '1425.md')
     mkdirSync(path.dirname(file), { recursive: true })
     writeFileSync(file, 'card: #1425 folded-slice [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/folded-slice\ntouches: src/a.ts\ncontinue: stop\nwho: shift\n\nFold the slice.\n')
     mkdirSync(path.join(root, 'repo', 'src'), { recursive: true })

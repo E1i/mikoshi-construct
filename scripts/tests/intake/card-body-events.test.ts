@@ -60,7 +60,7 @@ function payloadsOf(w: World, type: string): Record<string, unknown>[] {
 }
 
 describe('the card body lives only in card.* events', () => {
-  it('a move right after an amend carries the amended body', () => {
+  it('a move right after an amend keeps the amended body and carries the lane alone', () => {
     const w = world()
     try {
       const ports = busIntakePorts(w.db, 'by-hand')
@@ -74,7 +74,7 @@ describe('the card body lives only in card.* events', () => {
       expect(readFileSync(file, 'utf8')).not.toContain('The amended line.')
       const moved = runMove({ move: `#${CARD}`, to: 'lane-3', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events: ports.cardEvents, admissions: ports.cardAdmissions }, () => AT)
       expect(moved.status).toBe('moved')
-      expect(payloadsOf(w, CARD_MOVED)).toMatchObject([{ bodySha: amended.bodySha }])
+      expect(payloadsOf(w, CARD_MOVED)).toEqual([{ lane: 'lane-3' }])
       expect(amended.bodySha).toBe(bodySha(String(amended.text)))
       expect(String(payloadsOf(w, CARD_ADMITTED).at(-1)!.text)).toContain('The amended line.')
       reduce(w.db, 'pending', busProjections())

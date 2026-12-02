@@ -86,18 +86,17 @@ describe('intake --move', () => {
     expect(journalLines(w.journal)).toEqual([])
   })
 
-  it('a moved card writes card.moved to the bus and no journal line', () => {
+  it('a moved card writes card.moved naming the lane id to the bus and no journal line', () => {
     const w = world()
-    const text = readFileSync(park(w.parking, 704), 'utf8')
+    park(w.parking, 704)
     const bus: CardEvent[] = []
     expect(move(w, 704, 'lane-2', event => bus.push(event)).status).toBe('moved')
-    const to = path.join(w.parking, 'lane-2')
     expect(bus).toEqual([{
       type: CARD_MOVED,
       cardId: 704,
       ts: NOW.toISOString(),
       dedupeKey: `${CARD_MOVED}:704:lane-2:${NOW.toISOString()}`,
-      payload: { from: w.parking, to, bodySha: bodySha(text) },
+      payload: { lane: 'lane-2' },
     }])
     expect(journalLines(w.journal)).toEqual([])
   })
@@ -119,17 +118,16 @@ describe('intake --move', () => {
     expect(journalLines(w.journal)).toEqual([])
   })
 
-  it('a move into the lane that already holds the card writes card.moved and leaves the file where it is', () => {
+  it('a move into a lane leaves the parked file where it is and makes no lane folder', () => {
     const w = world()
-    const file = park(path.join(w.parking, 'lane-9'), 709)
+    const file = park(w.parking, 709)
     const text = readFileSync(file, 'utf8')
     const bus: CardEvent[] = []
     const result = move(w, 709, 'lane-9', event => bus.push(event))
-    expect(result).toEqual({ status: 'recordedInPlace', file, event: CARD_MOVED })
-    expect(printed(result).lines.join('\n')).toContain('the file was not moved')
+    expect(result).toEqual({ status: 'moved', from: '#709', to: 'lane-9', event: CARD_MOVED })
     expect(readFileSync(file, 'utf8')).toBe(text)
-    expect(bus).toMatchObject([{ type: CARD_MOVED, cardId: 709, payload: { from: path.dirname(file), to: path.dirname(file) } }])
-    expect(bus[0]!.payload).not.toHaveProperty('lane')
+    expect(existsSync(path.join(w.parking, 'lane-9'))).toBe(false)
+    expect(bus).toMatchObject([{ type: CARD_MOVED, cardId: 709, payload: { lane: 'lane-9' } }])
   })
 
   it('a move into dropped writes card.dropped, not card.moved, also when the card already sits there', () => {
@@ -185,7 +183,7 @@ describe('intake --move', () => {
     const db = openBus(path.join(path.dirname(w.parking), 'bus.db'))
     try {
       const events = busCardEvents(db, 'by-hand')
-      const file = park(path.join(w.parking, 'lane-window'), 1425, 'Fold the slice.', 'shift')
+      const file = park(w.parking, 1425, 'Fold the slice.', 'shift')
       const repo = path.join(path.dirname(w.parking), 'repo')
       mkdirSync(path.join(repo, 'src'), { recursive: true })
       writeFileSync(path.join(repo, 'src', 'a.ts'), '')
@@ -193,7 +191,7 @@ describe('intake --move', () => {
       reduce(db, 'pending', busProjections())
       expect(launchCandidates(db, () => false).map(candidate => candidate.cardId)).toEqual([1425])
       const result = runMove({ move: '#1425', to, draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)
-      expect(result).toMatchObject({ status: 'moved', event: CARD_DROPPED })
+      expect(result).toMatchObject({ status: to === '.' ? 'recordedInPlace' : 'moved', event: CARD_DROPPED })
       expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
       const types = db.prepare('SELECT type FROM events WHERE card_id = 1425 ORDER BY id').all() as { type: string }[]
       expect(types.map(row => row.type).filter(type => type.startsWith('card.'))).toEqual([CARD_ADMITTED, CARD_DROPPED])
@@ -205,13 +203,20 @@ describe('intake --move', () => {
     }
   })
 
-  it.each(['lane-3', 'night-2', '2026-10-30-a'])('a move into the launch lane %s writes card.moved', (lane) => {
+  it('a move into the bus lane lane-3 writes card.moved with that lane id alone', () => {
     const w = world()
     park(w.parking, 714)
     const bus: CardEvent[] = []
-    expect(move(w, 714, lane, event => bus.push(event))).toMatchObject({ status: 'moved', event: CARD_MOVED })
-    expect(bus).toMatchObject([{ type: CARD_MOVED, cardId: 714, payload: { to: path.resolve(w.parking, lane) } }])
-    expect(bus[0]!.payload).not.toHaveProperty('lane')
+    expect(move(w, 714, 'lane-3', event => bus.push(event))).toMatchObject({ status: 'moved', event: CARD_MOVED })
+    expect(bus.map(event => event.payload)).toEqual([{ lane: 'lane-3' }])
+  })
+
+  it.each(['night-2', 'lane-bus-1', 'lane-window'])('a move into %s, a lane folder name that is no bus lane, is refused and writes nothing', (to) => {
+    const w = world()
+    const file = park(w.parking, 715)
+    const bus: CardEvent[] = []
+    expect(move(w, 715, to, event => bus.push(event)).status).toBe('refused')
+    expect([bus, existsSync(file), existsSync(path.join(w.parking, to))]).toEqual([[], true, false])
   })
 
   it('a bus-wired move says the bus holds the move', () => {
@@ -291,13 +296,13 @@ describe('intake --move', () => {
     }
   })
 
-  it('a sliced stub moved into a lane is still the parent\'s end, and a stub naming no child is refused', () => {
+  it('a sliced stub moved into a folder is still the parent\'s end, and a stub naming no child is refused', () => {
     const w = world()
     writeFileSync(path.join(w.parking, '171.md'), 'sliced into #584\n')
     writeFileSync(path.join(w.parking, '172.md'), 'sliced into nothing\n')
     const bus: CardEvent[] = []
-    expect(move(w, 171, 'lane-2', event => bus.push(event))).toMatchObject({ status: 'moved', event: CARD_DROPPED })
-    expect(bus).toMatchObject([{ type: CARD_DROPPED, cardId: 171, payload: { to: path.resolve(w.parking, 'lane-2'), children: [584], reason: 'sliced into #584' } }])
+    expect(move(w, 171, 'later', event => bus.push(event))).toMatchObject({ status: 'moved', event: CARD_DROPPED })
+    expect(bus).toMatchObject([{ type: CARD_DROPPED, cardId: 171, payload: { to: path.resolve(w.parking, 'later'), children: [584], reason: 'sliced into #584' } }])
     expect(bus[0]!.payload).not.toHaveProperty('lane')
     expect(move(w, 172, 'sliced').status).toBe('refused')
   })
