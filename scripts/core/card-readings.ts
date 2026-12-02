@@ -4,13 +4,16 @@ import type { LastHeartbeat as CardLastHeartbeat } from './card-reads.js'
 import type { EventRow } from './events-query.js'
 import { busCardReads, CLOSED_WAIT, OPEN_WAIT, OWNER_WAITS, readLastReduced } from './bus-readings.js'
 import { CARD_BODIES, cardReadsOf } from './card-reads.js'
-import { cardIdsInEvents, EITHER_JOURNAL, events, eventsWhere, latest } from './events-query.js'
-import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LADDER_RUN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
+import { cardIdsInEvents, EITHER_JOURNAL, events, eventsWhere } from './events-query.js'
+import { CARD_CLOSED, CARD_STOPPED, CARD_WAITING, LADDER_RUN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
 
+export { standingStopOf } from '../supervisor/card-waits.js'
+export type { StandingStop } from '../supervisor/card-waits.js'
 export { cardBodyLanes, cardsWithTheirLines, linkedPrs, stateEventsOfCardsIn } from './card-reads.js'
 export type { CardBodyLane, CardWithItsLine } from './card-reads.js'
 export type { BusPanelRow, EventRow } from './events-query.js'
 export { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, latest, newestEventsOfEachCard, stampsAmong } from './events-query.js'
+
 export type { TaskRow } from './tasks-query.js'
 export { inStates as tasksInStates } from './tasks-query.js'
 
@@ -324,18 +327,6 @@ export function heldCardStates(db: DatabaseSync): Map<number, string | null> {
   return held
 }
 
-const CARD_TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
-
-export interface StandingStop {
-  id: number
-  payload: Record<string, unknown>
-}
-
-export function standingStopOf(db: DatabaseSync, cardId: number): StandingStop | null {
-  const turn = latest(db, { card: cardId, types: CARD_TURNS })
-  return turn === null || turn.type !== CARD_STOPPED ? null : { id: turn.id, payload: turn.data ?? {} }
-}
-
 const WAITS_AMONG = `SELECT id FROM ${OWNER_WAITS} WHERE id IN (SELECT value FROM json_each(?))`
 
 export function waitIdsAmong(db: DatabaseSync, ids: readonly string[]): string[] {
@@ -347,17 +338,6 @@ const WAIT_STATES_AMONG = `SELECT id, state FROM ${OWNER_WAITS} WHERE id IN (SEL
 export function waitStatesAmong(db: DatabaseSync, ids: readonly string[]): Map<string, string> {
   const rows = db.prepare(WAIT_STATES_AMONG).all(JSON.stringify(ids)) as { id: string, state: string }[]
   return new Map(rows.map(wait => [String(wait.id), String(wait.state)]))
-}
-
-const OPEN_WAITS_OF_CARDS = `SELECT card_id, event_id FROM ${OWNER_WAITS} WHERE state = '${OPEN_WAIT}' AND card_id IS NOT NULL ORDER BY event_id`
-
-export function openWaitEventsByCard(db: DatabaseSync): Map<number, number[]> {
-  const byCard = new Map<number, number[]>()
-  for (const row of db.prepare(OPEN_WAITS_OF_CARDS).all() as { card_id: number, event_id: number }[]) {
-    const card = Number(row.card_id)
-    byCard.set(card, [...byCard.get(card) ?? [], Number(row.event_id)])
-  }
-  return byCard
 }
 
 const CLOSED_WAITS_OF_THE_CARD = `SELECT id, event_id FROM ${OWNER_WAITS} WHERE card_id = ? AND state = '${CLOSED_WAIT}'`
