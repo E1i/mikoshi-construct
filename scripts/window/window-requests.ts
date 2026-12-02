@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ClosedPr, Pull } from '../ports/snapshot.js'
-import type { DeliveredFacts } from './delivered-close.js'
+import type { DeliveredFacts, PullReading } from './delivered-close.js'
 import type { CardBodiesBus } from './requests/context.js'
 import type { GitHub, StoredEvent } from './requests/reach.js'
 import type { RequestOutcome, RequestPayload, RequestTools } from './requests/request.js'
@@ -18,7 +18,7 @@ import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { closedPrOf } from '../ports/snapshot.js'
-import { DELIVERED_KIND, deliveredClose, MERGED_PR_STATE } from './delivered-close.js'
+import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
 import { RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
 import { ANSWER_SOURCE, appendEvent, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, inTransaction, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openBus, openOwnerWait, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, storedByKey, WINDOW_REQUEST } from './requests/reach.js'
@@ -109,10 +109,11 @@ export class WindowRequests {
     if (cardId === null || pr === null || reason === null)
       return { kind: 'refused', request, detail: `${DELIVERED_KIND} needs a card, the merged PR that delivered it and the reason` }
     const ask = { request, cardId, pr, reason, actor: this.context.actorOf(request), ts: this.context.now() }
-    const onGitHub = this.context.observed(pr) === undefined ? pullOnGitHub(this.context.gitHub, pr) : null
-    const verdict = deliveredClose(ask, this.deliveredFacts(cardId, pr, onGitHub))
+    const reading = this.context.observed(pr) === undefined ? pullOnGitHub(this.context.gitHub, pr) : null
+    const verdict = deliveredClose(ask, this.deliveredFacts(cardId, pr, reading))
     if (!verdict.done)
       return { kind: 'refused', request, detail: verdict.why }
+    const onGitHub = reading?.kind === 'answered' ? reading : null
     const unrecordedClose = onGitHub?.closed == null ? [] : [prClosed(ask.ts, onGitHub.closed, reopeningOf(this.db)(pr))]
     inTransaction(this.db, () => {
       for (const event of [...unrecordedClose, ...verdict.events])
@@ -121,7 +122,7 @@ export class WindowRequests {
     return { kind: 'done', request, detail: `${verdict.why}${ownerOfTheDelivery(cardId, onGitHub?.closed ?? null)}` }
   }
 
-  private deliveredFacts(cardId: number, pr: number, onGitHub: PullOnGitHub | null): DeliveredFacts {
+  private deliveredFacts(cardId: number, pr: number, reading: PullReading<ClosedPr> | null): DeliveredFacts {
     const card = heldCardOf(this.db, cardId)
     const session = this.context.openSessionOf(cardId)
     const task = liveTaskOf(this.db, cardId)
@@ -131,7 +132,8 @@ export class WindowRequests {
       held: card !== null,
       ended: ENDED_CARDS.has(card?.state),
       hasBody: cardBodyText(this.db, cardId) !== null,
-      prState: this.context.observed(pr)?.state ?? onGitHub?.state ?? null,
+      prState: this.context.observed(pr)?.state ?? (reading?.kind === 'answered' ? reading.state : null),
+      unreadPull: reading?.kind === 'unread' ? reading.unread : null,
       openPr: openPrOfCard(this.db, cardId),
       liveSession: session === null ? leased : `the session started at event ${session} is open`,
       blocks: dependentsOf(this.db, cardId),
@@ -139,31 +141,13 @@ export class WindowRequests {
   }
 }
 
-interface PullOnGitHub {
-  state: string
-  closed: ClosedPr | null
-}
-
-const PULL_READ = 200
-
 function isPull(body: unknown): body is Pull {
   const pull = body as Partial<Pull> | null
   return typeof pull?.state === 'string' && typeof pull.number === 'number' && typeof pull.head === 'object' && pull.head !== null
 }
 
-function pullOnGitHub(gitHub: GitHub, pr: number): PullOnGitHub | null {
-  try {
-    const read = gitHub(`repos/{owner}/{repo}/pulls/${pr}`)
-    if (read.status !== PULL_READ || !isPull(read.body))
-      return null
-    if (read.body.state !== 'closed')
-      return { state: read.body.state, closed: null }
-    const closed = closedPrOf(read.body)
-    return { state: closed.merged ? MERGED_PR_STATE : read.body.state, closed }
-  }
-  catch {
-    return null
-  }
+function pullOnGitHub(gitHub: GitHub, pr: number): PullReading<ClosedPr> {
+  return pullReadingOf(() => gitHub(`repos/{owner}/{repo}/pulls/${pr}`), isPull, closedPrOf)
 }
 
 function ownerOfTheDelivery(cardId: number, closed: ClosedPr | null): string {
