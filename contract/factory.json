@@ -5517,8 +5517,7 @@
       },
       "src/commands/board/screens.ts": {
         "constants": [
-          "QUEUE_STAGE: CardStage",
-          "WINDOW_WAITS_ROLE"
+          "QUEUE_STAGE: CardStage"
         ],
         "functions": {
           "backlogCards": "(cards: BusCard[], at: string, all: boolean): BusCard[]",

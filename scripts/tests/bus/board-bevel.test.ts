@@ -7,20 +7,19 @@ import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { printBoard, renderBusDown } from '../../cli/board-page.js'
 
 const NOW = new Date('2026-11-05T12:00:00.000Z')
-const ANIMATED = ['header.panel::before', '.warning-strip::before', '.owner-strip::before', 'dialog.drill[open]::before']
-const STATIC_BLOCKS = ['.bevel', '.panel', '.svc', '.warning-strip', '.owner-strip', 'dialog.drill']
-const WARNING_STRIP = '<section class="warning-strip bevel"'
+const ANIMATED = ['header.panel::before', '.waits-block::before', '.owner-strip::before', 'dialog.drill[open]::before']
+const STATIC_BLOCKS = ['.bevel', '.panel', '.svc', '.waits-block', '.owner-strip', 'dialog.drill']
+const WAITS_BLOCK = '<section class="waits-block bevel'
 const OWNER_STRIP = '<section class="owner-strip bevel"'
 
 const BLOCK_MARKUP: Record<string, string> = {
-  'header': '<header class="panel bevel">',
-  'WAITS FOR YOU': OWNER_STRIP,
-  'WARNINGS': WARNING_STRIP,
-  'SERVICES': '<section class="panel bevel" id="slot-services"',
-  'FLOW': '<section class="panel bevel" id="slot-flow"',
-  'BACKLOG': '<section class="panel backlog bevel"',
-  'tile': '<div class="svc bevel" data-role="window"',
-  'dialog': '<dialog class="drill bevel"',
+  header: '<header class="panel bevel">',
+  WAITS: WAITS_BLOCK,
+  SERVICES: '<section class="panel bevel" id="slot-services"',
+  FLOW: '<section class="panel bevel" id="slot-flow"',
+  BACKLOG: '<section class="panel backlog bevel"',
+  tile: '<div class="svc bevel" data-role="window"',
+  dialog: '<dialog class="drill bevel"',
 }
 
 const roots: string[] = []
@@ -114,13 +113,12 @@ describe('the bevel primitive', () => {
 
 describe('the sweep', () => {
   // eslint-disable-next-line test/prefer-lowercase-title
-  it('WARNINGS and WAITS with no records render no animated element', () => {
+  it('WAITS with no records renders no animated element', () => {
     const empty = markupOf(pageOf(false))
-    expect(empty).not.toContain(WARNING_STRIP)
+    expect(empty).not.toContain(WAITS_BLOCK)
     expect(empty).not.toContain(OWNER_STRIP)
     const held = markupOf(pageOf(true))
-    expect(held).toContain(WARNING_STRIP)
-    expect(held).toContain(OWNER_STRIP)
+    expect(held).toContain(WAITS_BLOCK)
     const down = renderBusDown({ at: NOW.toISOString(), stoppedAt: null, error: 'gone', snapshot: null, handoffStatus: null })
     expect(markupOf(down)).not.toContain(OWNER_STRIP)
   })
@@ -136,12 +134,12 @@ describe('the sweep', () => {
     expect(line).toContain('animation: none')
   })
 
-  it('the header runs 14s, WARNINGS 6s reversed, WAITS 6s, the dialog one pass of 1.2s, and the panels declare no animation', () => {
+  it('the header runs 14s, WAITS 6s, the dialog one pass of 1.2s, and the panels declare no animation', () => {
     const style = styleOf(pageOf(false))
     expect(style).toContain('@property --a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }')
     expect(nestedRule(ruleOf(style, '.bevel'), '&::before')).toContain('conic-gradient(from var(--a)')
     expect(ruleOf(style, 'header.panel::before')).toContain('animation: --animation-bevel-sweep 14s linear infinite;')
-    expect(ruleOf(style, '.warning-strip::before')).toContain('animation: --animation-bevel-sweep 6s linear infinite reverse;')
+    expect(ruleOf(style, '.waits-block::before')).toContain('animation: --animation-bevel-sweep 6s linear infinite;')
     expect(ruleOf(style, '.owner-strip::before')).toContain('animation: --animation-bevel-sweep 6s linear infinite;')
     expect(ruleOf(style, 'dialog.drill[open]::before')).toContain('animation: --animation-bevel-pass 1.2s linear 1;')
     for (const selector of STATIC_BLOCKS)
@@ -149,10 +147,11 @@ describe('the sweep', () => {
     expect(style).toContain('@keyframes --animation-bevel-sweep { to { --a: 360deg; } }')
   })
 
-  it('the waits and warnings strips take a cut of 0.6rem and their labels a cut tab', () => {
+  it('the waits block and the bus-down strip take a cut of 0.6rem and their labels a cut tab', () => {
     const style = styleOf(pageOf(false))
-    expect(ruleOf(style, '.warning-strip')).toContain('--cut: 0.6rem;')
+    expect(ruleOf(style, '.waits-block')).toContain('--cut: 0.6rem;')
     expect(ruleOf(style, '.owner-strip')).toContain('--cut: 0.6rem;')
-    expect(ruleOf(style, ':is(.warning-strip, .owner-strip) .lbl')).toContain('clip-path: polygon(0 0, calc(100% - var(--_surface-cut)) 0, 100% var(--_surface-cut)')
+    expect(ruleOf(style, '.owner-strip .lbl')).toContain('clip-path: polygon(0 0, calc(100% - var(--_surface-cut)) 0, 100% var(--_surface-cut)')
+    expect(ruleOf(style, '.wtab')).toContain('clip-path: polygon(0 0, calc(100% - 0.55rem) 0, 100% 0.55rem')
   })
 })

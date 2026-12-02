@@ -25,7 +25,7 @@ import { fieldCommand } from '../../src/card/witness-fields.js'
 import { CARD_STAGES, latestCardEvents, openTasks } from '../../src/commands/board/bus.js'
 import { DROPPED, droppedLine, goalOf, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
 import { BOARD_BUS, busFacts } from '../../src/commands/board/index.js'
-import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, overheadLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget, WINDOW_WAITS_ROLE } from '../../src/commands/board/screens.js'
+import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, overheadLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget } from '../../src/commands/board/screens.js'
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
 import { BANNER, LORE, PLAIN_LORE } from '../../src/ui/lore.js'
 import { currentVersion } from '../../src/version.js'
@@ -54,7 +54,7 @@ import { BOARD_FILE, FRESH_MS, windowGauges } from '../window/board.js'
 import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { busFresh, busPanel, pulseAgeMs } from './board-page/bus-panel.js'
-import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, warningsStrip } from './board-page/live-cards.js'
+import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { mikoBay, mikoPanel } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
@@ -433,12 +433,11 @@ function waitStrip(label: string, items: readonly string[]): string {
 
 function waitsSlot(page: BoardPage): string {
   const { waits, waitsStale } = page.facts
-  return `${waitStrip('waits for you', [...waitsStale === undefined ? [] : [`<button type="button" class="ask" data-pull title="${PULL_TITLE}">${escaped(waitsStale)}<span class="open-hint">re-read now ›</span></button>`], ...waits.filter(wait => !liftedByTheWindow(wait)).map(wait => waitItem(wait, page))])}${waitStrip(WINDOW_WAITS_ROLE, waits.filter(liftedByTheWindow).map(wait => waitItem(wait, page)))}`
-}
-
-function warningsSlot(warnings: readonly BoardWarning[]): string {
-  const items = warnings.map(warning => `<span class="warning" data-level="${warning.level}">${escaped(warning.text)}</span>`)
-  return warningsStrip(items)
+  return waitsBlock([
+    { tab: 'you', label: 'waits for you', items: [...waitsStale === undefined ? [] : [`<button type="button" class="ask" data-pull title="${PULL_TITLE}">${escaped(waitsStale)}<span class="open-hint">re-read now ›</span></button>`], ...waits.filter(wait => !liftedByTheWindow(wait)).map(wait => waitItem(wait, page))] },
+    { tab: 'miko', label: 'waits for Miko', items: waits.filter(liftedByTheWindow).map(wait => waitItem(wait, page)) },
+    { tab: 'warn', label: 'warnings', items: page.warnings.map(warning => `<span class="warning" data-level="${warning.level}">${escaped(warning.text)}</span>`) },
+  ])
 }
 
 function flowSlot(page: BoardPage): string {
@@ -801,7 +800,6 @@ function dialogs(templates: string): string {
 const STYLE = `\n${readFileSync(path.join(import.meta.dirname, 'board-page', 'style.css'), 'utf8')}`
 
 export interface BoardSlots {
-  warnings: string
   kv: string
   goal: string
   waits: string
@@ -812,7 +810,7 @@ export interface BoardSlots {
   status: string
 }
 
-const EMPTY_SLOTS: BoardSlots = { warnings: '', kv: '', goal: '', waits: '', services: '', flow: '', backlog: '', rows: '', status: '' }
+const EMPTY_SLOTS: BoardSlots = { kv: '', goal: '', waits: '', services: '', flow: '', backlog: '', rows: '', status: '' }
 
 export interface BoardData extends BoardSnapshot {
   slots: BoardSlots
@@ -832,7 +830,6 @@ export function boardData(page: BoardPage): BoardData {
       kv: headerReadings(page),
       goal: goalSlot(page.facts),
       waits: waitsSlot(page),
-      warnings: warningsSlot(page.warnings),
       services: servicesSlot(page),
       flow: flowSlot(page),
       backlog: backlogSlot(page.facts),
@@ -966,7 +963,6 @@ function pageHtml(version: string, written: string, tickMs: number | null, slots
   return [
     ...pageHead(escaped(written), `<body data-written="${escaped(written)}" data-tick-ms="${tickMs ?? ''}">`, alarmed),
     headerPanel(version, slots),
-    `<div class="warnings" id="${SLOT_PREFIX}warnings">${slots.warnings}</div>`,
     `<section class="panel bevel" id="${SLOT_PREFIX}services" aria-labelledby="h-services">\n${slots.services}\n</section>`,
     '<div class="split">',
     `<section class="panel bevel" id="${SLOT_PREFIX}flow" aria-labelledby="h-flow">\n${slots.flow}\n</section>`,
