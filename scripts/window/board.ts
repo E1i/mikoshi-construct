@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Goal } from '../../src/commands/board/goal.js'
+import type { CardPorts, Goal } from '../../src/commands/board/goal.js'
+import type { OwnerWaitNeed } from '../core/bus-readings.js'
 import type { CardBodyLane, OpenCardWait } from '../core/card-readings.js'
 import type { ChainState } from '../core/chain.js'
 import type { EventRow } from '../core/events-query.js'
@@ -11,8 +12,10 @@ import type { WindowShard } from '../policy/shards.js'
 import type { CardOverheadRow, OverheadReading, ShapeDay } from './card-overhead.js'
 import { isLaneName } from '../../src/card/grammar.js'
 import { goalOf } from '../../src/commands/board/goal.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { DROPPED_CARD, FALLEN_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { cardBodyLanes, cardStatesAmong, cardsWithTheirLines, openCardWaits, stateEventsOfCardsIn } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { chainOfCard, chainOfDir, WAITING } from '../core/chain.js'
 import { BY_CARD, countOf, EITHER_JOURNAL, events, lastPer, lastTsPerActor, latest, latestTs } from '../core/events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_WAITS, CHAIN_OBSERVED, CHAIN_RESTARTED, CUTOVER, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_OPENED, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SHARD_DECIDED, TASK_COMPLETED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
@@ -698,6 +701,11 @@ export function windowGauges(db: DatabaseSync): WindowGauges | null {
   return gauges.context === null && gauges.spent === null ? null : gauges
 }
 
+const WINDOW_CARD_PORTS: CardPorts = {
+  busReads: busCardReads,
+  cardReads: db => cardReadsOf<OwnerWaitNeed>(db, busCardReads(db)),
+}
+
 export function readBoard(sources: BoardSources): Board {
   const { db, now } = sources
   const chains = undroppedChains(db, allChains(db))
@@ -711,7 +719,7 @@ export function readBoard(sources: BoardSources): Board {
   const queue = projectedQueue(db, now)
   return {
     at: now.toISOString(),
-    goal: goalOf(db, now),
+    goal: goalOf(db, now, WINDOW_CARD_PORTS),
     ...queue,
     window: health.find(component => component.name === 'Operator')!,
     shard: activeShard(db, now),

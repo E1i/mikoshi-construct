@@ -1,0 +1,162 @@
+import type { DatabaseSync } from 'node:sqlite'
+
+export interface CardWithItsLine {
+  id: number
+  state: string | null
+  pr: number | null
+  line: string | null
+  body: boolean
+  event_id: number
+}
+
+export interface CardBodyLane {
+  card_id: number
+  lane: string | null
+  who: string | null
+  priority: string | null
+  depends: unknown[]
+}
+
+export interface LastHeartbeat {
+  ts: string
+  pr: number | null
+  head: string | null
+  step: string | null
+  session: string | null
+}
+
+export interface CardOwnerWait<Need extends string = string> {
+  id: string
+  need: Need
+  text: string
+  command: string | null
+  card: number | null
+  pr: number | null
+  since: string
+  lifter: 'owner' | 'window'
+  decision: string | null
+}
+
+export interface CardEventRow {
+  ts: string
+  pr: number | null
+  head: string | null
+  data: Record<string, unknown> | null
+}
+
+export interface CardEventReads {
+  lastLaneTurns: () => Map<number, string>
+  waitIdsClosedByAnEvent: () => Set<unknown>
+  decisionsOfWaitOpenings: (ids: readonly string[]) => Map<string, string | null>
+  latestSessionHeartbeat: (card: number) => CardEventRow | null
+}
+
+export interface CardReads<Need extends string = string> {
+  cardsWithTheirLines: () => CardWithItsLine[]
+  cardBodyLanes: () => CardBodyLane[]
+  lanesOfCards: () => Map<number, string | null>
+  linkedPrs: () => Map<number, number>
+  stateEventsOfCardsIn: (states: readonly string[]) => Map<number, number>
+  lastHeartbeat: (card: number) => LastHeartbeat | null
+  openOwnerWaits: () => CardOwnerWait<Need>[]
+}
+
+export const CARD_BODIES = 'card_bodies'
+const OWNER_WAITS = 'owner_waits'
+const OPEN_WAIT_STATE = 'open'
+
+const CARDS_WITH_THEIR_LINES = `
+  SELECT cards.card_id AS id, cards.state, cards.pr, body.card_line AS line, body.card_id IS NOT NULL AS body, cards.event_id
+  FROM cards LEFT JOIN ${CARD_BODIES} AS body ON body.card_id = cards.card_id
+  ORDER BY cards.card_id
+`
+
+const BODY_LANES = `SELECT card_id, lane, who, priority, depends FROM ${CARD_BODIES} ORDER BY card_id`
+
+const LINKED_PRS = 'SELECT card_id, pr FROM cards WHERE pr IS NOT NULL'
+
+const OPEN_OWNER_WAITS = `
+  SELECT id, need, text, command, card_id AS card, pr, opened_at AS since
+  FROM ${OWNER_WAITS}
+  WHERE state = '${OPEN_WAIT_STATE}'
+  ORDER BY CAST(substr(id, 2) AS INTEGER), id
+`
+
+function textOrNull(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value)
+}
+
+function numberOrNull(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value)
+}
+
+function listOf(stored: unknown): unknown[] {
+  if (typeof stored !== 'string')
+    return []
+  const parsed = JSON.parse(stored) as unknown
+  return Array.isArray(parsed) ? parsed : [parsed]
+}
+
+function textField(payload: Record<string, unknown>, key: string): string | null {
+  const value = payload[key]
+  return typeof value === 'string' ? value : null
+}
+
+export function cardsWithTheirLines(db: DatabaseSync): CardWithItsLine[] {
+  const rows = db.prepare(CARDS_WITH_THEIR_LINES).all() as { id: number, state: unknown, pr: unknown, line: unknown, body: number, event_id: number }[]
+  return rows.map(row => ({ id: Number(row.id), state: textOrNull(row.state), pr: numberOrNull(row.pr), line: textOrNull(row.line), body: Boolean(row.body), event_id: Number(row.event_id) }))
+}
+
+export function cardBodyLanes(db: DatabaseSync): CardBodyLane[] {
+  const rows = db.prepare(BODY_LANES).all() as { card_id: number, lane: unknown, who: unknown, priority: unknown, depends: unknown }[]
+  return rows.map(row => ({ card_id: Number(row.card_id), lane: textOrNull(row.lane), who: textOrNull(row.who), priority: textOrNull(row.priority), depends: listOf(row.depends) }))
+}
+
+function lanesOfCards(db: DatabaseSync, events: CardEventReads): Map<number, string | null> {
+  const lanes = new Map<number, string | null>(cardBodyLanes(db).map(body => [body.card_id, body.lane] as const))
+  for (const [card, lane] of events.lastLaneTurns())
+    lanes.set(card, lane)
+  return lanes
+}
+
+export function linkedPrs(db: DatabaseSync): Map<number, number> {
+  const rows = db.prepare(LINKED_PRS).all() as { card_id: number, pr: number }[]
+  return new Map(rows.map(row => [Number(row.card_id), Number(row.pr)]))
+}
+
+export function stateEventsOfCardsIn(db: DatabaseSync, states: readonly string[]): Map<number, number> {
+  if (states.length === 0)
+    return new Map()
+  const rows = db.prepare(`SELECT card_id, event_id FROM cards WHERE state IN (${states.map(() => '?').join(', ')})`).all(...states) as { card_id: number, event_id: number }[]
+  return new Map(rows.map(row => [Number(row.card_id), Number(row.event_id)]))
+}
+
+function lastHeartbeat(events: CardEventReads, card: number): LastHeartbeat | null {
+  const row = events.latestSessionHeartbeat(card)
+  if (row === null)
+    return null
+  const payload = row.data ?? {}
+  return { ts: row.ts, pr: row.pr, head: row.head, step: textField(payload, 'step'), session: textField(payload, 'session') }
+}
+
+function openOwnerWaits<Need extends string>(db: DatabaseSync, events: CardEventReads): CardOwnerWait<Need>[] {
+  const closed = events.waitIdsClosedByAnEvent()
+  const open = (db.prepare(OPEN_OWNER_WAITS).all() as unknown as Omit<CardOwnerWait<Need>, 'lifter' | 'decision'>[]).filter(wait => !closed.has(wait.id))
+  const decisions = events.decisionsOfWaitOpenings(open.map(wait => wait.id))
+  return open.map((wait) => {
+    const decision = decisions.get(wait.id) ?? null
+    return { ...wait, decision, lifter: decision === null ? 'owner' : 'window' }
+  })
+}
+
+export function cardReadsOf<Need extends string = string>(db: DatabaseSync, events: CardEventReads): CardReads<Need> {
+  return {
+    cardsWithTheirLines: () => cardsWithTheirLines(db),
+    cardBodyLanes: () => cardBodyLanes(db),
+    lanesOfCards: () => lanesOfCards(db, events),
+    linkedPrs: () => linkedPrs(db),
+    stateEventsOfCardsIn: states => stateEventsOfCardsIn(db, states),
+    lastHeartbeat: card => lastHeartbeat(events, card),
+    openOwnerWaits: () => openOwnerWaits<Need>(db, events),
+  }
+}

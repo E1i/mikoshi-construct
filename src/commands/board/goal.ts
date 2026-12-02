@@ -1,7 +1,8 @@
+import type { BusCardReads, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
+import type { CardReads } from '../../../scripts/core/card-reads.js'
 import type { PlanRow } from '../../../scripts/core/plan-readings.js'
 import type { Lore } from '../../ui/lore.js'
 import type { BusDb } from '../cost/bus.js'
-import { cardBodyLanes, cardsWithTheirLines, lanesOfCards, stampsAmong, tasksInStates } from '../../../scripts/core/card-readings.js'
 import { OPEN_PLAN, TERMINAL_LANES } from '../../../scripts/core/events.js'
 import { holdsPlans, plans, releases } from '../../../scripts/core/plan-readings.js'
 import { all as allPrs } from '../../../scripts/core/pr-readings.js'
@@ -23,6 +24,11 @@ export const GATE_OPEN = 'open'
 export type ReleaseStage = typeof RELEASE_STAGES[number]
 export const DROPPED = 'dropped'
 export type CardMark = typeof DROPPED | ReleaseStage
+
+export interface CardPorts {
+  busReads: (db: BusDb) => BusCardReads
+  cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>
+}
 
 export interface ReleaseCard {
   card: number
@@ -80,22 +86,22 @@ function markOf(row: CardRow): CardMark {
   return 'queued'
 }
 
-function queuesOfCards(db: BusDb): Map<number, string> {
+function queuesOfCards(bus: BusCardReads): Map<number, string> {
   const queues = new Map<number, string>()
-  for (const task of tasksInStates(db, OPEN_TASK_STATES))
+  for (const task of bus.tasksInStates(OPEN_TASK_STATES))
     queues.set(task.card_id, task.queue)
   return queues
 }
 
-function cardRows(db: BusDb): CardRow[] {
+function cardRows(db: BusDb, bus: BusCardReads, reads: CardReads): CardRow[] {
   const prs = new Map(allPrs(db).map(pr => [pr.pr, pr] as const))
-  const queues = queuesOfCards(db)
-  const lanes = lanesOfCards(db)
-  const cards = cardsWithTheirLines(db).map((card) => {
+  const queues = queuesOfCards(bus)
+  const lanes = reads.lanesOfCards()
+  const cards = reads.cardsWithTheirLines().map((card) => {
     const pr = card.pr === null ? undefined : prs.get(card.pr)
     return { card, pr, mergedAt: pr?.state === MERGED ? [pr.event_id] : [] }
   })
-  const stamps = stampsAmong(db, cards.flatMap(({ card, mergedAt }) => [card.event_id, ...mergedAt]))
+  const stamps = bus.stampsAmong(cards.flatMap(({ card, mergedAt }) => [card.event_id, ...mergedAt]))
   return cards.map(({ card, pr, mergedAt }) => ({
     id: card.id,
     state: card.state,
@@ -106,8 +112,8 @@ function cardRows(db: BusDb): CardRow[] {
   }))
 }
 
-function cardReadings(db: BusDb): Map<number, CardReading> {
-  return new Map(cardRows(db).map(row => [row.id, { mark: markOf(row), at: row.at }] as const))
+function cardReadings(db: BusDb, bus: BusCardReads, reads: CardReads): Map<number, CardReading> {
+  return new Map(cardRows(db, bus, reads).map(row => [row.id, { mark: markOf(row), at: row.at }] as const))
 }
 
 function gateOf(word: string | null, remainder: number): ReleaseGate | null {
@@ -129,25 +135,27 @@ function progressOf(release: PlanRow, cards: readonly (readonly [number, CardRea
   return { id: release.id, title: release.title, goal: release.goal, delivered: stages.delivered, total, remainder, stages, cards: cards.map(([card, reading]) => ({ card, mark: reading.mark })), gate: gateOf(release.gate, remainder), deliveredRecently }
 }
 
-function backlogOf(db: BusDb, readings: Map<number, CardReading>, planned: Set<number>): number {
-  return cardBodyLanes(db).filter((body) => {
+function backlogOf(reads: CardReads, readings: Map<number, CardReading>, planned: Set<number>): number {
+  return reads.cardBodyLanes().filter((body) => {
     const mark = readings.get(body.card_id)?.mark ?? 'queued'
     return !planned.has(body.card_id) && !TERMINAL_LANES.has(body.lane ?? '') && mark !== 'delivered' && mark !== 'dropped'
   }).length
 }
 
-export function goalOf(db: BusDb, now: Date = new Date()): Goal | null {
+export function goalOf(db: BusDb, now: Date, ports: CardPorts): Goal | null {
   if (!holdsPlans(db))
     return null
   const open = plans.inState(db, OPEN_PLAN)
   if (open.length === 0)
     return null
   const members = releases.ofPlansIn(db, OPEN_PLAN)
-  const readings = cardReadings(db)
+  const bus = ports.busReads(db)
+  const reads = ports.cardReads(db)
+  const readings = cardReadings(db, bus, reads)
   const reading = (card: number): CardReading => readings.get(card) ?? { mark: 'queued', at: null }
   return {
     plans: open.map(release => progressOf(release, members.filter(member => member.release === release.id).map(member => [member.card, reading(member.card)] as const), now)),
-    backlog: backlogOf(db, readings, new Set(members.map(member => member.card))),
+    backlog: backlogOf(reads, readings, new Set(members.map(member => member.card))),
   }
 }
 

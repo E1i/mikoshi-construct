@@ -1,4 +1,4 @@
-import type { BusPanelRow } from '../../../scripts/core/card-readings.js'
+import type { BusPanelRow } from '../../../scripts/core/bus-readings.js'
 
 export interface BusEventLine {
   id: number

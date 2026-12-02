@@ -5,6 +5,7 @@
     "core/bus-path.js",
     "core/bus-readings.js",
     "core/card-readings.js",
+    "core/card-reads.js",
     "core/eddies.js",
     "core/events.js",
     "core/factory-paths.js",

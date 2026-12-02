@@ -718,7 +718,7 @@ function lastRestart(bus: BoardBus, db: BusDb): Pick<BusFacts, 'restart'> {
 export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: TranscriptReader = clientTranscriptReader): BusFacts {
   const reviewQueue = bus.tasksInStates(db, OPEN_TASK_STATES).filter(task => task.queue === REVIEW_QUEUE).length
   const events = boardEvents(bus, db)
-  const goal = goalOf(db, now)
+  const goal = goalOf(db, now, bus)
   const cardReading = bus.lastReducedCards(db, () => cardsOf(bus, db, events, openLineCards(goal)))
   const cards = cardReading.rows
   const sessions = sessionServices(events, cards, now, transcripts)
