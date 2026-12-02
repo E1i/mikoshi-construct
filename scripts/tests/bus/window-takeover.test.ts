@@ -8,21 +8,25 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { CLOSED_CARD } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
 import { failTask, leaseNext } from '../../core/lease.js'
+import { prClosed } from '../../core/observations.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { cardBodyShaOfCard, queueTask } from '../../core/queue.js'
+import { reduce } from '../../core/reducer.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { closedPrOf } from '../../ports/snapshot.js'
+import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
-import { sha } from './github-fake.js'
+import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
 
 const CARD = 905
@@ -341,6 +345,240 @@ describe('a window takeover of a card the bus has no route for', () => {
     expect(requestOf(['takeover', '--card', String(CARD)])).toBeNull()
     expect(requestOf(['takeover', '--reason', REASON])).toBeNull()
     expect(requestOf(['takeover', '--card', String(CARD), '--reason', REASON])).toEqual({ kind: 'takeover', card: CARD, reason: REASON })
+  })
+})
+
+describe('a close-delivered request answered end to end by the bus', () => {
+  const DELIVERED_BY = 1953
+  const DELIVERED_REASON = 'every item is on main'
+  type Delivery = 'merged' | 'open' | 'closed unmerged'
+
+  const CARD_OF_THE_DELIVERY = DELIVERED_BY + 100
+
+  function onGitHub(made: MergeBench, delivery: Delivery, body = cardBody(DELIVERED_BY)): void {
+    made.gitHub.open({ number: DELIVERED_BY, head: sha('b'), body })
+    if (delivery !== 'open')
+      made.gitHub.close(DELIVERED_BY, delivery === 'merged')
+  }
+
+  function observedDelivery(made: MergeBench, delivery: Delivery): void {
+    made.gitHub.open({ number: DELIVERED_BY, head: sha('b') })
+    made.tick()
+    if (delivery === 'open')
+      return
+    made.gitHub.close(DELIVERED_BY, delivery === 'merged')
+    made.tick()
+  }
+
+  function quietCard(delivery: Delivery = 'merged'): MergeBench {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    observedDelivery(made, delivery)
+    return made
+  }
+
+  function deliveredBy(made: MergeBench): RequestOutcome {
+    requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['close-delivered', '--card', String(CARD), '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON])!)
+    const outcome = new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, path.join(tmpdir(), 'unused-owner-channel'), () => null, tmpdir(), made.gitHub.client).run()[0]!
+    reduce(made.db, 'pending', busProjections())
+    return outcome
+  }
+
+  function closingEvents(made: MergeBench): unknown[] {
+    return [...eventsOf(made.db, CARD_VERIFIED), ...eventsOf(made.db, CARD_CLOSED)]
+  }
+
+  function cardState(made: MergeBench): string | null {
+    return (made.db.prepare('SELECT state FROM cards WHERE card_id = ?').get(CARD) as { state: string | null } | undefined)?.state ?? null
+  }
+
+  it('a PR the bus observed merged closes the card, and the fold accepts both events', () => {
+    const made = quietCard()
+    const callsBefore = made.gitHub.calls.length
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'done', detail: expect.stringContaining(`as delivered by merged PR #${DELIVERED_BY}`) as unknown })
+    expect(eventsOf(made.db, CARD_VERIFIED)).toEqual([expect.objectContaining({ pr: DELIVERED_BY, sharedBy: expect.stringContaining('close-delivered request') as unknown })])
+    expect(eventsOf(made.db, CARD_CLOSED)).toHaveLength(1)
+    expect(eventsOf(made.db, 'reducer.rejected')).toEqual([])
+    expect(cardState(made)).toBe(CLOSED_CARD)
+    expect(made.gitHub.calls.slice(callsBefore)).not.toContain(`${REPO}/pulls/${DELIVERED_BY}`)
+  })
+
+  it('a second request for the closed card is refused and appends nothing', () => {
+    const made = quietCard()
+    deliveredBy(made)
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`card #${CARD} is ${CLOSED_CARD}`) as unknown })
+    expect(closingEvents(made)).toHaveLength(2)
+  })
+
+  function unobservedCard(delivery: Delivery): MergeBench {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    onGitHub(made, delivery)
+    return made
+  }
+
+  it('a PR GitHub holds merged before the bus records it closes the card through the GitHub port', () => {
+    const made = unobservedCard('merged')
+    expect(pullRequests(made.db).map(pull => pull.pr)).not.toContain(DELIVERED_BY)
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'done', detail: expect.stringContaining(`as delivered by merged PR #${DELIVERED_BY}`) as unknown })
+    expect(made.gitHub.calls).toContain(`repos/{owner}/{repo}/pulls/${DELIVERED_BY}`)
+    expect(eventsOf(made.db, PR_CLOSED)).toEqual([expect.objectContaining({ merged: true, merged_at: expect.any(String) as unknown, merged_by: expect.any(String) as unknown, commit: MAIN_2, branch: `feat/card-${CARD_OF_THE_DELIVERY}` })])
+    expect(pullRequests(made.db).find(pull => pull.pr === DELIVERED_BY)).toMatchObject({ state: 'merged', card_id: CARD_OF_THE_DELIVERY })
+    expect(eventsOf(made.db, 'reducer.rejected')).toEqual([])
+    expect(cardState(made)).toBe(CLOSED_CARD)
+  })
+
+  it('records the GitHub merge under the observer\'s key, so netwatch\'s later observation of it adds nothing', () => {
+    const made = unobservedCard('merged')
+    deliveredBy(made)
+
+    const observedByNetwatch = prClosed(made.clock.now().toISOString(), closedPrOf(made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body as Parameters<typeof closedPrOf>[0]))
+    expect(appendEvent(made.db, observedByNetwatch)).toBe(false)
+    expect(eventsOf(made.db, PR_CLOSED)).toHaveLength(1)
+  })
+
+  it('records a merged PR GitHub holds under the card its body names, and says when that is another card', () => {
+    const delivered = unobservedCard('merged')
+    expect(deliveredBy(delivered)).toMatchObject({ kind: 'done', detail: expect.stringContaining(`PR #${DELIVERED_BY} is the PR of card #${CARD_OF_THE_DELIVERY}, which keeps it`) as unknown })
+
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    onGitHub(made, 'merged', cardBody(CARD - 100))
+    const outcome = deliveredBy(made)
+    expect(outcome).toMatchObject({ kind: 'done' })
+    expect(outcome.detail).not.toContain('which keeps it')
+    expect(pullRequests(made.db).find(pull => pull.pr === DELIVERED_BY)).toMatchObject({ state: 'merged', card_id: CARD })
+  })
+
+  it('reads no merge from a GitHub reply that is not a pull, whatever its body carries', () => {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    onGitHub(made, 'merged')
+    made.gitHub.limited = { status: 404, headers: {}, body: made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body }
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is not recorded by the bus, not merged`) as unknown })
+    expect(closingEvents(made)).toEqual([])
+    expect(eventsOf(made.db, PR_CLOSED)).toEqual([])
+  })
+
+  const NOT_A_PULL: Record<string, (pull: Record<string, unknown>) => Record<string, unknown>> = {
+    'a head that is not an object': pull => ({ ...pull, head: String(sha('b')) }),
+    'a state that is not a string': pull => ({ ...pull, state: 7 }),
+    'a number that is not a number': pull => ({ ...pull, number: String(DELIVERED_BY) }),
+  }
+
+  for (const [shape, reshaped] of Object.entries(NOT_A_PULL)) {
+    it(`reads no merge from a 200 reply with ${shape}, though the rest of it says merged`, () => {
+      const made = unobservedCard('merged')
+      const merged = made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body as Record<string, unknown>
+      made.gitHub.limited = { status: 200, headers: {}, body: reshaped(merged) }
+
+      expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is not recorded by the bus, not merged`) as unknown })
+      expect(closingEvents(made)).toEqual([])
+      expect(eventsOf(made.db, PR_CLOSED)).toEqual([])
+    })
+  }
+
+  it('takes the state GitHub reports over its merged flag, so a PR it calls open is refused and gets no closed reading', () => {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    made.gitHub.open({ number: DELIVERED_BY, head: sha('b'), merged: true, merge_commit_sha: MAIN_2 })
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is open, not merged`) as unknown })
+    expect(eventsOf(made.db, PR_CLOSED)).toEqual([])
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('says nothing of another card when the merged PR\'s body names none', () => {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    onGitHub(made, 'merged', 'a body that names no card')
+
+    const outcome = deliveredBy(made)
+    expect(outcome).toMatchObject({ kind: 'done', detail: expect.stringContaining(`as delivered by merged PR #${DELIVERED_BY}`) as unknown })
+    expect(outcome.detail).not.toContain('which keeps it')
+    expect(outcome.detail).not.toContain('card #null')
+  })
+
+  it('records a merge GitHub holds after a reopening the bus saw under the key after that reopening', () => {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    made.gitHub.open({ number: DELIVERED_BY, head: sha('b') })
+    made.tick()
+    made.gitHub.close(DELIVERED_BY, false)
+    made.tick()
+    made.gitHub.reopen(DELIVERED_BY)
+    made.tick()
+    const reopening = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = \'pr.observed\' AND pr = ?').get(DELIVERED_BY) as { id: number }).id)
+    made.db.prepare('DELETE FROM prs WHERE pr = ?').run(DELIVERED_BY)
+    made.gitHub.close(DELIVERED_BY, true)
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'done' })
+    const keys = made.db.prepare('SELECT dedupe_key AS key, payload FROM events WHERE type = ? ORDER BY id').all(PR_CLOSED) as { key: string, payload: string }[]
+    expect(keys.map(row => [row.key, (JSON.parse(row.payload) as { merged: boolean }).merged])).toEqual([[`pr:${DELIVERED_BY}:closed`, false], [`pr:${DELIVERED_BY}:closed:after-${reopening}`, true]])
+  })
+
+  const REFUSALS: Record<Exclude<Delivery, 'merged'>, string> = {
+    'open': `PR #${DELIVERED_BY} is open, not merged`,
+    'closed unmerged': `PR #${DELIVERED_BY} is closed, not merged`,
+  }
+
+  for (const [delivery, refused] of Object.entries(REFUSALS)) {
+    for (const [seen, card] of [['the bus observed', quietCard], ['only GitHub holds', unobservedCard]] as const) {
+      it(`refuses a delivering PR ${seen} ${delivery} and appends nothing`, () => {
+        const made = card(delivery as Delivery)
+
+        expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(refused) as unknown })
+        expect(closingEvents(made)).toEqual([])
+        expect(cardState(made)).not.toBe(CLOSED_CARD)
+      })
+    }
+  }
+
+  it('refuses a delivering PR that neither the bus nor GitHub holds', () => {
+    const { made } = ownerStoppedCard()
+    sessionEnded(made)
+    made.gitHub.failing = true
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is not recorded by the bus, not merged`) as unknown })
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('refuses a card with its own open PR', () => {
+    const made = quietCard()
+    made.gitHub.open({ number: PR_OF_THE_CARD })
+    prOpened(made)
+    made.tick()
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`has its own open PR #${PR_OF_THE_CARD}`) as unknown })
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('refuses a card whose session is still open', () => {
+    const { made } = startedCard()
+    observedDelivery(made, 'merged')
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringMatching(/has a live session \(the session started at event \d+ is open\)/) as unknown })
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('refuses a held card with no admitted body', () => {
+    const made = quietCard()
+    made.db.prepare('DELETE FROM card_bodies WHERE card_id = ?').run(CARD)
+
+    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining('has no admitted body') as unknown })
+    expect(closingEvents(made)).toEqual([])
+  })
+
+  it('names its card, merged PR and reason at the command line', () => {
+    const argv = ['close-delivered', '--card', String(CARD), '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON]
+    expect(requestOf(argv)).toEqual({ kind: 'close-delivered', card: CARD, pr: DELIVERED_BY, reason: DELIVERED_REASON })
+    expect(requestOf(argv.slice(0, 4))).toBeNull()
+    expect(requestOf(['close-delivered', '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON])).toBeNull()
+    expect(requestOf(['close-delivered', '--card', String(CARD), '--pr', 'x', '--reason', DELIVERED_REASON])).toBeNull()
   })
 })
 

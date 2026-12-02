@@ -4,14 +4,14 @@ import type { EventPayload } from '../core/events.js'
 import type { PreviousObservation, PreviousObservationOf, ReopeningOf } from '../core/observations.js'
 import type { ReleaseRuns, RunJob } from './ci-reading.js'
 import type { GitHub } from './github.js'
-import type { ChangedPaths, ClosedPr, MainHead, OpenPr, Snapshot } from './snapshot.js'
+import type { ChangedPaths, MainHead, OpenPr, Snapshot } from './snapshot.js'
 import { createHash } from 'node:crypto'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { CHECK_MS, TICK_MS, WAKE_GAP_MS } from '../core/cadence.js'
 import { appendEvent, defaultBusPath, inTransaction, openBus } from '../core/db.js'
-import { BUS_PULSE, declaredPayload, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_CLOSED, PR_OBSERVED, RELEASE_RUN } from '../core/events.js'
-import { closedKey, NETWATCH, pathsOfTheLastObservation, reopeningOf } from '../core/observations.js'
+import { BUS_PULSE, declaredPayload, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_OBSERVED, RELEASE_RUN } from '../core/events.js'
+import { NETWATCH, pathsOfTheLastObservation, prClosed, reopeningOf } from '../core/observations.js'
 import { recordProcessHeartbeat } from '../supervisor/heartbeat.js'
 import { GhCiRuns } from './ci-reading.js'
 import { ghApi } from './github.js'
@@ -60,17 +60,6 @@ export function prObserved(ts: string, open: OpenPr, previous: PreviousObservati
   const repeatsPrevious = previous !== null && digestOf(previous.payload) === digest
   const dedupeKey = repeatsPrevious ? previous.dedupeKey : `pr:${open.pr}:${digest}:${previous?.id ?? '-'}`
   return observation(ts, 'pr.observed', { cardId: open.cardId, pr: open.pr, head: open.head, dedupeKey, payload })
-}
-
-export function prClosed(ts: string, closed: ClosedPr, reopening: number | null = null): BusEvent {
-  const payload = {
-    merged: closed.merged,
-    ...(closed.branch == null ? {} : { branch: closed.branch }),
-    ...(closed.commit === null ? {} : { commit: closed.commit }),
-    ...(closed.mergedBy === null ? {} : { merged_by: closed.mergedBy }),
-    ...(closed.mergedAt === null ? {} : { merged_at: closed.mergedAt }),
-  }
-  return observation(ts, PR_CLOSED, { cardId: closed.cardId, pr: closed.pr, head: null, dedupeKey: closedKey(closed.pr, reopening), payload })
 }
 
 export function mainAdvanced(ts: string, main: MainHead): BusEvent {
