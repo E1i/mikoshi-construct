@@ -1,54 +1,92 @@
 id: launch
 title: launch node composition
 description: >-
-  `main` in `scripts/nodes/launch/launch-root.ts` is the composition root of the launch node: it builds the
-  client adapter of the bus, the `ShiftCardStarter` of `scripts/nodes/launch/launch-starter.ts` over the starter
-  ports, the ladder starter beside it, and hands them to `runLaunchWorker`, which runs the `LaunchNode` of
-  `scripts/nodes/launch/launch-worker.ts` on the one `bus.db`. The same starter is wired twice: as the starter
-  that opens a card's first session and as the continuer that opens the next session of that card.
-  The `LaunchNode` is the decision point. It leases a launch task for a queued card and starts it: a card
-  with no held tree gets a fresh tree and branch cut by `task:start`, a card whose candidate carries
-  `continueIn` is relaunched in the tree it already holds, after the starter refuses changed paths that
-  neither the card's report nor the journal of its sessions owns. Between ticks `stopOverdue` watches every
-  running session; once its process is gone, `stopEnded` reads what the session left through
-  `scripts/nodes/launch/continuation.ts`: the Eddies journal of the session (context line, spend stop),
-  the report, its handoff and its `question:` lines. A session that stopped at the context line or the
-  spend limit, asked no owner question, and has restarts left under `MAX_RESTARTS` continues: the bus
-  builds the handoff when the session wrote none, and `continueFrom` opens a fresh session of the same
-  card in the same tree. A session that left a result publishes the card's own pull request from its own
-  tree through `scripts/nodes/launch/tree-pr.ts`; an owner question, a missing report, a git refusal or a
-  session with no result stops the card. Each card keeps its own tree, its own branch and its own pull
-  request; no session moves on to another card, so the next queued card starts as its own launch task.
+  `main` in `scripts/nodes/launch/launch-root.ts` is the composition root of the launch node. It builds the
+  client adapter of the bus, the `ShiftCardStarter` of `scripts/nodes/launch/launch-starter.ts` over the
+  starter ports and the `LadderCardStarter` of `scripts/ladder/ladder-starter.ts` beside it, wires the readers
+  of what a session leaves, and hands them all to `runLaunchWorker`, which runs the `LaunchNode` of
+  `scripts/nodes/launch/launch-worker.ts` on the one `bus.db`. The `ShiftCardStarter` is wired twice: as the
+  starter of a cheap card and as the continuer.
+  The `LaunchNode` is the decision point, and every route of the flow starts at it. It leases the launch task
+  of a queued card and starts it with the starter of its contour: a cheap card with no held tree gets a fresh
+  tree and branch cut by `task:start`, a card whose candidate carries `continueIn` is relaunched in the tree
+  it already holds. Between ticks `stopOverdue` watches every running session, and once a session's process
+  is gone `stopEnded` decides. It reads what the session left through readers that route nothing:
+  `scripts/nodes/launch/continuation.ts` (`reachedContextLine` and `stoppedOnSpend` on the Eddies journal of
+  the session, `reportedQuestions` and `reportedStopReason` on its report, `builtHandoff` for the handoff the
+  bus writes when the session wrote none, and the `MAX_RESTARTS` limit), `scripts/nodes/launch/report-collect.ts`
+  (a missing report, the usage-limit reset) and `scripts/nodes/launch/body-amend.ts` (a card body amended
+  since the start).
+  Each continuation goes through `continueSession`, which opens a fresh session of the same card in the same
+  tree through the continuer's `continueFrom`, and stops the card once `MAX_RESTARTS` continuations are used
+  or the continuer refuses: `continueAtContextLine` for a cheap session stopped at the context line,
+  `continueAfterOverspend` for one stopped at the Eddies spend limit, the body-amend continuation for a cheap
+  session that ended on a body amended since its start, the boundary continuation for a cheap session that
+  exited with its handoff written, and `relaunchAfterTheReset` once the account's usage limit has reset. A
+  usage limit not yet reset holds the card in `card.waiting` (`waitForTheReset`), and a ladder step that ended
+  with a result holds it there too (`waitForApproval`), its next step waiting for the approval of its brief; a
+  ladder card is never continued. A probe whose report names its result closes in `card.verified`
+  (`closeProbeByReport`) with no pull request. A cheap session that ended at the Eddies warn
+  (`publishAtEddiesWarn`) or left a commit (`publishACommit`) gets its pull request from its own tree through
+  `scripts/nodes/launch/tree-pr.ts`. An owner question, a missing report, a git refusal, a session with no
+  result, or a `tree-pr` that opened no pull request stops the card in `card.stopped`. Each card keeps its own
+  tree, its own branch and its own pull request.
+  This is the flow as the code runs it: a continued session reopens the same card in the same tree, and no
+  continuation moves a session to another card. The picker and LaunchNode decision of #2645 and the resume
+  into the next tree of #2526 change this model together with their code.
 doc: architecture/composition/launch.md
 boundaries:
   - id: entry
     label: Entry
   - id: decide
     label: Decide · bus.db
+  - id: reads
+    label: Read · what the session left
   - id: session
     label: Session · the card's own tree and branch
   - id: publish
     label: Publish · the card's own pull request
 nodes:
   - id: root
-    label: main → runLaunchWorker · client adapter, ShiftCardStarter as starter and continuer
+    label: main → runLaunchWorker · client adapter, both starters, the continuer, the readers
     path: scripts/nodes/launch/launch-root.ts
     boundary: entry
   - id: candidates
-    label: launch candidates · a queued card, continueIn when it holds a tree
+    label: launchTasks · a queued card, continueIn when it holds a tree
     path: scripts/nodes/launch/launch-candidates.ts
     boundary: decide
   - id: node
-    label: LaunchNode · leases the launch task, stopOverdue, stopEnded decides
+    label: LaunchNode · leases the launch task · stopOverdue · stopEnded decides every route
     path: scripts/nodes/launch/launch-worker.ts
     boundary: decide
-  - id: continuation
-    label: 'continuation · exitReason, context line, spend stop, handoff check, MAX_RESTARTS'
-    path: scripts/nodes/launch/continuation.ts
+  - id: waiting
+    label: card.waiting · usage limit until its reset · a ladder step waits for its brief approval
     boundary: decide
+  - id: verified
+    label: card.verified · a probe closes on its report, no pull request
+    boundary: decide
+  - id: stopped
+    label: 'card.stopped · owner question, missing report, git denied, no result, MAX_RESTARTS used, continuation refused'
+    boundary: decide
+  - id: continuation
+    label: 'continuation · reachedContextLine, stoppedOnSpend, reportedQuestions, reportedStopReason, builtHandoff, MAX_RESTARTS'
+    path: scripts/nodes/launch/continuation.ts
+    boundary: reads
+  - id: reportcollect
+    label: report-collect · a missing report, the usage-limit reset
+    path: scripts/nodes/launch/report-collect.ts
+    boundary: reads
+  - id: bodyamend
+    label: body-amend · the body amended since the start
+    path: scripts/nodes/launch/body-amend.ts
+    boundary: reads
   - id: starter
     label: ShiftCardStarter · start cuts a tree by task:start or relaunches the held one · continueFrom
     path: scripts/nodes/launch/launch-starter.ts
+    boundary: session
+  - id: ladder
+    label: LadderCardStarter · one ladder step
+    path: scripts/ladder/ladder-starter.ts
     boundary: session
   - id: cardsession
     label: the card session · header prompt, report and handoff in the card tree
@@ -58,16 +96,23 @@ nodes:
     label: tree-pr · push the card's branch, open its pull request
     path: scripts/nodes/launch/tree-pr.ts
     boundary: publish
-  - id: stopped
-    label: card.stopped · owner question, no report, git denied, no result
-    boundary: decide
 edges:
   - {from: root, to: node, kind: sequence}
   - {from: candidates, to: node, kind: wires, label: a queued card}
-  - {from: node, to: starter, kind: sequence, label: start}
+  - {from: node, to: starter, kind: route, label: 'a cheap card · a fresh tree, or the held one'}
+  - {from: node, to: ladder, kind: route, label: a ladder card}
   - {from: starter, to: cardsession, kind: sequence, label: own tree and branch}
-  - {from: cardsession, to: node, kind: sequence, label: the process is gone}
-  - {from: node, to: continuation, kind: sequence, label: stopEnded reads what the session left}
-  - {from: continuation, to: starter, kind: route, label: 'context line or spend stop · handoff · restarts left → continueFrom, same card, same tree'}
-  - {from: continuation, to: treepr, kind: route, label: a result}
-  - {from: continuation, to: stopped, kind: route, label: 'owner question, no result, restarts spent'}
+  - {from: ladder, to: cardsession, kind: sequence, label: own tree and branch}
+  - {from: cardsession, to: node, kind: sequence, label: the process is gone · stopEnded}
+  - {from: node, to: continuation, kind: wires, label: stopEnded reads}
+  - {from: node, to: reportcollect, kind: wires, label: stopEnded reads}
+  - {from: node, to: bodyamend, kind: wires, label: stopEnded reads}
+  - {from: node, to: starter, kind: route, label: 'continueAtContextLine · context line → continueSession → continueFrom, same card, same tree'}
+  - {from: node, to: starter, kind: route, label: 'continueAfterOverspend · spend stop → continueSession → continueFrom, same card, same tree'}
+  - {from: node, to: starter, kind: route, label: 'body amended since the start, or a boundary handoff → continueSession → continueFrom, same card, same tree'}
+  - {from: node, to: starter, kind: route, label: 'relaunchAfterTheReset · usage limit reset → continueSession → continueFrom, same card, same tree'}
+  - {from: node, to: waiting, kind: route, label: waitForTheReset · usage limit not reset}
+  - {from: node, to: waiting, kind: route, label: waitForApproval · a ladder step with a result}
+  - {from: node, to: verified, kind: route, label: closeProbeByReport · a probe with its report}
+  - {from: node, to: treepr, kind: route, label: publishAtEddiesWarn or publishACommit · cheap}
+  - {from: node, to: stopped, kind: route, label: 'owner question, missing report, git denied, no result, MAX_RESTARTS used, continuation refused, or tree-pr opened none'}
