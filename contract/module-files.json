@@ -419,6 +419,7 @@
     "scripts/tests/bus/check-catalog.test.ts",
     "scripts/tests/bus/checkcatalogauto.test.ts",
     "scripts/tests/bus/ci-cancelled-rerun.test.ts",
+    "scripts/tests/bus/close-delivered-github-read.test.ts",
     "scripts/tests/bus/close-detection.ts",
     "scripts/tests/bus/close-live.test.ts",
     "scripts/tests/bus/close-node.test.ts",

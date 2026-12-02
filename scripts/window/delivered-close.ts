@@ -3,6 +3,46 @@ import { CARD_CLOSED, CARD_VERIFIED } from '../core/events.js'
 export const DELIVERED_KIND = 'close-delivered'
 export const MERGED_PR_STATE = 'merged'
 const DELIVERED_VERIFICATION = 'review'
+const PULL_READ = 200
+const PULL_NOT_FOUND = 404
+const CLOSED_PULL = 'closed'
+
+export interface PullAnswer {
+  status: number
+  body: unknown
+}
+
+export interface UnreadPull {
+  status: number | null
+  message: string
+}
+
+export type PullReading<Closed> = { kind: 'answered', state: string | null, closed: Closed | null } | { kind: 'unread', unread: UnreadPull }
+
+function messageOf(body: unknown): string | null {
+  const message = (body as { message?: unknown } | null)?.message
+  return typeof message === 'string' && message.trim() !== '' ? message.trim() : null
+}
+
+export function pullReadingOf<Pull extends { state: string }, Closed extends { merged: boolean }>(read: () => PullAnswer, isPull: (body: unknown) => body is Pull, closedOf: (pull: Pull) => Closed): PullReading<Closed> {
+  let answer: PullAnswer
+  try {
+    answer = read()
+  }
+  catch (error) {
+    return { kind: 'unread', unread: { status: null, message: error instanceof Error ? error.message : String(error) } }
+  }
+  if (answer.status === PULL_NOT_FOUND)
+    return { kind: 'answered', state: null, closed: null }
+  if (answer.status !== PULL_READ)
+    return { kind: 'unread', unread: { status: answer.status, message: messageOf(answer.body) ?? 'no message' } }
+  if (!isPull(answer.body))
+    return { kind: 'unread', unread: { status: answer.status, message: 'the body is not a pull request' } }
+  if (answer.body.state !== CLOSED_PULL)
+    return { kind: 'answered', state: answer.body.state, closed: null }
+  const closed = closedOf(answer.body)
+  return { kind: 'answered', state: closed.merged ? MERGED_PR_STATE : answer.body.state, closed }
+}
 
 export interface DeliveredAsk {
   request: number
@@ -19,6 +59,7 @@ export interface DeliveredFacts {
   ended: boolean
   hasBody: boolean
   prState: string | null
+  unreadPull: UnreadPull | null
   openPr: number | null
   liveSession: string | null
   blocks: readonly number[]
@@ -46,6 +87,8 @@ function refusalOf(ask: DeliveredAsk, facts: DeliveredFacts): string | null {
     return `card ${card} is ${facts.cardState ?? 'ended'}; there is nothing to close`
   if (!facts.hasBody)
     return `card ${card} has no admitted body; a card with no body ends with drop`
+  if (facts.prState === null && facts.unreadPull !== null)
+    return `the bus has no record of PR #${ask.pr} and its GitHub read ${unreadLine(facts.unreadPull)}, so it cannot tell whether that PR merged; ask again once GitHub answers`
   if (facts.prState !== MERGED_PR_STATE)
     return `PR #${ask.pr} is ${facts.prState === null ? 'not recorded by the bus' : facts.prState}, not merged, so it delivered nothing to close ${card} on`
   if (facts.openPr !== null)
@@ -53,6 +96,10 @@ function refusalOf(ask: DeliveredAsk, facts: DeliveredFacts): string | null {
   if (facts.liveSession !== null)
     return `card ${card} has a live session (${facts.liveSession}); close it as delivered once that session ends`
   return null
+}
+
+function unreadLine(unread: UnreadPull): string {
+  return unread.status === null ? `threw: ${unread.message}` : `answered ${unread.status}: ${unread.message}`
 }
 
 function closingEvents(ask: DeliveredAsk): DeliveredEvent[] {
