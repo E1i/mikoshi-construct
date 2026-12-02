@@ -17,13 +17,14 @@ import { cardBodyText } from '../../core/card-bodies.js'
 import { cardsWithAState, openWaitPrsOf } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { BY_CARD, events, lastPer, latest } from '../../core/events-query.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, OPEN_PLAN, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
 import { prOf } from '../../core/identifiers.js'
 import { effectivePaths, orderDeclarationsAt } from '../../core/order/overlap.js'
+import { plans } from '../../core/plan-readings.js'
 import * as prs from '../../core/pr-readings.js'
 import { all as allTasks } from '../../core/tasks-query.js'
 import { processGit } from '../../ports/git.js'
-import { dependencyReadings, droppedCards, holdReason, laneHeadHolds, startableCards } from './launch-candidates.js'
+import { dependencyReadings, droppedCards, freeMachineSlots, holdReason, laneHeadHolds, startableCards } from './launch-candidates.js'
 import { taskConflicts } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
 
@@ -52,9 +53,7 @@ function openCardPrs(db: DatabaseSync): CardPr[] {
 const GREEN_CI = 'green'
 
 function greenOnHead(db: DatabaseSync, row: CardPr): boolean {
-  if (row.head === null)
-    return false
-  return latest(db, { types: [PR_OBSERVED], pr: row.pr, head: row.head })?.data?.ci === GREEN_CI
+  return row.head !== null && latest(db, { types: [PR_OBSERVED], pr: row.pr, head: row.head })?.data?.ci === GREEN_CI
 }
 
 function stalledPrs(db: DatabaseSync): StalledPr[] {
@@ -66,10 +65,6 @@ function stalledPrs(db: DatabaseSync): StalledPr[] {
   return openCardPrs(db).filter(row => !moving.has(row.card_id) && (waitsOnOwner(row) || withdrawnMerge(row))).sort((a, b) => a.card_id - b.card_id).map(row => ({ card_id: row.card_id, pr: row.pr, head: row.head }))
 }
 
-function openPrCards(db: DatabaseSync): Set<number> {
-  return new Set(openCardPrs(db).map(row => row.card_id))
-}
-
 export type LaneReason = 'chain' | 'kept' | 'free' | 'least-loaded' | 'moved' | 'reflowed'
 
 export interface LaneCard {
@@ -79,6 +74,7 @@ export interface LaneCard {
   deferred?: boolean
   priority?: Priority | null
   started?: boolean
+  planned?: boolean
 }
 
 export interface LiveLane extends LaneCard {
@@ -200,10 +196,13 @@ function dependsOnDeferred(card: LaneCard, other: LaneCard): boolean {
   return other.deferred === true && card.depends.includes(other.cardId)
 }
 
+const outsideThePlan = (card: LaneCard): boolean => card.planned !== true && card.started !== true
+
 function chainedTo(card: LaneCard, other: LaneCard, shared: readonly string[]): boolean {
   if (card.deferred === true || other.deferred === true)
     return dependsOnDeferred(card, other) || dependsOnDeferred(other, card)
-  return card.depends.includes(other.cardId) || other.depends.includes(card.cardId) || overlaps(card.task, other.task, shared)
+  const bindsThePlan = !(card.planned === true && outsideThePlan(other)) && !(other.planned === true && outsideThePlan(card))
+  return card.depends.includes(other.cardId) || other.depends.includes(card.cardId) || (bindsThePlan && overlaps(card.task, other.task, shared))
 }
 
 function byNumber(a: string, b: string): number {
@@ -298,10 +297,6 @@ function parkedOf(cardId: number, payload: Record<string, unknown>): ParkedTask 
   return card.kind === 'parked' ? card.parked : null
 }
 
-function taskOf(cardId: number, payload: Record<string, unknown>): ShiftTask | null {
-  return parkedOf(cardId, payload)?.task ?? null
-}
-
 function dependsOf(payload: Record<string, unknown>): number[] {
   return Array.isArray(payload.depends) ? payload.depends.map(prOf).filter(each => each !== null) : []
 }
@@ -321,7 +316,7 @@ function laneCardFrom(cardId: number, payload: Record<string, unknown>): LaneCar
 }
 
 function laneCardOf(db: DatabaseSync, cardId: number): LaneCard {
-  return laneCardFrom(cardId, latestPayload(db, cardId))
+  return { ...laneCardFrom(cardId, latestPayload(db, cardId)), planned: plans.ofCard(db, cardId)?.state === OPEN_PLAN }
 }
 
 type Size = ShiftTask['card']['size']
@@ -604,7 +599,7 @@ function reflowLanes(db: DatabaseSync, count: number, ts: string, actor: string,
   const cards = reflowCards(db, rows)
   const occupied = new Set(cards.filter(card => card.deferred !== true).map(card => card.lane))
   const empty = laneNumbers(count).map(chainLaneName).filter(lane => !occupied.has(lane))
-  const holders = touchHolders(cards, rows, openPrCards(db))
+  const holders = touchHolders(cards, rows, new Set(openCardPrs(db).map(row => row.card_id)))
   const waitingOnOwner = ownerMergeHolders(db)
   const seen = new Set<number>()
   let moved = 0
@@ -651,7 +646,7 @@ export function laneOverlapRecorder(db: DatabaseSync, ts: string, actor: string)
 }
 
 function touchesOf(row: AdmissionRow | undefined, cardId: number): string[] | null {
-  const task = row === undefined ? null : taskOf(cardId, parsed(row.payload))
+  const task = row === undefined ? null : parkedOf(cardId, parsed(row.payload))?.task ?? null
   return task === null ? null : [...task.touches].sort()
 }
 
@@ -714,7 +709,7 @@ function releaseAfter(card: LiveLane, assignment: Assignment, live: readonly Liv
   const byId = new Map(live.map(other => [other.cardId, other]))
   const kept = after.filter((parent) => {
     const other = byId.get(parent)
-    return other === undefined || !precedes(card, other)
+    return card.depends.includes(parent) || (other !== undefined && chainedTo(card, other, shared) && !precedes(card, other))
   })
   const missing = live.filter(other => other.cardId !== card.cardId && other.lane === card.lane && !after.includes(other.cardId) && chainedTo(card, other, shared) && precedes(other, card)).map(other => other.cardId)
   return kept.length === after.length && missing.length === 0 ? null : [...kept, ...missing]
@@ -730,20 +725,34 @@ function rechainByRelease(db: DatabaseSync, count: number, ts: string, actor: st
     const after = assignment === undefined ? null : releaseAfter(card, assignment, live, precedes, shared)
     if (assignment === undefined || after === null)
       continue
-    const reason = assignment.reason === 'moved' ? 'moved' : 'chain'
-    if (assign(db, card.cardId, waiting.get(card.cardId)!, { lane: card.lane, reason, after }, count, ts, actor))
+    const reason: LaneReason = assignment.reason === 'moved' ? 'moved' : 'chain'
+    const choice = reason === 'chain' && after.length === 0 ? chooseLane(card, live, count, null, live, ownerMergeHolders(db), shared) : { lane: card.lane, reason, after }
+    if (assign(db, card.cardId, waiting.get(card.cardId)!, choice, count, ts, actor))
       rechained += 1
   }
   return rechained
 }
 
-export function layLanes(db: DatabaseSync, count: number, ts: string, actor: string, amended: number | null = null, shared: readonly string[] = sharedAppendFiles()): number {
+export const IDLE_SLOT = 'idle_slot'
+
+export function raiseIdleSlotAlarms(db: DatabaseSync, ts: string, actor: string, shared: readonly string[], free: () => number): number {
+  const admissions = new Map(liveRows(db).map(row => [row.card_id, row.admission]))
+  const live = launchableLanes(db)
+  const launching = new Set(allTasks(db).filter(task => task.queue === 'launch' && MOVING_TASK_STATES.includes(task.state)).map(task => task.card_id))
+  const unsatisfied = unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db))
+  const laidBefore = (cardId: number): boolean => (latest(db, { card: cardId, types: [LANE_ASSIGNED] })?.ts ?? ts) < ts
+  const idle = live.filter(card => card.planned === true && card.started !== true && card.deferred !== true && !launching.has(card.cardId) && unsatisfied(card.depends).length === 0 && !live.some(other => other.started === true && overlaps(card.task, other.task, shared)) && laidBefore(card.cardId))
+  return idle.length === 0 || free() <= 0 ? 0 : idle.filter(card => appendEvent(db, { ts, type: BOARD_ALARM, actor, cardId: card.cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${IDLE_SLOT}:${card.cardId}:${admissions.get(card.cardId)}`, payload: { reason: IDLE_SLOT, detail: `card #${card.cardId} is planned in an open release, has no unmerged depends and touches no live card, and a launch slot is free, yet it has not started` }, legacy: false })).length
+}
+
+export function layLanes(db: DatabaseSync, count: number, ts: string, actor: string, amended: number | null = null, shared: readonly string[] = sharedAppendFiles(), free: () => number = freeMachineSlots): number {
   const moved = applyMoves(db, count, ts, actor) + (amended !== null && relayAmended(db, amended, count, ts, actor, shared) ? 1 : 0)
   const laid = moved + layOutLanes(db, count, ts, actor, shared)
   const stalls = stalledCards(db)
   raiseStallAlarms(db, stalls, ts, actor)
-  const relaid = relayBehindStalls(db, stalls, count, ts, actor, shared)
-  return laid + relaid + rechainByRelease(db, count, ts, actor, shared)
+  const relaid = relayBehindStalls(db, stalls, count, ts, actor, shared) + rechainByRelease(db, count, ts, actor, shared)
+  raiseIdleSlotAlarms(db, ts, actor, shared, free)
+  return laid + relaid
 }
 
 export interface LaunchWait {
