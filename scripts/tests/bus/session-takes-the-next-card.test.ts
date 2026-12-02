@@ -1,74 +1,57 @@
-import type { FreedSession, ModuleUses, NextCard, OverlapDeclarations, SessionNext } from '../../core/order/overlap.js'
-import { describe, expect, it } from 'vitest'
-import { compatibleCards, sessionNext, sessionTaking } from '../../core/order/overlap.js'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { carryTranscript, transcriptFile } from '../../ports/client/claude/adapter.js'
 
-const DECLARATIONS: OverlapDeclarations = {
-  modules: [
-    { module: 'node-launch', layer: 'nodes', paths: ['scripts/nodes/launch/'], exclude: [], shared: [] },
-    { module: 'plan', layer: 'core', paths: ['scripts/core/order/'], exclude: [], shared: [] },
-    { module: 'docs', layer: 'docs', paths: ['docs/'], exclude: [], shared: [] },
-  ],
-  contention: [],
-  derived: [],
-}
+const ENDED_TREE = '/trees/mc-2701'
+const NEXT_TREE = '/trees/mc-2702'
+const SESSION = '0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b'
 
-const USES: ModuleUses = [{ module: 'node-launch', may_use: ['plan'] }, { module: 'plan', may_use: [] }, { module: 'docs', may_use: [] }]
+describe('the claude adapter carries an ended session into the next card\'s tree', () => {
+  const homes: string[] = []
+  afterEach(() => {
+    for (const home of homes.splice(0))
+      rmSync(home, { recursive: true, force: true })
+  })
 
-const card = (cardId: number, ...touches: string[]): NextCard => ({ cardId, touches })
-
-interface SessionRun {
-  done: { cardId: number, tree: string, pr: number }[]
-  end: Extract<SessionNext, { kind: 'end' }>['reason']
-}
-
-function runSession(first: NextCard, queue: readonly NextCard[], contextLineAfter: number): SessionRun {
-  const session = 'one-session'
-  const queued = [...queue]
-  const done: SessionRun['done'] = []
-  let current = first
-  for (;;) {
-    done.push({ cardId: current.cardId, tree: `worktrees/${current.cardId}`, pr: 1000 + current.cardId })
-    const ended: FreedSession = { cardId: current.cardId, session, touches: current.touches, atContextLine: done.length >= contextLineAfter }
-    const next = sessionNext(ended, queued, DECLARATIONS, USES)
-    if (next.kind === 'end')
-      return { done, end: next.reason }
-    const at = queued.findIndex(each => each.cardId === next.cardId)
-    current = queued.splice(at, 1)[0]!
+  function clientHome(): { env: NodeJS.ProcessEnv, at: (tree: string) => string } {
+    const dir = mkdtempSync(path.join(tmpdir(), 'carry-'))
+    homes.push(dir)
+    return { env: { CLAUDE_CONFIG_DIR: dir }, at: tree => transcriptFile(dir, tree, SESSION)! }
   }
-}
 
-describe('a session takes the next compatible card', () => {
-  it('does two compatible queued cards in one session, each in its own tree and pull request, and ends when no compatible card is queued', () => {
-    const run = runSession(card(1, 'scripts/core/order/a.ts'), [card(2, 'docs/x.md'), card(3, 'scripts/nodes/launch/b.ts')], Number.POSITIVE_INFINITY)
-    expect(run.done).toEqual([
-      { cardId: 1, tree: 'worktrees/1', pr: 1001 },
-      { cardId: 3, tree: 'worktrees/3', pr: 1003 },
-    ])
-    expect(run.end).toBe('no-compatible-card')
+  function written(file: string, text: string): void {
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+  }
+
+  it('copies the session\'s transcript into the project of the next tree, where a resume run in that tree finds it', () => {
+    const { env, at } = clientHome()
+    written(at(ENDED_TREE), '{"type":"user"}\n')
+    expect(carryTranscript(env, SESSION, ENDED_TREE, NEXT_TREE)).toBe(true)
+    expect(readFileSync(at(NEXT_TREE), 'utf8')).toBe('{"type":"user"}\n')
+    expect(readFileSync(at(ENDED_TREE), 'utf8')).toBe('{"type":"user"}\n')
   })
 
-  it('ends at the context line even when a compatible card is queued', () => {
-    const run = runSession(card(1, 'scripts/core/order/a.ts'), [card(3, 'scripts/nodes/launch/b.ts')], 1)
-    expect(run.done.map(each => each.cardId)).toEqual([1])
-    expect(run.end).toBe('context-line')
+  it('carries nothing when the ended tree holds no transcript', () => {
+    const { env, at } = clientHome()
+    expect(carryTranscript(env, SESSION, ENDED_TREE, NEXT_TREE)).toBe(false)
+    expect(existsSync(at(NEXT_TREE))).toBe(false)
   })
 
-  it('does not take a card that touches a file the ended card touched', () => {
-    expect(compatibleCards(['scripts/nodes/launch/a.ts'], ['scripts/nodes/launch/a.ts'], DECLARATIONS, USES)).toBe(false)
-    expect(runSession(card(1, 'scripts/nodes/launch/a.ts'), [card(2, 'scripts/nodes/launch/a.ts')], Number.POSITIVE_INFINITY).end).toBe('no-compatible-card')
+  it('never overwrites a transcript the next tree holds already', () => {
+    const { env, at } = clientHome()
+    written(at(ENDED_TREE), 'ended\n')
+    written(at(NEXT_TREE), 'kept\n')
+    expect(carryTranscript(env, SESSION, ENDED_TREE, NEXT_TREE)).toBe(false)
+    expect(readFileSync(at(NEXT_TREE), 'utf8')).toBe('kept\n')
   })
 
-  it('takes a card of the same module or of a module one may use, and no other', () => {
-    expect(compatibleCards(['scripts/nodes/launch/a.ts'], ['scripts/nodes/launch/b.ts'], DECLARATIONS, USES)).toBe(true)
-    expect(compatibleCards(['scripts/core/order/a.ts'], ['scripts/nodes/launch/b.ts'], DECLARATIONS, USES)).toBe(true)
-    expect(compatibleCards(['scripts/nodes/launch/a.ts'], ['docs/x.md'], DECLARATIONS, USES)).toBe(false)
-    expect(compatibleCards(['scripts/nodes/launch/a.ts'], ['nowhere/x.ts'], DECLARATIONS, USES)).toBe(false)
-  })
-
-  it('is not taken by its own card or by a session at its context line', () => {
-    const freed: FreedSession = { cardId: 1, session: 's', touches: ['scripts/nodes/launch/a.ts'], atContextLine: false }
-    expect(sessionTaking(card(1, 'scripts/nodes/launch/b.ts'), [freed], DECLARATIONS, USES)).toBeNull()
-    expect(sessionTaking(card(2, 'scripts/nodes/launch/b.ts'), [{ ...freed, atContextLine: true }], DECLARATIONS, USES)).toBeNull()
-    expect(sessionTaking(card(2, 'scripts/nodes/launch/b.ts'), [freed], DECLARATIONS, USES)).toBe(freed)
+  it('carries nothing into the same tree, and refuses a session id that is not a plain id', () => {
+    const { env, at } = clientHome()
+    written(at(ENDED_TREE), 'ended\n')
+    expect(carryTranscript(env, SESSION, ENDED_TREE, ENDED_TREE)).toBe(false)
+    expect(carryTranscript(env, '../escape', ENDED_TREE, NEXT_TREE)).toBe(false)
   })
 })

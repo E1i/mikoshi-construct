@@ -6230,6 +6230,7 @@
           "cardIsolationCommand": "(client: string): string[]",
           "cardLineIn": "(root: string, size: string | undefined): CardLine | null",
           "cardLineOfConfig": "(config: Record<string, unknown>, size: string | undefined): CardLine | null",
+          "carryTranscript": "(env: NodeJS.ProcessEnv, session: string, from: string, to: string): boolean",
           "claudeAdapterWith": "<Settings extends object>(source: ShiftSettingsSource<Settings>): ClientAdapter",
           "clientHome": "(env: NodeJS.ProcessEnv): string",
           "clientLastSteps": "(env: NodeJS.ProcessEnv, worktree: string, session: string): string[] | null",
