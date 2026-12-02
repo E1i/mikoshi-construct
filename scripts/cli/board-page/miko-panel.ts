@@ -29,9 +29,9 @@ export interface MikoMode {
 export interface DaemonWords {
   boardMikoChip: string
   boardMikoWhere: (hijacked: boolean, path: string) => string
-  boardDaemonsHead: { title: string, installed: (count: number) => string }
+  boardDaemonsHead: { title: string, installed: (count: number) => string, loaded: (count: number) => string }
   boardDaemonState: (loaded: boolean) => string
-  boardDaemonPane: { mutations: (count: number) => string, noDescription: string }
+  boardDaemonPane: { mutations: (count: number) => string, count: (count: number) => string, noDescription: string }
   boardDaemonsUnread: (reader: string, loadedIn: string) => string
 }
 
@@ -118,19 +118,33 @@ function paneId(daemon: Daemon): string {
 
 function daemonPane(daemon: Daemon, lore: DaemonWords): string {
   const mutations = daemon.mutations.map(mutation => `<li>${escaped(mutation)}</li>`).join('')
-  return `<div class="daemon-pane" id="${paneId(daemon)}" role="tooltip" data-daemon-pane="${escaped(daemon.daemon)}" data-state="${daemonState(daemon)}"${installedMark(daemon)}><span class="pane-name">${escaped(daemon.daemon)}</span><span class="pane-tag">${escaped(lore.boardDaemonState(runs(daemon)))}</span><span class="pane-description"${daemon.description === null ? ' data-none' : ''}>${escaped(daemon.description ?? lore.boardDaemonPane.noDescription)}</span><span class="pane-head">${escaped(lore.boardDaemonPane.mutations(daemon.mutations.length))}</span><ul class="pane-mutations">${mutations}</ul></div>`
+  return `<span class="daemon-pane" id="${paneId(daemon)}" role="tooltip" data-daemon-pane="${escaped(daemon.daemon)}" data-state="${daemonState(daemon)}"${installedMark(daemon)}><span class="pane-name">${escaped(daemon.daemon)}</span><span class="pane-tag">${escaped(lore.boardDaemonState(runs(daemon)))}</span><span class="pane-description"${daemon.description === null ? ' data-none' : ''}>${escaped(daemon.description ?? lore.boardDaemonPane.noDescription)}</span><span class="pane-head">${escaped(lore.boardDaemonPane.mutations(daemon.mutations.length))}</span><ul class="pane-mutations">${mutations}</ul></span>`
 }
 
 function daemonSlot(daemon: Daemon, lore: DaemonWords): string {
-  return `<li class="daemon-slot" data-daemon-slot="${escaped(daemon.daemon)}" data-state="${daemonState(daemon)}"${installedMark(daemon)} tabindex="0" aria-describedby="${paneId(daemon)}"><span class="slot-bay">${sdCard(daemon)}</span><span class="slot-foot"><i class="slot-led"></i></span>${daemonPane(daemon, lore)}</li>`
+  return `<span class="sd-mini daemon-slot" data-daemon-slot="${escaped(daemon.daemon)}" data-state="${daemonState(daemon)}"${installedMark(daemon)} tabindex="0" aria-describedby="${paneId(daemon)}"><i class="led"></i>${sdCard(daemon)}${daemonPane(daemon, lore)}</span>`
+}
+
+function daemonRow(daemon: Daemon, lore: DaemonWords): string {
+  const state = daemonState(daemon)
+  const mutations = daemon.mutations.map(mutation => `<li><span class="mut">${escaped(mutation)}</span></li>`).join('')
+  const summary = `<summary class="dsum" data-state="${state}">${daemonSlot(daemon, lore)}<span class="nm">${escaped(daemon.daemon)}</span><span class="tagd" data-state="${state}">${escaped(lore.boardDaemonState(runs(daemon)))}</span><span class="d">${escaped(lore.boardDaemonPane.count(daemon.mutations.length))}</span></summary>`
+  return `<li class="daemon-row"><details>${summary}<ul class="daemon-mutations">${mutations}</ul></details></li>`
+}
+
+function daemonsHead(daemons: readonly Daemon[], lore: DaemonWords): string {
+  const installed = daemons.filter(daemon => daemon.installed).length
+  const loaded = daemons.filter(runs).length
+  const none = loaded === 0 ? `<span class="none-chip">${escaped(lore.boardDaemonsHead.loaded(loaded))}</span>` : ''
+  return `<summary class="daemons-head"><span class="head-d">${escaped(lore.boardDaemonsHead.title)}</span><span class="daemons-chip">${escaped(lore.boardDaemonsHead.installed(installed))}</span>${none}</summary>`
 }
 
 export function daemonsCell(reading: DaemonsReading, lore: DaemonWords): string {
   const { daemons } = reading
-  const head = `<div class="daemons-head"><span class="daemons-title">${escaped(lore.boardDaemonsHead.title)}</span><span class="daemons-chip">${escaped(lore.boardDaemonsHead.installed(daemons.filter(daemon => daemon.installed).length))}</span></div>`
-  if (daemons.length === 0)
-    return `<div class="miko-daemons bevel">${head}<div class="svc-line daemons-unread">${escaped(lore.boardDaemonsUnread(reading.reader, reading.loadedIn))}</div></div>`
-  return `<div class="miko-daemons bevel">${head}<ol class="daemon-slots" style="--_chars: ${longestName(daemons)}">${daemons.map(daemon => daemonSlot(daemon, lore)).join('')}</ol></div>`
+  const body = daemons.length === 0
+    ? `<div class="svc-line daemons-unread">${escaped(lore.boardDaemonsUnread(reading.reader, reading.loadedIn))}</div>`
+    : `<ul class="daemon-rows" style="--_chars: ${longestName(daemons)}">${daemons.map(daemon => daemonRow(daemon, lore)).join('')}</ul>`
+  return `<div class="miko-daemons dtree bevel"><details open>${daemonsHead(daemons, lore)}${body}</details></div>`
 }
 
 const CRAWLERS_HEAD = 'CRAWLERS'

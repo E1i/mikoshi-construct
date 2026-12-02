@@ -257,11 +257,26 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .miko-where { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: baseline; overflow-wrap: anywhere; }
 .mode-chip { padding: 0 0.35rem; background: var(--hijack); color: var(--void); font: 700 0.6rem var(--font-display); letter-spacing: 0.14em; }
 .miko-daemons { --cut: 10px; --_frame: #232c40; --_surface: #0f1525; display: grid; gap: 12px; align-content: start; min-inline-size: 0; padding: 12px 14px; }
-.daemons-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-s); }
-.daemons-title { color: var(--daemon-on); font: 700 0.75rem var(--font-display); letter-spacing: 0.2em; }
+.dtree { font-size: 0.72rem; }
+.dtree details { margin: 0; }
+.dtree summary { display: flex; align-items: baseline; gap: 0.45rem; min-inline-size: 0; list-style: none; cursor: pointer; }
+.dtree summary::-webkit-details-marker { display: none; }
+.dtree summary::before { flex: none; color: var(--wire); font-weight: 700; content: "[+]"; }
+.dtree details[open] > summary::before { content: "[-]"; }
+.dtree summary:hover::before { color: var(--amber); }
+.dtree :is(.daemon-rows, .daemon-mutations) { margin: 0 0 0 0.6rem; padding: 0 0 0 0.95rem; list-style: none; border-inline-start: 1px solid var(--line); }
+.dtree :is(.daemon-rows, .daemon-mutations) > li { position: relative; min-inline-size: 0; padding: 0.12rem 0 0.12rem 0.85rem; }
+.dtree :is(.daemon-rows, .daemon-mutations) > li::before { position: absolute; inset-inline-start: -0.95rem; inset-block-start: 0.85em; inline-size: 1.55rem; border-block-start: 1px solid var(--line); content: ""; }
+.head-d { color: var(--daemon-on); font: 700 0.7rem var(--font-display); letter-spacing: 0.2em; }
 .daemons-chip { padding: 2px 8px; border: 1px solid #1f3a46; color: var(--daemon-on); font-size: 0.6875rem; letter-spacing: 0.14em; white-space: nowrap; }
+.none-chip { padding: 0 0.35rem; border: 1px dashed var(--off); color: var(--off); font: 700 0.6rem var(--font-display); letter-spacing: 0.12em; }
 .daemons-unread { color: var(--dim); font-size: 0.65rem; overflow-wrap: anywhere; }
-.daemon-slots { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.dtree .dsum { align-items: center; gap: 0.6rem; }
+.dsum .nm { color: var(--daemon-ink); font: 700 0.7rem var(--font-mono); letter-spacing: 0.1em; }
+.dsum[data-state="sleep"] .nm { color: var(--daemon-ink-off); }
+.dsum .d { color: var(--dim); }
+.tagd { padding: 0 0.35rem; background: var(--led-on); color: var(--void); font: 700 0.58rem var(--font-display); letter-spacing: 0.14em; &[data-state="sleep"] { background: var(--daemon-off); } }
+.mut { color: var(--daemon-on); font-family: var(--font-mono); &::before { content: "↳ "; } }
 .daemon-slot {
   --_ink: var(--daemon-ink);
   --_sketch: var(--daemon-on);
@@ -270,17 +285,14 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   --_ride: 0px;
   --_lit: 1;
   --_glow: 0 0 6px var(--_led);
-  position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 0.25rem;
-  padding-block-start: 1.375rem;
-  &[data-state="sleep"] { --_ink: var(--daemon-ink-off); --_sketch: var(--daemon-off); --_face: #0f1525; --_led: var(--daemon-off); --_ride: -20px; --_lit: 0.75; --_glow: none; }
+  &[data-state="sleep"] { --_ink: var(--daemon-ink-off); --_sketch: var(--daemon-off); --_face: #0f1525; --_led: var(--daemon-off); --_ride: 22px; --_lit: 0.75; --_glow: none; }
 }
-.slot-bay { position: relative; display: flex; justify-content: center; align-items: end; box-sizing: border-box; inline-size: 116px; block-size: 138px; padding-block-end: 6px; background: #080c16; border: 1px solid #232c40; box-shadow: inset 0 6px 14px rgb(0 0 0 / 60%); transition: border-color 0.2s; }
-.slot-bay::before { position: absolute; inset-inline: 5px; inset-block-start: 0; block-size: 3px; background: #1a2236; content: ''; }
-.daemon-slot:hover .slot-bay, .daemon-slot:focus-visible .slot-bay { border-color: var(--daemon-on); }
-.sd-card { --_notch: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%); box-sizing: border-box; inline-size: 104px; padding: 1.5px; background: var(--_ink); color: var(--_ink); clip-path: var(--_notch); opacity: var(--_lit); translate: 0 var(--_ride); transition: translate 0.3s ease-out, opacity 0.3s; }
+.sd-mini { position: relative; flex: none; inline-size: 84px; block-size: 56px; margin-inline-end: 24px; overflow: visible; background: #080c16; border: 1px solid #232c40; border-inline-end: 0; box-shadow: inset 6px 0 14px rgb(0 0 0 / 60%); transition: border-color 0.2s; }
+.sd-mini::before { position: absolute; inset-block: 4px; inset-inline-start: 0; inline-size: 3px; background: #1a2236; content: ""; }
+.sd-mini::after { position: absolute; inset-block: -4px; inset-inline-end: -1px; inline-size: 2px; background: #232c40; content: ""; }
+.sd-mini .led { position: absolute; inset-inline-start: 6px; inset-block-end: 5px; z-index: 2; inline-size: 0.4rem; block-size: 0.4rem; border-radius: 50%; background: var(--_led); box-shadow: var(--_glow); }
+.dtree summary:hover .sd-mini, .sd-mini:focus-visible { border-color: var(--daemon-on); }
+.sd-card { --_notch: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%); position: absolute; inset-inline-start: calc(50% + 4px); inset-block-start: 50%; box-sizing: border-box; inline-size: 104px; padding: 1.5px; background: var(--_ink); color: var(--_ink); clip-path: var(--_notch); opacity: var(--_lit); translate: calc(-50% + var(--_ride)) -50%; transform: rotate(-90deg) scale(0.42); transform-origin: center; transition: translate 0.3s ease-out, opacity 0.3s; }
 .sd-face { display: flex; flex-direction: column; align-items: center; gap: 6px; box-sizing: border-box; block-size: 122px; padding: 8px; background: var(--_face); clip-path: var(--_notch); }
 .sd-ticks { display: flex; gap: 3px; align-self: flex-start; }
 .sd-ticks i { inline-size: 3px; block-size: 7px; background: var(--_sketch); opacity: 0.8; }
@@ -292,8 +304,6 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .sd-scan { stroke-width: 1; stroke-dasharray: 1.5 1.5; }
 .sd-bracket { stroke-width: 1.1; }
 .sd-name { max-inline-size: 100%; margin-block-start: auto; white-space: nowrap; font: 700 min(10px, calc(84px / (var(--_chars, 11) * 0.72))) var(--font-mono); letter-spacing: 0.1em; }
-.slot-foot { display: flex; gap: 0.3rem; align-items: center; padding-block-start: 0.2rem; border-block-start: 2px solid var(--line); color: var(--dim); font: 600 0.55rem var(--font-mono); letter-spacing: 0.1em; }
-.slot-led { inline-size: 0.45rem; block-size: 0.45rem; border-radius: 50%; background: var(--_led); box-shadow: var(--_glow); }
 .daemon-pane {
   --_tag: var(--led-on);
   position: absolute;
@@ -312,6 +322,7 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   box-shadow: 0 6px 18px rgb(0 0 0 / 60%);
   font-size: 0.65rem;
   text-align: start;
+  cursor: default;
   &[data-state="sleep"] { --_tag: var(--daemon-off); }
 }
 .pane-name { color: var(--daemon-ink); font: 700 0.75rem var(--font-display); letter-spacing: 0.1em; }
@@ -322,6 +333,7 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .pane-mutations li::before { content: '↳ '; }
 .daemon-slot[data-pop] > .daemon-pane { display: grid; }
 .svc:has(.daemon-slot[data-pop]) { z-index: 5; }
+.dtree summary:has(.daemon-slot[data-pop]) { position: relative; z-index: 40; }
 .why { display: block; color: var(--dim); font-size: 0.6rem; }
 .bus-panel {
   --_state: var(--ok);

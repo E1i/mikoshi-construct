@@ -117,9 +117,9 @@ describe('the DAEMONS popover in the page', () => {
     expect(board.popped()).toEqual(['LAB'])
   })
 
-  it('the popover floats over the tile and never resizes it, and the cards wrap to rows of one size', () => {
-    expect(/\.daemon-slot \{[\s\S]*?\n\}/.exec(STYLE)![0]).toContain('position: relative;')
-    expect(STYLE).toContain('.daemon-slots { display: flex; flex-wrap: wrap;')
-    expect(STYLE).toContain('inline-size: 116px; block-size: 138px;')
+  it('the popover floats over the tree from its bay and never resizes it, and every bay is one size', () => {
+    expect(/\.sd-mini \{[^}]*\}/.exec(STYLE)![0]).toContain('position: relative;')
+    expect(STYLE).toContain('inline-size: 84px; block-size: 56px;')
+    expect(STYLE).toContain('.dtree summary:has(.daemon-slot[data-pop]) { position: relative; z-index: 40; }')
   })
 })
