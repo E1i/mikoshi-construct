@@ -6,7 +6,7 @@ import { cardReadsOf } from '../../core/card-reads.js'
 const TABLES = `
   CREATE TABLE cards (card_id INTEGER PRIMARY KEY, state TEXT, pr INTEGER, event_id INTEGER NOT NULL);
   CREATE TABLE card_bodies (card_id INTEGER PRIMARY KEY, card_line TEXT, lane TEXT, who TEXT, priority TEXT, depends TEXT);
-  CREATE TABLE owner_waits (id TEXT PRIMARY KEY, need TEXT NOT NULL, text TEXT NOT NULL, command TEXT, card_id INTEGER, pr INTEGER, state TEXT NOT NULL, opened_at TEXT NOT NULL);
+  CREATE TABLE owner_waits (id TEXT PRIMARY KEY, need TEXT NOT NULL, text TEXT NOT NULL, command TEXT, card_id INTEGER, pr INTEGER, state TEXT NOT NULL, opened_at TEXT NOT NULL, event_id INTEGER);
 `
 const TS = '2026-12-02T08:00:00.000Z'
 
@@ -78,6 +78,43 @@ describe('the card reads shape the card tables and the events the bus passes in'
     expect(reads.openOwnerWaits().map(wait => [wait.id, wait.need, wait.decision, wait.lifter])).toEqual([
       ['Q2', 'merge', null, 'owner'],
       ['Q10', 'decision', 'D-9', 'window'],
+    ])
+  })
+
+  it('cards with a state leave out the stateless, and cards among given ids carry their state and pr', () => {
+    const db = tables()
+    db.exec(`INSERT INTO cards VALUES (1, 'running', 10, 5), (2, NULL, NULL, 6), (3, 'stopped', NULL, 7)`)
+    const reads = cardReadsOf(db, noEvents())
+    expect(reads.cardsWithAState()).toEqual(new Map([[1, 'running'], [3, 'stopped']]))
+    expect(reads.cardsAmong([2, 3, 9])).toEqual(new Map([[2, { state: null, pr: null }], [3, { state: 'stopped', pr: null }]]))
+    expect(reads.cardsAmong([1]).get(1)).toEqual({ state: 'running', pr: 10 })
+  })
+
+  it('wait reads come from the owner_waits projection: closed ids in id order, states among ids, open wait events per card', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES
+      ('Q5', 'decision', 'a', 1, 'closed', '${TS}', 50),
+      ('Q3', 'merge', 'b', 2, 'closed', '${TS}', 30),
+      ('Q7', 'decision', 'c', 1, 'open', '${TS}', 70),
+      ('Q6', 'decision', 'd', 1, 'open', '${TS}', 60),
+      ('Q8', 'command', 'e', NULL, 'open', '${TS}', 80)`)
+    const reads = cardReadsOf(db, noEvents())
+    expect(reads.closedWaitIds()).toEqual(['Q3', 'Q5'])
+    expect(reads.waitStatesAmong(['Q3', 'Q7', 'Q99'])).toEqual(new Map([['Q3', 'closed'], ['Q7', 'open']]))
+    expect(reads.openWaitEventsByCard()).toEqual(new Map([[1, [60, 70]]]))
+  })
+
+  it('the open decision waits of a card come in the order they were opened', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at) VALUES
+      ('Q2', 'decision', 'later', 4, 'open', '2026-12-02T09:00:00.000Z'),
+      ('Q1', 'decision', 'earlier', 4, 'open', '${TS}'),
+      ('Q3', 'merge', 'not a decision', 4, 'open', '${TS}'),
+      ('Q4', 'decision', 'closed', 4, 'closed', '${TS}'),
+      ('Q5', 'decision', 'other card', 5, 'open', '${TS}')`)
+    expect(cardReadsOf(db, noEvents()).openDecisionWaitsOfCard(4).map(wait => ({ ...wait }))).toEqual([
+      { id: 'Q1', text: 'earlier' },
+      { id: 'Q2', text: 'later' },
     ])
   })
 })

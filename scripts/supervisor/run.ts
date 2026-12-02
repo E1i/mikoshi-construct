@@ -12,8 +12,9 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { BOARD_PERIOD_MS, startBoardTimer } from '../cli/board-page.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
-import { cardsWithAState, closedWaitIds, openOwnerWaits } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
 import { setStepStatuses, STATUS_CONTEXT, STATUS_OFF_FILE, statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
@@ -76,7 +77,7 @@ function askOwnerOfUnprovenHolder(busPath: string, question: string, lock: strin
   const bus = busContract()
   const db = bus.open(busPath)
   try {
-    return bus.openOwnerWait(db, closedWaitIds(db), new Date(nowMs).toISOString(), bus.queueActor, { need: 'command', text: question, command: `rm ${lock}`, lift: { on: ['owner-answer'] } })
+    return bus.openOwnerWait(db, cardReadsOf(db, busCardReads(db)).closedWaitIds(), new Date(nowMs).toISOString(), bus.queueActor, { need: 'command', text: question, command: `rm ${lock}`, lift: { on: ['owner-answer'] } })
   }
   finally {
     db.close()
@@ -296,8 +297,9 @@ export function startBus(db: DatabaseSync, clock: () => Date): string[] {
 type CardStandings = Parameters<ReturnType<typeof busContract>['archiveOf']>[1]['standings']
 
 export function cardStandings(db: DatabaseSync): ReturnType<CardStandings>[number][] {
-  const [waiting, pulls] = [new Set(openOwnerWaits(db).flatMap(wait => wait.card ?? [])), prs.all(db)]
-  return [...cardsWithAState(db)].map(([card, state]) => {
+  const cards = cardReadsOf(db, busCardReads(db))
+  const [waiting, pulls] = [new Set(cards.openOwnerWaits().flatMap(wait => wait.card ?? [])), prs.all(db)]
+  return [...cards.cardsWithAState()].map(([card, state]) => {
     const own = pulls.filter(pull => pull.card_id === card)
     return { card, state, prs: own.map(pull => pull.pr), openPr: own.some(pull => pull.state === 'open'), openWait: waiting.has(card) }
   })

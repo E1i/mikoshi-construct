@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { CardAutomaton, CardCondition, CardsSelected, NodeCandidates } from '../ci/card-automaton.js'
+import type { OwnerWaitNeed } from '../core/bus-readings.js'
 import type { Understood } from '../core/bus-version.js'
 import type { CardPrReadings } from '../core/card-automaton.js'
 import type { SliceParentsBackfill } from '../core/card-bodies.js'
 import type { ContinuationReads } from '../core/card-decisions.js'
+import type { CardReads, OpenDecisionWait } from '../core/card-reads.js'
 import type { WaitLift } from '../core/db.js'
 import type { EventType } from '../core/events.js'
 import type { InboxPrReadings } from '../core/inbox.js'
@@ -46,11 +48,12 @@ import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { driftOfRun } from '../ci/weights-law.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, pathsOutsideTheBody } from '../core/card-bodies.js'
 import { cardDecisionReads, reviewedUnderTheCardDecision, reviewsTheCardDecisionReopens, withDecidedContinuations } from '../core/card-decisions.js'
-import { cardsWithAState, closedWaitIds, openDecisionWaitsOfCard, openOwnerWaits } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { cardsNobodyHolds } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
 import { appendEvent, currentHeadOf, defaultBusPath, inTransaction, openBus, openBusWait, OWNER_ANSWER_LIFT } from '../core/db.js'
@@ -185,6 +188,14 @@ export function planOfCard(db: DatabaseSync, cardId: number): PlanOfCard | null 
 
 export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {
   return busHeldCards(db)
+}
+
+function cardReadsOfTheBus(db: DatabaseSync): CardReads<OwnerWaitNeed> {
+  return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
+}
+
+function openDecisionWaitsOfCard(db: DatabaseSync, cardId: number): OpenDecisionWait[] {
+  return cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId)
 }
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, openDecisionWaitsOfCard }
@@ -606,7 +617,7 @@ export function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: Databas
 }
 
 export function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
-  return prOrderTickAt(BUS_CONTRACT, db, root, PREFIX, orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never)), () => openOwnerWaits(db), card => cardContract(db, card)?.touches ?? null)
+  return prOrderTickAt(BUS_CONTRACT, db, root, PREFIX, orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never)), () => cardReadsOfTheBus(db).openOwnerWaits(), card => cardContract(db, card)?.touches ?? null)
 }
 
 const SHARD_TERM_WAITS = [OWNER_WAIT_OPENED]
@@ -625,7 +636,7 @@ export function shardTermTick(db: DatabaseSync): ShardTerm {
     ask: (wait, now, expiring) => inTransaction(db, () => {
       if (expiring !== null)
         appendEvent(db, windowShardEnded(SHARD_EXPIRED, SHARD_TERM_ACTOR, expiring, now))
-      return openBusWait(db, closedWaitIds(db), now.toISOString(), SHARD_TERM_ACTOR, { need: 'command', ...wait, lift: OWNER_ANSWER_LIFT })
+      return openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), now.toISOString(), SHARD_TERM_ACTOR, { need: 'command', ...wait, lift: OWNER_ANSWER_LIFT })
     }),
     retire: (id, now) => {
       appendEvent(db, windowShardEnded(SHARD_EXPIRED, SHARD_TERM_ACTOR, id, now))
@@ -654,7 +665,7 @@ const STATES_A_LIFTED_STOP_QUEUES: readonly string[] = ['stopped', 'queued']
 const ANSWER_ACTOR_PREFIX = 'worker:answer:'
 
 function taskAfterALiftedStop(db: DatabaseSync, stop: LiftedStop): QueuedTask | null {
-  if (!STATES_A_LIFTED_STOP_QUEUES.includes(cardsWithAState(db).get(stop.card) ?? ''))
+  if (!STATES_A_LIFTED_STOP_QUEUES.includes(cardReadsOfTheBus(db).cardsWithAState().get(stop.card) ?? ''))
     return null
   if (stop.actor?.startsWith(ANSWER_ACTOR_PREFIX) === true) {
     const head = stop.pr === null ? null : currentHeadOf(db, stop.pr)
@@ -695,7 +706,7 @@ function mergeOnGitHub(gh: GhCaller, ask: MergeAsk): MergeSeen | null {
 
 export function mergeReadingParts(db: DatabaseSync, gh: GhCaller): MergeReadingParts {
   return {
-    unendedCards: () => [...cardsWithAState(db)].flatMap(([card, state]) => UNENDED_STATES.includes(state) ? [card] : []),
+    unendedCards: () => [...cardReadsOfTheBus(db).cardsWithAState()].flatMap(([card, state]) => UNENDED_STATES.includes(state) ? [card] : []),
     branchOf: card => cardContract(db, card)?.branch ?? null,
     mergeOnGitHub: ask => mergeOnGitHub(gh, ask),
     recordMerge: (ts, seen) => appendEvent(db, prClosed(ts, { pr: seen.pr, cardId: seen.card, branch: seen.branch, merged: true, commit: seen.commit, mergedBy: seen.mergedBy, mergedAt: seen.mergedAt })),
