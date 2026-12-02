@@ -1456,10 +1456,12 @@ describe('admission settles the touches before launch', () => {
 
   it('admits a card that only shares a file with a live card without holding it for a person', () => {
     const w = world()
+    expect(admit(w, park(w, 95, '#95 live-card [implement/runner/S/cheap/owner] · depends — · blocks —', 'src/board/run.ts')).status).toBe('admitted')
     w.cards.set('95', 'queued')
-    const other = `card: #95 live-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/live-95\ntouches: src/board/run.ts\ncontinue: stop\nwho: shift\n\nLive work.\n`
-    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts'), { dryRun: false, autoConfirm: false, admissions: id => (id === 95 ? recorded('#95 live-card', { text: other })() : null) })
+    const result = admit(w, park(w, 80, CLEAN, 'src/board/run.ts'))
     expect(result.status).toBe('admitted')
+    expect(admittedPayloads(w).at(-1)).toMatchObject({ card: CLEAN, confirmation: 'none' })
+    expect(latestText(w, path.join(w.parking, '80.md'))).toContain(`shared with #95: ${SHARED_REASON}`)
   })
 
   it('leaves an amend whose touches cross the seam to the window that chose them', () => {

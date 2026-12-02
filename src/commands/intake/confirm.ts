@@ -70,16 +70,12 @@ function addsCompanion(correction: Correction): boolean {
   return correction.field === 'touches' && (correction.reason === COMPANION_REASON || correction.reason === COVERING_REASON)
 }
 
-function changesNothing(correction: Correction): boolean {
-  return correction.was === correction.now
-}
-
 export function correctionsNeedPerson(card: Pick<SlicedCard, 'corrections'>): boolean {
-  return !card.corrections.every(correction => dropsMergedDepends(correction) || addsCompanion(correction) || changesNothing(correction))
+  return !card.corrections.every(correction => dropsMergedDepends(correction) || addsCompanion(correction))
 }
 
 export function admitCorrectionsNeedPerson(card: Pick<SlicedCard, 'corrections'>): boolean {
-  return !card.corrections.every(correction => addsCompanion(correction) || changesNothing(correction))
+  return !card.corrections.every(addsCompanion)
 }
 
 function needsPerson(card: SlicedCard): boolean {

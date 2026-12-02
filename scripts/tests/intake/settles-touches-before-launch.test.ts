@@ -243,6 +243,23 @@ describe('settleTouches', () => {
     expect(settleTouches({ touches, creates: [], body: '' }, tree, live).shared).toEqual([{ field: 'touches', was: 'src/x/a.ts', now: 'src/x/a.ts', reason: `shared with #9, #3: ${SHARED_REASON}` }])
   })
 
+  it('names a file a live card holds exactly under the card\'s own prefix touch', () => {
+    const tree = treeOf({ 'src/x/a.ts': '' })
+    expect(settleTouches({ touches: ['src/x/**'], creates: [], body: '' }, tree, [{ id: 7, touches: ['src/x/a.ts'] }]).shared).toEqual([{ field: 'touches', was: 'src/x/**', now: 'src/x/**', reason: `shared with #7: ${SHARED_REASON}` }])
+  })
+
+  it('ends the onto-sentence at its period, so a context path later on the same line is not widened', () => {
+    const tree = treeOf({ 'src/a.ts': '', 'src/b/t.ts': '', 'src/c/p.ts': '' })
+    const body = 'Move onto src/b/t.ts. See src/c/p.ts for the pattern.'
+    expect(settleTouches({ touches: ['src/a.ts'], creates: [], body }, tree).widened.map(entry => entry.now)).toEqual(['src/b/t.ts'])
+  })
+
+  it('ends the onto-sentence at the end of its line, so a context path on the next line is not widened', () => {
+    const tree = treeOf({ 'src/a.ts': '', 'src/b/t.ts': '', 'src/c/p.ts': '' })
+    const body = 'Move the reads onto src/b/t.ts\nSee src/c/p.ts.'
+    expect(settleTouches({ touches: ['src/a.ts'], creates: [], body }, tree).widened.map(entry => entry.now)).toEqual(['src/b/t.ts'])
+  })
+
   it('counts the seam on the card\'s own touches, not on the files it was widened with', () => {
     const tree = treeOf({ 'src/a/x.ts': '', 'src/b/t.ts': '', 'src/c/t.ts': '', 'src/d/t.ts': '', 'src/e/t.ts': '' })
     const body = 'Move onto src/b/t.ts, src/c/t.ts, src/d/t.ts and src/e/t.ts.'

@@ -542,7 +542,7 @@ function sameCardLine(recorded: string, line: string): boolean {
 
 function recordedConfirmation(recorded: RecordedIntake, card: SlicedCard, autoConfirm: boolean): Confirmation {
   const { confirmation } = recorded
-  return isConfirmation(confirmation) ? confirmation : confirmationOf(card, autoConfirm)
+  return isConfirmation(confirmation) ? confirmation : confirmationOf(withoutNotes(card), autoConfirm)
 }
 
 function recordedSource(recorded: RecordedIntake): string | undefined {
@@ -568,10 +568,18 @@ function parkedBeside(file: string, root: string): string[] {
   return parkedFilesUnder(root)
 }
 
+function withoutNotes(card: SlicedCard): SlicedCard {
+  return { ...card, corrections: card.corrections.filter(correction => correction.was !== correction.now) }
+}
+
+function needsPersonAtAdmit(card: SlicedCard): boolean {
+  return admitCorrectionsNeedPerson(withoutNotes(card))
+}
+
 function admitConfirmation(card: SlicedCard, autoConfirm: boolean): Confirmation {
-  if (!autoConfirm && admitCorrectionsNeedPerson(card))
+  if (!autoConfirm && needsPersonAtAdmit(card))
     return tokenConfirmation()
-  return confirmationOf(card, autoConfirm)
+  return confirmationOf(withoutNotes(card), autoConfirm)
 }
 
 export function admittedCardFile(cardId: number, parkingRoot?: string): string {
@@ -696,7 +704,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   if (reparsed.kind === 'refused')
     return { status: 'refused', why: reparsed.reason }
   const waitingOn = source === ADMIT_SOURCE ? unmergedKnown(checked.depends, parked, cards, ended) : []
-  if (waitingOn.length > 0 && !options.autoConfirm && admitCorrectionsNeedPerson(admitted)) {
+  if (waitingOn.length > 0 && !options.autoConfirm && needsPersonAtAdmit(admitted)) {
     if (!options.dryRun)
       options.events?.(waitingEvent(card.id, waitingOn, now()))
     return { status: 'waiting', file: options.file, card: admitted, waitingOn, inBus: base.inBus, dryRun: options.dryRun }
@@ -719,7 +727,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   if (options.dryRun)
     return { ...base, status: 'dryRun' }
   const token = confirmationToken([admitted])
-  if (!options.autoConfirm && admitCorrectionsNeedPerson(admitted) && options.confirm !== token) {
+  if (!options.autoConfirm && needsPersonAtAdmit(admitted) && options.confirm !== token) {
     options.events?.(heldEvent(admitted, token, now()))
     return { status: 'awaiting', file: options.file, card: admitted, token, stale: options.confirm !== undefined }
   }
