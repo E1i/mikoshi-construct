@@ -467,6 +467,7 @@ describe('a close-delivered request answered end to end by the bus', () => {
   const NOT_A_PULL: Record<string, (pull: Record<string, unknown>) => Record<string, unknown>> = {
     'a head that is not an object': pull => ({ ...pull, head: String(sha('b')) }),
     'a state that is not a string': pull => ({ ...pull, state: 7 }),
+    'a number that is not a number': pull => ({ ...pull, number: String(DELIVERED_BY) }),
   }
 
   for (const [shape, reshaped] of Object.entries(NOT_A_PULL)) {
