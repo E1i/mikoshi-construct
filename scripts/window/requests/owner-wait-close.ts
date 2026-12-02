@@ -1,6 +1,5 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
-import { ownerWaitOf } from '../../core/card-readings.js'
 import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
 import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, appendEvent, BOARD_ALARM, cardBodyShaOfCard, closeOwnerWait, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, inTransaction, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerWordAwaited, QUEUE_ACTOR, queueTask, queueTaskWithin, reviewInputOf, SHARD_DECIDED, stopKindOf } from './reach.js'
 import { flagsOf, liveTaskOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
@@ -230,7 +229,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
     return { done: false, why: 'owner.wait.close needs an id Q<N> and an answer, or --from the owner channel' }
   if (from !== null && from !== ANSWER_SOURCE)
     return { done: false, why: `owner.wait.close --from ${from} is not ${ANSWER_SOURCE}; only the owner's word that ${OWNER_SAY_COMMAND} put into the owner channel closes a wait as the owner's answer` }
-  const wait: WaitToClose | null = ownerWaitOf(db, id)
+  const wait: WaitToClose | null = context.cards.ownerWaitOf(id)
   if (wait === null)
     return { done: false, why: `${id} is not an owner wait the bus has reduced` }
   const stop = wait.card_id === null ? undefined : db.prepare(OPEN_OWNER_STOP_OF_CARD).get(wait.card_id) as { id: number, payload: string } | undefined

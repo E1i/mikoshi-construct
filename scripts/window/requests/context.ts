@@ -1,7 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CardReads } from '../../core/card-reads.js'
 import type { bodyNotFoldedYet, GitHub } from './reach.js'
 import type { Executed, RequestPayload, RequestTools } from './request.js'
-import { cardsWithAState, heldCardOf } from '../../core/card-readings.js'
+import { busCardReads } from '../../core/bus-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { byId, EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import * as prs from '../../core/pr-readings.js'
 import { startStillOpen } from '../window-session-end.js'
@@ -22,8 +24,17 @@ export type RequestExecutor = (context: RequestContext, request: number, payload
 
 const TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
 
-function cardStatesOf(db: DatabaseSync): Map<string, string> {
-  return new Map([...cardsWithAState(db)].map(([card, state]) => [String(card), state]))
+export interface HeldCard {
+  state: string | null
+}
+
+export function heldCardIn(cards: CardReads, cardId: number): HeldCard | null {
+  const card = cards.cardsAmong([cardId]).get(cardId)
+  return card === undefined ? null : { state: card.state }
+}
+
+function cardStatesOf(cards: CardReads): Map<string, string> {
+  return new Map([...cards.cardsWithAState()].map(([card, state]) => [String(card), state]))
 }
 
 function rejectedEventsOf(db: DatabaseSync, cardId: number): Set<unknown> {
@@ -31,7 +42,15 @@ function rejectedEventsOf(db: DatabaseSync, cardId: number): Set<unknown> {
 }
 
 export class RequestContext {
-  constructor(readonly db: DatabaseSync, readonly clock: () => Date, readonly tools: RequestTools, readonly ownerChannel: string, readonly releaseVersion: () => string | null, readonly repository: string, readonly gitHub: GitHub, readonly bus: CardBodiesBus | null) {}
+  readonly cards: CardReads
+
+  constructor(readonly db: DatabaseSync, readonly clock: () => Date, readonly tools: RequestTools, readonly ownerChannel: string, readonly releaseVersion: () => string | null, readonly repository: string, readonly gitHub: GitHub, readonly bus: CardBodiesBus | null) {
+    this.cards = cardReadsOf(db, busCardReads(db))
+  }
+
+  heldCard(cardId: number): HeldCard | null {
+    return heldCardIn(this.cards, cardId)
+  }
 
   now(): string {
     return this.clock().toISOString()
@@ -65,7 +84,7 @@ export class RequestContext {
   }
 
   routeOf(cardId: number, owner = false): string | null {
-    const card = heldCardOf(this.db, cardId)
+    const card = this.heldCard(cardId)
     if (ENDED_CARDS.has(card?.state) || (owner && card === null))
       return card === null ? `the bus holds no card #${cardId}; there is nothing to move` : `card #${cardId} is ${card.state}; there is nothing to ${owner ? 'move' : 'take over'}`
     if (owner)
@@ -84,7 +103,7 @@ export class RequestContext {
   }
 
   settledFlags(): string[] {
-    return flagsOf('--settled', [...settledCards(legacyHistory(this.db), cardStatesOf(this.db))].map(card => `#${card}`))
+    return flagsOf('--settled', [...settledCards(legacyHistory(this.db), cardStatesOf(this.cards))].map(card => `#${card}`))
   }
 
   sameWordsBoundTo(words: string, cards: readonly number[]): number | null {

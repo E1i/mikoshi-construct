@@ -4,8 +4,8 @@ import type { EventPayload } from '../../core/events.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
 import type { DecisionRow, DecisionsPort, OwnerWords } from './decisions.js'
 import { DECISIONS_FILE } from '../../core/bus-path.js'
-import { DECISIONS, readCurrent } from '../../core/bus-readings.js'
-import { cardStatesAmong, waitIdsAmong } from '../../core/card-readings.js'
+import { busCardReads, DECISIONS, readCurrent } from '../../core/bus-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../../core/db.js'
 import { DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
@@ -67,12 +67,13 @@ export interface DecisionEventReads {
   recordedByTheOwner: (db: DatabaseSync) => StoredEvent[]
   tsOf: (db: DatabaseSync, eventIds: readonly number[]) => Map<number, string>
   cardEnded: (state: string | null) => boolean
+  waitIdsAmong: (db: DatabaseSync, ids: readonly string[]) => string[]
 }
 
 const WAIT_ID_IN_TEXT = /\b[QW]\d+\b/g
 
-export function waitsTheDecisionNames(db: DatabaseSync, text: string): string[] {
-  return waitIdsAmong(db, text.match(WAIT_ID_IN_TEXT) ?? [])
+export function waitsTheDecisionNames(db: DatabaseSync, text: string, reads: Pick<DecisionEventReads, 'waitIdsAmong'>): string[] {
+  return reads.waitIdsAmong(db, text.match(WAIT_ID_IN_TEXT) ?? [])
 }
 
 function numbersOf(payload: Record<string, unknown>, field: string): number[] {
@@ -90,13 +91,18 @@ function archive(db: DatabaseSync, decisionId: number): void {
 
 const CARD_NUMBER_IN_TEXT = /#(\d+)\b/g
 
-function aCardTheTextNamesHasNotEnded(db: DatabaseSync, text: string, reads: DecisionEventReads): boolean {
-  const named = [...text.matchAll(CARD_NUMBER_IN_TEXT)].map(match => Number(match[1]))
-  return [...cardStatesAmong(db, named).values()].some(state => !reads.cardEnded(state))
+type CardStates = ReadonlyMap<number, string | null>
+
+function cardStatesOf(db: DatabaseSync): CardStates {
+  return new Map(cardReadsOf(db, busCardReads(db)).cardsWithTheirLines().map(card => [card.id, card.state] as const))
 }
 
-function everyCardEnded(db: DatabaseSync, cardIds: readonly number[], reads: DecisionEventReads): boolean {
-  const states = cardStatesAmong(db, cardIds)
+function aCardTheTextNamesHasNotEnded(states: CardStates, text: string, reads: DecisionEventReads): boolean {
+  const named = new Set([...text.matchAll(CARD_NUMBER_IN_TEXT)].map(match => Number(match[1])))
+  return [...named].some(cardId => states.has(cardId) && !reads.cardEnded(states.get(cardId) ?? null))
+}
+
+function everyCardEnded(states: CardStates, cardIds: readonly number[], reads: DecisionEventReads): boolean {
   return cardIds.every(cardId => states.has(cardId) && reads.cardEnded(states.get(cardId) ?? null))
 }
 
@@ -107,8 +113,11 @@ const SCOPED_IN_FORCE = `
 
 export function archiveSpentDecisions(db: DatabaseSync, reads: DecisionEventReads): void {
   const scoped = db.prepare(SCOPED_IN_FORCE).all() as { decision_id: number, text: string, scope: string }[]
+  if (scoped.length === 0)
+    return
+  const states = cardStatesOf(db)
   for (const decision of scoped) {
-    if (everyCardEnded(db, JSON.parse(decision.scope) as number[], reads) && !aCardTheTextNamesHasNotEnded(db, decision.text, reads))
+    if (everyCardEnded(states, JSON.parse(decision.scope) as number[], reads) && !aCardTheTextNamesHasNotEnded(states, decision.text, reads))
       archive(db, Number(decision.decision_id))
   }
 }

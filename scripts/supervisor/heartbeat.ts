@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { LastHeartbeat } from '../core/card-reads.js'
 import type { BusEvent } from '../core/db.js'
 import type { EventRow } from '../core/events-query.js'
 import type { HolderStart, Lease } from '../core/lease.js'
@@ -9,6 +10,8 @@ import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { busCardReads } from '../core/bus-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, defaultBusPath, inTransaction, openBus, recordBeat } from '../core/db.js'
 import { BY_CARD, events, lastPer, processBeats } from '../core/events-query.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
@@ -24,9 +27,14 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { projectRoot, sessionGauges } from '../window/eddies-measure.js'
 import { crossedVitals, hostDegradedCause, MACHINE_PROBE, VitalsSampler } from './host-vitals.js'
 
-export type { LastHeartbeat } from '../core/card-readings.js'
-export { lastHeartbeat } from '../core/card-readings.js'
+export type { LastHeartbeat } from '../core/card-reads.js'
 export { pidOfProcess, retirePreviousGeneration } from '../core/db.js'
+
+function heartbeatOfTheCardOnTheBus(db: DatabaseSync, card: number): LastHeartbeat | null {
+  return cardReadsOf(db, busCardReads(db)).lastHeartbeat(card)
+}
+
+export { heartbeatOfTheCardOnTheBus as lastHeartbeat }
 
 export const PR_VARIABLE = 'CONSTRUCT_PR'
 export const HEAD_VARIABLE = 'CONSTRUCT_HEAD'

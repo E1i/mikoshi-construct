@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import { busDirOf } from '../core/bus-path.js'
-import { bodyLineOf } from '../core/card-readings.js'
+import { busCardReads } from '../core/bus-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { reportPath } from '../core/places.js'
 import { pushPolicyOf } from '../core/push-policy.js'
 import { cardSessionOf } from '../nodes/answer/answer-source.js'
@@ -43,7 +44,7 @@ function standingTreeOf(db: DatabaseSync, cardId: number, treeOf: (cardId: numbe
   if (recorded !== null)
     return recorded
   const worktree = treeOf(cardId)
-  const branch = bodyLineOf(db, cardId)?.branch ?? null
+  const branch = cardReadsOf(db, busCardReads(db)).bodyLineOf(cardId)?.branch ?? null
   return branch === null || !existsSync(worktree) ? null : { worktree, branch }
 }
 

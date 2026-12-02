@@ -23,8 +23,11 @@ function plan(title: string, delivered: number, total: number): PlanProgress {
 describe('the board screens', () => {
   it('the main board shows overhead warnings and one daily line per card shape, no line per card', () => {
     const overhead = {
-      cards: [{ card: 7, workMs: 600_000, pipelineMs: 1_260_000, totalMs: 1_860_000 }, { card: 8, workMs: 600_000, pipelineMs: 1_200_000, totalMs: 1_800_000 }],
-      days: [{ day: '2026-10-02', shape: 'implement/construct/S', cards: 2, workMs: 1_200_000, pipelineMs: 2_400_000, totalMs: 3_600_000 }],
+      cards: [
+        { card: 7, workMs: 600_000, gatesMs: 600_000, reviewMs: 300_000, answerMs: 0, waitMs: 360_000, ciMs: 0, pipelineMs: 1_260_000, totalMs: 1_860_000 },
+        { card: 8, workMs: 600_000, gatesMs: 600_000, reviewMs: 600_000, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 1_200_000, totalMs: 1_800_000 },
+      ],
+      days: [{ day: '2026-10-02', shape: 'implement/construct/S', cards: 2, normMs: 1_800_000, workMs: 1_200_000, gatesMs: 1_200_000, reviewMs: 900_000, answerMs: 0, waitMs: 300_000, ciMs: 0, pipelineMs: 2_400_000, totalMs: 3_600_000 }],
     }
     const day = 'overhead day · 2026-10-02 implement/construct/S · — · 2 cards done · work 20 min · pipeline 40 min · total 60 min'
     const warning = 'overhead warning · #7 · — · pipeline 21 min is over 2 × work 10 min · total 31 min'

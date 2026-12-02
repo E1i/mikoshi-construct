@@ -207,6 +207,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/nodes/review/pr-close.ts`,
     `${FACTORY_ROOT}/nodes/review/pr-reopen.ts`,
     `${FACTORY_ROOT}/nodes/review/pr-rerun.ts`,
+    `${FACTORY_ROOT}/nodes/review/ci-rerun-runs.ts`,
     `${FACTORY_ROOT}/nodes/review/record-verdict.ts`,
     `${FACTORY_ROOT}/nodes/review/dry-run-record.ts`,
     `${FACTORY_ROOT}/core/merge-event.ts`,
