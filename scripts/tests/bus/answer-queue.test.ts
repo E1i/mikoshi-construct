@@ -22,6 +22,7 @@ import { answerCardBodyOf, appendedAndReduced, cardBodyShaOfCard, FAILURES_TO_ST
 import { projectionDump, reduce } from '../../core/reducer.js'
 import { Rejection } from '../../core/stored.js'
 import { importJournal } from '../../intake/import.js'
+import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { AnswerExecutor, questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf, NO_RECORDED_SESSION } from '../../nodes/answer/answer-source.js'
 import { AnswerNode, runAnswerWorker, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
@@ -647,7 +648,8 @@ describe('the answer queue', () => {
     bench.tick()
 
     const queued = (bench.db.prepare(`SELECT task_key FROM tasks WHERE queue = 'answer'`).all() as { task_key: string }[]).map(row => row.task_key)
-    expect(queued).toEqual([answer(1104, 1004, sha('a'))])
+    const verdict = (bench.db.prepare(`SELECT max(id) AS id FROM events WHERE type = '${REVIEW_RECORDED}' AND pr = 1004`).get() as { id: number }).id
+    expect(queued).toEqual([`${answer(1104, 1004, sha('a'))}:act-${answerActionOf(verdict)}`])
     expect(answerSourceOf(bench.db, bench.leaseAnswer()!)).toMatchObject({ kind: 'changes', findings: ['the lease is not renewed while the session runs'] })
     bench.close()
   })

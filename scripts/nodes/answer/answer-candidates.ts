@@ -3,12 +3,13 @@ import type { BoundDecision } from '../../core/identifiers.js'
 import type { Candidate, CandidateRules, QuestionAnswered, QueuedTask, QueueSource } from '../../core/queue.js'
 import { aDowngradeWaitOpenOn, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-readings.js'
 import { eventsWhere, latestEventIdWhere } from '../../core/events-query.js'
-import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
 import { A_RERUN_DUE } from '../../core/observations.js'
 import { latestQuestionStops, openPrsWhere } from '../../core/pr-readings.js'
 import { A_LAUNCH_STOP_WITH_NO_PULL_REQUEST, anOpenQuestion, answerCardBodyOf, candidateRows, cardBodyShaOf, everyRow, HELD_BY_A_DEPENDENCY, keyOf, latestTurnOf, LEASED, MERGE_REFUSED, openCandidates, THE_WINDOW_AMENDS_THE_CARD_FIRST } from '../../core/queue.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
+import { answerActionOf } from './answer-action.js'
 import { strandedAnswers } from './duties/index.js'
 
 export interface CardSqlParts {
@@ -57,8 +58,11 @@ function questionCandidates(notAWindowCard: (card: string) => string): string {
   )
 }
 
+const THE_CHANGES_VERDICT_ANSWERED = `CASE WHEN verdict_on_head = 'changes' THEN ${latestEventIdWhere('verdict', `verdict.type = '${REVIEW_RECORDED}' AND verdict.legacy = 0 AND verdict.pr = prs.pr AND verdict.head = prs.head
+  AND json_extract(verdict.payload, '$.verdict') = 'changes'`)} END`
+
 function answerCandidatesWhere(condition: string, parts: AnswerParts, { answeredPastAnUnmergedDependency = false } = {}): string {
-  return openPrsWhere(`pr, card_id, head, ${cardBodyShaOf('prs.card_id')} AS card_body`, `${condition} AND card_id IS NOT NULL AND head IS NOT NULL
+  return openPrsWhere(`pr, card_id, head, ${cardBodyShaOf('prs.card_id')} AS card_body, ${THE_CHANGES_VERDICT_ANSWERED} AS verdict`, `${condition} AND card_id IS NOT NULL AND head IS NOT NULL
     AND ${notACardOf(parts.windowWho)('prs.card_id')}
     AND NOT ${aDowngradeWaitOpenOn('prs.card_id')}
     ${answeredPastAnUnmergedDependency ? '' : `AND NOT ${HELD_BY_A_DEPENDENCY}`}
@@ -95,7 +99,7 @@ export function answerCandidates(db: DatabaseSync, ts: string, parts: AnswerPart
   const answering = new Set(leased.map(row => row.card_id))
   const leasedKeys = new Set(leased.map(row => row.task_key))
   const merged = rules.mergedCards(db)
-  const rows = [...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged)), strandedAnswerCandidates(db, parts.windowWho)]
+  const rows = [...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged).map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(db, parts.windowWho)]
   const planned = rows.flatMap(found => openCandidates(db, ts, 'answer', found, rules)).filter(task => !answering.has(task.cardId) || leasedKeys.has(keyOf(task)))
   return parts.continuations(db, planned, { decisions: rules.decisionsAt(db, ts), sql: { cardBody: cardBodyShaOf, latestTurn: latestTurnOf, notAWindowCard: notACardOf(parts.windowWho), downgradeWaitOpenOn: aDowngradeWaitOpenOn }, pastTheLimit: (pr, head) => rules.outOfRounds(db, 'answer', pr) && rules.mergeDecided(db, ts, pr, head) === null, cardBodyOf: answerCardBodyOf })
 }
