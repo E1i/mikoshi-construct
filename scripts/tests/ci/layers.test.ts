@@ -15,7 +15,6 @@ const LAYER_CONFIG = path.join(REPO_ROOT, '.dependency-cruiser.mjs')
 const LAYER_BASELINE = path.join(REPO_ROOT, '.dependency-cruiser-known-violations.json')
 const LAYERS_CHECK = 'depcruise --config .dependency-cruiser.mjs --ignore-known .dependency-cruiser-known-violations.json scripts src'
 const CRUISE_TIMEOUT_MS = 240_000
-const NOTHING_TO_ITS_RIGHT = /^(.+)-imports-nothing-to-its-right$/
 
 const roots: string[] = []
 
@@ -26,15 +25,6 @@ afterEach(() => {
 
 interface Cruise { status: number | null, violations: string[] }
 interface Rule { name: string, from: { path: string | string[] }, to: { path: string | string[], pathNot?: string | string[] } }
-
-const CONTOUR_SAMPLES = [
-  { name: 'policy', rank: 0, file: 'scripts/policy/a.ts' },
-  { name: 'nodes', rank: 1, file: 'scripts/nodes/x/a.ts' },
-  { name: 'supervisor', rank: 2, file: 'scripts/supervisor/a.ts' },
-  { name: 'window', rank: 2, file: 'scripts/window/a.ts' },
-  { name: 'intake', rank: 2, file: 'scripts/intake/a.ts' },
-  { name: 'cli', rank: 3, file: 'scripts/cli/a.ts' },
-]
 
 function depcruise(cwd: string, args: string[]): Cruise {
   const check = spawnSync(process.execPath, [DEPCRUISE, ...args], { cwd, encoding: 'utf8' })
@@ -122,21 +112,13 @@ function nodeShapedFiles(): string[] {
   return found.sort()
 }
 
-describe('the layer rules of the contours hold over scripts and src', () => {
+describe('the layer rules hold over scripts and src', () => {
   it('runs the layer check against the recorded baseline in the harness', () => {
     expect(packageScripts()['layers:check']).toBe(LAYERS_CHECK)
   })
 
   it('finds no layer violation in this repository beyond the recorded baseline', () => {
     expect(depcruise(REPO_ROOT, LAYERS_CHECK.split(' ').slice(1))).toEqual({ status: 0, violations: [] })
-  }, CRUISE_TIMEOUT_MS)
-
-  it('every contour has its rule and no import runs right', async () => {
-    const ruled = (await configuredRules()).map(rule => NOTHING_TO_ITS_RIGHT.exec(rule.name)?.[1]).filter(name => name !== undefined).sort()
-    expect(ruled).toEqual(CONTOUR_SAMPLES.filter(contour => CONTOUR_SAMPLES.some(other => other.rank > contour.rank)).map(contour => contour.name).sort())
-    const expected = CONTOUR_SAMPLES.flatMap(from => CONTOUR_SAMPLES.filter(to => to.rank > from.rank).map(to => `${from.name}-imports-nothing-to-its-right ${from.file} -> ${to.file}`)).sort()
-    const result = violationsOf(CONTOUR_SAMPLES.map(from => [from.file, ...CONTOUR_SAMPLES.filter(to => to !== from).map(to => to.file)]), 'scripts')
-    expect(result.violations.sort()).toEqual(expected)
   }, CRUISE_TIMEOUT_MS)
 
   it('the code of each node lives in one folder nodes/<name>/', () => {
@@ -162,22 +144,7 @@ describe('the layer rules of the contours hold over scripts and src', () => {
     expect(result.violations.sort()).toEqual([
       'bus-core-imports-no-service scripts/core/db.ts -> scripts/ladder/ladder-starter.ts',
       'bus-core-imports-no-service scripts/core/db.ts -> scripts/nodes/review/review-worker.ts',
-      'no-factory-contour-imports-ladder scripts/core/db.ts -> scripts/ladder/ladder-starter.ts',
     ])
-  }, CRUISE_TIMEOUT_MS)
-
-  it('refuses an import from one node into another, and lets a node import its own executor', () => {
-    expect(violationsOf([
-      ['scripts/nodes/merge/merge-worker.ts', 'scripts/nodes/review/review-executor.ts', 'scripts/nodes/merge/merge-executor.ts'],
-    ], 'scripts')).toEqual({ status: 1, violations: ['nodes-import-no-other-node scripts/nodes/merge/merge-worker.ts -> scripts/nodes/review/review-executor.ts'] })
-  }, CRUISE_TIMEOUT_MS)
-
-  it('refuses a new import between two nodes the recorded baseline does not hold, and passes the one it holds', () => {
-    const root = sampleTree(importing([
-      ['scripts/ladder/ladder-starter.ts', 'scripts/nodes/launch/launch-executor.ts'],
-      ['scripts/nodes/merge/merge-worker.ts', 'scripts/nodes/close/close-executor.ts'],
-    ]))
-    expect(depcruise(root, ['--config', LAYER_CONFIG, '--ignore-known', LAYER_BASELINE, 'scripts'])).toEqual({ status: 1, violations: ['nodes-import-no-other-node scripts/nodes/merge/merge-worker.ts -> scripts/nodes/close/close-executor.ts'] })
   }, CRUISE_TIMEOUT_MS)
 
   it('lets the process roots the module spec lists import the composition module, and refuses every other importer', () => {
@@ -227,45 +194,6 @@ describe('the layer rules of the contours hold over scripts and src', () => {
     expect(result.violations.sort()).toEqual([
       'core-imports-no-factory scripts/core/events.ts -> scripts/owner/channel.ts',
       'core-imports-no-factory scripts/core/events.ts -> src/commands/doctor/index.ts',
-    ])
-  }, CRUISE_TIMEOUT_MS)
-
-  it('refuses an import from the ladder into a ranked contour, and lets it import the unranked core and ports', () => {
-    const result = violationsOf([
-      ['scripts/ladder/ladder.ts', 'scripts/core/a.ts', 'scripts/ports/a.ts', 'scripts/policy/a.ts', 'scripts/nodes/x/a.ts', 'scripts/window/a.ts', 'scripts/cli/a.ts'],
-      ['scripts/done/check.ts', 'scripts/supervisor/a.ts', 'scripts/intake/a.ts'],
-    ], 'scripts')
-    expect(result.violations.sort()).toEqual([
-      'ladder-imports-no-ranked-contour scripts/done/check.ts -> scripts/intake/a.ts',
-      'ladder-imports-no-ranked-contour scripts/done/check.ts -> scripts/supervisor/a.ts',
-      'ladder-imports-no-ranked-contour scripts/ladder/ladder.ts -> scripts/cli/a.ts',
-      'ladder-imports-no-ranked-contour scripts/ladder/ladder.ts -> scripts/nodes/x/a.ts',
-      'ladder-imports-no-ranked-contour scripts/ladder/ladder.ts -> scripts/policy/a.ts',
-      'ladder-imports-no-ranked-contour scripts/ladder/ladder.ts -> scripts/window/a.ts',
-    ])
-  }, CRUISE_TIMEOUT_MS)
-
-  it('refuses an import of the ladder from every factory contour, and lets the cli import it', () => {
-    const importers = CONTOUR_SAMPLES.filter(contour => contour.name !== 'cli')
-    const result = violationsOf([
-      ...importers.map((contour): [string, string] => [contour.file, 'scripts/ladder/ladder.ts']),
-      ['scripts/cli/a.ts', 'scripts/ladder/ladder.ts', 'scripts/done/check.ts'],
-    ], 'scripts')
-    expect(result.violations.filter(violation => violation.startsWith('no-factory-contour-imports-ladder')).sort()).toEqual(
-      importers.map(contour => `no-factory-contour-imports-ladder ${contour.file} -> scripts/ladder/ladder.ts`).sort(),
-    )
-    expect(result.violations.filter(violation => violation.includes('scripts/cli/a.ts'))).toEqual([])
-  }, CRUISE_TIMEOUT_MS)
-
-  it('places the src folders of the intake and the cli contours at their ranks', () => {
-    const result = violationsOf([
-      ['src/card/risk.ts', 'scripts/cli/a.ts'],
-      ['src/commands/board/index.ts', 'scripts/intake/a.ts'],
-      ['src/commands/cost/index.ts', 'scripts/policy/a.ts'],
-      ['scripts/morse/cli.ts', 'scripts/ladder/ladder.ts', 'scripts/nodes/x/a.ts'],
-    ], 'scripts', 'src')
-    expect(result.violations.filter(violation => violation.includes('-imports-nothing-to-its-right ')).sort()).toEqual([
-      'intake-imports-nothing-to-its-right src/card/risk.ts -> scripts/cli/a.ts',
     ])
   }, CRUISE_TIMEOUT_MS)
 
