@@ -32,7 +32,7 @@ import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
 
 const depcruise = vi.hoisted(() => {
   const TOUCHED = 'scripts/core/lease.ts'
-  const RULE = { severity: 'error', name: 'core-imports-nothing-to-its-right' }
+  const RULE = { severity: 'error', name: 'core-imports-no-factory' }
   const STALE = { type: 'dependency', from: TOUCHED, to: 'scripts/ports/meter.ts', rule: RULE }
   const KEPT = { type: 'dependency', from: 'scripts/core/other.ts', to: 'scripts/ports/meter.ts', rule: RULE }
   const listed = (entries: readonly object[]): string => `${JSON.stringify(entries, null, 2)}\n`

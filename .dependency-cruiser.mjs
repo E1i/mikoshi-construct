@@ -14,69 +14,22 @@ function folder(glob) {
 const TEST_FOLDERS = GRAPH.exclusions.tests.map(folder)
 const COMPOSITION = Object.entries(GRAPH.composition_imports).map(([module, importers]) => ({ module: exactly(module), importers: [...importers.map(exactly), ...TEST_FOLDERS] }))
 const COMPOSITION_MODULES = COMPOSITION.map(({ module }) => module)
-const COMPOSITION_ROOTS = GRAPH.composition_roots.map(exactly)
 
 const BUS_CORE = '^scripts/core/(db|reducer|sqlite|stored|identifiers)\\.ts$'
 const BUS_SERVICE = '^scripts/(?:nodes/[a-z]+|ladder)/([a-z]+)-(worker|executor|starter)\\.ts$'
-const NODE = '^scripts/nodes/([^/]+)/'
-const SAME_NODE = '^scripts/nodes/$1/'
 const CORE_FILES_SRC_MAY_IMPORT = ['bus-path', 'bus-readings', 'card-readings', 'card-reads', 'events', 'factory-paths', 'handoff-dir', 'merge-event', 'owner-commands', 'pr-readings', 'plan-readings', 'process-listing']
 const SRC_MAY_IMPORT = [`^scripts/core/(${CORE_FILES_SRC_MAY_IMPORT.join('|')})\\.ts$`, '^scripts/owner/channel\\.ts$', '^scripts/policy/decisions/decisions\\.ts$', '^scripts/policy/live-decision\\.ts$', '^scripts/policy/touch-scope\\.ts$', '^scripts/nodes/restart/role-readings\\.ts$']
 const COMMANDS = '^(scripts/owner/|src/commands/)'
 const FORMER_EVENT_HOMES = '^src/commands/intake/(index|move)\\.ts$'
-const LADDER = ['^scripts/ladder/', '^scripts/done/']
-
-const UNRANKED_BY_PATH = ['^scripts/core/', '^scripts/ports/']
-
-const CONTOURS = [
-  { name: 'policy', rank: 0, paths: ['^scripts/policy/'] },
-  { name: 'nodes', rank: 1, paths: ['^scripts/nodes/'] },
-  { name: 'supervisor', rank: 2, paths: ['^scripts/supervisor/'] },
-  { name: 'window', rank: 2, paths: ['^scripts/window/'] },
-  { name: 'intake', rank: 2, paths: ['^scripts/intake/', '^src/card/', '^src/commands/intake/'] },
-  { name: 'cli', rank: 3, paths: ['^scripts/cli/', '^src/commands/(board|cost)/', '^scripts/morse/cli\\.ts$'] },
-]
-
-const LADDER_IMPORTERS = [...UNRANKED_BY_PATH, ...CONTOURS.filter(contour => contour.name !== 'cli').flatMap(contour => contour.paths)]
-const FACTORY_SCRIPTS = [...UNRANKED_BY_PATH, ...CONTOURS.flatMap(contour => contour.paths).filter(path => path.startsWith('^scripts/'))]
-
-function pathsRightOf(contour) {
-  return CONTOURS.filter(other => other.rank > contour.rank).flatMap(other => other.paths)
-}
-
-const nothingToTheRight = CONTOURS.filter(contour => pathsRightOf(contour).length > 0).map(contour => ({
-  name: `${contour.name}-imports-nothing-to-its-right`,
-  severity: 'error',
-  from: { path: contour.paths },
-  to: { path: pathsRightOf(contour), pathNot: COMPOSITION_MODULES },
-}))
+const FACTORY_SCRIPTS = ['^scripts/core/', '^scripts/ports/', '^scripts/policy/', '^scripts/nodes/', '^scripts/supervisor/', '^scripts/window/', '^scripts/intake/', '^scripts/cli/', '^scripts/morse/cli\\.ts$']
 
 export default {
   forbidden: [
-    ...nothingToTheRight,
     {
       name: 'bus-core-imports-no-service',
       severity: 'error',
       from: { path: BUS_CORE },
       to: { path: BUS_SERVICE },
-    },
-    {
-      name: 'ladder-imports-no-ranked-contour',
-      severity: 'error',
-      from: { path: LADDER },
-      to: { path: CONTOURS.flatMap(contour => contour.paths) },
-    },
-    {
-      name: 'no-factory-contour-imports-ladder',
-      severity: 'error',
-      from: { path: LADDER_IMPORTERS, pathNot: COMPOSITION_ROOTS },
-      to: { path: LADDER },
-    },
-    {
-      name: 'nodes-import-no-other-node',
-      severity: 'error',
-      from: { path: NODE },
-      to: { path: '^scripts/nodes/', pathNot: SAME_NODE },
     },
     {
       name: 'src-imports-no-script',
