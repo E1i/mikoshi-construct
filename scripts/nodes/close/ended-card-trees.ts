@@ -3,8 +3,9 @@ import type { ProcessCwds } from '../../ports/client/contract.js'
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { busDirOf } from '../../core/bus-path.js'
+import { busCardReads } from '../../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
-import { cardStatesAmong } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent } from '../../core/db.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM } from '../../core/events.js'
 import { TREE_LEFT } from '../../core/node.js'
@@ -174,7 +175,7 @@ export class EndedCardTrees {
   }
 
   private stateOf(cardId: number): string | null {
-    return cardStatesAmong(this.db, [cardId]).get(cardId) ?? null
+    return cardReadsOf(this.db, busCardReads(this.db)).cardStatesAmong([cardId]).get(cardId) ?? null
   }
 
   private ended(cardId: number): boolean {

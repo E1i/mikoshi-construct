@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
 
 export interface CardWithItsLine {
   id: number
@@ -82,7 +83,54 @@ export interface CardEventRow {
   data: Record<string, unknown> | null
 }
 
+export type EitherJournal = 'either'
+
+export interface CardEventsQuery {
+  types?: readonly string[]
+  card?: number
+  ids?: readonly number[]
+  legacy?: boolean | EitherJournal
+}
+
+export interface CardEvent {
+  id: number
+  type: string
+  data: Record<string, unknown> | null
+}
+
+export interface StandingStop {
+  id: number
+  payload: Record<string, unknown>
+}
+
+export interface ClosedWait {
+  id: string
+  event_id: number
+  type: string
+}
+
+export interface ClosedWaitAnswer {
+  id: string
+  answer: string | null
+}
+
+export interface AdmittedBody {
+  admission_event_id: number
+  touches: unknown[]
+  creates: unknown[]
+}
+
+export interface CardDependent {
+  id: number
+  text: string
+}
+
+export type EventsWhere = (alias: string, columns: string, condition: string) => string
+
 export interface CardEventReads {
+  eitherJournal: EitherJournal
+  events: (query: CardEventsQuery) => CardEvent[]
+  latest: (query: CardEventsQuery) => CardEvent | null
   lastLaneTurns: () => Map<number, string>
   waitIdsClosedByAnEvent: () => Set<unknown>
   decisionsOfWaitOpenings: (ids: readonly string[]) => Map<string, string | null>
@@ -108,6 +156,16 @@ export interface CardReads<Need extends string = string> {
   openCardWaits: () => OpenCardWait[]
   bodyLineOf: (cardId: number) => CardBodyLine | null
   cardsOfWho: (who: string) => CardOfWho[]
+  cardStatesAmong: (cardIds: readonly number[]) => Map<number, string | null>
+  stateEventsAmong: (state: string, cardIds: readonly number[]) => Map<number, number>
+  standingStopOf: (cardId: number) => StandingStop | null
+  closedWaitTextsOf: (cardId: number) => string[]
+  closedWaitsOfCard: (cardId: number) => ClosedWait[]
+  closedWaitAnswersOfCard: (cardId: number) => ClosedWaitAnswer[]
+  downgradeWaitOpenOn: (cardId: number) => boolean
+  openWaitPrsOf: (need: string) => Set<number>
+  admittedBodyOf: (cardId: number) => AdmittedBody | null
+  dependentsInStateOf: (cardId: number, state: string) => CardDependent[]
 }
 
 export const CARD_BODIES = 'card_bodies'
@@ -138,11 +196,11 @@ const OWNER_WAIT_ROWS = `SELECT id, state, need, card_id, pr FROM ${OWNER_WAITS}
 
 const WAIT_ROWS_AMONG = `${OWNER_WAIT_ROWS} WHERE id IN (SELECT value FROM json_each(?))`
 
-const OPEN_WAIT_ROWS_OF_THE_CARD = `${OWNER_WAIT_ROWS} WHERE card_id = ? AND state = '${OPEN_WAIT_STATE}' ORDER BY event_id`
+const WAIT_ROWS_OF_THE_CARD_IN_A_STATE = `SELECT id, state, need, card_id, pr, answer, event_id FROM ${OWNER_WAITS} WHERE card_id = ? AND state = ? ORDER BY event_id`
 
 const OPEN_WAITS_OF_CARDS = `SELECT id, need, card_id, opened_at, event_id FROM ${OWNER_WAITS} WHERE state = '${OPEN_WAIT_STATE}' AND card_id IS NOT NULL ORDER BY event_id`
 
-const BODY_LINE = `SELECT card_line, branch, lane FROM ${CARD_BODIES} WHERE card_id = ?`
+const BODY_OF_THE_CARD = `SELECT card_line, branch, lane, admission_event_id, touches, creates, text FROM ${CARD_BODIES} WHERE card_id = ?`
 
 const OPEN_DECISION_WAITS_OF_THE_CARD = `SELECT id, text FROM ${OWNER_WAITS} WHERE need = 'decision' AND state = '${OPEN_WAIT_STATE}' AND card_id = ? ORDER BY opened_at, id`
 
@@ -188,10 +246,14 @@ export function linkedPrs(db: DatabaseSync): Map<number, number> {
   return new Map(rows.map(row => [Number(row.card_id), Number(row.pr)]))
 }
 
+function cardsWhere(columns: string, condition?: string): string {
+  return `SELECT ${columns} FROM cards${condition === undefined ? '' : ` WHERE ${condition}`}`
+}
+
 export function stateEventsOfCardsIn(db: DatabaseSync, states: readonly string[]): Map<number, number> {
   if (states.length === 0)
     return new Map()
-  const rows = db.prepare(`SELECT card_id, event_id FROM cards WHERE state IN (${states.map(() => '?').join(', ')})`).all(...states) as { card_id: number, event_id: number }[]
+  const rows = db.prepare(cardsWhere('card_id, event_id', `state IN (${states.map(() => '?').join(', ')})`)).all(...states) as { card_id: number, event_id: number }[]
   return new Map(rows.map(row => [Number(row.card_id), Number(row.event_id)]))
 }
 
@@ -203,9 +265,15 @@ function lastHeartbeat(events: CardEventReads, card: number): LastHeartbeat | nu
   return { ts: row.ts, pr: row.pr, head: row.head, step: textField(payload, 'step'), session: textField(payload, 'session') }
 }
 
+type StoredOpenWait<Need extends string> = Omit<CardOwnerWait<Need>, 'lifter' | 'decision'>
+
+function storedOpenWaits<Need extends string>(db: DatabaseSync): StoredOpenWait<Need>[] {
+  return db.prepare(OPEN_OWNER_WAITS).all() as unknown as StoredOpenWait<Need>[]
+}
+
 function openOwnerWaits<Need extends string>(db: DatabaseSync, events: CardEventReads): CardOwnerWait<Need>[] {
   const closed = events.waitIdsClosedByAnEvent()
-  const open = (db.prepare(OPEN_OWNER_WAITS).all() as unknown as Omit<CardOwnerWait<Need>, 'lifter' | 'decision'>[]).filter(wait => !closed.has(wait.id))
+  const open = storedOpenWaits<Need>(db).filter(wait => !closed.has(wait.id))
   const decisions = events.decisionsOfWaitOpenings(open.map(wait => wait.id))
   return open.map((wait) => {
     const decision = decisions.get(wait.id) ?? null
@@ -222,7 +290,7 @@ function cardsAmong(db: DatabaseSync, cardIds: readonly number[]): Map<number, C
   return new Map(cardsWithTheirLines(db).flatMap(card => wanted.has(card.id) ? [[card.id, { state: card.state, pr: card.pr }] as const] : []))
 }
 
-function closedWaitIds(db: DatabaseSync): string[] {
+export function closedWaitIds(db: DatabaseSync): string[] {
   return (db.prepare(CLOSED_WAIT_IDS).all() as { id: string }[]).map(row => String(row.id))
 }
 
@@ -250,8 +318,45 @@ function ownerWaitOf(db: DatabaseSync, id: string): OwnerWaitRow | null {
   return waitRowsAmong(db, [id])[0] ?? null
 }
 
+interface StoredWaitOfTheCard extends StoredWaitRow {
+  answer: string | null
+  event_id: number
+}
+
+function waitsOfCardIn(db: DatabaseSync, cardId: number, state: string): StoredWaitOfTheCard[] {
+  return db.prepare(WAIT_ROWS_OF_THE_CARD_IN_A_STATE).all(cardId, state) as unknown as StoredWaitOfTheCard[]
+}
+
 function openWaitsOfCard(db: DatabaseSync, cardId: number): OwnerWaitRow[] {
-  return (db.prepare(OPEN_WAIT_ROWS_OF_THE_CARD).all(cardId) as unknown as StoredWaitRow[]).map(ownerWaitRowOf)
+  return waitsOfCardIn(db, cardId, OPEN_WAIT_STATE).map(ownerWaitRowOf)
+}
+
+function closedWaitAnswersOfCard(db: DatabaseSync, cardId: number): ClosedWaitAnswer[] {
+  return waitsOfCardIn(db, cardId, CLOSED_WAIT_STATE).map(wait => ({ id: String(wait.id), answer: textOrNull(wait.answer) }))
+}
+
+function closedWaitsOfCard(db: DatabaseSync, events: CardEventReads, cardId: number): ClosedWait[] {
+  const closed = waitsOfCardIn(db, cardId, CLOSED_WAIT_STATE).map(wait => ({ id: String(wait.id), event_id: Number(wait.event_id) }))
+  const types = new Map(events.events({ ids: closed.map(wait => wait.event_id), legacy: events.eitherJournal }).map(event => [event.id, event.type]))
+  return closed.flatMap((wait) => {
+    const type = types.get(wait.event_id)
+    return type === undefined ? [] : [{ ...wait, type }]
+  })
+}
+
+function downgradeWaitOpenOn(db: DatabaseSync, events: CardEventReads, cardId: number): boolean {
+  const asked = waitsOfCardIn(db, cardId, OPEN_WAIT_STATE).map(wait => Number(wait.event_id))
+  return events.events({ ids: asked, types: [CARD_WAITING], legacy: events.eitherJournal }).some(event => event.data?.reason === WITNESS_DOWNGRADE)
+}
+
+function closedWaitTextsOf(db: DatabaseSync, events: CardEventReads, cardId: number): string[] {
+  const closed = new Set(closedWaitIds(db))
+  return events.events({ types: [OWNER_WAIT_OPENED], card: cardId })
+    .flatMap(opened => closed.has(String(opened.data?.id)) && typeof opened.data?.text === 'string' ? [opened.data.text] : [])
+}
+
+function openWaitPrsOf(db: DatabaseSync, need: string): Set<number> {
+  return new Set(storedOpenWaits(db).flatMap(wait => wait.need === need && wait.pr !== null ? [Number(wait.pr)] : []))
 }
 
 function openWaitsWithACard(db: DatabaseSync): OpenCardWait[] {
@@ -276,9 +381,51 @@ function cardsOfWho(db: DatabaseSync, who: string): CardOfWho[] {
   return cardsWithTheirLines(db).flatMap(card => theirs.has(card.id) ? [{ id: card.id, state: card.state, pr: card.pr }] : [])
 }
 
+interface StoredBody {
+  card_line: unknown
+  branch: unknown
+  lane: unknown
+  admission_event_id: number
+  touches: unknown
+  creates: unknown
+  text: unknown
+}
+
+function bodyOf(db: DatabaseSync, cardId: number): StoredBody | undefined {
+  return db.prepare(BODY_OF_THE_CARD).get(cardId) as StoredBody | undefined
+}
+
 function bodyLineOf(db: DatabaseSync, cardId: number): CardBodyLine | null {
-  const row = db.prepare(BODY_LINE).get(cardId) as { card_line: unknown, branch: unknown, lane: unknown } | undefined
+  const row = bodyOf(db, cardId)
   return row === undefined ? null : { card_line: textOrNull(row.card_line), branch: textOrNull(row.branch), lane: textOrNull(row.lane) }
+}
+
+function admittedBodyOf(db: DatabaseSync, cardId: number): AdmittedBody | null {
+  const row = bodyOf(db, cardId)
+  return row === undefined ? null : { admission_event_id: Number(row.admission_event_id), touches: listOf(row.touches), creates: listOf(row.creates) }
+}
+
+function dependentsInStateOf(db: DatabaseSync, cardId: number, state: string): CardDependent[] {
+  const inState = new Set(cardsWithTheirLines(db).flatMap(card => card.state === state ? [card.id] : []))
+  return cardBodyLanes(db)
+    .filter(body => inState.has(body.card_id) && body.depends.includes(cardId))
+    .map(body => ({ id: body.card_id, text: String(bodyOf(db, body.card_id)?.text) }))
+}
+
+function cardStatesAmong(db: DatabaseSync, cardIds: readonly number[]): Map<number, string | null> {
+  return new Map([...cardsAmong(db, cardIds)].map(([card, { state }]) => [card, state]))
+}
+
+function stateEventsAmong(db: DatabaseSync, state: string, cardIds: readonly number[]): Map<number, number> {
+  const wanted = new Set(cardIds)
+  return new Map([...stateEventsOfCardsIn(db, [state])].filter(([card]) => wanted.has(card)))
+}
+
+const CARD_TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
+
+function standingStopOf(events: CardEventReads, cardId: number): StandingStop | null {
+  const turn = events.latest({ card: cardId, types: CARD_TURNS })
+  return turn === null || turn.type !== CARD_STOPPED ? null : { id: turn.id, payload: turn.data ?? {} }
 }
 
 function openDecisionWaitsOfCard(db: DatabaseSync, cardId: number): OpenDecisionWait[] {
@@ -305,5 +452,46 @@ export function cardReadsOf<Need extends string = string>(db: DatabaseSync, even
     openCardWaits: () => openCardWaits(db, events),
     bodyLineOf: cardId => bodyLineOf(db, cardId),
     cardsOfWho: who => cardsOfWho(db, who),
+    cardStatesAmong: cardIds => cardStatesAmong(db, cardIds),
+    stateEventsAmong: (state, cardIds) => stateEventsAmong(db, state, cardIds),
+    standingStopOf: cardId => standingStopOf(events, cardId),
+    closedWaitTextsOf: cardId => closedWaitTextsOf(db, events, cardId),
+    closedWaitsOfCard: cardId => closedWaitsOfCard(db, events, cardId),
+    closedWaitAnswersOfCard: cardId => closedWaitAnswersOfCard(db, cardId),
+    downgradeWaitOpenOn: cardId => downgradeWaitOpenOn(db, events, cardId),
+    openWaitPrsOf: need => openWaitPrsOf(db, need),
+    admittedBodyOf: cardId => admittedBodyOf(db, cardId),
+    dependentsInStateOf: (cardId, state) => dependentsInStateOf(db, cardId, state),
   }
+}
+
+export function aDowngradeWaitOpenOn(card: string, eventsWhere: EventsWhere): string {
+  const asked = eventsWhere('asked', '1', `asked.id = wait.event_id AND asked.type = '${CARD_WAITING}' AND json_extract(asked.payload, '$.reason') = '${WITNESS_DOWNGRADE}'`)
+  return `EXISTS (SELECT 1 FROM ${OWNER_WAITS} AS wait WHERE wait.card_id = ${card} AND wait.state = '${OPEN_WAIT_STATE}' AND EXISTS (${asked}))`
+}
+
+export function cardPriorityOf(card: string): string {
+  return `(SELECT body.priority FROM ${CARD_BODIES} AS body WHERE body.card_id = ${card})`
+}
+
+export function cardBodiesWhere(columns: string, condition: string): string {
+  return `
+  SELECT ${columns} FROM ${CARD_BODIES} AS body
+  WHERE ${condition}
+  ORDER BY body.card_id
+`
+}
+
+export function aCardInStates(card: string, states: readonly string[]): string {
+  return `EXISTS (${cardsWhere('1', `cards.card_id = ${card} AND cards.state IN (${states.map(state => `'${state}'`).join(', ')})`)})`
+}
+
+export function notACardOf(who: string): (card: string) => string {
+  return card => `NOT EXISTS (SELECT 1 FROM ${CARD_BODIES} AS body WHERE body.card_id = ${card} AND body.who = '${who}')`
+}
+
+export function latestQuestionStopsWithTheirCard(latestTurnOf: (card: string) => string, eventsWhere: EventsWhere): string {
+  const stops = eventsWhere('stop', '*', `stop.type = '${CARD_STOPPED}' AND stop.legacy = 0 AND stop.card_id IS NOT NULL
+    AND json_extract(stop.payload, '$.reason') = '${QUESTION_AGENT}' AND stop.id = ${latestTurnOf('stop.card_id')}`)
+  return `(${stops}) AS stop LEFT JOIN (${cardsWhere('card_id, pr')}) AS cards ON cards.card_id = stop.card_id`
 }
