@@ -10,9 +10,9 @@ import { appendEvent, BUS_DB_VARIABLE } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_MOVED, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
 import { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
-import { busCardAdmissions, busCardEvents, busHeldCards } from '../../intake/bus-intake.js'
+import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { busProjections, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardStatesOfTheBus, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 
 const NOW = new Date('2026-11-05T09:00:00.000Z')
@@ -56,7 +56,7 @@ function world(): World {
 }
 
 function admitted(w: World, id: number, text: string = body(id)): void {
-  const result = runAdmit({ file: path.join(w.root, `${id}.md`), body: text, dir: w.repo, dryRun: false, autoConfirm: true, events: busCardEvents(w.db), admissions: busCardAdmissions(w.db), cardStates: () => busHeldCards(w.db) }, () => NOW)
+  const result = runAdmit({ file: path.join(w.root, `${id}.md`), body: text, dir: w.repo, dryRun: false, autoConfirm: true, events: busCardEvents(w.db), admissions: busCardAdmissions(w.db), cardStates: () => cardStatesOfTheBus(w.db) }, () => NOW)
   expect(result.status).toBe('admitted')
   reduce(w.db, 'pending', busProjections())
 }

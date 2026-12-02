@@ -9,7 +9,7 @@ import { cardContract } from '../../intake/card-contract.js'
 import { busCardBodies } from '../../intake/parking-reads.js'
 import { busWidenedPaths, gitDepthSources } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
 import { mergeBench } from './merge-bench.js'
 
 const CARD = 1778
@@ -36,7 +36,7 @@ function admit(made: MergeBench, generation: string): void {
 }
 
 function widen(made: MergeBench): void {
-  const admission = cardContract(made.db, CARD)!.admissionEventId
+  const admission = cardContract(made.db, cardReadsOfTheBus(made.db), CARD)!.admissionEventId
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}`, payload: { paths: [WIDENED], admission, detail: 'in the concept of the card' }, legacy: false })
 }
 
@@ -89,7 +89,7 @@ describe('the review reads the scope the answer node widened', () => {
   it('a paths value that is not an array of strings widens nothing beyond its strings', () => {
     const made = bench()
     admit(made, 'first')
-    const admission = cardContract(made.db, CARD)!.admissionEventId
+    const admission = cardContract(made.db, cardReadsOfTheBus(made.db), CARD)!.admissionEventId
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}:scalar`, payload: { paths: 'scripts/nodes/merge/merge-executor.ts', admission, detail: 'a scalar' }, legacy: false })
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: 'worker:answer:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SCOPE_WIDENED}:${CARD}:${admission}:mixed`, payload: { paths: [WIDENED, 7, null], admission, detail: 'mixed' }, legacy: false })
 

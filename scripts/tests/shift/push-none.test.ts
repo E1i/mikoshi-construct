@@ -8,7 +8,6 @@ import { closedWaitIds } from '../../core/card-readings.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
-import { busHeldCards } from '../../intake/bus-intake.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
@@ -16,7 +15,7 @@ import { PrCloser, RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { ghNotePr } from '../../nodes/review/review-worker.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { GhBudgetWindow, ghPort } from '../../ports/gh.js'
-import { busContract, candidateRules, cardTransitions, planOfCard, requiredCheckAt, updateParts } from '../../supervisor/composition.js'
+import { busContract, candidateRules, cardStatesOfTheBus, cardTransitions, planOfCard, requiredCheckAt, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { benchOverlaps, liveBench, mainMovesPastEveryPr, mergeBench } from '../bus/merge-bench.js'
@@ -180,7 +179,7 @@ describe('push policy none', () => {
         writes.push(endpoint)
         throw new Error('written')
       }
-      const recutter = new RoundLimitRecutter({ db: made.db, gitHub: made.gitHub.client, post: record, patch: record, clock: made.clock.now, cardStates: () => busHeldCards(made.db), closedWaits: () => closedWaitIds(made.db), planOfCard, pushPolicy: () => policy })
+      const recutter = new RoundLimitRecutter({ db: made.db, gitHub: made.gitHub.client, post: record, patch: record, clock: made.clock.now, cardStates: () => cardStatesOfTheBus(made.db), closedWaits: () => closedWaitIds(made.db), planOfCard, pushPolicy: () => policy })
       const outcome = recutter.recut({ cardId: 1080, pr: 980, head: sha('a'), findings: [] })
 
       expect(writes).toEqual([])

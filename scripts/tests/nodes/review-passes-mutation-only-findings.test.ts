@@ -13,7 +13,7 @@ import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
 import { PR_BODY_NOTES_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { mutationOnlyFindings, TAIL_ACTOR, TAIL_PRIORITY } from '../../nodes/review/tail-card.js'
-import { cardStatesOfTheBus } from '../../supervisor/composition.js'
+import { cardReadsOfTheBus, cardStatesOfTheBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench } from '../bus/merge-bench.js'
@@ -76,7 +76,7 @@ describe('a review whose findings are only surviving mutations and pull request 
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0])
     bench.tick()
-    const card = cardContract(bench.db, tails[0]!)
+    const card = cardContract(bench.db, cardReadsOfTheBus(bench.db), tails[0]!)
     expect(card).toMatchObject({ id: LATEST_ON_GITHUB + 1, priority: TAIL_PRIORITY, depends: [CARD] })
     expect(card!.text).toContain(`\n- ${MUTATION}\n`)
     expect(card!.text).not.toContain(BODY_NOTE)

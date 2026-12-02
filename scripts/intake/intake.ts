@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardEvent } from '../../src/card/grammar.js'
+import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { LadderRunPort } from '../../src/commands/run-record.js'
 import type { BusPorts } from '../../src/program.js'
 import type { RecomputeFigures, RecomputeLedger, TableOrder } from '../nodes/merge/weights-drift.js'
@@ -20,9 +21,12 @@ import { resolveTheme } from '../../src/ui/theme.js'
 import { RECOMPUTE_DRIFTED_SHARE, WEIGHTS_PATH } from '../ci/weights-law.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, ForeignBusRefused } from '../core/bus-path.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { appendCardEvent, laid } from '../core/card-bodies.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, defaultBusPath, inTransaction, openBus } from '../core/db.js'
+import { cardIdsInEvents } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, LADDER_RUN, PR_OPENED } from '../core/events.js'
 import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
@@ -70,6 +74,10 @@ export function weightsTableOrder(gitHub: GitHub, head: string): TableOrder {
   if (compared.status === 200 && BEFORE_CHANGE.has(status))
     return { kind: 'behind', change }
   return { kind: 'unread', why: `GitHub answered ${compared.status} with status ${String(status)} to the comparison of ${head} with ${change}, the last change of ${WEIGHTS_PATH}` }
+}
+
+function heldCardsOf(db: DatabaseSync): CardsOfTheBus {
+  return busHeldCards(db, { cards: cardReadsOf(db, busCardReads(db)), cardIdsInEvents: () => cardIdsInEvents(db) })
 }
 
 function recomputeSlug(run: number): string {
@@ -137,7 +145,7 @@ export class BusWeightsRecompute implements RecomputeLedger {
     const card = this.read.slice(CARD_ADMITTED, [], 'last')[0]?.card ?? null
     if (card === null)
       return null
-    const state = busHeldCards(this.parts.db).get(String(card))
+    const state = heldCardsOf(this.parts.db).get(String(card))
     return state !== undefined && ENDED_CARD_STATES.has(state) ? null : card
   }
 
@@ -145,7 +153,7 @@ export class BusWeightsRecompute implements RecomputeLedger {
     const onGitHub = latestGitHubNumber(this.parts.gitHub)
     const { db } = this.parts
     return inTransaction(db, () => {
-      const [id] = nextCardNumbers(busHeldCards(db), [this.latestPrInTheBus(), onGitHub], 1)
+      const [id] = nextCardNumbers(heldCardsOf(db), [this.latestPrInTheBus(), onGitHub], 1)
       const text = recomputeCardText(id!, figures)
       this.parts.hand(id!, WEIGHTS_PATH, table)
       const at = this.parts.clock()
@@ -165,7 +173,7 @@ export class BusWeightsRecompute implements RecomputeLedger {
 }
 
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
-  return { cardEvents: busCardEvents(db, session, release, declarationsRoot), cardStates: () => busHeldCards(db), cardHistory: () => busCardHistory(db), cardAdmissions: busCardAdmissions(db), decisions: new BusDecisions(db), cardWaits: launchWaitsOf(db) }
+  return { cardEvents: busCardEvents(db, session, release, declarationsRoot), cardStates: () => heldCardsOf(db), cardHistory: () => busCardHistory(db), cardAdmissions: busCardAdmissions(db), decisions: new BusDecisions(db), cardWaits: launchWaitsOf(db) }
 }
 
 export async function runBusIntake(db: DatabaseSync, argv: readonly string[], session?: string, declarationsRoot?: string): Promise<void> {

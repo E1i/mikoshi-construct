@@ -9,6 +9,7 @@ import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { appendEvent } from '../../core/db.js'
+import { cardIdsInEvents } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, REVIEW_RECORDED } from '../../core/events.js'
 import { busHeldCards } from '../../intake/bus-intake.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -17,7 +18,7 @@ import { busUnstartedTails } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
 import { nextTailNumber, SUPERSEDED_TARGET, TAIL_ACTOR, TAIL_PRIORITY, TAIL_SOURCE, tailBodySha, tailCardText, tailParentOf, tailTextSha, tailTouches } from '../../nodes/review/tail-card.js'
-import { cardStatesOfTheBus } from '../../supervisor/composition.js'
+import { cardReadsOfTheBus, cardStatesOfTheBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench } from '../bus/merge-bench.js'
@@ -86,7 +87,7 @@ describe('a review whose every finding is a surviving mutation', () => {
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0]!.card_id)
     bench.tick()
-    const tail = cardContract(bench.db, tails[0]!.card_id)
+    const tail = cardContract(bench.db, cardReadsOfTheBus(bench.db), tails[0]!.card_id)
     expect(tail).toMatchObject({ id: LATEST_ON_GITHUB + 1, kind: 'implement', priority: TAIL_PRIORITY, depends: [CARD], blocks: [], decision: 'auto', contour: 'cheap', touches: tailTouches({ touches: [...TOUCHES_OF_RISK[risk]] }) })
     expect(tail!.text).toContain(`\n- ${MUTATION}\n`)
     expect(tail!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
@@ -112,7 +113,7 @@ describe('a pass the reviewer itself returned', () => {
     expect(tails).toHaveLength(1)
     expect(tailCard).toBe(tails[0]!.card_id)
     bench.tick()
-    const tail = cardContract(bench.db, tails[0]!.card_id)
+    const tail = cardContract(bench.db, cardReadsOfTheBus(bench.db), tails[0]!.card_id)
     expect(tail).toMatchObject({ id: LATEST_ON_GITHUB + 1, priority: TAIL_PRIORITY, touches: tailTouches({ touches: [...TOUCHES_OF_RISK.R4] }) })
     expect(tail!.text).toContain(`\n- ${MUTATION}\n`)
     expect(tail!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
@@ -192,7 +193,7 @@ describe('a later pass on the same parent card', () => {
     expect(dropped.map(row => row.card_id)).toEqual([earlier])
     expect(JSON.parse(dropped[0]!.payload)).toMatchObject({ to: SUPERSEDED_TARGET, reason: expect.stringContaining(`#${later}`) })
     bench.tick()
-    expect(cardContract(bench.db, later)!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
+    expect(cardContract(bench.db, cardReadsOfTheBus(bench.db), later)!.text).toContain(`\n- ${SECOND_MUTATION}\n`)
   })
 
   it('a later pass with no findings drops the earlier tail of that parent', async () => {
@@ -292,7 +293,7 @@ describe('the tail card', () => {
     const HELD = LATEST_ON_GITHUB + 1
     appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: HELD, ts: bench.clock.now().toISOString(), dedupeKey: `${CARD_ADMITTED}:held`, payload: { depends: [] } })
     bench.tick()
-    expect(cardStatesOfTheBus(bench.db)).toEqual(busHeldCards(bench.db))
+    expect(cardStatesOfTheBus(bench.db)).toEqual(busHeldCards(bench.db, { cards: cardReadsOfTheBus(bench.db), cardIdsInEvents: () => cardIdsInEvents(bench.db) }))
     expect(cardStatesOfTheBus(bench.db).has(String(HELD))).toBe(true)
     expect(busTail(bench).file(tail)).toBe(HELD + 1)
   })

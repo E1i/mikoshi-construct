@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusLease, BusNeedsUpdate, BusQuestionOpen, BusTaskContract } from '../../core/bus-contract.js'
+import type { CardContractReads, CardFields } from '../../intake/card-contract.js'
 import type { AllowedRule, AuthorityRule, MergeFacts, PatchedFile } from '../../policy/policy.js'
 import type { CompositionRecord } from '../../policy/touch-scope.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
@@ -40,6 +41,7 @@ const WAIT_REASONS: ReadonlySet<MergeTechnicalReason> = new Set(['version_pr_ope
 
 export type MainOverlap = (pr: readonly string[], main: readonly string[]) => boolean
 const WITHDRAWN_ON_THE_BODY: ReadonlySet<AuthorityRule> = new Set(['decision_unread', 'no_matrix_count_line'])
+const MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }
 const FILES_PAGE = 100
 const REPO = 'repos/{owner}/{repo}'
 
@@ -161,12 +163,16 @@ export class MergeExecutor {
     return this.parts.clock().toISOString()
   }
 
+  private cardOf(cardId: number): CardFields | null {
+    return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)
+  }
+
   merge(lease: Lease): MergeOutcome {
     try {
       this.parts.bus.assertHeld(this.parts.db, lease)
       if (this.parts.pushPolicy?.() === 'none')
         return this.denied(lease, { kind: 'technical', reason: KEPT_BY_PUSH_POLICY, detail: `push policy none: the bus does not merge #${lease.pr}` })
-      const foreign = notMine(cardContract(this.parts.db, lease.cardId), 'merge')
+      const foreign = notMine(this.cardOf(lease.cardId), 'merge')
       if (foreign !== null)
         return this.denied(lease, { kind: 'technical', reason: NOT_MINE, detail: foreign })
       this.askForAllowLive()
@@ -260,7 +266,7 @@ export class MergeExecutor {
   }
 
   private outsideTouches(lease: Lease, patched: readonly PatchedFile[]): MergeDenial | null {
-    const card = cardContract(this.parts.db, lease.cardId)
+    const card = this.cardOf(lease.cardId)
     if (card === null)
       return null
     const widened = this.parts.bus.widenedOnTheAdmission(this.parts.db, lease.cardId, card.admissionEventId)
@@ -421,7 +427,7 @@ export class MergeExecutor {
   }
 
   private cardNamesTheVersionPr(lease: Lease, versionPr: number | undefined): boolean {
-    const text = cardContract(this.parts.db, lease.cardId)?.text
+    const text = this.cardOf(lease.cardId)?.text
     return versionPr !== undefined && text !== undefined && new RegExp(`\\bPR #${versionPr}(?!\\d)`).test(text)
   }
 
