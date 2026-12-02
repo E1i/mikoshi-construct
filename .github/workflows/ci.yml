@@ -61,6 +61,13 @@
 # required drops from its needs only the jobs the lane skips by design, and only while they were
 # skipped; a failure or a cancel on any lane stays red. Release starts on the CI run's success.
 #
+# Every job sets pnpm and Node up with a bounded retry. A runner whose pnpm self-installer hung for six
+# minutes, after which setup-node's cache: pnpm failed 'Could not get pnpm cache folder path' and no test
+# ran, turned the gate red on a change that broke nothing. So the first pnpm/action-setup is cut off after
+# one minute and may fail, a second one runs when it did; setup-node may fail too, and when it did, pnpm is
+# installed once more and setup-node runs again. Only the second attempt of either can fail the job.
+# scripts/tests/ci/pnpm-setup-resilient.test.ts holds every job to that shape.
+#
 # Each acceptance leg installs the publishable tarball into a directory outside the repository and runs
 # the installed binary. That is what publishing ships: the externals tsup leaves out of dist/cli.js must
 # resolve from the installed package's own dependencies, `files` must carry templates/ or the first
@@ -98,8 +105,26 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -177,8 +202,26 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -202,8 +245,26 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -222,8 +283,26 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -249,8 +328,26 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -273,8 +370,26 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -289,8 +404,26 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -316,8 +449,26 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -333,8 +484,26 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -357,8 +526,26 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -381,8 +568,26 @@ jobs:
       matrix: ${{ fromJSON(needs.changes.outputs.acceptance) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version: ${{ matrix.node }}
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
@@ -453,8 +658,26 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - id: pnpm
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 1
+        continue-on-error: true
+      - if: steps.pnpm.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - id: node
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.node.outcome != 'success'
+        uses: pnpm/action-setup@v6
+        timeout-minutes: 2
+      - if: steps.node.outcome != 'success'
+        uses: actions/setup-node@v7
+        timeout-minutes: 2
         with:
           node-version-file: .nvmrc
           cache: pnpm
