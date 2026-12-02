@@ -61,21 +61,23 @@ export interface CardReads {
   openOwnerWaits: () => CardOwnerWait[]
 }
 
+export const CARD_BODIES = 'card_bodies'
+const OWNER_WAITS = 'owner_waits'
 const OPEN_WAIT_STATE = 'open'
 
 const CARDS_WITH_THEIR_LINES = `
   SELECT cards.card_id AS id, cards.state, cards.pr, body.card_line AS line, body.card_id IS NOT NULL AS body, cards.event_id
-  FROM cards LEFT JOIN card_bodies AS body ON body.card_id = cards.card_id
+  FROM cards LEFT JOIN ${CARD_BODIES} AS body ON body.card_id = cards.card_id
   ORDER BY cards.card_id
 `
 
-const BODY_LANES = 'SELECT card_id, lane, who, priority, depends FROM card_bodies ORDER BY card_id'
+const BODY_LANES = `SELECT card_id, lane, who, priority, depends FROM ${CARD_BODIES} ORDER BY card_id`
 
 const LINKED_PRS = 'SELECT card_id, pr FROM cards WHERE pr IS NOT NULL'
 
 const OPEN_OWNER_WAITS = `
   SELECT id, need, text, command, card_id AS card, pr, opened_at AS since
-  FROM owner_waits
+  FROM ${OWNER_WAITS}
   WHERE state = '${OPEN_WAIT_STATE}'
   ORDER BY CAST(substr(id, 2) AS INTEGER), id
 `
@@ -100,12 +102,12 @@ function textField(payload: Record<string, unknown>, key: string): string | null
   return typeof value === 'string' ? value : null
 }
 
-function cardsWithTheirLines(db: DatabaseSync): CardWithItsLine[] {
+export function cardsWithTheirLines(db: DatabaseSync): CardWithItsLine[] {
   const rows = db.prepare(CARDS_WITH_THEIR_LINES).all() as { id: number, state: unknown, pr: unknown, line: unknown, body: number, event_id: number }[]
   return rows.map(row => ({ id: Number(row.id), state: textOrNull(row.state), pr: numberOrNull(row.pr), line: textOrNull(row.line), body: Boolean(row.body), event_id: Number(row.event_id) }))
 }
 
-function cardBodyLanes(db: DatabaseSync): CardBodyLane[] {
+export function cardBodyLanes(db: DatabaseSync): CardBodyLane[] {
   const rows = db.prepare(BODY_LANES).all() as { card_id: number, lane: unknown, who: unknown, priority: unknown, depends: unknown }[]
   return rows.map(row => ({ card_id: Number(row.card_id), lane: textOrNull(row.lane), who: textOrNull(row.who), priority: textOrNull(row.priority), depends: listOf(row.depends) }))
 }
@@ -117,12 +119,12 @@ function lanesOfCards(db: DatabaseSync, events: CardEventReads): Map<number, str
   return lanes
 }
 
-function linkedPrs(db: DatabaseSync): Map<number, number> {
+export function linkedPrs(db: DatabaseSync): Map<number, number> {
   const rows = db.prepare(LINKED_PRS).all() as { card_id: number, pr: number }[]
   return new Map(rows.map(row => [Number(row.card_id), Number(row.pr)]))
 }
 
-function stateEventsOfCardsIn(db: DatabaseSync, states: readonly string[]): Map<number, number> {
+export function stateEventsOfCardsIn(db: DatabaseSync, states: readonly string[]): Map<number, number> {
   if (states.length === 0)
     return new Map()
   const rows = db.prepare(`SELECT card_id, event_id FROM cards WHERE state IN (${states.map(() => '?').join(', ')})`).all(...states) as { card_id: number, event_id: number }[]
