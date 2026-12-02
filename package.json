@@ -43,6 +43,7 @@
   "scripts": {
     "approve": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ladder/approve.ts",
     "board": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/board-page.ts",
+    "board:bench": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/board-page/bench.ts",
     "build": "tsup",
     "bus:agent": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/supervisor/launchd/install.ts",
     "bus:answer": "node --import tsx scripts/nodes/answer/answer-worker.ts",
@@ -137,6 +138,7 @@
   "scriptsOutsideTheHarness": {
     "approve": "lists the owner's approval queue and writes or revokes an approval when run by hand; its own tests are its gate",
     "board": "a read-only print of the factory board from the cards, prs and tasks projections of bus.db, not a verdict on a change",
+    "board:bench": "a by-hand measure of the board build, plans full and cards, on a temporary copy of bus.snapshot.db; --against compares the p95 of an earlier run, and scripts/tests/cli/board-bench.test.ts is its gate",
     "build": "produces the package, the bundled CLI and the factory built file by file, rather than judging it; tests/package-factory.test.ts packs and starts what it builds",
     "bus:agent": "renders the owner's launchd agent and prints its diff when run by hand, and replaces and reloads it only with --apply; its own tests, on a launchctl stub, are its gate",
     "bus:answer": "the answer worker over bus.db, switched off unless started by hand with --on; its own tests are its gate",

@@ -182,8 +182,8 @@ describe('the overhead the board reads from the bus', () => {
     try {
       expect(plannedStallLines(db, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
       const reading = overheadReadingOf(db, now)
-      expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, pipelineMs: 2_400_000, totalMs: 3_600_000, endedAt: null }])
-      expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, workMs: 1_500_000, pipelineMs: 300_000, totalMs: 3_600_000 }])
+      expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, gatesMs: 600_000, reviewMs: 900_000, answerMs: 0, waitMs: 600_000, ciMs: 300_000, pipelineMs: 2_400_000, totalMs: 3_600_000, endedAt: null }])
+      expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, normMs: 900_000, workMs: 1_500_000, gatesMs: 300_000, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 300_000, totalMs: 3_600_000 }])
       expect(overheadBusFacts(db, now).overhead).toEqual(reading)
     }
     finally {
