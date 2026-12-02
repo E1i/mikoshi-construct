@@ -58,6 +58,24 @@ describe('launch composition model', () => {
     expect(edges.filter(edge => READERS.includes(pathOf.get(edge.from) ?? ''))).toEqual([])
     const into = edges.filter(edge => READERS.includes(pathOf.get(edge.to) ?? ''))
     expect(into.map(edge => [pathOf.get(edge.from), edge.kind])).toEqual(into.map(() => [LAUNCH_NODE, 'wires']))
+    expect([...new Set(into.map(edge => pathOf.get(edge.to)))].sort()).toEqual([...READERS].sort())
+  })
+
+  it('stopWithoutPullRequest stops only the questions it cannot retry, relaunch or continue', () => {
+    const model = launchModel()
+    const pathOf = pathsById()
+    const routesTo = (target: string): string[] => model.edges
+      .filter(edge => edge.kind === 'route' && pathOf.get(edge.from) === LAUNCH_NODE && edge.to === target)
+      .map(edge => edge.label ?? '')
+    const hasRoute = (target: string, ...parts: string[]): boolean =>
+      routesTo(target).some(label => parts.every(part => label.includes(part)))
+    expect(hasRoute('waiting', 'retryUnderLoad', 'machine overloaded')).toBe(true)
+    expect(hasRoute('treepr', 'retryUnderLoad')).toBe(true)
+    expect(hasRoute('starter', 'retryUnderLoad', 'continueSession')).toBe(true)
+    expect(hasRoute('starter', 'relaunchOnItsTree', 'SESSION_DEATH_CAP')).toBe(true)
+    expect(hasRoute('starter', 'lacks its packages', 'continueSession', 'MAX_RESTARTS')).toBe(true)
+    expect(hasRoute('stopped', 'stopOnQuestions')).toBe(true)
+    expect(routesTo('stopped').some(label => /owner question/.test(label))).toBe(false)
   })
 
   it('the routes out of the LaunchNode name every branch of stopEnded', () => {

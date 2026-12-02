@@ -28,9 +28,17 @@ description: >-
   ladder card is never continued. A probe whose report names its result closes in `card.verified`
   (`closeProbeByReport`) with no pull request. A cheap session that ended at the Eddies warn
   (`publishAtEddiesWarn`) or left a commit (`publishACommit`) gets its pull request from its own tree through
-  `scripts/nodes/launch/tree-pr.ts`. An owner question, a missing report, a git refusal, a session with no
-  result, or a `tree-pr` that opened no pull request stops the card in `card.stopped`. Each card keeps its own
-  tree, its own branch and its own pull request.
+  `scripts/nodes/launch/tree-pr.ts`. A missing report, a git refusal or a session with no result stops the
+  card in `card.stopped`. A session that ended with no pull request, or with a stop at the context line or
+  a handoff, goes through `stopWithoutPullRequest`, which stops only some of them: questions that are all
+  timeouts under load go to `retryUnderLoad`, which holds the card in `card.waiting` as machine overloaded,
+  gives a cheap card its pull request through `tree-pr`, and otherwise continues it through `continueSession`;
+  a prepush that timed out over green witnesses goes to `relaunchOnItsTree`, which readmits the launch task
+  on the tree the card holds, up to `SESSION_DEATH_CAP` times; a question asked from a tree whose lockfile
+  names packages the tree lacks is continued through `continueSession` while `MAX_RESTARTS` is not used up.
+  Any other question stops the card in `card.stopped` with an owner wait (`stopOnQuestions`), and a session
+  with no question and no pull request stops there too. Each card keeps its own tree, its own branch and its
+  own pull request.
   This is the flow as the code runs it: a continued session reopens the same card in the same tree, and no
   continuation moves a session to another card. The picker and LaunchNode decision of #2645 and the resume
   into the next tree of #2526 change this model together with their code.
@@ -60,13 +68,13 @@ nodes:
     path: scripts/nodes/launch/launch-worker.ts
     boundary: decide
   - id: waiting
-    label: card.waiting · usage limit until its reset · a ladder step waits for its brief approval
+    label: card.waiting · usage limit until its reset · a ladder step waits for its brief approval · machine overloaded
     boundary: decide
   - id: verified
     label: card.verified · a probe closes on its report, no pull request
     boundary: decide
   - id: stopped
-    label: 'card.stopped · owner question, missing report, git denied, no result, MAX_RESTARTS used, continuation refused'
+    label: 'card.stopped · stopOnQuestions with an owner wait, missing report, git denied, no result, no pull request, MAX_RESTARTS used, continuation refused'
     boundary: decide
   - id: continuation
     label: 'continuation · reachedContextLine, stoppedOnSpend, reportedQuestions, reportedStopReason, builtHandoff, MAX_RESTARTS'
@@ -115,4 +123,10 @@ edges:
   - {from: node, to: waiting, kind: route, label: waitForApproval · a ladder step with a result}
   - {from: node, to: verified, kind: route, label: closeProbeByReport · a probe with its report}
   - {from: node, to: treepr, kind: route, label: publishAtEddiesWarn or publishACommit · cheap}
-  - {from: node, to: stopped, kind: route, label: 'owner question, missing report, git denied, no result, MAX_RESTARTS used, continuation refused, or tree-pr opened none'}
+  - {from: node, to: waiting, kind: route, label: retryUnderLoad · every question a timeout under load · machine overloaded}
+  - {from: node, to: treepr, kind: route, label: retryUnderLoad · cheap · tree-pr from its own tree}
+  - {from: node, to: starter, kind: route, label: 'retryUnderLoad · no pull request opened → continueSession → continueFrom, same card, same tree'}
+  - {from: node, to: starter, kind: route, label: 'relaunchOnItsTree · prepush timed out over green witnesses · readmitted on its tree, up to SESSION_DEATH_CAP'}
+  - {from: node, to: starter, kind: route, label: 'a question from a tree that lacks its packages · MAX_RESTARTS left → continueSession → continueFrom, same card, same tree'}
+  - {from: node, to: stopped, kind: route, label: 'stopOnQuestions · any other question, with an owner wait'}
+  - {from: node, to: stopped, kind: route, label: 'missing report, git denied, no result, no pull request, MAX_RESTARTS used, continuation refused'}
