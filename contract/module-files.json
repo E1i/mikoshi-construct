@@ -1434,7 +1434,7 @@
     "declarations/contention/bus-restart.json",
     "declarations/entries/busAdmissions.json",
     "declarations/entries/busCardAutomaton.json",
-    "declarations/entries/busCardReadings.json",
+    "declarations/entries/busCardReads.json",
     "declarations/entries/busCloseExecutor.json",
     "declarations/entries/busComposition.json",
     "declarations/entries/busDatabase.json",
