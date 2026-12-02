@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { CommandResult, GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
+import type { WorkflowRun } from './ci-rerun-runs.js'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { appendEvent } from '../../core/db.js'
@@ -8,14 +9,13 @@ import { messageOf } from '../../core/errors.js'
 import { COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED } from '../../core/events.js'
 import { cardPrPolicy } from '../../policy/policy.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
+import { runsToRerun } from './ci-rerun-runs.js'
 import { readPullOf } from './pr-close.js'
 
 export const RERUN_COMMAND = 'rerun'
 export const BODY_COMMAND = 'body'
 const REPO = 'repos/{owner}/{repo}'
 const RERUN_ACCEPTED = 201
-const FIRST_ATTEMPT = 1
-const FAILED = 'failure'
 
 export interface ActionOutcome {
   done: boolean
@@ -39,12 +39,6 @@ type Prepared<W>
   = | { kind: 'denied', rule: string, detail: string }
     | { kind: 'failed', detail: string }
     | { kind: 'ready', write: W, detail: string }
-
-interface WorkflowRun {
-  id?: unknown
-  conclusion?: unknown
-  run_attempt?: unknown
-}
 
 export interface CardPrWriteParts {
   db: DatabaseSync
@@ -137,14 +131,12 @@ export class CiRerunner extends CardPrWrite<null, number[]> {
     const response = this.parts.gitHub(runsOnHeadEndpoint(pull.head))
     if (response.status !== 200)
       return { kind: 'failed', detail: `GitHub answered ${response.status} to the read of the runs on ${pull.head}${answerMessage(response)}` }
-    const runs = ((response.body as { workflow_runs?: WorkflowRun[] } | null)?.workflow_runs ?? []).filter(run => run.conclusion === FAILED)
-    if (runs.length === 0)
-      return { kind: 'denied', rule: 'no_failed_run', detail: `no run on the head ${pull.head} of PR #${pull.pr} failed, so nothing is re-run` }
-    const rerun = runs.find(run => Number(run.run_attempt ?? FIRST_ATTEMPT) > FIRST_ATTEMPT)
-    if (rerun !== undefined)
-      return { kind: 'denied', rule: 'already_rerun', detail: `run ${String(rerun.id)} on the head ${pull.head} of PR #${pull.pr} is at attempt ${String(rerun.run_attempt)}; a second re-run is the owner's` }
-    const ids = runs.map(run => Number(run.id))
-    return { kind: 'ready', write: ids, detail: `the failed runs ${ids.join(', ')} on the head ${pull.head} of PR #${pull.pr}, each at its first attempt` }
+    const chosen = runsToRerun((response.body as { workflow_runs?: WorkflowRun[] } | null)?.workflow_runs ?? [])
+    if (chosen.kind === 'none')
+      return { kind: 'denied', rule: 'no_failed_run', detail: `no run on the head ${pull.head} of PR #${pull.pr} failed or was cancelled with nothing newer of its workflow going, so nothing is re-run` }
+    if (chosen.kind === 'again')
+      return { kind: 'denied', rule: 'already_rerun', detail: `run ${String(chosen.run.id)} on the head ${pull.head} of PR #${pull.pr} is at attempt ${String(chosen.run.run_attempt)}; a second re-run is the owner's` }
+    return { kind: 'ready', write: chosen.ids, detail: `the failed or cancelled runs ${chosen.ids.join(', ')} on the head ${pull.head} of PR #${pull.pr}, each at its first attempt` }
   }
 
   protected write(pull: CardPull, ids: number[]): Written {
