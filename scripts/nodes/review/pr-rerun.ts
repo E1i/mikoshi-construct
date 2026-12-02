@@ -16,6 +16,8 @@ const REPO = 'repos/{owner}/{repo}'
 const RERUN_ACCEPTED = 201
 const FIRST_ATTEMPT = 1
 const FAILED = 'failure'
+const CANCELLED = 'cancelled'
+const COMPLETED = 'completed'
 
 export interface ActionOutcome {
   done: boolean
@@ -44,6 +46,14 @@ interface WorkflowRun {
   id?: unknown
   conclusion?: unknown
   run_attempt?: unknown
+  status?: unknown
+  workflow_id?: unknown
+}
+
+function rerunnable(run: WorkflowRun, onHead: WorkflowRun[]): boolean {
+  if (run.conclusion === FAILED)
+    return true
+  return run.conclusion === CANCELLED && !onHead.some(other => other.workflow_id === run.workflow_id && other.status !== COMPLETED)
 }
 
 export interface CardPrWriteParts {
@@ -137,14 +147,15 @@ export class CiRerunner extends CardPrWrite<null, number[]> {
     const response = this.parts.gitHub(runsOnHeadEndpoint(pull.head))
     if (response.status !== 200)
       return { kind: 'failed', detail: `GitHub answered ${response.status} to the read of the runs on ${pull.head}${answerMessage(response)}` }
-    const runs = ((response.body as { workflow_runs?: WorkflowRun[] } | null)?.workflow_runs ?? []).filter(run => run.conclusion === FAILED)
+    const onHead = (response.body as { workflow_runs?: WorkflowRun[] } | null)?.workflow_runs ?? []
+    const runs = onHead.filter(run => rerunnable(run, onHead))
     if (runs.length === 0)
-      return { kind: 'denied', rule: 'no_failed_run', detail: `no run on the head ${pull.head} of PR #${pull.pr} failed, so nothing is re-run` }
+      return { kind: 'denied', rule: 'no_failed_run', detail: `no run on the head ${pull.head} of PR #${pull.pr} failed or was cancelled with nothing newer of its workflow going, so nothing is re-run` }
     const rerun = runs.find(run => Number(run.run_attempt ?? FIRST_ATTEMPT) > FIRST_ATTEMPT)
     if (rerun !== undefined)
       return { kind: 'denied', rule: 'already_rerun', detail: `run ${String(rerun.id)} on the head ${pull.head} of PR #${pull.pr} is at attempt ${String(rerun.run_attempt)}; a second re-run is the owner's` }
     const ids = runs.map(run => Number(run.id))
-    return { kind: 'ready', write: ids, detail: `the failed runs ${ids.join(', ')} on the head ${pull.head} of PR #${pull.pr}, each at its first attempt` }
+    return { kind: 'ready', write: ids, detail: `the failed or cancelled runs ${ids.join(', ')} on the head ${pull.head} of PR #${pull.pr}, each at its first attempt` }
   }
 
   protected write(pull: CardPull, ids: number[]): Written {
