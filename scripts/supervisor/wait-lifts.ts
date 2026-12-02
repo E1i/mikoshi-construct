@@ -2,8 +2,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { WaitLift, WaitLiftKind } from '../core/db.js'
 import type { EventRow } from '../core/events-query.js'
 import type { QueuedTask } from '../core/queue.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { liftableHolds, outsideTouchesLift, releaseHoldAndQueueAgain } from '../core/card-hold.js'
-import { closedWaitIds } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { closeOwnerWait, currentHeadOf, headPassed, inTransaction, isWaitLift, mergeOfPr } from '../core/db.js'
 import { events } from '../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED } from '../core/events.js'
@@ -58,7 +59,7 @@ function isMergeWait(event: EventRow): boolean {
 }
 
 function closedWaits(db: DatabaseSync): Set<unknown> {
-  return new Set<unknown>([...events(db, { types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id), ...closedWaitIds(db)])
+  return new Set<unknown>([...events(db, { types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id), ...cardReadsOf(db, busCardReads(db)).closedWaitIds()])
 }
 
 export interface MergeAsk {

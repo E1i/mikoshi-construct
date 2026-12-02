@@ -37,6 +37,16 @@ export interface CardOwnerWait<Need extends string = string> {
   decision: string | null
 }
 
+export interface CardOfStop {
+  state: string | null
+  pr: number | null
+}
+
+export interface OpenDecisionWait {
+  id: string
+  text: string
+}
+
 export interface CardEventRow {
   ts: string
   pr: number | null
@@ -59,11 +69,18 @@ export interface CardReads<Need extends string = string> {
   stateEventsOfCardsIn: (states: readonly string[]) => Map<number, number>
   lastHeartbeat: (card: number) => LastHeartbeat | null
   openOwnerWaits: () => CardOwnerWait<Need>[]
+  cardsWithAState: () => Map<number, string>
+  cardsAmong: (cardIds: readonly number[]) => Map<number, CardOfStop>
+  closedWaitIds: () => string[]
+  waitStatesAmong: (ids: readonly string[]) => Map<string, string>
+  openWaitEventsByCard: () => Map<number, number[]>
+  openDecisionWaitsOfCard: (cardId: number) => OpenDecisionWait[]
 }
 
 export const CARD_BODIES = 'card_bodies'
 const OWNER_WAITS = 'owner_waits'
 const OPEN_WAIT_STATE = 'open'
+const CLOSED_WAIT_STATE = 'closed'
 
 const CARDS_WITH_THEIR_LINES = `
   SELECT cards.card_id AS id, cards.state, cards.pr, body.card_line AS line, body.card_id IS NOT NULL AS body, cards.event_id
@@ -81,6 +98,14 @@ const OPEN_OWNER_WAITS = `
   WHERE state = '${OPEN_WAIT_STATE}'
   ORDER BY CAST(substr(id, 2) AS INTEGER), id
 `
+
+const CLOSED_WAIT_IDS = `SELECT id FROM ${OWNER_WAITS} WHERE state = '${CLOSED_WAIT_STATE}' ORDER BY id`
+
+const WAIT_STATES_AMONG = `SELECT id, state FROM ${OWNER_WAITS} WHERE id IN (SELECT value FROM json_each(?))`
+
+const OPEN_WAITS_OF_CARDS = `SELECT card_id, event_id FROM ${OWNER_WAITS} WHERE state = '${OPEN_WAIT_STATE}' AND card_id IS NOT NULL ORDER BY event_id`
+
+const OPEN_DECISION_WAITS_OF_THE_CARD = `SELECT id, text FROM ${OWNER_WAITS} WHERE need = 'decision' AND state = '${OPEN_WAIT_STATE}' AND card_id = ? ORDER BY opened_at, id`
 
 function textOrNull(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value)
@@ -149,6 +174,37 @@ function openOwnerWaits<Need extends string>(db: DatabaseSync, events: CardEvent
   })
 }
 
+function cardsWithAState(db: DatabaseSync): Map<number, string> {
+  return new Map(cardsWithTheirLines(db).flatMap(card => card.state === null ? [] : [[card.id, card.state] as const]))
+}
+
+function cardsAmong(db: DatabaseSync, cardIds: readonly number[]): Map<number, CardOfStop> {
+  const wanted = new Set(cardIds)
+  return new Map(cardsWithTheirLines(db).flatMap(card => wanted.has(card.id) ? [[card.id, { state: card.state, pr: card.pr }] as const] : []))
+}
+
+function closedWaitIds(db: DatabaseSync): string[] {
+  return (db.prepare(CLOSED_WAIT_IDS).all() as { id: string }[]).map(row => String(row.id))
+}
+
+function waitStatesAmong(db: DatabaseSync, ids: readonly string[]): Map<string, string> {
+  const rows = db.prepare(WAIT_STATES_AMONG).all(JSON.stringify(ids)) as { id: string, state: string }[]
+  return new Map(rows.map(wait => [String(wait.id), String(wait.state)]))
+}
+
+function openWaitEventsByCard(db: DatabaseSync): Map<number, number[]> {
+  const byCard = new Map<number, number[]>()
+  for (const row of db.prepare(OPEN_WAITS_OF_CARDS).all() as { card_id: number, event_id: number }[]) {
+    const card = Number(row.card_id)
+    byCard.set(card, [...byCard.get(card) ?? [], Number(row.event_id)])
+  }
+  return byCard
+}
+
+function openDecisionWaitsOfCard(db: DatabaseSync, cardId: number): OpenDecisionWait[] {
+  return db.prepare(OPEN_DECISION_WAITS_OF_THE_CARD).all(cardId) as unknown as OpenDecisionWait[]
+}
+
 export function cardReadsOf<Need extends string = string>(db: DatabaseSync, events: CardEventReads): CardReads<Need> {
   return {
     cardsWithTheirLines: () => cardsWithTheirLines(db),
@@ -158,5 +214,11 @@ export function cardReadsOf<Need extends string = string>(db: DatabaseSync, even
     stateEventsOfCardsIn: states => stateEventsOfCardsIn(db, states),
     lastHeartbeat: card => lastHeartbeat(events, card),
     openOwnerWaits: () => openOwnerWaits<Need>(db, events),
+    cardsWithAState: () => cardsWithAState(db),
+    cardsAmong: cardIds => cardsAmong(db, cardIds),
+    closedWaitIds: () => closedWaitIds(db),
+    waitStatesAmong: ids => waitStatesAmong(db, ids),
+    openWaitEventsByCard: () => openWaitEventsByCard(db),
+    openDecisionWaitsOfCard: cardId => openDecisionWaitsOfCard(db, cardId),
   }
 }
