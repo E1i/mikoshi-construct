@@ -3,6 +3,7 @@ import type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, Ev
 import type { EventType, WaitLifter } from './events.js'
 import type { ReadProjection } from './projection-types.js'
 import type { TaskRow } from './tasks-query.js'
+import { existsSync } from 'node:fs'
 import { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, lastTextFieldPerCard, latest, newestEventsOfEachCard, stampsAmong } from './events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, SESSION_HEARTBEAT } from './events.js'
 import { CARDS, FOLDED_ON_APPEND, PROJECTION_TYPES } from './projection-types.js'
@@ -188,6 +189,12 @@ export interface BusCardReads {
 function decisionsOfWaitOpenings(db: DatabaseSync, ids: readonly string[]): Map<string, string | null> {
   const opened = events(db, { types: [OWNER_WAIT_OPENED], keys: ids.map(id => `${OWNER_WAIT_OPENED}:${id}`), legacy: EITHER_JOURNAL })
   return new Map(opened.map(event => [event.dedupe_key.slice(OWNER_WAIT_OPENED.length + 1), (event.data?.decision ?? null) as string | null]))
+}
+
+export type BoundReadOnlyBus = <T>(absent: T, read: (db: DatabaseSync) => T) => T
+
+export function readOnlyBusAt(busPath: string, openReadOnly: BusOpener): BoundReadOnlyBus {
+  return (absent, read) => existsSync(busPath) ? withReadOnlyBus(openReadOnly, busPath, read) : absent
 }
 
 export function busCardReads(db: DatabaseSync): BusCardReads {
