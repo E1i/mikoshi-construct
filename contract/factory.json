@@ -6296,8 +6296,15 @@
         "types": {}
       },
       "scripts/ports/client/contract.ts": {
-        "constants": [],
-        "functions": {},
+        "constants": [
+          "GAUGE_UNREAD",
+          "UNREAD_GAUGES: ReportedGauges"
+        ],
+        "functions": {
+          "isUnread": "(value: unknown): value is typeof GAUGE_UNREAD",
+          "readGauges": "(read: () => Pick<ReadBudget, 'model' | 'spent'>): ReportedGauges",
+          "reportedGauges": "(reading: { model?: unknown; spent?: unknown; }): ReportedGauges"
+        },
         "language": "technology",
         "reexports": [],
         "technologyWords": [
@@ -6320,8 +6327,9 @@
           "ModelOffer": "interface ModelOffer { id: string; efforts: Effort[]; contextWindow: number | null; recommendedFor: Role[]; }",
           "ModelPick": "interface ModelPick { model: string | null; effort: Effort | null; }",
           "ProcessCwds": "type ProcessCwds = { kind: 'listed'; cwds: string[]; } | { kind: 'unreadable'; why: string; }",
-          "ReadBudget": "interface ReadBudget { startContext: number | null; readBeforeEdit: number | null; }",
+          "ReadBudget": "interface ReadBudget { startContext: number | null; readBeforeEdit: number | null; model?: string; spent?: number; }",
           "Refusal": "interface Refusal { kind: 'refused'; reason: string; }",
+          "ReportedGauges": "interface ReportedGauges { model: string; spent: number | typeof GAUGE_UNREAD; }",
           "Role": "type Role = 'launch' | 'answer' | 'review' | 'ladder' | 'ghost' | 'window'",
           "SessionJournal": "interface SessionJournal { end: number; changes: ReadonlyMap<string, JournalChange[]>; }",
           "SessionPlace": "interface SessionPlace { session: string; cwd: string; stdoutPath: string | null; stderrPath: string | null; exitCode: number | null; }",

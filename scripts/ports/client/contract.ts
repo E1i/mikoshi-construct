@@ -117,6 +117,42 @@ export interface SessionReading {
 export interface ReadBudget {
   startContext: number | null
   readBeforeEdit: number | null
+  model?: string
+  spent?: number
+}
+
+export const GAUGE_UNREAD = 'unread'
+
+export interface ReportedGauges {
+  model: string
+  spent: number | typeof GAUGE_UNREAD
+}
+
+export const UNREAD_GAUGES: ReportedGauges = { model: GAUGE_UNREAD, spent: GAUGE_UNREAD }
+
+export function isUnread(value: unknown): value is typeof GAUGE_UNREAD {
+  return value === GAUGE_UNREAD
+}
+
+function reportedSpent(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+function reportedModel(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' && !isUnread(value) ? value : null
+}
+
+export function reportedGauges(reading: { model?: unknown, spent?: unknown }): ReportedGauges {
+  return { model: reportedModel(reading.model) ?? GAUGE_UNREAD, spent: reportedSpent(reading.spent) ?? GAUGE_UNREAD }
+}
+
+export function readGauges(read: () => Pick<ReadBudget, 'model' | 'spent'>): ReportedGauges {
+  try {
+    return reportedGauges(read())
+  }
+  catch {
+    return { ...UNREAD_GAUGES }
+  }
 }
 
 export interface ModelOffer {

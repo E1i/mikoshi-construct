@@ -82,7 +82,7 @@ describe('the bus read port', () => {
     expect(node).toHaveLength(1)
     expect(node[0]!.fields).toEqual({ session: 'tab-1', context: 2000, spent: 5, subagents })
     expect(windowGauges(db)).toEqual({ session: node[0]!.fields.session, ts: node[0]!.ts, context: node[0]!.fields.context, spent: node[0]!.fields.spent, model: 'm' })
-    expect(cardGauges(db)).toEqual(nodeCards.map(row => ({ card: row.card, ts: row.ts, context: row.fields.context, spent: row.fields.spent ?? null, model: row.fields.model ?? null })))
+    expect(cardGauges(db)).toEqual(nodeCards.map(row => ({ card: row.card, ts: row.ts, context: row.fields.context, spent: row.fields.spent ?? null, model: row.fields.model ?? null, unread: [...(row.fields.model === undefined ? ['model'] : []), ...(row.fields.spent === undefined ? ['spent'] : [])] })))
     expect(cardGauges(db).map(gauges => gauges.card)).toEqual([CARD, OTHER_CARD])
   })
 
