@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { busCardReads } from '../core/bus-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { cardContract } from '../intake/card-contract.js'
 
 export interface ExportSection {
@@ -14,7 +16,7 @@ export interface ExportedRelease {
 }
 
 function cardItem(db: DatabaseSync, card: number): string {
-  const name = cardContract(db, card)?.name
+  const name = cardContract(db, cardReadsOf(db, busCardReads(db)), card)?.name
   return `- #${card}${name === undefined ? '' : ` ${name}`}`
 }
 

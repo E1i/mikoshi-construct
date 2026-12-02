@@ -254,7 +254,7 @@ function cardDetails(db: DatabaseSync, facts: BusFacts, kept: (card: number) => 
     const reused = kept(card.id)
     if (reused !== undefined)
       return [card.id, reused]
-    const contract = cardContract(db, card.id)
+    const contract = cardContract(db, BOARD_BUS.cardReads(db), card.id)
     const pr = prs.get(card.id) ?? null
     const witnessTable = witnessTableOf(db, contract, pr, number => headOf(db, number), backfill)
     const named = witnessTable?.runs ?? contract?.runs ?? []

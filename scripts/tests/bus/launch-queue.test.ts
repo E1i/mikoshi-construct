@@ -24,7 +24,7 @@ import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
-import { busCardAdmissions, busCardEvents, busHeldCards } from '../../intake/bus-intake.js'
+import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { importJournal } from '../../intake/import.js'
 import { busCardBodies } from '../../intake/parking-reads.js'
 import { currentLane, layLanes } from '../../nodes/launch/lane-assign.js'
@@ -41,7 +41,7 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { sessionEnv } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
-import { busProjections, cardTransitions, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, cardStatesOfTheBus, cardTransitions, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busLaunches } from '../../supervisor/workers.js'
@@ -226,7 +226,7 @@ describe('the launch queue', () => {
     mkdirSync(parking)
     const file = path.join(parking, '1124.md')
     writeFileSync(file, parkingFileText({ card: '#1124 waiting-card [implement/netwatch/S/cheap/auto] · depends #900 #901 · blocks —', branch: 'feat/waiting-card', touches: ['scripts/nodes/launch/launch-candidates.ts'], continue: 'stop', who: 'shift', body: 'Do the card.' }))
-    const admitted = runAdmit({ file, dir: process.cwd(), dryRun: false, autoConfirm: true, parkingRoot: parking, contourMap: path.join(root, 'contour-map.json'), decisions: new InMemoryDecisions([]), events: busCardEvents(bench.db), cardStates: () => busHeldCards(bench.db), admissions: busCardAdmissions(bench.db) })
+    const admitted = runAdmit({ file, dir: process.cwd(), dryRun: false, autoConfirm: true, parkingRoot: parking, contourMap: path.join(root, 'contour-map.json'), decisions: new InMemoryDecisions([]), events: busCardEvents(bench.db), cardStates: () => cardStatesOfTheBus(bench.db), admissions: busCardAdmissions(bench.db) })
     expect(admitted.status).toBe('admitted')
     expect(eventsOf(bench.db, 'card.waiting')).toEqual([{ depends: [900, 901], code: 'depends', detail: expect.stringContaining('#900, #901 not merged, the bus lifts it by') }])
     const candidate = (): boolean => launchCandidates(bench.db, () => false).some(each => each.cardId === 1124)

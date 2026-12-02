@@ -9,13 +9,14 @@ import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
 import { closedWaitIds } from '../scripts/core/card-readings.js'
 import { appendEvent, openBus } from '../scripts/core/db.js'
+import { cardIdsInEvents } from '../scripts/core/events-query.js'
 import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
 import { reduce } from '../scripts/core/reducer.js'
 import { busHeldCards } from '../scripts/intake/bus-intake.js'
 import { cardContract } from '../scripts/intake/card-contract.js'
 import { busIntakePorts } from '../scripts/intake/intake.js'
 import { RoundLimitRecutter } from '../scripts/nodes/review/pr-close.js'
-import { busProjections, planOfCard } from '../scripts/supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, planOfCard } from '../scripts/supervisor/composition.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../scripts/window/window-requests.js'
 import { parkingFileText, parseParkingFile } from '../src/card/parking.js'
 import { admittedRecord, runIntake } from '../src/commands/intake/index.js'
@@ -28,6 +29,10 @@ const B_PR = 5
 const NOW = new Date('2026-11-04T10:00:00.000Z')
 const GOAL_FILE = 'src/commands/board/goal.ts'
 const roots: string[] = []
+
+function heldCards(db: DatabaseSync): ReturnType<typeof busHeldCards> {
+  return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => cardIdsInEvents(db) })
+}
 const buses: DatabaseSync[] = []
 
 afterEach(() => {
@@ -145,7 +150,7 @@ describe('a recorded foreign id does not move the row of the factory', () => {
     recordForeign(db, FOREIGN_ROW)
     const pull = { state: 'open', head: { ref: `feat/card-${B_MAX}` }, base: { ref: 'main' }, body: `#${B_MAX} a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —` }
     const gitHub: GitHub = endpoint => answered(endpoint.includes('/issues?') ? [{ number: OWN_MAX_OUTSIDE }] : pull)
-    const recutter = new RoundLimitRecutter({ db, gitHub, post: () => answered({ number: OWN_NEXT + 1 }, 201), patch: () => answered({}), clock: () => NOW, cardStates: () => busHeldCards(db), closedWaits: () => closedWaitIds(db), planOfCard })
+    const recutter = new RoundLimitRecutter({ db, gitHub, post: () => answered({ number: OWN_NEXT + 1 }, 201), patch: () => answered({}), clock: () => NOW, cardStates: () => heldCards(db), closedWaits: () => closedWaitIds(db), planOfCard })
 
     const outcome = recutter.recut({ cardId: B_MAX, pr: B_PR, head: 'b'.repeat(40), findings: [`${GOAL_FILE}:planLine prints the wrong count`] })
 
@@ -163,16 +168,16 @@ describe('a recorded foreign id does not move the row of the factory', () => {
     const { db } = busWithForeignRow([OWN_NEXT + 1])
     recordForeign(db, [OWN_NEXT + 1])
 
-    expect(nextCardNumbers(busHeldCards(db), [OWN_MAX_OUTSIDE], 2)).toEqual([OWN_NEXT + 2, OWN_NEXT + 3])
+    expect(nextCardNumbers(heldCards(db), [OWN_MAX_OUTSIDE], 2)).toEqual([OWN_NEXT + 2, OWN_NEXT + 3])
   })
 
   it('a recorded card stays in the bus with its state', () => {
     const { db } = busWithForeignRow(FOREIGN_ROW)
-    const before = new Map(busHeldCards(db))
+    const before = new Map(heldCards(db))
 
     recordForeign(db, FOREIGN_ROW)
 
-    expect(new Map(busHeldCards(db))).toEqual(before)
+    expect(new Map(heldCards(db))).toEqual(before)
   })
 
   it('the request writes one event under the name of the window that asked', () => {
@@ -220,7 +225,7 @@ describe('a card number comes from the factory it is admitted into', () => {
     const gitHub: GitHub = endpoint => answered(endpoint.includes('/issues?') ? [{ number: B_PR }] : pull)
     const post: GitHubPut = () => answered({ number: B_PR + 1 }, 201)
     const patch: GitHubPut = () => answered({})
-    const recutter = new RoundLimitRecutter({ db: b, gitHub, post, patch, clock: () => NOW, cardStates: () => busHeldCards(b), closedWaits: () => closedWaitIds(b), planOfCard })
+    const recutter = new RoundLimitRecutter({ db: b, gitHub, post, patch, clock: () => NOW, cardStates: () => heldCards(b), closedWaits: () => closedWaitIds(b), planOfCard })
 
     const outcome = recutter.recut({ cardId: B_MAX, pr: B_PR, head: 'b'.repeat(40), findings: [`${GOAL_FILE}:planLine prints the wrong count`] })
 
@@ -245,8 +250,8 @@ describe('the held cards and the card contract read the card asked for', () => {
 
     expect(state).toEqual(expect.any(String))
     expect(state).not.toBe('held')
-    expect(busHeldCards(b).get(String(B_MAX))).toBe(state)
-    expect(busHeldCards(b).get(String(ONLY_IN_EVENTS))).toBe('held')
+    expect(heldCards(b).get(String(B_MAX))).toBe(state)
+    expect(heldCards(b).get(String(ONLY_IN_EVENTS))).toBe('held')
   })
 
   it('cardContract carries the last heartbeat of the card asked for, not of its neighbour', () => {
@@ -255,7 +260,7 @@ describe('the held cards and the card contract read the card asked for', () => {
     sessionBeat(b, B_MAX, 1_000, 'session-own')
     sessionBeat(b, BEATEN, 2_000, 'session-neighbour')
 
-    expect(cardContract(b, B_MAX)?.lastHeartbeat).toMatchObject({ session: 'session-own', step: 'launch' })
-    expect(cardContract(b, BEATEN)?.lastHeartbeat).toMatchObject({ session: 'session-neighbour' })
+    expect(cardContract(b, cardReadsOfTheBus(b), B_MAX)?.lastHeartbeat).toMatchObject({ session: 'session-own', step: 'launch' })
+    expect(cardContract(b, cardReadsOfTheBus(b), BEATEN)?.lastHeartbeat).toMatchObject({ session: 'session-neighbour' })
   })
 })

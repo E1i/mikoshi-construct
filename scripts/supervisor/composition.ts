@@ -57,7 +57,7 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { cardsNobodyHolds } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
 import { appendEvent, currentHeadOf, defaultBusPath, inTransaction, openBus, openBusWait, OWNER_ANSWER_LIFT } from '../core/db.js'
-import { byId, EITHER_JOURNAL, events, lastMainSha, lastPrLifecycleEvent, openPrsAmong, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
+import { byId, cardIdsInEvents, EITHER_JOURNAL, events, lastMainSha, lastPrLifecycleEvent, openPrsAmong, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
 import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, RATCHET_THRESHOLD_SET, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
 import { prOf } from '../core/identifiers.js'
@@ -187,7 +187,7 @@ export function planOfCard(db: DatabaseSync, cardId: number): PlanOfCard | null 
 }
 
 export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {
-  return busHeldCards(db)
+  return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => cardIdsInEvents(db) })
 }
 
 export function cardReadsOfTheBus(db: DatabaseSync): CardReads<OwnerWaitNeed> {
@@ -618,7 +618,7 @@ export function weightsDriftWatch(gitHub: GitHub, busPath: string): (db: Databas
 }
 
 export function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
-  return prOrderTickAt(BUS_CONTRACT, db, root, PREFIX, orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never)), () => cardReadsOfTheBus(db).openOwnerWaits(), card => cardContract(db, card)?.touches ?? null)
+  return prOrderTickAt(BUS_CONTRACT, db, root, PREFIX, orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never)), () => cardReadsOfTheBus(db).openOwnerWaits(), card => cardContract(db, cardReadsOfTheBus(db), card)?.touches ?? null)
 }
 
 const SHARD_TERM_WAITS = [OWNER_WAIT_OPENED]
@@ -708,7 +708,7 @@ function mergeOnGitHub(gh: GhCaller, ask: MergeAsk): MergeSeen | null {
 export function mergeReadingParts(db: DatabaseSync, gh: GhCaller): MergeReadingParts {
   return {
     unendedCards: () => [...cardReadsOfTheBus(db).cardsWithAState()].flatMap(([card, state]) => UNENDED_STATES.includes(state) ? [card] : []),
-    branchOf: card => cardContract(db, card)?.branch ?? null,
+    branchOf: card => cardContract(db, cardReadsOfTheBus(db), card)?.branch ?? null,
     mergeOnGitHub: ask => mergeOnGitHub(gh, ask),
     recordMerge: (ts, seen) => appendEvent(db, prClosed(ts, { pr: seen.pr, cardId: seen.card, branch: seen.branch, merged: true, commit: seen.commit, mergedBy: seen.mergedBy, mergedAt: seen.mergedAt })),
   }

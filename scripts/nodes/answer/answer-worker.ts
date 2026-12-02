@@ -20,8 +20,10 @@ import { fileURLToPath } from 'node:url'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { defaultBusDir } from '../../core/bus-path.js'
+import { busCardReads } from '../../core/bus-readings.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { defaultBusPath } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { EITHER_JOURNAL, events } from '../../core/events-query.js'
@@ -169,7 +171,7 @@ export class AnswerNode extends Node<AnswerStep> {
   private withdrawnIfNotMine(lease: Lease): AnswerStep | null {
     try {
       assertHeld(this.db, lease)
-      const detail = notMine(cardContract(this.db, lease.cardId), 'answer')
+      const detail = notMine(cardContract(this.db, cardReadsOf(this.db, busCardReads(this.db)), lease.cardId), 'answer')
       if (detail === null)
         return null
       const denial: NotMineDenial = { kind: 'technical', reason: NOT_MINE, detail }

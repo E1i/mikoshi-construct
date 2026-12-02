@@ -3,6 +3,7 @@ import type { BusEvent } from '../../core/db.js'
 import type { EventRow } from '../../core/events-query.js'
 import type { AfterFailure, CardTransitions, Lease } from '../../core/lease.js'
 import type { CardFileStep } from '../../intake/card-archive.js'
+import type { CardFields } from '../../intake/card-contract.js'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { CardSession } from '../answer/answer-source.js'
 import type { CalibrationRecord } from './card-calibration.js'
@@ -208,12 +209,16 @@ export class CloseExecutor {
     return this.parts.clock().toISOString()
   }
 
+  private cardOf(cardId: number): CardFields | null {
+    return cardContract(this.parts.db, cardReadsOf(this.parts.db, busCardReads(this.parts.db)), cardId)
+  }
+
   close(lease: Lease): CloseOutcome {
     try {
       assertHeld(this.parts.db, lease)
       if (closedForThisLease(this.parts.db, lease))
         return this.denied(lease, technical('card_closed', `card ${lease.cardId} is already closed`))
-      const foreign = notMine(cardContract(this.parts.db, lease.cardId), 'close')
+      const foreign = notMine(this.cardOf(lease.cardId), 'close')
       if (foreign !== null)
         return this.denied(lease, technical(NOT_MINE, foreign))
       const probe = lease.pr === null ? probeClosingOf(this.parts.db, lease.cardId) : null
@@ -246,7 +251,7 @@ export class CloseExecutor {
   }
 
   private calibration(lease: Lease, commit: string): CalibrationRecord | null {
-    const card = cardContract(this.parts.db, lease.cardId)
+    const card = this.cardOf(lease.cardId)
     const numstat = card === null ? null : readMergeDiff(this.parts.mergeDiff ?? mergeDiffOf, commit)
     if (card === null || numstat === null)
       return null
