@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ParkedTask, Priority } from '../../../src/card/parking.js'
 import type { ShiftTask } from '../../../src/card/task-file.js'
+import type { DependencyReadings } from '../../core/card-automaton.js'
 import type { SessionStopCode } from '../../core/card-hold.js'
 import type { EventRow } from '../../core/events-query.js'
 import type { LeaseOrder } from '../../core/lease.js'
@@ -15,7 +16,7 @@ import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/park
 import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
-import { DEFERRED_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { dependencyReadings as cardDependencyReadings, DEFERRED_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
 import { cardHoldOf, outsideTouchesReason, pathsStillOutside, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
@@ -78,7 +79,6 @@ const OPEN_PR_CARDS: CardRead = db => openCardPrs(db).map(row => row.card_id!)
 const ENDED_CARDS = cardsInStates(['dropped', 'closed', 'merged', 'stopped'])
 const ARCHIVED_CARDS: CardRead = db => BUS_CONTRACT.archivedInState(db)
 const NO_LONGER_CANDIDATES: CardRead = db => [...cardsInStates(['dropped', 'closed', 'merged', DEFERRED_CARD])(db), ...ARCHIVED_CARDS(db)]
-const SATISFIED_ARCHIVED = ['merged', 'closed'] as const
 const AMEND_SOURCE = 'amend'
 
 export type TreeReader = (worktree: string) => boolean
@@ -570,7 +570,7 @@ export function startHold(db: DatabaseSync, cardId: number, lanes: number, machi
   return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(db))
 }
 
-export const dependencyReadings = (db: DatabaseSync) => ({ pullRequests: () => [...prs.all(db), ...SATISFIED_ARCHIVED.flatMap(state => BUS_CONTRACT.archivedInState(db, state)).map(cardId => ({ card_id: cardId, state: 'merged' }) as prs.PrRow)], journal: () => legacyHistory(db) })
+export const dependencyReadings = (db: DatabaseSync): DependencyReadings => cardDependencyReadings(db, { pullRequests: prs.all, archivedInState: BUS_CONTRACT.archivedInState, journal: legacyHistory })
 
 interface QueuedView {
   queued: CardLife[]

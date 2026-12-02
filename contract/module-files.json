@@ -1193,6 +1193,7 @@
     "scripts/tests/ports/review-planner-closed-argv.test.ts",
     "scripts/tests/ports/session.test.ts",
     "scripts/tests/ports/shapes-home.test.ts",
+    "scripts/tests/ports/task-start-archived-depends.test.ts",
     "scripts/tests/ports/task-start-window.test.ts",
     "scripts/tests/ports/tool-scratch-outside-every-deny.test.ts",
     "scripts/tests/ports/tree-node-modules-read-only.test.ts",

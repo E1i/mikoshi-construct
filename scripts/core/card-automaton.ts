@@ -275,6 +275,19 @@ export interface DependencyReadings {
   journal: () => readonly JournalLine[]
 }
 
+const SATISFIED_ARCHIVED = [MERGED_CARD, CLOSED_CARD] as const
+
+export interface DependencySources {
+  pullRequests: (db: DatabaseSync) => readonly PullRequestValue[]
+  archivedInState: (db: DatabaseSync, state: typeof SATISFIED_ARCHIVED[number]) => readonly number[]
+  journal: (db: DatabaseSync) => readonly JournalLine[]
+}
+
+export function dependencyReadings(db: DatabaseSync, sources: DependencySources): DependencyReadings {
+  const archivedAsMerged = (): PullRequestValue[] => SATISFIED_ARCHIVED.flatMap(state => sources.archivedInState(db, state)).map(cardId => ({ card_id: cardId, state: MERGED_PR }))
+  return { pullRequests: () => [...sources.pullRequests(db), ...archivedAsMerged()], journal: () => sources.journal(db) }
+}
+
 function mergedPullRequestCards(pullRequests: readonly PullRequestValue[]): number[] {
   return pullRequests.flatMap(pr => pr.state === MERGED_PR && pr.card_id !== null ? [pr.card_id] : [])
 }
