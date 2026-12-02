@@ -101,7 +101,7 @@ describe('the pick of the client', () => {
 describe('readBudget of a session place', () => {
   it('reads the session by its place from the client home, whichever project holds it', () => {
     stubHomeHolding([assistantWith(100, 'Read'), assistantWith(140, 'Edit')])
-    expect(claudeAdapter.readBudget({ session: SESSION, cwd: '/tree', stdoutPath: null })).toEqual({ startContext: 100, readBeforeEdit: 40 })
+    expect(claudeAdapter.readBudget({ session: SESSION, cwd: '/tree', stdoutPath: null })).toMatchObject({ startContext: 100, readBeforeEdit: 40 })
   })
 
   it('reports null for a session the client home does not hold', () => {

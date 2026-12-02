@@ -6,6 +6,7 @@ import { repositoryRoot } from '../core/built-entry.js'
 import { eventsSince } from '../core/events-query.js'
 import { openDatabase } from '../core/sqlite.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn, findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/adapter.js'
+import { GAUGE_UNREAD } from '../ports/client/contract.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../ports/session.js'
 
 export const THRESHOLDS = ['context', 'spend'] as const
@@ -27,7 +28,7 @@ const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 type Unknown = typeof UNKNOWN
 export type Reading<T> = T | Unknown
 
-export const GAUGES_UNREAD = 'unread'
+export const GAUGES_UNREAD = GAUGE_UNREAD
 export const NO_TRANSCRIPT = 'no-transcript'
 
 export interface SessionGauges {
