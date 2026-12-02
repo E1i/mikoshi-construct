@@ -8,6 +8,8 @@ line instead, naming that decision: the bus opens it as a wait for the window, n
 
 - Your tree is `{{worktree}}`, already cut on branch `{{branch}}` from `origin/main`. Work only there.
   Do not run `git pull`, do not cut another branch or worktree.
+- When this conversation already holds an earlier card, that card is done: its tree, branch, report and
+  pull request are no longer yours. What you learned of the code carries over; its instructions do not.
 - Change only the paths this task declares: {{touches}}, and a test that imports one of them, directly
   or through other modules. Another task of this shift owns everything else; any other file outside
   these paths is not yours to edit, even to fix it.
