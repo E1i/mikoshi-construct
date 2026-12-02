@@ -8,7 +8,8 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { closedFromBus, mergedFromBus } from '../../../src/card/closed.js'
 import { busHistory } from '../../core/bus-history.js'
-import { busCardStates } from '../../core/card-readings.js'
+import { busCardReads } from '../../core/bus-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath } from '../../core/db.js'
 import { ofPr } from '../../core/events-query.js'
 import { PR_OBSERVED, PR_OPENED } from '../../core/events.js'
@@ -149,12 +150,16 @@ export function runDecisionsRead(args: string[], deps: DecisionsReadDeps): numbe
   return 0
 }
 
+function cardStatesOf(db: DatabaseSync): BusCardStates {
+  return new Map(cardReadsOf(db, busCardReads(db)).cardsWithTheirLines().flatMap(card => card.state === null ? [] : [[String(card.id), card.state] as const]))
+}
+
 function cardStatesOnTheBus(busPath: string): BusCardStates {
   if (!existsSync(busPath))
     return new Map()
   const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
   try {
-    return busCardStates(db)
+    return cardStatesOf(db)
   }
   finally {
     db.close()
