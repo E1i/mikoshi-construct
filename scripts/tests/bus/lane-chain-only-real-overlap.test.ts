@@ -71,7 +71,7 @@ class Factory {
   }
 
   move(id: number, lane: string): this {
-    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: FIRST_TICK, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { from: null, to: path.join(this.root, lane), bodySha: 'moved' } })
+    busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: FIRST_TICK, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { lane } })
     assignMovedLane(this.db, id, lane, LANES, FIRST_TICK, LAUNCH_ACTOR)
     reduce(this.db, 'pending', busProjections())
     return this

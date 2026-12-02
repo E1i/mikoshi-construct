@@ -183,10 +183,7 @@
       "card.moved": {
         "complete": true,
         "keys": [
-          "bodySha",
-          "from",
-          "lane",
-          "to"
+          "lane"
         ]
       },
       "card.planned": {
@@ -2807,7 +2804,6 @@
         "derived": false,
         "directory": true,
         "namedIn": [
-          "scripts/intake/import.ts",
           "src/commands/intake/admit.ts",
           "src/commands/intake/index.ts",
           "src/program.ts"
@@ -2820,15 +2816,12 @@
         "derived": true,
         "directory": false,
         "namedIn": [
-          "scripts/intake/card-archive.ts",
           "scripts/intake/lane-json.ts",
           "src/card/grammar.ts"
         ],
         "owner": "scripts/nodes/launch/lane-assign.ts",
         "source": "event:lane.assigned",
-        "writers": [
-          "scripts/intake/lane-json.ts"
-        ]
+        "writers": []
       },
       "~/.construct/pr-status.off": {
         "derived": false,
@@ -5306,7 +5299,6 @@
       },
       "src/card/grammar.ts": {
         "constants": [
-          "ADMIT_SOURCE",
           "CARD_PATH_REASON",
           "COVERING_REASON",
           "LANE_FILE",
@@ -5318,6 +5310,7 @@
         "functions": {
           "cardLine": "(card: Omit<Card, 'line'>): string",
           "cardTerms": "(card: Card): string",
+          "isLaneFolder": "(name: string): boolean",
           "isLaneName": "(name: string): boolean",
           "layerMasksOf": "(body: string): string[]",
           "parentsFromCardLines": "(rows: readonly CardLine[], among: readonly CardLine[]): TransferredParents",

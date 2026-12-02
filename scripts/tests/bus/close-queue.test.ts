@@ -17,7 +17,6 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
 import { legacyEventOf } from '../../intake/import.js'
-import { writeLaneJson } from '../../intake/lane-json.js'
 import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { CloseNode, closingVerification, runCloseWorker } from '../../nodes/close/close-worker.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
@@ -46,7 +45,7 @@ function closeBench(reported: Record<number, string> = {}) {
     ...bench,
     root,
     parking,
-    park: (cardId: number, lane = 'lane-bus-1'): string => {
+    park: (cardId: number, lane = '.'): string => {
       mkdirSync(path.join(parking, lane), { recursive: true })
       const file = path.join(parking, lane, `${cardId}.md`)
       writeFileSync(file, `card: #${cardId}\n`)
@@ -442,32 +441,16 @@ describe('the close queue', () => {
     bench.close()
   })
 
-  it('an empty lane disappears once its last card is closed', () => {
-    const bench = closeBench({ 1105: 'run', 1106: 'run' })
+  it('close neither reads nor removes a lane folder: a card file left in one is not archived and the folder stays', () => {
+    const bench = closeBench({ 1105: 'run' })
     const lane = path.join(bench.parking, 'lane-01')
     bench.park(1105, 'lane-01')
-    bench.park(1106, 'lane-01')
-    bench.park(1107, 'lane-bus-1')
-    writeLaneJson(lane, { purpose: 'p', touches: ['a.ts'], createdBy: 'owner', createdAt: '2026-10-11', status: 'open' })
+    writeFileSync(path.join(lane, 'lane.json'), '{}')
     bench.merged(1005)
-    bench.merged(1006)
 
-    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed', cycle: { cardFile: 'moved' } })
-    expect(readdirSync(lane).sort()).toEqual(['1106.md', 'lane.json'])
-    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed', cycle: { cardFile: 'moved' } })
-    expect(existsSync(lane)).toBe(false)
-    expect(readdirSync(path.join(bench.parking, 'archive')).sort()).toEqual(['1105.md', '1106.md'])
-    expect(readdirSync(path.join(bench.parking, 'lane-bus-1'))).toEqual(['1107.md'])
-    bench.close()
-  })
-
-  it('a directory without lane.json stays when its last card is closed', () => {
-    const bench = closeBench({ 1108: 'run' })
-    bench.park(1108, 'lane-bus-2')
-    bench.merged(1008)
-
-    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed', cycle: { cardFile: 'moved' } })
-    expect(readdirSync(path.join(bench.parking, 'lane-bus-2'))).toEqual([])
+    expect(bench.closeCard(bench.leaseClose()!)).toMatchObject({ kind: 'closed', cycle: { cardFile: 'absent' } })
+    expect(readdirSync(lane).sort()).toEqual(['1105.md', 'lane.json'])
+    expect(existsSync(path.join(bench.parking, 'archive', '1105.md'))).toBe(false)
     bench.close()
   })
 
@@ -498,7 +481,7 @@ describe('the close queue', () => {
     bench.merged(1002)
     const crashed = [bench.leaseClose('worker:close:crashed')!, bench.leaseClose('worker:close:crashed')!]
     mkdirSync(path.join(bench.parking, 'archive'), { recursive: true })
-    renameSync(path.join(bench.parking, 'lane-bus-1', '1102.md'), path.join(bench.parking, 'archive', '1102.md'))
+    renameSync(path.join(bench.parking, '1102.md'), path.join(bench.parking, 'archive', '1102.md'))
     bench.clock.advance(LEASE_MS + 1)
     expect(expireLeases(bench.db, cardTransitions(), bench.clock.now().toISOString(), SILENT_MS)).toEqual(crashed.map(lease => lease.taskKey))
 

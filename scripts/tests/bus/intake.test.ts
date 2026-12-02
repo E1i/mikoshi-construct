@@ -18,7 +18,6 @@ import { busPathOf, ForeignBusRefused, machineBusPath, OWNER_AGENT_FILE, repoHom
 import { appendCardEvent, laid } from '../../core/card-bodies.js'
 import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
-import { parkingLane } from '../../intake/admissions.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { importJournalFile } from '../../intake/import.js'
 import { busIntakePorts } from '../../intake/intake.js'
@@ -196,30 +195,21 @@ describe('pnpm intake writes card events to bus.db', () => {
     expect(later!.payload).toMatchObject({ text: second, textSha: sha256(second), prevAdmissionId: earlier!.id, prevTextSha: sha256(first) })
   })
 
-  it('a move into a lane admits the moved text as a version with the same textSha and no lane', () => {
-    const w = world()
-    vi.stubEnv(BUS_DB_VARIABLE, w.bus)
-    const text = readFileSync(park(w, ''), 'utf8')
-    expect(admitThroughThePorts(w, path.join(w.parking, '90.md'))).toBe('admitted')
-    expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)).status).toBe('moved')
-    const [admitted, moved] = admissions(w)
-    expect(moved!.payload).toMatchObject({ text, textSha: sha256(text), prevAdmissionId: admitted!.id, prevTextSha: sha256(text) })
-    expect(moved!.payload).not.toHaveProperty('lane')
-  })
-
-  it('a move whose card.admitted append fails leaves no card.moved: the move and its admission are one transaction', () => {
+  it('a move into a lane admits no new version of the card', () => {
     const w = world()
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
     expect(admitThroughThePorts(w, park(w, ''))).toBe('admitted')
-    const db = openBus(w.bus)
-    try {
-      db.exec(`CREATE TRIGGER refuse_admission BEFORE INSERT ON events WHEN NEW.type = '${CARD_ADMITTED}' BEGIN SELECT RAISE(ABORT, 'admission refused'); END`)
-      expect(() => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events: busCardEvents(db, 's1') }, () => AFTER_THE_CUTOFF)).toThrow('admission refused')
-      expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${CARD_MOVED}'`).get()).toEqual({ n: 0 })
-    }
-    finally {
-      db.close()
-    }
+    expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)).status).toBe('moved')
+    expect(admissions(w)).toHaveLength(1)
+  })
+
+  it('a move into a lane leaves the parked file where it is and makes no lane folder', () => {
+    const w = world()
+    vi.stubEnv(BUS_DB_VARIABLE, w.bus)
+    const file = park(w, '')
+    expect(admitThroughThePorts(w, file)).toBe('admitted')
+    expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)).status).toBe('moved')
+    expect([existsSync(file), existsSync(path.join(w.parking, 'lane-8'))]).toEqual([true, false])
   })
 
   it('an admission after one that carries no textSha names it as prevAdmissionId with prevTextSha null', () => {
@@ -238,21 +228,21 @@ describe('pnpm intake writes card events to bus.db', () => {
     expect(later!.payload).toMatchObject({ prevAdmissionId: earlier!.id, prevTextSha: null })
   })
 
-  it('a move into a lane writes card.moved and a card.admitted that carries the card and no lane', () => {
+  it('a move into a lane writes card.moved naming the lane id alone', () => {
     const w = world()
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
     expect(admitThroughThePorts(w, park(w, ''))).toBe('admitted')
     expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => NOW)).status).toBe('moved')
-    const [, moved, admitted] = cardEvents(w)
-    expect(moved).toMatchObject({ type: CARD_MOVED, cardId: 90, payload: { to: path.join(w.parking, 'lane-8') } })
-    expect(admitted).toMatchObject({ type: CARD_ADMITTED, actor: 'worker:intake:s1', cardId: 90, payload: { card: CARD, depends: [], decision: 'auto', contour: 'cheap' } })
-    expect([moved!.payload, admitted!.payload]).toEqual([expect.not.objectContaining({ lane: expect.anything() }), expect.not.objectContaining({ lane: expect.anything() })])
+    const [, moved, after] = cardEvents(w)
+    expect(moved).toMatchObject({ type: CARD_MOVED, cardId: 90 })
+    expect(moved!.payload).toEqual({ lane: 'lane-8' })
+    expect(after).toBeUndefined()
   })
 
   it('a move into a directory that is no lane takes the card off the queue with card.dropped alone', () => {
     const w = world()
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
-    expect(admitThroughThePorts(w, park(w, 'lane-7'))).toBe('admitted')
+    expect(admitThroughThePorts(w, park(w, ''))).toBe('admitted')
     expect(withPort(w, events => runMove({ move: '#90', to: 'notes', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => NOW)).status).toBe('moved')
     expect(cardEvents(w).map(event => event.type)).toEqual([CARD_ADMITTED, CARD_DROPPED])
   })
@@ -323,7 +313,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     vi.stubEnv(BUS_DB_VARIABLE, w.bus)
     expect(admitThroughThePorts(w, park(w, ''))).toBe('admitted')
     expect(withPort(w, events => runMove({ move: '#90', to: 'lane-8', draft: undefined, taken: undefined, admit: undefined, parking: w.parking, events }, () => AFTER_THE_CUTOFF)).status).toBe('moved')
-    expect(admitThroughThePorts(w, path.join(w.parking, 'lane-8', '90.md'))).toBe('alreadyAdmitted')
+    expect(admitThroughThePorts(w, path.join(w.parking, '90.md'))).toBe('alreadyAdmitted')
   })
 
   it('the one-time import does not admit a second time a card the port admitted', () => {
@@ -333,7 +323,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     mkdirSync(path.dirname(w.journal), { recursive: true })
     writeFileSync(w.journal, `${JSON.stringify({ event: 'intake', task: '90', card: CARD, confirmation: 'none', corrections: [], bodySha: bodySha(readFileSync(file, 'utf8')), source: 'admit', ts: NOW.toISOString() })}\n`)
     const db = openBus(w.bus)
-    expect(importJournalFile(db, w.journal, parkingLane(w.parking), () => NOW)).toMatchObject({ imported: 1, admitted: 0 })
+    expect(importJournalFile(db, w.journal)).toEqual({ imported: 1, present: 0, unreadable: [] })
     db.close()
     expect(cardEvents(w).filter(event => event.type === CARD_ADMITTED)).toHaveLength(1)
   })

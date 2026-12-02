@@ -1273,21 +1273,21 @@ describe('construct intake --admit and the creates line', () => {
   })
 })
 
-describe('construct intake --admit across the lanes of the parking', () => {
-  function parkIn(w: World, lane: string, id: number, card: string): string {
-    const dir = path.join(w.parking, lane)
+describe('construct intake --admit across the folders of the parking', () => {
+  function parkIn(w: World, folder: string, id: number, card: string): string {
+    const dir = path.join(w.parking, folder)
     mkdirSync(dir, { recursive: true })
     const file = path.join(dir, `${id}.md`)
     writeFileSync(file, `card: ${card}\nbranch: feat/card-${id}\ntouches: src/board/**\ncontinue: stop\nwho: shift\n\nDo the thing.\n`)
     return file
   }
 
-  it('a depends on a card parked in another lane is not unclear', () => {
+  it('a depends on a card parked in another folder is not unclear', () => {
     const w = world()
-    parkIn(w, 'lane-1', 53, '#53 first [implement/runner/S/cheap/owner] · depends — · blocks —')
-    parkIn(w, 'lane-1', 43, '#43 other [implement/runner/S/cheap/owner] · depends — · blocks —')
+    parkIn(w, 'later', 53, '#53 first [implement/runner/S/cheap/owner] · depends — · blocks —')
+    parkIn(w, 'later', 43, '#43 other [implement/runner/S/cheap/owner] · depends — · blocks —')
     const line = '#58 second [implement/runner/S/cheap/owner] · depends #53 · blocks #43'
-    const file = parkIn(w, 'lane-2', 58, line)
+    const file = parkIn(w, 'notes', 58, line)
     expect(admit(w, file)).toMatchObject({ status: 'admitted', card: { line, unclear: [] } })
     expect(payloadsOf(w, 'card.waiting')).toEqual([{ depends: [53], code: 'depends', detail: expect.stringContaining('the bus lifts it by') }])
     expect(latestText(w, file)).not.toContain('unclear:')
@@ -1295,8 +1295,8 @@ describe('construct intake --admit across the lanes of the parking', () => {
 
   it('a depends on a card parked under another parking root stays unclear', () => {
     const w = world()
-    parkIn(w, 'lane-1', 53, '#53 first [implement/runner/S/cheap/owner] · depends — · blocks —')
-    const file = parkIn(w, 'lane-2', 58, '#58 second [implement/runner/S/cheap/owner] · depends #53 · blocks —')
+    parkIn(w, 'later', 53, '#53 first [implement/runner/S/cheap/owner] · depends — · blocks —')
+    const file = parkIn(w, 'notes', 58, '#58 second [implement/runner/S/cheap/owner] · depends #53 · blocks —')
     const result = admit(w, file, { parkingRoot: path.join(w.root, 'elsewhere') })
     expect(result).toMatchObject({ status: 'admitted', card: { unclear: [{ field: 'depends' }] } })
     expect(latestText(w, file)).toContain('unclear: depends')
@@ -1325,16 +1325,17 @@ describe('construct intake --admit across the lanes of the parking', () => {
 })
 
 describe('the parking tree draft and admit both read', () => {
-  it('lists the root and every lane under it, nested lanes included', () => {
+  it('lists the root and every folder under it, nested folders included, and never enters a lane folder', () => {
     const w = world()
-    mkdirSync(path.join(w.parking, 'lane-1', 'nested'), { recursive: true })
-    mkdirSync(path.join(w.parking, 'lane-2'), { recursive: true })
+    mkdirSync(path.join(w.parking, 'notes', 'nested'), { recursive: true })
+    mkdirSync(path.join(w.parking, 'later'), { recursive: true })
+    mkdirSync(path.join(w.parking, 'lane-2', 'nested'), { recursive: true })
     writeFileSync(path.join(w.parking, 'lane-2', '58.md'), '')
     expect(parkingTree(w.parking).sort()).toEqual([
       w.parking,
-      path.join(w.parking, 'lane-1'),
-      path.join(w.parking, 'lane-1', 'nested'),
-      path.join(w.parking, 'lane-2'),
+      path.join(w.parking, 'later'),
+      path.join(w.parking, 'notes'),
+      path.join(w.parking, 'notes', 'nested'),
     ])
   })
 

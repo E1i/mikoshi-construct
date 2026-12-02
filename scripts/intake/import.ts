@@ -1,9 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEvent } from '../core/db.js'
-import type { LaneOnDisk } from './admissions.js'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +10,6 @@ import { declaredPart, LADDER_RUN } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { prOf } from '../core/identifiers.js'
 import { cardIdOf, isFullSha } from '../ports/identifier-shapes.js'
-import { admitFromJournal, parkingLane } from './admissions.js'
 
 export const PREFIX = '[bus:import] '
 export const RUNS_JOURNAL = '.construct/runs.jsonl'
@@ -21,10 +18,9 @@ export interface ImportCount {
   imported: number
   present: number
   unreadable: number[]
-  admitted: number
 }
 
-export type RunsImportCount = Omit<ImportCount, 'admitted'>
+export type RunsImportCount = ImportCount
 
 function entryOf(line: string): Record<string, unknown> | null {
   try {
@@ -53,8 +49,8 @@ export function legacyEventOf(line: string, lineNumber: number): BusEvent | null
   }
 }
 
-export function importJournal(db: DatabaseSync, journal: string, laneOnDisk: LaneOnDisk = () => null, now: () => Date = () => new Date()): ImportCount {
-  const count: ImportCount = { imported: 0, present: 0, unreadable: [], admitted: 0 }
+export function importJournal(db: DatabaseSync, journal: string): ImportCount {
+  const count: ImportCount = { imported: 0, present: 0, unreadable: [] }
   inTransaction(db, () => {
     journal.split('\n').forEach((line, index) => {
       if (line.trim() === '')
@@ -67,13 +63,12 @@ export function importJournal(db: DatabaseSync, journal: string, laneOnDisk: Lan
       else
         count.present += 1
     })
-    count.admitted = admitFromJournal(db, now().toISOString(), laneOnDisk)
   })
   return count
 }
 
-export function importJournalFile(db: DatabaseSync, journal: string, laneOnDisk: LaneOnDisk, now: () => Date = () => new Date()): ImportCount | null {
-  return existsSync(journal) ? importJournal(db, readFileSync(journal, 'utf8'), laneOnDisk, now) : null
+export function importJournalFile(db: DatabaseSync, journal: string): ImportCount | null {
+  return existsSync(journal) ? importJournal(db, readFileSync(journal, 'utf8')) : null
 }
 
 export function journalPath(): string {
@@ -128,12 +123,12 @@ function main(): number {
   const busPath = defaultBusPath()
   const db = openBus(busPath)
   try {
-    const count = importJournalFile(db, journal, parkingLane(path.join(os.homedir(), '.construct', 'parking')))
+    const count = importJournalFile(db, journal)
     if (count === null) {
       console.error(`${PREFIX}no journal at ${journal}`)
       return 1
     }
-    console.log(`${PREFIX}${journal} → ${busPath}: imported ${count.imported}, already present ${count.present}, ${unreadableClause(count.unreadable)}, cards admitted ${count.admitted}`)
+    console.log(`${PREFIX}${journal} → ${busPath}: imported ${count.imported}, already present ${count.present}, ${unreadableClause(count.unreadable)}`)
     const ledger = path.join(process.cwd(), RUNS_JOURNAL)
     const runs = importRunsFile(db, ledger)
     if (runs !== null)

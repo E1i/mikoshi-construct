@@ -2324,19 +2324,23 @@ created when missing, or `.` for the root itself). The card is found by number i
 subdirectories; a number found in more than one place is refused naming every path. The card must pass
 the parking grammar. A move is held only by the bus: a run with no bus wired refuses with exit `1`, moves
 nothing and names `pnpm intake --move`, so the published CLI, which has no bus, always refuses a move. With
-a bus, the file is moved unchanged, so it is the same record with no new number, and the bus gets one
-event with no journal line. A move into a launch lane — `lane-*`, `night-*`, or a dated lane with a
-one-letter suffix such as `2026-10-30-a` — writes `card.moved`; a card the bus holds no `card.admitted` for
-is refused and the file goes back. A move to `later` writes `card.deferred`: the card keeps its number and
-its depends, takes no lane position, does not start, and a card that depends on it keeps waiting; a later
-move to a launch lane returns it to the queue with no new intake. A move into any other directory is a drop: `archive`, `dropped`,
+a bus, the bus gets one event with no journal line. Lanes live only in the bus: `--to lane-<n>` writes
+`card.moved` carrying `{ lane: "lane-<n>" }` and nothing else, touches no file and creates no folder, and the
+lane assigner keeps the card in that lane across reflow and rechain until a later `card.admitted` or
+`card.deferred` of the card, so the card launches from its new lane on the next tick. A card the bus holds no
+`card.admitted` for is refused. Any other lane-folder name (`lane-bus-1`, `night-2`, `lane-window`) is
+refused, and no command lists, creates, renames into or deletes a `parking/lane-*` folder. A move to `later`
+writes `card.deferred`: the card keeps its number and its depends, takes no lane position, does not start, and
+a card that depends on it keeps waiting; a later move to a lane returns it to the queue with no new intake.
+For the targets below the file is moved unchanged, so it is the same record with no new number. A move into
+any other directory is a drop: `archive`, `dropped`,
 `superseded`, a plain subdirectory such as `notes`, a dated directory with a word suffix such as
 `2026-10-30-folded`, and the root `.` all write `card.dropped` instead, which takes the card off the queue
 and ends it as `dropped` unless it is already merged, closed or dropped, and it is taken for a card the bus
 never admitted too. A move to the directory the card already sits in leaves the file where it is
 and writes the same event all the same. A card with no file under the root that the bus holds admitted
-text for is moved in the bus alone: the event is written and no file appears. A move to a launch lane admits the
-card again with the text the bus holds, and the file's text only when the bus holds none. While the text the bus folded is older than the card's latest `card.admitted`, a move to a launch lane refuses with exit `1` and writes nothing, so it never re-admits the older text; run it again once the admission is folded. `--dry-run` prints the move and its event, exits `0`, and writes nothing to the bus or the parking. The printed line names the event the bus holds. With `--draft`, `--taken` or `--admit` the move refuses.
+text for is moved in the bus alone: the event is written and no file appears. A move admits nothing: the card
+keeps the body the bus holds. `--dry-run` prints the move and its event, exits `0`, and writes nothing to the bus or the parking. The printed line names the event the bus holds. With `--draft`, `--taken` or `--admit` the move refuses.
 
 **A card that names its release.** A card header may carry `release: <id>` beside `who` and `priority`.
 A bus-wired `--admit` or `--amend` reads the line and puts the card in that release, with no `--release` flag and no
