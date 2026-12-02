@@ -42,11 +42,12 @@ import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { CONTINUE_PROMPT, MAX_RESTARTS } from '../../nodes/launch/continuation.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { CARD_TEXT_HEADING, eddiesWarned, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchIsolationCommand, launchPlaces, realStarterPorts, reportResultLine, reportSince, reportWrittenSince } from '../../nodes/launch/launch-root.js'
-import { FREED_SESSION_MS, gitChangedPaths, SessionTaking, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { CARD_TEXT_HEADING, eddiesWarned, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchIsolationCommand, launchPlaces, realStarterPorts, reportResultLine, reportSince, reportWrittenSince, shiftLaunchRun, takingParts } from '../../nodes/launch/launch-root.js'
+import { FREED_SESSION_MS, gitChangedPaths, SessionTaking, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED, LaunchNode, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP, splitByRepository } from '../../nodes/launch/launch-worker.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
+import { transcriptFile } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
 import { busProjections, cardTransitions, nodeSupply } from '../../supervisor/composition.js'
@@ -2011,7 +2012,7 @@ describe('the launch node picks the next card when one ends', () => {
         return carries
       },
     }
-    return { starter: new ShiftCardStarter({ launchDir: '/launch', claude: 'claude', treePr: 'true' }, ports), spawned, carried }
+    return { starter: new ShiftCardStarter({ launchDir: '/launch', claude: 'claude', treePr: 'tree-pr' }, ports), spawned, carried }
   }
 
   function startedOf(start: CardStart): StartedCard {
@@ -2122,5 +2123,103 @@ describe('the launch node picks the next card when one ends', () => {
     expect(spawned[0]!.cwd).toBe(treeOf(ENDING))
     spawned[0]!.exit(0, null)
     expect(startedOf(taking.start({ cardId: COMPATIBLE, lane: null })).session).toBe(continued.session)
+  })
+  const UNRELATED_MODULE = 'src/cli.ts'
+
+  function prOpened(made: MergeBench, cardId: number): void {
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: PR_OPENED, actor: 'worker:shift:1', cardId, pr: cardId + 6000, head: null, dedupeKey: `${PR_OPENED}:${cardId}:${cardId + 6000}`, payload: { pr: cardId + 6000 }, legacy: false })
+  }
+
+  function startedOn(made: MergeBench, cardId: number): Record<string, unknown> {
+    const row = made.db.prepare('SELECT payload FROM events WHERE type = ? AND card_id = ? ORDER BY id LIMIT 1').get(CARD_STARTED, cardId) as { payload: string }
+    return JSON.parse(row.payload) as Record<string, unknown>
+  }
+
+  function publishesItsTree(spawn: Spawned, cardId: number): boolean {
+    return spawn.args[1]!.includes(`tree-pr ${cardId} ${shellWord(treeOf(cardId))}`)
+  }
+
+  async function realNodeTaking(atContextLine: (card: StartedCard) => boolean = () => false): Promise<{ made: MergeBench, node: LaunchNode, spawned: Spawned[] }> {
+    const made = bench()
+    admitTouching(made, ENDING, [LAUNCH_WORKER])
+    made.tick()
+    const { starter: shift, spawned } = takingRig()
+    const gone: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
+    const run = shiftLaunchRun(shift, { busPath: '', session: 'node-1', pause: async () => {}, isolation: sandboxed, launchDir: '/launch' })
+    const holder: { node: LaunchNode | null } = { node: null }
+    const { starter, continuer } = takingParts(run, (ending, cardId) => holder.node!.nextCard(ending, cardId))
+    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: gone, resulted: () => true, handedOff: () => false, atContextLine, disk: roomy, isolation: sandboxed, lanes: () => 4 })
+    holder.node = node
+    await once(node)
+    made.tick()
+    spawned[0]!.exit(0, null)
+    prOpened(made, ENDING)
+    admitTouching(made, COMPATIBLE, [OVERLAP])
+    made.tick()
+    await once(node)
+    made.tick()
+    return { made, node, spawned }
+  }
+
+  it('a real launch node: one session does two compatible cards, each in its own tree, branch and pull request, and a card in an unrelated module starts fresh', async () => {
+    const { made, node, spawned } = await realNodeTaking()
+    const first = startedOn(made, ENDING)
+    expect(startedOn(made, COMPATIBLE)).toMatchObject({ session: first.session, worktree: treeOf(COMPATIBLE), branch: `feat/card-${COMPATIBLE}` })
+    expect(first).toMatchObject({ worktree: treeOf(ENDING), branch: `feat/card-${ENDING}` })
+    expect(spawned.map(each => each.cwd)).toEqual([treeOf(ENDING), treeOf(COMPATIBLE)])
+    expect(resumes(spawned[1]!, String(first.session))).toBe(true)
+    expect([publishesItsTree(spawned[0]!, ENDING), publishesItsTree(spawned[1]!, COMPATIBLE)]).toEqual([true, true])
+    spawned[1]!.exit(0, null)
+    prOpened(made, COMPATIBLE)
+    admitTouching(made, HOLDER, [UNRELATED_MODULE])
+    made.tick()
+    expect(node.nextCard({ ...ending, session: String(first.session), worktree: treeOf(COMPATIBLE) }, COMPATIBLE)).toEqual({ kind: 'exit', reason: 'no-compatible-card' })
+    await once(node)
+    made.tick()
+    expect(startedOn(made, HOLDER)).toMatchObject({ worktree: treeOf(HOLDER), branch: `feat/card-${HOLDER}` })
+    expect(startedOn(made, HOLDER).session).not.toBe(first.session)
+    expect(spawned[2]!.args).not.toContain('--resume')
+    expect(publishesItsTree(spawned[2]!, HOLDER)).toBe(true)
+  })
+
+  it('a real launch node: a session at its context line is not taken, and the next card starts fresh in its own tree', async () => {
+    const { made, spawned } = await realNodeTaking(card => card.session === 'fresh-1')
+    expect(startedOn(made, COMPATIBLE)).toMatchObject({ worktree: treeOf(COMPATIBLE), session: 'fresh-2' })
+    expect(spawned[1]!.args).not.toContain('--resume')
+  })
+
+  it('the launch run the worker builds wraps the starter for taking, for a fresh start and for a continuation alike', () => {
+    const { starter: shift, spawned } = takingRig()
+    const run = shiftLaunchRun(shift, { busPath: '', session: 'node-1', pause: async () => {}, isolation: sandboxed, launchDir: '/launch' })
+    expect(run).toMatchObject({ starter: shift, continuer: shift, taking: shift })
+    const { starter, continuer } = takingParts(run, (_ending, endingCardId) => endingCardId === ENDING ? continueInto(COMPATIBLE) : null)
+    const continued = startedOf(continuer!.continueFrom({ cardId: ENDING, lane: null }, { ...ending, worktree: treeOf(ENDING) }))
+    spawned[0]!.exit(0, null)
+    expect(startedOf(starter.start({ cardId: COMPATIBLE, lane: null })).session).toBe(continued.session)
+    const untaken = takingParts({ starter: shift, continuer: shift }, () => continueInto(COMPATIBLE))
+    expect(untaken).toEqual({ starter: shift, continuer: shift })
+  })
+
+  it('the real starter ports carry the ended session\'s transcript into the next card\'s tree', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'carry-ports-'))
+    roots.push(home)
+    const env = { CLAUDE_CONFIG_DIR: home }
+    const session = '1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d'
+    const source = transcriptFile(home, treeOf(ENDING), session)!
+    mkdirSync(path.dirname(source), { recursive: true })
+    writeFileSync(source, 'the ended conversation\n')
+    const ports = realStarterPorts(claudeClient, home, env, 'header', () => 'unused')
+    expect(ports.carry!(session, treeOf(ENDING), treeOf(COMPATIBLE))).toBe(true)
+    expect(readFileSync(transcriptFile(home, treeOf(COMPATIBLE), session)!, 'utf8')).toBe('the ended conversation\n')
+  })
+
+  it('of two freed sessions that both fit the next card, the most recently freed one is taken', () => {
+    const { starter, spawned } = takingRig()
+    const taking = new SessionTaking(starter, () => continueInto(COMPATIBLE))
+    startedOf(taking.start({ cardId: ENDING, lane: null }))
+    const later = startedOf(taking.start({ cardId: HOLDER, lane: null }))
+    spawned[0]!.exit(0, null)
+    spawned[1]!.exit(0, null)
+    expect(startedOf(taking.start({ cardId: COMPATIBLE, lane: null })).session).toBe(later.session)
   })
 })

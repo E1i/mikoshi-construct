@@ -8,7 +8,7 @@ import type { IsolationReader } from '../../ports/isolation.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
 import type { CardStarter, StartedCard } from './launch-executor.js'
-import type { SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
+import type { NextCardOf, SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
 import type { SessionStart } from './launch-worker.js'
 import type { TreeFile } from './session-journal.js'
 import { execFileSync } from 'node:child_process'
@@ -196,13 +196,25 @@ export function reportResultLine(launchDir: string): (start: SessionStart) => st
   }
 }
 
+export interface TakingParts {
+  starter: CardStarter
+  continuer: SessionContinuer | undefined
+}
+
+export function takingParts(run: Pick<LaunchRun, 'starter' | 'continuer' | 'taking'>, nextCard: NextCardOf): TakingParts {
+  const taking = run.taking === undefined ? null : new SessionTaking(run.taking, nextCard)
+  return { starter: taking ?? run.starter, continuer: taking ?? run.continuer }
+}
+
+export function shiftLaunchRun(starter: ShiftCardStarter, run: Omit<LaunchRun, 'starter' | 'continuer' | 'taking'>): LaunchRun {
+  return { ...run, starter, continuer: starter, taking: starter }
+}
+
 export async function runLaunchWorker(argv: string[], run: LaunchRun): Promise<number> {
   if (argv.includes(WITHDRAW_LEGACY_FLAG))
     return runWithdrawLegacy(run.busPath, () => new Date())
   let node: LaunchNode | undefined
-  const taking = run.taking === undefined ? null : new SessionTaking(run.taking, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
-  const starter = taking ?? run.starter
-  const continuer = taking ?? run.continuer
+  const { starter, continuer } = takingParts(run, (ending, cardId) => node?.nextCard(ending, cardId) ?? null)
   const build = (db: DatabaseSync, mode: DetectionMode): LaunchNode => {
     node = new LaunchNode({ ...nodeLiveness(), db, starter, ladder: run.ladder, thermal: HOST_THERMAL, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, resulted: sessionLeftAResult(run.launchDir), endedWith: reportResultLine(run.launchDir), handedOff: handoffWrittenSince(run.launchDir), reportOf: reportSince(run.launchDir), collected: reportCollector(run.launchDir), warned: eddiesWarned, atContextLine: card => reachedContextLine(card.worktree, card.session), spendStopped: card => stoppedOnSpend(card.worktree, card.session), buildHandoff: handoffBuilder(run.launchDir), ...(run.treePr === undefined ? {} : { publish: startedCardPublisher(run.treePr, run.launchDir, process.env), committed: (card: StartedCard) => treeHoldsACommit(card.worktree, card.base) }), continuer, prompts: promptsDirOf(run.busPath), ...(run.treeOrigin === undefined ? {} : { treeOrigin: run.treeOrigin }) })
     return node
@@ -359,7 +371,7 @@ async function main(): Promise<number> {
   const ports = busStarterPorts(client, busPath, process.cwd(), env, header, randomUUID, origins)
   const starter = new ShiftCardStarter(places, ports)
   const ladder = new LadderCardStarter({ ...places, repo: process.cwd() }, ports, repoLadderSteps(process.cwd(), env, busPath))
-  return runLaunchWorker(process.argv.slice(2), { busPath, starter, ladder, continuer: starter, taking: starter, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, isolation: realIsolationReader(env, process.cwd(), launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }) })
+  return runLaunchWorker(process.argv.slice(2), shiftLaunchRun(starter, { busPath, ladder, session: randomUUID(), pause: sleep, launchDir: places.launchDir, treePr: places.treePr, treeOrigin: origins.take, isolation: realIsolationReader(env, process.cwd(), launchIsolationCommand(clientCommand(client)), { sandbox: CARD_SESSION_SANDBOX }) }))
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
