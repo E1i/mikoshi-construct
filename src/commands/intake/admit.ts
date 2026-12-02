@@ -28,13 +28,13 @@ import { readMilestones } from '../../manifest.js'
 import { findsNoTest, namedAbsentOutside, namedPaths, withinScope } from '../test-runner.js'
 import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
 import { TEST_NAME_ARGUMENT } from './command-word.js'
-import { admitCorrectionsNeedPerson, bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
+import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
 import { withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
 import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
-import { seamRefusal, settleTouches } from './settle-touches.js'
+import { needsPersonAtAdmit, seamRefusal, settleTouches, withoutNotes } from './settle-touches.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX } from './slice.js'
 
@@ -566,14 +566,6 @@ function parkedBeside(file: string, root: string): string[] {
   if (!isWithin(root, parking))
     return existsSync(parking) ? readdirSync(parking) : []
   return parkedFilesUnder(root)
-}
-
-function withoutNotes(card: SlicedCard): SlicedCard {
-  return { ...card, corrections: card.corrections.filter(correction => correction.was !== correction.now) }
-}
-
-function needsPersonAtAdmit(card: SlicedCard): boolean {
-  return admitCorrectionsNeedPerson(withoutNotes(card))
 }
 
 function admitConfirmation(card: SlicedCard, autoConfirm: boolean): Confirmation {

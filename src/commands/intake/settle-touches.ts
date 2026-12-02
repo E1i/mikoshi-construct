@@ -2,6 +2,7 @@ import type { Correction } from './check.js'
 import path from 'node:path'
 import { FACTORY_FOLDERS, GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
 import { entryCovers, PREFIX_SUFFIX } from '../../../scripts/policy/touch-scope.js'
+import { admitCorrectionsNeedPerson } from './confirm.js'
 
 export interface SettleTree {
   exists: (relative: string) => boolean
@@ -149,4 +150,12 @@ export function seamRefusal(cardId: number, settled: SettledTouches): string | n
     return null
   const slices = [...settled.slices].map(([area, files], index) => `(${index + 1}) ${area}: ${files.join(', ')}`)
   return `#${cardId} crosses the seam: its touches reach ${settled.slices.size} code areas, more than ${SEAM_AREAS} one session holds; cut it at the seam into one card per area, each with its own tests and changeset: ${slices.join('; ')}. Nothing was admitted.`
+}
+
+export function withoutNotes<Card extends { corrections: Correction[] }>(card: Card): Card {
+  return { ...card, corrections: card.corrections.filter(correction => correction.was !== correction.now) }
+}
+
+export function needsPersonAtAdmit(card: { corrections: Correction[] }): boolean {
+  return admitCorrectionsNeedPerson(withoutNotes(card))
 }
