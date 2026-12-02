@@ -9,6 +9,7 @@ const TOUCHED = 'scripts/nodes/answer/answerer.ts'
 const TRACKED_OUTSIDE = 'board-page/ui-version.json'
 const PROBE = 'scripts/zz-gate-probe.ts'
 const NAMED_PROBE = 'scripts/contract/zz-probe.ts'
+const IGNORED = 'ignored/cache.ts'
 
 interface Fixture { edits: readonly string[], names?: string }
 
@@ -40,6 +41,7 @@ function gitTree(): string {
     mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
     writeFileSync(path.join(worktree, file), 'base\n')
   }
+  writeFileSync(path.join(worktree, '.gitignore'), `${path.dirname(IGNORED)}/\n`)
   const git = (args: string[]): string => processGit.read(worktree, ['-c', 'user.name=bus', '-c', 'user.email=bus@example.invalid', '-c', 'commit.gpgsign=false', ...args])
   git(['init', '-q'])
   git(['add', '-A'])
@@ -113,5 +115,20 @@ describe('an answer round leaves no probe file', () => {
     expect(watch.probes(['old.ts', 'new.ts', 'on-base.ts', 'tracked.ts', 'scripts/nodes/answer/beside.ts'])).toEqual(['new.ts', 'scripts/nodes/answer/beside.ts'])
     expect(new ProbeWatch(undefined, null).probes(['new.ts'])).toEqual([])
     expect(removedProbesNote([])).toBe('')
+  })
+
+  it('a gitignored file the session created is no probe: the real git reading leaves it out and it stays in the tree', () => {
+    const worktree = gitTree()
+    const watch = new ProbeWatch(gitProbeTree(worktree), 'touches: scripts/nodes/answer/answerer.ts')
+    for (const file of [IGNORED, PROBE]) {
+      mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
+      writeFileSync(path.join(worktree, file), 'written\n')
+    }
+    expect(gitProbeTree(worktree).untracked()).toEqual([PROBE])
+    const probes = watch.probes([IGNORED, PROBE])
+    expect(probes).toEqual([PROBE])
+    removeProbes(worktree, probes)
+    expect(existsSync(path.join(worktree, IGNORED))).toBe(true)
+    expect(existsSync(path.join(worktree, PROBE))).toBe(false)
   })
 })
