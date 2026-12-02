@@ -6,6 +6,7 @@ import { withTheHeadsARerunIsDueOn } from '../../core/observations.js'
 import { all, openPrsWhere } from '../../core/pr-readings.js'
 import { A_DEPENDENCY_UPDATE_DUE, A_MERGE_SENT_TO_UPDATE_ON_THE_HEAD, aMergeCandidate, aTaskInFlight, candidateRows, COMPLETED, decidedPastRoundLimit, holdsTheTurn, keyOf, noTurnHeldBeside, openCandidates, recordedOrder, taskRow } from '../../core/queue.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
+import { withTheRerunsMarked } from './update-action.js'
 
 export interface UpdateSourceParts {
   rules: CandidateRules
@@ -41,9 +42,14 @@ function updateDue(order: RecordedOrder, mayMerge: Admits, decided: Admits): Adm
   }
 }
 
+function theRerunsMarked(db: DatabaseSync, taken: Candidate[]): Candidate[] {
+  const pulls = all(db)
+  return withTheRerunsMarked(withTheHeadsARerunIsDueOn(db, pulls, taken), withTheHeadsARerunIsDueOn(db, pulls, []))
+}
+
 export function updateCandidates(db: DatabaseSync, ts: string, parts: UpdateSourceParts): QueuedTask[] {
   const { rules } = parts
-  return openCandidates(db, ts, 'update', withTheHeadsARerunIsDueOn(db, all(db), candidateRows(db, openPrsWithTheirUpdateCauses(parts.topPriority), updateDue(recordedOrder(db), aMergeCandidate(db, ts, rules), decidedPastRoundLimit(db, ts, rules)), rules.mergedCards(db))), rules)
+  return openCandidates(db, ts, 'update', theRerunsMarked(db, candidateRows(db, openPrsWithTheirUpdateCauses(parts.topPriority), updateDue(recordedOrder(db), aMergeCandidate(db, ts, rules), decidedPastRoundLimit(db, ts, rules)), rules.mergedCards(db))), rules)
 }
 
 function updatesSpentBeforeAMergeSentThem(db: DatabaseSync, ts: string, parts: UpdateSourceParts): RequeueRow[] {
