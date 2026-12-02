@@ -33,6 +33,7 @@ import { DirectoryFacts } from './facts.js'
 import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
+import { seamRefusal, settleTouches } from './settle-touches.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX } from './slice.js'
 
@@ -630,7 +631,11 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const cards = options.cardStates?.()
   const parked = new Set(parkedNumbers(parkedBeside(options.file, options.parkingRoot ?? defaultParking())))
   const ended = endedCards(cards)
-  const [checked] = checkDraft([draft], [card.id], {
+  const settled = settleTouches({ touches: draft.touches, creates: createdPaths(draft.creates), body: parsed.parked.task.body }, repository)
+  const cut = recorded === null ? seamRefusal(card.id, settled) : null
+  if (cut !== null)
+    return { status: 'refused', why: cut }
+  const [found] = checkDraft([{ ...draft, touches: settled.touches }], [card.id], {
     taken: new Set(),
     parked: knownCards(parked, cards),
     done: ended,
@@ -639,6 +644,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
     ...(ownerMerges === null ? {} : { ownerMerges: ownerPathsOf(ownerMerges) }),
     ...(published === undefined ? {} : { published }),
   }) as [CheckedCard]
+  const checked: CheckedCard = { ...found, corrections: [...settled.widened, ...found.corrections] }
   const masks = sharedCodeMaskRefusals(checked.touches, createdPaths(checked.creates), readContourMap(options.contourMap ?? defaultContourMap()))
   if (masks.length > 0)
     return { status: 'sharedCodeMask', reasons: masks }

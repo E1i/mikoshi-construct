@@ -1,0 +1,241 @@
+import type { SettledTouches } from '../../../src/commands/intake/settle-touches.js'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
+import { DirectoryFacts } from '../../../src/commands/intake/facts.js'
+import { areaOf, IMPORTER_REASON, importsOf, MODULE_FILES_REASON, NAMED_TARGET_REASON, SEAM_AREAS, seamRefusal, settleTouches, TEST_SUPPORT_REASON } from '../../../src/commands/intake/settle-touches.js'
+
+const roots: string[] = []
+
+afterEach(() => {
+  for (const root of roots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+interface StopFixture {
+  card: number
+  tree: Record<string, string>
+  touches: string[]
+  creates?: string[]
+  body?: string
+  gets: string[]
+  reasons?: string[]
+  cut?: string[]
+  left?: string
+}
+
+const SLICE_BODY = 'This slice: move every import, type-only included, of scripts/core/card-readings.ts out of the source files in the touches onto the module contract the cli/board slice adds (`busCardReads(db): CardReads`, types in scripts/core/card-reads.ts).'
+const CARD_READINGS_IMPORT = 'import { cardContract } from \'../core/card-readings.js\'\n'
+const CARD_READS_TREE = { 'scripts/core/card-readings.ts': '', 'scripts/core/card-reads.ts': '', 'scripts/core/bus-readings.ts': '' }
+
+const TOUCH_STOPS: Record<number, StopFixture> = {
+  16537229: {
+    card: 2526,
+    tree: {
+      'scripts/nodes/launch/launch-worker.ts': '',
+      'scripts/nodes/launch/continuation.ts': '',
+      'scripts/nodes/launch/overlap.ts': '',
+      'scripts/nodes/launch/launch-candidates.ts': '',
+      'scripts/nodes/launch/header.md': '',
+      'scripts/nodes/launch/launch-root.ts': 'import type { LaunchNodeParts } from \'./launch-worker.js\'\nimport { builtHandoff } from \'./continuation.js\'\n',
+      'scripts/nodes/launch/launch-starter.ts': 'import type { NextCardDecision } from \'./overlap.js\'\n',
+      'scripts/core/order/overlap.ts': '',
+      'scripts/ports/client/claude/adapter.ts': '',
+    },
+    touches: ['scripts/nodes/launch/launch-worker.ts', 'scripts/nodes/launch/continuation.ts', 'scripts/nodes/launch/launch-candidates.ts', 'scripts/nodes/launch/overlap.ts', 'scripts/nodes/launch/header.md', 'scripts/core/order/overlap.ts'],
+    gets: ['scripts/nodes/launch/launch-root.ts', 'scripts/nodes/launch/launch-starter.ts'],
+    reasons: [IMPORTER_REASON],
+    left: 'the client adapter imports no touched file and the composition model is always high: those stay the window\'s and the owner\'s',
+  },
+  16537257: {
+    card: 2603,
+    tree: {
+      'src/commands/board/goal.ts': '',
+      'src/commands/cost/bus.ts': '',
+      'scripts/intake/bus-intake.ts': '',
+      'scripts/supervisor/heartbeat.ts': '',
+      'scripts/window/board.ts': '',
+      'scripts/nodes/close/close-executor.ts': '',
+      'scripts/policy/decisions/read.ts': '',
+      'scripts/core/card-readings.ts': '',
+    },
+    touches: ['src/commands/board/goal.ts', 'src/commands/cost/bus.ts', 'scripts/intake/bus-intake.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/window/board.ts', 'scripts/nodes/close/close-executor.ts', 'scripts/policy/decisions/read.ts', 'scripts/core/card-readings.ts'],
+    gets: [],
+    cut: ['src/commands/board', 'src/commands/cost', 'scripts/intake', 'scripts/supervisor', 'scripts/window', 'scripts/nodes', 'scripts/policy', 'scripts/core'],
+  },
+  16540926: {
+    card: 2637,
+    tree: {
+      'src/commands/board/goal.ts': '',
+      'src/commands/board/index.ts': '',
+      'src/commands/board/bus.ts': 'import type { Goal } from \'./goal.js\'\nimport { goalOf } from \'./goal.js\'\n',
+    },
+    touches: ['src/commands/board/goal.ts', 'src/commands/board/index.ts'],
+    gets: ['src/commands/board/bus.ts'],
+    reasons: [IMPORTER_REASON],
+    left: 'declarations/may-use/commands.json is a may_use edge, an architecture declaration nothing in the tree implies',
+  },
+  16569567: {
+    card: 2638,
+    tree: {
+      'src/commands/cost/bus.ts': '',
+      'src/commands/cost/ledger.ts': '',
+      'tests/cost-cheap.test.ts': 'import { readBusTasks } from \'../src/commands/cost/bus.js\'\nimport { busCard, writeBus } from \'./cost-bus.js\'\n',
+      'tests/cost-bus.ts': 'export function busCard() {}\n',
+    },
+    touches: ['src/commands/cost/bus.ts', 'src/commands/cost/ledger.ts'],
+    gets: ['tests/cost-bus.ts'],
+    reasons: [TEST_SUPPORT_REASON],
+  },
+  16578711: {
+    card: 2640,
+    tree: { ...CARD_READS_TREE, 'scripts/supervisor/heartbeat.ts': CARD_READINGS_IMPORT },
+    touches: ['scripts/supervisor/heartbeat.ts'],
+    body: SLICE_BODY,
+    gets: ['scripts/core/card-reads.ts'],
+    reasons: [NAMED_TARGET_REASON],
+  },
+  16579226: {
+    card: 2641,
+    tree: { ...CARD_READS_TREE, 'scripts/window/board.ts': CARD_READINGS_IMPORT },
+    touches: ['scripts/window/board.ts'],
+    body: SLICE_BODY,
+    gets: ['scripts/core/card-reads.ts'],
+    reasons: [NAMED_TARGET_REASON],
+    left: 'scripts/core/bus-readings.ts is neither named nor an importer: its new reads are a design choice of the slice',
+  },
+  16586533: {
+    card: 2642,
+    tree: { ...CARD_READS_TREE, 'scripts/nodes/close/close-executor.ts': CARD_READINGS_IMPORT.replace('../core', '../../core') },
+    touches: ['scripts/nodes/close/close-executor.ts'],
+    body: SLICE_BODY,
+    gets: ['scripts/core/card-reads.ts'],
+    reasons: [NAMED_TARGET_REASON],
+  },
+  16581373: {
+    card: 2643,
+    tree: {
+      'scripts/policy/decisions/index.ts': '',
+      'scripts/policy/decisions/read.ts': '',
+      'scripts/policy/decisions/wait-folds.ts': 'import type { DecisionEventReads } from \'./index.js\'\nimport { waitsTheDecisionNames } from \'./index.js\'\n',
+      'scripts/supervisor/composition.ts': 'import { recordDecision } from \'../policy/decisions/index.js\'\n',
+    },
+    touches: ['scripts/policy/decisions/read.ts', 'scripts/policy/decisions/index.ts'],
+    gets: ['scripts/policy/decisions/wait-folds.ts'],
+    reasons: [IMPORTER_REASON],
+    left: 'scripts/supervisor/composition.ts imports index.ts from another area; widening across the seam stays the window\'s call (D-441)',
+  },
+}
+
+const OTHER_STOPS: Record<number, string> = {
+  16537050: '#2604 asks to be closed as folded into another batch: no touch is missing',
+  16549125: '#2637 boundary lists in .dependency-cruiser.mjs and tests/delivery-boundary.test.ts: the classifier refused an oversight edit',
+  16550275: '#2637 the same boundary lists: the owner\'s word, not a touch',
+  16550421: '#2637 the same boundary lists',
+  16550588: '#2637 the same boundary lists',
+  16550704: '#2637 the same boundary lists',
+  16550768: '#2526 an amend dropped the touches the first admission held; the window chose them',
+  16550863: '#2637 the same boundary lists',
+  16551076: '#2637 a ratchet row would grow; the bus answers it from D-1019',
+  16562404: '#2637 where the card-table SQL lives: a design question',
+  16571922: '#2639 importers of cardContract across eleven files in four areas: the cross-area widening is the window\'s',
+  16582169: '#2526 a ratchet row would grow; the bus answers it from D-1019',
+  16601846: '#2673 a ratchet row would grow; the bus answers it from D-1019',
+  16602101: '#2673 which witness files carry the proof: a contract choice',
+}
+
+const TODAYS_QUESTION_AGENT_STOPS = [16537050, 16537229, 16537257, 16540926, 16549125, 16550275, 16550421, 16550588, 16550704, 16550768, 16550863, 16551076, 16562404, 16569567, 16571922, 16578711, 16579226, 16581373, 16582169, 16586533, 16601846, 16602101]
+
+function treeOf(files: Record<string, string>): DirectoryFacts {
+  const root = mkdtempSync(path.join(tmpdir(), 'settle-touches-'))
+  roots.push(root)
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+    writeFileSync(path.join(root, file), text)
+  }
+  return new DirectoryFacts(root, '')
+}
+
+function settled(fixture: StopFixture): SettledTouches {
+  return settleTouches({ touches: fixture.touches, creates: fixture.creates ?? [], body: fixture.body ?? '' }, treeOf(fixture.tree))
+}
+
+describe('intake settles the touches of today\'s question.agent stops before launch', () => {
+  it('has one row for every question.agent stop of 2026-12-02, in one table only', () => {
+    const rows = [...Object.keys(TOUCH_STOPS), ...Object.keys(OTHER_STOPS)].map(Number).sort((a, b) => a - b)
+    expect(rows).toEqual(TODAYS_QUESTION_AGENT_STOPS)
+  })
+
+  for (const [stop, fixture] of Object.entries(TOUCH_STOPS)) {
+    it(`stop ${stop} of #${fixture.card} gets the touches or the cut it lacked`, () => {
+      const result = settled(fixture)
+      for (const file of fixture.gets)
+        expect(result.touches).toContain(file)
+      expect(result.widened.map(entry => entry.now).sort()).toEqual([...fixture.gets].sort())
+      expect([...new Set(result.widened.map(entry => entry.reason))]).toEqual(fixture.reasons ?? [])
+      const refusal = seamRefusal(fixture.card, result)
+      if (fixture.cut === undefined) {
+        expect(refusal).toBeNull()
+      }
+      else {
+        expect([...result.slices.keys()].sort()).toEqual([...fixture.cut].sort())
+        expect(refusal).toContain(`#${fixture.card} crosses the seam`)
+      }
+    })
+  }
+})
+
+describe('settleTouches', () => {
+  it('adds the module registry when the card creates a file, and not for a changeset alone', () => {
+    const registry = GENERATED_FILES.moduleFiles.path
+    const tree = treeOf({ [registry]: '{}', 'src/a.ts': '' })
+    const created = settleTouches({ touches: ['src/a.ts'], creates: ['src/b.ts'], body: '' }, tree)
+    expect(created.widened).toEqual([{ field: 'touches', was: '(absent)', now: registry, reason: MODULE_FILES_REASON }])
+    const changeset = settleTouches({ touches: ['src/a.ts'], creates: ['.changeset/x.md'], body: '' }, tree)
+    expect(changeset.widened).toEqual([])
+  })
+
+  it('widens nothing a touch already covers, and nothing a test file imports', () => {
+    const tree = treeOf({ 'src/x/a.ts': '', 'src/x/b.ts': 'import { a } from \'./a.js\'\n', 'src/x/a.test.ts': 'import { a } from \'./a.js\'\n' })
+    expect(settleTouches({ touches: ['src/x/**', 'src/x/a.ts'], creates: [], body: '' }, tree).widened).toEqual([])
+    expect(settleTouches({ touches: ['src/x/a.ts'], creates: [], body: '' }, tree).widened.map(entry => entry.now)).toEqual(['src/x/b.ts'])
+  })
+
+  it('does not widen to a named file the card creates, a named test or a named path that is absent', () => {
+    const tree = treeOf({ 'src/a.ts': '', 'scripts/tests/t.test.ts': '' })
+    const body = 'Touches src/new.ts, scripts/tests/t.test.ts and src/gone.ts.'
+    expect(settleTouches({ touches: ['src/a.ts'], creates: ['src/new.ts'], body }, tree).widened.map(entry => entry.now)).toEqual([])
+  })
+
+  it('adds a helper of a covering test only once, and never the test itself', () => {
+    const tree = treeOf({ 'src/a.ts': '', 'tests/a.test.ts': 'import { a } from \'../src/a.js\'\nimport { h } from \'./helper.js\'\n', 'tests/b.test.ts': 'import { a } from \'../src/a.js\'\nimport { h } from \'./helper.js\'\n', 'tests/helper.ts': '' })
+    expect(settleTouches({ touches: ['src/a.ts'], creates: [], body: '' }, tree).widened.map(entry => entry.now)).toEqual(['tests/helper.ts'])
+  })
+
+  it('cuts only past the seam limit', () => {
+    const areas = ['src/a/x.ts', 'src/b/x.ts', 'scripts/c/x.ts', 'scripts/d/x.ts', 'scripts/e/x.ts']
+    const tree = treeOf(Object.fromEntries(areas.map(file => [file, ''])))
+    expect(seamRefusal(1, settleTouches({ touches: areas.slice(0, SEAM_AREAS), creates: [], body: '' }, tree))).toBeNull()
+    expect(seamRefusal(1, settleTouches({ touches: areas, creates: [], body: '' }, tree))).toBe(`#1 crosses the seam: its touches reach 5 code areas, more than ${SEAM_AREAS} one session holds; cut it at the seam into one card per area, each with its own tests and changeset: (1) src/a: src/a/x.ts; (2) src/b: src/b/x.ts; (3) scripts/c: scripts/c/x.ts; (4) scripts/d: scripts/d/x.ts; (5) scripts/e: scripts/e/x.ts. Nothing was admitted.`)
+  })
+})
+
+describe('the pieces of a settlement', () => {
+  it('reads the area of a touch', () => {
+    expect(areaOf('src/commands/intake/admit.ts')).toBe('src/commands/intake')
+    expect(areaOf('src/commands/board/**')).toBe('src/commands/board')
+    expect(areaOf('src/card/grammar.ts')).toBe('src/card')
+    expect(areaOf('scripts/nodes/launch/launch-root.ts')).toBe('scripts/nodes')
+    expect(areaOf('scripts/tests/intake/x.test.ts')).toBeNull()
+    expect(areaOf('tests/cost-bus.ts')).toBeNull()
+    expect(areaOf('src/x.test.ts')).toBeNull()
+    expect(areaOf('contract/module-files.json')).toBeNull()
+  })
+
+  it('resolves relative imports, static and dynamic, to their source files', () => {
+    const text = 'import a from \'./a.js\'\nimport type { B } from "../b/b.js"\nexport { c } from \'./c.mjs\'\nawait import(\'./d.js\')\nimport \'node:fs\'\n'
+    expect(importsOf('src/x/y.ts', text)).toEqual(['src/x/a.ts', 'src/b/b.ts', 'src/x/c.mts', 'src/x/d.ts'])
+  })
+})

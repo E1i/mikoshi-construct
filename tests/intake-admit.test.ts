@@ -27,6 +27,7 @@ import { bodySha, bodyShaWithoutTouches } from '../src/commands/intake/confirm.j
 import { runExport } from '../src/commands/intake/export.js'
 import { HELD_FOR_CONFIRMATION, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { isWithin, parkingTree } from '../src/commands/intake/parking-tree.js'
+import { IMPORTER_REASON } from '../src/commands/intake/settle-touches.js'
 import { createMain } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
@@ -1404,5 +1405,49 @@ describe('construct intake --admit through the CLI entry', () => {
     expect(exit).not.toBe(INTAKE_EXIT.refused)
     expect(existsSync(busOf(w))).toBe(false)
     expect(readFileSync(file, 'utf8')).toContain('card: ')
+  })
+})
+
+describe('admission settles the touches before launch', () => {
+  const SEAM_TOUCHES = ['src/a/x.ts', 'src/b/x.ts', 'scripts/c/x.ts', 'scripts/d/x.ts', 'scripts/e/x.ts']
+
+  function withImporter(w: World): void {
+    writeFileSync(path.join(w.repo, 'src', 'board', 'view.ts'), 'import { run } from \'./run.js\'\n')
+  }
+
+  function settle(w: World, file: string, options: Partial<AdmitOptions> = {}): AdmitResult {
+    return runAdmit({ file, dir: w.repo, dryRun: true, autoConfirm: true, parkingRoot: w.parking, cardStates: () => w.cards, ...options }, () => NOW)
+  }
+
+  function dryRunText(result: AdmitResult): string {
+    if (result.status !== 'dryRun')
+      throw new Error(`expected a dry run, got ${result.status}`)
+    return result.card.text
+  }
+
+  it('widens the touches with a file beside a touched file that imports it, as a correction', () => {
+    const w = world()
+    withImporter(w)
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts'))
+    expect(dryRunText(result)).toContain('touches: src/board/run.ts, src/board/view.ts\n')
+    expect(result.status === 'dryRun' ? result.card.corrections : []).toContainEqual({ field: 'touches', was: '(absent)', now: 'src/board/view.ts', reason: IMPORTER_REASON })
+  })
+
+  it('holds a widened card for a person when nobody confirmed the corrections', () => {
+    const w = world()
+    withImporter(w)
+    expect(settle(w, park(w, 80, CLEAN, 'src/board/run.ts'), { dryRun: false, autoConfirm: false }).status).toBe('awaiting')
+  })
+
+  it('refuses a first admission whose touches cross the seam, and names the cut', () => {
+    const w = world()
+    const result = settle(w, park(w, 80, CLEAN, SEAM_TOUCHES.join(', ')))
+    expect(result).toEqual({ status: 'refused', why: expect.stringContaining('#80 crosses the seam: its touches reach 5 code areas') })
+  })
+
+  it('leaves an amend whose touches cross the seam to the window that chose them', () => {
+    const w = world()
+    const result = settle(w, park(w, 80, CLEAN, SEAM_TOUCHES.join(', ')), { admissions: id => (id === 80 ? recorded(CLEAN)() : null) })
+    expect(result.status === 'refused' && result.why.includes('crosses the seam')).toBe(false)
   })
 })
