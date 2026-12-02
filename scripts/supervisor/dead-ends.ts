@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CardReads } from '../core/card-reads.js'
 import type { OwnerWaitAsk, WaitLift, WaitLiftKind } from '../core/db.js'
 import type { Shape } from './expected-time.js'
 import { isBackfill } from '../core/backfill-source.js'
+import { busCardReads, OWNER_WAITS, readLastReduced } from '../core/bus-readings.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { holderOf, holdLayersOf } from '../core/card-hold.js'
-import { closedWaitIds, lastReducedOwnerWaits } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, currentHeadOf, inTransaction, liftHeldAtOpen, openOwnerWait } from '../core/db.js'
 import { events, ofCard } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
@@ -175,12 +177,16 @@ export class DeadEnds {
   }
 
   private waitsAfter(card: number, stop: number): StoppedCardFacts['waits'] {
-    const reduced = new Set<unknown>(closedWaitIds(this.db))
+    const reduced = new Set<unknown>(this.cardReads().closedWaitIds())
     const closes = events(this.db, { types: [OWNER_WAIT_CLOSED] })
     return ofCard(this.db, card, { types: [OWNER_WAIT_OPENED], since: stop }).map((opened) => {
       const own = closes.filter(close => close.data?.id === opened.data?.id)
       return { closed: own.length > 0 || reduced.has(opened.data?.id), byTheOwner: own.some(close => typeof close.data?.request === 'number') }
     })
+  }
+
+  private cardReads(): CardReads {
+    return cardReadsOf(this.db, busCardReads(this.db))
   }
 
   private ownerWaitOf(end: DeadEnd, ts: string): string | null {
@@ -215,7 +221,7 @@ export class DeadEnds {
   }
 
   private openDeadEndWaitOf(card: number): string | null {
-    const closed = new Set<unknown>([...closedWaitIds(this.db), ...events(this.db, { types: [OWNER_WAIT_CLOSED] }).map(each => each.data?.id)])
+    const closed = new Set<unknown>([...this.cardReads().closedWaitIds(), ...events(this.db, { types: [OWNER_WAIT_CLOSED] }).map(each => each.data?.id)])
     const open = ofCard(this.db, card, { types: [OWNER_WAIT_OPENED] }).filter(opened => opened.actor === DEAD_END_ACTOR && !closed.has(opened.data?.id))
     const id = open.at(-1)?.data?.id
     return typeof id === 'string' ? id : null
@@ -235,7 +241,7 @@ export class DeadEnds {
   }
 
   private cardsUnderAnOpenOwnerWait(): Set<number> {
-    const reduced = lastReducedOwnerWaits(this.db)
+    const reduced = readLastReduced(this.db, [OWNER_WAITS], () => this.cardReads().openOwnerWaits())
     const held = new Set(reduced.rows.flatMap(wait => wait.card === null ? [] : [wait.card]))
     if (reduced.behind !== null)
       this.parts.events.cardsOfUnclosedOwnerWaits().forEach(card => held.add(card))
