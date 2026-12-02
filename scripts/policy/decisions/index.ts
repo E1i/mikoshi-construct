@@ -5,7 +5,6 @@ import type { Fold, StoredEvent } from '../../core/stored.js'
 import type { DecisionRow, DecisionsPort, OwnerWords } from './decisions.js'
 import { DECISIONS_FILE } from '../../core/bus-path.js'
 import { busCardReads, DECISIONS, readCurrent } from '../../core/bus-readings.js'
-import { waitIdsAmong } from '../../core/card-readings.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../../core/db.js'
 import { DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED } from '../../core/events.js'
@@ -68,12 +67,13 @@ export interface DecisionEventReads {
   recordedByTheOwner: (db: DatabaseSync) => StoredEvent[]
   tsOf: (db: DatabaseSync, eventIds: readonly number[]) => Map<number, string>
   cardEnded: (state: string | null) => boolean
+  waitIdsAmong: (db: DatabaseSync, ids: readonly string[]) => string[]
 }
 
 const WAIT_ID_IN_TEXT = /\b[QW]\d+\b/g
 
-export function waitsTheDecisionNames(db: DatabaseSync, text: string): string[] {
-  return waitIdsAmong(db, text.match(WAIT_ID_IN_TEXT) ?? [])
+export function waitsTheDecisionNames(db: DatabaseSync, text: string, reads: Pick<DecisionEventReads, 'waitIdsAmong'>): string[] {
+  return reads.waitIdsAmong(db, text.match(WAIT_ID_IN_TEXT) ?? [])
 }
 
 function numbersOf(payload: Record<string, unknown>, field: string): number[] {

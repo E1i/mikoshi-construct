@@ -50,7 +50,7 @@ import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, pathsOutsideTheBody } from '../core/card-bodies.js'
 import { cardDecisionReads, reviewedUnderTheCardDecision, reviewsTheCardDecisionReopens, withDecidedContinuations } from '../core/card-decisions.js'
-import { cardsWithAState, closedWaitIds, openDecisionWaitsOfCard, openOwnerWaits } from '../core/card-readings.js'
+import { cardsWithAState, closedWaitIds, openDecisionWaitsOfCard, openOwnerWaits, waitIdsAmong } from '../core/card-readings.js'
 import { cardsNobodyHolds } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
 import { appendEvent, currentHeadOf, defaultBusPath, inTransaction, openBus, openBusWait, OWNER_ANSWER_LIFT } from '../core/db.js'
@@ -294,6 +294,7 @@ export const DECISION_EVENT_READS: DecisionEventReads = {
   recordedByTheOwner: db => events(db, { types: RECORDED_DECISIONS }).filter(event => event.actor === OWNER),
   tsOf: (db, eventIds) => new Map(events(db, { ids: eventIds, legacy: EITHER_JOURNAL }).map(event => [event.id, event.ts])),
   cardEnded: state => ENDED_CARD_STATES.includes(state),
+  waitIdsAmong,
 }
 
 function cardWaitParts(): CardWaitParts {
@@ -338,7 +339,7 @@ export function busCardLinkFolds(): Record<string, Fold> {
 }
 
 function releaseTheCardsTheDecisionsAnswer(db: DatabaseSync, event: StoredEvent): void {
-  for (const answer of answersOfTheDecisions(db, event.id))
+  for (const answer of answersOfTheDecisions(db, event.id, DECISION_EVENT_READS))
     cardsAnswered(BUS_CONTRACT, db, JSON.parse(answer.scope) as number[], answer.named, event.id, CARD_PR_READINGS)
 }
 
@@ -367,7 +368,7 @@ export function busDecisionFolds(): Record<string, Fold> {
 }
 
 export function busOwnerWaitFolds(): Record<string, Fold> {
-  return ownerWaitFolds({ commandOf: ownerWaitCommand, decisionFolds: busDecisionFolds(), answersOfTheDecisions, closeWaitsOfAnEndedCard })
+  return ownerWaitFolds({ commandOf: ownerWaitCommand, decisionFolds: busDecisionFolds(), answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, DECISION_EVENT_READS), closeWaitsOfAnEndedCard })
 }
 
 export function busProjections(): Projections {
