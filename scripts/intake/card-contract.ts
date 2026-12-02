@@ -1,13 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ParkedTask } from '../../src/card/parking.js'
 import type { WitnessField } from '../../src/card/witness-fields.js'
-import type { LastHeartbeat } from '../core/card-readings.js'
+import type { LastHeartbeat } from '../core/card-reads.js'
 import { CARD_PATH_REASON, layerMasksOf, runsOf, UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { RISK_PREFIX, SEAM_PREFIX, SLICE_PREFIX } from '../../src/card/risk.js'
 import { isWitnessFieldLine, witnessesOf, witnessFieldsOf } from '../../src/card/witness-fields.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { CARD_BODIES } from '../core/card-bodies.js'
-import { lastHeartbeat } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 
 export const CONTRACTS = ['intake', 'start', 'review', 'close', 'board'] as const
 
@@ -141,5 +142,5 @@ export function cardContract(db: DatabaseSync, cardId: number): CardFields | nul
   const parsed = parseParkingFile(`${cardId}.md`, row.text)
   if (parsed.kind === 'refused')
     return null
-  return cardFields(parsed.parked, { admissionEventId: row.admission_event_id, text: row.text, textSha: row.text_sha, lane: row.lane, state: row.state, lastHeartbeat: lastHeartbeat(db, cardId) })
+  return cardFields(parsed.parked, { admissionEventId: row.admission_event_id, text: row.text, textSha: row.text_sha, lane: row.lane, state: row.state, lastHeartbeat: cardReadsOf(db, busCardReads(db)).lastHeartbeat(cardId) })
 }

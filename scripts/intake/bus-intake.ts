@@ -12,10 +12,12 @@ import { parseParkingFile } from '../../src/card/parking.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { PLAN_FIELD } from '../../src/commands/intake/check.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { admittedBodyText, appendCardEvent, laid } from '../core/card-bodies.js'
-import { heldCardStates } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, BUSY_TIMEOUT_MS, inTransaction } from '../core/db.js'
 import { createsOwnerRefusals, MODULE_FILES, MODULES_KIND, readDeclarations } from '../core/declarations.js'
+import { cardIdsInEvents } from '../core/events-query.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, NUMBERS_FOREIGN, PLAN_CLOSED, PLAN_OPENED } from '../core/events.js'
 import { DECLARATION_SUFFIX, DECLARATIONS_FOLDER } from '../core/generated-files.js'
 import { OWNER } from '../core/inbox.js'
@@ -226,8 +228,21 @@ export function busCardEvents(db: DatabaseSync, session: string = SESSION_BY_HAN
   return Object.assign((event: CardEvent) => recordAll([event]), { allOrNothing: recordAll })
 }
 
+function heldCardStates(db: DatabaseSync): Map<string, string> {
+  const held = new Map<string, string>()
+  for (const card of cardReadsOf(db, busCardReads(db)).cardsWithTheirLines()) {
+    if (card.state !== null)
+      held.set(String(card.id), card.state)
+  }
+  for (const card of cardIdsInEvents(db)) {
+    if (!held.has(String(card)))
+      held.set(String(card), HELD_WITHOUT_STATE)
+  }
+  return held
+}
+
 export function busHeldCards(db: DatabaseSync): CardsOfTheBus {
-  const held = new Map([...heldCardStates(db)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
+  const held = heldCardStates(db)
   const foreign = foreignNumbers(db)
   return foreign.size === 0 ? held : Object.assign(held, { foreign })
 }
