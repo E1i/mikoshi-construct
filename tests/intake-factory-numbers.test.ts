@@ -8,9 +8,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
 import { closedWaitIds } from '../scripts/core/card-readings.js'
-import { openBus } from '../scripts/core/db.js'
+import { appendEvent, openBus } from '../scripts/core/db.js'
+import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
 import { reduce } from '../scripts/core/reducer.js'
 import { busHeldCards } from '../scripts/intake/bus-intake.js'
+import { cardContract } from '../scripts/intake/card-contract.js'
 import { busIntakePorts } from '../scripts/intake/intake.js'
 import { RoundLimitRecutter } from '../scripts/nodes/review/pr-close.js'
 import { busProjections, planOfCard } from '../scripts/supervisor/composition.js'
@@ -225,5 +227,35 @@ describe('a card number comes from the factory it is admitted into', () => {
     expect(outcome).toMatchObject({ kind: 'recut', cards: [B_MAX, B_NEXT] })
     expect(cardsIn(b)).toEqual([B_MAX, B_NEXT])
     expect(cardsIn(a)).toEqual([A_MAX])
+  })
+})
+
+describe('the held cards and the card contract read the card asked for', () => {
+  const BEATEN = B_MAX + 1
+  const ONLY_IN_EVENTS = B_MAX + 7
+
+  function sessionBeat(db: DatabaseSync, cardId: number, ms: number, session: string): void {
+    appendEvent(db, { ts: new Date(NOW.getTime() + ms).toISOString(), type: SESSION_HEARTBEAT, actor: 'worker:launch:test', cardId, pr: null, head: null, dedupeKey: `${SESSION_HEARTBEAT}:${cardId}:${session}`, payload: { step: 'launch', session }, legacy: false })
+  }
+
+  it('a card with a bus state keeps that state, and a card seen only in events is held without one', () => {
+    const { b } = twoFactoriesSideBySide()
+    const state = (b.prepare('SELECT state FROM cards WHERE card_id = ?').get(B_MAX) as { state: string | null }).state
+    sessionBeat(b, ONLY_IN_EVENTS, 0, 'session-only')
+
+    expect(state).toEqual(expect.any(String))
+    expect(state).not.toBe('held')
+    expect(busHeldCards(b).get(String(B_MAX))).toBe(state)
+    expect(busHeldCards(b).get(String(ONLY_IN_EVENTS))).toBe('held')
+  })
+
+  it('cardContract carries the last heartbeat of the card asked for, not of its neighbour', () => {
+    const { b } = twoFactoriesSideBySide()
+    admitInto(b, BEATEN)
+    sessionBeat(b, B_MAX, 1_000, 'session-own')
+    sessionBeat(b, BEATEN, 2_000, 'session-neighbour')
+
+    expect(cardContract(b, B_MAX)?.lastHeartbeat).toMatchObject({ session: 'session-own', step: 'launch' })
+    expect(cardContract(b, BEATEN)?.lastHeartbeat).toMatchObject({ session: 'session-neighbour' })
   })
 })

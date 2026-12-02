@@ -3698,7 +3698,8 @@
           "scripts/core/card-automaton.ts",
           "scripts/core/card-hold.ts",
           "scripts/supervisor/card-waits.ts",
-          "scripts/core/card-readings.ts"
+          "scripts/core/card-readings.ts",
+          "scripts/core/card-reads.ts"
         ],
         "may_use": [
           "layout",
@@ -3730,7 +3731,8 @@
           "scripts/core/card-automaton.ts",
           "scripts/core/card-hold.ts",
           "scripts/supervisor/card-waits.ts",
-          "scripts/core/card-readings.ts"
+          "scripts/core/card-readings.ts",
+          "scripts/core/card-reads.ts"
         ],
         "status": "decided"
       },
@@ -5178,7 +5180,8 @@
       "scripts/core/bus-readings.ts": 3,
       "scripts/core/card-automaton.ts": 3,
       "scripts/core/card-bodies.ts": 1,
-      "scripts/core/card-readings.ts": 14,
+      "scripts/core/card-readings.ts": 11,
+      "scripts/core/card-reads.ts": 3,
       "scripts/core/chain.ts": 2,
       "scripts/core/db.ts": 3,
       "scripts/core/dependency-wait.ts": 3,
@@ -5490,12 +5493,13 @@
         ],
         "functions": {
           "droppedLine": "(plan: PlanProgress, lore: Lore): string | null",
-          "goalOf": "(db: BusDb, now: Date = new Date()): Goal | null",
+          "goalOf": "(db: BusDb, now: Date, ports: CardPorts): Goal | null",
           "planLine": "(plan: PlanProgress, backlog: number): string"
         },
         "reexports": [],
         "types": {
           "CardMark": "type CardMark = typeof DROPPED | ReleaseStage",
+          "CardPorts": "interface CardPorts { busReads: (db: BusDb) => BusCardReads; cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>; }",
           "Goal": "interface Goal { plans: PlanProgress[]; backlog: number; }",
           "PlanProgress": "interface PlanProgress { id: string; title: string; goal: string; delivered: number; total: number; remainder: number; stages: Record<ReleaseStage, number>; cards: ReleaseCard[]; gate: ReleaseGate | null; deliveredRecently: number; }",
           "ReleaseStage": "type ReleaseStage = typeof RELEASE_STAGES[number]"

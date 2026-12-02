@@ -4,11 +4,11 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { ghostLines } from '../../scripts/core/bus-history.js'
-import { cardTurnsOf, ladderRunPayloads, legacyLinePayloads } from '../../scripts/core/card-readings.js'
+import { busCardReads } from '../../scripts/core/bus-readings.js'
 import { openBus } from '../../scripts/core/db.js'
 import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, GHOST_LINE, LADDER_RUN, PR_CLOSED } from '../../scripts/core/events.js'
 import { ladderRunMark, readLadderOutcome } from '../../scripts/ladder/ledger.js'
-import { endedCards, readBusTasks, readLegacyLines } from '../../src/commands/cost/bus.js'
+import { cardTurnsOf, endedCards, ladderRunPayloads, legacyLinePayloads, readBusTasks, readLegacyLines } from '../../src/commands/cost/bus.js'
 import { cheapRows, projectKey, readCheapClasses, readCheapTasks } from '../../src/commands/cost/index.js'
 import { readLedger } from '../../src/commands/cost/ledger.js'
 import { busCard, writeBus, writeLegacy } from '../cost-bus.js'
@@ -81,6 +81,7 @@ const LAST_RUN_OF_CARD_SQL = 'SELECT id, payload FROM events WHERE type = ? AND 
 
 const MERGED_THROUGH_PRS_ONLY = 7
 const LADDER_CARD = 7
+const CARD_WITHOUT_HELD_BODY = 15
 const BASE = Date.parse('2026-11-20T00:00:00.000Z')
 const at = (minutes: number): string => new Date(BASE + minutes * 60_000).toISOString()
 const cheapLine = (id: number, size = 'M'): string => `#${id} owner-reads-ladder [implement/construct/${size}/cheap/owner] · depends — · blocks —`
@@ -154,6 +155,10 @@ function fixtureBus(): string {
   event({ type: PR_CLOSED, ts: at(9), pr: 140, payload: { merged: true } })
   event({ type: PR_CLOSED, ts: at(10), pr: 142, payload: { merged: true } })
 
+  const unheld = event({ type: 'card.admitted', card: CARD_WITHOUT_HELD_BODY })
+  db.prepare('INSERT INTO cards (card_id, state, event_id) VALUES (?, ?, ?)').run(CARD_WITHOUT_HELD_BODY, 'closed', unheld)
+  event({ type: CARD_CLOSED, ts: at(2), card: CARD_WITHOUT_HELD_BODY, payload: { verification: 'run' } })
+
   event({ type: GHOST_LINE, ts: at(1), payload: { ghost: 'live' } })
   event({ type: GHOST_LINE, ts: at(1), legacy: true, payload: { ghost: 'legacy' } })
   event({ type: 'path', ts: null, legacy: true, payload: { event: 'path', task: '5' } })
@@ -191,6 +196,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
         [12, CARD_CLOSED, at(1)],
         [14, PR_CLOSED, at(9)],
       ])
+      expect(ended.map(row => row.card_id)).not.toContain(CARD_WITHOUT_HELD_BODY)
     })
   })
 
@@ -205,7 +211,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
 
   it('spend turns match SPEND_EVENTS and leave legacy turns out', () => {
     withBus(bus, (db) => {
-      const turns = cardTurnsOf(db, [CARD_STARTED, CARD_ANSWERED])
+      const turns = cardTurnsOf(busCardReads(db), [CARD_STARTED, CARD_ANSWERED])
       expect(turns).toEqual(plain(db.prepare(SPEND_EVENTS_SQL).all()))
       expect(turns.some(turn => turn.payload.includes('legacy7'))).toBe(false)
     })
@@ -213,7 +219,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
 
   it('ladder runs match LEDGER_EVENTS, legacy runs included', () => {
     withBus(bus, (db) => {
-      const runs = ladderRunPayloads(db)
+      const runs = ladderRunPayloads(busCardReads(db))
       expect(runs).toEqual((db.prepare(LEDGER_EVENTS_SQL).all(LADDER_RUN) as { payload: string }[]).map(row => row.payload))
       expect(runs.map(run => (JSON.parse(run) as { run: string }).run)).toEqual(['wf_live', 'wf_legacy', 'wf_other_card'])
     })
@@ -222,7 +228,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
 
   it('legacy lines match LEGACY_LINES and hold no live line', () => {
     withBus(bus, (db) => {
-      const lines = legacyLinePayloads(db)
+      const lines = legacyLinePayloads(busCardReads(db))
       expect(lines).toEqual((db.prepare(LEGACY_LINES_SQL).all() as { payload: string }[]).map(row => row.payload))
       expect(lines.some(line => line.includes('wf_live') || line.includes('"ghost":"live"'))).toBe(false)
     })

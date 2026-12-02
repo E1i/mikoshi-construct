@@ -1,16 +1,18 @@
-import type { LastReduced } from '../../../scripts/core/bus-readings.js'
+import type { BusCardReads, LastReduced, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
+import type { CardReads } from '../../../scripts/core/card-reads.js'
 import type { Ui } from '../../ui/console.js'
 import type { BusDb } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
 import type { BoardBus, BusFacts, BusReader, BusReading, LastReducedRows } from './bus.js'
 import type { BoardGateRuns } from './gate-runs.js'
+import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { PrsReading } from './prs.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { behindLine, CARDS, currentLane, IN_ORDER_MARK, readLastReduced } from '../../../scripts/core/bus-readings.js'
-import { busPanelRow, cardsWithTheirLines, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastReducedOwnerWaits, lastSlotsPerQueue, latest, newestEventsOfEachCard, tasksInStates } from '../../../scripts/core/card-readings.js'
+import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
+import { cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/nodes/restart/role-readings.js'
 import { readOnlyBus } from '../cost/bus.js'
@@ -25,8 +27,7 @@ import { screenLines } from './screens.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
-export type { OwnerWait, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
-export type { EventRow, TaskRow } from '../../../scripts/core/card-readings.js'
+export type { EventRow, OwnerWait, OwnerWaitNeed, TaskRow } from '../../../scripts/core/bus-readings.js'
 export type { BusDb } from '../cost/bus.js'
 export { PRS_FROM_STDIN } from './prs.js'
 export { STALE_HOURS }
@@ -78,33 +79,41 @@ function behindAsLine<T>(reading: LastReduced<T>): LastReducedRows<T> {
   return { rows: reading.rows, behind: reading.behind === null ? null : behindLine(reading.behind) }
 }
 
-export interface BoardReads {
-  eitherJournal: typeof EITHER_JOURNAL
-  events: typeof events
-  latest: typeof latest
-  lastObjectFieldPerCard: typeof lastObjectFieldPerCard
-  lastSlotsPerQueue: typeof lastSlotsPerQueue
-  newestEventsOfEachCard: typeof newestEventsOfEachCard
-  busPanelRow: typeof busPanelRow
-  tasksInStates: typeof tasksInStates
-  cardsWithTheirLines: typeof cardsWithTheirLines
+type OnDb<Read> = Read extends (...args: infer Args) => infer Result ? (db: BusDb, ...args: Args) => Result : never
+
+export interface BoardReads extends CardPorts {
+  eitherJournal: BusCardReads['eitherJournal']
+  events: OnDb<BusCardReads['events']>
+  latest: OnDb<BusCardReads['latest']>
+  lastObjectFieldPerCard: OnDb<BusCardReads['lastObjectFieldPerCard']>
+  lastSlotsPerQueue: OnDb<BusCardReads['lastSlotsPerQueue']>
+  newestEventsOfEachCard: OnDb<BusCardReads['newestEventsOfEachCard']>
+  busPanelRow: OnDb<BusCardReads['busPanelRow']>
+  tasksInStates: OnDb<BusCardReads['tasksInStates']>
+  cardsWithTheirLines: OnDb<CardReads['cardsWithTheirLines']>
+}
+
+function cardReadsOn(db: BusDb): CardReads<OwnerWaitNeed> {
+  return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
 }
 
 export const BOARD_BUS: BoardBus = {
   eitherJournal: EITHER_JOURNAL,
-  events,
-  latest,
-  lastObjectFieldPerCard,
-  lastSlotsPerQueue,
-  newestEventsOfEachCard,
-  busPanelRow,
-  tasksInStates,
-  cardsWithTheirLines,
+  events: (db, query) => busCardReads(db).events(query),
+  latest: (db, query) => busCardReads(db).latest(query),
+  lastObjectFieldPerCard: (db, type, field) => busCardReads(db).lastObjectFieldPerCard(type, field),
+  lastSlotsPerQueue: (db, heartbeat) => busCardReads(db).lastSlotsPerQueue(heartbeat),
+  newestEventsOfEachCard: (db, perCard) => busCardReads(db).newestEventsOfEachCard(perCard),
+  busPanelRow: (db, query) => busCardReads(db).busPanelRow(query),
+  tasksInStates: (db, states) => busCardReads(db).tasksInStates(states),
+  cardsWithTheirLines: db => cardReadsOn(db).cardsWithTheirLines(),
+  busReads: busCardReads,
+  cardReads: cardReadsOn,
   exists: existsSync,
   readOnly: readOnlyBus,
   inOrderMark: IN_ORDER_MARK,
   lastReducedCards: (db, read) => behindAsLine(readLastReduced(db, [CARDS], read)),
-  lastReducedOwnerWaits: db => behindAsLine(lastReducedOwnerWaits(db)),
+  lastReducedOwnerWaits: db => behindAsLine(readLastReduced(db, [OWNER_WAITS], () => cardReadsOn(db).openOwnerWaits())),
   currentLane,
   windowRoles: windowRoleRows,
   reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,
@@ -125,13 +134,13 @@ export function readBoard(dir: string, options: BoardOptions): BoardReading {
     geek: options.geek ?? false,
     all: options.all,
     bus,
-    heal: bus?.status === 'read' ? healAt(bus.file, now) : null,
+    heal: bus?.status === 'read' ? healAt(bus.file, now, BOARD_BUS.busReads) : null,
     gateRuns: bus?.status === 'read' ? gateRunsOf(bus.gateRuns) : null,
     ledgerPresent: ledger.origin?.kind !== 'absent',
     ledger,
     prs,
     implement: existsSync(path.join(dir, IMPLEMENT_SKILL)),
-    view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now) : [] }),
+    view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now, BOARD_BUS.busReads) : [] }),
   }
 }
 

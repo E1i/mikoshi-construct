@@ -7,7 +7,7 @@ import { closeDrain, openDrain } from '../../scripts/core/lease.js'
 import { recordRestarted } from '../../scripts/supervisor/generation-handover.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { drainsAt } from '../../src/commands/board/drain.js'
-import { printBoard, readBoard } from '../../src/commands/board/index.js'
+import { BOARD_BUS, printBoard, readBoard } from '../../src/commands/board/index.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
@@ -37,7 +37,7 @@ describe('the board drain reader', () => {
   it('the board shows an open drain with its sha and until', () => {
     const file = busWith(db => openDrain(db, OPENED, NEW_MAIN, UNTIL, 'answer', OLD_MAIN))
 
-    expect(drainsAt(file, NOW)).toEqual([{ node: 'answer', sha: NEW_MAIN, from: OLD_MAIN, until: UNTIL }])
+    expect(drainsAt(file, NOW, BOARD_BUS.busReads)).toEqual([{ node: 'answer', sha: NEW_MAIN, from: OLD_MAIN, until: UNTIL }])
     expect(boardLines(file)).toContain(`drain \u00B7 answer \u00B7 \u2014 \u00B7 aaaaaaa \u2192 bbbbbbb until ${UNTIL}`)
   })
 
@@ -50,11 +50,11 @@ describe('the board drain reader', () => {
       openDrain(db, OPENED, NEW_MAIN, '2026-11-03T16:39:00.000Z', 'close', OLD_MAIN)
     })
 
-    expect(drainsAt(file, NOW)).toEqual([])
+    expect(drainsAt(file, NOW, BOARD_BUS.busReads)).toEqual([])
     expect(boardLines(file).join('\n')).not.toContain('drain \u00B7')
   })
 
   it('an unreadable bus shows no drain rather than failing the board', () => {
-    expect(drainsAt(path.join(tmpdir(), 'no-such-bus', 'bus.db'), NOW)).toEqual([])
+    expect(drainsAt(path.join(tmpdir(), 'no-such-bus', 'bus.db'), NOW, BOARD_BUS.busReads)).toEqual([])
   })
 })
