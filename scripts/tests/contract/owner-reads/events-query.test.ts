@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Lease } from '../../../core/lease.js'
 import { DatabaseSync as Sqlite } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { bodyAdmittedAfter, bodyLineOf, cardBodyLanes, cardsAmong, cardsWithAState, heldCardOf, openCardWaits, openWaitEventsByCard, openWaitsOfCard, ownerWaitOf, unclosedDecisionWaitWithText, waitClosedBefore, waitStatesAmong } from '../../../core/card-readings.js'
+import { bodyAdmittedAfter, bodyLineOf, cardBodyLanes, cardsAmong, cardsWithAState, heldCardOf, openCardWaits, openWaitsOfCard, ownerWaitOf, unclosedDecisionWaitWithText, waitClosedBefore, waitStatesAmong } from '../../../core/card-readings.js'
 import { appendEvent, openBus } from '../../../core/db.js'
 import { all, byId, countOf, EITHER_JOURNAL, eventLog, events, firstOfTypesOrNewHeadSince, lastTsPerActor, latest, latestOfCardWhere, latestTs, ofCard, ofPr, perCard, unanswered, unspentShardRows } from '../../../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, REQUEST_DONE, REVIEW_RECORDED, SHARD_ISSUED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, WINDOW_REQUEST } from '../../../core/events.js'
@@ -401,13 +401,12 @@ describe('the readings derive-queues takes from bus and card', () => {
     expect(tasks.all(db)).toEqual([...tasks.ofQueue(db, 'merge'), ...tasks.ofQueue(db, 'answer')])
   })
 
-  it('card answers cards, wait states and the openings of open waits by key', () => {
+  it('card answers cards and wait states by key', () => {
     const db = readingTables()
     db.prepare(`INSERT INTO cards (card_id, state, pr) VALUES (?, 'closed', 7), (?, NULL, NULL)`).run(CARD, OTHER_CARD)
     db.prepare(`INSERT INTO owner_waits (id, card_id, state, event_id) VALUES ('Q1', ?, 'open', 5), ('Q2', ?, 'closed', 6), ('Q3', ?, 'open', 4), ('Q4', NULL, 'open', 8)`).run(CARD, CARD, OTHER_CARD)
     expect(cardsAmong(db, [CARD, OTHER_CARD, 1])).toEqual(new Map([[CARD, { state: 'closed', pr: 7 }], [OTHER_CARD, { state: null, pr: null }]]))
     expect(waitStatesAmong(db, ['Q1', 'Q2', 'Q9'])).toEqual(new Map([['Q1', 'open'], ['Q2', 'closed']]))
-    expect(openWaitEventsByCard(db)).toEqual(new Map([[OTHER_CARD, [4]], [CARD, [5]]]))
   })
 })
 
