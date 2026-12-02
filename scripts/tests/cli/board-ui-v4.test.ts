@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
 import * as versionModule from '../../../src/version.js'
 import { daemonOf } from '../../cli/board-page/daemon-catalog.js'
-import { CAPPED_CLASS, cappedCell, cappedReferences, readUiVersionPin, UI_VERSION_FILE, uiReading, warningsStrip } from '../../cli/board-page/live-cards.js'
+import { CAPPED_CLASS, cappedCell, cappedReferences, readUiVersionPin, UI_VERSION_FILE, uiReading } from '../../cli/board-page/live-cards.js'
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
 const MODULE_FILES = path.join(REPOSITORY_ROOT, 'contract/module-files.json')
@@ -224,8 +224,6 @@ function servicesHtml(sessions: readonly string[]): string {
   return `<div class="svc-wrap" data-svc-wrap><div class="svc-grid">${sessions.map(session => `<div class="svc bevel" data-svc="${session}">${session}</div>`).join('')}</div></div>`
 }
 
-const WARNINGS = ['<span class="warning" data-level="red">main is red</span>', '<span class="warning" data-level="amber">saving is off</span>']
-
 interface Reading {
   sessions: string[]
   minutes: number
@@ -241,7 +239,7 @@ interface Board {
 
 function board(first: Reading | null, stored: Record<string, unknown> = {}, reduced = false): Board {
   const root = new MiniElement('body')
-  root.innerHTML = `<div id="slot-services">${first === null ? '' : servicesHtml(first.sessions)}</div><div id="slot-warnings">${first === null ? '' : warningsStrip(WARNINGS)}</div><dialog id="drill"></dialog><div id="drill-content"></div>`
+  root.innerHTML = `<div id="slot-services">${first === null ? '' : servicesHtml(first.sessions)}</div><dialog id="drill"></dialog><div id="drill-content"></div>`
   const timeouts: (() => void)[] = []
   const appended: MiniElement[] = []
   const clicks: ((event: { target: MiniElement }) => void)[] = []
@@ -274,7 +272,7 @@ function board(first: Reading | null, stored: Record<string, unknown> = {}, redu
     if (appended.length === loaded)
       timeouts.at(-1)!()
     const written = new Date(Date.parse(WRITTEN) + reading.minutes * MINUTE_MS).toISOString()
-    context.BOARD = { written, tickMs: TICK_MS, slots: { services: servicesHtml(reading.sessions), warnings: warningsStrip(WARNINGS) }, filters: [] }
+    context.BOARD = { written, tickMs: TICK_MS, slots: { services: servicesHtml(reading.sessions) }, filters: [] }
     loaded = appended.length
     appended.at(-1)!.onload!()
   }
@@ -309,27 +307,6 @@ describe('board ui v4', () => {
     expect(reading).not.toMatch(/\d+\.\d+\.\d+/)
     expect(Object.keys(versionModule).sort()).toEqual(['VERSION', 'currentVersion'])
     expect(readFileSync(path.join(REPOSITORY_ROOT, 'tsup.config.ts'), 'utf8')).not.toContain('__CONSTRUCT_BUILD_SHA__')
-  })
-
-  it('the warnings block renders a button with aria-expanded and the warning count', () => {
-    const slot = warningsStrip(WARNINGS)
-    expect(slot).toContain(`<button type="button" class="lbl" data-warnings-toggle aria-expanded="true">warnings<span class="warning-count">${WARNINGS.length}</span></button>`)
-    expect(warningsStrip([])).toBe('')
-    expect(STYLE).toContain('.warning-strip:has(> .lbl[aria-expanded="false"]) {')
-    expect(STYLE).toMatch(/\.warning-strip:has\(> \.lbl\[aria-expanded="false"\]\)::before \{[^}]*conic-gradient\(from var\(--a\), var\(--signal\), var\(--amber\), var\(--signal\)\)[^}]*animation: --animation-warnings-glow /)
-    expect(reducedMotionBlock()).toContain('.warning-strip:has(> .lbl[aria-expanded="false"])::before')
-    const { root, storage, deliver, click } = board({ sessions: [], minutes: 0 })
-    const toggle = (): MiniElement => root.querySelector('[data-warnings-toggle]')!
-    expect(toggle().getAttribute('aria-expanded')).toBe('true')
-    click(toggle())
-    expect(toggle().getAttribute('aria-expanded')).toBe('false')
-    expect(JSON.parse(storage.get(NAMES.viewKey)!)).toMatchObject({ warningsCollapsed: true })
-    deliver({ sessions: [], minutes: 1 })
-    expect(toggle().getAttribute('aria-expanded')).toBe('false')
-    click(toggle())
-    expect(toggle().getAttribute('aria-expanded')).toBe('true')
-    const remembered = board({ sessions: [], minutes: 0 }, { warningsCollapsed: true })
-    expect(remembered.root.querySelector('[data-warnings-toggle]')!.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('service cards carry the enter and leave hooks and style.css defines their animations and the reduced-motion rule', () => {

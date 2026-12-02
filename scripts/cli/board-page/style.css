@@ -516,27 +516,60 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 }
 .goal-dropped { color: var(--dim); font: 400 0.6875rem var(--font-mono); }
 .waits:empty { display: none; }
-.warnings:empty { display: none; }
-:is(.warning-strip, .owner-strip) .lbl { clip-path: polygon(0 0, calc(100% - var(--_surface-cut)) 0, 100% var(--_surface-cut), 100% 100%, var(--_surface-cut) 100%, 0 calc(100% - var(--_surface-cut))); }
-.warning-strip::before { --_sweep: var(--text); animation: --animation-bevel-sweep 6s linear infinite reverse; }
-.warning-strip {
+.owner-strip .lbl { clip-path: polygon(0 0, calc(100% - var(--_surface-cut)) 0, 100% var(--_surface-cut), 100% 100%, var(--_surface-cut) 100%, 0 calc(100% - var(--_surface-cut))); }
+.vh { position: absolute; opacity: 0; pointer-events: none; }
+.waits-block::before { --_sweep: var(--text); animation: --animation-bevel-sweep 6s linear infinite; }
+.waits-block {
   --cut: 0.6rem;
-  --_frame: var(--signal);
-  --_surface: linear-gradient(90deg, var(--signal-soft), transparent 70%), var(--panel);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  & .lbl { display: flex; align-items: center; gap: var(--space-s); padding: var(--space-s) var(--space-m); background: var(--signal); color: var(--void); font: 700 0.75rem var(--font-display); letter-spacing: 0.18em; text-transform: uppercase; }
-  & .lbl:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+  --_tab: var(--amber);
+  --_frame: var(--_tab);
+  --_surface: linear-gradient(90deg, oklch(from var(--_tab) l c h / 0.12), transparent 70%), var(--panel);
+  display: grid;
+  &:has(.wtab-miko:checked) { --_tab: var(--wire); }
+  &:has(.wtab-warn:checked) { --_tab: var(--signal); }
+  & .wtabs { display: flex; border-block-end: 1px solid var(--line); }
+  & .wpane { display: none; flex-wrap: wrap; align-items: stretch; min-inline-size: 0; }
 }
-.warning-count { display: none; padding: 0 0.35rem; background: var(--void); color: var(--signal); letter-spacing: 0.06em; }
-.warning-strip:has(> .lbl[aria-expanded="false"]) {
+.wtab {
+  --_c: var(--amber);
+  display: flex;
+  align-items: center;
+  gap: var(--space-s);
+  padding: var(--space-s) var(--space-m);
+  color: var(--_c);
+  font: 700 0.75rem var(--font-display);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  clip-path: polygon(0 0, calc(100% - 0.55rem) 0, 100% 0.55rem, 100% 100%, 0.55rem 100%, 0 calc(100% - 0.55rem));
+  white-space: nowrap;
+  &[data-tab="miko"] { --_c: var(--wire); }
+  &[data-tab="warn"] { --_c: var(--signal); }
+  &:hover { background: oklch(from var(--_c) l c h / 0.14); }
+  &:has(.vh:focus-visible) { outline: 2px solid var(--_c); outline-offset: 2px; }
+  & > label { display: contents; }
+  & .to-fold { display: none; }
+  & span.l { display: flex; align-items: center; gap: var(--space-s); }
+  & .n { padding: 0 0.35rem; border: 1px solid var(--_c); letter-spacing: 0.06em; }
+}
+.waits-block:has(.wtab-you:checked) .wpane[data-tab="you"],
+.waits-block:has(.wtab-miko:checked) .wpane[data-tab="miko"],
+.waits-block:has(.wtab-warn:checked) .wpane[data-tab="warn"] { display: flex; }
+.waits-block:has(.wtab-you:checked) .wtab[data-tab="you"],
+.waits-block:has(.wtab-miko:checked) .wtab[data-tab="miko"],
+.waits-block:has(.wtab-warn:checked) .wtab[data-tab="warn"] {
+  background: var(--_c);
+  color: var(--void);
+  & .n { background: var(--void); color: var(--_c); border-color: var(--void); }
+  & .to-open { display: none; }
+  & .to-fold { display: contents; }
+}
+.waits-block:has(.wfold-r:checked) {
   --edge: 2px;
   inline-size: fit-content;
-  & .warning { display: none; }
-  & .warning-count { display: inline-block; }
+  & .wtabs { border: 0; }
 }
-.warning-strip:has(> .lbl[aria-expanded="false"])::before { background: conic-gradient(from var(--a), var(--signal), var(--amber), var(--signal)); animation: --animation-warnings-glow 4s linear infinite; }
+.waits-block:has(.wfold-r:checked)::before { background: conic-gradient(from var(--a), var(--signal), var(--amber), var(--signal)); animation: --animation-warnings-glow 4s linear infinite; }
 .warning {
   --_fg: var(--amber);
   min-inline-size: 0;
@@ -851,7 +884,7 @@ code { padding: 0 0.25rem; background: var(--panel-raised); color: var(--text); 
   .bus-families li, .family-bar::before { transition: none; }
   .pulse-dot, .bus-health li > span::before, .svc-state::before, .crawler-chip::before { animation: none; }
   .svc .svc-agents::before { transition: none; }
-  header.panel::before, .warning-strip::before, .owner-strip::before, dialog.drill[open]::before { --_sweep: transparent; animation: none; }
-  .svc.enter, .svc.leave, .svc.enter::before, .svc.leave::before, .warning-strip:has(> .lbl[aria-expanded="false"])::before { animation: none; }
+  header.panel::before, .waits-block::before, .owner-strip::before, dialog.drill[open]::before { --_sweep: transparent; animation: none; }
+  .svc.enter, .svc.leave, .svc.enter::before, .svc.leave::before, .waits-block:has(.wfold-r:checked)::before { animation: none; }
   .svc-wrap { transition: none; }
 }
