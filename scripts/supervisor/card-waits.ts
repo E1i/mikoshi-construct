@@ -4,8 +4,8 @@ import { latestOfEachType } from '../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { foldCardBody } from '../core/card-bodies.js'
 import { appendEvent, CLOSED_WAIT, isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID } from '../core/db.js'
-import { EITHER_JOURNAL, events } from '../core/events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, DECISION_RECORDED, DECISIONS_CUT_OVER, DECISIONS_IMPORTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, WITNESS_DOWNGRADE } from '../core/events.js'
+import { EITHER_JOURNAL, events, latest } from '../core/events-query.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, DECISIONS_CUT_OVER, DECISIONS_IMPORTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { prOf } from '../core/identifiers.js'
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
 import { payloadOf, reject } from '../core/stored.js'
@@ -17,6 +17,18 @@ export interface CardWaitParts {
   prsOfCard: (db: DatabaseSync, cardId: number) => readonly number[]
   cardFolds: Readonly<Record<string, Fold>>
   amendLeavesTheWidenOfTheWaitUncovered: (db: DatabaseSync, cardId: number, waitOpened: number, amend: number) => boolean
+}
+
+export const CARD_TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
+
+export interface StandingStop {
+  id: number
+  payload: Record<string, unknown>
+}
+
+export function standingStopOf(db: DatabaseSync, cardId: number): StandingStop | null {
+  const turn = latest(db, { card: cardId, types: CARD_TURNS })
+  return turn === null || turn.type !== CARD_STOPPED ? null : { id: turn.id, payload: turn.data ?? {} }
 }
 
 export const DOWNGRADE_WAIT_PREFIX = 'W'

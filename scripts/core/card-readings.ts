@@ -4,13 +4,16 @@ import type { LastHeartbeat as CardLastHeartbeat } from './card-reads.js'
 import type { EventRow } from './events-query.js'
 import { busCardReads, CLOSED_WAIT, OPEN_WAIT, OWNER_WAITS, readLastReduced } from './bus-readings.js'
 import { CARD_BODIES, cardReadsOf } from './card-reads.js'
-import { cardIdsInEvents, EITHER_JOURNAL, events, eventsWhere, latest } from './events-query.js'
-import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LADDER_RUN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
+import { cardIdsInEvents, EITHER_JOURNAL, events, eventsWhere } from './events-query.js'
+import { CARD_CLOSED, CARD_STOPPED, CARD_WAITING, LADDER_RUN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
 
+export { standingStopOf } from '../supervisor/card-waits.js'
+export type { StandingStop } from '../supervisor/card-waits.js'
 export { cardBodyLanes, cardsWithTheirLines, linkedPrs, stateEventsOfCardsIn } from './card-reads.js'
 export type { CardBodyLane, CardWithItsLine } from './card-reads.js'
 export type { BusPanelRow, EventRow } from './events-query.js'
 export { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, latest, newestEventsOfEachCard, stampsAmong } from './events-query.js'
+
 export type { TaskRow } from './tasks-query.js'
 export { inStates as tasksInStates } from './tasks-query.js'
 
@@ -322,18 +325,6 @@ export function heldCardStates(db: DatabaseSync): Map<number, string | null> {
       held.set(card, null)
   }
   return held
-}
-
-const CARD_TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
-
-export interface StandingStop {
-  id: number
-  payload: Record<string, unknown>
-}
-
-export function standingStopOf(db: DatabaseSync, cardId: number): StandingStop | null {
-  const turn = latest(db, { card: cardId, types: CARD_TURNS })
-  return turn === null || turn.type !== CARD_STOPPED ? null : { id: turn.id, payload: turn.data ?? {} }
 }
 
 const WAITS_AMONG = `SELECT id FROM ${OWNER_WAITS} WHERE id IN (SELECT value FROM json_each(?))`
