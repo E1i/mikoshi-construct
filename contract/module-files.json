@@ -505,6 +505,7 @@
     "scripts/tests/bus/launch-ladder-handoff.test.ts",
     "scripts/tests/bus/launch-node.test.ts",
     "scripts/tests/bus/launch-overload-spawns-nothing.test.ts",
+    "scripts/tests/bus/launch-picks-the-next-compatible-card.test.ts",
     "scripts/tests/bus/launch-pr.test.ts",
     "scripts/tests/bus/launch-queue.test.ts",
     "scripts/tests/bus/launch-starter.test.ts",
