@@ -35,7 +35,6 @@ import { ANY, BusRead } from '../../ports/bus-read.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
-import { dependencyReadings as sharedDependencyReadings } from './dependency-readings.js'
 import { holderOf, HoldRule, observedDiff, unclearField, withDiff } from './holders.js'
 import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
@@ -79,6 +78,7 @@ const OPEN_PR_CARDS: CardRead = db => openCardPrs(db).map(row => row.card_id!)
 const ENDED_CARDS = cardsInStates(['dropped', 'closed', 'merged', 'stopped'])
 const ARCHIVED_CARDS: CardRead = db => BUS_CONTRACT.archivedInState(db)
 const NO_LONGER_CANDIDATES: CardRead = db => [...cardsInStates(['dropped', 'closed', 'merged', DEFERRED_CARD])(db), ...ARCHIVED_CARDS(db)]
+const SATISFIED_ARCHIVED = ['merged', 'closed'] as const
 const AMEND_SOURCE = 'amend'
 
 export type TreeReader = (worktree: string) => boolean
@@ -570,7 +570,7 @@ export function startHold(db: DatabaseSync, cardId: number, lanes: number, machi
   return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(db))
 }
 
-export const dependencyReadings = (db: DatabaseSync) => sharedDependencyReadings(db, { pullRequests: prs.all, archivedInState: BUS_CONTRACT.archivedInState, journal: legacyHistory })
+export const dependencyReadings = (db: DatabaseSync) => ({ pullRequests: () => [...prs.all(db), ...SATISFIED_ARCHIVED.flatMap(state => BUS_CONTRACT.archivedInState(db, state)).map(cardId => ({ card_id: cardId, state: 'merged' }) as prs.PrRow)], journal: () => legacyHistory(db) })
 
 interface QueuedView {
   queued: CardLife[]

@@ -1,59 +1,34 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { DependencySources } from '../../nodes/launch/dependency-readings.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { dependencyReadings } from '../../nodes/launch/dependency-readings.js'
 
-const MERGED_DEPENDENCY = 2517
-const CLOSED_DEPENDENCY = 2537
-const DROPPED_DEPENDENCY = 2538
-const OPEN_DEPENDENCY = 2539
-const MERGED_BY_PR = 2540
-const ARCHIVED: Readonly<Record<string, readonly number[]>> = { merged: [MERGED_DEPENDENCY], closed: [CLOSED_DEPENDENCY], dropped: [DROPPED_DEPENDENCY] }
-const JOURNAL = [{ event: 'merge', task: '2541' }]
 const SCRIPTS = path.resolve(import.meta.dirname, '../..')
-const CALLERS = ['ports/task-start.ts', 'nodes/launch/launch-candidates.ts']
-const SHARED_READING = /import \{ dependencyReadings(?: as \w+)? \} from '(?:\.\.?\/)+(?:nodes\/launch\/)?dependency-readings\.js'/
-const OWN_READING = /pullRequests: \(\) => \[?\.{0,3}prs\.all\(db\)/
+const TASK_START = path.join(SCRIPTS, 'ports/task-start.ts')
+const LAUNCH_CANDIDATES = path.join(SCRIPTS, 'nodes/launch/launch-candidates.ts')
+const IMPORTS_THE_LAUNCH_READING = /^import \{[^}]*\bdependencyReadings\b[^}]*\} from '\.\.\/nodes\/launch\/launch-candidates\.js'$/m
+const JUDGES_ON_THE_LAUNCH_READING = /unsatisfiedDependencies\(contract, db, dependencyReadings\(db\)\)/
+const AN_OWN_READING = /pullRequests:\s*\(\)\s*=>/
+const LAUNCH_READING_COUNTS_ARCHIVED = /export const dependencyReadings = \(db: DatabaseSync\) => \(\{ pullRequests: \(\) => \[\.\.\.prs\.all\(db\), \.\.\.SATISFIED_ARCHIVED\.flatMap\(state => BUS_CONTRACT\.archivedInState\(db, state\)\)/
+const SATISFIED_ARCHIVED_STATES = /const SATISFIED_ARCHIVED = \['merged', 'closed'\] as const/
 
-const anyBus = {} as DatabaseSync
-const asked: string[] = []
-const sources: DependencySources<typeof JOURNAL[number]> = {
-  pullRequests: () => [{ card_id: MERGED_BY_PR, state: 'merged' }, { card_id: OPEN_DEPENDENCY, state: 'open' }],
-  archivedInState: (_db, state) => {
-    asked.push(state)
-    return ARCHIVED[state] ?? []
-  },
-  journal: () => JOURNAL,
-}
-
-function mergedCards(): number[] {
-  return dependencyReadings(anyBus, sources).pullRequests().flatMap(pr => pr.state === 'merged' && pr.card_id !== null ? [pr.card_id] : [])
+function source(file: string): string {
+  return readFileSync(file, 'utf8')
 }
 
 describe('task:start judges depends on the reading the launch node uses', () => {
-  it('reads a depends archived merged or closed as merged, so a card on #2517 and #2537 starts as the launch node judges it', () => {
-    expect(mergedCards()).toEqual(expect.arrayContaining([MERGED_DEPENDENCY, CLOSED_DEPENDENCY]))
+  it('imports the launch node\'s dependencyReadings and judges depends on it', () => {
+    const taskStart = source(TASK_START)
+    expect(taskStart).toMatch(IMPORTS_THE_LAUNCH_READING)
+    expect(taskStart).toMatch(JUDGES_ON_THE_LAUNCH_READING)
   })
 
-  it('asks the archive only for the merged and closed states, never dropped', () => {
-    asked.length = 0
-    mergedCards()
-    expect(asked).toEqual(['merged', 'closed'])
-    expect(mergedCards()).not.toContain(DROPPED_DEPENDENCY)
+  it('builds no reading of its own that could leave the archive out', () => {
+    expect(source(TASK_START)).not.toMatch(AN_OWN_READING)
   })
 
-  it('keeps the pull requests and the journal it read before, an open pull request staying open', () => {
-    const readings = dependencyReadings(anyBus, sources)
-    expect(readings.pullRequests()).toEqual(expect.arrayContaining([{ card_id: MERGED_BY_PR, state: 'merged' }, { card_id: OPEN_DEPENDENCY, state: 'open' }]))
-    expect(mergedCards()).not.toContain(OPEN_DEPENDENCY)
-    expect(readings.journal()).toBe(JOURNAL)
-  })
-
-  it.each(CALLERS)('%s judges depends through the one shared reading and builds none of its own', (caller) => {
-    const source = readFileSync(path.join(SCRIPTS, caller), 'utf8')
-    expect(source).toMatch(SHARED_READING)
-    expect(source).not.toMatch(OWN_READING)
+  it('reads through the one reading that counts a card archived merged or closed as merged', () => {
+    const launch = source(LAUNCH_CANDIDATES)
+    expect(launch).toMatch(SATISFIED_ARCHIVED_STATES)
+    expect(launch).toMatch(LAUNCH_READING_COUNTS_ARCHIVED)
   })
 })

@@ -1836,7 +1836,6 @@
   "node-launch": [
     "scripts/ladder/ladder-starter.ts",
     "scripts/nodes/launch/body-amend.ts",
-    "scripts/nodes/launch/dependency-readings.ts",
     "scripts/nodes/launch/header.md",
     "scripts/nodes/launch/holders.ts",
     "scripts/nodes/launch/host-gate.ts",
