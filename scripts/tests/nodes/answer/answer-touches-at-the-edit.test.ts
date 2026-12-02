@@ -1,4 +1,5 @@
 import type { Lease } from '../../../core/lease.js'
+import type { Answered, Answerer } from '../../../nodes/answer/answerer.js'
 import type { AnswerOutcome } from '../../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../../ports/card-tree.js'
 import type { MergeBench } from '../../bus/merge-bench.js'
@@ -9,13 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
 import { PREPUSH_COMMAND } from '../../../ci/prepush.js'
 import { appendEvent } from '../../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN } from '../../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, GATE_RUN, OWNER_WAIT_OPENED } from '../../../core/events.js'
 import { leaseNext } from '../../../core/lease.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { queueTask } from '../../../core/queue.js'
 import { AnswerExecutor, GATE_SKIPPED, gateDecisionOfRound, ROUND_GATE_DECISION } from '../../../nodes/answer/answer-executor.js'
-import { claudeAnswerer, KNOWN_VIOLATIONS } from '../../../nodes/answer/answerer.js'
+import { claudeAnswerer, KNOWN_VIOLATIONS, realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { EditWatch } from '../../../nodes/answer/stream-edits.js'
+import { processGit } from '../../../ports/git.js'
 import { cardTransitions } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { sha } from '../../bus/github-fake.js'
@@ -265,5 +267,132 @@ describe('every answer round records its gate decision', () => {
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, gateDecision: 'undeclared' })).toEqual({ mode: 'undeclared', reason: 'the tree declares no gate command, so none ran' })
     expect(gateDecisionOfRound({ session: 's', resumed: false, before: null, after: null, owner: null, atContextWarn: true, gateDecision: null, gate: GATE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining('ended at the context warn') })
     expect(gateDecisionOfRound({ kind: 'technical', reason: 'outside_touches', detail: OUTSIDE })).toMatchObject({ mode: GATE_SKIPPED, reason: expect.stringContaining(OUTSIDE) })
+  })
+})
+
+const PROBE = 'scripts/zz-gate-probe.ts'
+const NAMED_PROBE = 'scripts/contract/zz-probe.ts'
+
+interface ProbeFixture { edits: readonly string[], names?: string }
+
+const PROBE_FIXTURES: Record<number, ProbeFixture> = {
+  2539: { edits: [TOUCHED, PROBE] },
+  2537: { edits: [TOUCHED, NAMED_PROBE], names: 'scripts/contract/**' },
+}
+
+interface ProbeRound {
+  outcome: AnswerOutcome
+  answered: Answered | null
+  messages: string[]
+  aborted: boolean
+  worktree: string
+  made: MergeBench
+}
+
+function committedTree(worktree: string): void {
+  mkdirSync(worktree, { recursive: true })
+  writeFileSync(path.join(worktree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [TYPECHECK, PREPUSH_COMMAND] } })}\n`)
+  for (const file of [TOUCHED, OUTSIDE]) {
+    mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
+    writeFileSync(path.join(worktree, file), 'base\n')
+  }
+  const git = (args: string[]): string => processGit.read(worktree, ['-c', 'user.name=bus', '-c', 'user.email=bus@example.invalid', '-c', 'commit.gpgsign=false', ...args])
+  git(['init', '-q'])
+  git(['add', '-A'])
+  git(['commit', '-q', '-m', 'base'])
+  git(['update-ref', 'refs/remotes/origin/main', 'HEAD'])
+}
+
+async function probeRoundOf(card: number): Promise<ProbeRound> {
+  const fixture = PROBE_FIXTURES[card]!
+  const made = mergeBench()
+  benches.push(made)
+  const trees = mkdtempSync(path.join(tmpdir(), 'answer-probe-'))
+  roots.push(trees)
+  const worktree = path.join(trees, `mc-${card}`)
+  committedTree(worktree)
+  const ts = made.clock.now().toISOString()
+  const text = `card: #${card} card-${card} [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${card}\ntouches: ${TOUCHED}\ncontinue: stop\nwho: shift\n\nAnswer it.${fixture.names === undefined ? '' : ` Keep ${fixture.names} as it is.`}\n`
+  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${card}`, payload: { card: `#${card}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
+  appendEvent(made.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${card}`, base: sha('1') }, legacy: false })
+  appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${card}`, payload: { reason: 'question.agent', detail: 'a question' }, legacy: false })
+  const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
+  made.tick()
+  queueTask(made.db, ts, { queue: 'answer', cardId: card, stop })
+  const lease = (): Lease => leaseNext(made.db, pullRequests(made.db), ts, 'answer', 'worker:answer:worker-1')!
+  const written: string[] = []
+  const pending = (): string[] => written.filter(file => existsSync(path.join(worktree, file)))
+  const messages: string[] = []
+  let aborted = false
+  let answered: Answered | null = null
+  const session = claudeAnswerer(path.join(trees, 'answers'), {
+    client: claudeClient,
+    cardText: () => text,
+    available: () => true,
+    remoteHead: () => messages.length === 0 ? sha('a') : sha('c'),
+    localHead: () => ROUND,
+    pending,
+    probeTree: realAnswererTools(claudeClient, path.join(trees, 'bus.db')).probeTree,
+    spawn: async (run) => {
+      const lines: string[] = []
+      const send = (line: string): void => {
+        lines.push(line)
+        run.onLine?.(line)
+      }
+      for (const [at, file] of fixture.edits.entries()) {
+        send(toolUse(`e${at}`, 'Write', { file_path: path.join(worktree, file) }))
+        mkdirSync(path.dirname(path.join(worktree, file)), { recursive: true })
+        writeFileSync(path.join(worktree, file), 'written\n')
+        written.push(file)
+        send(toolResult(`e${at}`, false))
+        if (run.signal?.aborted === true) {
+          aborted = true
+          writeFileSync(run.stdoutPath, `${lines.join('\n')}\n`)
+          return 1
+        }
+      }
+      for (const [at, result] of PASSING_GATE.entries()) {
+        send(toolUse(`g${at}`, 'Bash', { command: result.command }))
+        send(toolResult(`g${at}`, result.isError))
+      }
+      writeFileSync(run.stdoutPath, `${lines.join('\n')}\n`)
+      return 0
+    },
+    newSession: () => 'new-session-1',
+    publish: (_card, message) => {
+      messages.push(message)
+    },
+  })
+  const answerer: Answerer = async (request) => {
+    answered = await session(request)
+    return answered
+  }
+  const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
+  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => false, localHead: () => sha('a'), changedInTheTree: pending })
+  return { outcome: await executor.answer(lease()), answered, messages, aborted, worktree, made }
+}
+
+describe('an answer round leaves no probe file', () => {
+  it('a round whose session created the untracked scripts/zz-gate-probe.ts outside the touches removes it, commits the rest naming it, records it in Answered.removedProbes and opens no owner question', async () => {
+    const probed = await probeRoundOf(2539)
+    expect(probed.aborted).toBe(false)
+    expect(existsSync(path.join(probed.worktree, PROBE))).toBe(false)
+    expect(existsSync(path.join(probed.worktree, TOUCHED))).toBe(true)
+    expect(probed.messages).toHaveLength(1)
+    expect(probed.messages[0]).toContain(PROBE)
+    expect(probed.answered?.removedProbes).toEqual([PROBE])
+    expect(probed.outcome).toMatchObject({ kind: 'answered' })
+    expect(eventsOf(probed.made.db, CARD_ANSWERED)).toHaveLength(1)
+    expect(eventsOf(probed.made.db, OWNER_WAIT_OPENED)).toEqual([])
+  })
+
+  it('a file the session created inside a path the card names still stops the round at the edit and stays in the tree', async () => {
+    const named = await probeRoundOf(2537)
+    expect(named.aborted).toBe(true)
+    expect(named.messages).toEqual([])
+    expect(existsSync(path.join(named.worktree, NAMED_PROBE))).toBe(true)
+    expect(named.outcome).toMatchObject({ kind: 'stopped' })
+    expect(JSON.stringify(named.outcome)).toContain(NAMED_PROBE)
+    expect(eventsOf(named.made.db, CARD_ANSWERED)).toEqual([])
   })
 })
