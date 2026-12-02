@@ -4,6 +4,7 @@ import type { ClientAdapter, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { FreshTree } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, QueuedCard, StartedCard } from './launch-executor.js'
+import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
 import type { SessionJournal, TreeFile } from './session-journal.js'
 import { spawn } from 'node:child_process'
@@ -55,6 +56,7 @@ export interface StarterPorts {
   readTranscript: (worktree: string, session: string) => string | null
   treeFile: (file: string) => TreeFile | null
   freshen?: (worktree: string) => FreshTree
+  carry?: (session: string, from: string, to: string) => boolean
 }
 
 export interface StarterPlaces {
@@ -143,6 +145,7 @@ interface SessionTree {
   worktree: string
   base: string
   body: (task: ShiftTask, places: PromptPlaces) => string
+  resume?: string
 }
 
 export class ShiftCardStarter implements CardStarter, SessionContinuer {
@@ -152,10 +155,23 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     if (card.continueIn !== undefined)
       return this.relaunchIn(card, card.continueIn, ended)
     return this.session(card, (task) => {
-      const worktree = this.ports.cut(task)
-      this.handFiles(card.cardId, worktree)
+      const worktree = this.cutTree(card.cardId, task)
       return { worktree, base: this.ports.base(worktree), body: each => each.body }
     }, ended)
+  }
+
+  takeInto(card: QueuedCard, from: StartedCard, ended?: ChildExit): CardStart {
+    return this.session(card, (task) => {
+      const worktree = this.cutTree(card.cardId, task)
+      const carried = this.ports.carry?.(from.session, from.worktree, worktree) ?? false
+      return { worktree, base: this.ports.base(worktree), body: each => each.body, ...(carried ? { resume: from.session } : {}) }
+    }, ended)
+  }
+
+  private cutTree(cardId: number, task: ShiftTask): string {
+    const worktree = this.ports.cut(task)
+    this.handFiles(cardId, worktree)
+    return worktree
   }
 
   private handedFiles(cardId: number): string[] {
@@ -274,14 +290,14 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       return { kind: 'refused', denial: technical('card_unreadable', parsed.reason) }
     const { task, tools } = parsed.parked
     try {
-      const { worktree, base, body } = treeOf(task)
-      const session = this.ports.uuid()
+      const { worktree, base, body, resume } = treeOf(task)
+      const session = resume ?? this.ports.uuid()
       const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree) }
       const prompt = this.ports.prompt({ ...task, body: body(task, places) }, places)
       const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
-      const client = chainedClient(this.ports.client, { kind: 'start', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)), id: session }, client.positional),
@@ -327,6 +343,63 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
 
   stop(card: StartedCard): void {
     this.ports.kill(card.pgid === card.pid ? -card.pid : card.pid)
+  }
+}
+
+export const FREED_SESSION_MS = 10 * 60 * 1000
+
+export type NextCardOf = (ending: StartedCard, endingCardId: number) => NextCardDecision | null
+
+interface FreedSession {
+  cardId: number
+  card: StartedCard
+  at: number
+}
+
+export class SessionTaking implements CardStarter, SessionContinuer {
+  private freed: FreedSession[] = []
+
+  constructor(private readonly starter: ShiftCardStarter, private readonly nextCard: NextCardOf, private readonly now: () => number = Date.now) {}
+
+  start(card: QueuedCard, ended?: ChildExit): CardStart {
+    const taker = card.continueIn === undefined ? this.takerOf(card.cardId) : null
+    if (taker === null)
+      return this.watched(card.cardId, ended, watch => this.starter.start(card, watch))
+    this.freed = this.freed.filter(each => each !== taker)
+    return this.watched(card.cardId, ended, watch => this.starter.takeInto(card, taker.card, watch))
+  }
+
+  continueFrom(card: QueuedCard, from: StartedCard, ended?: ChildExit): CardStart {
+    return this.watched(card.cardId, ended, watch => this.starter.continueFrom(card, from, watch))
+  }
+
+  stop(card: StartedCard): void {
+    this.starter.stop(card)
+  }
+
+  identify(pid: number): ProcessIdentity | null {
+    return this.starter.identify(pid)
+  }
+
+  private takerOf(cardId: number): FreedSession | null {
+    const since = this.now() - FREED_SESSION_MS
+    this.freed = this.freed.filter(each => each.at >= since)
+    return [...this.freed].reverse().find((each) => {
+      const decision = this.nextCard(each.card, each.cardId)
+      return decision?.kind === 'continue' && decision.cardId === cardId
+    }) ?? null
+  }
+
+  private watched(cardId: number, ended: ChildExit | undefined, begin: (watch: ChildExit) => CardStart): CardStart {
+    const held: { card: StartedCard | null } = { card: null }
+    const begun = begin((exit, signal) => {
+      if (exit === 0 && held.card !== null)
+        this.freed.push({ cardId, card: held.card, at: this.now() })
+      ended?.(exit, signal)
+    })
+    if (begun.kind === 'started')
+      held.card = { ...begun.card, contour: 'cheap' }
+    return begun
   }
 }
 

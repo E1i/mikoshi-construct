@@ -1,6 +1,6 @@
 import type { BudgetPlace, ClientAdapter, Denial, Effort, Invocation, JournalChange, ModelChoice, ModelOffer, ModelPick, ReadBudget, Refusal, Role, SessionJournal, SessionPlace, SessionPolicy, SessionReading, SessionSpec, SessionTool, ToolUse, Usage } from '../contract.js'
 import { Buffer } from 'node:buffer'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
@@ -513,6 +513,17 @@ function textOf(file: string | null): string | null {
 
 export function clientTranscript(env: NodeJS.ProcessEnv, worktree: string, session: string): string | null {
   return textOf(transcriptFile(clientHome(env), worktree, session))
+}
+
+export function carryTranscript(env: NodeJS.ProcessEnv, session: string, from: string, to: string): boolean {
+  const home = clientHome(env)
+  const source = transcriptFile(home, from, session)
+  const target = transcriptFile(home, to, session)
+  if (source === null || target === null || source === target || !existsSync(source) || existsSync(target))
+    return false
+  mkdirSync(path.dirname(target), { recursive: true })
+  copyFileSync(source, target)
+  return true
 }
 
 export function hasClientTranscript(env: NodeJS.ProcessEnv, worktree: string, session: string): boolean {
