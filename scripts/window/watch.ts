@@ -9,9 +9,10 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { PRIORITIES } from '../../src/card/parking.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { IN_REVIEW_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { cardHoldOf } from '../core/card-hold.js'
-import { stateEventsOfCardsIn } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, defaultBusPath, lastBoardBeat, openBus } from '../core/db.js'
 import { BY_CARD, BY_PR, EITHER_JOURNAL, events, lastEventId, lastPer, latest } from '../core/events-query.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, GHOST_LINE, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, SESSION_STALLED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WITNESS_RECORDED, WORKER_DOWN } from '../core/events.js'
@@ -614,7 +615,7 @@ function heldWithItsPullRequestClosed(db: DatabaseSync, cardId: number): boolean
 }
 
 function lastActivityOfCardsInFlight(db: DatabaseSync): EventRow[] {
-  const inFlight = stateEventsOfCardsIn(db, IN_FLIGHT_CARDS)
+  const inFlight = cardReadsOf(db, busCardReads(db)).stateEventsOfCardsIn(IN_FLIGHT_CARDS)
   return inFlight.size === 0 ? [] : lastPer(db, BY_CARD, { since: Math.min(...inFlight.values()) - 1, withCard: true, legacy: EITHER_JOURNAL }).filter(row => inFlight.has(row.card_id!))
 }
 

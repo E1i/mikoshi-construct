@@ -1,0 +1,5 @@
+---
+'mikoshi-construct': patch
+---
+
+The window no longer imports `scripts/core/card-readings.ts`. The fourteen window sources (`window-requests`, `watch`, `turn-watch`, `window-request-tools`, `window-session-end`, `window-agents`, `board`, `window-prs` and the request executors `drop`, `owner-wait-close`, `amend`, `tree-cut`, `context`, `owner-answer`) now get their card and owner-wait reads through the module contract (`cardReadsOf(db, busCardReads(db))`, types in `scripts/core/card-reads.ts`). The request executors share one `CardReads` that `RequestContext` holds. `CardReads` gains five members: `ownerWaitOf`, `openWaitsOfCard`, `openCardWaits`, `bodyLineOf` and `cardsOfWho`. `ownerWaitOf` and `waitStatesAmong` use one SQL read of the wait rows. `openCardWaits` and `openWaitEventsByCard` also share one read. `cardsOfWho`, the card states and the priorities are built from `cardsWithTheirLines` and `cardBodyLanes`. A witness reads the fourteen window files as text and fails if any of them imports `card-readings`, including type-only imports. gate:bus measures 667, unchanged.

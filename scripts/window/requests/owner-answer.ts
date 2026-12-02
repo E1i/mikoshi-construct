@@ -1,7 +1,6 @@
-import type { OwnerWaitRow } from '../../core/card-readings.js'
+import type { OwnerWaitRow } from '../../core/card-reads.js'
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
-import { openWaitsOfCard, ownerWaitOf } from '../../core/card-readings.js'
 import { events } from '../../core/events-query.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveReasonOf } from '../../core/owner-commands.js'
 import { payloadOf } from '../../core/stored.js'
@@ -20,8 +19,8 @@ function waitOf({ id, need, card_id, pr }: OwnerWaitRow): Wait {
 
 function openWaits(context: RequestContext, id: string | null, card: number | null): Wait[] {
   if (id === null)
-    return card === null ? [] : openWaitsOfCard(context.db, card).map(waitOf)
-  const wait = ownerWaitOf(context.db, id)
+    return card === null ? [] : context.cards.openWaitsOfCard(card).map(waitOf)
+  const wait = context.cards.ownerWaitOf(id)
   return wait === null || wait.state !== OPEN_WAIT ? [] : [waitOf(wait)]
 }
 

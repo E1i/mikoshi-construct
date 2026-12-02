@@ -1,12 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardOfStop } from '../core/card-readings.js'
+import type { CardOfStop } from '../core/card-reads.js'
 import type { EventRow } from '../core/events-query.js'
 import type { BoundDecision } from '../core/identifiers.js'
 import type { Candidate, CandidatePr, CandidateRules, Derived, MayRequeue, QuestionAnswered, QueuedTask, QueueSource, RequeueRow, ReviewedPr, ReviewTaskRow, TaskRow } from '../core/queue.js'
 import type { TaskRow as StoredTask } from '../core/tasks-query.js'
 import { isBackfill } from '../core/backfill-source.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { withdrawLaunchTasksOfHeldCards } from '../core/card-hold.js'
-import { cardsAmong, openWaitEventsByCard, standingStopOf, waitStatesAmong } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, inTransaction, OPEN_WAIT, openOwnerWait } from '../core/db.js'
 import { byId, EITHER_JOURNAL, events, latest } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, declaredPart, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT, ROUND_MUTATIONS_PARKED, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_DOWNGRADE } from '../core/events.js'
@@ -312,13 +313,18 @@ function answersWhoseStopNoLongerHold(db: DatabaseSync, prs: QueuePrs, answered:
     return events(db, { keys: [`${CARD_STOPPED}:${task.task_key}:${task.lease_gen}`], legacy: EITHER_JOURNAL }).flatMap((stop): StoppedAnswerRow[] => {
       const reason = stop.data?.reason
       const holds = reason === FAULT || (reason === QUESTION_OWNER && isAnswered(stop.id))
-      return holds && standingStopOf(db, task.card_id)?.id === stop.id ? [{ ...rowOfTask(task), failures: task.failures, failure: stop.id, fault: reason === FAULT }] : []
+      return holds && standingStopIdOf(db, task.card_id) === stop.id ? [{ ...rowOfTask(task), failures: task.failures, failure: stop.id, fault: reason === FAULT }] : []
     })
   }))
 }
 
+function standingStopIdOf(db: DatabaseSync, card: number): number | null {
+  const turn = latest(db, { card, types: CARD_TURNS })
+  return turn !== null && turn.type === CARD_STOPPED ? turn.id : null
+}
+
 function cardsUnderADowngradeWait(db: DatabaseSync): Set<number> {
-  const waits = openWaitEventsByCard(db)
+  const waits = cardReadsOf(db, busCardReads(db)).openWaitEventsByCard()
   const asked = new Set(events(db, { ids: [...waits.values()].flat(), types: [CARD_WAITING], legacy: EITHER_JOURNAL })
     .filter(wait => wait.data?.reason === WITNESS_DOWNGRADE)
     .map(wait => wait.id))
@@ -354,8 +360,8 @@ function latestQuestionStops(db: DatabaseSync, prs: QueuePrs): QuestionStop[] {
     if (stop.card_id !== null && stop.data?.reason === QUESTION_AGENT)
       latestOfCard.set(stop.card_id, stop)
   }
-  const standing = [...latestOfCard].filter(([card, stop]) => standingStopOf(db, card)?.id === stop.id).sort(([a], [b]) => a - b)
-  const cards = cardsAmong(db, standing.map(([card]) => card))
+  const standing = [...latestOfCard].filter(([card, stop]) => standingStopIdOf(db, card) === stop.id).sort(([a], [b]) => a - b)
+  const cards = cardReadsOf(db, busCardReads(db)).cardsAmong(standing.map(([card]) => card))
   return standing.flatMap(([card, stop]) => {
     const cardRow = cards.get(card)
     const pr = stop.pr ?? cardRow?.pr ?? null
@@ -381,7 +387,7 @@ function askedTheSameQuestionJustBefore(db: DatabaseSync, question: QuestionStop
 function aQuestionOfTheStopStillOpen(db: DatabaseSync, question: QuestionStop): boolean {
   const opened = events(db, { card: question.card, types: [OWNER_WAIT_OPENED], since: question.stop.id })
   const ids = opened.map(wait => wait.data?.id).filter(id => id !== undefined && id !== null).map(String)
-  const states = waitStatesAmong(db, ids)
+  const states = cardReadsOf(db, busCardReads(db)).waitStatesAmong(ids)
   return opened.some((wait) => {
     const id = wait.data?.id
     const state = id === undefined || id === null ? undefined : states.get(String(id))

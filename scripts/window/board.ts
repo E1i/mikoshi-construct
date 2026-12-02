@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardPorts, Goal } from '../../src/commands/board/goal.js'
 import type { OwnerWaitNeed } from '../core/bus-readings.js'
-import type { CardBodyLane, OpenCardWait } from '../core/card-readings.js'
+import type { CardBodyLane, CardReads, OpenCardWait } from '../core/card-reads.js'
 import type { ChainState } from '../core/chain.js'
 import type { EventRow } from '../core/events-query.js'
 import type { WaitKind, WaitLifter } from '../core/events.js'
@@ -14,7 +14,6 @@ import { isLaneName } from '../../src/card/grammar.js'
 import { goalOf } from '../../src/commands/board/goal.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { DROPPED_CARD, FALLEN_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
-import { cardBodyLanes, cardStatesAmong, cardsWithTheirLines, openCardWaits, stateEventsOfCardsIn } from '../core/card-readings.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { chainOfCard, chainOfDir, WAITING } from '../core/chain.js'
 import { BY_CARD, countOf, EITHER_JOURNAL, events, lastPer, lastTsPerActor, latest, latestTs } from '../core/events-query.js'
@@ -225,9 +224,13 @@ function idsByCard(rows: readonly EventRow[]): Map<number, EventRow> {
   return new Map(rows.flatMap(row => row.card_id === null ? [] : [[row.card_id, row] as const]))
 }
 
+function cardsOn(db: DatabaseSync): CardReads<OwnerWaitNeed> {
+  return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
+}
+
 function statesOf(db: DatabaseSync, cards: readonly number[]): (card: number) => string | null {
-  const states = cardStatesAmong(db, [...new Set(cards)])
-  return card => states.get(card) ?? null
+  const states = cardsOn(db).cardsAmong([...new Set(cards)])
+  return card => states.get(card)?.state ?? null
 }
 
 function chainOf(db: DatabaseSync, dir: string): ChainRow | null {
@@ -242,7 +245,8 @@ function chainOf(db: DatabaseSync, dir: string): ChainRow | null {
 
 function allChains(db: DatabaseSync): ChainRow[] {
   const observed = lastPer(db, '$.dir', { types: [CHAIN_OBSERVED, CHAIN_RESTARTED], legacy: EITHER_JOURNAL }).flatMap(row => typeof row.data?.dir === 'string' ? [row.data.dir] : [])
-  const cards = new Set([...cardsWithTheirLines(db).map(card => card.id), ...cardBodyLanes(db).map(body => body.card_id)])
+  const reads = cardsOn(db)
+  const cards = new Set([...reads.cardsWithTheirLines().map(card => card.id), ...reads.cardBodyLanes().map(body => body.card_id)])
   const ofCards = [...cards].flatMap(card => chainOfCard(db, card)?.dir ?? [])
   return [...new Set([...observed, ...ofCards])].sort().flatMap(dir => chainOf(db, dir) ?? [])
 }
@@ -364,7 +368,8 @@ function unmetOf(body: CardBodyLane, stateOf: (card: number) => string | null): 
 }
 
 function standingRows(db: DatabaseSync): StandingRow[] {
-  const bodies = cardBodyLanes(db)
+  const reads = cardsOn(db)
+  const bodies = reads.cardBodyLanes()
   const prs = allPrs(db)
   const stateOf = statesOf(db, bodies.flatMap(body => [body.card_id, ...body.depends.map(Number)]))
   const live = new Set(allChains(db).filter(chain => chain.state !== CHAIN_STOPPED).map(chain => chain.card_id))
@@ -373,7 +378,7 @@ function standingRows(db: DatabaseSync): StandingRow[] {
     .sort((a, b) => Number(a.priority !== FIRST_PRIORITY) - Number(b.priority !== FIRST_PRIORITY) || a.card_id - b.card_id)
   const stops = idsByCard(lastPer(db, BY_CARD, { types: [CARD_STOPPED], withCard: true }))
   const lasts = idsByCard(lastPer(db, BY_CARD, { withCard: true }))
-  const owners = firstOpenWaits(openCardWaits(db))
+  const owners = firstOpenWaits(reads.openCardWaits())
   const ahead = aheadInLanes(db, bodies, prs)
   return standing.map((body) => {
     const stop = stops.get(body.card_id)
@@ -643,7 +648,7 @@ function contractRow(db: DatabaseSync, projections: Projections): ContractLink[]
   const answered = events(db, { types: [TASK_COMPLETED] }).filter(row => row.data?.queue === ANSWER_QUEUE).length
   const shards = events(db, { types: [MERGE_DONE] }).filter(row => textOf(row.data?.rule) !== null && row.data?.rule !== AUTO_RULE).length
   const opened = countOf(db, { types: [PR_OPENED] })
-  const stateless = cardsWithTheirLines(db).filter(card => card.state === null).length
+  const stateless = cardsOn(db).cardsWithTheirLines().filter(card => card.state === null).length
   const rejected = countOf(db, { types: [REJECTED], legacy: EITHER_JOURNAL })
   const lastRestart = latest(db, { types: [RESTARTED], legacy: EITHER_JOURNAL })?.id ?? 0
   const missed = countOf(db, { types: [RESTART_MISSED], since: lastRestart, legacy: EITHER_JOURNAL })
@@ -703,7 +708,7 @@ export function windowGauges(db: DatabaseSync): WindowGauges | null {
 
 const WINDOW_CARD_PORTS: CardPorts = {
   busReads: busCardReads,
-  cardReads: db => cardReadsOf<OwnerWaitNeed>(db, busCardReads(db)),
+  cardReads: cardsOn,
 }
 
 export function readBoard(sources: BoardSources): Board {
@@ -754,7 +759,7 @@ function overheadRowOf(db: DatabaseSync, card: number, now: Date): CardOverheadR
 }
 
 function inFlightOverheads(db: DatabaseSync, now: Date): CardOverheadRow[] {
-  return [...stateEventsOfCardsIn(db, IN_FLIGHT_CARDS).keys()].sort((a, b) => a - b).flatMap(card => overheadRowOf(db, card, now))
+  return [...cardsOn(db).stateEventsOfCardsIn(IN_FLIGHT_CARDS).keys()].sort((a, b) => a - b).flatMap(card => overheadRowOf(db, card, now))
 }
 
 function dailyOverheads(db: DatabaseSync, now: Date): ShapeDay[] {
