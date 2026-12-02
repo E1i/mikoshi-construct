@@ -81,6 +81,7 @@ const LAST_RUN_OF_CARD_SQL = 'SELECT id, payload FROM events WHERE type = ? AND 
 
 const MERGED_THROUGH_PRS_ONLY = 7
 const LADDER_CARD = 7
+const CARD_WITHOUT_HELD_BODY = 15
 const BASE = Date.parse('2026-11-20T00:00:00.000Z')
 const at = (minutes: number): string => new Date(BASE + minutes * 60_000).toISOString()
 const cheapLine = (id: number, size = 'M'): string => `#${id} owner-reads-ladder [implement/construct/${size}/cheap/owner] · depends — · blocks —`
@@ -154,6 +155,10 @@ function fixtureBus(): string {
   event({ type: PR_CLOSED, ts: at(9), pr: 140, payload: { merged: true } })
   event({ type: PR_CLOSED, ts: at(10), pr: 142, payload: { merged: true } })
 
+  const unheld = event({ type: 'card.admitted', card: CARD_WITHOUT_HELD_BODY })
+  db.prepare('INSERT INTO cards (card_id, state, event_id) VALUES (?, ?, ?)').run(CARD_WITHOUT_HELD_BODY, 'closed', unheld)
+  event({ type: CARD_CLOSED, ts: at(2), card: CARD_WITHOUT_HELD_BODY, payload: { verification: 'run' } })
+
   event({ type: GHOST_LINE, ts: at(1), payload: { ghost: 'live' } })
   event({ type: GHOST_LINE, ts: at(1), legacy: true, payload: { ghost: 'legacy' } })
   event({ type: 'path', ts: null, legacy: true, payload: { event: 'path', task: '5' } })
@@ -191,6 +196,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
         [12, CARD_CLOSED, at(1)],
         [14, PR_CLOSED, at(9)],
       ])
+      expect(ended.map(row => row.card_id)).not.toContain(CARD_WITHOUT_HELD_BODY)
     })
   })
 
