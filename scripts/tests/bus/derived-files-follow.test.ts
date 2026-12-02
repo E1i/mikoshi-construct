@@ -50,7 +50,7 @@ const DECLARATIONS = 'declarations/modules'
 const DECLARED = `${DECLARATIONS}/quality.json`
 const TOUCHED = 'scripts/core/lease.ts'
 const OTHER = 'scripts/core/other.ts'
-const RULE = { severity: 'error', name: 'core-imports-nothing-to-its-right' }
+const RULE = { severity: 'error', name: 'core-imports-no-factory' }
 const VIOLATIONS = [
   { type: 'dependency', from: TOUCHED, to: 'scripts/ports/meter.ts', rule: RULE },
   { type: 'dependency', from: OTHER, to: 'scripts/ports/meter.ts', rule: RULE },
