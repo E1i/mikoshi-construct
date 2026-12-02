@@ -3,7 +3,8 @@ import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { BusEvent } from '../../core/db.js'
 import type { ReopenVerdict } from '../../policy/policy.js'
 import type { CommandResult, GitHub, GitHubPut } from '../../ports/github.js'
-import { cardStatesAmong } from '../../core/card-readings.js'
+import { busCardReads } from '../../core/bus-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED } from '../../core/events.js'
@@ -45,7 +46,7 @@ export class PrReopener {
   }
 
   private cardState(cardId: number): string | null {
-    return cardStatesAmong(this.db, [cardId]).get(cardId) ?? null
+    return cardReadsOf(this.db, busCardReads(this.db)).cardStatesAmong([cardId]).get(cardId) ?? null
   }
 
   private reopened(request: ReopenRequest, verdict: ReopenVerdict): ReopenOutcome {

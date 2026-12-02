@@ -9,8 +9,9 @@ import type { CalibrationRecord } from './card-calibration.js'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
+import { busCardReads } from '../../core/bus-readings.js'
 import { NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
-import { cardStatesAmong } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent } from '../../core/db.js'
 import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
@@ -89,7 +90,7 @@ function dirtyCount(worktree: string): number {
 const NO_SESSION_READER = (): ProcessCwds => ({ kind: 'unreadable', why: 'no reader of the client sessions was handed to the close node' })
 
 export function treeMayBeReused(db: DatabaseSync, cardId: number, card: CardSession, cwds: () => ProcessCwds = NO_SESSION_READER): boolean {
-  return cardStatesAmong(db, [cardId]).get(cardId) !== STOPPED_CARD && !liveSessionHolds(card.worktree, cwds)
+  return cardReadsOf(db, busCardReads(db)).cardStatesAmong([cardId]).get(cardId) !== STOPPED_CARD && !liveSessionHolds(card.worktree, cwds)
 }
 
 export function parkedOrNull(repo: string, tree: string, capacity: number): string | null {

@@ -3,8 +3,9 @@ import type { WaitLift, WaitLiftKind } from '../../../core/db.js'
 import type { Lease } from '../../../core/lease.js'
 import type { AnswerSource, CardSession } from '../answer-source.js'
 import type { TreeMerge } from './tree.js'
+import { busCardReads } from '../../../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
-import { closedWaitAnswersOfCard, closedWaitIds, openDecisionWaitsOfCard, openOwnerWaits } from '../../../core/card-readings.js'
+import { cardReadsOf } from '../../../core/card-reads.js'
 import { cardsNobodyHolds } from '../../../core/cards-nobody-holds.js'
 import { appendEvent, inTransaction, liftHeldAtOpen, openBusWait } from '../../../core/db.js'
 import { latest } from '../../../core/events-query.js'
@@ -80,7 +81,7 @@ export interface StrandedAnswer {
 }
 
 function underAnOpenOwnerWait(db: DatabaseSync, read: BusRead): (cardId: number) => boolean {
-  const reduced = new Set(openOwnerWaits(db).flatMap(wait => wait.card === null ? [] : [wait.card]))
+  const reduced = new Set(cardReadsOf(db, busCardReads(db)).openOwnerWaits().flatMap(wait => wait.card === null ? [] : [wait.card]))
   let closed: ReadonlySet<unknown> | undefined
   return (cardId) => {
     if (reduced.has(cardId))
@@ -218,7 +219,7 @@ export class AnswerSources {
   }
 
   private waitClosedSince(lease: Lease, eventId: number): boolean {
-    const ofTheCard = new Set(closedWaitAnswersOfCard(this.parts.db, lease.cardId).map(wait => wait.id))
+    const ofTheCard = new Set(cardReadsOf(this.parts.db, busCardReads(this.parts.db)).closedWaitAnswersOfCard(lease.cardId).map(wait => wait.id))
     return new BusRead(this.parts.db).where({ from: eventId + 1 }).slice(OWNER_WAIT_CLOSED, ['id']).some(closed => ofTheCard.has(String(closed.fields.id)))
   }
 
@@ -231,9 +232,10 @@ export class AnswerSources {
 
   private withdrawEmptyRoundWaits(lease: Lease, stop: AwaitedStop): void {
     const db = this.parts.db
-    const closed = new Set(closedWaitIds(db))
+    const reads = cardReadsOf(db, busCardReads(db))
+    const closed = new Set(reads.closedWaitIds())
     const opened = new BusRead(db).where({ card: lease.cardId }).slice(OWNER_WAIT_OPENED, ['id', 'text']).map(event => ({ id: String(event.fields.id), text: String(event.fields.text) }))
-    const candidates = new Map([...opened, ...openDecisionWaitsOfCard(db, lease.cardId)].map(wait => [wait.id, wait.text]))
+    const candidates = new Map([...opened, ...reads.openDecisionWaitsOfCard(lease.cardId)].map(wait => [wait.id, wait.text]))
     const waits = [...candidates].filter(([id, text]) => !closed.has(id) && isEmptyRoundWaitText(text, lease.cardId)).map(([id]) => ({ id }))
     const answer = `the ${stop.reason} stop ${stop.id} stands on ${stop.head}, a head the card's own answer session pushed, and the round after it left nothing: nothing is left to answer and the owner holds no question`
     inTransaction(db, () => {
@@ -244,14 +246,15 @@ export class AnswerSources {
 
   private holdForTheOwner(lease: Lease, stop: AwaitedStop): void {
     const db = this.parts.db
-    if (openDecisionWaitsOfCard(db, lease.cardId).length > 0)
+    const reads = cardReadsOf(db, busCardReads(db))
+    if (reads.openDecisionWaitsOfCard(lease.cardId).length > 0)
       return
     const text = `${emptyRoundWaitPrefix(lease.cardId)}${stop.reason} stop left nothing, so no answer round runs until a decision bound to the card, an amend or a new head`
     const lift: WaitLift = { on: [...EMPTY_ROUND_LIFTS, ...(this.heldByADependency(lease) ? ['dependency-merged' as const] : [])], ...(lease.head === null ? {} : { head: lease.head }) }
     const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }
     if (liftHeldAtOpen(db, { ...ask, lift }) !== null)
       return
-    inTransaction(db, () => openBusWait(db, closedWaitIds(db), this.parts.clock().toISOString(), lease.actor, { ...ask, lift }))
+    inTransaction(db, () => openBusWait(db, reads.closedWaitIds(), this.parts.clock().toISOString(), lease.actor, { ...ask, lift }))
   }
 
   heldByADependency(lease: Lease): boolean {
@@ -287,6 +290,6 @@ export class AnswerSources {
   }
 
   private closedWaitLines(lease: Lease): string[] {
-    return closedWaitAnswersOfCard(this.parts.db, lease.cardId).map(wait => `${wait.id} is closed: ${wait.answer ?? 'no answer recorded'}`)
+    return cardReadsOf(this.parts.db, busCardReads(this.parts.db)).closedWaitAnswersOfCard(lease.cardId).map(wait => `${wait.id} is closed: ${wait.answer ?? 'no answer recorded'}`)
   }
 }

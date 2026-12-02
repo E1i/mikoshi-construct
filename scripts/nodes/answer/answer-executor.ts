@@ -15,9 +15,10 @@ import type { TreeOwned, TreePushPolicy } from './duties/tree.js'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { riskOf } from '../../../src/card/risk.js'
+import { busCardReads } from '../../core/bus-readings.js'
 import { cardBodyText, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { answersWithdrawnByAClosedHold, holdRecheckAt, LIVE_SESSION_IN_THE_TREE, queueAgain, sessionStopOf } from '../../core/card-hold.js'
-import { closedWaitIds, downgradeWaitOpenOn, openDecisionWaitsOfCard } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, inTransaction, liftHeldAtOpen, openBusWait } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { ANSWER_STEP, CARD_ANSWERED, CARD_RELEASED, GATE_RUN, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, SCOPE_WIDENED } from '../../core/events.js'
@@ -287,7 +288,7 @@ export class AnswerExecutor {
       assertHeld(this.parts.db, lease)
       if (answerOnAnOldCardBody(this.parts.db, lease))
         return this.outcomes.superseded(lease, `the body of card #${lease.cardId} was amended before this lease was taken; no session runs on the old body`)
-      if (downgradeWaitOpenOn(this.parts.db, lease.cardId))
+      if (cardReadsOf(this.parts.db, busCardReads(this.parts.db)).downgradeWaitOpenOn(lease.cardId))
         return this.outcomes.denied(lease, { kind: 'technical', reason: DOWNGRADE_WAIT_OPEN, detail: `card #${lease.cardId} waits on the owner's witness downgrade decision; no answer round runs until that wait closes` })
       closeWaitOfAWidenStopTheAmendLifted(this.parts.db, () => this.ts(), lease.actor, lease.cardId)
       const owned = this.ownedCarriedTree(lease)
@@ -432,7 +433,7 @@ export class AnswerExecutor {
     const held = liftHeldAtOpen(this.parts.db, ask)
     if (held !== null)
       return { kind: 'waiting', taskKey: lease.taskKey, wait: held, detail: `${detail}; no owner wait opens, its lift ${held} already holds` }
-    const wait = openBusWait(this.parts.db, closedWaitIds(this.parts.db), this.ts(), lease.actor, ask)
+    const wait = openBusWait(this.parts.db, cardReadsOf(this.parts.db, busCardReads(this.parts.db)).closedWaitIds(), this.ts(), lease.actor, ask)
     return { kind: 'waiting', taskKey: lease.taskKey, wait, detail }
   }
 
@@ -710,7 +711,7 @@ export function closeWaitOfAWidenStopTheAmendLifted(db: DatabaseSync, ts: () => 
   if (pathsOutside(scope.touches, scope.creates, stop.widen).length > 0)
     return []
   const asked = `card #${cardId} asks: ${String(stop.detail)}`
-  const waits = openDecisionWaitsOfCard(db, cardId).filter(wait => wait.text === asked)
+  const waits = cardReadsOf(db, busCardReads(db)).openDecisionWaitsOfCard(cardId).filter(wait => wait.text === asked)
   for (const wait of waits)
     appendEvent(db, { ts: ts(), type: OWNER_WAIT_CLOSED, actor, cardId, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait.id}:widened-${stop.id}`, payload: { id: wait.id, answer: `the amend admitted as event ${scope.admission} covers ${stop.widen.join(', ')}, the paths stop ${stop.id} refused` }, legacy: false })
   return waits.map(wait => wait.id)

@@ -23,9 +23,10 @@ import { parseParkingFile } from '../../../src/card/parking.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { ghostLinesText } from '../../core/bus-history.js'
 import { busPathOf, machineBusPath } from '../../core/bus-path.js'
+import { busCardReads } from '../../core/bus-readings.js'
 import { cardSessionsIn } from '../../core/card-bodies.js'
 import { busCardDecisions, withCardDecisions } from '../../core/card-decisions.js'
-import { closedWaitTextsOf } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath, openBus } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
@@ -310,7 +311,7 @@ export function busAllowances(busPath: string): (cardId: number) => string[] {
 }
 
 export function busClosedWaitTexts(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(busPath, closedWaitTextsOf)
+  return busCardDecisions(busPath, (db, cardId) => cardReadsOf(db, busCardReads(db)).closedWaitTextsOf(cardId))
 }
 
 export function busCardSessions(busPath: string): (cardId: number) => string[] {

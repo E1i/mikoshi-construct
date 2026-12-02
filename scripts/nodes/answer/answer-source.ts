@@ -4,9 +4,10 @@ import type { CarriedTree, Lease } from '../../core/lease.js'
 import type { PrRow } from '../../core/pr-readings.js'
 import type { InForceDecision } from '../../policy/decisions/index.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { busCardReads } from '../../core/bus-readings.js'
 import { cardSessionsIn } from '../../core/card-bodies.js'
 import { cardHoldOf } from '../../core/card-hold.js'
-import { admittedBodyOf, standingStopOf } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { EITHER_JOURNAL, events as eventsOf, latest } from '../../core/events-query.js'
 import { CARD_STARTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, TASK_SUPERSEDED } from '../../core/events.js'
 import { decisionOfKey } from '../../core/identifiers.js'
@@ -60,7 +61,7 @@ function latestEvents(db: DatabaseSync, cardId: number): CardEvent[] {
 }
 
 function openQuestion(db: DatabaseSync, cardId: number): Record<string, unknown> | null {
-  const payload = standingStopOf(db, cardId)?.payload ?? null
+  const payload = cardReadsOf(db, busCardReads(db)).standingStopOf(cardId)?.payload ?? null
   return payload?.reason === QUESTION_AGENT ? payload : null
 }
 
@@ -75,7 +76,7 @@ function recordedAfter(db: DatabaseSync, decision: InForceDecision, eventId: num
 }
 
 export function decisionAnsweringRepeat(db: DatabaseSync, cardId: number, question: string, now: Date): number | null {
-  const stop = standingStopOf(db, cardId)
+  const stop = cardReadsOf(db, busCardReads(db)).standingStopOf(cardId)
   if (stop === null || !QUESTION_REASONS.includes(stop.payload.reason) || text(stop.payload.detail)?.trim() !== question.trim())
     return null
   return decisionsBoundTo(db, cardId, now).find(decision => recordedAfter(db, decision, stop.id))?.decisionId ?? null
@@ -141,7 +142,7 @@ export interface AdmittedScope {
 }
 
 export function admittedScopeOf(db: DatabaseSync, cardId: number): AdmittedScope | null {
-  const body = admittedBodyOf(db, cardId)
+  const body = cardReadsOf(db, busCardReads(db)).admittedBodyOf(cardId)
   return body === null ? null : { admission: body.admission_event_id, touches: strings(body.touches), creates: strings(body.creates) }
 }
 

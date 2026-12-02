@@ -1,7 +1,8 @@
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
 import type { Admits, Candidate, CandidateRules, QueuedTask, QueueSource, RequeueRow } from '../../core/queue.js'
 import type { TaskRow } from '../../core/tasks-query.js'
-import { openDecisionWaitsOfCard } from '../../core/card-readings.js'
+import { busCardReads } from '../../core/bus-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { byId, EITHER_JOURNAL, events } from '../../core/events-query.js'
 import { TASK_FAILED, TASK_REQUEUED } from '../../core/events.js'
 import { anOpenPrOnTheHead } from '../../core/pr-readings.js'
@@ -37,7 +38,7 @@ function parkedOnAQuestion(db: DatabaseSync, task: TaskRow): boolean {
 
 function mergesParkedOnAQuestionNowClosed(db: DatabaseSync): RequeueRow[] {
   return withdrawnMergesOnTheirOpenHead(db)
-    .filter(task => parkedOnAQuestion(db, task) && openDecisionWaitsOfCard(db, task.card_id).length === 0)
+    .filter(task => parkedOnAQuestion(db, task) && cardReadsOf(db, busCardReads(db)).openDecisionWaitsOfCard(task.card_id).length === 0)
     .map(requeueRowOf)
 }
 

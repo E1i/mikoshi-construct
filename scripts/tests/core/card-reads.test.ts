@@ -1,12 +1,13 @@
-import type { CardEventReads, CardEventRow } from '../../core/card-reads.js'
+import type { CardEvent, CardEventReads, CardEventRow, CardEventsQuery } from '../../core/card-reads.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { cardReadsOf } from '../../core/card-reads.js'
+import { aCardInStates, aDowngradeWaitOpenOn, cardBodiesWhere, cardPriorityOf, cardReadsOf, closedWaitIds, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-reads.js'
+import { CARD_ANSWERED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../../core/events.js'
 
 const TABLES = `
   CREATE TABLE cards (card_id INTEGER PRIMARY KEY, state TEXT, pr INTEGER, event_id INTEGER NOT NULL);
-  CREATE TABLE card_bodies (card_id INTEGER PRIMARY KEY, card_line TEXT, branch TEXT, lane TEXT, who TEXT, priority TEXT, depends TEXT);
-  CREATE TABLE owner_waits (id TEXT PRIMARY KEY, need TEXT NOT NULL, text TEXT NOT NULL, command TEXT, card_id INTEGER, pr INTEGER, state TEXT NOT NULL, opened_at TEXT NOT NULL, event_id INTEGER);
+  CREATE TABLE card_bodies (card_id INTEGER PRIMARY KEY, admission_event_id INTEGER, text TEXT, card_line TEXT, branch TEXT, lane TEXT, who TEXT, priority TEXT, touches TEXT, creates TEXT, depends TEXT);
+  CREATE TABLE owner_waits (id TEXT PRIMARY KEY, need TEXT NOT NULL, text TEXT NOT NULL, command TEXT, card_id INTEGER, pr INTEGER, state TEXT NOT NULL, answer TEXT, opened_at TEXT NOT NULL, event_id INTEGER);
 `
 const TS = '2026-12-02T08:00:00.000Z'
 
@@ -18,6 +19,9 @@ function tables(): DatabaseSync {
 
 function noEvents(overrides: Partial<CardEventReads> = {}): CardEventReads {
   return {
+    eitherJournal: 'either',
+    events: () => [],
+    latest: () => null,
     lastLaneTurns: () => new Map(),
     waitIdsClosedByAnEvent: () => new Set(),
     decisionsOfWaitOpenings: ids => new Map(ids.map(id => [id, null])),
@@ -166,5 +170,158 @@ describe('the card reads shape the card tables and the events the bus passes in'
       { id: 'Q1', text: 'earlier' },
       { id: 'Q2', text: 'later' },
     ])
+  })
+
+  it('card states and state events among ids leave out the cards not asked for and those not in the state', () => {
+    const db = tables()
+    db.exec(`INSERT INTO cards VALUES (1, 'dropped', NULL, 5), (2, NULL, NULL, 6), (3, 'dropped', NULL, 7), (4, 'running', NULL, 8)`)
+    const reads = cardReadsOf(db, noEvents())
+    expect(reads.cardStatesAmong([1, 2, 9])).toEqual(new Map([[1, 'dropped'], [2, null]]))
+    expect(reads.stateEventsAmong('dropped', [1, 4, 9])).toEqual(new Map([[1, 5]]))
+  })
+
+  it('a stop stands only while it is the latest turn of the card', () => {
+    const turns: HeldEvent[] = [
+      { id: 1, type: CARD_STOPPED, card: 4, data: { reason: 'question.agent' } },
+      { id: 2, type: CARD_ANSWERED, card: 5, data: null },
+      { id: 3, type: CARD_STOPPED, card: 5, data: null },
+      { id: 4, type: CARD_ANSWERED, card: 5, data: null },
+    ]
+    const reads = cardReadsOf(tables(), noEvents(eventsHeld(turns)))
+    expect(reads.standingStopOf(4)).toEqual({ id: 1, payload: { reason: 'question.agent' } })
+    expect(reads.standingStopOf(5)).toBeNull()
+    expect(reads.standingStopOf(6)).toBeNull()
+  })
+
+  it('closed waits of a card carry their answer in event order, and the type of the event that closed them when the bus holds it', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, answer, opened_at, event_id) VALUES
+      ('Q2', 'decision', 'b', 4, 'closed', NULL, '${TS}', 20),
+      ('Q1', 'decision', 'a', 4, 'closed', 'yes', '${TS}', 10),
+      ('Q3', 'decision', 'c', 4, 'open', NULL, '${TS}', 30),
+      ('Q4', 'decision', 'd', 5, 'closed', 'no', '${TS}', 40)`)
+    const reads = cardReadsOf(db, noEvents(eventsHeld([{ id: 10, type: 'owner.wait.closed', card: 4, data: null }])))
+    expect(reads.closedWaitAnswersOfCard(4)).toEqual([{ id: 'Q1', answer: 'yes' }, { id: 'Q2', answer: null }])
+    expect(reads.closedWaitsOfCard(4)).toEqual([{ id: 'Q1', event_id: 10, type: 'owner.wait.closed' }])
+    expect(closedWaitIds(db)).toEqual(['Q1', 'Q2', 'Q4'])
+  })
+
+  it('the closed wait texts of a card are the texts its openings asked for waits now closed', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES ('Q1', 'decision', 'a', 4, 'closed', '${TS}', 10), ('Q2', 'decision', 'b', 4, 'open', '${TS}', 20)`)
+    const openings: HeldEvent[] = [
+      { id: 10, type: OWNER_WAIT_OPENED, card: 4, data: { id: 'Q1', text: 'grew by 3' } },
+      { id: 20, type: OWNER_WAIT_OPENED, card: 4, data: { id: 'Q2', text: 'still open' } },
+      { id: 30, type: OWNER_WAIT_OPENED, card: 5, data: { id: 'Q1', text: 'another card' } },
+    ]
+    expect(cardReadsOf(db, noEvents(eventsHeld(openings))).closedWaitTextsOf(4)).toEqual(['grew by 3'])
+  })
+
+  it('a downgrade wait is open on a card only when an open wait of the card was asked by a witness downgrade', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES
+      ('Q1', 'decision', 'a', 4, 'open', '${TS}', 10),
+      ('Q2', 'decision', 'b', 5, 'open', '${TS}', 20),
+      ('Q3', 'decision', 'c', 6, 'closed', '${TS}', 30)`)
+    const asked: HeldEvent[] = [
+      { id: 10, type: CARD_WAITING, card: 4, data: { reason: WITNESS_DOWNGRADE } },
+      { id: 20, type: CARD_WAITING, card: 5, data: { reason: 'other' } },
+      { id: 30, type: CARD_WAITING, card: 6, data: { reason: WITNESS_DOWNGRADE } },
+    ]
+    const reads = cardReadsOf(db, noEvents(eventsHeld(asked)))
+    expect(reads.downgradeWaitOpenOn(4)).toBe(true)
+    expect(reads.downgradeWaitOpenOn(5)).toBe(false)
+    expect(reads.downgradeWaitOpenOn(6)).toBe(false)
+  })
+
+  it('the prs of open waits of a need include those an event already closed and leave out the closed and the prless', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, pr, state, opened_at) VALUES
+      ('Q1', 'merge', 'a', 11, 'open', '${TS}'),
+      ('Q2', 'merge', 'b', 11, 'open', '${TS}'),
+      ('Q3', 'merge', 'c', NULL, 'open', '${TS}'),
+      ('Q4', 'merge', 'd', 12, 'closed', '${TS}'),
+      ('Q5', 'decision', 'e', 13, 'open', '${TS}'),
+      ('Q6', 'merge', 'f', 14, 'open', '${TS}')`)
+    const reads = cardReadsOf(db, noEvents({ waitIdsClosedByAnEvent: () => new Set(['Q6']) }))
+    expect(reads.openWaitPrsOf('merge')).toEqual(new Set([11, 14]))
+  })
+
+  it('an admitted body carries its admission and its listed touches and creates', () => {
+    const db = tables()
+    db.exec(`INSERT INTO card_bodies (card_id, admission_event_id, touches, creates) VALUES (7, 40, '["a.ts","b.ts"]', '"c.ts"'), (8, 41, NULL, NULL)`)
+    const reads = cardReadsOf(db, noEvents())
+    expect(reads.admittedBodyOf(7)).toEqual({ admission_event_id: 40, touches: ['a.ts', 'b.ts'], creates: ['c.ts'] })
+    expect(reads.admittedBodyOf(8)).toEqual({ admission_event_id: 41, touches: [], creates: [] })
+    expect(reads.admittedBodyOf(9)).toBeNull()
+  })
+
+  it('the dependents of a card in a state are the bodies that list it in their depends, in card order', () => {
+    const db = tables()
+    db.exec(`INSERT INTO cards VALUES (3, 'queued', NULL, 5), (2, 'queued', NULL, 6), (4, 'running', NULL, 7), (5, 'queued', NULL, 8), (6, 'queued', NULL, 9)`)
+    db.exec(`INSERT INTO card_bodies (card_id, text, depends) VALUES (3, 'three', '[9, 1]'), (2, 'two', '9'), (4, 'four', '[9]'), (5, 'five', '["9"]'), (6, 'six', NULL), (7, 'seven', '[9]')`)
+    expect(cardReadsOf(db, noEvents()).dependentsInStateOf(9, 'queued')).toEqual([{ id: 2, text: 'two' }, { id: 3, text: 'three' }])
+  })
+})
+
+interface HeldEvent extends CardEvent {
+  card: number | null
+}
+
+function eventsHeld(held: readonly HeldEvent[]): Partial<CardEventReads> {
+  const matches = (query: CardEventsQuery) => (event: HeldEvent): boolean =>
+    (query.types === undefined || query.types.includes(event.type))
+    && (query.ids === undefined || query.ids.includes(event.id))
+    && (query.card === undefined || query.card === event.card)
+  return {
+    events: query => held.filter(matches(query)),
+    latest: query => held.filter(matches(query)).at(-1) ?? null,
+  }
+}
+
+const EVENTS_TABLE = `CREATE TABLE events (id INTEGER PRIMARY KEY, type TEXT NOT NULL, card_id INTEGER, pr INTEGER, payload TEXT NOT NULL DEFAULT '{}', legacy INTEGER NOT NULL DEFAULT 0)`
+
+function eventsWhere(alias: string, columns: string, condition: string): string {
+  return `SELECT ${columns} FROM events AS ${alias} WHERE ${condition}`
+}
+
+function holds(db: DatabaseSync, condition: string): boolean {
+  return (db.prepare(`SELECT ${condition} AS held`).get() as { held: number }).held === 1
+}
+
+describe('the card fragments a queue source splices into its candidate query read the card tables', () => {
+  it('a card in states holds only for a card whose state is one of them', () => {
+    const db = tables()
+    db.exec(`INSERT INTO cards VALUES (1, 'closed', NULL, 5), (2, 'running', NULL, 6)`)
+    expect(holds(db, aCardInStates('1', ['closed', 'merged']))).toBe(true)
+    expect(holds(db, aCardInStates('2', ['closed', 'merged']))).toBe(false)
+    expect(holds(db, aCardInStates('3', ['closed']))).toBe(false)
+  })
+
+  it('a card priority, the bodies where a condition holds, and not a card of a who read the bodies', () => {
+    const db = tables()
+    db.exec(`INSERT INTO card_bodies (card_id, who, priority) VALUES (2, 'window', 'p0'), (1, 'shift', 'p1')`)
+    expect((db.prepare(`SELECT ${cardPriorityOf('2')} AS priority`).get() as { priority: string }).priority).toBe('p0')
+    expect((db.prepare(cardBodiesWhere('body.card_id AS id', `body.priority IS NOT NULL`)).all() as { id: number }[]).map(row => row.id)).toEqual([1, 2])
+    expect(holds(db, notACardOf('window')('1'))).toBe(true)
+    expect(holds(db, notACardOf('window')('2'))).toBe(false)
+  })
+
+  it('a downgrade wait is open on a card only through an open wait of the card asked by a witness downgrade', () => {
+    const db = tables()
+    db.exec(EVENTS_TABLE)
+    db.exec(`INSERT INTO events (id, type, card_id, payload) VALUES (10, '${CARD_WAITING}', 4, '{"reason":"${WITNESS_DOWNGRADE}"}'), (20, '${CARD_WAITING}', 5, '{"reason":"other"}'), (30, '${CARD_WAITING}', 6, '{"reason":"${WITNESS_DOWNGRADE}"}')`)
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at, event_id) VALUES ('Q1', 'decision', 'a', 4, 'open', '${TS}', 10), ('Q2', 'decision', 'b', 5, 'open', '${TS}', 20), ('Q3', 'decision', 'c', 6, 'closed', '${TS}', 30)`)
+    expect([4, 5, 6].map(card => holds(db, aDowngradeWaitOpenOn(String(card), eventsWhere)))).toEqual([true, false, false])
+  })
+
+  it('the latest question stops come with the pr of their card, stopless cards left out', () => {
+    const db = tables()
+    db.exec(EVENTS_TABLE)
+    db.exec(`INSERT INTO cards VALUES (4, 'stopped', 31, 5), (5, 'stopped', NULL, 6)`)
+    db.exec(`INSERT INTO events (id, type, card_id, payload) VALUES (1, '${CARD_STOPPED}', 4, '{"reason":"question.agent"}'), (2, '${CARD_STOPPED}', 5, '{"reason":"other"}'), (3, '${CARD_STOPPED}', 7, '{"reason":"question.agent"}')`)
+    const latestTurnOf = (card: string): string => `(SELECT max(turn.id) FROM events AS turn WHERE turn.card_id = ${card})`
+    const rows = db.prepare(`SELECT stop.card_id, cards.pr FROM ${latestQuestionStopsWithTheirCard(latestTurnOf, eventsWhere)} ORDER BY stop.card_id`).all()
+    expect(rows.map(row => ({ ...row }))).toEqual([{ card_id: 4, pr: 31 }, { card_id: 7, pr: null }])
   })
 })

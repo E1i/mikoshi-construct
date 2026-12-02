@@ -4,8 +4,9 @@ import type { BusEvent } from '../../core/db.js'
 import type { AfterFailure, CardTransitions, Lease } from '../../core/lease.js'
 import type { ProcessTable } from './chain-process.js'
 import type { Role } from './role.js'
+import { busCardReads } from '../../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
-import { cardStatesAmong } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { chainOfCard, chainOfDir, observeChain } from '../../core/chain.js'
 import { inTransaction } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
@@ -47,7 +48,7 @@ const WITHDRAWN_REASONS: ReadonlySet<RestartReason> = new Set(['no_chain', 'chai
 const ENDED_CARD_STATES: readonly (string | null | undefined)[] = [CLOSED_CARD, DROPPED_CARD]
 
 function cardStateOf(db: DatabaseSync, cardId: number): string | null | undefined {
-  return cardStatesAmong(db, [cardId]).get(cardId)
+  return cardReadsOf(db, busCardReads(db)).cardStatesAmong([cardId]).get(cardId)
 }
 
 function byDir(a: string, b: string): number {
