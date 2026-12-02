@@ -4,14 +4,15 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { BOUNDARY_PREFIX, boundaryNumbers, boundaryReport, violationLine } from '../../contract/module-graph/boundary.js'
-import { checkRatchet, readRatchet } from '../../contract/ratchet.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const DEPCRUISE = path.join(REPO_ROOT, 'node_modules', 'dependency-cruiser', 'bin', 'dependency-cruiser.mjs')
 const LAYER_CONFIG = path.join(REPO_ROOT, '.dependency-cruiser.mjs')
 const KNOWN_FILE = path.join(REPO_ROOT, '.dependency-cruiser-known-violations.json')
 const CRUISE_TIMEOUT_MS = 240_000
+const BUILT_ENTRY = path.join(REPO_ROOT, 'scripts', 'core', 'built-entry.ts')
+const BOUNDARY_CHECK = path.join(REPO_ROOT, 'scripts', 'contract', 'module-graph', 'boundary.ts')
+const BOUNDARY_PREFIX = 'boundary:'
 const RETIRED_CONTOURS = ['policy', 'nodes', 'supervisor', 'window', 'intake', 'cli']
 const RETIRED_RULES = ['ladder-imports-no-ranked-contour', 'no-factory-contour-imports-ladder', 'nodes-import-no-other-node']
 const KEPT_RULES = ['bus-core-imports-no-service', 'src-imports-no-script', 'core-imports-no-factory', 'takes-event-names-from-core', 'no-circular-bus-core', 'composition-module-only-from-its-listed-roots']
@@ -38,9 +39,12 @@ describe('the directory contour rules are retired and the module graph is the on
   }, CRUISE_TIMEOUT_MS)
 
   it('the module-graph boundary check passes on the same tree', () => {
-    const violations = boundaryReport(REPO_ROOT).violations
-    expect(violations.map(violationLine)).toEqual([])
-    const ledger = Object.fromEntries(Object.entries(readRatchet(REPO_ROOT)).filter(([key]) => key.startsWith(BOUNDARY_PREFIX)))
-    expect(checkRatchet(REPO_ROOT, ledger, boundaryNumbers(violations))).toEqual([])
+    const run = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', BUILT_ENTRY, BOUNDARY_CHECK], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+    expect({ status: run.status, stderr: run.stderr }).toEqual({ status: 0, stderr: '' })
+    const report = JSON.parse(run.stdout) as { graph: unknown[], violations: unknown[] }
+    expect(report.graph.length).toBeGreaterThan(0)
+    expect(report.violations).toEqual([])
+    const recorded = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract', 'ratchet.json'), 'utf8')) as Record<string, number>
+    expect(Object.keys(recorded).filter(key => key.startsWith(BOUNDARY_PREFIX))).toEqual([])
   }, CRUISE_TIMEOUT_MS)
 })
