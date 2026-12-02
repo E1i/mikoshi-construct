@@ -32,9 +32,9 @@ import { currentVersion } from '../../src/version.js'
 import { cardRunsOf, catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { staleLine } from '../core/bus-readings.js'
+import { busCardReads, staleLine } from '../core/bus-readings.js'
 import { outsideTouchesStops } from '../core/card-hold.js'
-import { linkedPrs } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS, defaultBusPath, openBoardBeatWriter, recordBoardBeat } from '../core/db.js'
 import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, TASK_LEASED } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
@@ -247,7 +247,7 @@ export function runsReadingOf(touches: readonly string[], named: readonly string
 }
 
 function cardDetails(db: DatabaseSync, facts: BusFacts, kept: (card: number) => CardDetail | undefined): Map<number, CardDetail> {
-  const prs = linkedPrs(db)
+  const prs = cardReadsOf(db, busCardReads(db)).linkedPrs()
   const backfill = recordedWitnessFieldsBackfill(db)
   const catalog: CheckCatalog = { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
   const map = readLayerMap()
@@ -949,7 +949,7 @@ export function busDownText(down: BusDown): string {
 
 export function busJson(db: DatabaseSync, now: Date, liveOnly = false): string {
   const facts = BUS_CONTRACT.withArchivedCards(busFacts(db, now), db)
-  const prs = linkedPrs(db)
+  const prs = cardReadsOf(db, busCardReads(db)).linkedPrs()
   const events = latestCardEvents(BOARD_BUS, db, EVENTS_PER_CARD)
   return `${JSON.stringify({ status: 'live', at: facts.at, pulse: facts.pulse, waits: facts.waits, waitsStale: facts.waitsStale ?? null, cardsStale: facts.cardsStale ?? null, tally: taskTally(facts.cards.filter(isLive)), cards: (liveOnly ? facts.cards.filter(isLive) : facts.cards).map(card => ({ id: card.id, stage: card.stage, state: card.state, pr: prs.get(card.id) ?? null, line: card.line, parent: card.parent ?? null, mark: sliceMark(card), events: events.get(card.id) ?? [] })), tasks: openTasks(BOARD_BUS, db) }, null, 2)}\n`
 }

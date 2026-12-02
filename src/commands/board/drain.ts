@@ -1,7 +1,6 @@
 import type { Lore } from '../../ui/lore.js'
 import type { BusDb } from '../cost/bus.js'
-import { withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
-import { EITHER_JOURNAL, lastPer, latest } from '../../../scripts/core/card-readings.js'
+import { busCardReads, withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
 import { LEASES_DRAINING, RESTARTED } from '../../../scripts/core/events.js'
 import { openReadOnlyBus } from '../cost/bus.js'
 import { SHORT_SHA } from './bus.js'
@@ -16,8 +15,9 @@ export interface BoardDrain {
 const DRAIN_NODE = '$.node'
 
 function lastDrainOfEachNodeSinceRestart(db: BusDb): BoardDrain[] {
-  const restart = latest(db, { types: [RESTARTED], legacy: EITHER_JOURNAL })?.id ?? 0
-  return lastPer(db, DRAIN_NODE, { types: [LEASES_DRAINING], since: restart, legacy: EITHER_JOURNAL })
+  const bus = busCardReads(db)
+  const restart = bus.latest({ types: [RESTARTED], legacy: bus.eitherJournal })?.id ?? 0
+  return bus.lastPer(DRAIN_NODE, { types: [LEASES_DRAINING], since: restart, legacy: bus.eitherJournal })
     .flatMap(row => drainOf(row.payload) ?? [])
     .sort((a, b) => a.node < b.node ? -1 : a.node > b.node ? 1 : 0)
 }

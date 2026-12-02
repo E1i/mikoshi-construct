@@ -1,4 +1,12 @@
-import type { BusPanelRow } from '../../../scripts/core/card-readings.js'
+export interface BusPanelRow {
+  last: string | null
+  half_hour: string
+  through: number | null
+  ticks: string
+  recent: string
+  workers: string
+  alarm: string | null
+}
 
 export interface BusEventLine {
   id: number

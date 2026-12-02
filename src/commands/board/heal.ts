@@ -1,7 +1,6 @@
 import type { Lore } from '../../ui/lore.js'
 import type { BusDb } from '../cost/bus.js'
-import { withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
-import { EITHER_JOURNAL, latest } from '../../../scripts/core/card-readings.js'
+import { busCardReads, withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
 import { BUS_HEAL_HELD, BUS_HEALED } from '../../../scripts/core/events.js'
 import { openReadOnlyBus } from '../cost/bus.js'
 
@@ -27,7 +26,8 @@ function healOf(row: { type: string, ts: string, payload: string }): BoardHeal {
 }
 
 export function lastHeal(db: BusDb, now: Date): BoardHeal | null {
-  const row = latest(db, { types: [BUS_HEALED, BUS_HEAL_HELD], valid: true, legacy: EITHER_JOURNAL })
+  const bus = busCardReads(db)
+  const row = bus.latest({ types: [BUS_HEALED, BUS_HEAL_HELD], valid: true, legacy: bus.eitherJournal })
   if (row === null)
     return null
   const heal = healOf(row)

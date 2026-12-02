@@ -5,7 +5,8 @@ import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
-import { stateEventsOfCardsIn } from '../core/card-readings.js'
+import { busCardReads } from '../core/bus-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { BY_CARD, EITHER_JOURNAL, lastPer } from '../core/events-query.js'
 import { all as everyPr } from '../core/pr-readings.js'
 import { holdReason, plannedStalls, questionReleasedLine, questionReleasedOverlaps, unexplainedStall } from '../nodes/launch/launch-candidates.js'
@@ -135,7 +136,7 @@ interface LastEventRow {
 }
 
 function lastEventsOfCardsInFlight(db: DatabaseSync): LastEventRow[] {
-  const inFlight = stateEventsOfCardsIn(db, IN_FLIGHT_CARDS)
+  const inFlight = cardReadsOf(db, busCardReads(db)).stateEventsOfCardsIn(IN_FLIGHT_CARDS)
   if (inFlight.size === 0)
     return []
   const from = Math.min(...inFlight.values())

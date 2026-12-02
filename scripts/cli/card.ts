@@ -4,8 +4,9 @@ import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseParkingFile } from '../../src/card/parking.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { admittedCardRow, CARD_BODIES } from '../core/card-bodies.js'
-import { lastHeartbeat } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
 import { ofCard as prsOfCard } from '../core/pr-readings.js'
@@ -59,7 +60,7 @@ function readBodies<T>(bus: string, read: (db: DatabaseSync) => T | null): T | n
 function bodyOf(bus: string, card: number): CardBody | null {
   return readBodies(bus, (db) => {
     const row = admittedCardRow(db, card)
-    return row === null ? null : { admissionEventId: row.admission_event_id, text: row.text, textSha: row.text_sha, lane: row.lane, state: row.state, lastHeartbeat: lastHeartbeat(db, card) }
+    return row === null ? null : { admissionEventId: row.admission_event_id, text: row.text, textSha: row.text_sha, lane: row.lane, state: row.state, lastHeartbeat: cardReadsOf(db, busCardReads(db)).lastHeartbeat(card) }
   })
 }
 
