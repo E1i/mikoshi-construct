@@ -13,7 +13,6 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { BOARD_PERIOD_MS, startBoardTimer } from '../cli/board-page.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
-import { cardsWithAState, closedWaitIds, openOwnerWaits } from '../core/card-readings.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
 import { setStepStatuses, STATUS_CONTEXT, STATUS_OFF_FILE, statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
@@ -25,7 +24,7 @@ import { realRequestTools } from '../window/window-request-tools.js'
 import { WindowRequests } from '../window/window-requests.js'
 import { alive, BUS_RUN_MARKERS, instancesOf, processBeatsOn, psList, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCards } from './card-waits.js'
-import { busContract, busProjections, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, windowRequestBus } from './composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, windowRequestBus } from './composition.js'
 import { DeadEnds } from './dead-ends.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { sessionLifeIn } from './recorded-worker.js'
@@ -76,7 +75,7 @@ function askOwnerOfUnprovenHolder(busPath: string, question: string, lock: strin
   const bus = busContract()
   const db = bus.open(busPath)
   try {
-    return bus.openOwnerWait(db, closedWaitIds(db), new Date(nowMs).toISOString(), bus.queueActor, { need: 'command', text: question, command: `rm ${lock}`, lift: { on: ['owner-answer'] } })
+    return bus.openOwnerWait(db, cardReadsOfTheBus(db).closedWaitIds(), new Date(nowMs).toISOString(), bus.queueActor, { need: 'command', text: question, command: `rm ${lock}`, lift: { on: ['owner-answer'] } })
   }
   finally {
     db.close()
@@ -296,8 +295,9 @@ export function startBus(db: DatabaseSync, clock: () => Date): string[] {
 type CardStandings = Parameters<ReturnType<typeof busContract>['archiveOf']>[1]['standings']
 
 export function cardStandings(db: DatabaseSync): ReturnType<CardStandings>[number][] {
-  const [waiting, pulls] = [new Set(openOwnerWaits(db).flatMap(wait => wait.card ?? [])), prs.all(db)]
-  return [...cardsWithAState(db)].map(([card, state]) => {
+  const cards = cardReadsOfTheBus(db)
+  const [waiting, pulls] = [new Set(cards.openOwnerWaits().flatMap(wait => wait.card ?? [])), prs.all(db)]
+  return [...cards.cardsWithAState()].map(([card, state]) => {
     const own = pulls.filter(pull => pull.card_id === card)
     return { card, state, prs: own.map(pull => pull.pr), openPr: own.some(pull => pull.state === 'open'), openWait: waiting.has(card) }
   })

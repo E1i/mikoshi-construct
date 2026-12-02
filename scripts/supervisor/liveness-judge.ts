@@ -2,8 +2,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CardTransitions, ProcessStartOf } from '../core/lease.js'
 import type { DetachedLaunch } from './bg.js'
 import type { ProcessBeat, VitalsReading } from './heartbeat.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { RUNNING_CARD } from '../core/card-automaton.js'
-import { cardsWithAState } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent } from '../core/db.js'
 import { BY_CARD, lastPer } from '../core/events-query.js'
 import { CARD_CONTINUED, CARD_STARTED, PROCESS_JUDGED } from '../core/events.js'
@@ -31,7 +32,7 @@ export type ExpectedRunning = (name: string) => boolean
 export const processName = (launch: DetachedLaunch): string => launch.script
 
 export function expectedRunning(db: DatabaseSync, wanted: readonly DetachedLaunch[]): ExpectedRunning {
-  const running = [...cardsWithAState(db)].filter(([, state]) => state === RUNNING_CARD).map(([card]) => `${CARD_PROCESS}${card}`)
+  const running = [...cardReadsOf(db, busCardReads(db)).cardsWithAState()].filter(([, state]) => state === RUNNING_CARD).map(([card]) => `${CARD_PROCESS}${card}`)
   const names = new Set([SUPERVISOR_PROCESS, ...wanted.map(processName), ...running])
   return name => names.has(name)
 }
