@@ -476,7 +476,7 @@ describe('a close-delivered request answered end to end by the bus', () => {
       const merged = made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body as Record<string, unknown>
       made.gitHub.limited = { status: 200, headers: {}, body: reshaped(merged) }
 
-      expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is not recorded by the bus, not merged`) as unknown })
+      expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} and its GitHub read answered 200: the body is not a pull request`) as unknown })
       expect(closingEvents(made)).toEqual([])
       expect(eventsOf(made.db, PR_CLOSED)).toEqual([])
     })
@@ -538,12 +538,14 @@ describe('a close-delivered request answered end to end by the bus', () => {
     }
   }
 
-  it('refuses a delivering PR that neither the bus nor GitHub holds', () => {
+  it('refuses a delivering PR the bus does not hold and whose GitHub read fails, naming that read', () => {
     const { made } = ownerStoppedCard()
     sessionEnded(made)
     made.gitHub.failing = true
 
-    expect(deliveredBy(made)).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`PR #${DELIVERED_BY} is not recorded by the bus, not merged`) as unknown })
+    const outcome = deliveredBy(made)
+    expect(outcome).toMatchObject({ kind: 'refused', detail: expect.stringContaining(`the bus has no record of PR #${DELIVERED_BY} and its GitHub read threw: `) as unknown })
+    expect(outcome.detail).not.toContain('not recorded by the bus')
     expect(closingEvents(made)).toEqual([])
   })
 
