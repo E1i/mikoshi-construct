@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ParkedTask, Priority } from '../../../src/card/parking.js'
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { DependencyReadings } from '../../core/card-automaton.js'
 import type { SessionStopCode } from '../../core/card-hold.js'
 import type { EventRow } from '../../core/events-query.js'
 import type { LeaseOrder } from '../../core/lease.js'
@@ -16,7 +15,7 @@ import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/park
 import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
-import { dependencyReadings as cardDependencyReadings, DEFERRED_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { DEFERRED_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
 import { cardHoldOf, outsideTouchesReason, pathsStillOutside, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
@@ -36,6 +35,7 @@ import { ANY, BusRead } from '../../ports/bus-read.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
+import { dependencyReadings as sharedDependencyReadings } from './dependency-readings.js'
 import { holderOf, HoldRule, observedDiff, unclearField, withDiff } from './holders.js'
 import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
@@ -570,7 +570,7 @@ export function startHold(db: DatabaseSync, cardId: number, lanes: number, machi
   return overlap === null ? machineHoldOf(machine) : overlapHold(overlap, openPrNumbers(db))
 }
 
-export const dependencyReadings = (db: DatabaseSync): DependencyReadings => cardDependencyReadings(db, { pullRequests: prs.all, archivedInState: BUS_CONTRACT.archivedInState, journal: legacyHistory })
+export const dependencyReadings = (db: DatabaseSync) => sharedDependencyReadings(db, { pullRequests: prs.all, archivedInState: BUS_CONTRACT.archivedInState, journal: legacyHistory })
 
 interface QueuedView {
   queued: CardLife[]
