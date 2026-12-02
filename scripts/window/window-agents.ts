@@ -3,8 +3,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { WINDOW_WHO } from '../../src/card/parking.js'
+import { busCardReads } from '../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { cardsOfWho } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { openBus } from '../core/db.js'
 import { findTranscript, measuredSession, stoppedTasksOf } from '../ports/client/claude/adapter.js'
 import { processGit } from '../ports/git.js'
@@ -243,7 +244,7 @@ function dirtinessOf(tree: string): string | null {
 
 export function openCardTreesOf(db: DatabaseSync, env: NodeJS.ProcessEnv, busPath: string): string[] {
   const ended = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
-  const open = cardsOfWho(db, WINDOW_WHO).filter(card => card.state !== null && !ended.has(card.state))
+  const open = cardReadsOf(db, busCardReads(db)).cardsOfWho(WINDOW_WHO).filter(card => card.state !== null && !ended.has(card.state))
   return open.map(card => cardTree(env, busPath, String(card.id))).filter(tree => existsSync(tree))
 }
 

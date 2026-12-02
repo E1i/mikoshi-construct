@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CardReads } from '../core/card-reads.js'
 import type { ClosedPr, Pull } from '../ports/snapshot.js'
 import type { DeliveredFacts, PullReading } from './delivered-close.js'
 import type { CardBodiesBus } from './requests/context.js'
@@ -10,8 +11,10 @@ import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { cardBodyLanes, heldCardOf, unclosedDecisionWaitWithText } from '../core/card-readings.js'
-import { unanswered } from '../core/events-query.js'
+import { busCardReads } from '../core/bus-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
+import { EITHER_JOURNAL, events, unanswered } from '../core/events-query.js'
+import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED } from '../core/events.js'
 import { WINDOW_ACTOR } from '../core/node.js'
 import { prClosed, reopeningOf } from '../core/observations.js'
 import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
@@ -19,7 +22,7 @@ import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
-import { RequestContext } from './requests/context.js'
+import { heldCardIn, RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
 import { ANSWER_SOURCE, appendEvent, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, inTransaction, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openBus, openOwnerWait, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, storedByKey, WINDOW_REQUEST } from './requests/reach.js'
 import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, liveTaskOf, OWNER_ANSWER_USAGE, PLAN_OPS, REQUEST_KINDS, text } from './requests/request.js'
@@ -49,6 +52,16 @@ export function requestFromWindow(db: DatabaseSync, ts: string, session: string,
   const head = isFullSha(request.head) ? request.head : null
   appendEvent(db, { ts, type: WINDOW_REQUEST, actor: `${WINDOW_ACTOR}${session}`, cardId, pr, head, dedupeKey, payload: declaredPayload(WINDOW_REQUEST, request), legacy: false })
   return storedByKey(db, dedupeKey).id
+}
+
+const DECISION_NEED = 'decision'
+
+function unclosedDecisionWaitWithText(db: DatabaseSync, text: string): string | null {
+  const closedEvents = events(db, { types: [OWNER_WAIT_CLOSED], legacy: EITHER_JOURNAL }).map(closed => closed.data?.id)
+  const closed = new Set<unknown>([...cardReadsOf(db, busCardReads(db)).closedWaitIds(), ...closedEvents])
+  const opened = events(db, { types: [OWNER_WAIT_OPENED], valid: true })
+    .find(event => event.data?.need === DECISION_NEED && event.data.text === text && !closed.has(event.data.id))
+  return opened === undefined ? null : String(opened.data?.id)
 }
 
 export function openWindowQuestion(db: DatabaseSync, ts: string, session: string, question: string): string {
@@ -123,7 +136,7 @@ export class WindowRequests {
   }
 
   private deliveredFacts(cardId: number, pr: number, reading: PullReading<ClosedPr> | null): DeliveredFacts {
-    const card = heldCardOf(this.db, cardId)
+    const card = this.context.heldCard(cardId)
     const session = this.context.openSessionOf(cardId)
     const task = liveTaskOf(this.db, cardId)
     const leased = task?.state === LEASED ? `task ${task.task_key} is leased` : null
@@ -136,7 +149,7 @@ export class WindowRequests {
       unreadPull: reading?.kind === 'unread' ? reading.unread : null,
       openPr: openPrOfCard(this.db, cardId),
       liveSession: session === null ? leased : `the session started at event ${session} is open`,
-      blocks: dependentsOf(this.db, cardId),
+      blocks: dependentsOf(this.context.cards, cardId),
     }
   }
 }
@@ -154,9 +167,9 @@ function ownerOfTheDelivery(cardId: number, closed: ClosedPr | null): string {
   return closed?.cardId == null || closed.cardId === cardId ? '' : `; PR #${closed.pr} is the PR of card #${closed.cardId}, which keeps it`
 }
 
-function dependentsOf(db: DatabaseSync, cardId: number): number[] {
-  return cardBodyLanes(db)
-    .filter(body => body.depends.some(depend => cardIdOf(depend) === cardId) && !ENDED_CARDS.has(heldCardOf(db, body.card_id)?.state))
+function dependentsOf(cards: CardReads, cardId: number): number[] {
+  return cards.cardBodyLanes()
+    .filter(body => body.depends.some(depend => cardIdOf(depend) === cardId) && !ENDED_CARDS.has(heldCardIn(cards, body.card_id)?.state))
     .map(body => body.card_id)
 }
 

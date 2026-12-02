@@ -2,8 +2,9 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { EventRow } from '../core/events-query.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { busCardReads } from '../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { cardsWithAState } from '../core/card-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent } from '../core/db.js'
 import { BY_CARD, byId, events, lastPer } from '../core/events-query.js'
 import { CARD_SESSION_ENDED, CARD_STARTED, PR_OPENED, WINDOW_HEARTBEAT } from '../core/events.js'
@@ -39,7 +40,7 @@ function windowStartOf(row: EventRow | null): WindowStart | null {
 }
 
 function unendedWindowStarts(db: DatabaseSync): UnendedStart[] {
-  const states = cardsWithAState(db)
+  const states = cardReadsOf(db, busCardReads(db)).cardsWithAState()
   const ended = new Map(lastPer(db, BY_CARD, { types: [CARD_SESSION_ENDED] }).map(row => [row.card_id, row.id] as const))
   return lastPer(db, BY_CARD, { types: [CARD_STARTED], withCard: true }).flatMap((row) => {
     const start = windowStartOf(row)
