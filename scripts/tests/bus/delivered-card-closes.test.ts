@@ -5,7 +5,7 @@ import { BusFake } from './bus-fake.js'
 
 const ASK: DeliveredAsk = { request: 41, cardId: 2084, pr: 1953, reason: 'every item is on main', actor: 'worker:window:s936', ts: '2026-12-01T10:00:00.000Z' }
 
-const DELIVERABLE: DeliveredFacts = { cardState: 'stopped', held: true, ended: false, hasBody: true, prState: MERGED_PR_STATE, openPr: null, liveSession: null, blocks: [2090, 2091] }
+const DELIVERABLE: DeliveredFacts = { cardState: 'stopped', held: true, ended: false, hasBody: true, prState: MERGED_PR_STATE, unreadPull: null, openPr: null, liveSession: null, blocks: [2090, 2091] }
 
 const CASES: Record<string, { facts: Partial<DeliveredFacts>, refused: RegExp | null }> = {
   'a merged PR closes the card': { facts: {}, refused: null },
