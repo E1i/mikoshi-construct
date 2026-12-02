@@ -661,6 +661,7 @@
     "scripts/tests/ci/card-runs.test.ts",
     "scripts/tests/ci/check-matrix.test.ts",
     "scripts/tests/ci/ciannotate.test.ts",
+    "scripts/tests/ci/contour-rules-retired.test.ts",
     "scripts/tests/ci/cpubudget.test.ts",
     "scripts/tests/ci/fast-path.test.ts",
     "scripts/tests/ci/file-weights-reporter.test.ts",
