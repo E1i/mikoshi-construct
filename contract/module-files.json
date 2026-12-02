@@ -1935,6 +1935,7 @@
     "scripts/core/withdrawn-status.ts",
     "scripts/nodes/answer/answer-source.ts",
     "scripts/nodes/launch/tree-pr.ts",
+    "scripts/nodes/review/ci-rerun-runs.ts",
     "scripts/nodes/review/dry-run-record.ts",
     "scripts/nodes/review/pr-close.ts",
     "scripts/nodes/review/pr-reopen.ts",

@@ -4319,6 +4319,7 @@
         ],
         "owns": [
           "scripts/nodes/review/**",
+          "!scripts/nodes/review/ci-rerun-runs.ts",
           "!scripts/nodes/review/dry-run-record.ts",
           "!scripts/nodes/review/pr-close.ts",
           "!scripts/nodes/review/pr-reopen.ts",
@@ -4496,6 +4497,7 @@
           "scripts/nodes/review/pr-close.ts",
           "scripts/nodes/review/pr-reopen.ts",
           "scripts/nodes/review/pr-rerun.ts",
+          "scripts/nodes/review/ci-rerun-runs.ts",
           "scripts/nodes/review/record-verdict.ts",
           "scripts/nodes/review/dry-run-record.ts",
           "scripts/core/merge-event.ts",
@@ -4527,6 +4529,7 @@
           "scripts/nodes/review/pr-close.ts",
           "scripts/nodes/review/pr-reopen.ts",
           "scripts/nodes/review/pr-rerun.ts",
+          "scripts/nodes/review/ci-rerun-runs.ts",
           "scripts/nodes/review/record-verdict.ts",
           "scripts/nodes/review/dry-run-record.ts",
           "scripts/core/merge-event.ts",
