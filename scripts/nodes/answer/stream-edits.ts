@@ -114,6 +114,10 @@ export function removeProbes(worktree: string, probes: readonly string[]): reado
   return probes
 }
 
+export function removedProbesNote(probes: readonly string[]): string {
+  return probes.length === 0 ? '' : ` Removed before the commit, created by the session outside the card's touches: ${probes.join(', ')}.`
+}
+
 export function probeRemovedLine(cardId: number, probes: readonly string[]): string {
   return `card #${cardId}: the answer session created ${probes.join(', ')} in this round, untracked, absent from the base and outside the touches and creates the card names; the bus removed it from the tree and commits the rest of the answer`
 }
