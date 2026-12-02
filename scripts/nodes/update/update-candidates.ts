@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Admits, Candidate, CandidateRules, QueuedTask, QueueSource, RecordedOrder, RequeueRow } from '../../core/queue.js'
-import { cardPriorityOf } from '../../core/card-readings.js'
+import { cardPriorityOf } from '../../core/card-reads.js'
 import { cardDecisionKeyOf } from '../../core/identifiers.js'
 import { withTheHeadsARerunIsDueOn } from '../../core/observations.js'
 import { all, openPrsWhere } from '../../core/pr-readings.js'

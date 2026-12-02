@@ -6,8 +6,8 @@ import type { Answered } from '../answerer.js'
 import type { AnswerDenial, AnswerOutcome, AnswerOutcomes, CardPaths, Widened } from './outcomes.js'
 import type { AnswerPublishing } from './publishing.js'
 import type { Answering, AnswerSources } from './source.js'
-import { CLOSED_WAIT } from '../../../core/bus-readings.js'
-import { downgradeWaitOpenOn, waitStatesAmong } from '../../../core/card-readings.js'
+import { busCardReads, CLOSED_WAIT } from '../../../core/bus-readings.js'
+import { cardReadsOf } from '../../../core/card-reads.js'
 import { appendEvent } from '../../../core/db.js'
 import { QUESTION_AGENT, QUESTION_OWNER, SHARD_DECIDED } from '../../../core/events.js'
 import { assertHeld, completeTask } from '../../../core/lease.js'
@@ -71,7 +71,7 @@ export class OwnerQuestions {
     if (answerOnAnOldCardBody(this.parts.db, lease))
       return this.outcomes.superseded(lease, `the body of card #${lease.cardId} was amended while the answer session ran; no owner question is written, and the answer goes again on the new body. The question was: ${question}`)
     const named = [...new Set(question.match(NAMES_A_WAIT) ?? [])]
-    const states = waitStatesAmong(this.parts.db, named)
+    const states = cardReadsOf(this.parts.db, busCardReads(this.parts.db)).waitStatesAmong(named)
     const closed = named.filter(id => states.get(id) === CLOSED_WAIT)
     if (closed.length === 0)
       return null
@@ -86,7 +86,7 @@ export class OwnerQuestions {
     if (answeredBy !== null)
       return this.outcomes.denied(lease, { kind: 'technical', reason: 'repeated_stop', detail: `the answer session asked again what card #${lease.cardId} already stopped on, and D-${answeredBy} was recorded for the card after that stop; no new owner wait, the answer goes again with the decision in its prompt. The question was: ${question}` })
     const scope = widened === null ? [] : [widened.event]
-    if (downgradeWaitOpenOn(this.parts.db, lease.cardId))
+    if (cardReadsOf(this.parts.db, busCardReads(this.parts.db)).downgradeWaitOpenOn(lease.cardId))
       return this.outcomes.ownersStop(lease, question, scope)
     if (!this.ownersQuestion(lease, question))
       return this.outcomes.stopped(lease, QUESTION_AGENT, question, {}, scope)

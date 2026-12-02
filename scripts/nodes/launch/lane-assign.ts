@@ -11,10 +11,10 @@ import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/park
 import { ATTACH_RECORD_FILE } from '../../../src/commands/attach/record.js'
 import { DEFAULT_LANES, isLaneCount, MANIFEST_FILE } from '../../../src/manifest.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { currentLane, latestAssignment } from '../../core/bus-readings.js'
+import { busCardReads, currentLane, latestAssignment } from '../../core/bus-readings.js'
 import { DEFERRED_CARD, RUNNING_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { cardBodyText } from '../../core/card-bodies.js'
-import { cardsWithAState, openWaitPrsOf } from '../../core/card-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent } from '../../core/db.js'
 import { BY_CARD, events, lastPer, latest } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, LANE_OVERLAP, OPEN_PLAN, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
@@ -59,7 +59,7 @@ function greenOnHead(db: DatabaseSync, row: CardPr): boolean {
 function stalledPrs(db: DatabaseSync): StalledPr[] {
   const tasks = allTasks(db)
   const moving = new Set(tasks.filter(task => MOVING_TASK_STATES.includes(task.state)).map(task => task.card_id))
-  const ownerMerges = openWaitPrsOf(db, MERGE_NEED)
+  const ownerMerges = cardReadsOf(db, busCardReads(db)).openWaitPrsOf(MERGE_NEED)
   const withdrawnMerge = (row: CardPr): boolean => tasks.some(task => task.queue === MERGE_NEED && task.state === 'withdrawn' && task.pr === row.pr && row.head !== null && task.head === row.head)
   const waitsOnOwner = (row: CardPr): boolean => ownerMerges.has(row.pr) && greenOnHead(db, row)
   return openCardPrs(db).filter(row => !moving.has(row.card_id) && (waitsOnOwner(row) || withdrawnMerge(row))).sort((a, b) => a.card_id - b.card_id).map(row => ({ card_id: row.card_id, pr: row.pr, head: row.head }))
@@ -259,7 +259,7 @@ function lanesClearOfOwnerMerge(count: number, occupants: readonly LiveLane[], w
 }
 
 export function ownerMergeHolders(db: DatabaseSync): Set<number> {
-  const ownerMerges = openWaitPrsOf(db, MERGE_NEED)
+  const ownerMerges = cardReadsOf(db, busCardReads(db)).openWaitPrsOf(MERGE_NEED)
   return new Set(openCardPrs(db).filter(row => ownerMerges.has(row.pr)).map(row => row.card_id))
 }
 
@@ -399,7 +399,7 @@ export { currentLane }
 interface AdmittedRow { card_id: number, admission: number, state: string | null }
 
 function liveRows(db: DatabaseSync): AdmittedRow[] {
-  const states = cardsWithAState(db)
+  const states = cardReadsOf(db, busCardReads(db)).cardsWithAState()
   const dropped = new Map(lastPer(db, BY_CARD, { types: [CARD_DROPPED], withCard: true }).map(row => [row.card_id!, row.id]))
   return lastPer(db, BY_CARD, { types: [CARD_ADMITTED], withCard: true })
     .filter(row => (dropped.get(row.card_id!) ?? 0) < row.id)
