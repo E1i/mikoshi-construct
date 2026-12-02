@@ -1,0 +1,5 @@
+---
+'mikoshi-construct': patch
+---
+
+A task key now carries the kind of action it stands for, so a key that one action consumed no longer blocks another action on the same head. An answer to a head whose verdict is `changes` carries `:verdict-<id>`, the id of the `review.recorded` event it answers. Every answer query on that head derives that one key, and a new changes verdict on an unchanged head and card body gets an answer task of its own (case #2526). An update task derived while a CI rerun is due on its head carries `:ci-rerun`, so the needs-update update the order asks for later on that head keeps its plain key and is queued (case #2209). A dead-end `board.alarm` names the latest task, not queued or leased, that one of the selecting queues holds on the card's current head, leaving out a `ci-rerun` task, and only falls back to the card's latest task key when no such task exists. A window requeue therefore reaches the queue that would move the card, not a completed task of another queue.

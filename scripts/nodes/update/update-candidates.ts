@@ -41,9 +41,16 @@ function updateDue(order: RecordedOrder, mayMerge: Admits, decided: Admits): Adm
   }
 }
 
+function withTheRerunsMarked(db: DatabaseSync, taken: Candidate[]): Candidate[] {
+  const pulls = all(db)
+  const due = withTheHeadsARerunIsDueOn(db, pulls, [])
+  const rerunDue = (row: Candidate): boolean => due.some(each => each.pr === row.pr && each.head === row.head)
+  return withTheHeadsARerunIsDueOn(db, pulls, taken).map(row => rerunDue(row) ? { ...row, rerun: true } : row)
+}
+
 export function updateCandidates(db: DatabaseSync, ts: string, parts: UpdateSourceParts): QueuedTask[] {
   const { rules } = parts
-  return openCandidates(db, ts, 'update', withTheHeadsARerunIsDueOn(db, all(db), candidateRows(db, openPrsWithTheirUpdateCauses(parts.topPriority), updateDue(recordedOrder(db), aMergeCandidate(db, ts, rules), decidedPastRoundLimit(db, ts, rules)), rules.mergedCards(db))), rules)
+  return openCandidates(db, ts, 'update', withTheRerunsMarked(db, candidateRows(db, openPrsWithTheirUpdateCauses(parts.topPriority), updateDue(recordedOrder(db), aMergeCandidate(db, ts, rules), decidedPastRoundLimit(db, ts, rules)), rules.mergedCards(db))), rules)
 }
 
 function updatesSpentBeforeAMergeSentThem(db: DatabaseSync, ts: string, parts: UpdateSourceParts): RequeueRow[] {

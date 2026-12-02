@@ -11,7 +11,8 @@ import { appendEvent, currentHeadOf, inTransaction, liftHeldAtOpen, openOwnerWai
 import { events, ofCard } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
-import { QUEUE_ACTOR } from '../core/queue.js'
+import { actionOfKey, CI_RERUN_ACTION, LEASED, QUEUE_ACTOR, QUEUED } from '../core/queue.js'
+import * as tasks from '../core/tasks-query.js'
 import { cardDecisionCommand } from '../policy/shards.js'
 import { expectedMinutes, RoundMeasures } from './expected-time.js'
 
@@ -23,6 +24,7 @@ const RAISED_TYPES = [BOARD_ALARM, OWNER_WAIT_OPENED] as const
 export const DEAD_END_LIFTS: readonly WaitLiftKind[] = ['passed-on-head', 'new-head', 'amend', 'decision', 'pr-merged']
 const WINDOW_ACTIONS: readonly string[] = [CARD_RELEASED, CARD_HELD, TASK_REQUEUED]
 const REQUEST_TRAIL: readonly string[] = [WINDOW_REQUEST, REQUEST_DONE, REQUEST_REFUSED]
+const LIVE_TASK_STATES: readonly string[] = [QUEUED, LEASED]
 const NOT_A_MOVE_OF_THE_CARD: readonly string[] = [...RAISED_TYPES, OWNER_WAIT_CLOSED, REJECTED, ...WINDOW_ACTIONS, ...REQUEST_TRAIL]
 
 export const HELD_ELSEWHERE_STATES: readonly string[] = [MERGED_CARD, CLOSED_CARD, DROPPED_CARD, QUEUED_CARD, DEFERRED_CARD]
@@ -81,6 +83,7 @@ export interface DeadEnd {
   idleMinutes: number
   roundMinutes: number
   shape: Shape
+  movers: readonly string[]
   reason: string
 }
 
@@ -88,7 +91,7 @@ export function stateNamed(end: Pick<DeadEnd, 'state' | 'condition'>): string {
   return end.condition === null ? end.state : `${end.state} (${end.condition})`
 }
 
-export function deadEndReason(end: Omit<DeadEnd, 'reason'>, movers: readonly string[]): string {
+export function deadEndReason(end: Omit<DeadEnd, 'reason' | 'movers'>, movers: readonly string[]): string {
   const named = stateNamed(end)
   const why = movers.length === 0
     ? `no node's queue candidates select #${end.card} as a ${named} card`
@@ -130,7 +133,8 @@ export class DeadEnds {
         return []
       const condition = this.stopReasonOf(card)
       const end = { card: card.card, pr: card.pr, state: card.state, condition, lastEvent, idleMinutes, roundMinutes, shape }
-      return [{ ...end, reason: deadEndReason(end, this.parts.selecting(card.card, at.toISOString())) }]
+      const movers = this.parts.selecting(card.card, at.toISOString())
+      return [{ ...end, movers, reason: deadEndReason(end, movers) }]
     })
   }
 
@@ -144,7 +148,7 @@ export class DeadEnds {
   step(): string[] {
     const ts = this.clock().toISOString()
     return [...this.relaunched(ts), ...this.found().flatMap(end => inTransaction(this.db, () => {
-      const taskKey = this.parts.events.latestTaskKey(end.card)
+      const taskKey = this.requeuableKeyOf(end) ?? this.parts.events.latestTaskKey(end.card)
       const payload = taskKey === null ? { reason: end.reason, detail: DEAD_END } : { reason: end.reason, detail: DEAD_END, task_key: taskKey }
       const raised = appendEvent(this.db, { ts, type: BOARD_ALARM, actor: DEAD_END_ACTOR, cardId: end.card, pr: end.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END}:${end.card}:${end.lastEvent.id}`, payload, legacy: false })
       if (!raised)
@@ -152,6 +156,13 @@ export class DeadEnds {
       const wait = this.ownerWaitOf(end, ts)
       return [`${BOARD_ALARM} #${end.card} ${end.reason}${wait === null ? '' : `; owner wait ${wait}`}`]
     }))]
+  }
+
+  private requeuableKeyOf(end: DeadEnd): string | null {
+    const head = end.pr === null ? null : currentHeadOf(this.db, end.pr)
+    const own = tasks.ofCard(this.db, end.card).filter(task => end.movers.includes(task.queue) && !LIVE_TASK_STATES.includes(task.state)
+      && task.pr === end.pr && task.head === head && actionOfKey(task.queue, task.task_key) !== CI_RERUN_ACTION)
+    return own.at(-1)?.task_key ?? null
   }
 
   private relaunched(ts: string): string[] {

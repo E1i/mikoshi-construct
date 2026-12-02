@@ -12,7 +12,7 @@ import { openBus } from '../../core/db.js'
 import { CI_RERUN_REQUESTED, PR_OBSERVED } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTaskWithin } from '../../core/queue.js'
+import { CI_RERUN_ACTION, queueTaskWithin } from '../../core/queue.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
@@ -111,7 +111,7 @@ describe('a red head only from a cancelled check', () => {
 
     expect(observedPayloads(bench.db, 1200).at(-1)).toMatchObject({ ci: 'red', failed_checks: ['vitest (1/2)'], cancelled_checks: ['vitest (1/2)'] })
     expect(bench.answers(1200)).toEqual([])
-    expect(bench.updates(1200)).toEqual([expect.objectContaining({ queue: 'update', pr: 1200, head: sha('a') })])
+    expect(bench.updates(1200)).toEqual([expect.objectContaining({ queue: 'update', pr: 1200, head: sha('a'), action: CI_RERUN_ACTION })])
 
     expect(bench.updateOnce(1200)).toMatchObject({ kind: 'rerun', requested: true })
     expect(bench.gitHub.reruns).toEqual([CANCELLED_RUN])
@@ -200,7 +200,7 @@ describe('a red head only from needs GitHub abandoned', () => {
 
     expect(observedPayloads(bench.db, 1493).at(-1)).toMatchObject({ ci: 'red', failed_checks: ['required'], cancelled_checks: ['required'] })
     expect(bench.answers(1493)).toEqual([])
-    expect(bench.updates(1493)).toEqual([expect.objectContaining({ queue: 'update', pr: 1493, head: sha('a') })])
+    expect(bench.updates(1493)).toEqual([expect.objectContaining({ queue: 'update', pr: 1493, head: sha('a'), action: CI_RERUN_ACTION })])
     expect(bench.updateOnce(1493)).toMatchObject({ kind: 'rerun', requested: true })
     expect(bench.gitHub.reruns).toEqual([FAILED_RUN])
     expect(bench.updates(1493)).toEqual([])

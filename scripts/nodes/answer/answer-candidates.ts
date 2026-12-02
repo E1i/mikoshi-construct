@@ -3,7 +3,7 @@ import type { BoundDecision } from '../../core/identifiers.js'
 import type { Candidate, CandidateRules, QuestionAnswered, QueuedTask, QueueSource } from '../../core/queue.js'
 import { aDowngradeWaitOpenOn, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-readings.js'
 import { eventsWhere, latestEventIdWhere } from '../../core/events-query.js'
-import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
 import { A_RERUN_DUE } from '../../core/observations.js'
 import { latestQuestionStops, openPrsWhere } from '../../core/pr-readings.js'
 import { A_LAUNCH_STOP_WITH_NO_PULL_REQUEST, anOpenQuestion, answerCardBodyOf, candidateRows, cardBodyShaOf, everyRow, HELD_BY_A_DEPENDENCY, keyOf, latestTurnOf, LEASED, MERGE_REFUSED, openCandidates, THE_WINDOW_AMENDS_THE_CARD_FIRST } from '../../core/queue.js'
@@ -57,8 +57,11 @@ function questionCandidates(notAWindowCard: (card: string) => string): string {
   )
 }
 
+const THE_CHANGES_VERDICT_ANSWERED = `CASE WHEN verdict_on_head = 'changes' THEN ${latestEventIdWhere('verdict', `verdict.type = '${REVIEW_RECORDED}' AND verdict.legacy = 0 AND verdict.pr = prs.pr AND verdict.head = prs.head
+  AND json_extract(verdict.payload, '$.verdict') = 'changes'`)} END`
+
 function answerCandidatesWhere(condition: string, parts: AnswerParts, { answeredPastAnUnmergedDependency = false } = {}): string {
-  return openPrsWhere(`pr, card_id, head, ${cardBodyShaOf('prs.card_id')} AS card_body`, `${condition} AND card_id IS NOT NULL AND head IS NOT NULL
+  return openPrsWhere(`pr, card_id, head, ${cardBodyShaOf('prs.card_id')} AS card_body, ${THE_CHANGES_VERDICT_ANSWERED} AS verdict`, `${condition} AND card_id IS NOT NULL AND head IS NOT NULL
     AND ${notACardOf(parts.windowWho)('prs.card_id')}
     AND NOT ${aDowngradeWaitOpenOn('prs.card_id')}
     ${answeredPastAnUnmergedDependency ? '' : `AND NOT ${HELD_BY_A_DEPENDENCY}`}
