@@ -10,11 +10,12 @@ import { withdrawLaunchTasksOfHeldCards } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, inTransaction, OPEN_WAIT, openOwnerWait } from '../core/db.js'
 import { byId, EITHER_JOURNAL, events, latest } from '../core/events-query.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, declaredPart, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT, ROUND_MUTATIONS_PARKED, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_DOWNGRADE } from '../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, declaredPart, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT, ROUND_MUTATIONS_PARKED, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_DOWNGRADE } from '../core/events.js'
 import { reviewInputOf, tasksTheHeadOrTheCardDecisionSupersedes } from '../core/identifiers.js'
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
 import { answersOfAnOldCardBody, closeCandidateRows, COMPLETED, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, identityOfRow, inPrOrder, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, LIVE_STATES, mergeCandidateRows, openCandidates, QUEUE_ACTOR, QUEUED, onTheHead as reviewOnTheHead, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, UNDER_A_PR_BODY, WITHDRAWN, withdrawTask, withTheCardBody } from '../core/queue.js'
 import * as tasks from '../core/tasks-query.js'
+import { CARD_TURNS, standingStopOf } from './card-waits.js'
 
 export const LIFTED_ADMISSION = 'lifted'
 export const RECUT_GRACE_MS = 10 * 60 * 1000
@@ -28,7 +29,6 @@ const UNFINISHED = new Set([QUEUED, LEASED, STOPPED])
 const LIVE = new Set([QUEUED, LEASED])
 const KEYED_ON_THE_HEAD = new Set(['merge', 'update'])
 const STILL_NEEDED_AFTER_A_MERGE = new Set(['merge', 'close', 'witness'])
-const CARD_TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
 const JSON_TRUE: readonly unknown[] = [1, true]
 
 interface ReviewRow extends TaskRow {
@@ -313,14 +313,9 @@ function answersWhoseStopNoLongerHold(db: DatabaseSync, prs: QueuePrs, answered:
     return events(db, { keys: [`${CARD_STOPPED}:${task.task_key}:${task.lease_gen}`], legacy: EITHER_JOURNAL }).flatMap((stop): StoppedAnswerRow[] => {
       const reason = stop.data?.reason
       const holds = reason === FAULT || (reason === QUESTION_OWNER && isAnswered(stop.id))
-      return holds && standingStopIdOf(db, task.card_id) === stop.id ? [{ ...rowOfTask(task), failures: task.failures, failure: stop.id, fault: reason === FAULT }] : []
+      return holds && standingStopOf(db, task.card_id)?.id === stop.id ? [{ ...rowOfTask(task), failures: task.failures, failure: stop.id, fault: reason === FAULT }] : []
     })
   }))
-}
-
-function standingStopIdOf(db: DatabaseSync, card: number): number | null {
-  const turn = latest(db, { card, types: CARD_TURNS })
-  return turn !== null && turn.type === CARD_STOPPED ? turn.id : null
 }
 
 function cardsUnderADowngradeWait(db: DatabaseSync): Set<number> {
@@ -360,7 +355,7 @@ function latestQuestionStops(db: DatabaseSync, prs: QueuePrs): QuestionStop[] {
     if (stop.card_id !== null && stop.data?.reason === QUESTION_AGENT)
       latestOfCard.set(stop.card_id, stop)
   }
-  const standing = [...latestOfCard].filter(([card, stop]) => standingStopIdOf(db, card) === stop.id).sort(([a], [b]) => a - b)
+  const standing = [...latestOfCard].filter(([card, stop]) => standingStopOf(db, card)?.id === stop.id).sort(([a], [b]) => a - b)
   const cards = cardReadsOf(db, busCardReads(db)).cardsAmong(standing.map(([card]) => card))
   return standing.flatMap(([card, stop]) => {
     const cardRow = cards.get(card)
