@@ -2268,6 +2268,7 @@
         "directory": false,
         "namedIn": [
           "scripts/cli/board-page.ts",
+          "scripts/cli/board-page/bench.ts",
           "scripts/cli/board-page/timer.ts",
           "scripts/supervisor/run.ts"
         ],
@@ -2347,6 +2348,7 @@
           "scripts/ci/card-runs.ts",
           "scripts/ci/prepush.ts",
           "scripts/cli/board-page.ts",
+          "scripts/cli/board-page/bench.ts",
           "scripts/cli/card.ts",
           "scripts/cli/check-catalog.ts",
           "scripts/cli/check-matrix.ts",
@@ -2492,6 +2494,7 @@
         "derived": false,
         "directory": false,
         "namedIn": [
+          "scripts/cli/board-page/bench.ts",
           "scripts/core/bus-path.ts",
           "scripts/supervisor/supervisor.ts"
         ],

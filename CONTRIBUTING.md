@@ -227,6 +227,7 @@ and the journal, `<worktree>` for a Ghost's worktree.
 | `pnpm conveyor:measures` | a read-only print of the conveyor measures 1–3 over a window of bus.db, taken at a checkpoint, not a verdict on a change; scripts/tests/conveyor/measures.test.ts is its gate | `pnpm conveyor:measures --from <ts> --to <ts> [--bus <bus.db>] [--json]` |
 | `pnpm owner:answer` | answers one open owner wait, by its id or by its card, through the bus's own wait-close and decisions:add requests when the owner runs it by hand; past the round limit it writes continue-fixes for the PR head; "stop: <reason>" for a card goes through owner.stop instead; its own tests are its gate | `pnpm owner:answer` |
 | `pnpm owner:session` | a read-only print, run by hand without the window, of what the live session of a card does now, its last actions from the transcript with their times and its long gaps, or with --coverage the round measurements by size and contour; not a verdict on a change; scripts/tests/owner/session-view.test.ts is its gate | `pnpm owner:session #<card>`, `pnpm owner:session --coverage` |
+| `pnpm board:bench` | a by-hand measure of the board build, plans full and cards, on a temporary copy of bus.snapshot.db; --against compares the p95 of an earlier run, and scripts/tests/cli/board-bench.test.ts is its gate | `pnpm board:bench` |
 
 `ghosts:hash`:
 
