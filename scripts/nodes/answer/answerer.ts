@@ -11,7 +11,7 @@ import type { FreshBaseGap } from '../launch/tree-pr.js'
 import type { AnswerSource, CardSession } from './answer-source.js'
 import type { CardConcept, Importers } from './concept-scope.js'
 import type { AnswerRun } from './duties/index.js'
-import type { StreamBlock } from './stream-edits.js'
+import type { ProbeTree, StreamBlock } from './stream-edits.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import os from 'node:os'
@@ -46,7 +46,7 @@ import { conceptWidening } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
-import { blocksOf, EditWatch, outsideAtTheEditLine } from './stream-edits.js'
+import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes } from './stream-edits.js'
 
 export const PREFIX = '[bus:answer] '
 export const ANSWER_BEAT_MS = 60_000
@@ -80,6 +80,7 @@ export interface Answered {
   gateDecision?: GateDecision | null
   gate?: readonly string[]
   offFormGateCommands?: string[]
+  removedProbes?: string[]
 }
 
 export interface FindingProof {
@@ -130,6 +131,7 @@ export interface AnswererTools {
   now?: () => number
   machine?: MachineGate
   children?: ChildLog
+  probeTree?: (card: CardSession) => ProbeTree
 }
 
 export type AnswerPulse = (lease: Lease, session: string) => void
@@ -155,8 +157,8 @@ export class AnswerWithdrawn extends Error {
   }
 }
 
-export function answerCommitMessage(lease: Lease): string {
-  return `answer for #${lease.cardId}${lease.pr === null ? '' : ` on PR #${lease.pr}`}\n\nCommitted by the bus from the card's worktree after its answer session ended.`
+export function answerCommitMessage(lease: Lease, removedProbes: readonly string[] = []): string {
+  return `answer for #${lease.cardId}${lease.pr === null ? '' : ` on PR #${lease.pr}`}\n\nCommitted by the bus from the card's worktree after its answer session ended.${removedProbesNote(removedProbes)}`
 }
 
 export class AnswerOutsideTouches extends Error {
@@ -565,6 +567,7 @@ export function realAnswererTools(client: ClientAdapter, busPath: string = defau
     greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, busPath),
     diff: diffAgainstBase,
     ciLog: (card, head) => new GhCiRuns().failureLogOn(head, card.worktree),
+    probeTree: card => gitProbeTree(card.worktree),
     children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env),
   }
 }
@@ -626,17 +629,19 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const before = tools.remoteHead(card)
     const stdoutOf = (step: string): string => path.join(dir, `${session}.${request.lease.leaseGen}${step}.out.jsonl`)
     const withdrawn = new AbortController()
-    const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: string[], outside: string[] } => {
+    const probeWatch = new ProbeWatch(tools.probeTree?.(card), cardBody)
+    const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: string[], outside: string[], probes: string[] } => {
       const pending = tools.pending?.(card) ?? []
       const outside = request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? []
       if (outside.length === 0)
-        return { followed: [], widened: [], outside: [] }
+        return { followed: [], widened: [], outside: [], probes: [] }
       const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), undefined, undefined, request.allowances)
       const concept = request.concept
       const within = concept === undefined || concept === null
         ? { widened: [], outside: touched.outside }
         : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
-      return { followed: touched.followed, widened: within.widened, outside: within.outside }
+      const probes = probeWatch.probes(within.outside)
+      return { followed: touched.followed, widened: within.widened, outside: within.outside.filter(file => !probes.includes(file)), probes }
     }
     const edits = new EditWatch(card.worktree, () => tools.pending?.(card) ?? [])
     const editedOutside: string[] = []
@@ -699,11 +704,15 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const steps = ['']
     const ownerAfter = (step: string): string | null => ownerQuestionIn(ownerQuestion) ?? refusedOwnerQuestionIn(tools.client, stdoutOf(step), ownerQuestion)
     const widenedInConcept = new Set<string>()
+    const removedProbes = new Set<string>()
     let noViolationFreePath = false
     const followedOrRefused = (): { followed: string[], widened: string[] } => {
-      const { followed, widened, outside } = scopeOfTheTree()
+      const { followed, widened, outside, probes } = scopeOfTheTree()
       if (outside.length > 0)
         throw new AnswerOutsideTouches(request.lease, outside)
+      removeProbes(card.worktree, probes).forEach(probe => removedProbes.add(probe))
+      if (probes.length > 0)
+        console.log(`${PREFIX}${probeRemovedLine(request.lease.cardId, probes)}`)
       return { followed, widened }
     }
     const withoutTheNewViolation = async (): Promise<string | null> => {
@@ -723,7 +732,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     }
     const pushTree = (): FreshBaseGap | null => {
       const { followed, widened } = followedOrRefused()
-      const gap = timer.pushing(() => freshBaseGapOf(() => tools.publish(card, answerCommitMessage(request.lease))))
+      const gap = timer.pushing(() => freshBaseGapOf(() => tools.publish(card, answerCommitMessage(request.lease, [...removedProbes]))))
       if (gap === null && followed.length > 0)
         tools.followed?.(request.lease, followed)
       if (gap === null)
@@ -780,7 +789,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const offForm = timer.offFormGateCommands()
       const owner = reasked ?? (kept || leftAtLine || unprovedNow().length > 0 || (gateDecision === null && green === null) ? null : await publish())
       const measured = measuredOf(tools.client, steps.map(stdoutOf))
-      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
+      return { session, resumed, atContextWarn: atLine, before, after: tools.remoteHead(card), owner, gateDecision, gate: gate.prepush, ...(offForm.length === 0 ? {} : { offFormGateCommands: offForm }), ...measured, input: { prompt, cardBody }, steps: timer.steps(), ...(widenedInConcept.size === 0 ? {} : { widenedInConcept: [...widenedInConcept] }), ...(noViolationFreePath ? { noViolationFreePath } : {}), ...(removedProbes.size === 0 ? {} : { removedProbes: [...removedProbes] }), ...(prove.length === 0 ? {} : { proofs: proofsIn(proofs, prove) }) }
     }
     finally {
       request.stepped?.(timer.steps())
