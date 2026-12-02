@@ -189,8 +189,7 @@ function idsOf(html: string): string[] {
 const SLOT_ENDS: Record<string, string> = {
   kv: '</p></div>\n<div class="goal"',
   goal: '</div>\n</header>',
-  waits: '</div>\n<div class="warnings"',
-  warnings: '</div>\n<section class="panel bevel" id="slot-services"',
+  waits: '</div>\n<section class="panel bevel" id="slot-services"',
   services: '\n</section>',
   flow: '\n</section>',
   backlog: '</div>\n<div class="scroll"',
@@ -572,15 +571,15 @@ describe('board.html', () => {
     expect(pageOf('claude-sized')).toContain('<span class="edd-v">151k/1M</span>')
   })
 
-  it('the warnings strip stands above SERVICES and reads the gauge the tile reads', () => {
+  it('the warnings tab of the waits block stands above SERVICES and reads the gauge the tile reads', () => {
     const { contextLimit, cardContextLine } = readEddiesLimits()
     const html = pageText(seededBus([
       { ts: minutesAgo(3), type: SESSION_HEARTBEAT, card: 861, payload: JSON.stringify({ step: 'launch', session: 's861', context: contextLimit! + 35_000 }) },
     ]))
-    const strip = slotsOf(html).get('warnings')!
-    expect(strip).toContain(`<span class="warning" data-level="red">#861: ctx ${(contextLimit! + 35_000) / 1000}k of ${(cardContextLine ?? contextLimit!) / 1000}k, over the limit</span>`)
-    expect(html.indexOf('id="slot-warnings"')).toBeLessThan(html.indexOf('id="slot-services"'))
-    expect(html.indexOf('id="slot-warnings"')).toBeGreaterThan(html.indexOf('id="slot-waits"'))
+    const strip = slotsOf(html).get('waits')!
+    expect(strip).toContain(`<div class="wpane" data-tab="warn"><span class="warning" data-level="red">#861: ctx ${(contextLimit! + 35_000) / 1000}k of ${(cardContextLine ?? contextLimit!) / 1000}k, over the limit</span></div>`)
+    expect(html).not.toContain('id="slot-warnings"')
+    expect(html.indexOf('id="slot-waits"')).toBeLessThan(html.indexOf('id="slot-services"'))
   })
 
   it('a finished session above the line is no warning: only a session the board shows as live counts', () => {
@@ -588,7 +587,7 @@ describe('board.html', () => {
     const html = pageText(seededBus([
       { ts: minutesAgo(3), type: SESSION_HEARTBEAT, card: 863, payload: JSON.stringify({ step: 'launch', session: 's863', context: contextLimit! + 35_000 }) },
     ]))
-    expect(slotsOf(html).get('warnings')).toBe('')
+    expect(slotsOf(html).get('waits')).toBe('')
   })
 
   it('a window past its last beat keeps its bar and gives no warning', () => {
@@ -596,10 +595,10 @@ describe('board.html', () => {
     const context = contextLimit! + 35_000
     const gone = pageText(seededBus([{ ts: minutesAgo(WINDOW_SILENT_MS / 60_000 + 1), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w', context }) }]))
     expect(gone).toContain('<div class="edd" data-over><span class="edd-k">ctx</span>')
-    expect(slotsOf(gone).get('warnings')).toBe('')
+    expect(slotsOf(gone).get('waits')).toBe('')
     const live = pageText(seededBus([{ ts: minutesAgo(2), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w', context }) }]))
-    expect(slotsOf(live).get('warnings')).toContain('window: ctx')
-    expect(slotsOf(live).get('warnings')!.match(/window: ctx/g)).toHaveLength(1)
+    expect(slotsOf(live).get('waits')).toContain('window: ctx')
+    expect(slotsOf(live).get('waits')!.match(/window: ctx/g)).toHaveLength(1)
   })
 
   it('the page takes its bars from the session facts of the bus and runs no heartbeat query of its own', () => {
@@ -881,11 +880,15 @@ describe('board.html', () => {
     expect(liveFacts(busPath).waits).toEqual([])
     const html = pageText(busPath)
     expect(slotsOf(html).get('waits')).toBe('')
-    expect(html).not.toContain('<section class="owner-strip bevel"')
+    expect(html).not.toContain('<section class="waits-block bevel')
     expect(visibleText(html)).not.toContain('waits for you')
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
     expect(style).toContain('.waits:empty { display: none; }')
   })
+
+  function paneOf(waits: string, tab: string): string | undefined {
+    return new RegExp(`<div class="wpane" data-tab="${tab}">(.*?)</div>`).exec(waits)?.[1]
+  }
 
   function withOwnerWaits(busPath: string, waits: { id: string, need: string, text: string, command: string | null, card: number | null, pr: number | null, decision?: string }[]): string {
     const db = new DatabaseSync(busPath)
@@ -920,33 +923,27 @@ describe('board.html', () => {
     const html = pageText(busPath)
     expect(html.indexOf('id="slot-goal"')).toBeLessThan(html.indexOf('id="slot-waits"'))
     expect(html.indexOf('id="slot-waits"')).toBeLessThan(html.indexOf('id="slot-services"'))
-    expect(slotsOf(html).get('waits')).toBe([
-      '<section class="owner-strip bevel" aria-label="Waits for you"><span class="lbl">waits for you</span>',
+    expect(paneOf(slotsOf(html).get('waits')!, 'you')).toBe([
       '<button type="button" class="ask" data-open="card-870" tabindex="0" aria-haspopup="dialog"><span class="kind">D</span><span class="what">Q1 #870 — which path? · owner runs: pnpm owner:answer Q1 &quot;…&quot;</span><span class="open-hint">open ›</span></button>',
       '<span class="ask" data-static><span class="kind">M</span><span class="what">Q2 PR #669 — changes architecture/security-invariants.md · owner runs: merge PR #669 (owner)</span></span>',
       '<span class="ask" data-static><span class="kind">C</span><span class="what">Q3 — the merge queue merges with no owner decision in force naming it live · owner runs: pnpm owner:answer Q3 &quot;…&quot;</span></span>',
-      '</section>',
     ].join(''))
     expect(templatesOf(html).has('dialog-card-870')).toBe(true)
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
     expect(/\n\.ask \{([\s\S]*?)\n\}/.exec(style)![1]).toContain('&[data-static] { --_what: var(--dim); }')
   })
 
-  it('a wait the window lifts under a decision in force sits in its own strip, not under waits for you', () => {
+  it('a wait the window lifts under a decision in force sits in its own tab, not under waits for you', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-board-window-waits-'))
     roots.push(root)
     const busPath = withOwnerWaits(busWithRecords(path.join(root, 'bus.db'), { cards: [] }), [
       { id: 'Q1', need: 'decision', text: 'which path?', command: null, card: null, pr: null },
       { id: 'Q2', need: 'decision', text: 'widen to the importer?', command: null, card: null, pr: null, decision: 'D-441' },
     ])
-    expect(slotsOf(pageText(busPath)).get('waits')).toBe([
-      '<section class="owner-strip bevel" aria-label="Waits for you"><span class="lbl">waits for you</span>',
-      '<span class="ask" data-static><span class="kind">D</span><span class="what">Q1 — which path? · owner runs: pnpm owner:answer Q1 &quot;…&quot;</span></span>',
-      '</section>',
-      '<section class="owner-strip bevel" aria-label="Waits for the window"><span class="lbl">waits for the window</span>',
-      '<span class="ask" data-static><span class="kind">D</span><span class="what">Q2 — widen to the importer? · window runs: pnpm owner:answer Q2 &quot;…&quot;</span></span>',
-      '</section>',
-    ].join(''))
+    const waits = slotsOf(pageText(busPath)).get('waits')!
+    expect(paneOf(waits, 'you')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q1 — which path? · owner runs: pnpm owner:answer Q1 &quot;…&quot;</span></span>')
+    expect(paneOf(waits, 'miko')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q2 — widen to the importer? · window runs: pnpm owner:answer Q2 &quot;…&quot;</span></span>')
+    expect(waits).toContain('<span class="l">waits for Miko<span class="n">1</span></span>')
   })
 
   it('a bus pulse older than the threshold shows the pulse stale, not blinking', () => {
@@ -1049,7 +1046,8 @@ describe('board.html', () => {
     board.key('Enter', new FakeElement('TR', 'card-860'))
     expect(board.content.innerHTML).toBe(board.templates.get('dialog-card-860'))
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
-    expect([...style.matchAll(/cursor: pointer/g)]).toHaveLength(1)
+    const pointerOwners = [...style.matchAll(/([^{}\n][^{}]*)\{[^{}]*cursor: pointer/g)].map(match => match[1]!.trim())
+    expect(pointerOwners).toEqual(['.wtab', '[data-open], [data-link], [data-agents], .drill-close'])
     expect(style).toMatch(/\[data-open\], \[data-link\], \[data-agents\], \.drill-close \{\n {2}cursor: pointer;\n {2}color: var\(--wire\);[\s\S]*?&:focus-visible \{ outline: 2px solid var\(--amber\)/)
     expect(style).not.toMatch(/\.svc-target \{[^}]*color/)
   })
@@ -1241,7 +1239,7 @@ describe('board.html', () => {
     before.scroller.scrollTop = 120
     before.scroller.dispatch('scroll')
     before.click('TR', 'card-862')
-    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, warningsCollapsed: false })
+    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, waitsTab: '' })
     const after = boardWindow(html, storage)
     expect(after.location.hash).toBe('#show-queue')
     expect(after.scroller.scrollTop).toBe(120)

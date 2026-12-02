@@ -725,6 +725,7 @@
     "scripts/tests/cli/board-sessionless-tiles.test.ts",
     "scripts/tests/cli/board-timer-start.test.ts",
     "scripts/tests/cli/board-ui-v4.test.ts",
+    "scripts/tests/cli/board-waits-tabs.test.ts",
     "scripts/tests/cli/projected-board.ts",
     "scripts/tests/client/adapters-one-contract.test.ts",
     "scripts/tests/client/claude-client.ts",
