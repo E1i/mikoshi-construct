@@ -68,6 +68,11 @@
 # installed once more and setup-node runs again. Only the second attempt of either can fail the job.
 # scripts/tests/ci/pnpm-setup-resilient.test.ts holds every job to that shape.
 #
+# pnpm install --frozen-lockfile is bounded the same way. A run whose every setup step passed hung in the
+# install until the job timeout cancelled it, with no test run. So the first install is cut off after two
+# minutes and may fail, and a second one runs when it did; only the second can fail the job.
+# scripts/tests/ci/pnpm-install-resilient.test.ts holds every job that installs to that shape.
+#
 # Each acceptance leg installs the publishable tarball into a directory outside the repository and runs
 # the installed binary. That is what publishing ships: the externals tsup leaves out of dist/cli.js must
 # resolve from the installed package's own dependencies, `files` must carry templates/ or the first
@@ -128,7 +133,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - id: classify
         shell: bash
         env:
@@ -225,7 +236,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - run: pnpm composition:check
       - run: pnpm model:check
       - run: pnpm privacy:check
@@ -268,7 +285,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - uses: actions/cache@v6
         with:
           path: .eslintcache
@@ -306,7 +329,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - uses: actions/cache@v6
         with:
           path: node_modules/.cache/tsc
@@ -351,7 +380,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - env:
           SELECTED_TESTS: ${{ needs.changes.outputs.full == 'false' && needs.changes.outputs.tests || '' }}
           PASS_WITH_NO_TESTS: ${{ needs.changes.outputs.full == 'false' && '--passWithNoTests' || '' }}
@@ -393,7 +428,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - if: needs.changes.outputs.liveness == 'true'
         run: pnpm exec tsx scripts/ci/sandbox-liveness.ts --ci
 
@@ -427,7 +468,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - uses: actions/cache@v6
         with:
           path: |
@@ -472,7 +519,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - run: pnpm docs:build
       - run: pnpm docs:pending
       - run: pnpm docs:anchors
@@ -507,7 +560,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - run: pnpm build
       - name: Pack the publishable tarball
         run: pnpm pack --pack-destination "$RUNNER_TEMP/package"
@@ -549,7 +608,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - run: pnpm contract:bump
       - name: Self-check — a base generated from v0.17.2's code reads the change to 0f905ea as breaking
         run: |
@@ -681,7 +746,13 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.install.outcome != 'success'
+        run: pnpm install --frozen-lockfile
+        timeout-minutes: 2
       - id: lane
         name: Leave out the jobs the lane skips by design
         env:
