@@ -3,8 +3,10 @@ import { readFileSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseParkingFile } from '../../src/card/parking.js'
-import { defaultBusPath } from '../core/db.js'
-import { busCardBodies } from '../intake/parking-reads.js'
+import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { defaultBusPath } from '../core/bus-path.js'
+import { readOnlyBusAt } from '../core/bus-readings.js'
+import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { processGit } from '../ports/git.js'
 import { finishBrief } from './brief-finish.js'
 import { runPnpmCommand } from './install.js'
@@ -20,7 +22,7 @@ export const REAL_DEPS = {
   pnpm: runPnpmCommand,
 }
 
-export function runBriefFinish(argv: string[], deps: Parameters<typeof finishBrief>[0] = REAL_DEPS, out: (line: string) => void = line => process.stdout.write(`${line}\n`), bodyOf: CardBodyReader = busCardBodies(defaultBusPath())): number {
+export function runBriefFinish(argv: string[], deps: Parameters<typeof finishBrief>[0] = REAL_DEPS, out: (line: string) => void = line => process.stdout.write(`${line}\n`), bodyOf: CardBodyReader = cardBodyReaderOf(readOnlyBusAt(defaultBusPath(), BUS_CONTRACT.openReadOnly))): number {
   const [card, worktree, brief] = argv
   if (card === undefined || !CARD_NUMBER.test(card) || worktree === undefined || brief === undefined) {
     out(`${PREFIX}usage: brief-finish <card number> <worktree> <brief>`)

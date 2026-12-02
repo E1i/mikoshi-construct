@@ -9,6 +9,8 @@ export type CardBodyReader = (cardId: number) => string | null
 
 export interface CardBody { card: number, text: string }
 
+export type BusPort = <T>(absent: T, read: (db: DatabaseSync) => T) => T
+
 const EVERY_BODY = `SELECT card_id, text FROM ${CARD_BODIES} ORDER BY card_id`
 
 const PARKED_DEPENDS = `
@@ -29,12 +31,24 @@ function fromBus<T>(busPath: string, absent: T, read: (db: DatabaseSync) => T): 
   }
 }
 
+function busAt(busPath: string): BusPort {
+  return (absent, read) => fromBus(busPath, absent, read)
+}
+
+export function cardBodyReaderOf(bus: BusPort): CardBodyReader {
+  return cardId => bus(null, db => cardBodyText(db, cardId))
+}
+
 export function busCardBodies(busPath: string): CardBodyReader {
-  return cardId => fromBus(busPath, null, db => cardBodyText(db, cardId))
+  return cardBodyReaderOf(busAt(busPath))
 }
 
 export function cardBodies(db: DatabaseSync): CardBody[] {
   return (db.prepare(EVERY_BODY).all() as { card_id: number, text: string }[]).map(row => ({ card: Number(row.card_id), text: row.text }))
+}
+
+export function cardBodiesOf(bus: BusPort): CardBody[] {
+  return bus([], cardBodies)
 }
 
 function dependsOf(column: string | null): number[] {
@@ -51,6 +65,10 @@ export function parkedDepends(db: DatabaseSync): Map<number, number[]> {
   return new Map((db.prepare(PARKED_DEPENDS).all() as { card_id: number, depends: string | null }[]).map(row => [Number(row.card_id), dependsOf(row.depends)]))
 }
 
+export function parkedDependsOf(bus: BusPort): Map<number, number[]> {
+  return bus(new Map(), parkedDepends)
+}
+
 export function busParkedDepends(busPath: string): Map<number, number[]> {
-  return fromBus(busPath, new Map(), parkedDepends)
+  return parkedDependsOf(busAt(busPath))
 }

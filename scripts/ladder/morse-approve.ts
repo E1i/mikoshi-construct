@@ -1,9 +1,11 @@
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/db.js'
+import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { defaultBusPath } from '../core/bus-path.js'
+import { readOnlyBusAt } from '../core/bus-readings.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { busCardBodies } from '../intake/parking-reads.js'
+import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { cardNumberOf } from './approval.js'
 import { handoffJournalPath, morseApprove } from './hash.js'
 
@@ -32,7 +34,7 @@ async function main(): Promise<void> {
     return
   }
   try {
-    const approval = await morseApprove(args.briefPath, { card: args.card, cardBody: busCardBodies(defaultBusPath()), journalPath: handoffJournalPath(), now: new Date() })
+    const approval = await morseApprove(args.briefPath, { card: args.card, cardBody: cardBodyReaderOf(readOnlyBusAt(defaultBusPath(), BUS_CONTRACT.openReadOnly)), journalPath: handoffJournalPath(), now: new Date() })
     console.log(approval.line)
     if (approval.suggestion !== undefined)
       console.log(approval.suggestion)
