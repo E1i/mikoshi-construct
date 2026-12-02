@@ -12,7 +12,7 @@ import { subagent, writeBus } from '../../../../tests/board/bus-fixture.js'
 import { stalePassCountOf, stallLines } from '../../../cli/board-warnings.js'
 import { appendEvent, openBus } from '../../../core/db.js'
 import { lastObjectFieldPerCard, newestEventsOfEachCard } from '../../../core/events-query.js'
-import { BUS_HEAL_HELD, BUS_HEALED, CARD_ADMITTED, LEASES_DRAINING, OWNER_WAIT_OPENED, RESTARTED, REVIEW_RECORDED, SLICE_PARENTS_BACKFILLED, WINDOW_HEARTBEAT } from '../../../core/events.js'
+import { BUS_HEAL_HELD, BUS_HEALED, CARD_ADMITTED, CARD_MOVED, LEASES_DRAINING, OWNER_WAIT_OPENED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SLICE_PARENTS_BACKFILLED, WINDOW_HEARTBEAT } from '../../../core/events.js'
 import { leaseQueued } from '../../../core/lease.js'
 import { keyOf, queueTask } from '../../../core/queue.js'
 import { inStates } from '../../../core/tasks-query.js'
@@ -57,6 +57,22 @@ describe('the readings the board now takes from the owners keep their filters', 
     event(db, BUS_HEAL_HELD, 'held', { ts: '2026-11-18T11:00:00.000Z', payload: { failure: 'no space' } })
     db.prepare('INSERT INTO events (ts, type, actor, dedupe_key, payload) VALUES (?, ?, ?, ?, ?)').run('2026-11-18T12:00:00.000Z', BUS_HEALED, ACTOR, 'healed:broken', '{not json')
     expect(lastHeal(db, new Date(TS), BOARD_BUS.busReads)).toEqual({ kind: 'held', at: '2026-11-18T11:00:00.000Z', backup: null, done: 'no space' })
+    db.close()
+  })
+
+  it('the lane of a card is the one its admission or its last move names, read through the board port', () => {
+    const db = openBus(':memory:')
+    event(db, CARD_ADMITTED, 'admitted:1', { cardId: CARD, payload: { lane: 'review' } })
+    event(db, CARD_ADMITTED, 'admitted:2', { cardId: CARD + 1, payload: { lane: 'implement' } })
+    event(db, CARD_MOVED, 'moved:2', { cardId: CARD + 1, payload: { lane: 'done' } })
+    expect(BOARD_BUS.cardReads(db).lanesOfCards()).toEqual(new Map([[CARD, 'review'], [CARD + 1, 'done']]))
+    db.close()
+  })
+
+  it('the last heartbeat of a card is read from either journal through the board port', () => {
+    const db = openBus(':memory:')
+    event(db, SESSION_HEARTBEAT, 'beat:legacy', { cardId: CARD, pr: 7, legacy: true, payload: { step: 'answer', session: 's1' } })
+    expect(BOARD_BUS.cardReads(db).lastHeartbeat(CARD)).toEqual({ ts: TS, pr: 7, head: null, step: 'answer', session: 's1' })
     db.close()
   })
 
