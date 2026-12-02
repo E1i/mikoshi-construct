@@ -1,11 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
 import type { EventType, WaitLifter } from './events.js'
 import type { ReadProjection } from './projection-types.js'
-import { CARD_CLOSED, CARD_DROPPED, LANE_ASSIGNED, MERGE_DONE } from './events.js'
+import type { TaskRow } from './tasks-query.js'
+import { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, lastTextFieldPerCard, latest, newestEventsOfEachCard, stampsAmong } from './events-query.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, SESSION_HEARTBEAT } from './events.js'
 import { CARDS, FOLDED_ON_APPEND, PROJECTION_TYPES } from './projection-types.js'
+import { inStates } from './tasks-query.js'
 
+export type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
+export { EITHER_JOURNAL } from './events-query.js'
 export { CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, REDUCED_IN_ORDER } from './projection-types.js'
 export type { ReadProjection } from './projection-types.js'
+export type { TaskRow } from './tasks-query.js'
 
 export type BusOpener = (busPath: string) => DatabaseSync
 
@@ -159,4 +166,45 @@ export function currentLane(db: DatabaseSync, cardId: number): string | null {
     return null
   const ended = (db.prepare(LATEST_END).get(cardId) as { id: number | null }).id
   return ended !== null && Number(ended) > Number(assigned.id) ? null : assigned.lane
+}
+
+export interface BusCardReads {
+  eitherJournal: typeof EITHER_JOURNAL
+  events: (query?: EventsQuery) => EventRow[]
+  latest: (query: EventsQuery) => EventRow | null
+  lastPer: (key: EventKey, query?: EventsQuery) => EventRow[]
+  lastObjectFieldPerCard: (type: string, field: string) => Map<number, string>
+  lastSlotsPerQueue: (heartbeat: string) => QueueSlotsBeat[]
+  newestEventsOfEachCard: (perCard: number) => CardEventStamp[]
+  busPanelRow: (query: BusPanelQuery) => BusPanelRow
+  tasksInStates: (states: readonly string[]) => TaskRow[]
+  stampsAmong: (ids: readonly number[]) => Map<number, string | null>
+  lastLaneTurns: () => Map<number, string>
+  waitIdsClosedByAnEvent: () => Set<unknown>
+  decisionsOfWaitOpenings: (ids: readonly string[]) => Map<string, string | null>
+  latestSessionHeartbeat: (card: number) => EventRow | null
+}
+
+function decisionsOfWaitOpenings(db: DatabaseSync, ids: readonly string[]): Map<string, string | null> {
+  const opened = events(db, { types: [OWNER_WAIT_OPENED], keys: ids.map(id => `${OWNER_WAIT_OPENED}:${id}`), legacy: EITHER_JOURNAL })
+  return new Map(opened.map(event => [event.dedupe_key.slice(OWNER_WAIT_OPENED.length + 1), (event.data?.decision ?? null) as string | null]))
+}
+
+export function busCardReads(db: DatabaseSync): BusCardReads {
+  return {
+    eitherJournal: EITHER_JOURNAL,
+    events: query => events(db, query),
+    latest: query => latest(db, query),
+    lastPer: (key, query) => lastPer(db, key, query),
+    lastObjectFieldPerCard: (type, field) => lastObjectFieldPerCard(db, type, field),
+    lastSlotsPerQueue: heartbeat => lastSlotsPerQueue(db, heartbeat),
+    newestEventsOfEachCard: perCard => newestEventsOfEachCard(db, perCard),
+    busPanelRow: query => busPanelRow(db, query),
+    tasksInStates: states => inStates(db, states),
+    stampsAmong: ids => stampsAmong(db, ids),
+    lastLaneTurns: () => lastTextFieldPerCard(db, [CARD_ADMITTED, CARD_MOVED], 'lane'),
+    waitIdsClosedByAnEvent: () => new Set(events(db, { types: [OWNER_WAIT_CLOSED] }).map(closed => closed.data?.id)),
+    decisionsOfWaitOpenings: ids => decisionsOfWaitOpenings(db, ids),
+    latestSessionHeartbeat: card => latest(db, { types: [SESSION_HEARTBEAT], card, legacy: EITHER_JOURNAL }),
+  }
 }

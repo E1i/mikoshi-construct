@@ -1,7 +1,7 @@
+import type { BusCardReads } from '../../../scripts/core/bus-readings.js'
 import type { Lore } from '../../ui/lore.js'
 import type { BusDb } from '../cost/bus.js'
 import { withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
-import { EITHER_JOURNAL, latest } from '../../../scripts/core/card-readings.js'
 import { BUS_HEAL_HELD, BUS_HEALED } from '../../../scripts/core/events.js'
 import { openReadOnlyBus } from '../cost/bus.js'
 
@@ -26,17 +26,18 @@ function healOf(row: { type: string, ts: string, payload: string }): BoardHeal {
   return { kind: 'healed', at: row.ts, backup, done: `${broken} broken · ${steps.join(' → ')}` }
 }
 
-export function lastHeal(db: BusDb, now: Date): BoardHeal | null {
-  const row = latest(db, { types: [BUS_HEALED, BUS_HEAL_HELD], valid: true, legacy: EITHER_JOURNAL })
+export function lastHeal(db: BusDb, now: Date, busReads: (db: BusDb) => BusCardReads): BoardHeal | null {
+  const bus = busReads(db)
+  const row = bus.latest({ types: [BUS_HEALED, BUS_HEAL_HELD], valid: true, legacy: bus.eitherJournal })
   if (row === null)
     return null
   const heal = healOf(row)
   return heal.kind === 'held' || now.getTime() - Date.parse(heal.at) <= HEALED_SHOWN_HOURS * HOUR_MS ? heal : null
 }
 
-export function healAt(file: string, now: Date): BoardHeal | null {
+export function healAt(file: string, now: Date, busReads: (db: BusDb) => BusCardReads): BoardHeal | null {
   try {
-    return withReadOnlyBus(openReadOnlyBus, file, db => lastHeal(db, now))
+    return withReadOnlyBus(openReadOnlyBus, file, db => lastHeal(db, now, busReads))
   }
   catch {
     return null

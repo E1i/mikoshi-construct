@@ -1,45 +1,29 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { LastReduced, OwnerWait } from './bus-readings.js'
+import type { LastReduced, OwnerWait, OwnerWaitNeed } from './bus-readings.js'
+import type { LastHeartbeat as CardLastHeartbeat } from './card-reads.js'
 import type { EventRow } from './events-query.js'
-import { CLOSED_WAIT, OPEN_WAIT, OWNER_WAITS, readLastReduced } from './bus-readings.js'
-import { cardIdsInEvents, EITHER_JOURNAL, events, eventsWhere, lastTextFieldPerCard, latest } from './events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LADDER_RUN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, SESSION_HEARTBEAT, WITNESS_DOWNGRADE } from './events.js'
+import { busCardReads, CLOSED_WAIT, OPEN_WAIT, OWNER_WAITS, readLastReduced } from './bus-readings.js'
+import { CARD_BODIES, cardReadsOf } from './card-reads.js'
+import { cardIdsInEvents, EITHER_JOURNAL, events, eventsWhere, latest } from './events-query.js'
+import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LADDER_RUN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
 
+export { cardBodyLanes, cardsWithTheirLines, linkedPrs, stateEventsOfCardsIn } from './card-reads.js'
+export type { CardBodyLane, CardWithItsLine } from './card-reads.js'
 export type { BusPanelRow, EventRow } from './events-query.js'
 export { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, latest, newestEventsOfEachCard, stampsAmong } from './events-query.js'
 export type { TaskRow } from './tasks-query.js'
 export { inStates as tasksInStates } from './tasks-query.js'
 
-const OPEN_OWNER_WAITS = `
-  SELECT id, need, text, command, card_id AS card, pr, opened_at AS since
-  FROM ${OWNER_WAITS}
-  WHERE state = '${OPEN_WAIT}'
-  ORDER BY CAST(substr(id, 2) AS INTEGER), id
-`
+export type LastHeartbeat = CardLastHeartbeat
 
 const CLOSED_WAIT_IDS = `SELECT id FROM ${OWNER_WAITS} WHERE state = '${CLOSED_WAIT}' ORDER BY id`
-
-function liftedBy(decision: string | null): OwnerWait['lifter'] {
-  return decision === null ? 'owner' : 'window'
-}
 
 function closedByAnEvent(db: DatabaseSync): Set<unknown> {
   return new Set(events(db, { types: [OWNER_WAIT_CLOSED] }).map(closed => closed.data?.id))
 }
 
-function decisionsOfTheOpenings(db: DatabaseSync, ids: readonly string[]): Map<string, string | null> {
-  const opened = events(db, { types: [OWNER_WAIT_OPENED], keys: ids.map(id => `${OWNER_WAIT_OPENED}:${id}`), legacy: EITHER_JOURNAL })
-  return new Map(opened.map(event => [event.dedupe_key.slice(OWNER_WAIT_OPENED.length + 1), (event.data?.decision ?? null) as string | null]))
-}
-
 export function openOwnerWaits(db: DatabaseSync): OwnerWait[] {
-  const closed = closedByAnEvent(db)
-  const open = (db.prepare(OPEN_OWNER_WAITS).all() as unknown as Omit<OwnerWait, 'lifter' | 'decision'>[]).filter(wait => !closed.has(wait.id))
-  const decisions = decisionsOfTheOpenings(db, open.map(wait => wait.id))
-  return open.map((wait) => {
-    const decision = decisions.get(wait.id) ?? null
-    return { ...wait, decision, lifter: liftedBy(decision) }
-  })
+  return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db)).openOwnerWaits()
 }
 
 export interface OpenCardWait {
@@ -125,8 +109,6 @@ export interface AdmittedBody {
   creates: unknown[]
 }
 
-const CARD_BODIES = 'card_bodies'
-
 const BODY_COLUMNS = `SELECT admission_event_id, touches, creates FROM ${CARD_BODIES} WHERE card_id = ?`
 const BODY_ADMITTED_AFTER = `${BODY_COLUMNS} AND admission_event_id > ?`
 
@@ -147,32 +129,12 @@ function bodyOf(row: StoredBody | undefined): AdmittedBody | null {
   return row === undefined ? null : { admission_event_id: Number(row.admission_event_id), touches: listOf(row.touches), creates: listOf(row.creates) }
 }
 
-export interface CardBodyLane {
-  card_id: number
-  lane: string | null
-  who: string | null
-  priority: string | null
-  depends: unknown[]
-}
-
-const BODY_LANES = `SELECT card_id, lane, who, priority, depends FROM ${CARD_BODIES} ORDER BY card_id`
-
 function textOrNull(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value)
 }
 
-export function cardBodyLanes(db: DatabaseSync): CardBodyLane[] {
-  const rows = db.prepare(BODY_LANES).all() as { card_id: number, lane: unknown, who: unknown, priority: unknown, depends: unknown }[]
-  return rows.map(row => ({ card_id: Number(row.card_id), lane: textOrNull(row.lane), who: textOrNull(row.who), priority: textOrNull(row.priority), depends: listOf(row.depends) }))
-}
-
-const LANE_TURNS = [CARD_ADMITTED, CARD_MOVED]
-
 export function lanesOfCards(db: DatabaseSync): Map<number, string | null> {
-  const lanes = new Map(cardBodyLanes(db).map(body => [body.card_id, body.lane] as const))
-  for (const [card, lane] of lastTextFieldPerCard(db, LANE_TURNS, 'lane'))
-    lanes.set(card, lane)
-  return lanes
+  return cardReadsOf(db, busCardReads(db)).lanesOfCards()
 }
 
 const PRIORITIES_AMONG = `SELECT card_id, priority FROM ${CARD_BODIES} WHERE card_id IN (SELECT value FROM json_each(?))`
@@ -310,12 +272,6 @@ export function legacyLinePayloads(db: DatabaseSync): string[] {
 }
 
 const LINKED_PR = 'SELECT pr FROM cards WHERE card_id = ?'
-const LINKED_PRS = 'SELECT card_id, pr FROM cards WHERE pr IS NOT NULL'
-
-export function linkedPrs(db: DatabaseSync): Map<number, number> {
-  const rows = db.prepare(LINKED_PRS).all() as { card_id: number, pr: number }[]
-  return new Map(rows.map(row => [Number(row.card_id), Number(row.pr)]))
-}
 
 const CARD_OF_PR = 'SELECT card_id FROM cards WHERE pr = ?'
 
@@ -344,33 +300,6 @@ export function dependentsInStateOf(db: DatabaseSync, cardId: number, state: str
   return db.prepare(DEPENDENTS_IN_STATE).all(state, cardId) as unknown as CardDependent[]
 }
 
-export interface CardWithItsLine {
-  id: number
-  state: string | null
-  pr: number | null
-  line: string | null
-  body: boolean
-  event_id: number
-}
-
-const CARDS_WITH_THEIR_LINES = `
-  SELECT cards.card_id AS id, cards.state, cards.pr, body.card_line AS line, body.card_id IS NOT NULL AS body, cards.event_id
-  FROM cards LEFT JOIN ${CARD_BODIES} AS body ON body.card_id = cards.card_id
-  ORDER BY cards.card_id
-`
-
-export function cardsWithTheirLines(db: DatabaseSync): CardWithItsLine[] {
-  const rows = db.prepare(CARDS_WITH_THEIR_LINES).all() as { id: number, state: string | null, pr: number | null, line: string | null, body: number, event_id: number }[]
-  return rows.map(row => ({ id: Number(row.id), state: row.state === null ? null : String(row.state), pr: row.pr === null ? null : Number(row.pr), line: row.line === null ? null : String(row.line), body: Boolean(row.body), event_id: Number(row.event_id) }))
-}
-
-export function stateEventsOfCardsIn(db: DatabaseSync, states: readonly string[]): Map<number, number> {
-  if (states.length === 0)
-    return new Map()
-  const rows = db.prepare(`SELECT card_id, event_id FROM cards WHERE state IN (${states.map(() => '?').join(', ')})`).all(...states) as { card_id: number, event_id: number }[]
-  return new Map(rows.map(row => [Number(row.card_id), Number(row.event_id)]))
-}
-
 const CARDS_WITH_A_STATE = `SELECT card_id, state FROM cards WHERE state IS NOT NULL`
 
 export function cardsWithAState(db: DatabaseSync): Map<number, string> {
@@ -382,25 +311,8 @@ export function busCardStates(db: DatabaseSync): ReadonlyMap<string, string> {
   return new Map([...cardsWithAState(db)].map(([card, state]) => [String(card), state]))
 }
 
-export interface LastHeartbeat {
-  ts: string
-  pr: number | null
-  head: string | null
-  step: string | null
-  session: string | null
-}
-
-function textField(payload: Record<string, unknown>, key: string): string | null {
-  const value = payload[key]
-  return typeof value === 'string' ? value : null
-}
-
 export function lastHeartbeat(db: DatabaseSync, card: number): LastHeartbeat | null {
-  const row = latest(db, { types: [SESSION_HEARTBEAT], card, legacy: EITHER_JOURNAL })
-  if (row === null)
-    return null
-  const payload = row.data ?? {}
-  return { ts: row.ts, pr: row.pr, head: row.head, step: textField(payload, 'step'), session: textField(payload, 'session') }
+  return cardReadsOf(db, busCardReads(db)).lastHeartbeat(card)
 }
 
 export function heldCardStates(db: DatabaseSync): Map<number, string | null> {

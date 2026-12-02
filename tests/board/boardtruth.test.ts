@@ -215,7 +215,7 @@ describe('the board tells the truth and hints', () => {
       planEvent(db, PLAN_OPENED, { id: 'p-046', title: 'Plan 0.46', goal: 'the board tells the truth', plan_file: '/plans/0.46.md' })
       for (const card of [1368, 1371])
         planEvent(db, CARD_PLANNED, { release: 'p-046' }, card)
-      expect(goalOf(db, NOW)!.plans[0]).toMatchObject({ total: 1, remainder: 1, stages: { queued: 1 }, cards: [{ card: 1368, mark: 'dropped' }, { card: 1371, mark: 'queued' }] })
+      expect(goalOf(db, NOW, BOARD_BUS)!.plans[0]).toMatchObject({ total: 1, remainder: 1, stages: { queued: 1 }, cards: [{ card: 1368, mark: 'dropped' }, { card: 1371, mark: 'queued' }] })
     }
     finally {
       db.close()

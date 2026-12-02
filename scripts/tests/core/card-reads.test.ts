@@ -1,0 +1,83 @@
+import type { CardEventReads, CardEventRow } from '../../core/card-reads.js'
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it } from 'vitest'
+import { cardReadsOf } from '../../core/card-reads.js'
+
+const TABLES = `
+  CREATE TABLE cards (card_id INTEGER PRIMARY KEY, state TEXT, pr INTEGER, event_id INTEGER NOT NULL);
+  CREATE TABLE card_bodies (card_id INTEGER PRIMARY KEY, card_line TEXT, lane TEXT, who TEXT, priority TEXT, depends TEXT);
+  CREATE TABLE owner_waits (id TEXT PRIMARY KEY, need TEXT NOT NULL, text TEXT NOT NULL, command TEXT, card_id INTEGER, pr INTEGER, state TEXT NOT NULL, opened_at TEXT NOT NULL);
+`
+const TS = '2026-12-02T08:00:00.000Z'
+
+function tables(): DatabaseSync {
+  const db = new DatabaseSync(':memory:')
+  db.exec(TABLES)
+  return db
+}
+
+function noEvents(overrides: Partial<CardEventReads> = {}): CardEventReads {
+  return {
+    lastLaneTurns: () => new Map(),
+    waitIdsClosedByAnEvent: () => new Set(),
+    decisionsOfWaitOpenings: ids => new Map(ids.map(id => [id, null])),
+    latestSessionHeartbeat: () => null,
+    ...overrides,
+  }
+}
+
+describe('the card reads shape the card tables and the events the bus passes in', () => {
+  it('a card reads its line from its body and has no body without one', () => {
+    const db = tables()
+    db.exec(`INSERT INTO cards VALUES (2, 'running', 31, 7), (1, NULL, NULL, 5)`)
+    db.exec(`INSERT INTO card_bodies (card_id, card_line) VALUES (2, '#2 line')`)
+    expect(cardReadsOf(db, noEvents()).cardsWithTheirLines()).toEqual([
+      { id: 1, state: null, pr: null, line: null, body: false, event_id: 5 },
+      { id: 2, state: 'running', pr: 31, line: '#2 line', body: true, event_id: 7 },
+    ])
+  })
+
+  it('a lane turned by an event overrides the lane of the body', () => {
+    const db = tables()
+    db.exec(`INSERT INTO card_bodies (card_id, lane, who, priority, depends) VALUES (1, 'implement', 'shift', 'p1', '[3]'), (2, NULL, NULL, NULL, '4')`)
+    const reads = cardReadsOf(db, noEvents({ lastLaneTurns: () => new Map([[2, 'done']]) }))
+    expect(reads.cardBodyLanes()).toEqual([
+      { card_id: 1, lane: 'implement', who: 'shift', priority: 'p1', depends: [3] },
+      { card_id: 2, lane: null, who: null, priority: null, depends: [4] },
+    ])
+    expect(reads.lanesOfCards()).toEqual(new Map([[1, 'implement'], [2, 'done']]))
+  })
+
+  it('linked prs and the state events of cards in given states come from the cards table', () => {
+    const db = tables()
+    db.exec(`INSERT INTO cards VALUES (1, 'running', 10, 5), (2, 'stopped', NULL, 6), (3, 'closed', 12, 7)`)
+    const reads = cardReadsOf(db, noEvents())
+    expect(reads.linkedPrs()).toEqual(new Map([[1, 10], [3, 12]]))
+    expect(reads.stateEventsOfCardsIn(['running', 'stopped'])).toEqual(new Map([[1, 5], [2, 6]]))
+    expect(reads.stateEventsOfCardsIn([])).toEqual(new Map())
+  })
+
+  it('the last heartbeat keeps only text step and session', () => {
+    const beat: CardEventRow = { ts: TS, pr: 9, head: 'abc', data: { step: 'review', session: 7 } }
+    const reads = cardReadsOf(tables(), noEvents({ latestSessionHeartbeat: card => card === 1 ? beat : null }))
+    expect(reads.lastHeartbeat(1)).toEqual({ ts: TS, pr: 9, head: 'abc', step: 'review', session: null })
+    expect(reads.lastHeartbeat(2)).toBeNull()
+  })
+
+  it('open owner waits leave out those closed by an event, in number order, lifted by the window once a decision opened them', () => {
+    const db = tables()
+    db.exec(`INSERT INTO owner_waits (id, need, text, card_id, state, opened_at) VALUES
+      ('Q10', 'decision', 'a', 1, 'open', '${TS}'),
+      ('Q2', 'merge', 'b', 2, 'open', '${TS}'),
+      ('Q3', 'decision', 'c', 3, 'open', '${TS}'),
+      ('Q4', 'decision', 'd', 4, 'closed', '${TS}')`)
+    const reads = cardReadsOf<'decision' | 'merge'>(db, noEvents({
+      waitIdsClosedByAnEvent: () => new Set(['Q3']),
+      decisionsOfWaitOpenings: ids => new Map(ids.map(id => [id, id === 'Q10' ? 'D-9' : null])),
+    }))
+    expect(reads.openOwnerWaits().map(wait => [wait.id, wait.need, wait.decision, wait.lifter])).toEqual([
+      ['Q2', 'merge', null, 'owner'],
+      ['Q10', 'decision', 'D-9', 'window'],
+    ])
+  })
+})

@@ -5,6 +5,8 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runCard } from '../../cli/card.js'
+import { busCardReads } from '../../core/bus-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
@@ -61,7 +63,7 @@ function busWithAdmittedCard(): { bus: string, text: string } {
 function run(bus: string, args: string[]): Ran {
   const out: string[] = []
   const err: string[] = []
-  const code = runCard(args, { bus, out: text => out.push(text), err: line => err.push(line) })
+  const code = runCard(args, { bus, cardReads: db => cardReadsOf(db, busCardReads(db)), out: text => out.push(text), err: line => err.push(line) })
   return { code, out: out.join(''), err }
 }
 

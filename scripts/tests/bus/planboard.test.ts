@@ -5,6 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { droppedLine, GATE_DUE, GATE_OPEN, goalOf, planLine } from '../../../src/commands/board/goal.js'
+import { BOARD_BUS } from '../../../src/commands/board/index.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
 import { exportedPlan, printBoard, printPlan, runBoardCli } from '../../cli/board-page.js'
 import { appendEvent, openBus } from '../../core/db.js'
@@ -68,7 +69,7 @@ function releaseBench(states: Record<number, string>): DatabaseSync {
 }
 
 function releaseOf(db: DatabaseSync): NonNullable<ReturnType<typeof goalOf>>['plans'][number] {
-  const release = goalOf(db, NOW)?.plans.find(plan => plan.id === RELEASE)
+  const release = goalOf(db, NOW, BOARD_BUS)?.plans.find(plan => plan.id === RELEASE)
   expect(release).toBeDefined()
   return release!
 }
@@ -85,7 +86,7 @@ describe('the release board is a filter of cards by their release', () => {
     const release = releaseOf(db)
     expect(release.cards).toEqual([{ card: admitted[0], mark: 'queued' }])
     expect(release).toMatchObject({ total: 1, remainder: 1, stages: { queued: 1 } })
-    expect(goalOf(db, NOW)!.backlog).toBe(0)
+    expect(goalOf(db, NOW, BOARD_BUS)!.backlog).toBe(0)
     db.close()
   })
 

@@ -15,6 +15,18 @@ const LAYER_CONFIG = path.join(REPO_ROOT, '.dependency-cruiser.mjs')
 const LAYER_BASELINE = path.join(REPO_ROOT, '.dependency-cruiser-known-violations.json')
 const LAYERS_CHECK = 'depcruise --config .dependency-cruiser.mjs --ignore-known .dependency-cruiser-known-violations.json scripts src'
 const CRUISE_TIMEOUT_MS = 240_000
+const FACTORY_SCRIPT_IMPORTERS = [
+  'scripts/core/a.ts',
+  'scripts/ports/a.ts',
+  'scripts/policy/a.ts',
+  'scripts/nodes/a.ts',
+  'scripts/supervisor/a.ts',
+  'scripts/window/a.ts',
+  'scripts/intake/a.ts',
+  'scripts/cli/a.ts',
+  'scripts/morse/cli.ts',
+]
+const MORSE_OUTSIDE_FACTORY = 'scripts/morse/a.ts'
 
 const roots: string[] = []
 
@@ -199,6 +211,14 @@ describe('the layer rules hold over scripts and src', () => {
 
   it('refuses an import from the factory contours into the intake command for an event name', () => {
     expect(violationsOf([['scripts/intake/a.ts', 'src/commands/intake/index.ts']], 'scripts', 'src')).toEqual({ status: 1, violations: ['takes-event-names-from-core scripts/intake/a.ts -> src/commands/intake/index.ts'] })
+  }, CRUISE_TIMEOUT_MS)
+
+  it('refuses the intake command for an event name from one importer of every factory script contour, and not from a morse file other than its cli', () => {
+    const intakeCommand = 'src/commands/intake/index.ts'
+    const run = violationsOf([...FACTORY_SCRIPT_IMPORTERS, MORSE_OUTSIDE_FACTORY].map(importer => [importer, intakeCommand]), 'scripts', 'src')
+    expect(run.status).toBe(run.violations.length)
+    expect(run.violations.filter(violation => violation.startsWith('takes-event-names-from-core ')).sort())
+      .toEqual(FACTORY_SCRIPT_IMPORTERS.map(importer => `takes-event-names-from-core ${importer} -> ${intakeCommand}`).sort())
   }, CRUISE_TIMEOUT_MS)
 })
 
