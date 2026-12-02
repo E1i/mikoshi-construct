@@ -1,4 +1,3 @@
-import type { BusService, CrawlerReading } from '../../../src/commands/board/bus.js'
 import type { Daemon, WindowGrants } from './daemon-catalog.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -12,13 +11,22 @@ export interface MikoWords {
   plainTitle: string
 }
 
+export interface MikoCrawler {
+  kind: string
+  description: string | null
+  startedAt: string | null
+  state: string
+  context: number | null
+  spent: number | null
+}
+
 export interface MikoPresence {
   model: string | null
   core: number | null
   status: string | null
   handoffBytes: number | null
   skills: readonly string[]
-  crawlers: readonly CrawlerReading[]
+  crawlers: readonly MikoCrawler[]
 }
 
 export interface MikoMode {
@@ -41,9 +49,9 @@ export interface DaemonsReading {
   loadedIn: string
 }
 
-export interface MikoPanelParts {
-  windows: readonly BusService[]
-  bars: (service: BusService) => string
+export interface MikoPanelParts<Window = unknown> {
+  windows: readonly Window[]
+  bars: (service: Window) => string
   presence: MikoPresence
   now: string
   words: MikoWords
@@ -182,7 +190,7 @@ function skillsRow(skills: readonly string[]): string {
   return `<div class="miko-skills"><span class="miko-skills-head">${SKILLS_HEAD}</span>${skills.map(skill => `<span class="miko-skill">${escaped(skill)}</span>`).join('')}</div>`
 }
 
-function mikoSelf(service: BusService, parts: MikoPanelParts, first: boolean): string {
+function mikoSelf<Window>(service: Window, parts: MikoPanelParts<Window>, first: boolean): string {
   return [
     '<div class="miko-self">',
     mikoTitle(parts.words, first ? parts.presence.model : null, first ? parts.hint : ''),
@@ -194,14 +202,14 @@ function mikoSelf(service: BusService, parts: MikoPanelParts, first: boolean): s
   ].join('')
 }
 
-function mikoLeft(parts: MikoPanelParts): string {
+function mikoLeft<Window>(parts: MikoPanelParts<Window>): string {
   if (parts.windows.length > 0)
     return parts.windows.map((service, index) => mikoSelf(service, parts, index === 0)).join('')
   const where = parts.bay === undefined ? '' : modeLine(parts.bay.mode, parts.bay.lore)
   return `<div class="miko-self">${mikoTitle(parts.words, null, '')}${where}${parts.idle === null ? '' : `<div class="svc-line">${escaped(parts.idle)}</div>`}</div>`
 }
 
-export function crawlerRow(crawler: CrawlerReading, index: number, now: string): string {
+export function crawlerRow(crawler: MikoCrawler, index: number, now: string): string {
   const number = String(index + 1).padStart(CRAWLER_NUMBER_WIDTH, '0')
   const what = joined([crawler.description, crawler.startedAt === null ? null : `${minutesBetween(crawler.startedAt, now)} min`])
   const use = joined([crawler.context === null ? null : `CTX ${compact(crawler.context)}`, crawler.spent === null ? null : `SPENT ${compact(crawler.spent)}`])
@@ -214,7 +222,7 @@ export function crawlerRow(crawler: CrawlerReading, index: number, now: string):
   ].join('')
 }
 
-export function crawlersCell(crawlers: readonly CrawlerReading[], now: string): string {
+export function crawlersCell(crawlers: readonly MikoCrawler[], now: string): string {
   const live = crawlers.length
   const head = `<div class="crawlers-head"><span class="crawlers-title">${CRAWLERS_HEAD}</span><span class="crawlers-live"${live > 0 ? ' data-live' : ''}>LIVE · ${live}</span></div>`
   const body = live === 0
@@ -223,7 +231,7 @@ export function crawlersCell(crawlers: readonly CrawlerReading[], now: string): 
   return `<div class="miko-crawlers"${live === 0 ? ' data-flatlined' : ''}>${head}${body}</div>`
 }
 
-export function mikoPanel(parts: MikoPanelParts): string {
+export function mikoPanel<Window>(parts: MikoPanelParts<Window>): string {
   const { bay } = parts
   const mode = bay === undefined ? '' : ` data-mode="${bay.mode.hijacked ? 'hijack' : 'init'}"`
   const daemons = bay === undefined ? '' : daemonsCell(bay.daemons, bay.lore)

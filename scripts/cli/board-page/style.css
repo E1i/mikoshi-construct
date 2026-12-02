@@ -259,7 +259,7 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .miko-daemons { --cut: 10px; --_frame: #232c40; --_surface: #0f1525; display: grid; gap: 12px; align-content: start; min-inline-size: 0; padding: 12px 14px; }
 .dtree { font-size: 0.72rem; }
 .dtree details { margin: 0; }
-.dtree summary { display: flex; align-items: baseline; gap: 0.45rem; min-inline-size: 0; list-style: none; cursor: pointer; }
+.dtree summary { display: flex; align-items: baseline; gap: 0.45rem; min-inline-size: 0; list-style: none; }
 .dtree summary::-webkit-details-marker { display: none; }
 .dtree summary::before { flex: none; color: var(--wire); font-weight: 700; content: "[+]"; }
 .dtree details[open] > summary::before { content: "[-]"; }
