@@ -29,6 +29,7 @@ import { objectOrEmpty } from '../../core/stored.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { ANY, BusRead } from '../../ports/bus-read.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
@@ -49,7 +50,6 @@ const START_PICK = new StartPick(PRIORITIES[0])
 export type Contour = 'cheap' | 'ladder'
 
 const FREE_ROW = 'free'
-
 const FAULT = 'fault'
 
 const CARD_LIFE_TYPES = [CARD_ADMITTED, CARD_STARTED, CARD_CLOSED, CARD_STOPPED, CARD_DROPPED, GHOST_ROW, PR_OPENED, PR_OBSERVED, PR_CLOSED, TASK_REQUEUED]
@@ -373,14 +373,14 @@ export function droppedDependencyWaitText(cardId: number, dropped: number): stri
   return `card #${cardId} depends on #${dropped}, which is dropped, so #${cardId} can never launch and every lane chain leaves it: amend its depends to the card that replaces #${dropped}, or drop #${cardId}`
 }
 
-function waitOnDroppedDependencies(db: DatabaseSync, queued: readonly CardLife[], stamp: LaunchCatch['stamp']): void {
+export function waitOnDroppedDependencies(db: DatabaseSync, queued: readonly CardLife[], stamp: LaunchCatch['stamp']): void {
   const dropped = droppedCards(db)
   for (const life of queued) {
     const asked = new Set(new BusRead(db).where({ card: life.cardId }).slice(OWNER_WAIT_OPENED, ['text']).map(opened => opened.fields.text))
     for (const parent of life.depends.filter(each => dropped.has(each))) {
       const text = droppedDependencyWaitText(life.cardId, parent)
       if (!asked.has(text))
-        openOwnerWait(db, stamp.ts, stamp.actor, { need: 'decision', text, card: life.cardId, lift: { on: ['amend', 'decision'] } })
+        openOwnerWait(db, stamp.ts, stamp.actor, { need: 'decision', text, command: cardDecisionCommand(life.cardId), card: life.cardId, lift: { on: ['amend', 'decision'] } })
     }
   }
 }

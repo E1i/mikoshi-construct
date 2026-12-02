@@ -98,7 +98,7 @@ export function tailCardText(id: number, parent: TailParent, tail: Tail): string
     `who: ${parent.who}`,
     `priority: ${TAIL_PRIORITY}`,
     '',
-    `${tailOrigin(tail)} recorded pass with surviving mutations (D-638). Kill each surviving mutation with a test; the mutations, word for word:`,
+    `${tailOrigin(tail)} recorded pass with surviving mutations that escaped the card session's pre-push mutation run (D-638). Kill each surviving mutation with a test; the mutations, word for word:`,
     '',
     ...tail.findings.map(finding => `- ${finding}`),
     '',

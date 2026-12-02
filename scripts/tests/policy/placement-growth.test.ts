@@ -1,3 +1,4 @@
+import type { ImportEdge } from '../../contract/module-graph/imports.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,6 +8,8 @@ import { GENERATED_FILES, RATCHET_FILE } from '../../core/factory-paths.js'
 import { boundaryRowOf, boundaryRowsOf, placementGraphOf, placementGrowth } from '../../policy/placement-growth.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+
+const EDGE_OUTSIDE_A_CONTRACT: ImportEdge = { from: 'scripts/cli/board-page.ts', to: 'scripts/nodes/merge/merge-candidates.ts', kinds: ['import'] }
 
 function read(file: string): string {
   return readFileSync(path.join(REPO_ROOT, file), 'utf8')
@@ -23,14 +26,16 @@ describe('placement growth judges an import as the boundary ratchet does', () =>
     expect(judged.filter(([, row]) => row !== null)).toHaveLength(counted.size)
   })
 
-  it('the committed module graph and ratchet parse, and an edge already counted grows its recorded row by one', () => {
+  it('the committed module graph and ratchet parse, and a new edge outside a contract grows its recorded row by one', () => {
     const graph = placementGraphOf(read(GENERATED_FILES.factory.path))
     const recorded = boundaryRowsOf(read(RATCHET_FILE.path))
     expect(graph).not.toBeNull()
     expect(recorded).not.toBeNull()
-    const violation = boundaryViolations(MODULE_GRAPH, report.graph)[0]!
-    const row = boundaryKey(violation)
-    expect(placementGrowth([violation, violation], graph!, recorded!)).toEqual([{ row, now: recorded![row], after: recorded![row]! + 1, imports: [violation] }])
+    const [violation] = boundaryViolations(MODULE_GRAPH, [EDGE_OUTSIDE_A_CONTRACT])
+    expect(violation?.reasons).toEqual(['outside-contract'])
+    const row = boundaryKey(violation!)
+    const now = recorded![row] ?? 0
+    expect(placementGrowth([violation!, violation!], graph!, recorded!)).toEqual([{ row, now, after: now + 1, imports: [violation] }])
   })
 
   it('text that is not a module graph or a ratchet reads as null', () => {

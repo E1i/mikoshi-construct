@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { inTransaction, openOwnerWait, OWNER_ANSWER_LIFT } from '../core/db.js'
 import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../core/events.js'
 import { RED_CI } from '../core/order/turn.js'
+import { OWNER_ANSWER_COMMAND } from '../core/owner-commands.js'
 import { BusRead } from '../ports/bus-read.js'
 
 export const RELEASE_WAIT_ACTOR = 'worker:supervisor:release-run'
@@ -64,7 +65,7 @@ function waitedMainShas(db: DatabaseSync, shas: readonly string[]): Set<string> 
 }
 
 function openDecisionWait(db: DatabaseSync, ts: string, text: string): string {
-  const id = openOwnerWait(db, ts, RELEASE_WAIT_ACTOR, { need: 'decision', text, lift: OWNER_ANSWER_LIFT })
+  const id = openOwnerWait(db, ts, RELEASE_WAIT_ACTOR, { need: 'decision', text, command: OWNER_ANSWER_COMMAND, lift: OWNER_ANSWER_LIFT })
   return `${id}: ${text}`
 }
 

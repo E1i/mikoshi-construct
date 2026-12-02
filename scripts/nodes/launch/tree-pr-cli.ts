@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { OwnerWaitAsk } from '../../core/db.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { ReportCollection } from './report-collect.js'
 import type { OwnerWaitOpener, Refusal, RefusalReason, TreeCard, TreePr, TreePrPorts } from './tree-pr.js'
@@ -13,11 +14,12 @@ import { greenGateOfCard } from '../../ci/prepush.js'
 import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus, openOwnerWait } from '../../core/db.js'
 import { events, latest } from '../../core/events-query.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { OWNER_ANSWER_COMMAND, pnpmCommand } from '../../core/owner-commands.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { cardContract } from '../../intake/card-contract.js'
+import { cardDecisionCommand } from '../../policy/shards.js'
 import { claudeAdapterWith } from '../../ports/client/claude/adapter.js'
 import { launchPolicy } from '../../ports/client/role-policy.js'
 import { execGh, stdoutOrThrow } from '../../ports/gh.js'
@@ -212,11 +214,15 @@ const REAL_BUS: PrOpenedBus = { busPath: defaultBusPath(), pid: process.pid, now
 
 const REAL_GIT: TreePrPorts['git'] = (cwd, args) => processGit.read(cwd, args)
 
+export function shiftWaitAsk(cardId: number | null, text: string): OwnerWaitAsk {
+  return { need: 'decision', text, ...(cardId === null ? { command: OWNER_ANSWER_COMMAND } : { command: cardDecisionCommand(cardId), card: cardId }) }
+}
+
 function busOwnerWait(bus: PrOpenedBus): OwnerWaitOpener {
   return (cardId, text) => {
     const db = openBus(bus.busPath)
     try {
-      return openOwnerWait(db, bus.now().toISOString(), `worker:shift:${bus.pid}`, { need: 'decision', text, ...(cardId === null ? {} : { card: cardId }), lift: { on: ['decision', 'amend'] } })
+      return openOwnerWait(db, bus.now().toISOString(), `worker:shift:${bus.pid}`, { ...shiftWaitAsk(cardId, text), lift: { on: ['decision', 'amend'] } })
     }
     finally {
       db.close()

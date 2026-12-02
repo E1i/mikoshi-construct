@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { WaitLift, WaitLiftKind } from '../core/db.js'
+import type { OwnerWaitAsk, WaitLift, WaitLiftKind } from '../core/db.js'
 import type { Shape } from './expected-time.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
@@ -10,6 +10,7 @@ import { events, ofCard } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
 import { QUEUE_ACTOR } from '../core/queue.js'
+import { cardDecisionCommand } from '../policy/shards.js'
 import { expectedMinutes, RoundMeasures } from './expected-time.js'
 
 export const DEAD_END = 'dead_end'
@@ -95,6 +96,10 @@ export function deadEndReason(end: Omit<DeadEnd, 'reason'>, movers: readonly str
 
 export function deadEndWaitText(end: DeadEnd): string {
   return `card #${end.card} is at a dead end in state ${stateNamed(end)}: ${end.reason}. Give it its route with an owner move, or decide which node moves a ${stateNamed(end)} card`
+}
+
+export function deadEndWaitAsk(card: number, pr: number | null, text: string): OwnerWaitAsk {
+  return { need: 'decision', text, command: cardDecisionCommand(card), card, ...(pr === null ? {} : { pr }) }
 }
 
 export class DeadEnds {
@@ -186,7 +191,7 @@ export class DeadEnds {
       return standing
     const head = end.pr === null ? null : currentHeadOf(this.db, end.pr)
     const lift: WaitLift = { on: DEAD_END_LIFTS, ...(head === null ? {} : { head }) }
-    const ask = { need: 'decision' as const, text: deadEndWaitText(end), card: end.card, ...(end.pr === null ? {} : { pr: end.pr }), lift }
+    const ask = { ...deadEndWaitAsk(end.card, end.pr, deadEndWaitText(end)), lift }
     return liftHeldAtOpen(this.db, ask) === null ? openOwnerWait(this.db, ts, DEAD_END_ACTOR, ask) : null
   }
 
