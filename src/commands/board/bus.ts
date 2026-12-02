@@ -150,13 +150,18 @@ export interface BusSlot {
 
 export interface OverheadSplit {
   workMs: number
+  gatesMs: number
+  reviewMs: number
+  answerMs: number
+  waitMs: number
+  ciMs: number
   pipelineMs: number
   totalMs: number
 }
 
 export interface OverheadReading {
   cards: readonly (OverheadSplit & { card: number })[]
-  days: readonly (OverheadSplit & { day: string, shape: string, cards: number })[]
+  days: readonly (OverheadSplit & { day: string, shape: string, cards: number, normMs: number | null })[]
 }
 
 export const NO_OVERHEAD: OverheadReading = { cards: [], days: [] }

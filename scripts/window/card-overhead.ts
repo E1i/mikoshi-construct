@@ -6,10 +6,21 @@ export interface OverheadEvent {
   data: Record<string, unknown> | null
 }
 
-export interface CardOverhead {
+export interface OverheadParts {
   workMs: number
+  gatesMs: number
+  reviewMs: number
+  answerMs: number
+  waitMs: number
+  ciMs: number
+}
+
+export interface OverheadTotals extends OverheadParts {
   pipelineMs: number
   totalMs: number
+}
+
+export interface CardOverhead extends OverheadTotals {
   endedAt: string | null
 }
 
@@ -18,13 +29,11 @@ export interface CardOverheadRow extends CardOverhead {
   shape: string
 }
 
-export interface ShapeDay {
+export interface ShapeDay extends OverheadTotals {
   day: string
   shape: string
   cards: number
-  workMs: number
-  pipelineMs: number
-  totalMs: number
+  normMs: number | null
 }
 
 export interface OverheadReading {
@@ -50,6 +59,8 @@ const MINUTE_MS = 60_000
 const DAY_CHARS = 10
 const SHAPE_ON_CARD_LINE = /\[([^\]]+)\]/
 const CI_RUNNING = 'pending'
+export const NORM_MS_BY_SIZE: ReadonlyMap<string, number> = new Map([['XS', 15 * MINUTE_MS], ['S', 30 * MINUTE_MS]])
+const SHAPE_SEPARATOR = '/'
 
 function positive(value: unknown): number {
   return typeof value === 'number' && value > 0 ? value : 0
@@ -57,12 +68,6 @@ function positive(value: unknown): number {
 
 function secondsOf(event: OverheadEvent): number {
   return positive(event.data?.seconds) * SECOND_MS
-}
-
-function pipelineStepMs(event: OverheadEvent): number {
-  if (event.type === GATE_RUN || event.type === ANSWER_STEP)
-    return secondsOf(event)
-  return event.type === REVIEW_RECORDED ? positive(event.data?.review_ms) : 0
 }
 
 function timeOf(event: OverheadEvent): number {
@@ -77,13 +82,29 @@ interface Span {
 interface Tally {
   sessionMs: number
   ownGatesMs: number
-  stepsMs: number
+  gatesMs: number
+  reviewMs: number
+  answerMs: number
   openAt: number | null
   end: OverheadEvent | null
 }
 
+function addStep(tally: Tally, event: OverheadEvent): void {
+  if (event.type === GATE_RUN) {
+    tally.gatesMs += secondsOf(event)
+    if (tally.openAt !== null)
+      tally.ownGatesMs += secondsOf(event)
+  }
+  else if (event.type === ANSWER_STEP) {
+    tally.answerMs += secondsOf(event)
+  }
+  else if (event.type === REVIEW_RECORDED) {
+    tally.reviewMs += positive(event.data?.review_ms)
+  }
+}
+
 function tallyFrom(events: readonly OverheadEvent[], startMs: number): Tally {
-  const tally: Tally = { sessionMs: 0, ownGatesMs: 0, stepsMs: 0, openAt: null, end: null }
+  const tally: Tally = { sessionMs: 0, ownGatesMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, openAt: null, end: null }
   for (const event of events) {
     const at = timeOf(event)
     if (Number.isNaN(at) || at < startMs)
@@ -99,9 +120,7 @@ function tallyFrom(events: readonly OverheadEvent[], startMs: number): Tally {
       tally.sessionMs += at - tally.openAt
       tally.openAt = null
     }
-    tally.stepsMs += pipelineStepMs(event)
-    if (event.type === GATE_RUN && tally.openAt !== null)
-      tally.ownGatesMs += secondsOf(event)
+    addStep(tally, event)
   }
   return tally
 }
@@ -165,14 +184,21 @@ export function overheadOf(cardEvents: readonly OverheadEvent[], nowMs: number):
   const openSessionMs = tally.openAt === null ? 0 : Math.max(0, span.endMs - tally.openAt)
   const totalMs = Math.max(0, span.endMs - startMs)
   const workMs = Math.min(totalMs, Math.max(0, tally.sessionMs + openSessionMs - tally.ownGatesMs))
-  const pipelineMs = Math.min(totalMs, tally.stepsMs + ownerWaitsMs(events, span) + ciMs(events, span))
-  return { workMs, pipelineMs, totalMs, endedAt: tally.end?.ts ?? null }
+  const waitMs = ownerWaitsMs(events, span)
+  const ci = ciMs(events, span)
+  const pipelineMs = Math.min(totalMs, tally.gatesMs + tally.reviewMs + tally.answerMs + waitMs + ci)
+  return { workMs, gatesMs: tally.gatesMs, reviewMs: tally.reviewMs, answerMs: tally.answerMs, waitMs, ciMs: ci, pipelineMs, totalMs, endedAt: tally.end?.ts ?? null }
 }
 
 export function shapeOf(cardText: unknown): string {
   if (typeof cardText !== 'string')
     return UNKNOWN_SHAPE
   return SHAPE_ON_CARD_LINE.exec(cardText.split('\n', 1)[0] ?? '')?.[1] ?? UNKNOWN_SHAPE
+}
+
+export function normMsOf(shape: string): number | null {
+  const size = shape.split(SHAPE_SEPARATOR).find(part => NORM_MS_BY_SIZE.has(part))
+  return size === undefined ? null : NORM_MS_BY_SIZE.get(size) ?? null
 }
 
 export function minutesOf(ms: number): number {
@@ -191,6 +217,23 @@ export function overheadWarnings(rows: readonly CardOverheadRow[]): OverheadWarn
   return rows.filter(pipelineOverWork).map(row => ({ level: 'amber', text: overheadWarningText(row) }))
 }
 
+function emptyDay(day: string, shape: string): ShapeDay {
+  return { day, shape, cards: 0, normMs: normMsOf(shape), workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: 0 }
+}
+
+function summed(sum: OverheadTotals, row: OverheadTotals): OverheadTotals {
+  return {
+    workMs: sum.workMs + row.workMs,
+    gatesMs: sum.gatesMs + row.gatesMs,
+    reviewMs: sum.reviewMs + row.reviewMs,
+    answerMs: sum.answerMs + row.answerMs,
+    waitMs: sum.waitMs + row.waitMs,
+    ciMs: sum.ciMs + row.ciMs,
+    pipelineMs: sum.pipelineMs + row.pipelineMs,
+    totalMs: sum.totalMs + row.totalMs,
+  }
+}
+
 export function shapeDays(rows: readonly CardOverheadRow[]): ShapeDay[] {
   const days = new Map<string, ShapeDay>()
   for (const row of rows) {
@@ -198,8 +241,8 @@ export function shapeDays(rows: readonly CardOverheadRow[]): ShapeDay[] {
       continue
     const day = row.endedAt.slice(0, DAY_CHARS)
     const key = `${day} ${row.shape}`
-    const sum = days.get(key) ?? { day, shape: row.shape, cards: 0, workMs: 0, pipelineMs: 0, totalMs: 0 }
-    days.set(key, { ...sum, cards: sum.cards + 1, workMs: sum.workMs + row.workMs, pipelineMs: sum.pipelineMs + row.pipelineMs, totalMs: sum.totalMs + row.totalMs })
+    const sum = days.get(key) ?? emptyDay(day, row.shape)
+    days.set(key, { ...sum, ...summed(sum, row), cards: sum.cards + 1 })
   }
   return [...days.values()].sort((a, b) => a.day.localeCompare(b.day) || a.shape.localeCompare(b.shape))
 }

@@ -1728,6 +1728,23 @@
       "json": true,
       "unknownFlag": "not read"
     },
+    "board:bench": {
+      "entries": [
+        "scripts/cli/board-page/bench.ts"
+      ],
+      "exits": [
+        2
+      ],
+      "flags": [
+        "against",
+        "bus",
+        "measured",
+        "out",
+        "runs"
+      ],
+      "json": false,
+      "unknownFlag": "not read"
+    },
     "build": {
       "entries": [],
       "exits": [],
