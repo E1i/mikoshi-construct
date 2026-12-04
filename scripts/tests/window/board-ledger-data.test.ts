@@ -1,6 +1,6 @@
 import type { LedgerEvent, LedgerQuery } from '../../window/card-overhead.js'
 import { describe, expect, it } from 'vitest'
-import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { CARD_ENDS, cardOverheadRowOf, DayLedger, InFlightOverheads, ownerDayOf, ownerDayStartOf, shapeDays, UNREAD } from '../../window/card-overhead.js'
 
 const MINUTE_MS = 60_000
@@ -147,10 +147,12 @@ describe('the ledger the board reads', () => {
     expect(second.map(row => [row.waitMs, row.ciMs, row.answerMs])).toEqual([[8 * MINUTE_MS, 8 * MINUTE_MS, 60_000], [MINUTE_MS, 47 * MINUTE_MS, 30_000]])
     expect(secondQueries.filter(query => query.card !== undefined)).toEqual([])
     expect(secondQueries[0]!.since).toBe(5)
+    const secondThrough = bus.rows.at(-1)!.id
     bus.add(at(40), CARD_STARTED, 10)
     bus.add(at(39), ANSWER_STEP, 8, { step: 'answer', seconds: 60 })
     bus.queries.length = 0
     const third = cards.rowsAt([9, 10], NOW + MINUTE_MS)
+    expect(bus.queries[0]!.since).toBe(secondThrough)
     expect(bus.queries.filter(query => query.card !== undefined).map(query => query.card)).toEqual([10])
     expect(third).toEqual([fresh(NOW + MINUTE_MS, 9), fresh(NOW + MINUTE_MS, 10)])
     bus.add(at(38), ANSWER_STEP, 8, { step: 'answer', seconds: 60 })
@@ -165,6 +167,57 @@ describe('the ledger the board reads', () => {
     bus.queries.length = 0
     expect(cards.rowsAt([1], NOW)).toEqual([cardOverheadRowOf(bus.read, 1, NOW)])
     expect(bus.queries[0]!.since).toBe(0)
+  })
+
+  it('drops a cached reading when the owner\'s day rolls over with no new card end', () => {
+    const bus = new MemoryBus()
+    closedCard(bus, 21, 700, 660)
+    bus.add(at(640), WINDOW_HEARTBEAT, null, { session: 'w', spent: 8, model: 'opus' })
+    const ledger = new DayLedger(bus.read)
+    const yesterday = ledger.readingAt(NOW - 620 * MINUTE_MS)
+    expect(yesterday.ledger.day).toBe('2026-12-01')
+    expect(yesterday.ledger.cards.map(card => card.card)).toEqual([21])
+    expect(yesterday.ledger.eddies).toEqual([{ role: 'window', sessions: 1, unread: 0, spent: 8 }])
+    const today = ledger.readingAt(NOW)
+    expect(today.ledger.day).toBe('2026-12-02')
+    expect(today.ledger.cards).toEqual([])
+    expect(today.ledger.eddies).toEqual([])
+    expect(today.days).toEqual([])
+  })
+
+  it('keeps a beat that is the base itself, read before any heartbeat today', () => {
+    const bus = new MemoryBus()
+    closedCard(bus, 22, 700, 100)
+    beat(bus, 650, 22, 'launch', 's22', 6)
+    const { ledger } = new DayLedger(bus.read).readingAt(NOW)
+    expect(ledger.cards[0]!.sessions).toEqual([{ session: 's22', role: 'launch', model: 'opus', spent: 6 }])
+    expect(ledger.eddies).toEqual([{ role: 'launch', sessions: 1, unread: 0, spent: 6 }])
+  })
+
+  it('merges a session split across the settled read and the live fold', () => {
+    const bus = new MemoryBus()
+    closedCard(bus, 23, 700, 100)
+    beat(bus, 650, 23, 'launch', 's23', 9)
+    beat(bus, 200, 23, 'launch', 's23', 'unread', 'unread')
+    const { ledger } = new DayLedger(bus.read).readingAt(NOW)
+    expect(ledger.cards[0]!.sessions).toEqual([{ session: 's23', role: 'launch', model: 'opus', spent: 9 }])
+  })
+
+  it('names a card beat with no session field after its card', () => {
+    const bus = new MemoryBus()
+    closedCard(bus, 24, 40, 10)
+    bus.add(at(20), SESSION_HEARTBEAT, 24, { step: 'launch', spent: 3, model: 'opus' })
+    const { ledger } = new DayLedger(bus.read).readingAt(NOW)
+    expect(ledger.cards[0]!.sessions).toEqual([{ session: '#24', role: 'launch', model: 'opus', spent: 3 }])
+  })
+
+  it('leaves out a card whose end today follows a run that ended before today', () => {
+    const bus = new MemoryBus()
+    closedCard(bus, 25, 700, 650)
+    bus.add(at(30), CARD_DROPPED, 25)
+    const reading = new DayLedger(bus.read).readingAt(NOW)
+    expect(reading.ledger.cards).toEqual([])
+    expect(reading.days).toEqual([])
   })
 
   it('reads a session with no model or spend as UNREAD, never 0, and leaves what is not on the bus out', () => {
