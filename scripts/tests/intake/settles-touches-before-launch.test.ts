@@ -1,9 +1,13 @@
+import type { AdmitResult, JournalledIntake } from '../../../src/commands/intake/admit.js'
+import type { CardEventPort } from '../../../src/commands/intake/index.js'
 import type { LiveCard, SettledTouches } from '../../../src/commands/intake/settle-touches.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
+import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { DirectoryFacts } from '../../../src/commands/intake/facts.js'
 import { areaOf, IMPORTER_REASON, importsOf, MODULE_FILES_REASON, NAMED_TARGET_REASON, SEAM_AREAS, seamRefusal, settleTouches, SHARED_REASON, TEST_SUPPORT_REASON } from '../../../src/commands/intake/settle-touches.js'
 
@@ -278,6 +282,66 @@ describe('settleTouches', () => {
     const tree = treeOf(Object.fromEntries(areas.map(file => [file, ''])))
     expect(seamRefusal(1, settleTouches({ touches: areas.slice(0, SEAM_AREAS), creates: [], body: '' }, tree))).toBeNull()
     expect(seamRefusal(1, settleTouches({ touches: areas, creates: [], body: '' }, tree))).toBe(`#1 crosses the seam: its touches reach 5 code areas, more than ${SEAM_AREAS} one session holds; cut it at the seam into one card per area, each with its own tests and changeset: (1) src/a: src/a/x.ts; (2) src/b: src/b/x.ts; (3) scripts/c: scripts/c/x.ts; (4) scripts/d: scripts/d/x.ts; (5) scripts/e: scripts/e/x.ts. Nothing was admitted.`)
+  })
+})
+
+const LIVE = '#95 live-card [implement/runner/S/cheap/owner] · depends — · blocks —'
+const SHARING = '#80 sharing-card [implement/runner/S/cheap/owner] · depends — · blocks —'
+const SHARING_WAITING = '#82 sharing-waiting-card [implement/runner/S/cheap/owner] · depends #81 · blocks —'
+const UNMERGED = '#81 unmerged-card [implement/runner/S/cheap/owner] · depends — · blocks —'
+
+function parkedText(card: string, touches: string): string {
+  return `card: ${card}\nbranch: feat/card-${card.slice(1, 3)}\ntouches: ${touches}\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
+}
+
+interface SharingWorld { repo: string, parking: string, journal: Map<number, JournalledIntake>, admitted: Record<string, unknown>[], cards: Map<string, string> }
+
+function sharingWorld(): SharingWorld {
+  const root = mkdtempSync(path.join(tmpdir(), 'settle-admit-'))
+  roots.push(root)
+  const repo = path.join(root, 'repo')
+  mkdirSync(path.join(repo, 'src', 'board'), { recursive: true })
+  writeFileSync(path.join(repo, 'src', 'board', 'run.ts'), '')
+  const journal = new Map<number, JournalledIntake>([[95, { card: LIVE, bodySha: undefined, ts: '2026-12-01T00:00:00.000Z', confirmation: 'none', source: 'admit', text: parkedText(LIVE, 'src/board/run.ts'), event: 1 }]])
+  return { repo, parking: path.join(root, 'parking'), journal, admitted: [], cards: new Map([['95', 'queued']]) }
+}
+
+function parkIn(w: SharingWorld, card: string): string {
+  mkdirSync(w.parking, { recursive: true })
+  const file = path.join(w.parking, `${card.slice(1, 3)}.md`)
+  writeFileSync(file, parkedText(card, 'src/board/run.ts'))
+  return file
+}
+
+function admitIn(w: SharingWorld, file: string): AdmitResult {
+  const events: CardEventPort = (event) => {
+    if (event.type !== CARD_ADMITTED)
+      return
+    w.admitted.push(event.payload)
+    w.journal.set(event.cardId, { ...event.payload, ts: event.ts, event: w.journal.size + 1 } as JournalledIntake)
+  }
+  return runAdmit({ file, dir: w.repo, dryRun: false, autoConfirm: false, parkingRoot: w.parking, events, admissions: id => w.journal.get(id) ?? null, cardStates: () => w.cards }, () => new Date('2026-12-02T00:00:00.000Z'))
+}
+
+describe('a shared-with note at admission', () => {
+  it('replays a recorded card whose confirmation is missing at confirmation none, not behind a token', () => {
+    const w = sharingWorld()
+    const file = parkIn(w, SHARING)
+    expect(admitIn(w, file).status).toBe('admitted')
+    expect(w.admitted.at(-1)).toMatchObject({ confirmation: 'none', corrections: [expect.stringContaining(`shared with #95: ${SHARED_REASON}`)] })
+    const { confirmation: _dropped, ...withoutConfirmation } = w.journal.get(80)!
+    w.journal.set(80, withoutConfirmation as JournalledIntake)
+    expect(admitIn(w, file).status).toBe('alreadyAdmitted')
+    expect(w.admitted).toHaveLength(2)
+    expect(w.admitted.at(-1)).toMatchObject({ confirmation: 'none' })
+  })
+
+  it('admits a card with an unmerged depends that only shares a file with a live card, and does not return it as waiting', () => {
+    const w = sharingWorld()
+    parkIn(w, UNMERGED)
+    const result = admitIn(w, parkIn(w, SHARING_WAITING))
+    expect(result.status).toBe('admitted')
+    expect(w.admitted.at(-1)).toMatchObject({ confirmation: 'none', corrections: [expect.stringContaining(`shared with #95: ${SHARED_REASON}`)] })
   })
 })
 
