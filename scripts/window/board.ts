@@ -9,7 +9,7 @@ import type { Queue } from '../core/identifiers.js'
 import type { LeaseOrder, PullHead } from '../core/lease.js'
 import type { PrRow } from '../core/pr-readings.js'
 import type { WindowShard } from '../policy/shards.js'
-import type { CardOverheadRow, OverheadReading, ShapeDay } from './card-overhead.js'
+import type { CardOverheadRow, LedgerRead, OverheadReading } from './card-overhead.js'
 import { isLaneName } from '../../src/card/grammar.js'
 import { goalOf } from '../../src/commands/board/goal.js'
 import { busCardReads } from '../core/bus-readings.js'
@@ -31,7 +31,7 @@ import { activeWindowShards } from '../policy/shards.js'
 import { ANY, BusRead } from '../ports/bus-read.js'
 import { isUnread } from '../ports/client/contract.js'
 import { stillSilent } from '../supervisor/heartbeat.js'
-import { CARD_ENDS, CI_READINGS, OVERHEAD_EVENTS, overheadOf, overheadWarnings, shapeDays, shapeOf, WAIT_CLOSES } from './card-overhead.js'
+import { DayLedger, InFlightOverheads, overheadWarnings } from './card-overhead.js'
 import { IN_FLIGHT_CARDS } from './watch.js'
 
 export const BOARD_FILE = 'board.html'
@@ -754,39 +754,45 @@ export function readBoard(sources: BoardSources): Board {
   }
 }
 
-const DAY_CHARS = 10
-
-function overheadEventsOf(db: DatabaseSync, card: number): EventRow[] {
-  const own = events(db, { types: OVERHEAD_EVENTS, card })
-  const from = own[0]?.ts
-  const prs = new Set(events(db, { types: [PR_OPENED], card }).flatMap(row => row.pr ?? (typeof row.data?.pr === 'number' ? [row.data.pr] : [])))
-  const closes = from === undefined ? [] : events(db, { types: WAIT_CLOSES, from })
-  const ci = [...prs].flatMap(pr => events(db, { types: CI_READINGS, pr }))
-  return [...own, ...closes, ...ci].sort((a, b) => a.ts.localeCompare(b.ts))
+function inFlightCardsOf(db: DatabaseSync): number[] {
+  return [...cardsOn(db).stateEventsOfCardsIn(IN_FLIGHT_CARDS).keys()].sort((a, b) => a - b)
 }
 
-function overheadRowOf(db: DatabaseSync, card: number, now: Date): CardOverheadRow[] {
-  const overhead = overheadOf(overheadEventsOf(db, card), now.getTime())
-  if (overhead === null)
-    return []
-  const admitted = events(db, { types: [CARD_ADMITTED], card, newestFirst: true, limit: 1 })[0]
-  return [{ card, shape: shapeOf(admitted?.data?.text), ...overhead }]
+class BusOverhead {
+  readonly ledger: DayLedger
+  private readonly cards: InFlightOverheads
+  private inFlight: { at: number, rows: CardOverheadRow[] } | null = null
+
+  constructor(private readonly db: DatabaseSync) {
+    const read: LedgerRead = query => events(db, query)
+    this.ledger = new DayLedger(read)
+    this.cards = new InFlightOverheads(read)
+  }
+
+  inFlightAt(now: Date): CardOverheadRow[] {
+    if (this.inFlight?.at !== now.getTime())
+      this.inFlight = { at: now.getTime(), rows: this.cards.rowsAt(inFlightCardsOf(this.db), now.getTime()) }
+    return this.inFlight.rows
+  }
 }
 
-function inFlightOverheads(db: DatabaseSync, now: Date): CardOverheadRow[] {
-  return [...cardsOn(db).stateEventsOfCardsIn(IN_FLIGHT_CARDS).keys()].sort((a, b) => a - b).flatMap(card => overheadRowOf(db, card, now))
+class BusOverheads {
+  private readonly byBus = new WeakMap<DatabaseSync, BusOverhead>()
+
+  of(db: DatabaseSync): BusOverhead {
+    const overhead = this.byBus.get(db) ?? new BusOverhead(db)
+    this.byBus.set(db, overhead)
+    return overhead
+  }
 }
 
-function dailyOverheads(db: DatabaseSync, now: Date): ShapeDay[] {
-  const from = now.toISOString().slice(0, DAY_CHARS)
-  const cards = new Set(events(db, { types: CARD_ENDS, from, withCard: true }).flatMap(row => row.card_id === null ? [] : [row.card_id]))
-  return shapeDays([...cards].sort((a, b) => a - b).flatMap(card => overheadRowOf(db, card, now)).filter(row => row.endedAt !== null && row.endedAt >= from))
-}
+const BUS_OVERHEADS = new BusOverheads()
 
 export function overheadWarningLines(db: DatabaseSync, now: Date): string[] {
-  return overheadWarnings(inFlightOverheads(db, now)).map(warning => warning.text)
+  return overheadWarnings(BUS_OVERHEADS.of(db).inFlightAt(now)).map(warning => warning.text)
 }
 
 export function overheadReadingOf(db: DatabaseSync, now: Date): OverheadReading {
-  return { cards: inFlightOverheads(db, now), days: dailyOverheads(db, now) }
+  const overhead = BUS_OVERHEADS.of(db)
+  return { cards: overhead.inFlightAt(now), ...overhead.ledger.readingAt(now.getTime()) }
 }

@@ -7,7 +7,6 @@ export const QUEUES = ['review', 'update', 'merge', 'answer', 'launch', 'restart
 export type Queue = typeof QUEUES[number]
 
 export const REVIEW_ROUNDS = 3
-export const BACKFILL_SOURCE = 'backfill'
 export const A_CARD_DECISION_REOPENS = 'card_decision'
 
 const DECISION_SUFFIX = /:decision-([1-9]\d*)$/

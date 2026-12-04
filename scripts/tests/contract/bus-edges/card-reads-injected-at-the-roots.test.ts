@@ -47,3 +47,32 @@ describe('the intake readers take their card reads from the roots', () => {
     expect(intake).toMatch(/export function busHeldCards\(db: DatabaseSync, reads: HeldCardReads\)/)
   })
 })
+
+const HELD_CARD_ROOTS = [
+  { file: 'scripts/intake/intake.ts', root: 'function heldCardsOf(db: DatabaseSync): CardsOfTheBus {' },
+  { file: 'scripts/supervisor/composition.ts', root: 'export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {' },
+]
+const BINDS_EVERY_EVENT_CARD = 'cardIdsInEvents: () => cardIdsInEvents(db)'
+const FUNCTION_END = '\n}\n'
+
+function bodyOf(source: string, root: string): string {
+  const start = source.indexOf(root)
+  if (start === -1)
+    return ''
+  const end = source.indexOf(FUNCTION_END, start)
+  return source.slice(start, end === -1 ? source.length : end)
+}
+
+describe('the roots bind the cards held only in events to the bus', () => {
+  it('the body reader keeps a root to its own function', () => {
+    const sample = `function other(db) {\n  return x\n}\nfunction heldCardsOf(db: DatabaseSync): CardsOfTheBus {\n  return busHeldCards(db, { cardIdsInEvents: () => [] })\n}\nfunction after() {\n  ${BINDS_EVERY_EVENT_CARD}\n}\n`
+    expect(bodyOf(sample, HELD_CARD_ROOTS[0]!.root)).not.toContain(BINDS_EVERY_EVENT_CARD)
+    expect(bodyOf(sample, 'function missing(')).toBe('')
+  })
+
+  it.each(HELD_CARD_ROOTS)('$file binds cardIdsInEvents to every card id the events hold', ({ file, root }) => {
+    const body = bodyOf(readFileSync(path.join(ROOT, file), 'utf8'), root)
+    expect(body).toContain('busHeldCards(db, {')
+    expect(body).toContain(BINDS_EVERY_EVENT_CARD)
+  })
+})
