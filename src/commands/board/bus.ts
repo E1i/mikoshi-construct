@@ -159,15 +159,9 @@ export interface OverheadSplit {
   totalMs: number
 }
 
-export const LEDGER_UNREAD = 'UNREAD'
-export type LedgerReading<T> = T | typeof LEDGER_UNREAD
+export type LedgerReading<T> = T | 'UNREAD'
 
-export interface LedgerSession {
-  session: string
-  role: string
-  model: LedgerReading<string>
-  spent: LedgerReading<number>
-}
+export interface LedgerSession { session: string, role: string, model: LedgerReading<string>, spent: LedgerReading<number> }
 
 export interface LedgerCard extends OverheadSplit {
   card: number
@@ -178,12 +172,7 @@ export interface LedgerCard extends OverheadSplit {
   sessions: readonly LedgerSession[]
 }
 
-export interface LedgerEddies {
-  role: string
-  sessions: number
-  unread: number
-  spent: LedgerReading<number>
-}
+export interface LedgerEddies { role: string, sessions: number, unread: number, spent: LedgerReading<number> }
 
 export interface Ledger {
   day: string

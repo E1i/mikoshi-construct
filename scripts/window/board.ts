@@ -754,10 +754,6 @@ export function readBoard(sources: BoardSources): Board {
   }
 }
 
-function readerOf(db: DatabaseSync): LedgerRead {
-  return query => events(db, query)
-}
-
 function inFlightCardsOf(db: DatabaseSync): number[] {
   return [...cardsOn(db).stateEventsOfCardsIn(IN_FLIGHT_CARDS).keys()].sort((a, b) => a - b)
 }
@@ -768,8 +764,9 @@ class BusOverhead {
   private inFlight: { at: number, rows: CardOverheadRow[] } | null = null
 
   constructor(private readonly db: DatabaseSync) {
-    this.ledger = new DayLedger(readerOf(db))
-    this.cards = new InFlightOverheads(readerOf(db))
+    const read: LedgerRead = query => events(db, query)
+    this.ledger = new DayLedger(read)
+    this.cards = new InFlightOverheads(read)
   }
 
   inFlightAt(now: Date): CardOverheadRow[] {
@@ -783,10 +780,7 @@ class BusOverheads {
   private readonly byBus = new WeakMap<DatabaseSync, BusOverhead>()
 
   of(db: DatabaseSync): BusOverhead {
-    const known = this.byBus.get(db)
-    if (known !== undefined)
-      return known
-    const overhead = new BusOverhead(db)
+    const overhead = this.byBus.get(db) ?? new BusOverhead(db)
     this.byBus.set(db, overhead)
     return overhead
   }

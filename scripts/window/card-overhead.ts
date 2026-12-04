@@ -332,7 +332,7 @@ function closesOf(read: LedgerRead, mentions: readonly string[]): LedgerEvent[] 
   return mentions.flatMap(mention => read({ types: WAIT_CLOSES, mentions: mention }))
 }
 
-function ciOf(read: LedgerRead, prs: readonly number[]): LedgerEvent[] {
+function ciReadingsOf(read: LedgerRead, prs: readonly number[]): LedgerEvent[] {
   return prs.flatMap(pr => read({ types: CI_READINGS, pr }))
 }
 
@@ -346,7 +346,7 @@ function rowOfEvents(card: number, own: readonly LedgerEvent[], linked: readonly
 
 export function cardOverheadRowOf(read: LedgerRead, card: number, nowMs: number): CardOverheadRow | null {
   const own = read({ types: CARD_OWN_EVENTS, card })
-  return rowOfEvents(card, own, [...closesOf(read, waitMentionsOf(own)), ...ciOf(read, prsOf(own))], nowMs)
+  return rowOfEvents(card, own, [...closesOf(read, waitMentionsOf(own)), ...ciReadingsOf(read, prsOf(own))], nowMs)
 }
 
 const TRACKED_EVENTS: readonly string[] = [...CARD_OWN_EVENTS, ...WAIT_CLOSES, ...CI_READINGS]
@@ -384,7 +384,7 @@ class CardEvents {
     const prs = prsOf(fresh).filter(pr => !this.prs.has(pr))
     waits.forEach(wait => this.waits.add(wait))
     prs.forEach(pr => this.prs.add(pr))
-    this.addLinked([...closesOf(this.read, waits), ...ciOf(this.read, prs)])
+    this.addLinked([...closesOf(this.read, waits), ...ciReadingsOf(this.read, prs)])
   }
 
   private addLinked(events: readonly LedgerEvent[]): void {
