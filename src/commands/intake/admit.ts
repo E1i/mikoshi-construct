@@ -92,6 +92,7 @@ const DOWNGRADE_ALLOWANCE = 'разрешить понижение свидет�
 const GENERAL_DOWNGRADE_ALLOWANCE = 'разрешить понижение свидетелей у '
 const LISTED_DOWNGRADE_ALLOWANCE = 'разрешить понижение свидетелей'
 const DOWNGRADE_WORD = 'понижение'
+const OWNER_ANSWER_ALLOWING_A_DOWNGRADE = /^(?:\[owner\]\s*)?W\d+:(?![\s\S]*(?<![\p{L}\d])(?:нет|не|ни|нельзя|но|только|позже|понижени\p{L}*|остав\p{L}*|подожд\p{L}*|отмен\p{L}*|отлож\p{L}*|обсуд\p{L}*|спрос\p{L}*|жд\p{L}*|no|not|nope|don['’]?t|won['’]?t|keep|leave|skip|wait|but|only|hold|later|ask|discuss|cancel|refuse\p{L}*|deny|denied)(?![\p{L}\d]))\s*\S/iu
 export const EQUIVALENT_REPLACEMENT_ALLOWANCE = 'разрешить равноценную замену свидетеля:'
 const CARD_SEPARATOR = /,\s*|\s+и\s+/
 const ALLOWED_CARDS = new RegExp(`^#[1-9]\\d*(?:(?:${CARD_SEPARATOR.source})#[1-9]\\d*)*`)
@@ -340,18 +341,7 @@ function writtenByTheOwner(decisions: DecisionsPort): OwnerWords[] {
 
 export function ownerAllowed(decisions: DecisionsPort, cardId: number, downgrades: readonly string[], admitted: readonly string[]): boolean {
   const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId)).map(decision => decision.words)
-  if (allowing.some(answersTheDowngradeWait))
-    return true
-  return downgrades.every(witness => allowing.some(words => namesTheWitness(words, witness, cardId, admitted) || phraseNamesCard(words, GENERAL_DOWNGRADE_ALLOWANCE, cardId)))
-}
-
-const ANSWER_ON_A_DOWNGRADE_WAIT = /^(?:\[owner\]\s*)?W\d+:\s*(\S[\s\S]*)$/u
-const NAMED_ALLOWANCE = 'разрешить понижение свидетел'
-const REFUSING_WORD = /(?<![\p{L}\d])(?:нет|не|ни|нельзя|но|только|позже|остав\p{L}*|подожд\p{L}*|отмен\p{L}*|отлож\p{L}*|обсуд\p{L}*|спрос\p{L}*|жд\p{L}*|no|not|nope|don['’]?t|won['’]?t|keep|leave|skip|wait|but|only|hold|later|ask|discuss|cancel|refuse\p{L}*|deny|denied)(?![\p{L}\d])/iu
-
-function answersTheDowngradeWait(words: string): boolean {
-  const answer = ANSWER_ON_A_DOWNGRADE_WAIT.exec(words.trim())?.[1]
-  return answer !== undefined && !answer.includes(NAMED_ALLOWANCE) && !REFUSING_WORD.test(answer)
+  return allowing.some(words => OWNER_ANSWER_ALLOWING_A_DOWNGRADE.test(words.trim())) || downgrades.every(witness => allowing.some(words => namesTheWitness(words, witness, cardId, admitted) || phraseNamesCard(words, GENERAL_DOWNGRADE_ALLOWANCE, cardId)))
 }
 
 function namesTheWitness(line: string, witness: string, cardId: number, admitted: readonly string[]): boolean {
