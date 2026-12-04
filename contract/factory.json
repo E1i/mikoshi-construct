@@ -6634,6 +6634,7 @@
       },
       "scripts/ports/identifier-shapes.ts": {
         "constants": [
+          "BACKFILL_SOURCE",
           "MAIN_BRANCH"
         ],
         "functions": {
