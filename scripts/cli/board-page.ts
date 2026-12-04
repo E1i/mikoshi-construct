@@ -9,13 +9,14 @@ import type { LayerMap } from '../core/layer-map.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessRecordOnHead, WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
+import type { MikoGauges } from './board-page/miko-panel.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
 import type { DialogPart, Viewing } from './board-page/sections.js'
 import type { AgentWords, EddiesLimits, EventSlices, Gauges, SessionView } from './board-page/session-card.js'
 import type { BoardWarning, SessionContext } from './board-warnings.js'
 import type { CardChain } from './card-chain.js'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -47,6 +48,7 @@ import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness
 import { currentDecisions } from '../policy/decisions/index.js'
 import { GREEN, RED, UNCHECKED } from '../policy/policy.js'
 import { BusRead } from '../ports/bus-read.js'
+import { promptTokens } from '../ports/client/claude/adapter.js'
 import { ghApi } from '../ports/github.js'
 import { cardSizeIn } from '../ports/session.js'
 import { cardSessionOf, expectedMinutes, roundSamples, shapeOf } from '../supervisor/expected-time.js'
@@ -55,7 +57,7 @@ import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { busFresh, busPanel, pulseAgeMs } from './board-page/bus-panel.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
-import { mikoBay, mikoPanel } from './board-page/miko-panel.js'
+import { HandoffTokens, mikoBay, mikoPanel } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
@@ -89,7 +91,7 @@ export interface CardDetail {
   runs: RunsReading | null
 }
 
-export interface Handoff { file: string, text: string | null }
+export interface Handoff { file: string, text: string | null, mtimeMs?: number }
 
 export interface MachineLoad {
   load: number
@@ -111,6 +113,7 @@ export interface BoardPage {
   details: Map<number, CardDetail>
   decisions: ReturnType<typeof currentDecisions>
   handoff: Handoff
+  handoffTokens?: number | null
   repository: string | null
   tickMs: number | null
   warnings: BoardWarning[]
@@ -220,7 +223,7 @@ export function readRepositoryUrl(file: string = PACKAGE_FILE): string | null {
 
 export function readHandoff(file: string = HANDOFF_FILE): Handoff {
   try {
-    return { file, text: readFileSync(file, 'utf8') }
+    return { file, mtimeMs: statSync(file).mtimeMs, text: readFileSync(file, 'utf8') }
   }
   catch {
     return { file, text: null }
@@ -335,9 +338,14 @@ function tileDialog(service: BusService, page: BoardPage): string | null {
   return card !== undefined && page.details.has(Number(card)) ? cardDialog(Number(card)) : null
 }
 
-function barsOf(service: BusService, page: BoardPage): string {
+function gaugeBars(service: BusService, page: BoardPage): MikoGauges {
   const gauges = gaugesOf(service, page)
-  return gauges == null ? '' : contextBar(service, gauges, page.limits, page.facts) + eddiesBar('spent', gauges.spent, page.limits.sessionSpend, page.limits.sessionSpend, page.limits.warnRatio)
+  return gauges == null ? { ctx: '', spent: '' } : { ctx: contextBar(service, gauges, page.limits, page.facts), spent: eddiesBar('spent', gauges.spent, page.limits.sessionSpend, page.limits.sessionSpend, page.limits.warnRatio) }
+}
+
+function barsOf(service: BusService, page: BoardPage): string {
+  const { ctx, spent } = gaugeBars(service, page)
+  return ctx + spent
 }
 
 function serviceTile(service: BusService, page: BoardPage): string {
@@ -353,10 +361,10 @@ function lineTile(role: string, line: string): string {
 
 function mikoStrip(page: BoardPage, { facts } = page): string {
   const windows = facts.services.filter(service => service.role === WINDOW_ROLE)
-  const words = { role: LORE.boardWindowRole, name: LORE.boardWindowName, plainTitle: WINDOW_PLAIN_TITLE }
+  const words = { role: LORE.boardWindowRole, name: LORE.boardWindowName, plainTitle: WINDOW_PLAIN_TITLE, tree: LORE.boardMikoTree }
   const handoff = page.handoff.text
-  const presence = { model: modelLabel(page.windowGauges?.model), core: facts.window?.core ?? null, status: handoff === null ? null : statusLineOf(handoff)?.status ?? null, handoffBytes: handoff === null ? null : new TextEncoder().encode(handoff).length, skills: facts.window?.skills ?? [], crawlers: facts.window?.crawlers ?? [] }
-  return mikoPanel({ windows, bars: service => barsOf(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE) })
+  const presence = { model: modelLabel(page.windowGauges?.model), core: facts.window?.core ?? null, status: handoff === null ? null : statusLineOf(handoff)?.status ?? null, handoffBytes: handoff === null ? null : new TextEncoder().encode(handoff).length, handoffTokens: page.handoffTokens ?? null, shard: facts.window?.shard ?? null, skills: facts.window?.skills ?? [], crawlers: facts.window?.crawlers ?? [] }
+  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE) })
 }
 
 function liveAttribute(facts: BusFacts): string {
@@ -980,8 +988,9 @@ function contextWarnings(contexts: readonly SessionContext[], limits: EddiesLimi
   return contexts.flatMap(session => boardWarnings({ ...quiet, ...(session.who === WINDOW_ROLE ? limits : cardLineOf(limits, session.who, facts)), contexts: [session] }))
 }
 
-function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute()): BoardPage {
+function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute(), tokens: HandoffTokens = new HandoffTokens(promptTokens)): BoardPage {
   const all = BUS_CONTRACT.withArchivedCards(overheadBusFacts(db, now), db)
+  const handoff = readHandoff(handoffFile)
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
   const liveness = factoryLiveness(busPath, now.getTime(), BOARD_BUS.readOnly).state
   const sources: GaugeSources = { windowGauges: projectedWindowGauges(db) }
@@ -1010,7 +1019,8 @@ function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: 
     details: cardDetails(db, facts, kept),
     sessions: sessionViewsOf(db, facts),
     decisions: currentDecisions(db),
-    handoff: readHandoff(handoffFile),
+    handoff,
+    handoffTokens: tokens.of(handoff),
     repository: readRepositoryUrl(),
     tickMs,
     snapshot: readSnapshot(snapshotFileOf(path.dirname(busPath))),
@@ -1119,7 +1129,7 @@ export function boardProjection(db: DatabaseSync, busPath: string, tickMs: numbe
   const [dir, file, dataFile] = [path.dirname(busPath), path.join(path.dirname(busPath), BOARD_FILE), path.join(path.dirname(busPath), BOARD_DATA_FILE)]
   const [shell, whole] = [new LastValue(existsSync(file) ? readFileSync(file, 'utf8') : null), new LastValue(null)]
   const writing = { write: (to: string, text: string) => writeBoardPage(to, text, files), remove: files.remove, list: files.list }
-  const [cursor, cards, sections, dialogFiles] = [new BuildCursor(db, viewing), new CardCache<CardDetail>(), new SectionWriter(dir, writing), new SectionWriter(dir, writing, DIALOG_SCRIPTS)]
+  const [cursor, cards, sections, dialogFiles, tokens] = [new BuildCursor(db, viewing), new CardCache<CardDetail>(), new SectionWriter(dir, writing), new SectionWriter(dir, writing, DIALOG_SCRIPTS), new HandoffTokens(promptTokens)]
   let stamp: Omit<BoardData, 'written' | 'slots'> = { tickMs, pulse: null, waits: [], filters: [], alarms: [], hashes: {}, dialogs: {} }
   return {
     file,
@@ -1128,7 +1138,7 @@ export function boardProjection(db: DatabaseSync, busPath: string, tickMs: numbe
       try {
         const plan = cursor.plan(now.getTime())
         if (plan.kind !== 'none') {
-          const page = boardPageOf(db, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan))
+          const page = boardPageOf(db, busPath, now, handoffFile, tickMs, main, EDDIES_FILE, true, cards.detailOf(plan), cards.stallsOf(plan), tokens)
           const made = new Map<number, string>()
           const marks = dialogFiles.write(new Map(dialogParts(page, cards.dialogOf(plan, [...page.details.keys()]), made)))
           const data = boardData(page)

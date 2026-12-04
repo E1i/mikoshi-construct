@@ -3,7 +3,7 @@
   const dialog = document.getElementById(names.drill)
   const content = document.getElementById(names.drillContent)
   const scroller = document.getElementById(names.backlogScroll)
-  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, waitsTab: '' }
+  const view = { filter: '', scroll: 0, open: null, agents: {}, folds: {}, trees: {}, waitsTab: '' }
   let written = document.body.dataset.written
   let period = Number(document.body.dataset.tickMs)
   let due = null
@@ -31,6 +31,8 @@
       view.agents = stored.agents
     if (stored.folds !== null && typeof stored.folds === 'object')
       view.folds = stored.folds
+    if (stored.trees !== null && typeof stored.trees === 'object')
+      view.trees = stored.trees
     if (typeof stored.waitsTab === 'string')
       view.waitsTab = stored.waitsTab
   }
@@ -122,6 +124,21 @@
         button.setAttribute('aria-expanded', view.folds[task] ? 'true' : 'false')
     })
   }
+  const stampTrees = () => {
+    document.querySelectorAll('details[data-tree]').forEach((node) => {
+      const key = node.dataset && node.dataset.tree
+      if (key && Object.hasOwn(view.trees, key) && node.open !== view.trees[key])
+        node.open = view.trees[key]
+    })
+  }
+  document.addEventListener('toggle', (event) => {
+    const node = event.target
+    const key = node && node.dataset && node.dataset.tree
+    if (!key || view.trees[key] === node.open)
+      return
+    view.trees[key] = node.open
+    save()
+  }, true)
   const toggleFold = (task) => {
     if (view.folds[task])
       delete view.folds[task]
@@ -248,7 +265,7 @@
       toggleAgents(line)
       return
     }
-    if (event.target.closest && event.target.closest('[data-agents-list]'))
+    if (event.target.closest && (event.target.closest('[data-agents-list]') || event.target.closest('summary')))
       return
     const hit = event.target.closest && event.target.closest('[data-open]')
     if (hit)
@@ -571,6 +588,7 @@
       icon.setAttribute('href', board.alarms.length > 0 ? names.icon.alarm : names.icon.calm)
     stampAgents()
     stampFolds()
+    stampTrees()
     stampWaits()
     showDaemon()
     countLoad()
@@ -740,6 +758,7 @@
     }, delay)
   }
   stampFolds()
+  stampTrees()
   stampWaits()
   countLoad()
   if (shell)

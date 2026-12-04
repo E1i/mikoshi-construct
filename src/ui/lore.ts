@@ -18,6 +18,42 @@ export interface Notice {
   next: string
 }
 
+interface MikoTreeLore {
+  where: string
+  window: string
+  shard: string
+  ctx: string
+  spent: string
+  skills: string
+  task: string
+  crawlers: string
+  handoff: string
+  tokens: (count: string) => string
+  ends: string
+  left: (span: string) => string
+  noHandoff: string
+  noShard: string
+  noShardLine: string
+  noSkills: string
+  liveCrawlers: (count: number) => string
+  flatlined: string
+}
+
+const MIKO_TREE_KEYS = {
+  where: 'where',
+  window: 'window',
+  shard: 'shard',
+  ctx: 'ctx',
+  spent: 'spent',
+  skills: 'skills',
+  task: 'task',
+  crawlers: 'CRAWLERS',
+  handoff: 'handoff',
+  tokens: (count: string) => `${count} tok`,
+  ends: 'ends',
+  left: (span: string) => `${span} left`,
+}
+
 export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   expectNoneRaisedBy: (short: number, label: string) => string
   expectRoleForecast: (role: string, tokens: string, minutes: string, band: string, n: number) => string
@@ -403,6 +439,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   boardCardNoBlocker: string
   boardMikoChip: string
   boardMikoWhere: (hijacked: boolean, path: string) => string
+  boardMikoTree: MikoTreeLore
   boardDaemonsHead: { title: string, installed: (count: number) => string, loaded: (count: number) => string }
   boardDaemonState: (loaded: boolean) => string
   boardBusRestarting: (sha: string | null, elapsed: string) => string
@@ -910,6 +947,7 @@ export const LORE: Lore = {
   ...BOARD_TABS_LORE,
   boardMikoChip: 'HIJACK',
   boardMikoWhere: (hijacked: boolean, path: string) => `${hijacked ? 'breached' : 'own repo'} ${path}`,
+  boardMikoTree: { ...MIKO_TREE_KEYS, noHandoff: 'NONE', noShard: 'NO SHARD', noShardLine: 'every merge outside the shard waits on you', noSkills: 'none loaded', liveCrawlers: (count: number) => `LIVE · ${count}`, flatlined: 'FLATLINED' },
 }
 
 export const PLAIN_LORE: Lore = {
@@ -1325,4 +1363,5 @@ export const PLAIN_LORE: Lore = {
   ...BOARD_TABS_LORE,
   boardMikoChip: 'ATTACHED',
   boardMikoWhere: (hijacked: boolean, path: string) => `${hijacked ? 'attached to' : 'own repo'} ${path}`,
+  boardMikoTree: { ...MIKO_TREE_KEYS, noHandoff: 'NONE', noShard: 'NO SHARD', noShardLine: 'every merge outside the shard waits for the owner', noSkills: 'none loaded', liveCrawlers: (count: number) => `LIVE · ${count}`, flatlined: 'NO SUBAGENTS' },
 }
