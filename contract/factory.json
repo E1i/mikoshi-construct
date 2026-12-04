@@ -5792,6 +5792,16 @@
         "reexports": [],
         "types": {}
       },
+      "src/commands/intake/downgrade-answer.ts": {
+        "constants": [
+          "ASKED_SEPARATOR"
+        ],
+        "functions": {
+          "ownerAnswerOnADowngrade": "(waitId: string, asked: readonly string[], answer: string): DowngradeAnswer"
+        },
+        "reexports": [],
+        "types": {}
+      },
       "src/commands/intake/draft.ts": {
         "constants": [],
         "functions": {

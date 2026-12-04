@@ -1,4 +1,4 @@
-import type { OwnerWords } from '../../scripts/policy/decisions/decisions.js'
+import type { DecisionsPort, OwnerWords } from '../../scripts/policy/decisions/decisions.js'
 import type { CardEvent } from '../../src/card/grammar.js'
 import type { AdmitResult } from '../../src/commands/intake/admit.js'
 import type { RecordedIntake } from '../../src/commands/intake/index.js'
@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_WAITING } from '../../scripts/core/events.js'
-import { InMemoryDecisions } from '../../scripts/policy/decisions/decisions.js'
+import { decisionsOfProjection, InMemoryDecisions, WRITER_MARKER } from '../../scripts/policy/decisions/decisions.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
+import { ownerAnswerOnADowngrade } from '../../src/commands/intake/downgrade-answer.js'
 
 const NOW = new Date('2026-12-05T09:00:00.000Z')
 const CARD = 80
@@ -52,17 +53,17 @@ function amendThatLowersTheWitness(): Amend {
 
 const ASKED = `разрешить понижение свидетеля #${CARD} W1`
 const WAIT = 'W16590802'
-const CONSENTING = new Set([OWNER_PROSE, 'да', 'Fine, W1 is the launch-node test now.', 'go ahead'])
+const CONSENTING = [OWNER_PROSE, 'да', 'Да, можно', 'go ahead']
+const NOT_CONSENTING = ['нет', 'never', 'reject', 'отказ', 'против', 'no, keep the witness', 'да, но не сейчас', 'yes, but wait for #2494', 'да, только W1', 'обсудим', 'ок, W1 остаётся', 'да, сохранить W1', 'ok, decline', 'accept nothing', 'yes, W1 stays as it is', 'Fine, W1 is the launch-node test now.', 'W1 = the two launch-node tests; e2e is its own card']
 
-function ownerAnswerOnADowngrade(waitId: string, asked: readonly string[], words: string): string {
-  return CONSENTING.has(words) ? `${waitId}: ${asked.join('; ')} — the owner's words: ${words}` : `${waitId}: ${words} — the downgrade is not allowed, kept as asked: ${asked.join('; ')}`
+function answered(asked: string, words: string): string {
+  return ownerAnswerOnADowngrade(WAIT, [asked], words).words
 }
 
 interface Admitted { result: AdmitResult, asked: number }
 
-function admitWith(amend: Amend, words: readonly string[], bound: Pick<OwnerWords, 'cards' | 'written'> = { cards: [CARD], written: true }): Admitted {
+function admitWith(amend: Amend, words: readonly string[], bound: Pick<OwnerWords, 'cards' | 'written'> = { cards: [CARD], written: true }, decisions: DecisionsPort = new InMemoryDecisions(words.map((each, index): OwnerWords => ({ decisionId: index + 1, words: each, ...bound })))): Admitted {
   const recorded: RecordedIntake = { card: LINE, bodySha: undefined, ts: NOW.toISOString(), confirmation: 'none', source: 'admit', text: amend.admitted }
-  const decisions = new InMemoryDecisions(words.map((each, index): OwnerWords => ({ decisionId: index + 1, words: each, ...bound })))
   const seen: CardEvent[] = []
   const result = runAdmit({ file: amend.file, dir: amend.repo, dryRun: false, autoConfirm: true, parkingRoot: amend.parking, admissions: cardId => cardId === CARD ? recorded : null, decisions, events: event => seen.push(event) }, () => NOW)
   return { result, asked: seen.filter(event => event.type === CARD_WAITING).length }
@@ -73,24 +74,34 @@ describe('construct intake --admit takes the owner answer recorded on a downgrad
     expect(admitWith(amendThatLowersTheWitness(), [])).toMatchObject({ result: { status: 'ownerWait', downgrades: [ACCEPTANCE] }, asked: 1 })
   })
 
-  it.each([...CONSENTING])('a consenting owner answer in the owner\'s own words (%s) lets the amend through without the literal phrase', (words) => {
-    expect(admitWith(amendThatLowersTheWitness(), [ownerAnswerOnADowngrade(WAIT, [ASKED], words)]).result.status).not.toBe('ownerWait')
+  it.each(CONSENTING)('a consenting owner answer in the owner\'s own words (%s) lets the amend through without the literal phrase', (words) => {
+    expect(admitWith(amendThatLowersTheWitness(), [answered(ASKED, words)]).result.status).not.toBe('ownerWait')
   })
 
-  it.each(['нет', 'never', 'reject', 'отказ', 'против', 'no, keep the witness', 'да, но не сейчас', 'yes, but wait for #2494', 'да, только W1', 'обсудим'])('an answer that does not consent (%s) lets nothing through and is not asked again while it is in force', (words) => {
-    expect(admitWith(amendThatLowersTheWitness(), [ownerAnswerOnADowngrade(WAIT, [ASKED], words)])).toMatchObject({ result: { status: 'ownerWait' }, asked: 0 })
+  it.each(NOT_CONSENTING)('an answer that does not consent (%s) lets nothing through and is not asked again while it is in force', (words) => {
+    expect(admitWith(amendThatLowersTheWitness(), [answered(ASKED, words)])).toMatchObject({ result: { status: 'ownerWait' }, asked: 0 })
   })
 
-  it('once the no is no longer in force the same downgrade is asked again', () => {
-    expect(admitWith(amendThatLowersTheWitness(), []).asked).toBe(1)
+  it.each([['past its term', ' · until 2026-12-01T00:00Z'], ['superseded', ' · superseded-by D-2']])('once the no is no longer in force (%s) the same downgrade is asked again', (_, retired) => {
+    const kept = answered(ASKED, 'нет')
+    const decisions = `- D-1 · 2026-11-30 — [owner] ${kept} · card #${CARD}${retired} · ${WRITER_MARKER}\n`
+    expect(admitWith(amendThatLowersTheWitness(), [kept]).asked).toBe(0)
+    expect(admitWith(amendThatLowersTheWitness(), [], undefined, decisionsOfProjection(decisions, NOW)).asked).toBe(1)
+    expect(admitWith(amendThatLowersTheWitness(), [], undefined, decisionsOfProjection(decisions.replace(retired, ''), NOW)).asked).toBe(0)
+  })
+
+  it('an answer that names the card and the witness lets that one through and keeps the other asked', () => {
+    const both = ownerAnswerOnADowngrade(WAIT, [ASKED, `разрешить понижение свидетеля #${CARD} W2`], `take the launch-node test as W1 of #${CARD}`)
+    expect(both).toMatchObject({ allowed: [ASKED], kept: [`разрешить понижение свидетеля #${CARD} W2`] })
+    expect(admitWith(amendThatLowersTheWitness(), [both.words]).result.status).not.toBe('ownerWait')
   })
 
   it('a no to another witness does not hide this downgrade: it is asked', () => {
-    expect(admitWith(amendThatLowersTheWitness(), [ownerAnswerOnADowngrade(WAIT, [`разрешить понижение свидетеля #${CARD} W2`], 'нет')]).asked).toBe(1)
+    expect(admitWith(amendThatLowersTheWitness(), [answered(`разрешить понижение свидетеля #${CARD} W2`, 'нет')]).asked).toBe(1)
   })
 
   it('a yes to a wait that asked another witness does not allow this one', () => {
-    expect(admitWith(amendThatLowersTheWitness(), [ownerAnswerOnADowngrade(WAIT, [`разрешить понижение свидетеля #${CARD} W2`], OWNER_PROSE)]).result.status).toBe('ownerWait')
+    expect(admitWith(amendThatLowersTheWitness(), [answered(`разрешить понижение свидетеля #${CARD} W2`, OWNER_PROSE)]).result.status).toBe('ownerWait')
   })
 
   it('free words that only look like an answer to a wait allow nothing', () => {
@@ -98,7 +109,7 @@ describe('construct intake --admit takes the owner answer recorded on a downgrad
   })
 
   it('an answer bound to another card, or not written by the owner, allows nothing', () => {
-    expect(admitWith(amendThatLowersTheWitness(), [ownerAnswerOnADowngrade(WAIT, [ASKED], OWNER_PROSE)], { cards: [CARD + 1], written: true }).result.status).toBe('ownerWait')
-    expect(admitWith(amendThatLowersTheWitness(), [ownerAnswerOnADowngrade(WAIT, [ASKED], OWNER_PROSE)], { cards: [CARD], written: false }).result.status).toBe('ownerWait')
+    expect(admitWith(amendThatLowersTheWitness(), [answered(ASKED, OWNER_PROSE)], { cards: [CARD + 1], written: true }).result.status).toBe('ownerWait')
+    expect(admitWith(amendThatLowersTheWitness(), [answered(ASKED, OWNER_PROSE)], { cards: [CARD], written: false }).result.status).toBe('ownerWait')
   })
 })

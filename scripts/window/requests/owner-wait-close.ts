@@ -1,7 +1,7 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
 import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
-import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, appendEvent, BOARD_ALARM, cardBodyShaOfCard, closeOwnerWait, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, inTransaction, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerWordAwaited, QUEUE_ACTOR, queueTask, queueTaskWithin, reviewInputOf, SHARD_DECIDED, stopKindOf } from './reach.js'
+import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, appendEvent, ASKED_SEPARATOR, BOARD_ALARM, cardBodyShaOfCard, closeOwnerWait, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, inTransaction, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerAnswerOnADowngrade, ownerWordAwaited, QUEUE_ACTOR, queueTask, queueTaskWithin, reviewInputOf, SHARD_DECIDED, stopKindOf } from './reach.js'
 import { flagsOf, liveTaskOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
 
 interface WaitToClose {
@@ -103,19 +103,15 @@ interface Answered {
 
 const NOTHING_AFTER = (): string => ''
 const DOWNGRADE_WAIT_ID = /^W\d+$/
-const ASKED_SEPARATOR = '; '
-const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
-const KEPT_AS_ASKED = ' — the downgrade is not allowed, kept as asked: '
-const CONSENT_FIRST = /^[^\p{L}]*(?:да|ага|угу|можно|ок|окей|хорошо|разрешаю|разрешено|согласен|согласна|принять|принимаю|принято|понижай|понижайте|давай|yes|yep|yeah|ok|okay|sure|fine|allow|allowed|approve|approved|accept|accepted|agreed|go\s+ahead|lgtm)(?![\p{L}\d])/iu
-const HEDGE = /(?<![\p{L}\d])(?:нет|не|ни|нельзя|но|только|позже|против|отказ\p{L}*|остав\p{L}*|подожд\p{L}*|отмен\p{L}*|отлож\p{L}*|обсуд\p{L}*|спрос\p{L}*|no|not|nope|never|don['’]?t|won['’]?t|keep|leave|skip|wait|but|only|hold|later|ask|discuss|cancel|reject\p{L}*|refus\p{L}*|den\p{L}*)(?![\p{L}\d])/iu
-
-function consentsToTheDowngrade(answer: string): boolean {
-  return CONSENT_FIRST.test(answer.trim()) && !HEDGE.test(answer)
+function downgradeReading(cardId: number, allowed: readonly string[], kept: readonly string[]): string {
+  const allows = allowed.length > 0 ? `read as allowing ${allowed.join(ASKED_SEPARATOR)}` : ''
+  const keeps = kept.length > 0 ? `read as not allowing ${kept.join(ASKED_SEPARATOR)}: only a plain consent, or words that name the card #${cardId} and the witness id, allow a witness downgrade, and intake does not ask it again while this answer is in force` : ''
+  return [allows, keeps].filter(line => line !== '').join('; ')
 }
 
-function ownerAnswerOnADowngrade(waitId: string, asked: readonly string[], answer: string): string {
-  const allowances = asked.join(ASKED_SEPARATOR)
-  return consentsToTheDowngrade(answer) ? `${waitId}: ${allowances}${OWNER_WORDS_BESIDE}${answer}` : `${waitId}: ${answer}${KEPT_AS_ASKED}${allowances}`
+function downgradeAnswered(context: RequestContext, at: Answered, asked: readonly string[]): string {
+  const read = ownerAnswerOnADowngrade(at.id, asked, at.answer)
+  return `${downgradeReading(at.cardId, read.allowed, read.kept)}; ${bindingWordsToTheCard(context, at.cardId, read.words).line}`
 }
 
 function downgradeAskedBy(context: RequestContext, id: string, cardId: number): readonly string[] | null {
@@ -142,7 +138,7 @@ function todaysAnswer(context: RequestContext, at: Answered): string {
   if (at.wait.need === MERGE_NEED)
     return answerRoundOnARefusedMerge(context, at.id, at.cardId, at.wait.pr, at.answer)
   if (at.asked !== null)
-    return bindingWordsToTheCard(context, at.cardId, ownerAnswerOnADowngrade(at.id, at.asked, at.answer)).line
+    return downgradeAnswered(context, at, at.asked)
   return WAITS_A_DECISION_ANSWERS.has(at.wait.need) ? boundToTheCard(context, at.id, at.cardId, at.answer) : ''
 }
 
@@ -199,6 +195,8 @@ function launchMove(context: RequestContext, at: Answered): Move {
 }
 
 function moveOf(context: RequestContext, at: Answered): Move | Binding {
+  if (at.asked !== null)
+    return noActionMove(context, at, '')
   switch (ownerActionOf(at.answer)) {
     case 'merge':
       return mergeMove(context, at)

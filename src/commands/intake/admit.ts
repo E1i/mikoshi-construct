@@ -29,7 +29,7 @@ import { findsNoTest, namedAbsentOutside, namedPaths, withinScope } from '../tes
 import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
 import { TEST_NAME_ARGUMENT } from './command-word.js'
 import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
-import { allowancesRecorded, keepsTheDowngradeAsked, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
+import { allowancesRecorded, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
 import { withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
 import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
@@ -340,7 +340,7 @@ function writtenByTheOwner(decisions: DecisionsPort): OwnerWords[] {
 }
 
 export function ownerAllowed(decisions: DecisionsPort, cardId: number, downgrades: readonly string[], admitted: readonly string[]): boolean {
-  const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId) && !keepsTheDowngradeAsked(decision.words)).map(decision => allowancesRecorded(decision.words))
+  const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId)).map(decision => allowancesRecorded(decision.words))
   return downgrades.every(witness => allowing.some(words => namesTheWitness(words, witness, cardId, admitted) || phraseNamesCard(words, GENERAL_DOWNGRADE_ALLOWANCE, cardId)))
 }
 

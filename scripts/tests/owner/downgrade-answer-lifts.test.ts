@@ -268,23 +268,42 @@ describe('an owner answer to a witness-downgrade wait', () => {
     expect(ownerAnsweredTheDowngrade(new BusDecisions(at.bench.db).inForce(), CARD, [downgradeAction(CARD, WITNESS, BOTH_ADMITTED), downgradeAction(CARD, OTHER_WITNESS, BOTH_ADMITTED)])).toBe(false)
   })
 
-  it.each(['reject', 'отказ', 'против', 'нет', 'yes, but wait for #2494', 'да, только W1', 'keep it'])('an answer on the downgrade wait that does not consent (%s) allows nothing and is kept as the answer', (words) => {
+  it.each(['reject', 'отказ', 'против', 'нет', 'yes, but wait for #2494', 'да, только W1', 'keep it', 'ок, W1 остаётся', 'accept nothing', 'Fine, W1 is the launch-node test now.', 'W1 = the two launch-node tests; e2e is its own card'])('an answer on the downgrade wait that does not consent (%s) allows nothing, is kept as the answer and says how it was read', (words) => {
     const at = room()
     const wait = downgradeWait(at)
 
-    expect(ownerCloses(at, wait, words).kind).toBe('done')
+    const outcome = ownerCloses(at, wait, words)
+    expect(outcome.kind).toBe('done')
+    expect(outcome.detail).toContain(`read as not allowing ${downgradeAction(CARD, WITNESS, ADMITTED)}`)
 
     expect(allowed(at)).toBe(false)
     expect(ownerAnsweredTheDowngrade(new BusDecisions(at.bench.db).inForce(), CARD, [downgradeAction(CARD, WITNESS, ADMITTED)])).toBe(true)
   })
 
-  it.each(['Fine, W1 is the launch-node test now.', 'Да, можно', 'go ahead', 'принять как есть'])('a consenting answer on the downgrade wait in the owner\'s own words (%s) allows it', (words) => {
+  it.each(['Да, можно', 'go ahead', `W1 of #${CARD} is the launch-node test now`])('a plain consent, or words naming the card and the witness (%s), allow it and say so', (words) => {
     const at = room()
     const wait = downgradeWait(at)
 
-    expect(ownerCloses(at, wait, words).kind).toBe('done')
+    const outcome = ownerCloses(at, wait, words)
+    expect(outcome.kind).toBe('done')
+    expect(outcome.detail).toContain(`read as allowing ${downgradeAction(CARD, WITNESS, ADMITTED)}`)
 
     expect(allowed(at)).toBe(true)
+  })
+
+  it.each(['continue with the launch-node test as W1', 'answer: keep W1', 'launch it again'])('an answer on the downgrade wait that starts with a node word (%s) is still the downgrade answer: recorded, no other node queued', (words) => {
+    const at = room()
+    admittedCard(at)
+    const wait = downgradeWait(at)
+
+    const outcome = ownerCloses(at, wait, words)
+
+    expect(outcome.kind).toBe('done')
+    expect(outcome.detail).not.toContain('names no PR')
+    expect(outcome.detail).not.toContain('launch task')
+    expect((at.bench.db.prepare(`SELECT count(*) AS n FROM tasks WHERE queue = 'launch' AND card_id = ?`).get(CARD) as { n: number }).n).toBe(0)
+    expect(ownerAnsweredTheDowngrade(new BusDecisions(at.bench.db).inForce(), CARD, [downgradeAction(CARD, WITNESS, ADMITTED)])).toBe(true)
+    expect(allowed(at)).toBe(false)
   })
 
   it('an owner answer to another wait of a card with an open downgrade wait still raises the dead end and allows nothing', () => {
