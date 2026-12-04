@@ -53,7 +53,14 @@ const HELD_CARD_ROOTS = [
   { file: 'scripts/supervisor/composition.ts', root: 'export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {' },
 ]
 const BINDS_EVERY_EVENT_CARD = 'cardIdsInEvents: () => cardIdsInEvents(db)'
+const EVERY_EVENT_CARD = '() => cardIdsInEvents(db)'
+const EVENT_CARD_BINDING = /\bcardIdsInEvents:([^,}]*)[,}]/g
+const EVENTS_QUERY_IMPORT = /import\s*\{[^}]*\bcardIdsInEvents\b[^}]*\}\s*from\s*'\.\.\/core\/events-query\.js'/
 const FUNCTION_END = '\n}\n'
+
+function eventCardBindingsOf(body: string): string[] {
+  return [...body.matchAll(EVENT_CARD_BINDING)].map(match => match[1]!.trim())
+}
 
 function bodyOf(source: string, root: string): string {
   const start = source.indexOf(root)
@@ -70,9 +77,22 @@ describe('the roots bind the cards held only in events to the bus', () => {
     expect(bodyOf(sample, 'function missing(')).toBe('')
   })
 
+  it('the binding reader returns the whole bound value, so a narrowed list differs from every event card', () => {
+    const narrowings = [
+      `busHeldCards(db, { cardIdsInEvents: () => cardIdsInEvents(db).slice(1) })`,
+      `busHeldCards(db, { cards: reads, cardIdsInEvents: () => cardIdsInEvents(db).filter(() => false) })`,
+      `busHeldCards(db, { cardIdsInEvents: () => [] })`,
+    ]
+    for (const narrowed of narrowings)
+      expect(eventCardBindingsOf(narrowed)).not.toEqual([EVERY_EVENT_CARD])
+    expect(eventCardBindingsOf(`busHeldCards(db, { cards: reads, cardIdsInEvents: () => cardIdsInEvents(db) })`)).toEqual([EVERY_EVENT_CARD])
+  })
+
   it.each(HELD_CARD_ROOTS)('$file binds cardIdsInEvents to every card id the events hold', ({ file, root }) => {
-    const body = bodyOf(readFileSync(path.join(ROOT, file), 'utf8'), root)
+    const source = readFileSync(path.join(ROOT, file), 'utf8')
+    const body = bodyOf(source, root)
     expect(body).toContain('busHeldCards(db, {')
-    expect(body).toContain(BINDS_EVERY_EVENT_CARD)
+    expect(eventCardBindingsOf(body)).toEqual([EVERY_EVENT_CARD])
+    expect(source).toMatch(EVENTS_QUERY_IMPORT)
   })
 })
