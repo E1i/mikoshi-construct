@@ -76,6 +76,22 @@ describe('the DAEMONS tree', () => {
     expect(PLAIN_LORE.boardDaemonPane.count(3)).toBe('3 mutations')
   })
 
+  it('a closed node shows the [+] fold mark and an open one the [-] mark, so the open head reads [-] and a folded row [+]', () => {
+    const html = treeOf(['browser-lab'])
+    expect(html).toContain('<div class="miko-daemons dtree bevel"><details open><summary class="daemons-head">')
+    expect(rowOf(html, 'MCP_DEVKIT').startsWith('<li class="daemon-row"><details><summary class="dsum"')).toBe(true)
+    expect(ruleOf('.dtree summary::before')).toContain('content: "[+]";')
+    expect(ruleOf('.dtree details[open] > summary::before')).toBe('\n.dtree details[open] > summary::before { content: "[-]"; }')
+  })
+
+  it('a sleeping row draws its tag in the off colour and its name dimmed, a loaded one its tag lit and its name in full ink', () => {
+    const tag = ruleOf('.tagd')
+    expect(tag).toMatch(/^\n\.tagd \{[^&]*background: var\(--led-on\);/)
+    expect(tag).toContain('&[data-state="sleep"] { background: var(--daemon-off); }')
+    expect(ruleOf('.dsum .nm')).toContain('color: var(--daemon-ink);')
+    expect(ruleOf('.dsum[data-state="sleep"] .nm')).toBe('\n.dsum[data-state="sleep"] .nm { color: var(--daemon-ink-off); }')
+  })
+
   it('the tree draws in the mockup colours and adds none of its own', () => {
     const start = STYLE.indexOf('.miko-daemons {')
     const end = STYLE.indexOf('.why {')
