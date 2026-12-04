@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 
 export const MAIN_BRANCH = 'main'
+export const BACKFILL_SOURCE = 'backfill'
 
 const FULL_SHA = /^[0-9a-f]{40}$/
 const LEADING_NUMBER = /^#?(\d+)(?!\d)/
