@@ -403,10 +403,10 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   boardCardNoBlocker: string
   boardMikoChip: string
   boardMikoWhere: (hijacked: boolean, path: string) => string
-  boardDaemonsHead: { title: string, installed: (count: number) => string }
+  boardDaemonsHead: { title: string, installed: (count: number) => string, loaded: (count: number) => string }
   boardDaemonState: (loaded: boolean) => string
   boardBusRestarting: (sha: string | null, elapsed: string) => string
-  boardDaemonPane: { mutations: (count: number) => string, noDescription: string }
+  boardDaemonPane: { mutations: (count: number) => string, count: (count: number) => string, noDescription: string }
   boardDaemonsUnread: (reader: string, loadedIn: string) => string
 }
 
@@ -492,10 +492,10 @@ const BOARD_TABS_LORE = {
   boardCardBlockedBy: (cards: string[]) => `blocked by ${cards.join(', ')}`,
   boardCardWaitsOn: (reason: string) => `waits: ${reason}`,
   boardCardNoBlocker: 'no blocker recorded',
-  boardDaemonsHead: { title: 'DAEMONS', installed: (count: number) => `INSTALLED \u00B7 ${count}` },
+  boardDaemonsHead: { title: 'DAEMONS', installed: (count: number) => `INSTALLED \u00B7 ${count}`, loaded: (count: number) => `${count} LOADED` },
   boardDaemonState: (loaded: boolean) => loaded ? 'LOADED' : 'SLEEPING',
   boardBusRestarting: (sha: string | null, elapsed: string) => `RESTARTING · new main ${sha ?? '—'} · ${elapsed}`,
-  boardDaemonPane: { mutations: (count: number) => `MUTATIONS \u00B7 ${count}`, noDescription: 'no description' },
+  boardDaemonPane: { mutations: (count: number) => `MUTATIONS \u00B7 ${count}`, count: (count: number) => `${count} ${count === 1 ? 'mutation' : 'mutations'}`, noDescription: 'no description' },
   boardDaemonsUnread: (reader: string, loadedIn: string) => `no daemon in the catalog yet \u00B7 ${reader} reads it \u00B7 LOADED is observed in ${loadedIn}`,
 } satisfies Partial<Lore>
 
