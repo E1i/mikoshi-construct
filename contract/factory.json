@@ -5211,7 +5211,9 @@
       "scripts/supervisor/derive-queues.ts": 1,
       "scripts/window/plan-folds.ts": 5
     },
-    "ci-reading": {},
+    "ci-reading": {
+      "scripts/window/card-overhead.ts": 1
+    },
     "generated-files": {},
     "git": {},
     "handoff-status": {
