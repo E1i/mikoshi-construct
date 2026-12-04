@@ -628,6 +628,7 @@
     "scripts/tests/bus/touches-follow-one-rule.test.ts",
     "scripts/tests/bus/touchesfollow.test.ts",
     "scripts/tests/bus/tree-origin.test.ts",
+    "scripts/tests/bus/tree-reset-branch.test.ts",
     "scripts/tests/bus/trees-per-bus.test.ts",
     "scripts/tests/bus/update-at-the-merge-turn.test.ts",
     "scripts/tests/bus/update-conflict.test.ts",
