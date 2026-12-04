@@ -248,7 +248,7 @@ export class UpdateExecutor {
       assertHeld(this.parts.db, lease)
       if (this.parts.pushPolicy?.() === 'none')
         return this.denied(lease, this.rerunRefused(lease, technical(KEPT_BY_PUSH_POLICY, `push policy none: the bus does not update #${lease.pr}`)))
-      const card = cardContract(this.parts.db, lease.cardId)
+      const card = cardContract(this.parts.db, cardReadsOf(this.parts.db, busCardReads(this.parts.db)), lease.cardId)
       const foreign = notMine(card, 'update')
       if (foreign !== null)
         return this.denied(lease, this.rerunRefused(lease, technical(NOT_MINE, foreign)))

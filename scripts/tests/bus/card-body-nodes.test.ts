@@ -19,7 +19,7 @@ import { cardContract } from '../../intake/card-contract.js'
 import { AnswerExecutor, closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
@@ -150,7 +150,7 @@ interface MergeCase {
 function mergeRoom(made: MergeBench, scope: MergeCase): void {
   admit(made, bodyTouching(scope.touches, MERGE_CARD, scope.extra), 'merge-1', MERGE_CARD)
   if (scope.widen !== undefined) {
-    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: ACTOR, cardId: MERGE_CARD, pr: MERGE_PR, head: null, dedupeKey: `${SCOPE_WIDENED}:${MERGE_CARD}`, payload: { paths: ['package.json'], admission: cardContract(made.db, MERGE_CARD)!.admissionEventId, detail: 'in the concept of the card' }, legacy: false })
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SCOPE_WIDENED, actor: ACTOR, cardId: MERGE_CARD, pr: MERGE_PR, head: null, dedupeKey: `${SCOPE_WIDENED}:${MERGE_CARD}`, payload: { paths: ['package.json'], admission: cardContract(made.db, cardReadsOfTheBus(made.db), MERGE_CARD)!.admissionEventId, detail: 'in the concept of the card' }, legacy: false })
     if (scope.widen === 'older')
       admit(made, bodyTouching(scope.touches, MERGE_CARD, `${scope.extra ?? ''}release: none\n`), 'merge-2', MERGE_CARD)
   }

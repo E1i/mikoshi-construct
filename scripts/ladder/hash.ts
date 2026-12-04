@@ -15,10 +15,12 @@ import { UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { riskReading } from '../../src/card/risk.js'
 import { repositoryRoot } from '../core/built-entry.js'
-import { defaultBusPath } from '../core/db.js'
+import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { defaultBusPath } from '../core/bus-path.js'
+import { readOnlyBusAt } from '../core/bus-readings.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { recordGhostLine } from '../core/journal.js'
-import { busCardBodies } from '../intake/parking-reads.js'
+import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { processGit } from '../ports/git.js'
 import { approvalEvent, approvalSha256, approvedHashPath, canonicalImplementText, cardNumberOf, carriedReason, contourSuggestion, fallsOf, journalEvents, MORSE, morseCarryOf, revocationOf, suggestionEvent } from './approval.js'
 import { parseExpect } from './expect.js'
@@ -319,7 +321,7 @@ async function main(): Promise<void> {
   const remembered = journalPreflight()
   try {
     if (args.card !== undefined) {
-      const approval = await morseApprove(args.briefPath, { card: cardNumberOf(args.card)!, cardBody: busCardBodies(defaultBusPath()), journalPath: handoffJournalPath(), now: new Date(), preflight: remembered.preflight })
+      const approval = await morseApprove(args.briefPath, { card: cardNumberOf(args.card)!, cardBody: cardBodyReaderOf(readOnlyBusAt(defaultBusPath(), BUS_CONTRACT.openReadOnly)), journalPath: handoffJournalPath(), now: new Date(), preflight: remembered.preflight })
       console.log(approval.line)
       if (approval.suggestion !== undefined)
         console.log(approval.suggestion)

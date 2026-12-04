@@ -12,7 +12,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { raisedRatchet, RATCHET_RECORD_PATH, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { mergePolicy } from '../../policy/policy.js'
-import { cardTransitions, ratchetThresholdSets, updateParts } from '../../supervisor/composition.js'
+import { cardReadsOfTheBus, cardTransitions, ratchetThresholdSets, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, REPO, sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench, mainMovesPastEveryPr } from '../bus/merge-bench.js'
@@ -95,7 +95,7 @@ describe('ratchet.threshold.set applied on update', () => {
       expect(eventsOf(bench.db, UPDATE_DONE)).toEqual([expect.objectContaining({ from: sha('a'), to: WRITTEN_COMMIT })])
       expect(eventsOf(bench.db, POLICY_ALLOWED)).toContainEqual(expect.objectContaining({ command: 'ratchet_threshold' }))
       expect(eventsOf(bench.db, COMMAND_EXECUTED)).toContainEqual(expect.objectContaining({ command: 'ratchet_threshold', ok: true, status: 200 }))
-      expect(cardContract(bench.db, CARD)?.touches).toEqual([TOUCHES])
+      expect(cardContract(bench.db, cardReadsOfTheBus(bench.db), CARD)?.touches).toEqual([TOUCHES])
     }
     finally {
       bench.close()

@@ -599,7 +599,7 @@ function queueBlockedCause(inWork: readonly number[], blocked: readonly QueueCar
 
 function silentAtStep(db: DatabaseSync, now: Date, inWork: readonly number[]): string | null {
   const silent = inWork.flatMap((card) => {
-    const beat = cardContract(db, card)?.lastHeartbeat
+    const beat = cardContract(db, cardsOn(db), card)?.lastHeartbeat
     if (beat === null || beat === undefined)
       return []
     const minutes = Math.floor(ageMs(now, lastProgress(db, [card]) ?? beat.ts) / 60_000)

@@ -9,9 +9,9 @@ import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { appendEvent, BUS_DB_VARIABLE } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_VERIFIED, PR_OBSERVED, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
-import { busCardAdmissions, busCardEvents, busHeldCards } from '../../intake/bus-intake.js'
+import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { launchWaitsOf, layLanes } from '../../nodes/launch/lane-assign.js'
-import { busProjections, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardStatesOfTheBus, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 
 const NOW = new Date('2026-11-19T09:00:00.000Z')
@@ -55,7 +55,7 @@ function world(): World {
 }
 
 function admitWith(w: World, id: number, touches: string, depends: readonly number[], cardWaits: CardWaitsPort, text: string = body(id, touches, depends)): ReturnType<typeof runAdmit> {
-  const result = runAdmit({ file: path.join(w.root, `${id}.md`), body: text, dir: w.repo, dryRun: false, autoConfirm: true, events: busCardEvents(w.db), admissions: busCardAdmissions(w.db), cardStates: () => busHeldCards(w.db), cardWaits }, () => NOW)
+  const result = runAdmit({ file: path.join(w.root, `${id}.md`), body: text, dir: w.repo, dryRun: false, autoConfirm: true, events: busCardEvents(w.db), admissions: busCardAdmissions(w.db), cardStates: () => cardStatesOfTheBus(w.db), cardWaits }, () => NOW)
   reduce(w.db, 'pending', busProjections())
   return result
 }

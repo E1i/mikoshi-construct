@@ -11,6 +11,8 @@ import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
+import { busCardReads } from '../../core/bus-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus, openOwnerWait } from '../../core/db.js'
 import { events, latest } from '../../core/events-query.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
@@ -156,6 +158,10 @@ export function busLastRefusal(busPath: string): TreePrCliPorts['lastRefusal'] {
   }
 }
 
+function cardTextOf(db: DatabaseSync, cardId: number): string | null {
+  return cardContract(db, cardReadsOf(db, busCardReads(db)), cardId)?.text ?? null
+}
+
 export function claudeResume(client: ClientAdapter, busPath: string, binary?: string, ceilingMs = RETURN_CEILING_MINUTES * 60_000): TreePrCliPorts['resume'] {
   return (cardId, worktree, prompt) => {
     if (!existsSync(busPath))
@@ -165,7 +171,7 @@ export function claudeResume(client: ClientAdapter, busPath: string, binary?: st
     let cardText: string | null = null
     try {
       session = cardSessionOf(db, cardId)?.session
-      cardText = cardContract(db, cardId)?.text ?? null
+      cardText = cardTextOf(db, cardId)
     }
     finally {
       db.close()
@@ -202,7 +208,7 @@ export function busCardText(busPath: string): TreePrCliPorts['card'] {
       return null
     const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
     try {
-      return cardContract(db, cardId)?.text ?? null
+      return cardTextOf(db, cardId)
     }
     finally {
       db.close()

@@ -8,12 +8,14 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { riskReading } from '../../src/card/risk.js'
-import { defaultBusPath } from '../core/db.js'
+import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { defaultBusPath } from '../core/bus-path.js'
+import { readOnlyBusAt } from '../core/bus-readings.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { recordGhostLine } from '../core/journal.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { readTasksFile } from '../core/tasks.js'
-import { busCardBodies } from '../intake/parking-reads.js'
+import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { approvedHashPath, canonicalImplementText, cardNumberOf, checkApproval, extractApprovedHash, extractApprovedSketch, journalEvents, MORSE, revocationOf, revokeEvent } from './approval.js'
 import { approvalLine, checkAcceptanceBuild, hashBrief, resolveApprover } from './hash.js'
 import { runPreflight } from './preflight.js'
@@ -194,7 +196,7 @@ async function main(): Promise<void> {
   try {
     const args = approveArgs(process.argv.slice(2))
     if (args.kind === 'list')
-      console.log(renderWaiting(waitingBriefs(handoffDir, busCardBodies(defaultBusPath()))).join('\n'))
+      console.log(renderWaiting(waitingBriefs(handoffDir, cardBodyReaderOf(readOnlyBusAt(defaultBusPath(), BUS_CONTRACT.openReadOnly)))).join('\n'))
     else if (args.kind === 'revoke')
       console.log(await revokeCard(args.card, handoffDir, new Date()))
     else

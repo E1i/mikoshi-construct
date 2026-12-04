@@ -4,6 +4,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { busCardReads } from '../core/bus-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { OWNER_COMMAND_COMMAND } from '../core/owner-commands.js'
 import { openDatabase } from '../core/sqlite.js'
@@ -98,7 +100,7 @@ function busTouches(busPath: string): OwnerCommandPorts['touches'] {
       return null
     const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
     try {
-      return cardContract(db, cardId)?.touches ?? null
+      return cardContract(db, cardReadsOf(db, busCardReads(db)), cardId)?.touches ?? null
     }
     finally {
       db.close()
