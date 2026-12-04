@@ -5735,7 +5735,10 @@
           "AMEND_SOURCE"
         ],
         "functions": {},
-        "reexports": [],
+        "reexports": [
+          "ASKED_SEPARATOR",
+          "ownerAnswerOnADowngrade"
+        ],
         "types": {
           "AdmitResult": "type AdmitResult = { status: 'refused'; why: string; } | { status: 'invalidTestPattern'; reasons: string[]; } | { status: 'sharedCodeMask'; reasons: string[]; } | { status: 'admitted' | 'alreadyAdmitted' | 'dryRun'; file: string; card: SlicedCard; autoConfirm: boolean; source: AdmitSource; inBus: boolean; event: number | null; windowShard: string | null; } | { status: 'awaiting'; file: string; card: SlicedCard; token: string; stale: boolean; } | { status: 'waiting'; file: string; card: SlicedCard; waitingOn: number[]; inBus: boolean; dryRun: boolean; } | { status: 'ownerWait'; file: string; card: SlicedCard; downgrades: string[]; actions: string[]; command: string; inBus: boolean; dryRun: boolean; }"
         }
@@ -5788,16 +5791,6 @@
         "functions": {
           "bodySha": "(text: string): string",
           "bodyShaWithoutTouches": "(text: string): string"
-        },
-        "reexports": [],
-        "types": {}
-      },
-      "src/commands/intake/downgrade-answer.ts": {
-        "constants": [
-          "ASKED_SEPARATOR"
-        ],
-        "functions": {
-          "ownerAnswerOnADowngrade": "(waitId: string, asked: readonly string[], answer: string): DowngradeAnswer"
         },
         "reexports": [],
         "types": {}

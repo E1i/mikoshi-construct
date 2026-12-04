@@ -39,6 +39,8 @@ import { needsPersonAtAdmit, seamRefusal, settleTouches, withoutNotes } from './
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX } from './slice.js'
 
+export { ASKED_SEPARATOR, ownerAnswerOnADowngrade } from './downgrade-answer.js'
+
 const BLOCKS_SEPARATOR = ' · blocks '
 const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
 export const CARD_HEADER = 'card: '

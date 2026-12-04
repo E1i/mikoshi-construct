@@ -1,7 +1,6 @@
-export type { AdmitResult } from '../../../src/commands/intake/admit.js'
+export { type AdmitResult, ASKED_SEPARATOR, ownerAnswerOnADowngrade } from '../../../src/commands/intake/admit.js'
 export { type AmendFlags, listFlagOf, runAmend } from '../../../src/commands/intake/amend.js'
 export { correctionText } from '../../../src/commands/intake/check.js'
-export { ASKED_SEPARATOR, ownerAnswerOnADowngrade } from '../../../src/commands/intake/downgrade-answer.js'
 export type { CardAdmissionsPort, CardEventPort } from '../../../src/commands/intake/index.js'
 export { parseTaken } from '../../../src/commands/intake/numbers.js'
 export { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
