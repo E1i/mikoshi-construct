@@ -98,6 +98,7 @@ interface Answered {
   wait: WaitToClose
   stop: number | null
   answer: string
+  downgrade: boolean
 }
 
 const NOTHING_AFTER = (): string => ''
@@ -108,6 +109,8 @@ function deadEndWithin(context: RequestContext, at: Answered): string {
     return ''
   if (liveTaskOf(context.db, cardId) !== null || context.openSessionOf(cardId) !== null)
     return ''
+  if (at.downgrade)
+    return `the owner's answer to ${at.id} is the allowance of the witness downgrade of card #${cardId}: the next intake --admit takes the amend, and the answer round the wait parked is queued again once it closes`
   const detail = `the owner's answer to ${at.id} names no node action and card #${cardId} has no queued or leased task and no live session`
   appendEvent(context.db, { ts: context.now(), type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId, pr: at.wait.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END_ALARM}:${cardId}:${at.request}`, payload: { reason: DEAD_END_ALARM, detail }, legacy: false })
   return `raised ${BOARD_ALARM} ${DEAD_END_ALARM}: ${detail}`
@@ -209,7 +212,8 @@ function closeWaitOnOwnerWord(context: RequestContext, request: number, id: stri
     return { done: false, why: `${OWNER_WORD_NOT_FOUND}: ${ownerWordAwaited(id)}` }
   const answer = word.words
   const left = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
-  const move = wait.card_id === null ? CLOSE_ONLY : moveOf(context, { id, request, cardId: wait.card_id, wait, stop, answer })
+  const downgrade = wait.card_id !== null && wait.pr === null && WAITS_A_DECISION_ANSWERS.has(wait.need) && context.cards.downgradeWaitOpenOn(wait.card_id)
+  const move = wait.card_id === null ? CLOSE_ONLY : moveOf(context, { id, request, cardId: wait.card_id, wait, stop, answer, downgrade })
   if (!('within' in move))
     return left(`${id} stays open: ${move.line}`)
   const outcome = closedWith(context, request, id, answer, move)

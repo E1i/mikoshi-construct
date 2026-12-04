@@ -9,7 +9,8 @@ import { downgradeAction, ownerAllowed } from '../../../src/commands/intake/admi
 import { openWaitsOfCard } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
-import { CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
@@ -92,6 +93,26 @@ function stateOf(at: Room, wait: string): string {
 
 function allowed(at: Room, witnesses: readonly string[] = [WITNESS], admitted: readonly string[] = ADMITTED): boolean {
   return ownerAllowed(new BusDecisions(at.bench.db), CARD, witnesses, admitted)
+}
+
+const OWNER_PROSE = 'accept the two real launch-node tests in launch-node.test.ts as W1 for #2468; the end-to-end proof becomes its own card on the bus fake'
+
+function parkedAnswer(at: Room): void {
+  const ts = at.bench.clock.now().toISOString()
+  appendEvent(at.bench.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree: '/nowhere', branch: `feat/card-${CARD}`, base: 'a'.repeat(40) }, legacy: false })
+  appendEvent(at.bench.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_AGENT, detail: `a question on card #${CARD}` }, legacy: false })
+  at.bench.tick()
+  const stop = Number((at.bench.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
+  queueTask(at.bench.db, ts, { queue: 'answer', cardId: CARD, stop })
+}
+
+function answerStates(at: Room): string[] {
+  return (at.bench.db.prepare(`SELECT state FROM tasks WHERE queue = 'answer' AND card_id = ?`).all(CARD) as { state: string }[]).map(task => task.state)
+}
+
+function askedAgain(at: Room, bodySha: string): void {
+  appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:${bodySha}`, payload: { reason: WITNESS_DOWNGRADE, witnesses: [WITNESS], actions: [downgradeAction(CARD, WITNESS, ADMITTED)], bodySha }, legacy: false })
+  reduce(at.bench.db, 'pending', busProjections())
 }
 
 function decisionWords(at: Room): string[] {
@@ -197,6 +218,44 @@ describe('an owner answer to a witness-downgrade wait', () => {
 
     expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(true)
     expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(true)
+  })
+
+  it('an answered downgrade wait releases the hold, queues the next node and never reopens under a new id', () => {
+    const at = room()
+    parkedAnswer(at)
+    const wait = downgradeWait(at, [WITNESS], ADMITTED, 'first-amend')
+    at.bench.tick()
+    expect(answerStates(at)).not.toContain('queued')
+
+    expect(answer(at, OWNER_PROSE).kind).toBe('done')
+    at.bench.tick()
+
+    expect(stateOf(at, wait)).toBe('closed')
+    expect(allowed(at)).toBe(true)
+    expect(answerStates(at)).toContain('queued')
+    askedAgain(at, 'second-amend')
+    expect(openWaitsOfCard(at.bench.db, CARD)).toEqual([])
+    expect(at.bench.db.prepare(`SELECT count(*) AS n FROM owner_waits WHERE card_id = ?`).get(CARD)).toEqual({ n: 1 })
+  })
+
+  it('a downgrade the owner answered with a no is not asked again either', () => {
+    const at = room()
+    downgradeWait(at, [WITNESS], ADMITTED, 'first-amend')
+
+    expect(answer(at, 'нет').kind).toBe('done')
+    askedAgain(at, 'second-amend')
+
+    expect(allowed(at)).toBe(false)
+    expect(openWaitsOfCard(at.bench.db, CARD)).toEqual([])
+  })
+
+  it('a downgrade wait closed by the bus, not by the owner, is asked again', () => {
+    const at = room()
+    closeWait(at, downgradeWait(at, [WITNESS], ADMITTED, 'first-amend'))
+
+    askedAgain(at, 'second-amend')
+
+    expect(openWaitsOfCard(at.bench.db, CARD)).toHaveLength(1)
   })
 
   it('an answer that names one of the two asked allowances lifts only the one it names', () => {

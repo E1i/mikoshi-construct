@@ -2540,6 +2540,7 @@
     "tests/intake-wait-record.test.ts",
     "tests/intake-whole-twins.test.ts",
     "tests/intake-witness-transfer.test.ts",
+    "tests/intake/downgrade-answer-acts.test.ts",
     "tests/intakecut.test.ts",
     "tests/isolated-home.ts",
     "tests/json-no-manifest.test.ts",
