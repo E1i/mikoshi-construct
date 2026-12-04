@@ -1,8 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CardBus, CardBusEvent } from './card-reads.js'
 import type { EventRow } from './events-query.js'
-import { DECISIONS, OWNER_WAITS, readCurrent, staleLine } from './bus-readings.js'
-import { bodyAdmittedAfter, waitClosedBefore } from './card-readings.js'
-import { byId, EITHER_JOURNAL, events, latestOfCardWhere } from './events-query.js'
+import { blocksOfCardLine, DECISIONS, OWNER_WAITS, readCurrent, staleLine, waitClosedBefore } from './bus-readings.js'
+import { admittedBodyOf } from './card-readings.js'
+import { EITHER_JOURNAL, events, latestOfCardWhere } from './events-query.js'
 import { CARD_ADMITTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, SHARD_DECIDED, WINDOW_REQUEST } from './events.js'
 
 export { RESTART_MISSED } from './events.js'
@@ -35,40 +36,58 @@ function sameOrBothAbsent(value: unknown, wanted: number | null): boolean {
   return wanted === null ? value === undefined || value === null : sameNumber(value, wanted)
 }
 
-function blocksOfCardLine(db: DatabaseSync, card: unknown): unknown[] | null {
-  if (typeof card !== 'string')
-    return null
-  const blocks = (db.prepare(`SELECT ${CARD_BLOCKS}(?) AS blocks`).get(card) as { blocks: string | null }).blocks
-  return blocks === null ? null : JSON.parse(blocks) as unknown[]
+const A_DECISION_NAMING_THE_CARD_AFTER = `SELECT 1 FROM decisions AS answer, json_each(answer.scope) AS named WHERE answer.event_id > ? AND named.value = ? LIMIT 1`
+
+export function decidedOnTheCardAfter(db: DatabaseSync, eventId: number, cardId: number): boolean {
+  return db.prepare(A_DECISION_NAMING_THE_CARD_AFTER).get(eventId, cardId) !== undefined
 }
 
-function blocksIn(db: DatabaseSync, event: EventRow): unknown[] | null {
+export type InboxBus = Pick<CardBus, 'events' | 'admittedBodyOf' | 'waitClosedBefore' | 'decidedOnTheCardAfter' | 'blocksOfCardLine'>
+
+export type MergedAt = (cardId: number) => readonly number[]
+
+function inboxBusOf(db: DatabaseSync): InboxBus {
+  return {
+    events: query => events(db, query),
+    admittedBodyOf: cardId => admittedBodyOf(db, cardId),
+    waitClosedBefore: (id, eventId) => waitClosedBefore(db, id, eventId),
+    decidedOnTheCardAfter: (eventId, cardId) => decidedOnTheCardAfter(db, eventId, cardId),
+    blocksOfCardLine: line => blocksOfCardLine(db, CARD_BLOCKS, line),
+  }
+}
+
+function blocksIn(bus: InboxBus, event: CardBusEvent): unknown[] | null {
   const card = event.data?.card
   const written = typeof card === 'object' && card !== null ? (card as Record<string, unknown>).blocks : undefined
   if (written !== undefined && written !== null)
     return Array.isArray(written) ? written : [written]
-  return blocksOfCardLine(db, card)
+  return typeof card === 'string' ? bus.blocksOfCardLine(card) : null
 }
 
-function latestBlocksOf(db: DatabaseSync, cardId: number): unknown[] {
-  for (const line of events(db, { card: cardId, legacy: EITHER_JOURNAL, newestFirst: true })) {
-    const blocks = blocksIn(db, line)
+function latestBlocksOf(bus: InboxBus, cardId: number): unknown[] {
+  for (const line of bus.events({ card: cardId, legacy: EITHER_JOURNAL, newestFirst: true })) {
+    const blocks = blocksIn(bus, line)
     if (blocks !== null)
       return blocks
   }
   return []
 }
 
-function blockersOf(db: DatabaseSync, cardId: number): number[] {
-  const named = new Set(events(db, { mentions: `#${cardId}`, legacy: EITHER_JOURNAL }).flatMap(event => event.card_id === null ? [] : [event.card_id]))
-  return [...named].filter(blocker => latestBlocksOf(db, blocker).some(blocked => sameNumber(blocked, cardId)))
+function blockersOf(bus: InboxBus, cardId: number): number[] {
+  const named = new Set(bus.events({ mentions: `#${cardId}`, legacy: EITHER_JOURNAL }).flatMap(event => event.card_id === null ? [] : [event.card_id]))
+  return [...named].filter(blocker => latestBlocksOf(bus, blocker).some(blocked => sameNumber(blocked, cardId)))
 }
 
-function everyBlockerMergedAfter(db: DatabaseSync, stop: Stop, prs: InboxPrReadings): boolean {
+function everyBlockerMergedAfter(bus: InboxBus, stop: Stop, mergedAt: MergedAt): boolean {
   if (stop.card_id === null)
     return false
-  const merged = blockersOf(db, stop.card_id).map(blocker => prs.mergedAt(db, blocker))
+  const merged = blockersOf(bus, stop.card_id).map(mergedAt)
   return merged.some(at => at.some(eventId => eventId > stop.id)) && merged.every(at => at.length > 0)
+}
+
+function bodyAdmittedSince(bus: InboxBus, cardId: number, eventId: number): { touches: unknown[], creates: unknown[] } | null {
+  const body = bus.admittedBodyOf(cardId)
+  return body !== null && body.admission_event_id > eventId ? body : null
 }
 
 const TOUCHES_PREFIX_SUFFIX = '/**'
@@ -95,73 +114,81 @@ function widenAsked(stop: Stop): unknown[] | null {
   return Array.isArray(widen) && widen.length > 0 ? widen : null
 }
 
-function widenedByAnAmend(db: DatabaseSync, stop: Stop): boolean {
+function widenedByAnAmend(bus: InboxBus, stop: Stop): boolean {
   const widen = widenAsked(stop)
   if (stop.card_id === null || widen === null)
     return false
-  const amended = bodyAdmittedAfter(db, stop.card_id, stop.id)
+  const amended = bodyAdmittedSince(bus, stop.card_id, stop.id)
   return amended !== null && widen.every(wanted => amended.touches.some(touched => withinTouches(touched, String(wanted))) || amended.creates.some(created => createdAs(created, String(wanted))))
 }
 
-function stopOf(event: EventRow): Stop {
+function stopOf(event: CardBusEvent): Stop {
   return { id: event.id, card_id: event.card_id, pr: event.pr, data: event.data }
 }
 
-function latestOwnerStopBetween(db: DatabaseSync, cardId: number, after: number, before: number): Stop | null {
-  const stop = events(db, { types: [CARD_STOPPED], card: cardId, since: after, before, newestFirst: true }).find(each => each.data?.reason === QUESTION_OWNER)
+function latestOwnerStopBetween(bus: InboxBus, cardId: number, after: number, before: number): Stop | null {
+  const stop = bus.events({ types: [CARD_STOPPED], card: cardId, since: after, before, newestFirst: true }).find(each => each.data?.reason === QUESTION_OWNER)
   return stop === undefined ? null : stopOf(stop)
 }
 
+export function amendLeavesTheWidenOfTheWaitUncoveredOn(bus: InboxBus, cardId: number, waitOpened: number, amend: number): boolean {
+  const stop = latestOwnerStopBetween(bus, cardId, waitOpened, amend)
+  return stop !== null && widenAsked(stop) !== null && !widenedByAnAmend(bus, stop)
+}
+
 export function amendLeavesTheWidenOfTheWaitUncovered(db: DatabaseSync, cardId: number, waitOpened: number, amend: number): boolean {
-  const stop = latestOwnerStopBetween(db, cardId, waitOpened, amend)
-  return stop !== null && widenAsked(stop) !== null && !widenedByAnAmend(db, stop)
+  return amendLeavesTheWidenOfTheWaitUncoveredOn(inboxBusOf(db), cardId, waitOpened, amend)
 }
 
-function waitClosedAt(db: DatabaseSync, wait: string, eventId: number): boolean {
-  return waitClosedBefore(db, wait, eventId + 1) && !waitClosedBefore(db, wait, eventId)
+function waitClosedAt(bus: InboxBus, wait: string, eventId: number): boolean {
+  return bus.waitClosedBefore(wait, eventId + 1) && !bus.waitClosedBefore(wait, eventId)
 }
 
-function waitClosedByAnAmend(db: DatabaseSync, stop: Stop, wait: unknown): boolean {
+function waitClosedByAnAmend(bus: InboxBus, stop: Stop, wait: unknown): boolean {
   if (stop.card_id === null || wait === null || widenAsked(stop) !== null)
     return false
-  return events(db, { types: [CARD_ADMITTED], card: stop.card_id, since: stop.id }).some(amend => waitClosedAt(db, String(wait), amend.id))
+  return bus.events({ types: [CARD_ADMITTED], card: stop.card_id, since: stop.id }).some(amend => waitClosedAt(bus, String(wait), amend.id))
 }
 
-function liftedByTheWindow(db: DatabaseSync, stop: Stop): boolean {
-  return stop.card_id !== null && events(db, { types: [SHARD_DECIDED], card: stop.card_id, since: stop.id }).some(lifted => sameNumber(lifted.data?.stop, stop.id))
+function liftedByTheWindow(bus: InboxBus, stop: Stop): boolean {
+  return stop.card_id !== null && bus.events({ types: [SHARD_DECIDED], card: stop.card_id, since: stop.id }).some(lifted => sameNumber(lifted.data?.stop, stop.id))
 }
 
-function opensADecisionWaitFor(opened: EventRow, stop: Stop): boolean {
+function opensADecisionWaitFor(opened: CardBusEvent, stop: Stop): boolean {
   const wait = opened.data
   return wait !== null && wait.need === 'decision' && wait.command !== undefined && wait.command !== null
     && (wait.request === undefined || wait.request === null) && sameOrBothAbsent(wait.pr, stop.pr)
 }
 
-function waitOpenedForTheStop(db: DatabaseSync, stop: Stop): unknown {
+function waitOpenedForTheStop(bus: InboxBus, stop: Stop): unknown {
   if (stop.card_id === null)
     return null
-  for (const opened of events(db, { types: [OWNER_WAIT_OPENED], card: stop.card_id })) {
+  for (const opened of bus.events({ types: [OWNER_WAIT_OPENED], card: stop.card_id })) {
     if (!opensADecisionWaitFor(opened, stop))
       continue
     const id = opened.data!.id ?? null
-    if (id === null || !waitClosedBefore(db, String(id), stop.id))
+    if (id === null || !bus.waitClosedBefore(String(id), stop.id))
       return id
   }
   return null
 }
 
-function requestFromTheAnswer(db: DatabaseSync, request: unknown): boolean {
+function eventById(bus: InboxBus, id: number): CardBusEvent | null {
+  return bus.events({ ids: [id], legacy: EITHER_JOURNAL })[0] ?? null
+}
+
+function requestFromTheAnswer(bus: InboxBus, request: unknown): boolean {
   const id = typeof request === 'number' ? request : typeof request === 'string' && A_NUMBER_LITERAL.test(request) ? Number(request) : null
   if (id === null)
     return false
-  const asked = byId(db, id)
+  const asked = eventById(bus, id)
   return asked !== null && asked.type === WINDOW_REQUEST && asked.data?.from === ANSWER_SOURCE
 }
 
-function answeredThroughTheOwnerChannel(db: DatabaseSync, stop: Stop, wait: unknown): boolean {
+function answeredThroughTheOwnerChannel(bus: InboxBus, stop: Stop, wait: unknown): boolean {
   if (wait === null)
     return false
-  return events(db, { types: [OWNER_WAIT_CLOSED], since: stop.id }).some(closed => closed.data !== null && closed.data.id === wait && requestFromTheAnswer(db, closed.data.request))
+  return bus.events({ types: [OWNER_WAIT_CLOSED], since: stop.id }).some(closed => closed.data !== null && closed.data.id === wait && requestFromTheAnswer(bus, closed.data.request))
 }
 
 const NOT_PART_OF_A_NAME = '[^0-9A-Za-z_]'
@@ -171,37 +198,35 @@ function textNames(text: string, name: string): boolean {
   return new RegExp(`${NOT_PART_OF_A_NAME}${name.replace(REGEXP_SPECIAL, '\\$&')}${NOT_PART_OF_A_NAME}`).test(` ${text} `)
 }
 
-function admissionTextBefore(db: DatabaseSync, cardId: number, amend: number): string | null {
-  const prior = events(db, { types: [CARD_ADMITTED], card: cardId, before: amend, newestFirst: true }).find(admitted => typeof admitted.data?.text === 'string')
+function admissionTextBefore(bus: InboxBus, cardId: number, amend: number): string | null {
+  const prior = bus.events({ types: [CARD_ADMITTED], card: cardId, before: amend, newestFirst: true }).find(admitted => typeof admitted.data?.text === 'string')
   return prior === undefined ? null : prior.data!.text as string
 }
 
-function namedAsTheAnswerByAnAmend(db: DatabaseSync, stop: Stop, wait: unknown): boolean {
+function namedAsTheAnswerByAnAmend(bus: InboxBus, stop: Stop, wait: unknown): boolean {
   if (stop.card_id === null)
     return false
   const names = [String(stop.id), ...(wait === null ? [] : [String(wait)])]
-  return events(db, { types: [CARD_ADMITTED], card: stop.card_id, since: stop.id }).some((amend) => {
-    const before = admissionTextBefore(db, stop.card_id!, amend.id)
+  return bus.events({ types: [CARD_ADMITTED], card: stop.card_id, since: stop.id }).some((amend) => {
+    const before = admissionTextBefore(bus, stop.card_id!, amend.id)
     const text = String(amend.data?.text ?? '')
     return before !== null && names.some(name => textNames(text, name) && !textNames(before, name))
   })
 }
 
-const A_DECISION_NAMING_THE_CARD_AFTER = `SELECT 1 FROM decisions AS answer, json_each(answer.scope) AS named WHERE answer.event_id > ? AND named.value = ? LIMIT 1`
-
-function decidedAfter(db: DatabaseSync, stop: Stop): boolean {
-  return stop.card_id !== null && db.prepare(A_DECISION_NAMING_THE_CARD_AFTER).get(stop.id, stop.card_id) !== undefined
-}
-
-export function ownerQuestionAnsweredAt(db: DatabaseSync, stopId: number, prs: InboxPrReadings): boolean {
-  const event = byId(db, stopId)
+export function ownerQuestionAnsweredOn(bus: InboxBus, stopId: number, mergedAt: MergedAt): boolean {
+  const event = eventById(bus, stopId)
   if (event === null)
     return false
   const stop = stopOf(event)
-  if (decidedAfter(db, stop) || liftedByTheWindow(db, stop) || widenedByAnAmend(db, stop))
+  if ((stop.card_id !== null && bus.decidedOnTheCardAfter(stop.id, stop.card_id)) || liftedByTheWindow(bus, stop) || widenedByAnAmend(bus, stop))
     return true
-  const wait = waitOpenedForTheStop(db, stop)
-  return answeredThroughTheOwnerChannel(db, stop, wait) || waitClosedByAnAmend(db, stop, wait) || namedAsTheAnswerByAnAmend(db, stop, wait) || everyBlockerMergedAfter(db, stop, prs)
+  const wait = waitOpenedForTheStop(bus, stop)
+  return answeredThroughTheOwnerChannel(bus, stop, wait) || waitClosedByAnAmend(bus, stop, wait) || namedAsTheAnswerByAnAmend(bus, stop, wait) || everyBlockerMergedAfter(bus, stop, mergedAt)
+}
+
+export function ownerQuestionAnsweredAt(db: DatabaseSync, stopId: number, prs: InboxPrReadings): boolean {
+  return ownerQuestionAnsweredOn(inboxBusOf(db), stopId, cardId => prs.mergedAt(db, cardId))
 }
 
 export function ownerQuestionAnswered(stop: string): string {

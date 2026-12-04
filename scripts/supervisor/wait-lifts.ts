@@ -1,9 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { HoldBus } from '../core/card-hold.js'
 import type { WaitLift, WaitLiftKind } from '../core/db.js'
 import type { EventRow } from '../core/events-query.js'
 import type { QueuedTask } from '../core/queue.js'
 import { busCardReads } from '../core/bus-readings.js'
-import { liftableHolds, outsideTouchesLift, releaseHoldAndQueueAgain } from '../core/card-hold.js'
+import { liftableHoldsOn, outsideTouchesLift, releaseHoldAndQueueAgainOn } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { closeOwnerWait, currentHeadOf, headPassed, inTransaction, isWaitLift, mergeOfPr } from '../core/db.js'
 import { events } from '../core/events-query.js'
@@ -38,6 +39,7 @@ export interface WaitLiftParts {
   cardMerged: (card: number) => boolean
   pathsOutsideTheTouches: (card: number, paths: readonly string[]) => readonly string[]
   taskAfterALiftedStop: (stop: LiftedStop) => QueuedTask | null
+  holds: HoldBus
 }
 
 export interface OpenedWait {
@@ -162,12 +164,12 @@ export class WaitLifts {
   }
 
   private holds(ts: string): string[] {
-    return liftableHolds(this.db).flatMap((hold) => {
+    return liftableHoldsOn(this.parts.holds).flatMap((hold) => {
       const answer = this.liftOf({ event: hold.event, id: `hold ${hold.event}`, card: hold.card, pr: null, lift: hold.lift })
       if (answer === null)
         return []
       const after = `lift-${hold.event}`
-      const { released, requeued } = inTransaction(this.db, () => releaseHoldAndQueueAgain(this.db, ts, hold.card, { dedupeKey: `card.released:${after}`, reason: answer, request: null, after }))
+      const { released, requeued } = inTransaction(this.db, () => releaseHoldAndQueueAgainOn(this.parts.holds, ts, hold.card, { dedupeKey: `card.released:${after}`, reason: answer, request: null, after }))
       return released ? [`hold ${hold.event} #${hold.card} ${answer}${requeued.length === 0 ? '' : `; queued again: ${requeued.join(', ')}`}`] : []
     })
   }

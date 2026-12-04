@@ -23,8 +23,8 @@ import { OsProcessTable } from '../ports/process-table.js'
 import { realRequestTools } from '../window/window-request-tools.js'
 import { WindowRequests } from '../window/window-requests.js'
 import { alive, BUS_RUN_MARKERS, instancesOf, processBeatsOn, psList, RUN_SCRIPT } from './bg.js'
-import { closeWaitsOfEndedCards } from './card-waits.js'
-import { busContract, busProjections, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, windowRequestBus } from './composition.js'
+import { closeWaitsOfEndedCardsOn } from './card-waits.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, windowRequestBus } from './composition.js'
 import { DeadEnds } from './dead-ends.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { sessionLifeIn } from './recorded-worker.js'
@@ -289,7 +289,7 @@ export function composeBusTick(db: DatabaseSync, busPath: string, gitHub: GitHub
 }
 
 export function startBus(db: DatabaseSync, clock: () => Date): string[] {
-  return busContract().inTransaction(db, () => closeWaitsOfEndedCards(db, clock().toISOString()))
+  return busContract().inTransaction(db, () => closeWaitsOfEndedCardsOn(cardBusOfTheBus(db), clock().toISOString()))
 }
 
 type CardStandings = Parameters<ReturnType<typeof busContract>['archiveOf']>[1]['standings']

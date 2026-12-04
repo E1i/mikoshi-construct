@@ -1,11 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { HoldBus } from '../core/card-hold.js'
 import type { CardReads } from '../core/card-reads.js'
 import type { OwnerWaitAsk, WaitLift, WaitLiftKind } from '../core/db.js'
 import type { Shape } from './expected-time.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { busCardReads, OWNER_WAITS, readLastReduced } from '../core/bus-readings.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
-import { holderOf, holdLayersOf } from '../core/card-hold.js'
+import { holderOf, holdLayersOn } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, currentHeadOf, inTransaction, liftHeldAtOpen, openOwnerWait } from '../core/db.js'
 import { events, ofCard } from '../core/events-query.js'
@@ -54,6 +55,7 @@ export interface DeadEndEvents {
   latestTaskKey: (card: number) => string | null
   routedByADecision: (card: number) => boolean
   unmergedDependencies: (card: number) => readonly number[]
+  holds: HoldBus
 }
 
 export interface StoppedCardFacts {
@@ -225,7 +227,7 @@ export class DeadEnds {
   }
 
   private waitsOnItsLift(card: UnheldCard): boolean {
-    const layers = holdLayersOf(this.db, card.card)
+    const layers = holdLayersOn(this.parts.events.holds, card.card)
     const heldUntil = layers.owner !== null || (card.state === STOPPED_CARD && holderOf(layers) !== null)
     return heldUntil || this.parts.events.unmergedDependencies(card.card).length > 0
   }
