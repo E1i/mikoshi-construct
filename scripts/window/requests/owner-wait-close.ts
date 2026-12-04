@@ -98,10 +98,32 @@ interface Answered {
   wait: WaitToClose
   stop: number | null
   answer: string
-  downgrade: boolean
+  asked: readonly string[] | null
 }
 
 const NOTHING_AFTER = (): string => ''
+const DOWNGRADE_WAIT_ID = /^W\d+$/
+const ASKED_SEPARATOR = '; '
+const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
+const KEPT_AS_ASKED = ' — the downgrade is not allowed, kept as asked: '
+const CONSENT_FIRST = /^[^\p{L}]*(?:да|ага|угу|можно|ок|окей|хорошо|разрешаю|разрешено|согласен|согласна|принять|принимаю|принято|понижай|понижайте|давай|yes|yep|yeah|ok|okay|sure|fine|allow|allowed|approve|approved|accept|accepted|agreed|go\s+ahead|lgtm)(?![\p{L}\d])/iu
+const HEDGE = /(?<![\p{L}\d])(?:нет|не|ни|нельзя|но|только|позже|против|отказ\p{L}*|остав\p{L}*|подожд\p{L}*|отмен\p{L}*|отлож\p{L}*|обсуд\p{L}*|спрос\p{L}*|no|not|nope|never|don['’]?t|won['’]?t|keep|leave|skip|wait|but|only|hold|later|ask|discuss|cancel|reject\p{L}*|refus\p{L}*|den\p{L}*)(?![\p{L}\d])/iu
+
+function consentsToTheDowngrade(answer: string): boolean {
+  return CONSENT_FIRST.test(answer.trim()) && !HEDGE.test(answer)
+}
+
+function ownerAnswerOnADowngrade(waitId: string, asked: readonly string[], answer: string): string {
+  const allowances = asked.join(ASKED_SEPARATOR)
+  return consentsToTheDowngrade(answer) ? `${waitId}: ${allowances}${OWNER_WORDS_BESIDE}${answer}` : `${waitId}: ${answer}${KEPT_AS_ASKED}${allowances}`
+}
+
+function downgradeAskedBy(context: RequestContext, id: string, cardId: number): readonly string[] | null {
+  if (!DOWNGRADE_WAIT_ID.test(id))
+    return null
+  const asked = context.cards.openDecisionWaitsOfCard(cardId).find(wait => wait.id === id)?.text
+  return asked === undefined ? null : asked.split(ASKED_SEPARATOR)
+}
 
 function deadEndWithin(context: RequestContext, at: Answered): string {
   const { cardId } = at
@@ -109,8 +131,8 @@ function deadEndWithin(context: RequestContext, at: Answered): string {
     return ''
   if (liveTaskOf(context.db, cardId) !== null || context.openSessionOf(cardId) !== null)
     return ''
-  if (at.downgrade)
-    return `the owner's answer to ${at.id} is the allowance of the witness downgrade of card #${cardId}: the next intake --admit takes the amend, and the answer round the wait parked is queued again once it closes`
+  if (at.asked !== null)
+    return `the owner's answer to ${at.id} is recorded on the witness downgrade of card #${cardId} it asked: the next intake --admit reads it, and the answer round the wait parked is queued again once it closes`
   const detail = `the owner's answer to ${at.id} names no node action and card #${cardId} has no queued or leased task and no live session`
   appendEvent(context.db, { ts: context.now(), type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId, pr: at.wait.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END_ALARM}:${cardId}:${at.request}`, payload: { reason: DEAD_END_ALARM, detail }, legacy: false })
   return `raised ${BOARD_ALARM} ${DEAD_END_ALARM}: ${detail}`
@@ -119,6 +141,8 @@ function deadEndWithin(context: RequestContext, at: Answered): string {
 function todaysAnswer(context: RequestContext, at: Answered): string {
   if (at.wait.need === MERGE_NEED)
     return answerRoundOnARefusedMerge(context, at.id, at.cardId, at.wait.pr, at.answer)
+  if (at.asked !== null)
+    return bindingWordsToTheCard(context, at.cardId, ownerAnswerOnADowngrade(at.id, at.asked, at.answer)).line
   return WAITS_A_DECISION_ANSWERS.has(at.wait.need) ? boundToTheCard(context, at.id, at.cardId, at.answer) : ''
 }
 
@@ -212,8 +236,7 @@ function closeWaitOnOwnerWord(context: RequestContext, request: number, id: stri
     return { done: false, why: `${OWNER_WORD_NOT_FOUND}: ${ownerWordAwaited(id)}` }
   const answer = word.words
   const left = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
-  const downgrade = wait.card_id !== null && wait.pr === null && WAITS_A_DECISION_ANSWERS.has(wait.need) && context.cards.downgradeWaitOpenOn(wait.card_id)
-  const move = wait.card_id === null ? CLOSE_ONLY : moveOf(context, { id, request, cardId: wait.card_id, wait, stop, answer, downgrade })
+  const move = wait.card_id === null ? CLOSE_ONLY : moveOf(context, { id, request, cardId: wait.card_id, wait, stop, answer, asked: downgradeAskedBy(context, id, wait.card_id) })
   if (!('within' in move))
     return left(`${id} stays open: ${move.line}`)
   const outcome = closedWith(context, request, id, answer, move)

@@ -131,39 +131,18 @@ export function downgradeWaitId(eventId: number): string {
   return `${DOWNGRADE_WAIT_PREFIX}${eventId}`
 }
 
-const ACTION_SEPARATOR = '; '
-
-function closedByAnOwnerAnswer(db: DatabaseSync, wait: string): boolean {
-  return events(db, { types: [OWNER_WAIT_CLOSED], keyPrefix: `${OWNER_WAIT_CLOSED}:${wait}:` }).some(closed => typeof closed.data?.request === 'number')
-}
-
-function askedEach(waiting: { data: Record<string, unknown> | null }, actions: readonly string[]): boolean {
-  const asked = waiting.data?.actions
-  return waiting.data?.reason === WITNESS_DOWNGRADE && Array.isArray(asked) && actions.every(action => asked.includes(action))
-}
-
-function downgradeWaitTheOwnerAnswered(db: DatabaseSync, cardId: number, actions: readonly string[], before: number): string | null {
-  const earlier = events(db, { types: [CARD_WAITING], card: cardId, before, legacy: EITHER_JOURNAL }).filter(waiting => askedEach(waiting, actions))
-  return earlier.map(waiting => downgradeWaitId(waiting.id)).find(wait => closedByAnOwnerAnswer(db, wait)) ?? null
-}
-
 function foldWitnessDowngradeWait(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
   const payload = payloadOf(event)
   if (payload.reason !== WITNESS_DOWNGRADE)
     return
   const cardId = event.card_id ?? reject('a witness downgrade names no card')
-  const named = Array.isArray(payload.actions) ? payload.actions.map(filled) : []
-  const actions = named.filter(action => action !== null)
-  if (actions.length === 0 || actions.length < named.length)
+  const actions = Array.isArray(payload.actions) ? payload.actions.map(filled) : []
+  if (actions.length === 0 || actions.includes(null))
     reject('a witness downgrade names no action for the owner')
   const id = downgradeWaitId(event.id)
-  const answered = downgradeWaitTheOwnerAnswered(db, cardId, actions, event.id)
-  if (answered !== null)
-    refusing(id)(`the owner answered the same downgrade of card #${cardId} on ${answered}; the answer stands and the question is not asked again`)
-  const text = actions.join(ACTION_SEPARATOR)
-  refusedAsStanding(db, { id, card: cardId, need: 'decision', text, prefix: DOWNGRADE_WAIT_PREFIX }, refusing(id))
+  refusedAsStanding(db, { id, card: cardId, need: 'decision', text: actions.join('; '), prefix: DOWNGRADE_WAIT_PREFIX }, refusing(id))
   db.prepare(`INSERT INTO owner_waits (id, need, text, command, card_id, pr, state, answer, opened_at, event_id) VALUES (?, 'decision', ?, ?, ?, NULL, '${OPEN_WAIT}', NULL, ?, ?)`)
-    .run(id, text, parts.commandOf({ id, need: 'decision', card: cardId, pr: null }, null), cardId, event.ts, event.id)
+    .run(id, actions.join('; '), parts.commandOf({ id, need: 'decision', card: cardId, pr: null }, null), cardId, event.ts, event.id)
   parts.closeWaitsOfAnEndedCard(db, cardId, event.id)
 }
 

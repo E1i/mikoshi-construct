@@ -29,6 +29,7 @@ import { findsNoTest, namedAbsentOutside, namedPaths, withinScope } from '../tes
 import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
 import { TEST_NAME_ARGUMENT } from './command-word.js'
 import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
+import { allowancesRecorded, keepsTheDowngradeAsked, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
 import { withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
 import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
@@ -92,7 +93,6 @@ const DOWNGRADE_ALLOWANCE = 'разрешить понижение свидет�
 const GENERAL_DOWNGRADE_ALLOWANCE = 'разрешить понижение свидетелей у '
 const LISTED_DOWNGRADE_ALLOWANCE = 'разрешить понижение свидетелей'
 const DOWNGRADE_WORD = 'понижение'
-const OWNER_ANSWER_ALLOWING_A_DOWNGRADE = /^(?:\[owner\]\s*)?W\d+:(?![\s\S]*(?<![\p{L}\d])(?:нет|не|ни|нельзя|но|только|позже|понижени\p{L}*|остав\p{L}*|подожд\p{L}*|отмен\p{L}*|отлож\p{L}*|обсуд\p{L}*|спрос\p{L}*|жд\p{L}*|no|not|nope|don['’]?t|won['’]?t|keep|leave|skip|wait|but|only|hold|later|ask|discuss|cancel|refuse\p{L}*|deny|denied)(?![\p{L}\d]))\s*\S/iu
 export const EQUIVALENT_REPLACEMENT_ALLOWANCE = 'разрешить равноценную замену свидетеля:'
 const CARD_SEPARATOR = /,\s*|\s+и\s+/
 const ALLOWED_CARDS = new RegExp(`^#[1-9]\\d*(?:(?:${CARD_SEPARATOR.source})#[1-9]\\d*)*`)
@@ -340,8 +340,8 @@ function writtenByTheOwner(decisions: DecisionsPort): OwnerWords[] {
 }
 
 export function ownerAllowed(decisions: DecisionsPort, cardId: number, downgrades: readonly string[], admitted: readonly string[]): boolean {
-  const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId)).map(decision => decision.words)
-  return allowing.some(words => OWNER_ANSWER_ALLOWING_A_DOWNGRADE.test(words.trim())) || downgrades.every(witness => allowing.some(words => namesTheWitness(words, witness, cardId, admitted) || phraseNamesCard(words, GENERAL_DOWNGRADE_ALLOWANCE, cardId)))
+  const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId) && !keepsTheDowngradeAsked(decision.words)).map(decision => allowancesRecorded(decision.words))
+  return downgrades.every(witness => allowing.some(words => namesTheWitness(words, witness, cardId, admitted) || phraseNamesCard(words, GENERAL_DOWNGRADE_ALLOWANCE, cardId)))
 }
 
 function namesTheWitness(line: string, witness: string, cardId: number, admitted: readonly string[]): boolean {
@@ -713,7 +713,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository) : untransferredDowngrades
   if (downgrades.length > 0 && !ownerAllowed(decisions, card.id, downgrades, previous)) {
     const actions = downgrades.map(witness => downgradeAction(card.id, witness, previous))
-    if (!options.dryRun)
+    if (!options.dryRun && !ownerAnsweredTheDowngrade(writtenByTheOwner(decisions), card.id, actions))
       options.events?.(downgradeEvent(card.id, downgrades, actions, bodySha(admitted.text), now()))
     return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions, command: downgradeCommand(card.id, downgrades, previous), inBus: base.inBus, dryRun: options.dryRun }
   }

@@ -2,4 +2,4 @@
 'mikoshi-construct': patch
 ---
 
-The owner's answer to a witness-downgrade wait is the allowance: `intake --admit` takes the amend on an answer in the owner's own words, unless the words refuse or hold the downgrade, without asking for the literal allowance phrase. The bus no longer asks a downgrade the owner already answered again under a new wait id, and closing such a wait no longer raises a dead-end alarm.
+The owner's answer to a witness-downgrade wait now acts. When the owner closes the wait with words that consent, in the owner's own words, the bus records the allowances that wait asked, and `intake --admit` takes the amend without the literal allowance phrase. Any other answer is recorded as keeping the downgrade; while that decision is in force, intake does not open the same question under a new wait id. Closing a downgrade wait no longer raises a dead-end alarm, and an answer to another wait of the card is never read as a downgrade answer.
