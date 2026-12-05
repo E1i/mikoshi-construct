@@ -12,6 +12,7 @@ type LedgerSession = LedgerCard['sessions'][number]
 const MINUTE_MS = 60_000
 const WORDS = PLAIN_LORE.boardLedger
 const BOARD_PAGE = path.join(import.meta.dirname, '../../cli/board-page.ts')
+const SCREENS = path.join(import.meta.dirname, '../../../src/commands/board/screens.ts')
 const BUS_PANEL = path.join(import.meta.dirname, '../../cli/board-page/bus-panel.ts')
 
 function session(role: string, spent: number | 'UNREAD'): LedgerSession {
@@ -118,10 +119,35 @@ describe('the ledger under BUS', () => {
     expect(html).toContain('<b class="none">UNREAD</b>')
   })
 
+  it('reads the eddies column: per closed card, sessions per card and the top spender', () => {
+    const html = ledgerSection(factsOf(full()))
+    expect(html).toContain(`<span>${WORDS.perCard}</span><b>2.6M</b>`)
+    expect(html).toContain(`<span>${WORDS.sessionsPerCard}</span><b>2.0</b>`)
+    expect(html).toContain(`<span>${WORDS.topSpender}</span><b class="no">ANSWER 3.7M \u00B7 41%</b>`)
+  })
+
+  it('marks the TIME chip and the pipeline row over the norm only when the pipeline passes 2\u00D7 work', () => {
+    const within = ledgerSection(factsOf(full()))
+    expect(within).toContain(`<span>${WORDS.pipelineOverWork(2)}</span><b class="ok">1h 12m / 2h 20m</b>`)
+    expect(within).not.toContain('data-over')
+    const over = { ...full(), cards: [card(2701, 'S', 40, [session('launch', 100_000)], { workMs: 10 * MINUTE_MS, waitMs: 30 * MINUTE_MS, pipelineMs: 30 * MINUTE_MS })] }
+    const html = ledgerSection(factsOf(over))
+    expect(html).toContain('<span class="kchip" data-over>TIME [3.0\u00D7 <span class="d">/ \u2264 2\u00D7</span>]</span>')
+    expect(html).toContain(`<span>${WORDS.pipelineOverWork(2)}</span><b class="no">30m / 20m</b>`)
+  })
+
+  it('the drill down shows the top five cards by eddies and no more', () => {
+    const cards = Array.from({ length: 7 }, (_, index) => card(2800 + index, 'S', 20, [session('launch', (index + 1) * 100_000)]))
+    const drill = drillOf(ledgerSection(factsOf({ ...full(), cards })))
+    const shown = [...drill.matchAll(/<details data-tree="ledger-(\d+)"/g)].map(match => match[1])
+    expect(shown).toEqual(['2806', '2805', '2804', '2803', '2802'])
+  })
+
   it('the services slot draws no OVERHEAD ICE tile', () => {
     const page = readFileSync(BOARD_PAGE, 'utf8')
     expect(page).not.toContain('overheadLines')
     expect(page).not.toContain('lineTile(\'overhead\'')
     expect(readFileSync(BUS_PANEL, 'utf8')).toContain('ledgerSection(parts.facts)')
+    expect(readFileSync(SCREENS, 'utf8')).not.toMatch(/export function overheadLines\(/)
   })
 })
