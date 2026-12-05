@@ -1,7 +1,7 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
 import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
-import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, appendEvent, BOARD_ALARM, cardBodyShaOfCard, closeOwnerWait, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, inTransaction, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerWordAwaited, QUEUE_ACTOR, queueTask, queueTaskWithin, reviewInputOf, SHARD_DECIDED, stopKindOf } from './reach.js'
+import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, appendEvent, ASKED_SEPARATOR, BOARD_ALARM, cardBodyShaOfCard, closeOwnerWait, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, inTransaction, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerAnswerOnADowngrade, ownerWordAwaited, QUEUE_ACTOR, queueTask, queueTaskWithin, reviewInputOf, SHARD_DECIDED, stopKindOf } from './reach.js'
 import { flagsOf, liveTaskOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
 
 interface WaitToClose {
@@ -98,9 +98,28 @@ interface Answered {
   wait: WaitToClose
   stop: number | null
   answer: string
+  asked: readonly string[] | null
 }
 
 const NOTHING_AFTER = (): string => ''
+const DOWNGRADE_WAIT_ID = /^W\d+$/
+function downgradeReading(cardId: number, allowed: readonly string[], kept: readonly string[]): string {
+  const allows = allowed.length > 0 ? `read as allowing ${allowed.join(ASKED_SEPARATOR)}` : ''
+  const keeps = kept.length > 0 ? `read as not allowing ${kept.join(ASKED_SEPARATOR)}: only a plain consent, or words that name the card #${cardId} and the witness id, allow a witness downgrade, and intake does not ask it again while this answer is in force` : ''
+  return [allows, keeps].filter(line => line !== '').join('; ')
+}
+
+function downgradeAnswered(context: RequestContext, at: Answered, asked: readonly string[]): string {
+  const read = ownerAnswerOnADowngrade(at.id, asked, at.answer)
+  return `${downgradeReading(at.cardId, read.allowed, read.kept)}; ${bindingWordsToTheCard(context, at.cardId, read.words).line}`
+}
+
+function downgradeAskedBy(context: RequestContext, id: string, cardId: number): readonly string[] | null {
+  if (!DOWNGRADE_WAIT_ID.test(id))
+    return null
+  const asked = context.cards.openDecisionWaitsOfCard(cardId).find(wait => wait.id === id)?.text
+  return asked === undefined ? null : asked.split(ASKED_SEPARATOR)
+}
 
 function deadEndWithin(context: RequestContext, at: Answered): string {
   const { cardId } = at
@@ -108,6 +127,8 @@ function deadEndWithin(context: RequestContext, at: Answered): string {
     return ''
   if (liveTaskOf(context.db, cardId) !== null || context.openSessionOf(cardId) !== null)
     return ''
+  if (at.asked !== null)
+    return `the owner's answer to ${at.id} is recorded on the witness downgrade of card #${cardId} it asked: the next intake --admit reads it, and the answer round the wait parked is queued again once it closes`
   const detail = `the owner's answer to ${at.id} names no node action and card #${cardId} has no queued or leased task and no live session`
   appendEvent(context.db, { ts: context.now(), type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId, pr: at.wait.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END_ALARM}:${cardId}:${at.request}`, payload: { reason: DEAD_END_ALARM, detail }, legacy: false })
   return `raised ${BOARD_ALARM} ${DEAD_END_ALARM}: ${detail}`
@@ -116,6 +137,8 @@ function deadEndWithin(context: RequestContext, at: Answered): string {
 function todaysAnswer(context: RequestContext, at: Answered): string {
   if (at.wait.need === MERGE_NEED)
     return answerRoundOnARefusedMerge(context, at.id, at.cardId, at.wait.pr, at.answer)
+  if (at.asked !== null)
+    return downgradeAnswered(context, at, at.asked)
   return WAITS_A_DECISION_ANSWERS.has(at.wait.need) ? boundToTheCard(context, at.id, at.cardId, at.answer) : ''
 }
 
@@ -172,6 +195,8 @@ function launchMove(context: RequestContext, at: Answered): Move {
 }
 
 function moveOf(context: RequestContext, at: Answered): Move | Binding {
+  if (at.asked !== null)
+    return noActionMove(context, at, '')
   switch (ownerActionOf(at.answer)) {
     case 'merge':
       return mergeMove(context, at)
@@ -209,7 +234,7 @@ function closeWaitOnOwnerWord(context: RequestContext, request: number, id: stri
     return { done: false, why: `${OWNER_WORD_NOT_FOUND}: ${ownerWordAwaited(id)}` }
   const answer = word.words
   const left = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
-  const move = wait.card_id === null ? CLOSE_ONLY : moveOf(context, { id, request, cardId: wait.card_id, wait, stop, answer })
+  const move = wait.card_id === null ? CLOSE_ONLY : moveOf(context, { id, request, cardId: wait.card_id, wait, stop, answer, asked: downgradeAskedBy(context, id, wait.card_id) })
   if (!('within' in move))
     return left(`${id} stays open: ${move.line}`)
   const outcome = closedWith(context, request, id, answer, move)
