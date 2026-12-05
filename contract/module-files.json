@@ -1857,6 +1857,7 @@
     "scripts/nodes/launch/holders.ts",
     "scripts/nodes/launch/host-gate.ts",
     "scripts/nodes/launch/lane-assign.ts",
+    "scripts/nodes/launch/lane-chain.ts",
     "scripts/nodes/launch/launch-candidates.ts",
     "scripts/nodes/launch/launch-executor.ts",
     "scripts/nodes/launch/launch-root.ts",

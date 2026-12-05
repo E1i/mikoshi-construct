@@ -25,6 +25,7 @@ import { plans, releases } from '../../core/plan-readings.js'
 import * as prs from '../../core/pr-readings.js'
 import { all as allTasks } from '../../core/tasks-query.js'
 import { processGit } from '../../ports/git.js'
+import { mayPrecede, outsideThePlan, releaseAfter } from './lane-chain.js'
 import { dependencyReadings, droppedCards, freeMachineSlots, holdReason, laneHeadHolds, startableCards } from './launch-candidates.js'
 import { taskConflicts } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
@@ -196,12 +197,6 @@ function overlaps(a: ShiftTask | null, b: ShiftTask | null, shared: readonly str
 
 function dependsOnDeferred(card: LaneCard, other: LaneCard): boolean {
   return other.deferred === true && card.depends.includes(other.cardId)
-}
-
-const outsideThePlan = (card: LaneCard): boolean => card.planned !== true && card.started !== true
-
-function mayPrecede(other: LaneCard, card: LaneCard): boolean {
-  return other.held !== true && !(card.planned === true && outsideThePlan(other))
 }
 
 function chainedTo(card: LaneCard, other: LaneCard, shared: readonly string[]): boolean {
@@ -713,19 +708,6 @@ export function relayBehindStalls(db: DatabaseSync, stalls: readonly Stall[], co
   return stalled.size === 0 ? 0 : liveRows(db).filter(row => relayOne(db, row, stalled, count, ts, actor, shared)).length
 }
 
-function releaseAfter(card: LiveLane, assignment: Assignment, live: readonly LiveLane[], precedes: Precedes, shared: readonly string[]): number[] | null {
-  const after = afterOf(assignment)
-  const byId = new Map(live.map(other => [other.cardId, other]))
-  const kept = after.filter((parent) => {
-    const other = byId.get(parent)
-    if (other !== undefined && !mayPrecede(other, card))
-      return false
-    return card.depends.includes(parent) || (other !== undefined && chainedTo(card, other, shared) && !precedes(card, other))
-  })
-  const missing = live.filter(other => other.cardId !== card.cardId && other.lane === card.lane && !after.includes(other.cardId) && mayPrecede(other, card) && chainedTo(card, other, shared) && precedes(other, card)).map(other => other.cardId)
-  return kept.length === after.length && missing.length === 0 ? null : [...kept, ...missing]
-}
-
 function rechainByRelease(db: DatabaseSync, count: number, ts: string, actor: string, shared: readonly string[]): number {
   const waiting = new Map(liveRows(db).filter(notStarted).map(row => [row.card_id, Number(row.admission)]))
   const live = launchableLanes(db)
@@ -733,7 +715,7 @@ function rechainByRelease(db: DatabaseSync, count: number, ts: string, actor: st
   let rechained = 0
   for (const card of live.filter(each => waiting.has(each.cardId) && each.deferred !== true)) {
     const assignment = latestAssignment(db, card.cardId)
-    const after = assignment === undefined ? null : releaseAfter(card, assignment, live, precedes, shared)
+    const after = assignment === undefined ? null : releaseAfter(card, afterOf(assignment), live, other => chainedTo(card, other, shared), precedes)
     if (assignment === undefined || after === null)
       continue
     const reason: LaneReason = assignment.reason === 'moved' ? 'moved' : 'chain'
