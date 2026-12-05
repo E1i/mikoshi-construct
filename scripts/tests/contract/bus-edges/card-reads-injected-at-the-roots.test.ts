@@ -75,8 +75,14 @@ const THROUGH_THE_ROOT = '() => heldCardsOf(db)'
 const HELD_CARD_CALL = /\bbusHeldCards\(/g
 const CARD_STATE_BINDING = /\bcardStates:([^,}]*)[,}]/g
 
+const IMPORT_STATEMENT = /\bimport\s[^;'"]*from\s*['"][^'"]+['"]/g
+
 function heldCardCallsOf(source: string): number {
   return [...source.matchAll(HELD_CARD_CALL)].length
+}
+
+function referencesOutsideImports(source: string, name: string): number {
+  return [...source.replace(IMPORT_STATEMENT, '').matchAll(new RegExp(`\\b${name}\\b`, 'g'))].length
 }
 
 function cardStateBindingsOf(source: string): string[] {
@@ -116,10 +122,18 @@ describe('the roots bind the cards held only in events to the bus', () => {
     expect(cardStateBindingsOf(bypassing)).toEqual([`() => busHeldCards(db`])
   })
 
+  it('the reference counter sees busHeldCards called through a comma expression or an alias, and not in the import', () => {
+    const imported = `import {\n  busCardEvents,\n  busHeldCards,\n} from './bus-intake.js'\nfunction heldCardsOf(db: DatabaseSync): CardsOfTheBus {\n  return busHeldCards(db, { cardIdsInEvents: () => cardIdsInEvents(db) })\n}\n`
+    expect(referencesOutsideImports(imported, 'busHeldCards')).toBe(1)
+    expect(referencesOutsideImports(`${imported}const state = (0, busHeldCards)(this.parts.db, { cardIdsInEvents: () => [] }).get(String(card))\n`, 'busHeldCards')).toBe(2)
+    expect(referencesOutsideImports(`${imported}const read = busHeldCards\n`, 'busHeldCards')).toBe(2)
+  })
+
   it.each(HELD_CARD_ROOTS)('$file reads the held cards only through its root', ({ file, root }) => {
     const source = readFileSync(path.join(ROOT, file), 'utf8')
     expect(heldCardCallsOf(bodyOf(source, root))).toBe(1)
     expect(heldCardCallsOf(source)).toBe(1)
+    expect(referencesOutsideImports(source, 'busHeldCards')).toBe(1)
   })
 
   it('every card-state port busIntakePorts hands out goes through heldCardsOf', () => {
@@ -144,10 +158,31 @@ function stubValuesOf(source: string): string[] {
   return [...source.matchAll(STUB_DECLARATION)].map(match => match[1]!.trim())
 }
 
+const NO_HEARTBEAT_READS = 'MERGE_READS_NO_HEARTBEAT'
+const CARD_CONTRACT = 'cardContract'
+
+function strayStubReferencesOf(source: string): number {
+  const handed = readsPassedToCardContract(source).filter(reads => reads === NO_HEARTBEAT_READS).length
+  return referencesOutsideImports(source, NO_HEARTBEAT_READS) - stubValuesOf(source).length - handed
+}
+
+function strayCardContractReferencesOf(source: string): number {
+  return referencesOutsideImports(source, CARD_CONTRACT) - readsPassedToCardContract(source).length
+}
+
 describe('the merge executor reads no heartbeat', () => {
   it('the reads reader names what each cardContract call is handed', () => {
     expect(readsPassedToCardContract(`cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)\ncardContract(db, cardsOn(db), card)`)).toEqual(['MERGE_READS_NO_HEARTBEAT', 'cardsOn(db)'])
     expect(stubValuesOf(`const MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => '1970-01-01T00:00:00Z' }\n`)).not.toEqual([NO_HEARTBEAT_STUB])
+  })
+
+  it('the stub reader sees a write to the stub and a cardContract reached through a comma expression', () => {
+    const kept = `import { cardContract } from '../../intake/card-contract.js'\nconst MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }\nfunction cardOf(cardId) {\n  return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)\n}\n`
+    expect(strayStubReferencesOf(kept)).toBe(0)
+    expect(strayCardContractReferencesOf(kept)).toBe(0)
+    expect(strayStubReferencesOf(kept.replace('  return cardContract', `  MERGE_READS_NO_HEARTBEAT.lastHeartbeat = () => '1970-01-01T00:00:00Z'\n  return cardContract`))).toBe(1)
+    expect(strayStubReferencesOf(kept.replace('  return cardContract', `  Object.assign(MERGE_READS_NO_HEARTBEAT, { lastHeartbeat: () => '1970-01-01T00:00:00Z' })\n  return cardContract`))).toBe(1)
+    expect(strayCardContractReferencesOf(kept.replace('return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT', `return (0, cardContract)(this.parts.db, { lastHeartbeat: () => '1970-01-01T00:00:00Z' }`))).toBe(1)
   })
 
   it('every card the merge executor reads carries a null heartbeat', () => {
@@ -155,6 +190,8 @@ describe('the merge executor reads no heartbeat', () => {
     expect(stubValuesOf(source)).toEqual([NO_HEARTBEAT_STUB])
     const handed = readsPassedToCardContract(source)
     expect(handed.length).toBeGreaterThan(0)
-    expect(new Set(handed)).toEqual(new Set(['MERGE_READS_NO_HEARTBEAT']))
+    expect(new Set(handed)).toEqual(new Set([NO_HEARTBEAT_READS]))
+    expect(strayStubReferencesOf(source)).toBe(0)
+    expect(strayCardContractReferencesOf(source)).toBe(0)
   })
 })
