@@ -411,3 +411,39 @@ export function appendedOnCard(bus: BusContract, db: DatabaseSync, event: BusEve
   bus.reduceProjection(db, CARDS_PROJECTION)
   return appended
 }
+
+export const CARD_MOVES: readonly string[] = [CARD_ADMITTED, CARD_STARTED, CARD_CLOSED, CARD_STOPPED, CARD_DROPPED]
+
+export interface QueuedLife {
+  cardId: number
+  admittedAt: number
+  started: boolean
+  closed: boolean
+}
+
+export interface CardSettling {
+  merged: ReadonlySet<number>
+  latestStartOrClose: ReadonlyMap<number, number>
+  latestMove: ReadonlyMap<number, number>
+  projectedQueuedSince: ReadonlyMap<number, number>
+}
+
+export interface Settled {
+  merged: ReadonlySet<number>
+  latestStartOrClose: ReadonlyMap<number, number>
+  requeued: ReadonlySet<number>
+}
+
+export function settledOf(settling: CardSettling): Settled {
+  const movedLast = (cardId: number): number => Math.max(settling.latestMove.get(cardId) ?? 0, settling.latestStartOrClose.get(cardId) ?? 0)
+  const requeued = [...settling.projectedQueuedSince].filter(([cardId, since]) => since > movedLast(cardId)).map(([cardId]) => cardId)
+  return { merged: settling.merged, latestStartOrClose: settling.latestStartOrClose, requeued: new Set(requeued) }
+}
+
+function admittedAndUntouched(life: QueuedLife, settled: Settled): boolean {
+  return !life.started && !life.closed && (settled.latestStartOrClose.get(life.cardId) ?? 0) <= life.admittedAt
+}
+
+export function isQueued(life: QueuedLife | undefined, settled: Settled): boolean {
+  return life !== undefined && !settled.merged.has(life.cardId) && (settled.requeued.has(life.cardId) || admittedAndUntouched(life, settled))
+}

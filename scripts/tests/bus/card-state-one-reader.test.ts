@@ -1,7 +1,7 @@
-import type { QueuedLife } from '../../nodes/launch/queued-policy.js'
+import type { QueuedLife } from '../../core/card-automaton.js'
 import { describe, expect, it } from 'vitest'
+import { CARD_MOVES, isQueued, settledOf } from '../../core/card-automaton.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { CARD_MOVES, isQueued, settledOf } from '../../nodes/launch/queued-policy.js'
 import { BusFake } from './bus-fake.js'
 
 const TS = '2026-12-06T08:00:00.000Z'
