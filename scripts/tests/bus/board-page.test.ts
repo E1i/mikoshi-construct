@@ -1239,7 +1239,7 @@ describe('board.html', () => {
     before.scroller.scrollTop = 120
     before.scroller.dispatch('scroll')
     before.click('TR', 'card-862')
-    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, waitsTab: '' })
+    expect(JSON.parse(storage.getItem(VIEW_KEY)!)).toEqual({ filter: '#show-queue', scroll: 120, open: 'card-862', agents: {}, folds: {}, trees: {}, waitsTab: '' })
     const after = boardWindow(html, storage)
     expect(after.location.hash).toBe('#show-queue')
     expect(after.scroller.scrollTop).toBe(120)

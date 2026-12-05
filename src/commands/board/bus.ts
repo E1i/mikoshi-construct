@@ -3,7 +3,7 @@ import type { GateRunRow } from './gate-runs.js'
 import type { Goal } from './goal.js'
 import type { BoardReads, BusDb, OwnerWait, EventRow as QueriedEvent, TaskRow } from './index.js'
 import type { QueuedStanding, TranscriptReader } from './sessions.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
 import { PLAIN_LORE } from '../../ui/lore.js'
 import { busPanelFacts, panelSince, payloadOf, RECENT_EVENTS, text } from './bus-panel.js'
 import { gateRunFacts } from './gate-runs.js'
@@ -121,6 +121,7 @@ export interface BusWindow {
   core: number | null
   skills: string[]
   crawlers: CrawlerReading[]
+  shard?: { scope: string, until: string } | null
 }
 
 export interface BusService {
@@ -361,6 +362,12 @@ function lastWindowBeat(bus: BoardBus, db: BusDb, now: Date): { session: string 
     return { session: null, subagents: [], window: NO_WINDOW_BEAT }
   const payload = payloadOf(row.payload)
   return { session: text(payload.session), subagents: subagentReadings(payload.subagents), window: windowOfBeat(payload) }
+}
+
+export function activeWindowShard(bus: BoardBus, db: BusDb, now: Date): BusWindow['shard'] {
+  const ended = new Set(bus.events(db, { types: [SHARD_EXPIRED, SHARD_REVOKED] }).map(row => row.data?.id))
+  const live = bus.events(db, { types: [SHARD_ISSUED] }).filter(row => (row.data?.window === true || row.data?.window === 1) && !ended.has(row.data?.id)).map(row => ({ scope: text(row.data?.scope), until: text(row.data?.until) }))
+  return live.filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime()).at(-1) ?? null
 }
 
 const WINDOW_TILE_ROLE = 'window'
@@ -759,7 +766,7 @@ export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: Tra
     ...waits.behind === null ? {} : { waitsStale: waits.behind },
     pulse: panel.pulses[0] ?? null,
     slots: slotsOf(bus, db, sessions),
-    window: lastWindowBeat(bus, db, now).window,
+    window: { ...lastWindowBeat(bus, db, now).window, shard: activeWindowShard(bus, db, now) },
     cards,
     ...cardReading.behind === null ? {} : { cardsStale: cardReading.behind },
     services: [...windowTiles(bus, db, events, now), ...oneTilePerProcess(taskServices(bus, db), sessions), ...sessions],
