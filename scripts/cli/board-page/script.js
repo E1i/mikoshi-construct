@@ -221,11 +221,7 @@
       open(view.open)
   }
   const activates = event => event.key === 'Enter' || event.key === ' '
-  const INTERACTIVE = 'summary, a, button, input, label, [data-daemon-slot]'
-  const insideInteractive = (target, block) => {
-    const control = target.closest(INTERACTIVE)
-    return Boolean(control) && control !== block && control.closest('[data-open]') === block
-  }
+  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [data-daemon-slot]')) => Boolean(control) && control !== block && control.closest('[data-open]') === block
   dialog.addEventListener('close', () => {
     wanted = null
     view.open = null
