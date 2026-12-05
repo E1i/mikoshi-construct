@@ -244,6 +244,7 @@ export interface CardBusOps {
   waitClosedBefore: (id: string, eventId: number) => boolean
   decidedOnTheCardAfter: (eventId: number, cardId: number) => boolean
   blocksOfCardLine: (line: string) => unknown[] | null
+  staleLineOf: (projections: readonly string[]) => string | null
 }
 
 export type CardBus<Need extends string = string> = CardReads<Need> & CardBusOps

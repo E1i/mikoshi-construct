@@ -9,11 +9,11 @@ import { appendedOnCard, CARDS_PROJECTION } from '../../core/card-automaton.js'
 import { openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../core/events.js'
-import { runInbox } from '../../core/inbox.js'
+import { runInbox, runInboxOn } from '../../core/inbox.js'
 import { reduce, reducedTypes, SNAPSHOT } from '../../core/reducer.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { currentDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
-import { busCardFolds, busOwnerWaitFolds, busProjections, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
 
 const TS = '2026-11-09T08:02:45.000Z'
 const CARD = 7
@@ -53,6 +53,9 @@ describe('a reader of a projection behind its events', () => {
     const out: string[] = []
     expect(runInbox(db, line => out.push(line))).toBe(1)
     expect(out).toEqual([`[bus:inbox] owner_waits is stale: reduced through event ${cutOver}, behind ${OWNER_WAIT_OPENED} ${lastId(db)}`])
+    const onThePort: string[] = []
+    expect(runInboxOn(cardBusOfTheBus(db), () => [], line => onThePort.push(line))).toBe(1)
+    expect(onThePort).toEqual(out)
   })
 
   it('decisions and cards behind their events read stale', () => {
@@ -67,6 +70,9 @@ describe('a reader of a projection behind its events', () => {
     const staleOut: string[] = []
     expect(runInbox(db, line => staleOut.push(line))).toBe(1)
     expect(staleOut).toEqual([`[bus:inbox] decisions is stale: reduced through event ${reduced}, behind ${DECISION_RECORDED} ${lastId(db)}`])
+    const staleOnThePort: string[] = []
+    expect(runInboxOn(cardBusOfTheBus(db), () => [], line => staleOnThePort.push(line))).toBe(1)
+    expect(staleOnThePort).toEqual(staleOut)
     const decided = lastId(db)
     reduce(db, 'pending', busProjections())
     expect(currentDecisions(db)).toEqual({ stale: null, rows: [{ decisionId: 1, text: 'go on', cards: [] }], at: decided })

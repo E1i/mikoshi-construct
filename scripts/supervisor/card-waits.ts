@@ -197,6 +197,18 @@ function endedCardAnswer(cardId: number, state: string | null): string {
   return `card #${cardId} ${state}`
 }
 
+export interface EndedCardBus extends Pick<CardBus, 'cardStatesAmong'> {
+  closeOpenWaitsOfCard: (cardId: number, answer: string, eventId: number) => void
+}
+
+export function closeWaitsOfAnEndedCardOn(bus: EndedCardBus, cardId: number | null, eventId: number): void {
+  if (cardId === null)
+    return
+  const state = bus.cardStatesAmong([cardId]).get(cardId) ?? null
+  if (ENDED_CARD_STATES.has(state))
+    bus.closeOpenWaitsOfCard(cardId, endedCardAnswer(cardId, state), eventId)
+}
+
 export function closeWaitsOfAnEndedCard(db: DatabaseSync, cardId: number | null, eventId: number): void {
   if (cardId === null)
     return

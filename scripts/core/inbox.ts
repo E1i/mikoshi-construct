@@ -44,6 +44,8 @@ export function decidedOnTheCardAfter(db: DatabaseSync, eventId: number, cardId:
 
 export type InboxBus = Pick<CardBus, 'events' | 'admittedBodyOf' | 'waitClosedBefore' | 'decidedOnTheCardAfter' | 'blocksOfCardLine'>
 
+export type OwnerInboxBus = InboxBus & Pick<CardBus, 'staleLineOf'>
+
 export type MergedAt = (cardId: number) => readonly number[]
 
 function inboxBusOf(db: DatabaseSync): InboxBus {
@@ -254,10 +256,26 @@ function inTheInbox(db: DatabaseSync, item: EventRow): boolean {
   return item.type === POLICY_DENIED ? item.data?.kind === 'authority' : anOpenOwnerQuestion(db, item)
 }
 
+function lineOf(item: CardBusEvent): InboxLine {
+  return { id: item.id, type: item.type, card_id: item.card_id, pr: item.pr, head: item.head, payload: item.payload }
+}
+
 export function ownerInbox(db: DatabaseSync): InboxLine[] {
   return events(db, { types: [POLICY_DENIED, CARD_STOPPED] })
     .filter(item => inTheInbox(db, item))
-    .map(item => ({ id: item.id, type: item.type, card_id: item.card_id, pr: item.pr, head: item.head, payload: item.payload }))
+    .map(lineOf)
+}
+
+function inTheInboxOn(bus: InboxBus, item: CardBusEvent, mergedAt: MergedAt): boolean {
+  if (item.type === POLICY_DENIED)
+    return item.data?.kind === 'authority'
+  return item.data?.reason === QUESTION_OWNER && !ownerQuestionAnsweredOn(bus, item.id, mergedAt)
+}
+
+export function ownerInboxOn(bus: InboxBus, mergedAt: MergedAt): InboxLine[] {
+  return bus.events({ types: [POLICY_DENIED, CARD_STOPPED] })
+    .filter(item => inTheInboxOn(bus, item, mergedAt))
+    .map(lineOf)
 }
 
 function field(payload: Record<string, unknown>, name: string): string | null {
@@ -279,16 +297,28 @@ export function inboxText(line: InboxLine): string {
 
 const STALE_EXIT = 1
 
+function printedInbox(lines: readonly InboxLine[], out: (line: string) => void): number {
+  for (const line of lines)
+    out(inboxText(line))
+  if (lines.length === 0)
+    out(`${PREFIX}the owner inbox is empty`)
+  return 0
+}
+
+export function runInboxOn(bus: OwnerInboxBus, mergedAt: MergedAt, out: (line: string) => void): number {
+  const stale = bus.staleLineOf([DECISIONS, OWNER_WAITS])
+  if (stale !== null) {
+    out(`${PREFIX}${stale}`)
+    return STALE_EXIT
+  }
+  return printedInbox(ownerInboxOn(bus, mergedAt), out)
+}
+
 export function runInbox(db: DatabaseSync, out: (line: string) => void): number {
   const reading = readCurrent(db, [DECISIONS, OWNER_WAITS], () => ownerInbox(db))
   if (reading.stale !== null) {
     out(`${PREFIX}${staleLine(reading.stale)}`)
     return STALE_EXIT
   }
-  const lines = reading.rows
-  for (const line of lines)
-    out(inboxText(line))
-  if (lines.length === 0)
-    out(`${PREFIX}the owner inbox is empty`)
-  return 0
+  return printedInbox(reading.rows, out)
 }

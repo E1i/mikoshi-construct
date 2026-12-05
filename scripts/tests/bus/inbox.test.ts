@@ -1,13 +1,15 @@
+import type { CardBusEvent } from '../../core/card-reads.js'
 import type { BusEvent } from '../../core/db.js'
+import type { InboxBus } from '../../core/inbox.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent } from '../../core/db.js'
-import { OPEN_OWNER_STOP_OF_CARD, ownerInbox, ownerQuestionAnsweredAt, runInbox } from '../../core/inbox.js'
+import { OPEN_OWNER_STOP_OF_CARD, ownerInbox, ownerInboxOn, ownerQuestionAnsweredAt, ownerQuestionAnsweredOn, runInbox, runInboxOn } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
 import { lastEventId } from '../../core/watermark.js'
-import { busProjections, INBOX_PR_READINGS, openComposedBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, INBOX_PR_READINGS, openComposedBus } from '../../supervisor/composition.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const TS = '2026-10-10T08:00:00.000Z'
@@ -49,6 +51,9 @@ function inbox(...events: BusEvent[]): string[] {
   reduce(db, 'pending', busProjections())
   const out: string[] = []
   expect(runInbox(db, line => out.push(line))).toBe(0)
+  const onThePort: string[] = []
+  expect(runInboxOn(cardBusOfTheBus(db), cardId => INBOX_PR_READINGS.mergedAt(db, cardId), line => onThePort.push(line))).toBe(0)
+  expect(onThePort).toEqual(out)
   return out
 }
 
@@ -109,10 +114,12 @@ describe('an owner question is answered by values, on a bus the composition open
     expect(ownerQuestionAnsweredAt(db, stop, INBOX_PR_READINGS)).toBe(false)
     expect(openStopOf(db)).toBe(stop)
     expect(ownerInbox(db).map(line => line.id)).toEqual([stop])
+    expect(ownerInboxOn(cardBusOfTheBus(db), () => []).map(line => line.id)).toEqual([stop])
     appended(db, event('shard.decided', { cardId: CARD, payload: { stop } }))
     expect(ownerQuestionAnsweredAt(db, stop, INBOX_PR_READINGS)).toBe(true)
     expect(openStopOf(db)).toBeNull()
     expect(ownerInbox(db)).toEqual([])
+    expect(ownerInboxOn(cardBusOfTheBus(db), () => [])).toEqual([])
   })
 
   it('a question waits on its blocker until the blocker merges after the stop, read from the injected pull requests', () => {
@@ -122,6 +129,21 @@ describe('an owner question is answered by values, on a bus the composition open
     expect(ownerQuestionAnsweredAt(db, stop, { mergedAt: () => [] })).toBe(false)
     expect(ownerQuestionAnsweredAt(db, stop, { mergedAt: () => [stop - 1] })).toBe(false)
     expect(ownerQuestionAnsweredAt(db, stop, { mergedAt: (_db, cardId) => cardId === BLOCKER ? [stop + 1] : [] })).toBe(true)
+  })
+
+  it('a stop asking to widen the touches is answered by a body admitted after it, never by the one admitted before', () => {
+    const stop = 500
+    const stopRow: CardBusEvent = { id: stop, ts: TS, type: 'card.stopped', actor: 'worker:answer:s1', card_id: CARD, pr: null, head: null, dedupe_key: 'card.stopped:widen', payload: '{}', legacy: false, data: { reason: 'question.owner', widen: ['scripts/a.ts'] } }
+    const portWith = (admission: number): InboxBus => ({
+      events: query => query.ids?.includes(stop) === true ? [stopRow] : [],
+      admittedBodyOf: () => ({ admission_event_id: admission, touches: ['scripts/a.ts'], creates: [] }),
+      waitClosedBefore: () => false,
+      decidedOnTheCardAfter: () => false,
+      blocksOfCardLine: () => null,
+    })
+    expect(ownerQuestionAnsweredOn(portWith(stop - 1), stop, () => [])).toBe(false)
+    expect(ownerQuestionAnsweredOn(portWith(stop), stop, () => [])).toBe(false)
+    expect(ownerQuestionAnsweredOn(portWith(stop + 1), stop, () => [])).toBe(true)
   })
 
   it('a stop that is no event is not answered', () => {

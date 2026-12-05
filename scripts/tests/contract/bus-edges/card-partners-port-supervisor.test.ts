@@ -17,8 +17,8 @@ const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
   'scripts/core/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
   'scripts/core/cards-nobody-holds.ts': ['cardsNobodyHolds'],
   'scripts/core/pr-folds.ts': ['linkRefusal', 'prRow'],
-  'scripts/core/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt'],
-  'scripts/supervisor/card-waits.ts': ['standingStopOf', 'closeWaitsOfEndedCards'],
+  'scripts/core/inbox.ts': ['amendLeavesTheWidenOfTheWaitUncovered', 'ownerQuestionAnsweredAt', 'ownerInbox', 'runInbox'],
+  'scripts/supervisor/card-waits.ts': ['standingStopOf', 'closeWaitsOfEndedCards', 'closeWaitsOfAnEndedCard'],
 }
 const PARTNERS = Object.keys(DB_FORMS)
 const PORT_FORM = /On$/

@@ -188,6 +188,7 @@ export interface BusCardReads {
   tasksOfCard: (cardId: number, filter: CardTasks) => TaskRow[]
   tasksOfQueue: (queue: string) => TaskRow[]
   waitClosedBefore: (id: string, eventId: number) => boolean
+  staleLineOf: (projections: readonly string[]) => string | null
 }
 
 function decisionsOfWaitOpenings(db: DatabaseSync, ids: readonly string[]): Map<string, string | null> {
@@ -199,6 +200,21 @@ const A_WAIT_CLOSED_BEFORE = `SELECT 1 FROM ${OWNER_WAITS_TABLE} WHERE id = ? AN
 
 export function waitClosedBefore(db: DatabaseSync, id: string, eventId: number): boolean {
   return db.prepare(A_WAIT_CLOSED_BEFORE).get(id, eventId) !== undefined
+}
+
+export function staleLineOf(db: DatabaseSync, projections: readonly string[]): string | null {
+  for (const projection of projections) {
+    const stale = staleProjection(db, projection as ReadProjection)
+    if (stale !== null)
+      return staleLine(stale)
+  }
+  return null
+}
+
+const OPEN_WAITS_OF_A_CARD_CLOSED = `UPDATE ${OWNER_WAITS_TABLE} SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND card_id = ?`
+
+export function closeOpenWaitsOfCard(db: DatabaseSync, cardId: number, answer: string, eventId: number): void {
+  db.prepare(OPEN_WAITS_OF_A_CARD_CLOSED).run(answer, eventId, cardId)
 }
 
 export function blocksOfCardLine(db: DatabaseSync, blocksFunction: string, line: string): unknown[] | null {
@@ -232,5 +248,6 @@ export function busCardReads(db: DatabaseSync): BusCardReads {
     tasksOfCard: (cardId, filter) => tasksOfCard(db, cardId, filter),
     tasksOfQueue: queue => tasksOfQueue(db, queue),
     waitClosedBefore: (id, eventId) => waitClosedBefore(db, id, eventId),
+    staleLineOf: projections => staleLineOf(db, projections),
   }
 }

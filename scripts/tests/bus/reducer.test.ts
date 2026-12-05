@@ -13,6 +13,7 @@ import { appendEvent, BUS_DB_VARIABLE, openBus, openBusWait, openOwnerWait } fro
 import { CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { RED_CI } from '../../core/order/turn.js'
+import { linkRefusalOn } from '../../core/pr-folds.js'
 import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
 import { WATERMARKS } from '../../core/watermark.js'
 import { recordFall } from '../../ladder/supervise.js'
@@ -291,6 +292,18 @@ describe('the card automaton', () => {
       { actor: 'reducer', card_id: 793, pr: null, payload: { event_id: 5, type: 'card.closed', reason: 'card 793 is in_review and its pull request is not merged, and card.closed closes only a merged card' } },
     ])
     db.close()
+  })
+
+  it('the port form refuses a link to a pr with no row, to an open one and to a merged one, and lets a closed one go', () => {
+    const rows = new Map<number, { card_id: number | null, state: string | null }>([[801, { card_id: 793, state: 'open' }], [802, { card_id: 794, state: 'merged' }], [803, { card_id: 795, state: 'closed' }]])
+    const bus = { linkedPrs: () => new Map([[792, 800], [793, 801], [794, 802], [795, 803]]), prOf: (pr: number) => rows.get(pr) ?? null }
+    expect([792, 793, 794, 795, 796].map(card => linkRefusalOn(bus, card))).toEqual([
+      'card 792 is linked to pr 800, which is still open',
+      'card 793 is linked to pr 801, which is still open',
+      'card 794 is linked to pr 802, which is merged',
+      null,
+      null,
+    ])
   })
 
   it('a card whose pr closed unmerged links to its next pr, and a card whose pr merged does not', () => {

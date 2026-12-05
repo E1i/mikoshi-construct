@@ -31,7 +31,7 @@ import type { GitHub } from '../ports/github.js'
 import type { PrHistory } from '../ports/netwatch.js'
 import type { PlanParts } from '../window/plan-folds.js'
 import type { DetachedLaunch } from './bg.js'
-import type { CardWaitParts } from './card-waits.js'
+import type { CardWaitParts, EndedCardBus } from './card-waits.js'
 import type { DeadEndEvents, DeadEndParts } from './dead-ends.js'
 import type { QueuePass } from './derive-queues.js'
 import type { SpoolPlaces } from './gate-run-spool.js'
@@ -48,7 +48,7 @@ import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { driftOfRun } from '../ci/weights-law.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { blocksOfCardLine, busCardReads } from '../core/bus-readings.js'
+import { blocksOfCardLine, busCardReads, closeOpenWaitsOfCard } from '../core/bus-readings.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, pathsOutsideTheBody } from '../core/card-bodies.js'
@@ -108,7 +108,7 @@ import { foldPlanEvent } from '../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../window/takeover-push-release.js'
 import { fastLaneOnTheBus } from '../window/window-prs.js'
 import { PREFIX } from './bg.js'
-import { cardWaitFolds, closeWaitsOfAnEndedCard, closingTheWaitsOfAClosedPr, ownerWaitFolds } from './card-waits.js'
+import { cardWaitFolds, closeWaitsOfAnEndedCardOn, closingTheWaitsOfAClosedPr, ownerWaitFolds } from './card-waits.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS } from './dead-ends.js'
 import { causeGoneSource, closeCandidates, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, reviewCandidates, settleSource, stopNoLongerHoldsSource } from './derive-queues.js'
 import { unendedStarts } from './expected-time.js'
@@ -214,6 +214,13 @@ export function cardBusOfTheBus(db: DatabaseSync): CardBus<OwnerWaitNeed> {
     pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text),
     blocksOfCardLine: line => blocksOfCardLine(db, CARD_BLOCKS, line),
     decidedOnTheCardAfter: (eventId, cardId) => decidedOnTheCardAfter(db, eventId, cardId),
+  }
+}
+
+function endedCardBusOf(db: DatabaseSync): EndedCardBus {
+  return {
+    cardStatesAmong: cardIds => cardReadsOfTheBus(db).cardStatesAmong(cardIds),
+    closeOpenWaitsOfCard: (cardId, answer, eventId) => closeOpenWaitsOfCard(db, cardId, answer, eventId),
   }
 }
 
@@ -409,7 +416,7 @@ export function busDecisionFolds(): Record<string, Fold> {
 }
 
 export function busOwnerWaitFolds(): Record<string, Fold> {
-  return ownerWaitFolds({ commandOf: ownerWaitCommand, decisionFolds: busDecisionFolds(), answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, DECISION_EVENT_READS), closeWaitsOfAnEndedCard })
+  return ownerWaitFolds({ commandOf: ownerWaitCommand, decisionFolds: busDecisionFolds(), answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, DECISION_EVENT_READS), closeWaitsOfAnEndedCard: (db, cardId, eventId) => closeWaitsOfAnEndedCardOn(endedCardBusOf(db), cardId, eventId) })
 }
 
 export function busProjections(): Projections {
