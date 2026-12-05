@@ -70,6 +70,19 @@ function bodyOf(source: string, root: string): string {
   return source.slice(start, end === -1 ? source.length : end)
 }
 
+const INTAKE_PORTS_ROOT = 'export function busIntakePorts(db: DatabaseSync'
+const THROUGH_THE_ROOT = '() => heldCardsOf(db)'
+const HELD_CARD_CALL = /\bbusHeldCards\(/g
+const CARD_STATE_BINDING = /\bcardStates:([^,}]*)[,}]/g
+
+function heldCardCallsOf(source: string): number {
+  return [...source.matchAll(HELD_CARD_CALL)].length
+}
+
+function cardStateBindingsOf(source: string): string[] {
+  return [...source.matchAll(CARD_STATE_BINDING)].map(match => match[1]!.trim())
+}
+
 describe('the roots bind the cards held only in events to the bus', () => {
   it('the body reader keeps a root to its own function', () => {
     const sample = `function other(db) {\n  return x\n}\nfunction heldCardsOf(db: DatabaseSync): CardsOfTheBus {\n  return busHeldCards(db, { cardIdsInEvents: () => [] })\n}\nfunction after() {\n  ${BINDS_EVERY_EVENT_CARD}\n}\n`
@@ -94,5 +107,54 @@ describe('the roots bind the cards held only in events to the bus', () => {
     expect(body).toContain('busHeldCards(db, {')
     expect(eventCardBindingsOf(body)).toEqual([EVERY_EVENT_CARD])
     expect(source).toMatch(EVENTS_QUERY_IMPORT)
+  })
+
+  it('the call counter sees a held-cards read that bypasses the root, and not the import', () => {
+    const bypassing = `import { busHeldCards } from './bus-intake.js'\nfunction heldCardsOf(db: DatabaseSync): CardsOfTheBus {\n  return busHeldCards(db, { cardIdsInEvents: () => cardIdsInEvents(db) })\n}\nexport function busIntakePorts(db: DatabaseSync): BusPorts {\n  return { cardStates: () => busHeldCards(db, { cards: cardReadsOf(db, busCardReads(db)), cardIdsInEvents: () => [] }) }\n}\n`
+    expect(heldCardCallsOf(bypassing)).toBe(2)
+    expect(heldCardCallsOf(bodyOf(bypassing, HELD_CARD_ROOTS[0]!.root))).toBe(1)
+    expect(cardStateBindingsOf(bypassing)).toEqual([`() => busHeldCards(db`])
+  })
+
+  it.each(HELD_CARD_ROOTS)('$file reads the held cards only through its root', ({ file, root }) => {
+    const source = readFileSync(path.join(ROOT, file), 'utf8')
+    expect(heldCardCallsOf(bodyOf(source, root))).toBe(1)
+    expect(heldCardCallsOf(source)).toBe(1)
+  })
+
+  it('every card-state port busIntakePorts hands out goes through heldCardsOf', () => {
+    const source = readFileSync(path.join(ROOT, HELD_CARD_ROOTS[0]!.file), 'utf8')
+    const ports = bodyOf(source, INTAKE_PORTS_ROOT)
+    expect(ports).not.toBe('')
+    expect(cardStateBindingsOf(ports)).toEqual([THROUGH_THE_ROOT])
+    expect(cardStateBindingsOf(source)).toEqual([THROUGH_THE_ROOT])
+  })
+})
+
+const MERGE_EXECUTOR = 'scripts/nodes/merge/merge-executor.ts'
+const NO_HEARTBEAT_STUB = '{ lastHeartbeat: () => null }'
+const STUB_DECLARATION = /\bconst MERGE_READS_NO_HEARTBEAT: CardContractReads = (.*)$/gm
+const CARD_CONTRACT_CALL = /\bcardContract\(([^,]*),([^,]*),/g
+
+function readsPassedToCardContract(source: string): string[] {
+  return [...source.matchAll(CARD_CONTRACT_CALL)].map(match => match[2]!.trim())
+}
+
+function stubValuesOf(source: string): string[] {
+  return [...source.matchAll(STUB_DECLARATION)].map(match => match[1]!.trim())
+}
+
+describe('the merge executor reads no heartbeat', () => {
+  it('the reads reader names what each cardContract call is handed', () => {
+    expect(readsPassedToCardContract(`cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)\ncardContract(db, cardsOn(db), card)`)).toEqual(['MERGE_READS_NO_HEARTBEAT', 'cardsOn(db)'])
+    expect(stubValuesOf(`const MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => '1970-01-01T00:00:00Z' }\n`)).not.toEqual([NO_HEARTBEAT_STUB])
+  })
+
+  it('every card the merge executor reads carries a null heartbeat', () => {
+    const source = readFileSync(path.join(ROOT, MERGE_EXECUTOR), 'utf8')
+    expect(stubValuesOf(source)).toEqual([NO_HEARTBEAT_STUB])
+    const handed = readsPassedToCardContract(source)
+    expect(handed.length).toBeGreaterThan(0)
+    expect(new Set(handed)).toEqual(new Set(['MERGE_READS_NO_HEARTBEAT']))
   })
 })
