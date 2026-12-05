@@ -18,7 +18,7 @@ import type { CandidateRules, Derived, MayRequeue, QueuedTask, QueueSource, Requ
 import type { Projections } from '../core/reducer.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
-import type { MergeParts } from '../nodes/merge/merge-candidates.js'
+import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { DriftWatch } from '../nodes/merge/weights-drift.js'
 import type { RoleToOwner } from '../nodes/restart/role.js'
 import type { UpdateSourceParts } from '../nodes/update/update-candidates.js'
@@ -106,6 +106,7 @@ import { cardTreeRoots } from '../ports/worktree-home.js'
 import { THRESHOLDS } from '../window/eddies-measure.js'
 import { foldPlanEvent } from '../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../window/takeover-push-release.js'
+import { fastLaneOnTheBus } from '../window/window-prs.js'
 import { PREFIX } from './bg.js'
 import { cardWaitFolds, closeWaitsOfAnEndedCard, closingTheWaitsOfAClosedPr, ownerWaitFolds } from './card-waits.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS } from './dead-ends.js'
@@ -417,8 +418,9 @@ export function openComposedBus(file: string = defaultBusPath()): DatabaseSync {
   return composeBus(openBus(file))
 }
 
-export function candidateRules(): CandidateRules {
+export function candidateRules(): MergeRules {
   return {
+    fastLane: fastLaneOnTheBus,
     prs: prs.all,
     mayRequeue: mayRequeueUnderTheRounds,
     decisionsAt,

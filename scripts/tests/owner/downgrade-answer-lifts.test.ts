@@ -5,19 +5,24 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
+import { textSha } from '../../../src/card/text-sha.js'
 import { downgradeAction, ownerAllowed } from '../../../src/commands/intake/admit.js'
+import { ownerAnsweredTheDowngrade } from '../../../src/commands/intake/downgrade-answer.js'
 import { openWaitsOfCard } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
-import { CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from '../../core/events.js'
+import { ANSWER_SOURCE } from '../../core/inbox.js'
+import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { runOwnerAnswer } from '../../owner/answer.js'
+import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { downgradeWaitId } from '../../supervisor/card-waits.js'
 import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { liveBench } from '../bus/merge-bench.js'
 
 interface Room {
@@ -92,6 +97,39 @@ function stateOf(at: Room, wait: string): string {
 
 function allowed(at: Room, witnesses: readonly string[] = [WITNESS], admitted: readonly string[] = ADMITTED): boolean {
   return ownerAllowed(new BusDecisions(at.bench.db), CARD, witnesses, admitted)
+}
+
+const OWNER_PROSE = 'accept the two real launch-node tests in launch-node.test.ts as W1 for #2468; the end-to-end proof becomes its own card on the bus fake'
+
+function parkedAnswer(at: Room): void {
+  const ts = at.bench.clock.now().toISOString()
+  appendEvent(at.bench.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree: '/nowhere', branch: `feat/card-${CARD}`, base: 'a'.repeat(40) }, legacy: false })
+  appendEvent(at.bench.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_AGENT, detail: `a question on card #${CARD}` }, legacy: false })
+  at.bench.tick()
+  const stop = Number((at.bench.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
+  queueTask(at.bench.db, ts, { queue: 'answer', cardId: CARD, stop })
+}
+
+function answerStates(at: Room): string[] {
+  return (at.bench.db.prepare(`SELECT state FROM tasks WHERE queue = 'answer' AND card_id = ?`).all(CARD) as { state: string }[]).map(task => task.state)
+}
+
+function ownerCloses(at: Room, wait: string, words: string): RequestOutcome {
+  sayToOwnerChannel(at.channel, decisionOnAWait(wait, words), at.bench.clock.now())
+  expect(runRequest(['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  reduce(at.bench.db, 'pending', busProjections())
+  return outcome!
+}
+
+function admittedCard(at: Room): void {
+  const text = `card: #${CARD} card-${CARD} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
+  appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
+  reduce(at.bench.db, 'pending', busProjections())
+}
+
+function deadEnds(at: Room): number {
+  return events(at.bench.db, { types: [BOARD_ALARM], card: CARD }).filter(alarm => alarm.data?.reason === 'dead_end').length
 }
 
 function decisionWords(at: Room): string[] {
@@ -197,6 +235,91 @@ describe('an owner answer to a witness-downgrade wait', () => {
 
     expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(true)
     expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(true)
+  })
+
+  it('an answered downgrade wait releases the hold, queues the next node and never reopens under a new id', () => {
+    const at = room()
+    parkedAnswer(at)
+    const wait = downgradeWait(at)
+    at.bench.tick()
+    expect(answerStates(at)).not.toContain('queued')
+
+    expect(ownerCloses(at, wait, OWNER_PROSE).kind).toBe('done')
+    at.bench.tick()
+
+    expect(stateOf(at, wait)).toBe('closed')
+    expect(allowed(at)).toBe(true)
+    expect(answerStates(at)).toContain('queued')
+    expect(deadEnds(at)).toBe(0)
+    expect(decisionWords(at)).toEqual([`${wait}: ${downgradeAction(CARD, WITNESS, ADMITTED)} — the owner's words: ${OWNER_PROSE}`])
+  })
+
+  it('a no on a downgrade wait stays in force as the answer, so intake asks the same downgrade no second time', () => {
+    const at = room()
+    admittedCard(at)
+    const wait = downgradeWait(at)
+
+    expect(ownerCloses(at, wait, 'never').kind).toBe('done')
+
+    expect(stateOf(at, wait)).toBe('closed')
+    expect(allowed(at)).toBe(false)
+    expect(deadEnds(at)).toBe(0)
+    expect(ownerAnsweredTheDowngrade(new BusDecisions(at.bench.db).inForce(), CARD, [downgradeAction(CARD, WITNESS, ADMITTED)])).toBe(true)
+    expect(ownerAnsweredTheDowngrade(new BusDecisions(at.bench.db).inForce(), CARD, [downgradeAction(CARD, WITNESS, BOTH_ADMITTED), downgradeAction(CARD, OTHER_WITNESS, BOTH_ADMITTED)])).toBe(false)
+  })
+
+  it.each(['reject', 'отказ', 'против', 'нет', 'yes, but wait for #2494', 'да, только W1', 'keep it', 'ок, W1 остаётся', 'accept nothing', 'Fine, W1 is the launch-node test now.', 'W1 = the two launch-node tests; e2e is its own card'])('an answer on the downgrade wait that does not consent (%s) allows nothing, is kept as the answer and says how it was read', (words) => {
+    const at = room()
+    const wait = downgradeWait(at)
+
+    const outcome = ownerCloses(at, wait, words)
+    expect(outcome.kind).toBe('done')
+    expect(outcome.detail).toContain(`read as not allowing ${downgradeAction(CARD, WITNESS, ADMITTED)}`)
+
+    expect(allowed(at)).toBe(false)
+    expect(ownerAnsweredTheDowngrade(new BusDecisions(at.bench.db).inForce(), CARD, [downgradeAction(CARD, WITNESS, ADMITTED)])).toBe(true)
+  })
+
+  it.each(['Да, можно', 'go ahead', `W1 of #${CARD} is the launch-node test now`])('a plain consent, or words naming the card and the witness (%s), allow it and say so', (words) => {
+    const at = room()
+    const wait = downgradeWait(at)
+
+    const outcome = ownerCloses(at, wait, words)
+    expect(outcome.kind).toBe('done')
+    expect(outcome.detail).toContain(`read as allowing ${downgradeAction(CARD, WITNESS, ADMITTED)}`)
+
+    expect(allowed(at)).toBe(true)
+  })
+
+  it.each(['continue with the launch-node test as W1', 'answer: keep W1', 'launch it again'])('an answer on the downgrade wait that starts with a node word (%s) is still the downgrade answer: recorded, no other node queued', (words) => {
+    const at = room()
+    admittedCard(at)
+    const wait = downgradeWait(at)
+
+    const outcome = ownerCloses(at, wait, words)
+
+    expect(outcome.kind).toBe('done')
+    expect(outcome.detail).not.toContain('names no PR')
+    expect(outcome.detail).not.toContain('launch task')
+    expect((at.bench.db.prepare(`SELECT count(*) AS n FROM tasks WHERE queue = 'launch' AND card_id = ?`).get(CARD) as { n: number }).n).toBe(0)
+    expect(ownerAnsweredTheDowngrade(new BusDecisions(at.bench.db).inForce(), CARD, [downgradeAction(CARD, WITNESS, ADMITTED)])).toBe(true)
+    expect(allowed(at)).toBe(false)
+  })
+
+  it('an owner answer to another wait of a card with an open downgrade wait still raises the dead end and allows nothing', () => {
+    const at = room()
+    admittedCard(at)
+    const downgrade = downgradeWait(at)
+    const wait = decisionWait(at)
+
+    const outcome = ownerCloses(at, wait, 'да')
+
+    expect(outcome.kind).toBe('done')
+    expect(outcome.detail).not.toContain('witness downgrade')
+    expect(stateOf(at, downgrade)).toBe('open')
+    expect(deadEnds(at)).toBe(1)
+    expect(decisionWords(at)).toEqual([`${wait}: да`])
+    expect(allowed(at)).toBe(false)
   })
 
   it('an answer that names one of the two asked allowances lifts only the one it names', () => {

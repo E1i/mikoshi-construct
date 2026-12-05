@@ -20,15 +20,17 @@ import { NODE_CURSORS } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { keyOf, mergeCandidateRows, NEEDS_UPDATE, queueTask } from '../../core/queue.js'
 import { mergeCandidates, NO_FAST_LANE } from '../../nodes/merge/merge-candidates.js'
-import { MERGE_QUEUE, MergeExecutor } from '../../nodes/merge/merge-executor.js'
+import { FAST_LANE_STATUS, MERGE_QUEUE, MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
 import { CONSUMER_SMOKE_CONTEXT, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { SECRET_SCAN_CHECK } from '../../ports/gh.js'
+import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { busContract, candidateRules, cardTransitions, deriveQueuesOfTheBus, requiredCheckAt } from '../../supervisor/composition.js'
+import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { fastLaneOnTheBus, STARTER_ACTOR } from '../../window/window-prs.js'
 import { cardBody, MAIN_1, MAIN_2, REPO, sha } from './github-fake.js'
@@ -760,6 +762,43 @@ describe('the fast lane at the merge candidates', () => {
     expect(merges(made)).toEqual([])
     turnHeldBy(made, PR)
     expect(merges(made)).toEqual(ONE_PR)
+  })
+
+  it('the composed rules carry the fast lane, so a low-risk window pull request is a merge candidate and no review candidate', () => {
+    const made = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`)
+    const ts = made.clock.now().toISOString()
+    const reviewed = (rules: ReturnType<typeof candidateRules>): (number | undefined)[] => reviewCandidates(made.db, ts, rules).filter(task => task.cardId === CARD).map(task => task.pr)
+
+    expect(candidateRules().fastLane).toBe(fastLaneOnTheBus)
+    expect(mergeCandidates(made.db, ts, candidateRules()).filter(task => task.cardId === CARD).map(task => task.pr)).toEqual([PR])
+    expect(reviewed(candidateRules())).toEqual([])
+    expect(reviewed({ ...candidateRules(), fastLane: undefined })).toEqual([PR])
+  })
+
+  it('a pull request whose diff reaches the bus core, or a card a shift started, stays a review candidate', () => {
+    for (const made of [aGreenPrWithNoReview([...LOW_RISK_DIFF, 'scripts/core/reducer.ts'], `${STARTER_ACTOR}window-session`), aGreenPrWithNoReview(LOW_RISK_DIFF, 'worker:launch:shift-session')])
+      expect(reviewCandidates(made.db, made.clock.now().toISOString(), candidateRules()).filter(task => task.cardId === CARD).map(task => task.pr)).toEqual([PR])
+  })
+
+  it('the merge executor merges a fast-lane pull request on green CI with no review pass, and marks the review status as the fast lane', () => {
+    const made = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`)
+    detectMerge(made)
+    const lease = made.lease()!
+
+    expect(lease.pr).toBe(PR)
+    expect(made.merge(lease)).toMatchObject({ kind: 'merged' })
+    expect(made.gitHub.puts.map(each => each.endpoint)).toEqual([`${REPO}/pulls/${PR}/merge`])
+    expect(made.gitHub.published).toEqual([{ commit: sha('f'), state: 'success', context: REVIEW_STATUS_CONTEXT, description: FAST_LANE_STATUS }])
+  })
+
+  it('the merge executor keeps asking for a review pass when the pull request leaves the fast lane', () => {
+    const made = aGreenPrWithNoReview(LOW_RISK_DIFF, `${STARTER_ACTOR}window-session`)
+    detectMerge(made)
+    const lease = made.lease()!
+    const ordinary = new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: { ...candidateRules(), fastLane: NO_FAST_LANE }, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, run: null, overlaps: benchOverlaps, requiredCheck: () => requiredCheckAt() })
+
+    expect(ordinary.merge(lease)).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: 'no_pass_on_head' } })
+    expect(made.gitHub.puts).toEqual([])
   })
 })
 

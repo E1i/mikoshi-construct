@@ -38,14 +38,26 @@ interface ReviewRow extends TaskRow {
 
 type SupersededReviewRow = ReviewRow & RequeueRow
 
-function reviewCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[]): Candidate[] {
+export type SkipsReview = (db: DatabaseSync, row: Candidate) => boolean
+
+export interface ReviewRules extends CandidateRules {
+  fastLane?: SkipsReview
+}
+
+const REVIEWS_EVERY_ROW: SkipsReview = () => false
+
+function inTheFastLane(db: DatabaseSync, pr: CandidatePr, fastLane: SkipsReview): boolean {
+  return pr.verdict_on_head !== 'changes' && fastLane(db, { pr: pr.pr, card_id: pr.card_id!, head: pr.head })
+}
+
+function reviewCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[], fastLane: SkipsReview): Candidate[] {
   const reviews = reviewTasks(db)
   return inPrOrder(prs).flatMap((pr) => {
     const onIt = reviews.filter(task => reviewOnTheHead(task, pr))
     const reviewedUnderAnInput = pr.body_sha !== null && onIt.some(task => task.task_key.includes(UNDER_A_PR_BODY))
     const due = pr.verdict_on_head === null || ((pr.verdict_on_head === 'changes' || pr.verdict_on_head === 'pass') && reviewedUnderAnInput)
     const plainReview = onIt.some(task => task.state !== SUPERSEDED && !task.task_key.includes(UNDER_A_PR_BODY))
-    return pr.state === 'open' && pr.ci === 'green' && pr.card_id !== null && pr.head !== null && due && !plainReview ? [withTheCardBody(db, { pr: pr.pr, card_id: pr.card_id, head: pr.head, body_sha: pr.body_sha })] : []
+    return pr.state === 'open' && pr.ci === 'green' && pr.card_id !== null && pr.head !== null && due && !plainReview && !inTheFastLane(db, pr, fastLane) ? [withTheCardBody(db, { pr: pr.pr, card_id: pr.card_id, head: pr.head, body_sha: pr.body_sha })] : []
   })
 }
 
@@ -69,10 +81,10 @@ function liveReviewsUnderABody(db: DatabaseSync, prs: readonly ReviewedPr[]): Re
   return reviewsOnTheHeadUnderABody(db, prs, task => LIVE_STATES.includes(task.state)).map(({ event_id: _event, ...row }) => row)
 }
 
-export function reviewCandidates(db: DatabaseSync, ts: string, rules: CandidateRules): QueuedTask[] {
+export function reviewCandidates(db: DatabaseSync, ts: string, rules: ReviewRules): QueuedTask[] {
   const reviewed = rules.reviewedUnderTheCardDecision(db, ts)
   const prs = rules.prs(db)
-  return [...openCandidates(db, ts, 'review', reviewCandidateRows(db, prs), rules), ...openCandidates(db, ts, 'review', mergeCandidateRows(db, prs, rules.mergedCards(db)).filter(row => !reviewed(row)), rules)]
+  return [...openCandidates(db, ts, 'review', reviewCandidateRows(db, prs, rules.fastLane ?? REVIEWS_EVERY_ROW), rules), ...openCandidates(db, ts, 'review', mergeCandidateRows(db, prs, rules.mergedCards(db)).filter(row => !reviewed(row)), rules)]
 }
 
 export function closeCandidates(db: DatabaseSync, ts: string, rules: CandidateRules): QueuedTask[] {

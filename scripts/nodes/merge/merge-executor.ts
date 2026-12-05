@@ -97,7 +97,11 @@ interface Pull {
 }
 
 type AddedFile = PatchedFile & { status?: string }
-type Checked = { kind: 'ready', facts: MergeFacts, mergedCommit: string | null, base: string | null, shard: string | null, decidedPastRoundLimit: number | null } | { kind: 'denied', denial: MergeDenial }
+type Checked = { kind: 'ready', facts: MergeFacts, mergedCommit: string | null, base: string | null, shard: string | null, decidedPastRoundLimit: number | null, fastLane: boolean } | { kind: 'denied', denial: MergeDenial }
+
+export const FAST_LANE_STATUS = 'the fast lane: a low-risk window edit merges on green CI with no review'
+
+const CHANGES_VERDICT = 'changes'
 
 function technical(reason: MergeTechnicalReason, detail: string): Checked {
   return { kind: 'denied', denial: { kind: 'technical', reason, detail } }
@@ -218,8 +222,8 @@ export class MergeExecutor {
       if (locked !== null)
         return this.denied(lease, locked)
       this.allowed(lease, verdict.rule)
-      if (decision !== null) {
-        const unready = this.reviewStatusOfTheDecision(lease, decision) ?? this.cleanAfterTheStatus(lease)
+      if (decision !== null || checked.fastLane) {
+        const unready = this.reviewStatusWithNoPass(lease, decision === null ? FAST_LANE_STATUS : `owner decision D-${decision}, no review pass`) ?? this.cleanAfterTheStatus(lease)
         if (unready !== null)
           return this.denied(lease, unready)
       }
@@ -295,14 +299,16 @@ export class MergeExecutor {
         return technical('wrong_base', `#${lease.pr} targets ${pull.base?.ref ?? 'no base'}, not ${MAIN_BRANCH}`)
       const mergedCommit = this.mergedAtLeasedHead(pull, lease)
       let decidedPastRoundLimit: number | null = null
+      let fastLane = false
       if (mergedCommit === null) {
         const moved = this.movedFromTheLease(pull, lease)
         if (moved !== null)
           return { kind: 'denied', denial: moved }
         const verdict = verdictOf(meter, lease.head!)
-        if (verdict !== 'pass')
+        fastLane = verdict !== 'pass' && verdict !== CHANGES_VERDICT && this.inTheFastLane(lease)
+        if (verdict !== 'pass' && !fastLane)
           decidedPastRoundLimit = this.parts.rules.mergeDecided(this.parts.db, this.ts(), lease.pr, lease.head)
-        const unmergeable = decidedPastRoundLimit === null ? this.notClean(pull, lease) : null
+        const unmergeable = decidedPastRoundLimit === null && !fastLane ? this.notClean(pull, lease) : null
         if (unmergeable !== null)
           return { kind: 'denied', denial: unmergeable }
         const ci = ciOf(meter, lease.head!, this.parts.requiredCheck())
@@ -310,9 +316,9 @@ export class MergeExecutor {
           return technical('ci_red', `CI is red on ${lease.head}`)
         if (ci !== 'green')
           return technical('ci_not_ready', `CI is ${ci} on ${lease.head}`)
-        if (verdict === 'changes' && decidedPastRoundLimit === null)
+        if (verdict === CHANGES_VERDICT && decidedPastRoundLimit === null)
           return { kind: 'denied', denial: { kind: 'technical', reason: 'no_pass_on_head', detail: `the review verdict on ${lease.head} turned changes; the answer to it brings a new head, and the merge waits for that head`, parkedUntil: 'new_head' } }
-        if (verdict !== 'pass' && decidedPastRoundLimit === null)
+        if (verdict !== 'pass' && decidedPastRoundLimit === null && !fastLane)
           return technical('no_pass_on_head', `the review verdict on ${lease.head} is ${verdict ?? 'missing'}, not pass`)
       }
       const reportedBase = pull.base?.sha
@@ -326,6 +332,7 @@ export class MergeExecutor {
         base: baseSha,
         shard: shard?.id ?? null,
         decidedPastRoundLimit,
+        fastLane,
         facts: {
           cardId: lease.cardId,
           description: pull.body ?? '',
@@ -346,9 +353,13 @@ export class MergeExecutor {
     }
   }
 
-  private reviewStatusOfTheDecision(lease: Lease, decision: number): MergeDenial | null {
+  private inTheFastLane(lease: Lease): boolean {
+    return this.parts.rules.fastLane?.(this.parts.db, { card_id: lease.cardId, pr: lease.pr, head: lease.head }) ?? false
+  }
+
+  private reviewStatusWithNoPass(lease: Lease, description: string): MergeDenial | null {
     try {
-      this.parts.publish({ commit: lease.head!, state: 'success', context: REVIEW_STATUS_CONTEXT, description: `owner decision D-${decision}, no review pass` })
+      this.parts.publish({ commit: lease.head!, state: 'success', context: REVIEW_STATUS_CONTEXT, description })
     }
     catch (error) {
       this.executed(lease, 'publish', { ok: false, error: this.parts.bus.messageOf(error) })
