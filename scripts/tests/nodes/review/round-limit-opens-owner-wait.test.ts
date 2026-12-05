@@ -70,8 +70,8 @@ const throwing: Recut = () => {
   throw new Error('GitHub did not answer')
 }
 
-describe('a review that reaches the round limit opens an owner wait', () => {
-  it.each([['with no re-cut wired', null], ['when the re-cut throws', throwing]] as const)('%s, the wait offers merge, slices or stop for the PR', async (_, recut) => {
+describe('the review round limit', () => {
+  it.each([['with no re-cut wired', null], ['when the re-cut throws', throwing]] as const)('a review that reaches the round limit opens an owner wait offering merge, slices or stop, %s', async (_, recut) => {
     const fixed = fixture(recut)
     await toTheLimit(fixed)
 
