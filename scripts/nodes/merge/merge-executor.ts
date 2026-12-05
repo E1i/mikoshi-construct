@@ -153,6 +153,12 @@ function compositionRecordsOfTheCheckout(): CompositionRecord[] {
   }
 }
 
+type MergeCard = Pick<CardFields, 'id' | 'state' | 'admissionEventId' | 'touches' | 'creates' | 'text'>
+
+function mergeCardOf(fields: CardFields): MergeCard {
+  return { id: fields.id, state: fields.state, admissionEventId: fields.admissionEventId, touches: fields.touches, creates: fields.creates, text: fields.text }
+}
+
 function textOf(body: unknown): string {
   if (typeof body === 'string')
     return body
@@ -167,8 +173,9 @@ export class MergeExecutor {
     return this.parts.clock().toISOString()
   }
 
-  private cardOf(cardId: number): CardFields | null {
-    return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)
+  private cardOf(cardId: number): MergeCard | null {
+    const read = cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)
+    return read === null ? null : mergeCardOf(read)
   }
 
   merge(lease: Lease): MergeOutcome {
