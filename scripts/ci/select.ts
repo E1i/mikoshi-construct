@@ -208,6 +208,23 @@ export interface WindowCard { size?: string, witnesses: readonly string[] }
 
 export const UNREAD_WINDOW_CARD: WindowCard = { witnesses: [] }
 
+export const SIZE_FLAG = '--size'
+export const WITNESS_FLAG = '--witness'
+
+function valuesAfter(args: readonly string[], flag: string): string[] {
+  return args.flatMap((arg, at) => arg === flag && args[at + 1] !== undefined ? [args[at + 1]!] : [])
+}
+
+export function windowCardOf(args: readonly string[]): WindowCard {
+  const size = valuesAfter(args, SIZE_FLAG).at(-1)
+  const witnesses = valuesAfter(args, WITNESS_FLAG)
+  if (size === undefined)
+    return { witnesses }
+  if (SIZE_BUDGET_SECONDS[size] === undefined)
+    throw new Error(`${SIZE_FLAG} ${size} is not a card size; the sizes are ${Object.keys(SIZE_BUDGET_SECONDS).join(', ')}`)
+  return { size, witnesses }
+}
+
 export interface WindowPlan { run: LayeredRun, budget: SizedBudget }
 
 export function windowPlan(run: Run, changed: readonly string[], graph: Graph, card: WindowCard, weights: TestWeights, map?: LayerMap): WindowPlan {
@@ -225,7 +242,7 @@ export function windowGatePlan(read: Git, ci: GreenRuns, graph: () => Graph, tes
 }
 
 function windowMain(): void {
-  const plan = windowGatePlan(git, new GhCiRuns(), cruise, readTest, UNREAD_WINDOW_CARD, readTestWeights())
+  const plan = windowGatePlan(git, new GhCiRuns(), cruise, readTest, windowCardOf(process.argv.slice(2)), readTestWeights())
   console.log(`${windowLines(plan.run)}\n${budgetLine('window', plan.budget)}`)
 }
 

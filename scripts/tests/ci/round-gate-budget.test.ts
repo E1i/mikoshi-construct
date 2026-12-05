@@ -2,7 +2,7 @@ import type { Graph } from '../../ci/layers.js'
 import type { LayerMap } from '../../core/layer-map.js'
 import { describe, expect, it } from 'vitest'
 import { narrowRun } from '../../ci/layers.js'
-import { budgetOf, budgetPlan, readTestWeights, SIZE_BUDGET_SECONDS, UNSIZED_BUDGET_SECONDS } from '../../ci/select.js'
+import { budgetOf, budgetPlan, readTestWeights, SIZE_BUDGET_SECONDS, SIZE_FLAG, UNSIZED_BUDGET_SECONDS, windowCardOf, windowPlan, WITNESS_FLAG } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 
 interface Round { card: number, commit: string, changed: string[], witnesses: string[] }
@@ -56,5 +56,30 @@ describe('an answer round gate gets the same budget as the session gate of its c
     expect(plan.seconds).toBeLessThan(RECORDED_ROUND_SECONDS.lowest)
     expect(plan.trimmed.length).toBeGreaterThan(0)
     expect(plan.kept.some(test => plan.trimmed.includes(test))).toBe(false)
+  })
+})
+
+describe('the window gate is sized from the card the window names', () => {
+  const round = TODAYS_ROUNDS[1]!
+  const graph = roundGraph(round)
+  const run = narrowRun(round.changed, graph, MAP)
+  const witnessArgs = round.witnesses.flatMap(test => [WITNESS_FLAG, test])
+
+  it('the window gate of an M card plans at 480 s', () => {
+    const card = windowCardOf(['--window', SIZE_FLAG, 'M', ...witnessArgs])
+    expect(card).toEqual({ size: 'M', witnesses: round.witnesses })
+    const plan = windowPlan(run, round.changed, graph, card, WEIGHTS, MAP)
+    expect(plan.budget).toMatchObject({ limit: 480, size: 'M' })
+    expect(plan.budget.seconds).toBeLessThanOrEqual(480)
+    expect(plannedSeconds(plan.run.tests)).toBeLessThanOrEqual(480)
+    expect(plan.run.tests).toEqual(expect.arrayContaining(round.witnesses))
+    expect(plan.budget.trimmed.length).toBeGreaterThan(0)
+  })
+
+  it('a window gate given no size stays at the unsized budget, and a size that is no card size is refused', () => {
+    const card = windowCardOf(['--window', ...witnessArgs])
+    expect(card).toEqual({ witnesses: round.witnesses })
+    expect(windowPlan(run, round.changed, graph, card, WEIGHTS, MAP).budget.limit).toBe(UNSIZED_BUDGET_SECONDS)
+    expect(() => windowCardOf(['--window', SIZE_FLAG, 'XL'])).toThrow(/XL is not a card size/)
   })
 })
