@@ -10,7 +10,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { openDecisionWaitsOfCard } from '../../core/card-readings.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, SCOPE_WIDENED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, SCOPE_WIDENED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { OPEN_OWNER_STOP_OF_CARD } from '../../core/inbox.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -145,6 +145,7 @@ interface MergeCase {
   files: string[]
   added?: string[]
   widen?: 'current' | 'older'
+  beat?: boolean
 }
 
 function mergeRoom(made: MergeBench, scope: MergeCase): void {
@@ -161,6 +162,8 @@ function mergeRoom(made: MergeBench, scope: MergeCase): void {
     const body = answer(endpoint)
     return endpoint.includes('/files?') && Array.isArray(body) ? body.map((file: { filename: string }) => added.has(file.filename) ? { ...file, status: 'added' } : file) : body
   }
+  if (scope.beat === true)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SESSION_HEARTBEAT, actor: 'worker:launch:launch-1', cardId: MERGE_CARD, pr: null, head: null, dedupeKey: `${SESSION_HEARTBEAT}:${MERGE_CARD}:1`, payload: { session: 's1', step: 'edit' }, legacy: false })
   made.gitHub.open({ number: MERGE_PR, review: 'success', files: scope.files })
   made.tick()
 }
@@ -197,6 +200,11 @@ describe('the merge node keeps a head inside the touches of its card', () => {
   it('a composition record whose node the touches reach follows them at merge, as at intake', () => {
     expect(mergeOf({ touches: 'scripts/ports/netwatch.ts', files: ['scripts/ports/netwatch.ts', 'architecture/composition/bus.yaml'] })).toMatchObject({ kind: 'merged' })
     expect(mergeOf({ touches: 'scripts/a.ts', files: ['scripts/a.ts', 'architecture/composition/bus.yaml'] })).toMatchObject(REFUSED_AT_MERGE)
+  })
+
+  it('a card whose session beats on the bus is judged by its touches alone, inside merges and outside is refused', () => {
+    expect(mergeOf({ touches: 'scripts/a.ts', files: ['scripts/a.ts'], beat: true })).toMatchObject({ kind: 'merged' })
+    expect(mergeOf({ touches: 'scripts/a.ts', files: ['scripts/a.ts', 'package.json'], beat: true })).toMatchObject(REFUSED_AT_MERGE)
   })
 
   it('a refused head waits the hold recheck before the merge node takes it again', () => {

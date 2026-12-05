@@ -153,10 +153,26 @@ function compositionRecordsOfTheCheckout(): CompositionRecord[] {
   }
 }
 
-type MergeCard = Pick<CardFields, 'id' | 'state' | 'admissionEventId' | 'touches' | 'creates' | 'text'>
+type MergeCardRead = Pick<CardFields, 'id' | 'state' | 'admissionEventId' | 'touches' | 'creates' | 'text'>
 
-function mergeCardOf(fields: CardFields): MergeCard {
-  return { id: fields.id, state: fields.state, admissionEventId: fields.admissionEventId, touches: fields.touches, creates: fields.creates, text: fields.text }
+class MergeCard {
+  private readonly read: MergeCardRead
+
+  constructor(fields: CardFields) {
+    this.read = { id: fields.id, state: fields.state, admissionEventId: fields.admissionEventId, touches: fields.touches, creates: fields.creates, text: fields.text }
+  }
+
+  owner(): Pick<CardFields, 'id' | 'state'> {
+    return { id: this.read.id, state: this.read.state }
+  }
+
+  scope(): Pick<CardFields, 'admissionEventId' | 'touches' | 'creates'> {
+    return { admissionEventId: this.read.admissionEventId, touches: this.read.touches, creates: this.read.creates }
+  }
+
+  text(): string {
+    return this.read.text
+  }
 }
 
 function textOf(body: unknown): string {
@@ -175,7 +191,7 @@ export class MergeExecutor {
 
   private cardOf(cardId: number): MergeCard | null {
     const read = cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)
-    return read === null ? null : mergeCardOf(read)
+    return read === null ? null : new MergeCard(read)
   }
 
   merge(lease: Lease): MergeOutcome {
@@ -183,7 +199,7 @@ export class MergeExecutor {
       this.parts.bus.assertHeld(this.parts.db, lease)
       if (this.parts.pushPolicy?.() === 'none')
         return this.denied(lease, { kind: 'technical', reason: KEPT_BY_PUSH_POLICY, detail: `push policy none: the bus does not merge #${lease.pr}` })
-      const foreign = notMine(this.cardOf(lease.cardId), 'merge')
+      const foreign = notMine(this.cardOf(lease.cardId)?.owner() ?? null, 'merge')
       if (foreign !== null)
         return this.denied(lease, { kind: 'technical', reason: NOT_MINE, detail: foreign })
       this.askForAllowLive()
@@ -280,11 +296,12 @@ export class MergeExecutor {
     const card = this.cardOf(lease.cardId)
     if (card === null)
       return null
-    const widened = this.parts.bus.widenedOnTheAdmission(this.parts.db, lease.cardId, card.admissionEventId)
-    const touches = [...card.touches, ...widened]
+    const scope = card.scope()
+    const widened = this.parts.bus.widenedOnTheAdmission(this.parts.db, lease.cardId, scope.admissionEventId)
+    const touches = [...scope.touches, ...widened]
     const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
     const reach = { touches, added: new Set(patched.filter(file => (file as AddedFile).status === 'added').map(file => file.filename)), compositionRecords: compositionRecordsOfTheCheckout(), entriesOnlyRemoved: entriesOnlyRemovedByThePatch(meter, patched, lease.head!) }
-    const outside = pathsOutside(touches, card.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach))
+    const outside = pathsOutside(touches, scope.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach))
     if (outside.length === 0)
       return null
     return { kind: 'technical', reason: HEAD_OUTSIDE_TOUCHES, detail: `#${lease.pr} changes ${outside.join(', ')}, outside the touches and creates card #${lease.cardId} was admitted with; it merges once an amend of the card covers them or the head drops them` }
@@ -445,7 +462,7 @@ export class MergeExecutor {
   }
 
   private cardNamesTheVersionPr(lease: Lease, versionPr: number | undefined): boolean {
-    const text = this.cardOf(lease.cardId)?.text
+    const text = this.cardOf(lease.cardId)?.text()
     return versionPr !== undefined && text !== undefined && new RegExp(`\\bPR #${versionPr}(?!\\d)`).test(text)
   }
 

@@ -9,9 +9,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { lastHeartbeat } from '../../core/card-readings.js'
 import { appendEvent, closeOwnerWait, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, SESSION_HEARTBEAT, TASK_RELEASED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, TASK_RELEASED } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -21,11 +20,10 @@ import { busCardEvents } from '../../intake/bus-intake.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
-import { busContract, busProjections, candidateRules, cardTransitions, nodeSupply, requiredCheckAt } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
-import { benchOverlaps, eventsOf, mergeBench, RUN } from './merge-bench.js'
+import { eventsOf, mergeBench } from './merge-bench.js'
 
 const CARD = 1791
 const TOUCHED = 'scripts/a.ts'
@@ -211,49 +209,6 @@ describe('z8: a session stop is recorded in the bus and decides the continuation
     expect(outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT })
     expect(eventsOf(made.db, CARD_STOPPED).at(-1)).toEqual(expect.objectContaining({ code: OUTSIDE_TOUCHES, blocker: OUTSIDE_QUESTION, paths: expect.arrayContaining([READER]) }))
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([])
-  })
-})
-
-const MERGE_CARD_KEYS = ['admissionEventId', 'creates', 'id', 'state', 'text', 'touches']
-
-interface MergeCardRead {
-  cardOf: (cardId: number) => Record<string, unknown> | null
-}
-
-function mergeCardReadOn(made: MergeBench): MergeCardRead {
-  return mergeExecutorOn(made) as unknown as MergeCardRead
-}
-
-function mergeExecutorOn(made: MergeBench): MergeExecutor {
-  return new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, run: RUN, overlaps: benchOverlaps, requiredCheck: () => requiredCheckAt() })
-}
-
-function beat(made: MergeBench): void {
-  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: SESSION_HEARTBEAT, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${SESSION_HEARTBEAT}:${CARD}:1`, payload: { session: 'card-session-1', step: 'edit' }, legacy: false })
-  made.tick()
-}
-
-describe('the merge executor reads a card with a heartbeat into a card with none', () => {
-  it('the card the outside-touches check reads carries no lastHeartbeat while the bus holds one', () => {
-    const made = mergeBench()
-    benches.push(made)
-    admit(made, 'admission-1', [TOUCHED])
-    beat(made)
-    expect(lastHeartbeat(made.db, CARD)).toMatchObject({ session: 'card-session-1', step: 'edit' })
-
-    const card = mergeCardReadOn(made).cardOf(CARD)
-
-    expect(card).not.toBeNull()
-    expect(card).not.toHaveProperty('lastHeartbeat')
-    expect(Object.keys(card!).sort()).toEqual(MERGE_CARD_KEYS)
-    expect(card).toMatchObject({ id: CARD, touches: [TOUCHED], creates: [] })
-  })
-
-  it('a card the bus does not hold reads as null', () => {
-    const made = mergeBench()
-    benches.push(made)
-
-    expect(mergeCardReadOn(made).cardOf(CARD)).toBeNull()
   })
 })
 

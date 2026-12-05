@@ -198,10 +198,10 @@ describe('the merge executor reads no heartbeat', () => {
 
 const CARD_OF_ROOT = 'private cardOf(cardId: number): MergeCard | null {'
 const METHOD_END = '\n  }\n'
-const CARD_OF_STATEMENTS = ['const read = cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)', 'return read === null ? null : mergeCardOf(read)']
+const CARD_OF_STATEMENTS = ['const read = cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)', 'return read === null ? null : new MergeCard(read)']
 const HEARTBEAT = 'lastHeartbeat'
-const KEPT_EXECUTOR = `import { cardContract } from '../../intake/card-contract.js'\nconst MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }\nexport class MergeExecutor {\n  ${CARD_OF_ROOT}\n    const read = cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)\n    return read === null ? null : mergeCardOf(read)\n  }\n\n  other(): void {\n    this.cardOf(1)\n  }\n}\n`
-const HEARTBEAT_ON_EVERY_CARD = `return read && { ...mergeCardOf(read), lastHeartbeat: '1970-01-01T00:00:00Z' as never }`
+const KEPT_EXECUTOR = `import { cardContract } from '../../intake/card-contract.js'\nconst MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }\nexport class MergeExecutor {\n  ${CARD_OF_ROOT}\n    const read = cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)\n    return read === null ? null : new MergeCard(read)\n  }\n\n  other(): void {\n    this.cardOf(1)\n  }\n}\n`
+const HEARTBEAT_ON_EVERY_CARD = `return read && { ...new MergeCard(read), lastHeartbeat: '1970-01-01T00:00:00Z' as never }`
 
 function cardOfStatementsOf(source: string): string[] | null {
   const start = source.indexOf(CARD_OF_ROOT)
