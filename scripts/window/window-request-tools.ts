@@ -76,7 +76,7 @@ export function realRequestTools(db: DatabaseSync, busPath: string, repo: string
   const reopener = new PrReopener(db, gitHub, patch, () => new Date(), pushPolicy)
   const treeOf = (cardId: number): string => cardTree(env, busPath, String(cardId))
   const parts = { db, gitHub, clock: () => new Date(), pushPolicy }
-  const rerunner = new CiRerunner(parts, ghApiPost(repo))
+  const rerunner = new CiRerunner(parts, ghApiPost(repo), patch)
   const bodyAppender = new PrBodyFileAppender(parts, patch, treeOf)
   return {
     treeOf,
