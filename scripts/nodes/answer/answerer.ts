@@ -3,6 +3,7 @@ import type { ShiftGate } from '../../../src/manifest.js'
 import type { BusEvent } from '../../core/db.js'
 import type { Lease } from '../../core/lease.js'
 import type { MachineGate } from '../../core/machine-sessions.js'
+import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { FailedJobLog } from '../../ports/ci-reading.js'
 import type { ClientAdapter, Denial, Invocation, ProcessCwds, SessionTool, Usage } from '../../ports/client/contract.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
@@ -29,7 +30,6 @@ import { busWriteAt, ChildLog } from '../../core/node.js'
 import { machineOverloadedLine, timeoutUnderLoadOutside } from '../../core/observations.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
 import { clientTranscript, hasClientTranscript, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { answerPolicy } from '../../ports/client/role-policy.js'
@@ -540,13 +540,13 @@ function busLeaseHeld(busPath: string): (lease: Lease) => boolean {
   }
 }
 
-export function realAnswererTools(client: ClientAdapter, busPath: string = defaultBusPath()): AnswererTools {
+export function realAnswererTools(client: ClientAdapter, busPath: string, cardText: CardBodyReader): AnswererTools {
   return {
     client,
     machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
     held: busLeaseHeld(busPath),
     pulse: busSessionPulse(busPath, () => new Date(), measureCardSession(client)),
-    cardText: busCardBodies(busPath),
+    cardText,
     available: card => hasClientTranscript(process.env, card.worktree, card.session),
     remoteHead,
     localHead,

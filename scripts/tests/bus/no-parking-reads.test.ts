@@ -18,7 +18,7 @@ import { busCardBodies, busParkedDepends } from '../../intake/parking-reads.js'
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { gitDepthSources } from '../../nodes/review/depth-sources.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, cardBodiesAt } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -169,7 +169,7 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     unreadable(path.join(w.parking, '90.md'))
 
     expect(busCardBodies(w.bus)(90)).toBe(TEXT)
-    expect(realAnswererTools(claudeClient, w.bus).cardText(90)).toBe(TEXT)
+    expect(realAnswererTools(claudeClient, w.bus, cardBodiesAt(w.bus)).cardText(90)).toBe(TEXT)
     expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), busCardBodies(w.bus)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
     expect(busParkedDepends(w.bus).get(90)).toEqual([])
     const db = openBus(w.bus)

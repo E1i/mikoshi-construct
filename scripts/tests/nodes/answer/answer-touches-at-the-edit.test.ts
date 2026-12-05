@@ -332,7 +332,7 @@ async function probeRoundOf(card: number): Promise<ProbeRound> {
     remoteHead: () => messages.length === 0 ? sha('a') : sha('c'),
     localHead: () => ROUND,
     pending,
-    probeTree: realAnswererTools(claudeClient, path.join(trees, 'bus.db')).probeTree,
+    probeTree: realAnswererTools(claudeClient, path.join(trees, 'bus.db'), () => null).probeTree,
     spawn: async (run) => {
       const lines: string[] = []
       const send = (line: string): void => {

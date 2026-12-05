@@ -796,6 +796,7 @@
     "scripts/tests/contract/bus-cut/witnesses-to-card.test.ts",
     "scripts/tests/contract/bus-edges/backfill-source-off-identifiers.test.ts",
     "scripts/tests/contract/bus-edges/card-partners-port-ladder.test.ts",
+    "scripts/tests/contract/bus-edges/card-partners-port-nodes.test.ts",
     "scripts/tests/contract/bus-edges/card-partners-port-supervisor.test.ts",
     "scripts/tests/contract/bus-edges/card-readings-off-cli-board.test.ts",
     "scripts/tests/contract/bus-edges/card-readings-off-cost.test.ts",

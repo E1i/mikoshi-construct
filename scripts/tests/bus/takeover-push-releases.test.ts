@@ -10,7 +10,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { HELD_FOR_OWNER } from '../../nodes/merge/merge-executor.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardBusOfTheBus, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
 import { sha } from './github-fake.js'
@@ -79,14 +79,14 @@ describe('a takeover ends at the push', () => {
   it('a push after a takeover releases the card', () => {
     const made = redCardTakenOver()
     expect(heldHeads(made)).toEqual([TAKEN_HEAD])
-    expect(ownerHoldOf(made.db, CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
+    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
     expect(eventsOf(made.db, CARD_TAKEOVER)).toHaveLength(1)
 
     made.gitHub.open({ number: PR, head: PUSHED_HEAD, required: 'failure', failed: ['required'] })
     made.tick()
 
     expect(eventsOf(made.db, CARD_RELEASED)).toEqual([expect.objectContaining({ request: expect.any(Number) as unknown, reason: `takeover pushed ${PUSHED_HEAD}` })])
-    expect(ownerHoldOf(made.db, CARD)).toBeNull()
+    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBeNull()
 
     made.gitHub.open({ number: PR, head: sha('c'), required: 'failure', failed: ['required'] })
     made.tick()
@@ -101,7 +101,7 @@ describe('a takeover ends at the push', () => {
     made.tick()
 
     expect(eventsOf(made.db, CARD_RELEASED)).toEqual([])
-    expect(ownerHoldOf(made.db, CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
+    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBe(`card #${CARD} is taken over by the window: ${REASON}`)
 
     const owner = mergeBench()
     benches.push(owner)
@@ -114,7 +114,7 @@ describe('a takeover ends at the push', () => {
     owner.tick()
 
     expect(eventsOf(owner.db, CARD_RELEASED)).toEqual([])
-    expect(ownerHoldOf(owner.db, CARD)).toBe(`card #${CARD} is held for the owner: the owner reads it first`)
+    expect(ownerHoldOf(owner.db, cardBusOfTheBus(owner.db), CARD)).toBe(`card #${CARD} is held for the owner: the owner reads it first`)
   })
 
   it('a released takeover card gets its answer and merge tasks again', () => {
@@ -127,7 +127,7 @@ describe('a takeover ends at the push', () => {
     expect(answerStates(red).filter(task => task.state === 'queued')).not.toEqual([])
     const answer = leaseNext(red.db, pullRequests(red.db), red.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')
     expect(answer).not.toBeNull()
-    expect(ownerHoldOf(red.db, CARD)).toBeNull()
+    expect(ownerHoldOf(red.db, cardBusOfTheBus(red.db), CARD)).toBeNull()
 
     const green = liveBench()
     benches.push(green)
@@ -158,7 +158,7 @@ describe('a takeover ends at the push', () => {
     made.gitHub.open({ number: PR, head: PUSHED_HEAD, required: 'failure', failed: ['required'] })
     made.tick()
 
-    expect(ownerHoldOf(made.db, CARD)).toBeNull()
+    expect(ownerHoldOf(made.db, cardBusOfTheBus(made.db), CARD)).toBeNull()
     expect(launchStates(made)).toEqual(['queued'])
     expect(answerStates(made).filter(task => task.state === 'queued')).not.toEqual([])
   })

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { NobodyHoldsBus } from '../../../core/cards-nobody-holds.js'
 import type { WaitLift, WaitLiftKind } from '../../../core/db.js'
 import type { Lease } from '../../../core/lease.js'
 import type { AnswerSource, CardSession } from '../answer-source.js'
@@ -6,7 +7,7 @@ import type { TreeMerge } from './tree.js'
 import { busCardReads } from '../../../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../../core/card-automaton.js'
 import { cardReadsOf } from '../../../core/card-reads.js'
-import { cardsNobodyHolds } from '../../../core/cards-nobody-holds.js'
+import { cardsNobodyHoldsOn } from '../../../core/cards-nobody-holds.js'
 import { appendEvent, inTransaction, liftHeldAtOpen, openBusWait } from '../../../core/db.js'
 import { latest } from '../../../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../../core/events.js'
@@ -117,10 +118,10 @@ export function strandedAnswerOf(db: DatabaseSync, cardId: number, head: string)
   return stranded?.to === head ? stranded : null
 }
 
-export function strandedAnswers(db: DatabaseSync): { card: number, answer: StrandedAnswer }[] {
+export function strandedAnswers(db: DatabaseSync, nobodyHolds: NobodyHoldsBus): { card: number, answer: StrandedAnswer }[] {
   const read = new BusRead(db)
   const waited = underAnOpenOwnerWait(db, read)
-  return cardsNobodyHolds(db, CARD_ENDS, NOBODY_IGNORED).filter(card => card.pr === null).flatMap((card) => {
+  return cardsNobodyHoldsOn(nobodyHolds, CARD_ENDS, NOBODY_IGNORED).filter(card => card.pr === null).flatMap((card) => {
     const answer = strandedAnswerIn(read, waited, card.card)
     return answer === null ? [] : [{ card: card.card, answer }]
   })
