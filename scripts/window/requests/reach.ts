@@ -1,4 +1,4 @@
-export type { AdmitResult } from '../../../src/commands/intake/admit.js'
+export { type AdmitResult, ASKED_SEPARATOR, ownerAnswerOnADowngrade } from '../../../src/commands/intake/admit.js'
 export { type AmendFlags, listFlagOf, runAmend } from '../../../src/commands/intake/amend.js'
 export { correctionText } from '../../../src/commands/intake/check.js'
 export type { CardAdmissionsPort, CardEventPort } from '../../../src/commands/intake/index.js'

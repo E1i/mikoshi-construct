@@ -29,6 +29,7 @@ import { findsNoTest, namedAbsentOutside, namedPaths, withinScope } from '../tes
 import { CARD_REFERENCE, checkDraft, correctionText, deadAtIntake, deadFilterRefusals, invalidTestPatterns, isChangeWitness, nonPathTouchRefusals, ownerPathsOf, PACKAGE_MANIFEST, publishedRootsOf, unreachableCreatesRefusal } from './check.js'
 import { TEST_NAME_ARGUMENT } from './command-word.js'
 import { bodySha, bodyShaWithoutTouches, confirmationOf, confirmationToken, isConfirmation, sameHeader, tokenConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
+import { allowancesRecorded, ownerAnsweredTheDowngrade } from './downgrade-answer.js'
 import { withoutWitnessKind } from './draft.js'
 import { DirectoryFacts } from './facts.js'
 import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
@@ -37,6 +38,8 @@ import { isWithin, parkingTree } from './parking-tree.js'
 import { needsPersonAtAdmit, seamRefusal, settleTouches, withoutNotes } from './settle-touches.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX } from './slice.js'
+
+export { ASKED_SEPARATOR, ownerAnswerOnADowngrade } from './downgrade-answer.js'
 
 const BLOCKS_SEPARATOR = ' · blocks '
 const LEADING_BLOCKS = /^(?:—|#\d+(?:,? #\d+)*)/
@@ -339,7 +342,7 @@ function writtenByTheOwner(decisions: DecisionsPort): OwnerWords[] {
 }
 
 export function ownerAllowed(decisions: DecisionsPort, cardId: number, downgrades: readonly string[], admitted: readonly string[]): boolean {
-  const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId)).map(decision => decision.words)
+  const allowing = writtenByTheOwner(decisions).filter(decision => decision.cards.includes(cardId)).map(decision => allowancesRecorded(decision.words))
   return downgrades.every(witness => allowing.some(words => namesTheWitness(words, witness, cardId, admitted) || phraseNamesCard(words, GENERAL_DOWNGRADE_ALLOWANCE, cardId)))
 }
 
@@ -712,7 +715,7 @@ export function runAdmit(options: AdmitOptions, now: () => Date = () => new Date
   const downgrades = untransferredDowngrades.length > 0 ? withoutDead(untransferredDowngrades, recorded?.witnessRecords ?? [], admittedDraft(file, recorded?.text), repository) : untransferredDowngrades
   if (downgrades.length > 0 && !ownerAllowed(decisions, card.id, downgrades, previous)) {
     const actions = downgrades.map(witness => downgradeAction(card.id, witness, previous))
-    if (!options.dryRun)
+    if (!options.dryRun && !ownerAnsweredTheDowngrade(writtenByTheOwner(decisions), card.id, actions))
       options.events?.(downgradeEvent(card.id, downgrades, actions, bodySha(admitted.text), now()))
     return { status: 'ownerWait', file: options.file, card: admitted, downgrades, actions, command: downgradeCommand(card.id, downgrades, previous), inBus: base.inBus, dryRun: options.dryRun }
   }
