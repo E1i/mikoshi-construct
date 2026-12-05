@@ -221,6 +221,11 @@
       open(view.open)
   }
   const activates = event => event.key === 'Enter' || event.key === ' '
+  const INTERACTIVE = 'summary, a, button, input, label, [data-daemon-slot]'
+  const insideInteractive = (target, block) => {
+    const control = target.closest(INTERACTIVE)
+    return Boolean(control) && control !== block && control.closest('[data-open]') === block
+  }
   dialog.addEventListener('close', () => {
     wanted = null
     view.open = null
@@ -251,7 +256,7 @@
     if (event.target.closest && (event.target.closest('[data-agents-list]') || event.target.closest('summary')))
       return
     const hit = event.target.closest && event.target.closest('[data-open]')
-    if (hit)
+    if (hit && !insideInteractive(event.target, hit))
       open(hit.dataset.open)
   })
   document.addEventListener('keydown', (event) => {

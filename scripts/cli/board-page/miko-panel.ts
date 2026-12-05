@@ -170,10 +170,9 @@ function daemonRow(daemon: Daemon, lore: DaemonWords): string {
 }
 
 function daemonsHead(daemons: readonly Daemon[], lore: DaemonWords): string {
-  const installed = daemons.filter(daemon => daemon.installed).length
   const loaded = daemons.filter(runs).length
   const none = loaded === 0 ? `<span class="none-chip">${escaped(lore.boardDaemonsHead.loaded(loaded))}</span>` : ''
-  return `<summary class="daemons-head"><span class="head-d">${escaped(lore.boardDaemonsHead.title)}</span><span class="daemons-chip">${escaped(lore.boardDaemonsHead.installed(installed))}</span>${none}</summary>`
+  return `<summary class="daemons-head"><span class="head-d">${escaped(lore.boardDaemonsHead.title)}</span><span class="daemons-chip">${escaped(lore.boardDaemonsHead.installed(daemons.length))}</span>${none}</summary>`
 }
 
 export function daemonsCell(reading: DaemonsReading, lore: DaemonWords): string {
