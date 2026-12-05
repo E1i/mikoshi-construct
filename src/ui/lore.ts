@@ -18,42 +18,6 @@ export interface Notice {
   next: string
 }
 
-interface MikoTreeLore {
-  where: string
-  window: string
-  shard: string
-  ctx: string
-  spent: string
-  skills: string
-  task: string
-  crawlers: string
-  handoff: string
-  tokens: (count: string) => string
-  ends: string
-  left: (span: string) => string
-  noHandoff: string
-  noShard: string
-  noShardLine: string
-  noSkills: string
-  liveCrawlers: (count: number) => string
-  flatlined: string
-}
-
-const MIKO_TREE_KEYS = {
-  where: 'where',
-  window: 'window',
-  shard: 'shard',
-  ctx: 'ctx',
-  spent: 'spent',
-  skills: 'skills',
-  task: 'task',
-  crawlers: 'CRAWLERS',
-  handoff: 'handoff',
-  tokens: (count: string) => `${count} tok`,
-  ends: 'ends',
-  left: (span: string) => `${span} left`,
-}
-
 export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   expectNoneRaisedBy: (short: number, label: string) => string
   expectRoleForecast: (role: string, tokens: string, minutes: string, band: string, n: number) => string
@@ -439,7 +403,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   boardCardNoBlocker: string
   boardMikoChip: string
   boardMikoWhere: (hijacked: boolean, path: string) => string
-  boardMikoTree: MikoTreeLore
+  boardMikoTree: typeof MIKO_TREE_LORE
   boardDaemonsHead: { title: string, installed: (count: number) => string, loaded: (count: number) => string }
   boardDaemonState: (loaded: boolean) => string
   boardBusRestarting: (sha: string | null, elapsed: string) => string
@@ -455,29 +419,22 @@ function expectNoneRaisedBy(short: number, label: string): string {
   return `; ${short} more done run${short === 1 ? '' : 's'} at ${label} raise${short === 1 ? 's' : ''} it`
 }
 
-function expectRoleForecast(role: string, tokens: string, minutes: string, band: string, n: number): string {
-  return `${role} tokens \u2248 ${tokens}, ${minutes}, ${band} \u2014 n=${n}`
-}
+const expectRoleForecast = (role: string, tokens: string, minutes: string, band: string, n: number): string => `${role} tokens \u2248 ${tokens}, ${minutes}, ${band} \u2014 n=${n}`
 
-function expectRoleMinutes(minutes: string): string {
-  return `minutes \u2248 ${minutes}`
-}
+const expectRoleMinutes = (minutes: string): string => `minutes \u2248 ${minutes}`
 
-function expectRoleMinutesNotRecorded(undated: number, runs: number, source: string): string {
-  return `minutes not recorded (no startedAt on ${undated} of ${runs} run${runs === 1 ? '' : 's'} in ${source})`
-}
+const expectRoleMinutesNotRecorded = (undated: number, runs: number, source: string): string => `minutes not recorded (no startedAt on ${undated} of ${runs} run${runs === 1 ? '' : 's'} in ${source})`
 
-function confirmedByLine(autoConfirm: boolean, windowShard: string | null): string {
-  return autoConfirm ? 'accepted in advance by --auto-confirm' : windowShard === null ? 'confirmed by a person' : `confirmed by window under shard ${windowShard}`
-}
+const confirmedByLine = (autoConfirm: boolean, windowShard: string | null): string => autoConfirm ? 'accepted in advance by --auto-confirm' : windowShard === null ? 'confirmed by a person' : `confirmed by window under shard ${windowShard}`
 
-function andMore(rest: readonly string[]): string {
-  return rest.length === 0 ? '' : `, and ${rest.length} more ${rest.length === 1 ? 'fact' : 'facts'}`
-}
+const andMore = (rest: readonly string[]): string => rest.length === 0 ? '' : `, and ${rest.length} more ${rest.length === 1 ? 'fact' : 'facts'}`
 
 const SYNC_WRITE_EFFECT = { [BLOCK_REPLACED_WHOLE]: 'the construct block is replaced whole \u2014 edits between the delimiters do not survive; the discovery marker bodies are carried over' }
 
+const MIKO_TREE_LORE = { where: 'where', window: 'window', shard: 'shard', ctx: 'ctx', spent: 'spent', skills: 'skills', task: 'task', crawlers: 'CRAWLERS', handoff: 'handoff', tokens: (count: string) => `${count} tok`, ends: 'ends', left: (span: string) => `${span} left`, noHandoff: 'NONE', noShard: 'NO SHARD', noShardLine: 'every merge outside the shard waits on you', noSkills: 'none loaded', liveCrawlers: (count: number) => `LIVE · ${count}`, flatlined: 'FLATLINED' }
+
 const BOARD_TABS_LORE = {
+  boardMikoTree: MIKO_TREE_LORE,
   boardTabFlow: 'Flow',
   boardHeaderReadings: { model: 'ghost protocol', ui: 'board', refresh: 'refresh in' },
   boardTabBacklog: 'Backlog',
@@ -947,7 +904,6 @@ export const LORE: Lore = {
   ...BOARD_TABS_LORE,
   boardMikoChip: 'HIJACK',
   boardMikoWhere: (hijacked: boolean, path: string) => `${hijacked ? 'breached' : 'own repo'} ${path}`,
-  boardMikoTree: { ...MIKO_TREE_KEYS, noHandoff: 'NONE', noShard: 'NO SHARD', noShardLine: 'every merge outside the shard waits on you', noSkills: 'none loaded', liveCrawlers: (count: number) => `LIVE · ${count}`, flatlined: 'FLATLINED' },
 }
 
 export const PLAIN_LORE: Lore = {
@@ -1363,5 +1319,5 @@ export const PLAIN_LORE: Lore = {
   ...BOARD_TABS_LORE,
   boardMikoChip: 'ATTACHED',
   boardMikoWhere: (hijacked: boolean, path: string) => `${hijacked ? 'attached to' : 'own repo'} ${path}`,
-  boardMikoTree: { ...MIKO_TREE_KEYS, noHandoff: 'NONE', noShard: 'NO SHARD', noShardLine: 'every merge outside the shard waits for the owner', noSkills: 'none loaded', liveCrawlers: (count: number) => `LIVE · ${count}`, flatlined: 'NO SUBAGENTS' },
+  boardMikoTree: { ...MIKO_TREE_LORE, noShardLine: 'every merge outside the shard waits for the owner', flatlined: 'NO SUBAGENTS' },
 }

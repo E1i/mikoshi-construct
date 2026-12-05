@@ -1,16 +1,11 @@
-import type { SeedEvent } from '../../../tests/board/bus-fixture.js'
 import type { MikoPanelParts, MikoPresence } from '../../cli/board-page/miko-panel.js'
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
-import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard, readHandoff } from '../../cli/board-page.js'
 import { HandoffTokens, MIKO_ROOT_TREE, mikoBay, mikoPanel } from '../../cli/board-page/miko-panel.js'
-import { SHARD_EXPIRED, SHARD_ISSUED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { promptTokens } from '../../ports/client/claude/adapter.js'
 
 const NOW = new Date('2026-12-02T15:02:00.000Z')
@@ -130,62 +125,18 @@ describe('the handoff tokens', () => {
       counted.push(text)
       return promptTokens(text)
     })
-    const first = tokens.of(readHandoff(file))
+    const read = (at: string) => ({ file: at, text: readFileSync(at, 'utf8'), mtimeMs: statSync(at).mtimeMs })
+    const first = tokens.counted(read(file)).tokens
     expect(first).toBe(Math.ceil(readFileSync(file).length / 3))
-    expect(tokens.of(readHandoff(file))).toBe(first)
-    expect(tokens.of(readHandoff(file))).toBe(first)
+    expect(tokens.counted(read(file)).tokens).toBe(first)
+    expect(tokens.counted(read(file)).tokens).toBe(first)
     expect(counted).toHaveLength(1)
     writeFileSync(file, 'STATUS: CONTINUE\nshort\n')
     utimesSync(file, NOW, new Date(NOW.getTime() + 1_000))
-    expect(tokens.of(readHandoff(file))).toBe(promptTokens('STATUS: CONTINUE\nshort\n'))
+    expect(tokens.counted(read(file)).tokens).toBe(promptTokens('STATUS: CONTINUE\nshort\n'))
     expect(counted).toHaveLength(2)
-    expect(tokens.of(readHandoff(path.join(root, 'absent.md')))).toBeNull()
+    expect(tokens.counted({ file: path.join(root, 'absent.md'), text: null }).tokens).toBeNull()
     expect(counted).toHaveLength(2)
-  })
-})
-
-function pageOf(events: SeedEvent[], handoff: string | null): string {
-  const root = scratch()
-  const busPath = path.join(root, 'bus.db')
-  writeBus(busPath, { roles: [{ role: 'miko', status: 'idle', state: 'awake' }], events: [{ ts: NOW.toISOString(), type: 'netwatch.tick', card: null, payload: '{}' }, ...events] })
-  const db = new DatabaseSync(busPath)
-  db.exec('ALTER TABLE card_bodies ADD COLUMN admission_event_id INTEGER; ALTER TABLE card_bodies ADD COLUMN text_sha TEXT NOT NULL DEFAULT \'\'')
-  db.close()
-  const handoffFile = path.join(root, 'miko.md')
-  if (handoff !== null)
-    writeFileSync(handoffFile, handoff)
-  let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
-    html += text
-  }, handoffFile, 'html')).toBe(0)
-  return html
-}
-
-function shardEvent(type: string, payload: Record<string, unknown>): SeedEvent {
-  return { ts: '2026-12-02T14:00:00.000Z', type, card: null, payload: JSON.stringify(payload) }
-}
-
-describe('the tree on the board page', () => {
-  const beat: SeedEvent = { ts: '2026-12-02T15:00:00.000Z', type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w-1', core: 7, crawlers: [] }) }
-
-  it('the window shard of the bus and the handoff file land in the tree', () => {
-    const issued = shardEvent(SHARD_ISSUED, { id: 'sh-1', by: 'owner', scope: 'merge', until: UNTIL, window: true })
-    const html = pageOf([beat, issued], 'STATUS: CONTINUE\nbody\n')
-    expect(html).toContain(`<span class="scope-chip">merge</span> <span class="d">· ends</span> <b>${localClock(UNTIL)}</b>`)
-    expect(html).toContain(`<span class="tok">${promptTokens('STATUS: CONTINUE\nbody\n')} tok</span>`)
-    expect(html).toContain('<span class="ver">v7</span>')
-  })
-
-  it('an expired shard, one not for the window and one past its end read NO SHARD, and a missing handoff reads NONE', () => {
-    const html = pageOf([
-      beat,
-      shardEvent(SHARD_ISSUED, { id: 'sh-1', by: 'owner', scope: 'merge', until: UNTIL, window: true }),
-      shardEvent(SHARD_EXPIRED, { id: 'sh-1' }),
-      shardEvent(SHARD_ISSUED, { id: 'sh-2', by: 'owner', scope: 'merge', until: UNTIL }),
-      shardEvent(SHARD_ISSUED, { id: 'sh-3', by: 'owner', scope: 'merge', until: '2026-12-02T15:00:00.000Z', window: true }),
-    ], null)
-    expect(html).toContain('<span class="none-chip">NO SHARD</span>')
-    expect(html).toContain('<span class="none-chip">NONE</span>')
   })
 })
 

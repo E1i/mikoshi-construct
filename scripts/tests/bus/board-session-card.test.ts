@@ -14,7 +14,8 @@ import { escaped, printBoard } from '../../cli/board-page.js'
 import { mikoPanel } from '../../cli/board-page/miko-panel.js'
 import { ROUND_COLOURS, roundColour, sessionCard, terminalOf } from '../../cli/board-page/session-card.js'
 import { BUS_VERSION } from '../../core/bus-version.js'
-import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import { promptTokens } from '../../ports/client/claude/adapter.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')
 const CARD = 861
@@ -55,7 +56,7 @@ function terminalIn(text: string): ReturnType<typeof terminalOf> {
   return terminalOf(text, read => readTranscript(read).actions)
 }
 
-function pageOf(events: SeedEvent[], roles: { role: string, status: string, state: string }[] = []): string {
+function pageOf(events: SeedEvent[], roles: { role: string, status: string, state: string }[] = [], handoff: string | null = null): string {
   const root = mkdtempSync(path.join(tmpdir(), 'board-session-card-'))
   roots.push(root)
   const busPath = path.join(root, 'bus.db')
@@ -65,6 +66,8 @@ function pageOf(events: SeedEvent[], roles: { role: string, status: string, stat
   db.close()
   const eddiesFile = path.join(root, 'eddies.json')
   writeFileSync(eddiesFile, JSON.stringify({ contextLimit: 1_000_000, sessionSpend: 10_000_000, agentSpend: 1_000_000, warnRatio: 0.8 }))
+  if (handoff !== null)
+    writeFileSync(path.join(root, 'miko.md'), handoff)
   let html = ''
   expect(printBoard(busPath, NOW, (text) => {
     html += text
@@ -139,6 +142,32 @@ describe('the Miko strip', () => {
     ].join(''))
     expect(mikoPanel(PANEL)).not.toContain('data-tree="miko-crawlers"')
     expect(mikoPanel(PANEL)).toContain('FLATLINED')
+  })
+
+  it('the window shard of the bus and the handoff file land in the tree', () => {
+    const until = '2026-10-20T17:53:00.000Z'
+    const html = pageOf([
+      { ts: minutesAgo(2), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w-1', core: 7, crawlers: [] }) },
+      { ts: minutesAgo(30), type: SHARD_ISSUED, card: null, payload: JSON.stringify({ id: 'sh-1', by: 'owner', scope: 'merge', until, window: true }) },
+    ], [{ role: 'miko', status: 'idle', state: 'awake' }], 'STATUS: CONTINUE\nbody\n')
+    expect(html).toContain('<span class="scope-chip">merge</span> <span class="d">· ends</span>')
+    expect(html).toContain('<span class="d">· 9h 53m left</span>')
+    expect(html).toContain(`<span class="tok">${promptTokens('STATUS: CONTINUE\nbody\n')} tok</span>`)
+    expect(html).toContain('<span class="ver">v7</span>')
+  })
+
+  it('an expired or revoked shard, one not for the window and one past its end read NO SHARD, and a missing handoff reads NONE', () => {
+    const shard = (type: string, minutes: number, payload: Record<string, unknown>): SeedEvent => ({ ts: minutesAgo(minutes), type, card: null, payload: JSON.stringify(payload) })
+    const html = pageOf([
+      shard(SHARD_ISSUED, 40, { id: 'sh-1', scope: 'merge', until: '2026-10-20T17:00:00.000Z', window: true }),
+      shard(SHARD_EXPIRED, 35, { id: 'sh-1' }),
+      shard(SHARD_ISSUED, 30, { id: 'sh-2', scope: 'merge', until: '2026-10-20T17:00:00.000Z', window: 1 }),
+      shard(SHARD_REVOKED, 25, { id: 'sh-2' }),
+      shard(SHARD_ISSUED, 20, { id: 'sh-3', scope: 'merge', until: '2026-10-20T17:00:00.000Z' }),
+      shard(SHARD_ISSUED, 15, { id: 'sh-4', scope: 'merge', until: minutesAgo(1), window: true }),
+    ], [{ role: 'miko', status: 'idle', state: 'awake' }])
+    expect(html).toContain('<span class="none-chip">NO SHARD</span>')
+    expect(html).toContain('<span class="none-chip">NONE</span>')
   })
 
   it('the Miko panel carries no bus column', () => {

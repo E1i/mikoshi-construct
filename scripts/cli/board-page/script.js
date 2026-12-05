@@ -21,20 +21,8 @@
   }
   try {
     const stored = JSON.parse(localStorage.getItem(names.viewKey) || '{}')
-    if (typeof stored.filter === 'string')
-      view.filter = stored.filter
-    if (typeof stored.scroll === 'number')
-      view.scroll = stored.scroll
-    if (typeof stored.open === 'string')
-      view.open = stored.open
-    if (stored.agents !== null && typeof stored.agents === 'object')
-      view.agents = stored.agents
-    if (stored.folds !== null && typeof stored.folds === 'object')
-      view.folds = stored.folds
-    if (stored.trees !== null && typeof stored.trees === 'object')
-      view.trees = stored.trees
-    if (typeof stored.waitsTab === 'string')
-      view.waitsTab = stored.waitsTab
+    const [text, number, object] = [value => typeof value === 'string', value => typeof value === 'number', value => value !== null && typeof value === 'object']
+    Object.assign(view, Object.fromEntries(Object.entries({ filter: text, scroll: number, open: text, agents: object, folds: object, trees: object, waitsTab: text }).filter(([key, kind]) => kind(stored[key])).map(([key]) => [key, stored[key]])))
   }
   catch {}
   const stampWaits = () => {
@@ -123,20 +111,15 @@
       if (button)
         button.setAttribute('aria-expanded', view.folds[task] ? 'true' : 'false')
     })
-  }
-  const stampTrees = () => {
     document.querySelectorAll('details[data-tree]').forEach((node) => {
-      const key = node.dataset && node.dataset.tree
-      if (key && Object.hasOwn(view.trees, key) && node.open !== view.trees[key])
-        node.open = view.trees[key]
+      if (Object.hasOwn(view.trees, node.dataset.tree))
+        node.open = view.trees[node.dataset.tree]
     })
   }
-  document.addEventListener('toggle', (event) => {
-    const node = event.target
-    const key = node && node.dataset && node.dataset.tree
-    if (!key || view.trees[key] === node.open)
+  document.addEventListener('toggle', ({ target }) => {
+    if (!target.dataset || !target.dataset.tree || view.trees[target.dataset.tree] === target.open)
       return
-    view.trees[key] = node.open
+    view.trees[target.dataset.tree] = target.open
     save()
   }, true)
   const toggleFold = (task) => {
@@ -588,7 +571,6 @@
       icon.setAttribute('href', board.alarms.length > 0 ? names.icon.alarm : names.icon.calm)
     stampAgents()
     stampFolds()
-    stampTrees()
     stampWaits()
     showDaemon()
     countLoad()
@@ -758,7 +740,6 @@
     }, delay)
   }
   stampFolds()
-  stampTrees()
   stampWaits()
   countLoad()
   if (shell)

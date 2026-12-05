@@ -9,7 +9,6 @@ import type { LayerMap } from '../core/layer-map.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessRecordOnHead, WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
-import type { MikoGauges } from './board-page/miko-panel.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
 import type { DialogPart, Viewing } from './board-page/sections.js'
 import type { AgentWords, EddiesLimits, EventSlices, Gauges, SessionView } from './board-page/session-card.js'
@@ -91,7 +90,7 @@ export interface CardDetail {
   runs: RunsReading | null
 }
 
-export interface Handoff { file: string, text: string | null, mtimeMs?: number }
+export interface Handoff { file: string, text: string | null, mtimeMs?: number, tokens?: number | null }
 
 export interface MachineLoad {
   load: number
@@ -113,7 +112,6 @@ export interface BoardPage {
   details: Map<number, CardDetail>
   decisions: ReturnType<typeof currentDecisions>
   handoff: Handoff
-  handoffTokens?: number | null
   repository: string | null
   tickMs: number | null
   warnings: BoardWarning[]
@@ -338,32 +336,25 @@ function tileDialog(service: BusService, page: BoardPage): string | null {
   return card !== undefined && page.details.has(Number(card)) ? cardDialog(Number(card)) : null
 }
 
-function gaugeBars(service: BusService, page: BoardPage): MikoGauges {
+function gaugeBars(service: BusService, page: BoardPage) {
   const gauges = gaugesOf(service, page)
   return gauges == null ? { ctx: '', spent: '' } : { ctx: contextBar(service, gauges, page.limits, page.facts), spent: eddiesBar('spent', gauges.spent, page.limits.sessionSpend, page.limits.sessionSpend, page.limits.warnRatio) }
 }
 
-function barsOf(service: BusService, page: BoardPage): string {
-  const { ctx, spent } = gaugeBars(service, page)
-  return ctx + spent
-}
-
 function serviceTile(service: BusService, page: BoardPage): string {
-  const bars = barsOf(service, page)
+  const bars = Object.values(gaugeBars(service, page)).join('')
   const dialog = tileDialog(service, page)
   const parts = { opener: `${dialog === null ? '' : `${opener(dialog)} role="button"`} data-svc="${escaped(service.session ?? `${service.role} ${service.task}`)}"`, hint: dialog === null ? '' : OPEN_HINT, bars, agents: agentsLine(service, page.facts.at, page.limits, AGENT_WORDS), over: bars.includes(' data-over'), now: page.facts.at }
   return sessionCard(service, page.sessions?.get(`${service.role} ${service.task}`) ?? NO_SESSION_VIEW, parts)
 }
 
-function lineTile(role: string, line: string): string {
-  return `<div class="svc bevel" data-role="${role}"><div class="svc-top"><span class="svc-kind">${role}</span> <span class="lore">ICE</span></div><div class="svc-line">${escaped(line)}</div></div>`
-}
+const lineTile = (role: string, line: string): string => `<div class="svc bevel" data-role="${role}"><div class="svc-top"><span class="svc-kind">${role}</span> <span class="lore">ICE</span></div><div class="svc-line">${escaped(line)}</div></div>`
 
 function mikoStrip(page: BoardPage, { facts } = page): string {
   const windows = facts.services.filter(service => service.role === WINDOW_ROLE)
   const words = { role: LORE.boardWindowRole, name: LORE.boardWindowName, plainTitle: WINDOW_PLAIN_TITLE, tree: LORE.boardMikoTree }
   const handoff = page.handoff.text
-  const presence = { model: modelLabel(page.windowGauges?.model), core: facts.window?.core ?? null, status: handoff === null ? null : statusLineOf(handoff)?.status ?? null, handoffBytes: handoff === null ? null : new TextEncoder().encode(handoff).length, handoffTokens: page.handoffTokens ?? null, shard: facts.window?.shard ?? null, skills: facts.window?.skills ?? [], crawlers: facts.window?.crawlers ?? [] }
+  const presence = { model: modelLabel(page.windowGauges?.model), core: facts.window?.core ?? null, status: handoff === null ? null : statusLineOf(handoff)?.status ?? null, handoffBytes: handoff === null ? null : new TextEncoder().encode(handoff).length, handoffTokens: page.handoff.tokens ?? null, shard: facts.window?.shard ?? null, skills: facts.window?.skills ?? [], crawlers: facts.window?.crawlers ?? [] }
   return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE) })
 }
 
@@ -990,7 +981,6 @@ function contextWarnings(contexts: readonly SessionContext[], limits: EddiesLimi
 
 function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: string, tickMs: number | null, main: MainUpToDate, eddiesFile: string = EDDIES_FILE, live = false, kept: (card: number) => CardDetail | undefined = () => undefined, planned: (compute: () => string[]) => string[] = compute => compute(), tokens: HandoffTokens = new HandoffTokens(promptTokens)): BoardPage {
   const all = BUS_CONTRACT.withArchivedCards(overheadBusFacts(db, now), db)
-  const handoff = readHandoff(handoffFile)
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
   const liveness = factoryLiveness(busPath, now.getTime(), BOARD_BUS.readOnly).state
   const sources: GaugeSources = { windowGauges: projectedWindowGauges(db) }
@@ -1019,8 +1009,7 @@ function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: 
     details: cardDetails(db, facts, kept),
     sessions: sessionViewsOf(db, facts),
     decisions: currentDecisions(db),
-    handoff,
-    handoffTokens: tokens.of(handoff),
+    handoff: tokens.counted(readHandoff(handoffFile)),
     repository: readRepositoryUrl(),
     tickMs,
     snapshot: readSnapshot(snapshotFileOf(path.dirname(busPath))),

@@ -117,16 +117,11 @@ export interface CrawlerReading {
   spent: number | null
 }
 
-export interface WindowShardReading {
-  scope: string
-  until: string
-}
-
 export interface BusWindow {
   core: number | null
   skills: string[]
   crawlers: CrawlerReading[]
-  shard?: WindowShardReading | null
+  shard?: { scope: string, until: string } | null
 }
 
 export interface BusService {
@@ -369,22 +364,10 @@ function lastWindowBeat(bus: BoardBus, db: BusDb, now: Date): { session: string 
   return { session: text(payload.session), subagents: subagentReadings(payload.subagents), window: windowOfBeat(payload) }
 }
 
-const SHARD_ENDS = [SHARD_EXPIRED, SHARD_REVOKED]
-
-function issuedForTheWindow(data: Record<string, unknown> | null): data is Record<string, unknown> {
-  return data !== null && (data.window === true || data.window === 1)
-}
-
-export function activeWindowShard(bus: BoardBus, db: BusDb, now: Date): WindowShardReading | null {
-  const rows = bus.events(db, { types: [SHARD_ISSUED, ...SHARD_ENDS] })
-  const ended = new Set(rows.filter(row => SHARD_ENDS.includes(row.type)).map(row => row.data?.id))
-  const live = rows.flatMap((row) => {
-    if (row.type !== SHARD_ISSUED || !issuedForTheWindow(row.data) || ended.has(row.data.id))
-      return []
-    const [scope, until] = [text(row.data.scope), text(row.data.until)]
-    return scope === null || until === null || !(Date.parse(until) > now.getTime()) ? [] : [{ scope, until }]
-  })
-  return live.at(-1) ?? null
+export function activeWindowShard(bus: BoardBus, db: BusDb, now: Date): BusWindow['shard'] {
+  const ended = new Set(bus.events(db, { types: [SHARD_EXPIRED, SHARD_REVOKED] }).map(row => row.data?.id))
+  const live = bus.events(db, { types: [SHARD_ISSUED] }).filter(row => (row.data?.window === true || row.data?.window === 1) && !ended.has(row.data?.id)).map(row => ({ scope: text(row.data?.scope), until: text(row.data?.until) }))
+  return live.filter((shard): shard is { scope: string, until: string } => shard.scope !== null && shard.until !== null && Date.parse(shard.until) > now.getTime()).at(-1) ?? null
 }
 
 const WINDOW_TILE_ROLE = 'window'

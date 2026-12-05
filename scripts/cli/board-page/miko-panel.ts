@@ -208,13 +208,13 @@ export class HandoffTokens {
 
   constructor(private readonly count: (text: string) => number) {}
 
-  of(handoff: { file: string, text: string | null, mtimeMs?: number | null }): number | null {
+  counted<Handoff extends { file: string, text: string | null, mtimeMs?: number | null }>(handoff: Handoff): Handoff & { tokens: number | null } {
     const { file, text, mtimeMs } = handoff
     if (text === null || mtimeMs == null)
-      return null
+      return { ...handoff, tokens: null }
     if (this.last === null || this.last.file !== file || this.last.mtimeMs !== mtimeMs)
       this.last = { file, mtimeMs, tokens: this.count(text) }
-    return this.last.tokens
+    return { ...handoff, tokens: this.last.tokens }
   }
 }
 
