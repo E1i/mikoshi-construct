@@ -43,7 +43,7 @@ import { busSessionPulse, measureCardSession } from '../../supervisor/heartbeat.
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
 import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBaseProblem, freshBaseTask, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
 import { conceptWidening } from './concept-scope.js'
-import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient } from './duties/index.js'
+import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
 import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes } from './stream-edits.js'
@@ -754,7 +754,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       return null
     }
     const publish = async (): Promise<string | null> => {
-      const noPath = await withoutTheNewViolation() ?? await witnessesSelected()
+      const noPath = await withoutTheNewViolation() ?? await witnessesSelected() ?? unresolvedImportQuestion(card.worktree, tools.pending?.(card) ?? [])
       if (noPath !== null)
         return noPath
       const gap = pushTree()

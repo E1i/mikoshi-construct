@@ -1,5 +1,6 @@
 export type { AnswerRun } from './client.js'
 export { spawnClient } from './client.js'
+export { unresolvedImportQuestion } from './imports-resolve.js'
 export type { AnswerDenial, AnswerOutcome, AnswerTechnicalReason, CardPaths, Widened } from './outcomes.js'
 export { AnswerOutcomes } from './outcomes.js'
 export { answerPrompt, asksAboutRedCi, gateLine, handoffLines, mergePrompt } from './prompt.js'
