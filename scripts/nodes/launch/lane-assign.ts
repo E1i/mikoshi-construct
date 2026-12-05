@@ -14,6 +14,7 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads, currentLane, latestAssignment } from '../../core/bus-readings.js'
 import { DEFERRED_CARD, RUNNING_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { cardBodyText } from '../../core/card-bodies.js'
+import { ownerHoldGround } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent } from '../../core/db.js'
 import { BY_CARD, events, lastPer, latest } from '../../core/events-query.js'
@@ -75,6 +76,7 @@ export interface LaneCard {
   priority?: Priority | null
   started?: boolean
   planned?: boolean
+  held?: boolean
 }
 
 export interface LiveLane extends LaneCard {
@@ -198,6 +200,10 @@ function dependsOnDeferred(card: LaneCard, other: LaneCard): boolean {
 
 const outsideThePlan = (card: LaneCard): boolean => card.planned !== true && card.started !== true
 
+function mayPrecede(other: LaneCard, card: LaneCard): boolean {
+  return other.held !== true && !(card.planned === true && outsideThePlan(other))
+}
+
 function chainedTo(card: LaneCard, other: LaneCard, shared: readonly string[]): boolean {
   if (card.deferred === true || other.deferred === true)
     return dependsOnDeferred(card, other) || dependsOnDeferred(other, card)
@@ -266,7 +272,7 @@ export function ownerMergeHolders(db: DatabaseSync): Set<number> {
 export function chooseLane(card: LaneCard, live: readonly LiveLane[], count: number, current: string | null = null, occupying: readonly LiveLane[] = live, waitingOnOwner: ReadonlySet<number> = new Set(), shared: readonly string[] = []): LaneChoice {
   const others = live.filter(other => other.cardId !== card.cardId && (other.deferred !== true || dependsOnDeferred(card, other)))
   const occupants = occupying.filter(other => other.cardId !== card.cardId && other.deferred !== true)
-  const chained = others.filter(other => withinCount(other.lane, count) && chainedTo(card, other, shared))
+  const chained = others.filter(other => withinCount(other.lane, count) && mayPrecede(other, card) && chainedTo(card, other, shared))
   const bound = binding(card, chained, others, shared)
   const precedes = releaseOrder([card, ...live.filter(other => other.cardId !== card.cardId)])
   if (bound.length > 0)
@@ -322,7 +328,7 @@ function laneCardFrom(cardId: number, payload: Record<string, unknown>): LaneCar
 }
 
 function laneCardOf(db: DatabaseSync, cardId: number): LaneCard {
-  return { ...laneCardFrom(cardId, latestPayload(db, cardId)), planned: plans.ofCard(db, cardId)?.state === OPEN_PLAN }
+  return { ...laneCardFrom(cardId, latestPayload(db, cardId)), planned: plans.ofCard(db, cardId)?.state === OPEN_PLAN, held: ownerHoldGround(db, cardId) !== null }
 }
 
 type Size = ShiftTask['card']['size']
@@ -712,9 +718,11 @@ function releaseAfter(card: LiveLane, assignment: Assignment, live: readonly Liv
   const byId = new Map(live.map(other => [other.cardId, other]))
   const kept = after.filter((parent) => {
     const other = byId.get(parent)
+    if (other !== undefined && !mayPrecede(other, card))
+      return false
     return card.depends.includes(parent) || (other !== undefined && chainedTo(card, other, shared) && !precedes(card, other))
   })
-  const missing = live.filter(other => other.cardId !== card.cardId && other.lane === card.lane && !after.includes(other.cardId) && chainedTo(card, other, shared) && precedes(other, card)).map(other => other.cardId)
+  const missing = live.filter(other => other.cardId !== card.cardId && other.lane === card.lane && !after.includes(other.cardId) && mayPrecede(other, card) && chainedTo(card, other, shared) && precedes(other, card)).map(other => other.cardId)
   return kept.length === after.length && missing.length === 0 ? null : [...kept, ...missing]
 }
 
