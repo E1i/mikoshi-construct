@@ -20,11 +20,12 @@ import { EITHER_JOURNAL, events, latestPrInTheBus } from '../../core/events-quer
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, COMMAND_EXECUTED, OPEN_PLAN, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, PR_OPENED, ROUND_MUTATIONS_PARKED } from '../../core/events.js'
 import { leasedOn } from '../../core/lease.js'
 import { closedKey, reopeningOf } from '../../core/observations.js'
+import { OWNER_ANSWER_COMMAND } from '../../core/owner-commands.js'
 import { CLOSE_RULES, closePolicy, RETRIED_CLOSE_RULES } from '../../policy/policy.js'
 import { parkPlanOf, RECUT_ACTOR, RECUT_SOURCE, recutCardCount, recutOf, recutPlanOf } from '../../policy/round-limit-decision.js'
-import { limitChoiceLine } from './tail-card.js'
 
 export const CLOSE_COMMAND = 'close'
+export const LIMIT_CHOICES = ['merge', 'slices', 'stop'] as const
 export const CLOSE_ACTOR = 'worker:close-pr:bus'
 export const CLOSE_BY = ['window', 'card.dropped', 'round-limit'] as const
 const REPO = 'repos/{owner}/{repo}'
@@ -362,4 +363,8 @@ export class RoundLimitRecutter implements RoundLimitRecut {
     const wait = inTransaction(this.parts.db, () => openBusWait(this.parts.db, this.parts.closedWaits(), this.now(), RECUT_ACTOR, { need: 'decision', text, card: at.cardId, pr: at.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
     return { kind: 'owner_wait', pr: at.pr, wait, why }
   }
+}
+
+export function limitChoiceLine(cardId: number, pr: number, line: string): string {
+  return `${line} Card #${cardId} waits for the owner on PR #${pr}: ${LIMIT_CHOICES.join(' / ')} — merge the PR as it stands, cut the card into slices, or stop it. Answer with ${OWNER_ANSWER_COMMAND} #${cardId} "<${LIMIT_CHOICES.join('|')}>".`
 }

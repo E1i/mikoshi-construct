@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { OWNER_ANSWER_COMMAND } from '../../core/owner-commands.js'
+import { limitChoiceLine } from './pr-close.js'
 
 export const TAIL_SOURCE = 'review-tail'
 export const TAIL_ACTOR = `worker:intake:${TAIL_SOURCE}`
@@ -151,8 +151,6 @@ export function supersededReason(pass: TailPass, by: number | null): string {
   return by === null ? `superseded: ${origin} recorded pass with no surviving mutation` : `superseded by tail #${by}: ${origin}`
 }
 
-export const LIMIT_CHOICES = ['merge', 'slices', 'stop'] as const
-
 export interface LimitStop {
   cardId: number
   pr: number
@@ -165,10 +163,6 @@ export interface LimitWait {
   card: number
   pr: number
   lift: { on: Array<'decision' | 'amend' | 'pr-merged'> }
-}
-
-export function limitChoiceLine(cardId: number, pr: number, line: string): string {
-  return `${line} Card #${cardId} waits for the owner on PR #${pr}: ${LIMIT_CHOICES.join(' / ')} — merge the PR as it stands, cut the card into slices, or stop it. Answer with ${OWNER_ANSWER_COMMAND} #${cardId} "<${LIMIT_CHOICES.join('|')}>".`
 }
 
 export function limitWaitOf(stop: LimitStop, recutOutcome: { kind: string } | null): LimitWait | null {
