@@ -176,9 +176,16 @@ function mergedInTheJournalBefore(bus: BusContract, db: DatabaseSync, cardId: nu
   return bus.latest(db, { types: [JOURNAL_MERGE], card: cardId, before, legacy: true }) !== null
 }
 
+export const AMEND_SOURCE = 'amend'
+const AN_AMEND_KEEPS_ENDED = new Set<CardState>([CLOSED_CARD, DROPPED_CARD])
+
+function amendOfAnEndedCard(db: DatabaseSync, event: StoredEvent, cardId: number): boolean {
+  return payloadObjectOf(event).source === AMEND_SOURCE && AN_AMEND_KEEPS_ENDED.has(stateOf(db, cardId))
+}
+
 function foldAdmitted(bus: BusContract, db: DatabaseSync, event: StoredEvent): void {
   const cardId = event.card_id ?? reject(`${CARD_ADMITTED} needs a card_id`)
-  if (isBackfill(payloadObjectOf(event)) || !ADMITTED_AGAIN.has(stateOf(db, cardId)))
+  if (isBackfill(payloadObjectOf(event)) || !ADMITTED_AGAIN.has(stateOf(db, cardId)) || amendOfAnEndedCard(db, event, cardId))
     return
   moveCard(db, cardId, mergedInTheJournalBefore(bus, db, cardId, event.id) ? MERGED_CARD : QUEUED_CARD, event.id)
 }
@@ -403,4 +410,41 @@ export function appendedOnCard(bus: BusContract, db: DatabaseSync, event: BusEve
     bus.markReduced(db, CARDS_PROJECTION.table, current)
   bus.reduceProjection(db, CARDS_PROJECTION)
   return appended
+}
+
+export const CARD_MOVES: readonly string[] = [CARD_ADMITTED, CARD_STARTED, CARD_CLOSED, CARD_STOPPED, CARD_DROPPED]
+
+export interface QueuedLife {
+  cardId: number
+  admittedAt: number
+  started: boolean
+  closed: boolean
+}
+
+export interface CardSettling {
+  merged: ReadonlySet<number>
+  latestStartOrClose: ReadonlyMap<number, number>
+  latestMove: ReadonlyMap<number, number>
+  projectedQueuedSince: ReadonlyMap<number, number>
+  answeredInASession: ReadonlySet<number>
+}
+
+export interface Settled {
+  merged: ReadonlySet<number>
+  latestStartOrClose: ReadonlyMap<number, number>
+  requeued: ReadonlySet<number>
+}
+
+export function settledOf(settling: CardSettling): Settled {
+  const movedLast = (cardId: number): number => Math.max(settling.latestMove.get(cardId) ?? 0, settling.latestStartOrClose.get(cardId) ?? 0)
+  const requeued = [...settling.projectedQueuedSince].filter(([cardId, since]) => since > movedLast(cardId) && !settling.answeredInASession.has(since)).map(([cardId]) => cardId)
+  return { merged: settling.merged, latestStartOrClose: settling.latestStartOrClose, requeued: new Set(requeued) }
+}
+
+function admittedAndUntouched(life: QueuedLife, settled: Settled): boolean {
+  return !life.started && !life.closed && (settled.latestStartOrClose.get(life.cardId) ?? 0) <= life.admittedAt
+}
+
+export function isQueued(life: QueuedLife | undefined, settled: Settled): boolean {
+  return life !== undefined && !settled.merged.has(life.cardId) && (settled.requeued.has(life.cardId) || admittedAndUntouched(life, settled))
 }

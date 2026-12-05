@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { cardsWithAState } from '../../core/card-readings.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
@@ -46,9 +47,18 @@ class Bench {
     return this.reduced()
   }
 
-  record(type: typeof CARD_STARTED | typeof CARD_CLOSED | typeof CARD_DROPPED | typeof CARD_STOPPED): this {
-    appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${type}:${CARD}`, payload: {}, legacy: false })
+  record(type: typeof CARD_STARTED | typeof CARD_CLOSED | typeof CARD_DROPPED | typeof CARD_STOPPED | typeof CARD_ANSWERED, payload: Record<string, string> = {}): this {
+    this.appended(type, `${type}:${CARD}`, payload)
     return this.reduced()
+  }
+
+  appended(type: string, dedupeKey: string, payload: Record<string, string> = {}): this {
+    appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey, payload, legacy: false })
+    return this
+  }
+
+  projected(): string | null {
+    return cardsWithAState(this.db).get(CARD) ?? null
   }
 
   candidates(): number[] {
@@ -102,5 +112,24 @@ describe('an amend of a card that already ended', () => {
 
     expect(bench.candidates()).toContain(CARD)
     expect(launchableCard(bench.db, CARD)).not.toBeNull()
+  })
+})
+
+describe('the cards projection and the launch queue agree on a card answered after a stop', () => {
+  for (const reason of ['question.owner', 'question.agent']) {
+    it(`a card answered after ${reason} is queued in the projection and a launch candidate`, () => {
+      const bench = new Bench().admit().record(CARD_STARTED).record(CARD_STOPPED, { reason, detail: 'which lane' }).record(CARD_ANSWERED)
+
+      expect(bench.projected()).toBe('queued')
+      expect(bench.candidates()).toContain(CARD)
+      expect(launchableCard(bench.db, CARD)).not.toBeNull()
+    })
+  }
+
+  it('a requeued card that starts again leaves the queue on its start, before the projection folds it', () => {
+    const bench = new Bench().admit().record(CARD_STARTED).record(CARD_STOPPED, { reason: 'question.owner', detail: 'which lane' }).record(CARD_ANSWERED).appended(CARD_STARTED, `${CARD_STARTED}:${CARD}:unreduced`)
+
+    expect(bench.projected()).toBe('queued')
+    expect(launchableCard(bench.db, CARD)).toBeNull()
   })
 })
