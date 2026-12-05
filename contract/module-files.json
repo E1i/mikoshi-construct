@@ -139,6 +139,7 @@
     "src/commands/board/heal.ts",
     "src/commands/board/index.ts",
     "src/commands/board/items.ts",
+    "src/commands/board/ledger-reading.ts",
     "src/commands/board/prs.ts",
     "src/commands/board/screens.ts",
     "src/commands/board/sessions.ts",

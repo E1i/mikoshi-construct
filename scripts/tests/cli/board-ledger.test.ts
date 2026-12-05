@@ -16,13 +16,13 @@ const SCREENS = path.join(import.meta.dirname, '../../../src/commands/board/scre
 const BUS_PANEL = path.join(import.meta.dirname, '../../cli/board-page/bus-panel.ts')
 
 function session(role: string, spent: number | 'UNREAD'): LedgerSession {
-  return { role, spent }
+  return { session: `s-${role}`, role, model: spent === 'UNREAD' ? 'UNREAD' : 'claude-opus-5-5', spent }
 }
 
 function card(id: number, size: string, factMinutes: number, sessions: LedgerSession[], split: Partial<LedgerCard> = {}): LedgerCard {
   const planMs = size === 'S' ? 30 * MINUTE_MS : size === 'XS' ? 15 * MINUTE_MS : null
   const factMs = factMinutes * MINUTE_MS
-  return { card: id, shape: `implement/construct/${size}/cheap/auto`, planMs, factMs, sessions, workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: factMs, ...split }
+  return { card: id, endedAt: '2026-12-05T12:00:00.000Z', shape: `implement/construct/${size}/cheap/auto`, planMs, factMs, sessions, workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: factMs, ...split }
 }
 
 function busCard(id: number, line: string): LedgerFacts['cards'][number] {
@@ -35,6 +35,8 @@ function factsOf(ledger: Ledger | undefined, cards: LedgerFacts['cards'] = []): 
 
 function full(): Ledger {
   return {
+    day: '2026-12-05',
+    through: 1,
     cards: [
       card(2623, 'S', 36, [session('answer', 3_700_000), session('answer', 0), session('review', 570_000), session('launch', 730_000)], { workMs: 12 * MINUTE_MS, waitMs: 10 * MINUTE_MS, ciMs: 6 * MINUTE_MS, reviewMs: 4 * MINUTE_MS, gatesMs: 3 * MINUTE_MS, answerMs: 1 * MINUTE_MS, pipelineMs: 24 * MINUTE_MS }),
       card(2607, 'XS', 10, [session('launch', 900_000)], { workMs: 8 * MINUTE_MS, pipelineMs: 2 * MINUTE_MS, ciMs: 2 * MINUTE_MS }),
@@ -51,6 +53,8 @@ function full(): Ledger {
 
 function gaps(): Ledger {
   return {
+    day: '2026-12-05',
+    through: 1,
     cards: [
       card(2701, 'S', 27, [session('launch', 'UNREAD'), session('review', 400_000)]),
       card(2702, 'S', 27, [session('launch', 'UNREAD')]),
@@ -92,7 +96,7 @@ describe('the ledger under BUS', () => {
   })
 
   it('a day with no closed card renders no section', () => {
-    const empty = { cards: [], eddies: [{ role: 'window', sessions: 1, unread: 0, spent: 5 }] }
+    const empty = { day: '2026-12-05', through: 1, cards: [], eddies: [{ role: 'window', sessions: 1, unread: 0, spent: 5 }] }
     expect(ledgerSection(factsOf(empty))).toBe('')
     expect(ledgerSection(factsOf(undefined))).toBe('')
   })

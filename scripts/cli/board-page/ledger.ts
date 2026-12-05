@@ -1,44 +1,7 @@
+import type { Ledger, LedgerCard, LedgerEddies, LedgerSession, OverheadSplit } from '../../../src/commands/board/ledger-reading.js'
 import { SIZES } from '../../../src/card/grammar.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
 import { compact, escaped } from './session-card.js'
-
-type Reading<T> = T | 'UNREAD'
-
-interface OverheadTotals {
-  workMs: number
-  gatesMs: number
-  reviewMs: number
-  answerMs: number
-  waitMs: number
-  ciMs: number
-  pipelineMs: number
-  totalMs: number
-}
-
-interface LedgerSession {
-  role: string
-  spent: Reading<number>
-}
-
-interface LedgerCard extends OverheadTotals {
-  card: number
-  shape: string
-  planMs: number | null
-  factMs: number
-  sessions: readonly LedgerSession[]
-}
-
-interface LedgerEddies {
-  role: string
-  sessions: number
-  unread: number
-  spent: Reading<number>
-}
-
-interface Ledger {
-  cards: readonly LedgerCard[]
-  eddies: readonly LedgerEddies[]
-}
 
 interface CardLine {
   id: number
@@ -56,7 +19,7 @@ interface Slice {
 }
 
 interface TimePart {
-  key: keyof OverheadTotals
+  key: keyof OverheadSplit
   word: keyof typeof WORDS.parts
   colour: string
 }
@@ -159,16 +122,16 @@ function column(...parts: string[]): string {
   return `<div class="lg-col">${parts.join('')}</div>`
 }
 
-function summedSplit(cards: readonly LedgerCard[]): OverheadTotals {
-  const of = (key: keyof OverheadTotals): number => sum(cards.map(card => card[key]))
+function summedSplit(cards: readonly LedgerCard[]): OverheadSplit {
+  const of = (key: keyof OverheadSplit): number => sum(cards.map(card => card[key]))
   return { workMs: of('workMs'), gatesMs: of('gatesMs'), reviewMs: of('reviewMs'), answerMs: of('answerMs'), waitMs: of('waitMs'), ciMs: of('ciMs'), pipelineMs: of('pipelineMs'), totalMs: of('totalMs') }
 }
 
-function partsMs(split: OverheadTotals): number {
+function partsMs(split: OverheadSplit): number {
   return sum(TIME_PARTS.map(part => split[part.key]))
 }
 
-function timeColumn(split: OverheadTotals): string {
+function timeColumn(split: OverheadSplit): string {
   const head = cap(WORDS.timeCap, `<b>${clock(split.totalMs)}</b>`)
   const whole = partsMs(split)
   if (whole === 0) {
@@ -307,7 +270,7 @@ function chip(word: string, value: string, norm: string, mark: string): string {
   return `<span class="kchip"${mark}>${word} [${escaped(value)} <span class="d">/ ${escaped(norm)}</span>]</span>`
 }
 
-function chips(split: OverheadTotals, eddies: readonly LedgerEddies[]): string {
+function chips(split: OverheadSplit, eddies: readonly LedgerEddies[]): string {
   const ratio = split.workMs === 0 ? null : split.pipelineMs / split.workMs
   const timeMark = ratio === null ? ' data-none' : ratio > PIPELINE_OVER_WORK ? ' data-over' : ''
   const known = eddies.flatMap(row => read(row.spent) ?? [])
