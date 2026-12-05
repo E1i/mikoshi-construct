@@ -14,6 +14,7 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads, currentLane, latestAssignment } from '../../core/bus-readings.js'
 import { DEFERRED_CARD, RUNNING_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { cardBodyText } from '../../core/card-bodies.js'
+import { ownerHoldGround } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent } from '../../core/db.js'
 import { BY_CARD, events, lastPer, latest } from '../../core/events-query.js'
@@ -24,6 +25,7 @@ import { plans, releases } from '../../core/plan-readings.js'
 import * as prs from '../../core/pr-readings.js'
 import { all as allTasks } from '../../core/tasks-query.js'
 import { processGit } from '../../ports/git.js'
+import { mayPrecede, outsideThePlan, releaseAfter } from './holders.js'
 import { dependencyReadings, droppedCards, freeMachineSlots, holdReason, laneHeadHolds, startableCards } from './launch-candidates.js'
 import { taskConflicts } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
@@ -75,6 +77,7 @@ export interface LaneCard {
   priority?: Priority | null
   started?: boolean
   planned?: boolean
+  held?: boolean
 }
 
 export interface LiveLane extends LaneCard {
@@ -196,8 +199,6 @@ function dependsOnDeferred(card: LaneCard, other: LaneCard): boolean {
   return other.deferred === true && card.depends.includes(other.cardId)
 }
 
-const outsideThePlan = (card: LaneCard): boolean => card.planned !== true && card.started !== true
-
 function chainedTo(card: LaneCard, other: LaneCard, shared: readonly string[]): boolean {
   if (card.deferred === true || other.deferred === true)
     return dependsOnDeferred(card, other) || dependsOnDeferred(other, card)
@@ -266,7 +267,7 @@ export function ownerMergeHolders(db: DatabaseSync): Set<number> {
 export function chooseLane(card: LaneCard, live: readonly LiveLane[], count: number, current: string | null = null, occupying: readonly LiveLane[] = live, waitingOnOwner: ReadonlySet<number> = new Set(), shared: readonly string[] = []): LaneChoice {
   const others = live.filter(other => other.cardId !== card.cardId && (other.deferred !== true || dependsOnDeferred(card, other)))
   const occupants = occupying.filter(other => other.cardId !== card.cardId && other.deferred !== true)
-  const chained = others.filter(other => withinCount(other.lane, count) && chainedTo(card, other, shared))
+  const chained = others.filter(other => withinCount(other.lane, count) && mayPrecede(other, card) && chainedTo(card, other, shared))
   const bound = binding(card, chained, others, shared)
   const precedes = releaseOrder([card, ...live.filter(other => other.cardId !== card.cardId)])
   if (bound.length > 0)
@@ -322,7 +323,7 @@ function laneCardFrom(cardId: number, payload: Record<string, unknown>): LaneCar
 }
 
 function laneCardOf(db: DatabaseSync, cardId: number): LaneCard {
-  return { ...laneCardFrom(cardId, latestPayload(db, cardId)), planned: plans.ofCard(db, cardId)?.state === OPEN_PLAN }
+  return { ...laneCardFrom(cardId, latestPayload(db, cardId)), planned: plans.ofCard(db, cardId)?.state === OPEN_PLAN, held: ownerHoldGround(db, cardId) !== null }
 }
 
 type Size = ShiftTask['card']['size']
@@ -707,17 +708,6 @@ export function relayBehindStalls(db: DatabaseSync, stalls: readonly Stall[], co
   return stalled.size === 0 ? 0 : liveRows(db).filter(row => relayOne(db, row, stalled, count, ts, actor, shared)).length
 }
 
-function releaseAfter(card: LiveLane, assignment: Assignment, live: readonly LiveLane[], precedes: Precedes, shared: readonly string[]): number[] | null {
-  const after = afterOf(assignment)
-  const byId = new Map(live.map(other => [other.cardId, other]))
-  const kept = after.filter((parent) => {
-    const other = byId.get(parent)
-    return card.depends.includes(parent) || (other !== undefined && chainedTo(card, other, shared) && !precedes(card, other))
-  })
-  const missing = live.filter(other => other.cardId !== card.cardId && other.lane === card.lane && !after.includes(other.cardId) && chainedTo(card, other, shared) && precedes(other, card)).map(other => other.cardId)
-  return kept.length === after.length && missing.length === 0 ? null : [...kept, ...missing]
-}
-
 function rechainByRelease(db: DatabaseSync, count: number, ts: string, actor: string, shared: readonly string[]): number {
   const waiting = new Map(liveRows(db).filter(notStarted).map(row => [row.card_id, Number(row.admission)]))
   const live = launchableLanes(db)
@@ -725,7 +715,7 @@ function rechainByRelease(db: DatabaseSync, count: number, ts: string, actor: st
   let rechained = 0
   for (const card of live.filter(each => waiting.has(each.cardId) && each.deferred !== true)) {
     const assignment = latestAssignment(db, card.cardId)
-    const after = assignment === undefined ? null : releaseAfter(card, assignment, live, precedes, shared)
+    const after = assignment === undefined ? null : releaseAfter(card, afterOf(assignment), live, other => chainedTo(card, other, shared), precedes)
     if (assignment === undefined || after === null)
       continue
     const reason: LaneReason = assignment.reason === 'moved' ? 'moved' : 'chain'

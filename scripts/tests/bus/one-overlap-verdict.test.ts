@@ -266,6 +266,8 @@ describe('a card holds only the resources it touches', () => {
 
   it('a card that cannot start does not hold a ready card behind it', () => {
     const bench = new SchedulerBench().admit(9, ['scripts/z.ts']).holdForOwner(9).admit(1, ['scripts/a.ts'], { depends: [9] }).admit(2, ['scripts/a.ts', 'scripts/b.ts'])
+    expect(bench.laneOf(1).lane).not.toBe(bench.laneOf(9).lane)
+    bench.moveTo(2, bench.laneOf(1).lane)
 
     expect(bench.laneOf(2).lane).toBe(bench.laneOf(1).lane)
     expect(bench.candidates()).toEqual([2])
