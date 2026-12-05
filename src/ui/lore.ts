@@ -409,6 +409,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   boardBusRestarting: (sha: string | null, elapsed: string) => string
   boardDaemonPane: { mutations: (count: number) => string, count: (count: number) => string, noDescription: string }
   boardDaemonsUnread: (reader: string, loadedIn: string) => string
+  boardLedger: typeof LEDGER_LORE
 }
 
 function policyEntries(added: { dir: string, allowed: string[] }[]): string {
@@ -420,13 +421,11 @@ function expectNoneRaisedBy(short: number, label: string): string {
 }
 
 const expectRoleForecast = (role: string, tokens: string, minutes: string, band: string, n: number): string => `${role} tokens \u2248 ${tokens}, ${minutes}, ${band} \u2014 n=${n}`
-
 const expectRoleMinutes = (minutes: string): string => `minutes \u2248 ${minutes}`
-
 const expectRoleMinutesNotRecorded = (undated: number, runs: number, source: string): string => `minutes not recorded (no startedAt on ${undated} of ${runs} run${runs === 1 ? '' : 's'} in ${source})`
+const LEDGER_LORE = { title: 'LEDGER', today: 'today', cardsClosed: 'cards closed', sessions: 'sessions', planVsFact: 'plan vs fact', time: 'TIME', eddies: 'EDDIES', timeNorm: (ratio: number) => `\u2264 ${ratio}\u00D7`, noNorm: 'no norm', timeCap: '1 \u00B7 time \u00B7 where it went', eddiesCap: '2 \u00B7 eddies \u00B7 who spent', planCap: '3 \u00B7 plan vs fact \u00B7 time per card', planAxis: '\u2190 under | over \u2192', parts: { work: 'WORK', wait: 'WAIT', ci: 'CI', review: 'REVIEW', gates: 'GATES', answer: 'ANSWER' }, cardWork: 'card work', pipelineOverWork: (ratio: number) => `pipeline / ${ratio}\u00D7 work`, topDriver: 'top driver', cardTime: 'card time, total', workVsPipeline: 'work vs pipeline', notOnBus: 'not on the bus yet', noSplit: 'NO SPLIT', noSplitLine: 'the bus records no work / wait / CI split for these cards \u2014 only totals are drawn', perCard: 'per closed card', sessionsPerCard: 'sessions per card', topSpender: 'top spender', unreadSessions: 'unread sessions', unreadWhy: (count: number) => `${count} \u00B7 no model, no spend`, unread: 'UNREAD', plusUnread: (count: number) => `+ ${count} unread`, sizeCount: (count: number) => `\u00B7 ${count}c`, noNormFact: (fact: string) => `no norm (${fact})`, overrun: 'main overrun:', overrunBy: (size: string, percent: number) => `${size} cards +${percent}% avg`, centre: 'centre = your norm', sizesAbsent: (sizes: readonly string[]) => `no ${sizes.join(' or ')} card closed today \u2014 rows not drawn`, drill: 'DRILL DOWN \u00B7 TOP CARDS BY EDDIES', drillHint: 'card \u00B7 size \u00B7 sessions \u00B7 eddies \u00B7 time \u2014 open a card for its sessions by role' }
 
 const confirmedByLine = (autoConfirm: boolean, windowShard: string | null): string => autoConfirm ? 'accepted in advance by --auto-confirm' : windowShard === null ? 'confirmed by a person' : `confirmed by window under shard ${windowShard}`
-
 const andMore = (rest: readonly string[]): string => rest.length === 0 ? '' : `, and ${rest.length} more ${rest.length === 1 ? 'fact' : 'facts'}`
 
 const SYNC_WRITE_EFFECT = { [BLOCK_REPLACED_WHOLE]: 'the construct block is replaced whole \u2014 edits between the delimiters do not survive; the discovery marker bodies are carried over' }
@@ -491,6 +490,7 @@ const BOARD_TABS_LORE = {
   boardBusRestarting: (sha: string | null, elapsed: string) => `RESTARTING · new main ${sha ?? '—'} · ${elapsed}`,
   boardDaemonPane: { mutations: (count: number) => `MUTATIONS \u00B7 ${count}`, count: (count: number) => `${count} ${count === 1 ? 'mutation' : 'mutations'}`, noDescription: 'no description' },
   boardDaemonsUnread: (reader: string, loadedIn: string) => `no daemon in the catalog yet \u00B7 ${reader} reads it \u00B7 LOADED is observed in ${loadedIn}`,
+  boardLedger: LEDGER_LORE,
 } satisfies Partial<Lore>
 
 export const LORE: Lore = {

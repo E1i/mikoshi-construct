@@ -21,26 +21,13 @@ function plan(title: string, delivered: number, total: number): PlanProgress {
 }
 
 describe('the board screens', () => {
-  it('the main board shows overhead warnings and one daily line per card shape, no line per card', () => {
+  it('the services screen draws no overhead line: the overhead reading is drawn by the LEDGER on the page', () => {
     const overhead = {
-      cards: [
-        { card: 7, workMs: 600_000, gatesMs: 600_000, reviewMs: 300_000, answerMs: 0, waitMs: 360_000, ciMs: 0, pipelineMs: 1_260_000, totalMs: 1_860_000 },
-        { card: 8, workMs: 600_000, gatesMs: 600_000, reviewMs: 600_000, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 1_200_000, totalMs: 1_800_000 },
-      ],
-      days: [{ day: '2026-10-02', shape: 'implement/construct/S', cards: 2, normMs: 1_800_000, workMs: 1_200_000, gatesMs: 1_200_000, reviewMs: 900_000, answerMs: 0, waitMs: 300_000, ciMs: 0, pipelineMs: 2_400_000, totalMs: 3_600_000 }],
+      cards: [{ card: 7, workMs: 600_000, gatesMs: 600_000, reviewMs: 300_000, answerMs: 0, waitMs: 360_000, ciMs: 0, pipelineMs: 1_260_000, totalMs: 1_860_000 }],
+      days: [{ day: '2026-10-02', shape: 'implement/construct/S', cards: 1, normMs: 1_800_000, workMs: 600_000, gatesMs: 600_000, reviewMs: 300_000, answerMs: 0, waitMs: 360_000, ciMs: 0, pipelineMs: 1_260_000, totalMs: 1_860_000 }],
     }
-    const day = 'overhead day · 2026-10-02 implement/construct/S · — · 2 cards done · work 20 min · pipeline 40 min · total 60 min'
-    const warning = 'overhead warning · #7 · — · pipeline 21 min is over 2 × work 10 min · total 31 min'
-    const main = boardScreens(noFacts({ overhead }), PLAIN_LORE).screens[2]!.lines
-    expect(main.filter(line => line.startsWith('overhead'))).toEqual([warning, day])
-    const expanded = boardScreens(noFacts({ overhead }), PLAIN_LORE, true).screens[2]!.lines
-    expect(expanded.filter(line => line.startsWith('overhead'))).toEqual([
-      warning,
-      'overhead · #7 · — · work 10 min · pipeline 21 min · total 31 min',
-      'overhead · #8 · — · work 10 min · pipeline 20 min · total 30 min',
-      day,
-    ])
-    expect(boardScreens(noFacts(), PLAIN_LORE).screens[2]!.lines.some(line => line.startsWith('overhead'))).toBe(false)
+    for (const all of [false, true])
+      expect(boardScreens(noFacts({ overhead }), PLAIN_LORE, all).screens[2]!.lines.some(line => line.startsWith('overhead'))).toBe(false)
   })
 
   it('the board opens with one plan line per open plan, and has none when the bus holds no open plan', () => {

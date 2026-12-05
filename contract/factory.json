@@ -5514,6 +5514,18 @@
         "reexports": [],
         "types": {}
       },
+      "src/commands/board/ledger-reading.ts": {
+        "constants": [],
+        "functions": {},
+        "reexports": [],
+        "types": {
+          "Ledger": "interface Ledger { day: string; through: number; cards: readonly LedgerCard[]; eddies: readonly LedgerEddies[]; }",
+          "LedgerCard": "interface LedgerCard extends OverheadSplit { card: number; shape: string; endedAt: string; planMs: number | null; factMs: number; sessions: readonly LedgerSession[]; }",
+          "LedgerEddies": "interface LedgerEddies { role: string; sessions: number; unread: number; spent: LedgerReading<number>; }",
+          "LedgerSession": "interface LedgerSession { session: string; role: string; model: LedgerReading<string>; spent: LedgerReading<number>; }",
+          "OverheadSplit": "interface OverheadSplit { workMs: number; gatesMs: number; reviewMs: number; answerMs: number; waitMs: number; ciMs: number; pipelineMs: number; totalMs: number; }"
+        }
+      },
       "src/commands/board/screens.ts": {
         "constants": [
           "QUEUE_STAGE: CardStage"
@@ -5528,7 +5540,6 @@
           "liftedByTheWindow": "(wait: OwnerWait): boolean",
           "markedName": "(name: string, card: BusCard): string",
           "matrixLines": "(facts: BusFacts, lore: Lore): string[]",
-          "overheadLines": "(facts: BusFacts, lore: Lore, expanded = false): string[]",
           "screenLines": "(facts: BusFacts, lore: Lore, all = false, held: ReadonlyMap<number, string> = new Map()): string[]",
           "sliceMark": "(card: BusCard): string | null",
           "slotsReading": "(facts: BusFacts): string",

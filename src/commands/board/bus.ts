@@ -2,6 +2,7 @@ import type { BusPanelFacts } from './bus-panel.js'
 import type { GateRunRow } from './gate-runs.js'
 import type { Goal } from './goal.js'
 import type { BoardReads, BusDb, OwnerWait, EventRow as QueriedEvent, TaskRow } from './index.js'
+import type { Ledger, OverheadSplit } from './ledger-reading.js'
 import type { QueuedStanding, TranscriptReader } from './sessions.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
 import { PLAIN_LORE } from '../../ui/lore.js'
@@ -149,46 +150,11 @@ export interface BusSlot {
   total: number | null
 }
 
-export interface OverheadSplit {
-  workMs: number
-  gatesMs: number
-  reviewMs: number
-  answerMs: number
-  waitMs: number
-  ciMs: number
-  pipelineMs: number
-  totalMs: number
-}
-
-export type LedgerReading<T> = T | 'UNREAD'
-
-export interface LedgerSession { session: string, role: string, model: LedgerReading<string>, spent: LedgerReading<number> }
-
-export interface LedgerCard extends OverheadSplit {
-  card: number
-  shape: string
-  endedAt: string
-  planMs: number | null
-  factMs: number
-  sessions: readonly LedgerSession[]
-}
-
-export interface LedgerEddies { role: string, sessions: number, unread: number, spent: LedgerReading<number> }
-
-export interface Ledger {
-  day: string
-  through: number
-  cards: readonly LedgerCard[]
-  eddies: readonly LedgerEddies[]
-}
-
 export interface OverheadReading {
   cards: readonly (OverheadSplit & { card: number })[]
   days: readonly (OverheadSplit & { day: string, shape: string, cards: number, normMs: number | null })[]
   ledger?: Ledger
 }
-
-export const NO_OVERHEAD: OverheadReading = { cards: [], days: [] }
 
 export interface BusFacts {
   at: string

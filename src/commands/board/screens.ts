@@ -1,7 +1,7 @@
 import type { Lore } from '../../ui/lore.js'
-import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, CardStage, OverheadSplit, OwnerWait } from './bus.js'
+import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, CardStage, OwnerWait } from './bus.js'
 import { ADMIT_COMMAND, ownerWaitCommand, pnpmCommand, windowCommandOf } from '../../../scripts/core/owner-commands.js'
-import { CARD_STAGES, FLOW_STAGES, LIVE_STAGES, LIVE_STATES, NO_OVERHEAD, SHORT_SHA } from './bus.js'
+import { CARD_STAGES, FLOW_STAGES, LIVE_STAGES, LIVE_STATES, SHORT_SHA } from './bus.js'
 import { planLine } from './goal.js'
 import { queuedLine } from './sessions.js'
 
@@ -312,31 +312,6 @@ export function tailLines(facts: BusFacts, lore: Lore, all = false): string[] {
   return (facts.tails ?? []).filter(tail => shown.has(tail.card)).map(tail => lore.boardServiceLine(TAIL_ROLE, `#${tail.card}`, undefined, tailStep(tail)))
 }
 
-const OVERHEAD_ROLE = 'overhead'
-const OVERHEAD_DAY_ROLE = 'overhead day'
-const OVERHEAD_WARNING_ROLE = 'overhead warning'
-const PIPELINE_OVER_WORK = 2
-
-function minutes(ms: number): number {
-  return Math.round(ms / MINUTE_MS)
-}
-
-function splitStep(split: OverheadSplit): string {
-  return `work ${minutes(split.workMs)} min \u00B7 pipeline ${minutes(split.pipelineMs)} min \u00B7 total ${minutes(split.totalMs)} min`
-}
-
-function warningStep(split: OverheadSplit): string {
-  return `pipeline ${minutes(split.pipelineMs)} min is over ${PIPELINE_OVER_WORK} \u00D7 work ${minutes(split.workMs)} min \u00B7 total ${minutes(split.totalMs)} min`
-}
-
-export function overheadLines(facts: BusFacts, lore: Lore, expanded = false): string[] {
-  const reading = facts.overhead ?? NO_OVERHEAD
-  const warnings = reading.cards.filter(card => card.pipelineMs > PIPELINE_OVER_WORK * card.workMs).map(card => lore.boardServiceLine(OVERHEAD_WARNING_ROLE, `#${card.card}`, undefined, warningStep(card)))
-  const cards = expanded ? reading.cards.map(card => lore.boardServiceLine(OVERHEAD_ROLE, `#${card.card}`, undefined, splitStep(card))) : []
-  const days = reading.days.map(day => lore.boardServiceLine(OVERHEAD_DAY_ROLE, `${day.day} ${day.shape}`, undefined, `${day.cards} card${day.cards === 1 ? '' : 's'} done \u00B7 ${splitStep(day)}`))
-  return [...warnings, ...cards, ...days]
-}
-
 function behindCardsLines(facts: BusFacts, lore: Lore): string[] {
   return facts.cardsStale === undefined ? [] : [lore.boardServiceLine(CARDS_ROLE, `${facts.cards.length}`, undefined, facts.cardsStale)]
 }
@@ -361,7 +336,7 @@ export function boardScreens(facts: BusFacts, lore: Lore, all = false, held: Rea
     screens: [
       { title: lore.boardTabFlow, lines: [...goalLines(facts, lore), ...waitsLines(facts, lore), ...tailLines(facts, lore, all), ...behindCardsLines(facts, lore), ...tallyLines(facts.cards), ...flowLines(facts.cards, lore), ...flowHintLines(facts.cards, lore)] },
       { title: lore.boardTabBacklog, lines: [...behindCardsLines(facts, lore), ...backlogLines(backlogCards(facts.cards, facts.at, all), lore, facts.cards, facts.waits, card => standingLine(card, facts, standing, lore))] },
-      { title: lore.boardTabServices, lines: [...servicesLines(facts, lore), ...queuedLines(facts, lore), ...pulseLines(facts, lore), ...matrixLines(facts, lore), ...groupLines(facts, lore), ...overheadLines(facts, lore, all)] },
+      { title: lore.boardTabServices, lines: [...servicesLines(facts, lore), ...queuedLines(facts, lore), ...pulseLines(facts, lore), ...matrixLines(facts, lore), ...groupLines(facts, lore)] },
     ],
     footer: lore.boardFooter(facts.services.length, facts.failure ?? undefined, facts.reviewQueue),
   }
