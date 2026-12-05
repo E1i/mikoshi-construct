@@ -195,3 +195,40 @@ describe('the merge executor reads no heartbeat', () => {
     expect(strayCardContractReferencesOf(source)).toBe(0)
   })
 })
+
+const CARD_OF_ROOT = 'private cardOf(cardId: number): CardFields | null {'
+const METHOD_END = '\n  }\n'
+const CARD_OF_STATEMENTS = ['return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)']
+const HEARTBEAT = 'lastHeartbeat'
+const KEPT_EXECUTOR = `import { cardContract } from '../../intake/card-contract.js'\nconst MERGE_READS_NO_HEARTBEAT: CardContractReads = { lastHeartbeat: () => null }\nexport class MergeExecutor {\n  ${CARD_OF_ROOT}\n    return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)\n  }\n\n  other(): void {\n    this.cardOf(1)\n  }\n}\n`
+const HEARTBEAT_ON_EVERY_CARD = `const fields = cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId); return fields && { ...fields, lastHeartbeat: '1970-01-01T00:00:00Z' as never }`
+
+function cardOfStatementsOf(source: string): string[] | null {
+  const start = source.indexOf(CARD_OF_ROOT)
+  if (start === -1)
+    return null
+  const end = source.indexOf(METHOD_END, start)
+  const body = source.slice(start + CARD_OF_ROOT.length, end === -1 ? source.length : end)
+  return body.split(/[;\n]/).map(statement => statement.trim()).filter(statement => statement !== '')
+}
+
+function withHeartbeatOnEveryCard(source: string): string {
+  return source.replace(CARD_OF_STATEMENTS[0]!, HEARTBEAT_ON_EVERY_CARD)
+}
+
+describe('the merge executor hands on the card cardContract read, heartbeat untouched', () => {
+  it('the cardOf reader sees a card read that gives every card a heartbeat', () => {
+    expect(cardOfStatementsOf(KEPT_EXECUTOR)).toEqual(CARD_OF_STATEMENTS)
+    expect(cardOfStatementsOf(withHeartbeatOnEveryCard(KEPT_EXECUTOR))).not.toEqual(CARD_OF_STATEMENTS)
+    expect(cardOfStatementsOf('export class MergeExecutor {}\n')).toBeNull()
+    expect(referencesOutsideImports(KEPT_EXECUTOR, HEARTBEAT)).toBe(1)
+    expect(referencesOutsideImports(withHeartbeatOnEveryCard(KEPT_EXECUTOR), HEARTBEAT)).toBe(2)
+  })
+
+  it('cardOf returns the cardContract read as it is, and the executor names a heartbeat only in its null stub', () => {
+    const source = readFileSync(path.join(ROOT, MERGE_EXECUTOR), 'utf8')
+    expect(cardOfStatementsOf(source)).toEqual(CARD_OF_STATEMENTS)
+    expect(readsPassedToCardContract(source)).toEqual([NO_HEARTBEAT_READS])
+    expect(referencesOutsideImports(source, HEARTBEAT)).toBe(1)
+  })
+})
