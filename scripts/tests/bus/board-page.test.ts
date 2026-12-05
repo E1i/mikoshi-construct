@@ -516,17 +516,16 @@ describe('board.html', () => {
     expect(html).not.toMatch(/\.banner-wrap\s*\{[^}]*overflow-x:\s*auto/)
   })
 
-  it('the overhead tile shows its role apart from the lore word', () => {
+  it('a card closed today draws the LEDGER under BUS in place of the overhead tile', () => {
     const html = pageText(seededBus([
       { ts: minutesAgo(30), type: CARD_STARTED, card: 900, payload: '{}' },
       { ts: minutesAgo(20), type: CARD_SESSION_ENDED, card: 900, payload: '{}' },
       { ts: minutesAgo(5), type: MERGE_DONE, card: 900, payload: '{}' },
     ]))
-    const tile = /<div class="svc bevel" data-role="overhead">[\s\S]*?<\/div><\/div>/.exec(html)?.[0]
-    expect(tile).toBeDefined()
-    const label = /<div class="svc-top">([\s\S]*?)<\/div>/.exec(tile!)?.[1] ?? ''
-    expect(label.replace(/<[^>]*>/g, '').split(/\s+/)).toEqual(['overhead', 'ICE'])
-    expect(html.replace(/<[^>]*>/g, '')).not.toContain('overheadICE')
+    expect(html).not.toContain('data-role="overhead"')
+    expect(html).toContain('<section class="oh bevel lg" role="region" aria-label="ledger">')
+    expect(html.indexOf('class="bus-panel')).toBeLessThan(html.indexOf('class="oh bevel lg"'))
+    expect(html).toContain('<details data-tree="ledger-900" open>')
   })
 
   it('an eddies tile has no bar while the bus holds no context or spent for it', () => {

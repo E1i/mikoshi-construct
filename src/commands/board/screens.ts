@@ -329,7 +329,7 @@ function warningStep(split: OverheadSplit): string {
   return `pipeline ${minutes(split.pipelineMs)} min is over ${PIPELINE_OVER_WORK} \u00D7 work ${minutes(split.workMs)} min \u00B7 total ${minutes(split.totalMs)} min`
 }
 
-export function overheadLines(facts: BusFacts, lore: Lore, expanded = false): string[] {
+function overheadLines(facts: BusFacts, lore: Lore, expanded = false): string[] {
   const reading = facts.overhead ?? NO_OVERHEAD
   const warnings = reading.cards.filter(card => card.pipelineMs > PIPELINE_OVER_WORK * card.workMs).map(card => lore.boardServiceLine(OVERHEAD_WARNING_ROLE, `#${card.card}`, undefined, warningStep(card)))
   const cards = expanded ? reading.cards.map(card => lore.boardServiceLine(OVERHEAD_ROLE, `#${card.card}`, undefined, splitStep(card))) : []
