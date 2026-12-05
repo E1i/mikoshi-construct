@@ -82,12 +82,6 @@ function stateOf(db: DatabaseSync, cardId: number): CardState {
   return cardOf(db, cardId)?.state ?? null
 }
 
-const QUEUED_SINCE = `SELECT card_id, event_id FROM cards WHERE state = '${QUEUED_CARD}'`
-
-export function queuedSince(db: DatabaseSync): Map<number, number> {
-  return new Map((db.prepare(QUEUED_SINCE).all() as { card_id: number, event_id: number }[]).map(row => [Number(row.card_id), Number(row.event_id)]))
-}
-
 function linkedPrState(db: DatabaseSync, cardId: number, prs: CardPrReadings): string | null {
   const pr = cardOf(db, cardId)?.pr ?? null
   return pr === null ? null : prs.stateOf(db, pr)

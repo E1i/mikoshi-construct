@@ -5177,7 +5177,7 @@
     },
     "bus-read": {
       "scripts/core/bus-readings.ts": 3,
-      "scripts/core/card-automaton.ts": 4,
+      "scripts/core/card-automaton.ts": 3,
       "scripts/core/card-bodies.ts": 1,
       "scripts/core/card-readings.ts": 11,
       "scripts/core/card-reads.ts": 3,

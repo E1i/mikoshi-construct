@@ -10,13 +10,14 @@ import type { QueuedTask, QueueSource } from '../../core/queue.js'
 import type { Holder } from './holders.js'
 import type { LaunchHost } from './host-gate.js'
 import type { OverlapHold } from './overlap.js'
+import type { Settled } from './queued-policy.js'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/parking.js'
 import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
-import { AMEND_SOURCE, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, queuedSince, unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { AMEND_SOURCE, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, QUEUED_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet } from '../../core/card-bodies.js'
 import { cardHoldOf, outsideTouchesReason, pathsStillOutside, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
@@ -39,6 +40,7 @@ import { beatsLive } from '../../supervisor/liveness-sites.js'
 import { holderOf, HoldRule, observedDiff, unclearField, withDiff } from './holders.js'
 import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
+import { CARD_MOVES, isQueued, settledOf } from './queued-policy.js'
 import { sharedAppendFiles } from './shared-files.js'
 import { StartPick } from './start-pick.js'
 
@@ -299,17 +301,10 @@ function cardSet(db: DatabaseSync, read: CardRead): Set<number> {
   return new Set(read(db))
 }
 
-interface Settled { merged: Set<number>, latestStartOrClose: Map<number, number>, requeued: Set<number> }
-
 function settledCards(db: DatabaseSync, merged: Set<number>): Settled {
-  const latestStartOrClose = new Map(lastPer(db, BY_CARD, { types: ['path'], withCard: true, legacy: true }).map(row => [row.card_id!, row.id]))
-  const latestMove = new Map(lastPer(db, BY_CARD, { types: [CARD_ADMITTED, CARD_STARTED, CARD_CLOSED, CARD_STOPPED, CARD_DROPPED], withCard: true }).map(row => [row.card_id!, row.id]))
-  const requeued = [...queuedSince(db)].filter(([cardId, since]) => since > Math.max(latestMove.get(cardId) ?? 0, latestStartOrClose.get(cardId) ?? 0)).map(([cardId]) => cardId)
-  return { merged: new Set([...merged, ...cardSet(db, LEGACY_MERGED_CARDS)]), latestStartOrClose, requeued: new Set(requeued) }
-}
-
-function isQueued(life: CardLife | undefined, settled: Settled): boolean {
-  return life !== undefined && !settled.merged.has(life.cardId) && (settled.requeued.has(life.cardId) || (!life.started && !life.closed && (settled.latestStartOrClose.get(life.cardId) ?? 0) <= life.admittedAt))
+  const lastOf = (types: readonly string[], legacy: boolean): Map<number, number> => new Map(lastPer(db, BY_CARD, { types: [...types], withCard: true, legacy }).map(row => [row.card_id!, row.id]))
+  const projectedQueuedSince = cardReadsOf(db, busCardReads(db)).stateEventsOfCardsIn([QUEUED_CARD])
+  return settledOf({ merged: new Set([...merged, ...cardSet(db, LEGACY_MERGED_CARDS)]), latestStartOrClose: lastOf(['path'], true), latestMove: lastOf(CARD_MOVES, false), projectedQueuedSince })
 }
 
 function fallCounts(db: DatabaseSync): Map<number, number> {
