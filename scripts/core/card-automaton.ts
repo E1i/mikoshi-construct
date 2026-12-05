@@ -426,6 +426,7 @@ export interface CardSettling {
   latestStartOrClose: ReadonlyMap<number, number>
   latestMove: ReadonlyMap<number, number>
   projectedQueuedSince: ReadonlyMap<number, number>
+  answeredInASession: ReadonlySet<number>
 }
 
 export interface Settled {
@@ -436,7 +437,7 @@ export interface Settled {
 
 export function settledOf(settling: CardSettling): Settled {
   const movedLast = (cardId: number): number => Math.max(settling.latestMove.get(cardId) ?? 0, settling.latestStartOrClose.get(cardId) ?? 0)
-  const requeued = [...settling.projectedQueuedSince].filter(([cardId, since]) => since > movedLast(cardId)).map(([cardId]) => cardId)
+  const requeued = [...settling.projectedQueuedSince].filter(([cardId, since]) => since > movedLast(cardId) && !settling.answeredInASession.has(since)).map(([cardId]) => cardId)
   return { merged: settling.merged, latestStartOrClose: settling.latestStartOrClose, requeued: new Set(requeued) }
 }
 

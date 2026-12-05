@@ -22,7 +22,7 @@ import { cardHoldOf, outsideTouchesReason, pathsStillOutside, SESSION_STOP_CODES
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
 import { prOf } from '../../core/identifiers.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
@@ -299,10 +299,14 @@ function cardSet(db: DatabaseSync, read: CardRead): Set<number> {
   return new Set(read(db))
 }
 
+function answersOfASession(db: DatabaseSync): Set<number> {
+  return new Set(events(db, { types: [CARD_ANSWERED], withCard: true }).filter(row => typeof row.data?.session === 'string').map(row => row.id))
+}
+
 function settledCards(db: DatabaseSync, merged: Set<number>): Settled {
   const lastOf = (types: readonly string[], legacy: boolean): Map<number, number> => new Map(lastPer(db, BY_CARD, { types: [...types], withCard: true, legacy }).map(row => [row.card_id!, row.id]))
   const projectedQueuedSince = cardReadsOf(db, busCardReads(db)).stateEventsOfCardsIn([QUEUED_CARD])
-  return settledOf({ merged: new Set([...merged, ...cardSet(db, LEGACY_MERGED_CARDS)]), latestStartOrClose: lastOf(['path'], true), latestMove: lastOf(CARD_MOVES, false), projectedQueuedSince })
+  return settledOf({ merged: new Set([...merged, ...cardSet(db, LEGACY_MERGED_CARDS)]), latestStartOrClose: lastOf(['path'], true), latestMove: lastOf(CARD_MOVES, false), projectedQueuedSince, answeredInASession: answersOfASession(db) })
 }
 
 function fallCounts(db: DatabaseSync): Map<number, number> {

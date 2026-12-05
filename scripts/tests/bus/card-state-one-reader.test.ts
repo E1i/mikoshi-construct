@@ -40,11 +40,11 @@ class Life {
     return this
   }
 
-  launchCounts(): boolean {
+  launchCounts(answeredInASession: ReadonlySet<number> = new Set()): boolean {
     const admittedAt = this.lastOf([CARD_ADMITTED])
     const life: QueuedLife = { cardId: CARD, admittedAt, started: this.lastOf([CARD_STARTED]) > admittedAt, closed: this.lastOf([CARD_DROPPED]) > admittedAt }
     const projectedQueuedSince = new Map(this.projectedQueuedSince === null ? [] : [[CARD, this.projectedQueuedSince]])
-    return isQueued(life, settledOf({ merged: new Set(), latestStartOrClose: new Map(), latestMove: new Map([[CARD, this.lastOf(CARD_MOVES)]]), projectedQueuedSince }))
+    return isQueued(life, settledOf({ merged: new Set(), latestStartOrClose: new Map(), latestMove: new Map([[CARD, this.lastOf(CARD_MOVES)]]), projectedQueuedSince, answeredInASession }))
   }
 
   private lastOf(types: readonly string[]): number {
@@ -63,6 +63,13 @@ describe('the cards projection and the launch policy read one card state', () =>
     const life = new Life(LIVES['answered after an owner question']!).record(START, `step:${CARD}:unreduced`)
 
     expect(life.launchCounts()).toBe(false)
+  })
+
+  it('a card an answer session carries on is not counted queued for a second launch', () => {
+    const life = new Life(LIVES['answered after an agent question']!)
+    const answered = life.bus.latest({ card: CARD, types: [CARD_ANSWERED] })!.id
+
+    expect(life.launchCounts(new Set([answered]))).toBe(false)
   })
 
   it('a card started and not answered is not counted queued', () => {
