@@ -2,12 +2,12 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { RequestContext } from '../../window/requests/context.js'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cardHoldOf, liftableHolds } from '../../core/card-hold.js'
+import { cardHoldOf, liftableHolds, releaseHoldAndQueueAgainOn, withdrawLaunchTasksOfHeldCardsOn } from '../../core/card-hold.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, MERGE_DONE } from '../../core/events.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
-import { busProjections, openComposedBus, orderAndShardTermTicks } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, openComposedBus, orderAndShardTermTicks } from '../../supervisor/composition.js'
 import { holdFor } from '../../window/requests/hold.js'
 import { requestOf } from '../../window/window-requests.js'
 
@@ -61,6 +61,27 @@ function merged(db: DatabaseSync, card: number): string[] {
 function heldLift(db: DatabaseSync): unknown {
   return (db.prepare(`SELECT payload FROM events WHERE type = '${CARD_HELD}' ORDER BY id DESC LIMIT 1`).get() as { payload: string }).payload
 }
+
+function launchStates(db: DatabaseSync): unknown[] {
+  return (db.prepare(`SELECT state FROM tasks WHERE card_id = ? AND queue = 'launch'`).all(CARD) as { state: string }[]).map(row => row.state)
+}
+
+describe('the port composition binds folds every task event it appends into the tasks row', () => {
+  it('a held card has its queued launch withdrawn, and queued again on release, through the root port', () => {
+    const db = bus()
+    heldBeforeTheLiftWasData(db, 'the owner reads it first')
+    expect(launchStates(db)).toEqual(['queued'])
+
+    const withdrawn = withdrawLaunchTasksOfHeldCardsOn(cardBusOfTheBus(db), TS)
+    expect(withdrawn).toHaveLength(1)
+    expect(launchStates(db)).toEqual(['withdrawn'])
+
+    const after = 'port-release'
+    const again = releaseHoldAndQueueAgainOn(cardBusOfTheBus(db), TS, CARD, { dedupeKey: `card.released:${after}`, reason: 'read', request: null, after })
+    expect(again).toEqual({ released: true, requeued: withdrawn })
+    expect(launchStates(db)).toEqual(['queued'])
+  })
+})
 
 describe('a hold lifts on the card its declared lift names and never on a card its reason names', () => {
   it('hold --reason naming #A with --until-merged #B stays held when #A merges and lifts when #B merges', () => {

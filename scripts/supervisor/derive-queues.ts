@@ -1,12 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardOfStop } from '../core/card-reads.js'
+import type { HoldBus } from '../core/card-hold.js'
+import type { CardBus, CardOfStop } from '../core/card-reads.js'
 import type { EventRow } from '../core/events-query.js'
 import type { BoundDecision } from '../core/identifiers.js'
 import type { Candidate, CandidatePr, CandidateRules, Derived, MayRequeue, QuestionAnswered, QueuedTask, QueueSource, RequeueRow, ReviewedPr, ReviewTaskRow, TaskRow } from '../core/queue.js'
 import type { TaskRow as StoredTask } from '../core/tasks-query.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { busCardReads } from '../core/bus-readings.js'
-import { withdrawLaunchTasksOfHeldCards } from '../core/card-hold.js'
+import { withdrawLaunchTasksOfHeldCardsOn } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, inTransaction, OPEN_WAIT, openOwnerWait } from '../core/db.js'
 import { byId, EITHER_JOURNAL, events, latest } from '../core/events-query.js'
@@ -15,7 +16,7 @@ import { reviewInputOf, tasksTheHeadOrTheCardDecisionSupersedes } from '../core/
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
 import { answersOfAnOldCardBody, closeCandidateRows, COMPLETED, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, identityOfRow, inPrOrder, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, LIVE_STATES, mergeCandidateRows, openCandidates, QUEUE_ACTOR, QUEUED, onTheHead as reviewOnTheHead, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, UNDER_A_PR_BODY, WITHDRAWN, withdrawTask, withTheCardBody } from '../core/queue.js'
 import * as tasks from '../core/tasks-query.js'
-import { CARD_TURNS, standingStopOf } from './card-waits.js'
+import { CARD_TURNS, standingStopOn } from './card-waits.js'
 
 export const LIFTED_ADMISSION = 'lifted'
 export const RECUT_GRACE_MS = 10 * 60 * 1000
@@ -134,7 +135,12 @@ export interface QueuePass {
   mayRequeue: MayRequeue
   decisionsAt: (db: DatabaseSync, ts: string) => readonly BoundDecision[]
   held: <T>(db: DatabaseSync, ts: string, work: () => T) => T
+  cardBus: CardBusOf
 }
+
+export type DeriveBus = HoldBus & Pick<CardBus, 'standingStopOf'>
+
+export type CardBusOf = (db: DatabaseSync) => DeriveBus
 
 interface Readings {
   tasks: StoredTask[]
@@ -316,7 +322,7 @@ function answeredAt(db: DatabaseSync, answered: QuestionAnswered): (stop: number
   return stop => (query.get(stop) as { answered: number | null }).answered === 1
 }
 
-function answersWhoseStopNoLongerHold(db: DatabaseSync, prs: QueuePrs, answered: QuestionAnswered): StoppedAnswerRow[] {
+function answersWhoseStopNoLongerHold(db: DatabaseSync, prs: QueuePrs, answered: QuestionAnswered, bus: DeriveBus): StoppedAnswerRow[] {
   const readings = readingsOf(db, prs)
   const isAnswered = answeredAt(db, answered)
   return byTaskKey(readings.tasks.flatMap((task): StoppedAnswerRow[] => {
@@ -325,7 +331,7 @@ function answersWhoseStopNoLongerHold(db: DatabaseSync, prs: QueuePrs, answered:
     return events(db, { keys: [`${CARD_STOPPED}:${task.task_key}:${task.lease_gen}`], legacy: EITHER_JOURNAL }).flatMap((stop): StoppedAnswerRow[] => {
       const reason = stop.data?.reason
       const holds = reason === FAULT || (reason === QUESTION_OWNER && isAnswered(stop.id))
-      return holds && standingStopOf(db, task.card_id)?.id === stop.id ? [{ ...rowOfTask(task), failures: task.failures, failure: stop.id, fault: reason === FAULT }] : []
+      return holds && standingStopOn(bus, task.card_id)?.id === stop.id ? [{ ...rowOfTask(task), failures: task.failures, failure: stop.id, fault: reason === FAULT }] : []
     })
   }))
 }
@@ -361,13 +367,13 @@ interface QuestionStop {
   cardRow: CardOfStop | undefined
 }
 
-function latestQuestionStops(db: DatabaseSync, prs: QueuePrs): QuestionStop[] {
+function latestQuestionStops(db: DatabaseSync, prs: QueuePrs, bus: DeriveBus): QuestionStop[] {
   const latestOfCard = new Map<number, EventRow>()
   for (const stop of events(db, { types: [CARD_STOPPED] })) {
     if (stop.card_id !== null && stop.data?.reason === QUESTION_AGENT)
       latestOfCard.set(stop.card_id, stop)
   }
-  const standing = [...latestOfCard].filter(([card, stop]) => standingStopOf(db, card)?.id === stop.id).sort(([a], [b]) => a - b)
+  const standing = [...latestOfCard].filter(([card, stop]) => standingStopOn(bus, card)?.id === stop.id).sort(([a], [b]) => a - b)
   const cards = cardReadsOf(db, busCardReads(db)).cardsAmong(standing.map(([card]) => card))
   return standing.flatMap(([card, stop]) => {
     const cardRow = cards.get(card)
@@ -406,8 +412,8 @@ function latestAdmission(db: DatabaseSync, cardId: number): EventRow | undefined
   return events(db, { card: cardId, types: [CARD_ADMITTED], newestFirst: true }).find(admitted => admitted.data === null || !isBackfill(admitted.data))
 }
 
-function launchStopsLifted(db: DatabaseSync, prs: QueuePrs): { card_id: number, stop: number, admission: string | null }[] {
-  return latestQuestionStops(db, prs).filter(question =>
+function launchStopsLifted(db: DatabaseSync, prs: QueuePrs, bus: DeriveBus): { card_id: number, stop: number, admission: string | null }[] {
+  return latestQuestionStops(db, prs, bus).filter(question =>
     question.stop.pr === null && question.stop.dedupe_key.startsWith(LAUNCH_STOP_WITH_NO_PULL_REQUEST)
     && !asksToWidenTheTouches(question.stop) && !admittedAfterTheStop(db, question) && !aQuestionOfTheStopStillOpen(db, question)
     && !ENDED_CARD_STATES.has(question.cardRow?.state ?? ''),
@@ -422,8 +428,8 @@ interface WindowQuestionRow {
   lane: unknown
 }
 
-function questionsWithNoWindowWaitYet(db: DatabaseSync, prs: QueuePrs): WindowQuestionRow[] {
-  return latestQuestionStops(db, prs).filter((question) => {
+function questionsWithNoWindowWaitYet(db: DatabaseSync, prs: QueuePrs, bus: DeriveBus): WindowQuestionRow[] {
+  return latestQuestionStops(db, prs, bus).filter((question) => {
     const amendsFirst = (asksToWidenTheTouches(question.stop) || askedTheSameQuestionJustBefore(db, question)) && !admittedAfterTheStop(db, question)
     return amendsFirst && events(db, { card: question.card, types: [OWNER_WAIT_OPENED], since: question.stop.id, legacy: EITHER_JOURNAL, limit: 1 }).length === 0
   }).map(question => ({
@@ -468,13 +474,13 @@ function openLostRecutWaits(db: DatabaseSync, ts: string, prs: QueuePrs): void {
     inTransaction(db, () => openOwnerWait(db, ts, QUEUE_ACTOR, { need: 'decision', text: lostRecutWaitText(row.card_id as number, row.pr), card: row.card_id as number, pr: row.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
 }
 
-function openWindowWaits(db: DatabaseSync, ts: string, prs: QueuePrs): void {
-  for (const row of questionsWithNoWindowWaitYet(db, prs))
+function openWindowWaits(db: DatabaseSync, ts: string, prs: QueuePrs, bus: DeriveBus): void {
+  for (const row of questionsWithNoWindowWaitYet(db, prs, bus))
     inTransaction(db, () => openOwnerWait(db, ts, QUEUE_ACTOR, { need: 'command', text: windowWaitText(row), command: admitCommandOf(row.card_id, row.lane), card: row.card_id, ...(row.pr === null ? {} : { pr: row.pr }), lift: { on: ['amend', 'decision'] } }))
 }
 
-function readmitLiftedLaunchStops(db: DatabaseSync, ts: string, prs: QueuePrs): void {
-  for (const row of launchStopsLifted(db, prs)) {
+function readmitLiftedLaunchStops(db: DatabaseSync, ts: string, prs: QueuePrs, bus: DeriveBus): void {
+  for (const row of launchStopsLifted(db, prs, bus)) {
     if (row.admission === null)
       continue
     const admission = `${LIFTED_ADMISSION}:${row.stop}`
@@ -510,10 +516,10 @@ export function causeGoneSource(prs: QueuePrs, reopened: (db: DatabaseSync, ts: 
   return { requeue: (db, ts) => [...alarmsWhoseCauseIsGone(db, readingsOf(db, prs)), ...reopened(db, ts)] }
 }
 
-export function stopNoLongerHoldsSource(prs: QueuePrs, answered: QuestionAnswered): QueueSource {
+export function stopNoLongerHoldsSource(prs: QueuePrs, answered: QuestionAnswered, cardBus: CardBusOf): QueueSource {
   return {
     queue: 'answer',
-    requeue: (db, ts) => answersWhoseStopNoLongerHold(db, prs, answered).flatMap((row): RequeueRow[] => {
+    requeue: (db, ts) => answersWhoseStopNoLongerHold(db, prs, answered, cardBus(db)).flatMap((row): RequeueRow[] => {
       if (row.fault === true && row.failures + 1 >= FAILURES_TO_STOP) {
         alarmed(db, ts, row)
         return []
@@ -523,13 +529,14 @@ export function stopNoLongerHoldsSource(prs: QueuePrs, answered: QuestionAnswere
   }
 }
 
-export function settleSource(prs: QueuePrs): QueueSource {
+export function settleSource(prs: QueuePrs, cardBus: CardBusOf): QueueSource {
   return {
     settle: (db, ts) => {
       for (const row of queuedAnswersUnderADowngradeWait(db))
         withdrawTask(db, ts, identityOfRow(row), DOWNGRADE_WAIT_OPEN)
-      openWindowWaits(db, ts, prs)
-      readmitLiftedLaunchStops(db, ts, prs)
+      const bus = cardBus(db)
+      openWindowWaits(db, ts, prs, bus)
+      readmitLiftedLaunchStops(db, ts, prs, bus)
       openLostRecutWaits(db, ts, prs)
     },
   }
@@ -550,7 +557,7 @@ function supersededAndWithdrawn(db: DatabaseSync, ts: string, pass: QueuePass): 
     withdrawTask(db, ts, identityOfRow(row))
   for (const row of launchesOfAMergedCard(readings))
     withdrawTask(db, ts, identityOfRow(row), LAUNCH_OF_A_MERGED_CARD)
-  withdrawLaunchTasksOfHeldCards(db, ts)
+  withdrawLaunchTasksOfHeldCardsOn(pass.cardBus(db), ts)
   for (const row of [...reviewsOfAnOldInput(db, pass.prs.all(db)), ...answersOfAnOldCardBody(db), ...mergesOfAnOldBody(readingsOf(db, pass.prs))]) {
     if (supersedeTask(db, ts, identityOfRow(row)))
       superseded.push(row.task_key)

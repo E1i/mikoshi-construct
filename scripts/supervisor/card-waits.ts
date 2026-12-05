@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CardBus } from '../core/card-reads.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
 import { latestOfEachType } from '../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
@@ -30,6 +31,12 @@ export function standingStopOf(db: DatabaseSync, cardId: number): StandingStop |
   const turn = latest(db, { card: cardId, types: CARD_TURNS })
   return turn === null || turn.type !== CARD_STOPPED ? null : { id: turn.id, payload: turn.data ?? {} }
 }
+
+export function standingStopOn(bus: Pick<CardBus, 'standingStopOf'>, cardId: number): StandingStop | null {
+  return bus.standingStopOf(cardId)
+}
+
+export type EndedCardWaitsBus = Pick<CardBus, 'cardsWithAState' | 'openWaitsOfCard' | 'append'>
 
 export const DOWNGRADE_WAIT_PREFIX = 'W'
 const DOWNGRADE_WAIT_ID = new RegExp(`^${DOWNGRADE_WAIT_PREFIX}\\d+$`)
@@ -190,6 +197,18 @@ function endedCardAnswer(cardId: number, state: string | null): string {
   return `card #${cardId} ${state}`
 }
 
+export interface EndedCardBus extends Pick<CardBus, 'cardStatesAmong'> {
+  closeOpenWaitsOfCard: (cardId: number, answer: string, eventId: number) => void
+}
+
+export function closeWaitsOfAnEndedCardOn(bus: EndedCardBus, cardId: number | null, eventId: number): void {
+  if (cardId === null)
+    return
+  const state = bus.cardStatesAmong([cardId]).get(cardId) ?? null
+  if (ENDED_CARD_STATES.has(state))
+    bus.closeOpenWaitsOfCard(cardId, endedCardAnswer(cardId, state), eventId)
+}
+
 export function closeWaitsOfAnEndedCard(db: DatabaseSync, cardId: number | null, eventId: number): void {
   if (cardId === null)
     return
@@ -198,6 +217,20 @@ export function closeWaitsOfAnEndedCard(db: DatabaseSync, cardId: number | null,
     return
   db.prepare(`UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ? WHERE state = '${OPEN_WAIT}' AND card_id = ?`)
     .run(endedCardAnswer(cardId, state), eventId, cardId)
+}
+
+function openWaitsOfEndedCards(bus: EndedCardWaitsBus): { id: string, card_id: number, state: string }[] {
+  return [...bus.cardsWithAState()]
+    .filter(([, state]) => ENDED_CARD_STATES.has(state))
+    .flatMap(([card, state]) => bus.openWaitsOfCard(card).map(wait => ({ id: wait.id, card_id: card, state })))
+    .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+}
+
+export function closeWaitsOfEndedCardsOn(bus: EndedCardWaitsBus, ts: string): string[] {
+  const waits = openWaitsOfEndedCards(bus)
+  for (const wait of waits)
+    bus.append({ ts, type: OWNER_WAIT_CLOSED, actor: 'reducer', cardId: wait.card_id, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait.id}:card-${wait.state}`, payload: { id: wait.id, answer: endedCardAnswer(wait.card_id, wait.state) }, legacy: false })
+  return waits.map(wait => wait.id)
 }
 
 const OPEN_WAITS_OF_ENDED_CARDS = `
