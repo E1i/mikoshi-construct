@@ -711,6 +711,7 @@
     "scripts/tests/cli/board-bus-panel-client.test.ts",
     "scripts/tests/cli/board-bus-panel-motion.test.ts",
     "scripts/tests/cli/board-bus-restarting.test.ts",
+    "scripts/tests/cli/board-daemons-chip-and-click.test.ts",
     "scripts/tests/cli/board-daemons-popover.test.ts",
     "scripts/tests/cli/board-daemons-tree.test.ts",
     "scripts/tests/cli/board-data-carries-no-dialogs.test.ts",
