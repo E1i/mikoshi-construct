@@ -47,7 +47,7 @@ function windowBeat(payload: Record<string, unknown>): SeedEvent {
 }
 
 function crawlerCell(html: string): string {
-  return /<div class="miko-crawlers"[\s\S]*?(?=<\/div>\n<div class="bus-panel)/.exec(html)![0]
+  return /<span class="head-c">CRAWLERS<\/span>[\s\S]*?(?=<\/ul><\/details><\/div>)/.exec(html)![0]
 }
 
 function rule(css: string, selector: string): string {
@@ -110,8 +110,8 @@ describe('the Miko panel', () => {
   it('a window.heartbeat with skills intake and window-recipes renders both names', () => {
     const html = pageOf([windowBeat({ context: 64_000, skills: ['intake', 'window-recipes'], core: 12, crawlers: [] })], { roles: WINDOW_ROLE })
     expect(html).toContain('<span class="miko-skill">intake</span><span class="miko-skill">window-recipes</span>')
-    expect(html).toContain('window v12')
-    const strip = /<div class="svc bevel" data-role="window"[^>]*data-strip>[\s\S]*?(?=<div class="miko-crawlers")/.exec(html)![0]
+    expect(html).toContain('<span class="ver">v12</span>')
+    const strip = /<div class="svc bevel" data-role="window"[^>]*data-strip>[\s\S]*?(?=<span class="head-c">CRAWLERS)/.exec(html)![0]
     expect(strip).not.toContain('—')
   })
 })
@@ -124,11 +124,12 @@ describe('the crawlers cell', () => {
     ]
     const cell = crawlerCell(pageOf([windowBeat({ crawlers })], { roles: WINDOW_ROLE }))
     expect(cell).toContain('<span class="crawlers-live" data-live>LIVE · 2</span>')
-    expect(cell).toContain('<li class="miko-crawler" data-state="crawling">')
-    expect(cell).toContain('<span class="crawler-chip">CRAWLING</span>')
-    expect(cell).toContain('<span class="crawler-chip">IDLE</span>')
-    expect(cell).toContain('<div class="crawler-use">CTX 120k · SPENT 40k</div>')
-    expect(cell).toContain('<div class="crawler-use">CTX 30k · SPENT 9k</div>')
+    expect(cell).toContain('<span class="chipd" data-state="crawling">CRAWLING</span>')
+    expect(cell).toContain('<span class="chipd" data-state="idle">IDLE</span>')
+    expect(cell).toContain('<span class="k">ctx</span><span class="d">120k</span>')
+    expect(cell).toContain('<span class="k">spent</span><span class="d">40k</span>')
+    expect(cell).toContain('<span class="k">ctx</span><span class="d">30k</span>')
+    expect(cell).toContain('<span class="k">spent</span><span class="d">9k</span>')
     expect(cell).not.toContain('FLATLINED')
   })
 
@@ -138,23 +139,21 @@ describe('the crawlers cell', () => {
       windowBeat({ subagents: [{ name: 'review', context: 10_000, spent: 1_000, at: minutesAgo(3) }], crawlers: [] }),
     ], { roles: WINDOW_ROLE })
     const cell = crawlerCell(html)
-    expect(cell).toContain('<span class="flatline-stamp">FLATLINED</span>')
-    expect(cell).toContain('NO ACTIVE CRAWLERS · SIGNAL LOST')
-    expect(cell).toContain('<span class="crawlers-live">LIVE · 0</span>')
-    expect(cell).not.toContain('miko-crawler-rows')
+    expect(cell).toContain('<span class="crawlers-live">LIVE · 0</span><span class="flatline-stamp">FLATLINED</span></div>')
+    expect(cell).not.toContain('data-tree="miko-crawlers"')
   })
 
-  it('a window.heartbeat with one general-purpose subagent renders CRAWLER #01 · general-purpose with its description', () => {
+  it('a window.heartbeat with one general-purpose subagent renders #01 · general-purpose with its description', () => {
     const crawlers = [{ id: 'a1', kind: 'general-purpose', description: 'finds the slot counter', started_at: minutesAgo(4), state: 'CRAWLING', ctx: 50_000, spent: 12_000 }]
     const cell = crawlerCell(pageOf([windowBeat({ crawlers })], { roles: WINDOW_ROLE }))
     expect(cell).toContain('<span class="crawlers-live" data-live>LIVE · 1</span>')
-    expect(cell).toContain('<span class="crawler-name">CRAWLER #01 · general-purpose</span>')
-    expect(cell).toContain('<div class="crawler-what">finds the slot counter · 4 min</div>')
+    expect(cell).toContain('<span><b>#01</b> · general-purpose</span>')
+    expect(cell).toContain('<span class="k">task</span><span>finds the slot counter · 4 min</span>')
   })
 
   it('a window.heartbeat with an empty subagent list renders FLATLINED', () => {
     const html = pageOf([windowBeat({ crawlers: [] })])
-    expect(crawlerCell(html)).toContain('<div class="miko-crawlers" data-flatlined>')
+    expect(html).toContain('<div class="flat"><span class="head-c">CRAWLERS</span>')
     expect(crawlerCell(html)).toContain('FLATLINED')
   })
 })

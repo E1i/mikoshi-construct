@@ -8,12 +8,14 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { readTranscript } from '../../../src/commands/liveness.js'
+import { LORE } from '../../../src/ui/lore.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { escaped, printBoard } from '../../cli/board-page.js'
 import { mikoPanel } from '../../cli/board-page/miko-panel.js'
 import { ROUND_COLOURS, roundColour, sessionCard, terminalOf } from '../../cli/board-page/session-card.js'
 import { BUS_VERSION } from '../../core/bus-version.js'
-import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import { promptTokens } from '../../ports/client/claude/adapter.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')
 const CARD = 861
@@ -22,8 +24,8 @@ const SERVICE: BusService = { role: 'answer', task: `#${CARD}`, tree: null, step
 const PARTS: SessionCardParts = { opener: '', hint: '', bars: '', agents: '', over: false, now: NOW.toISOString() }
 
 const WINDOW: BusService = { role: 'window', task: 'miko', tree: null, step: 'window · awake' }
-const PRESENCE: MikoPresence = { model: null, core: null, status: null, handoffBytes: null, skills: [], crawlers: [] }
-const PANEL: MikoPanelParts = { windows: [WINDOW], bars: () => '', presence: PRESENCE, now: NOW.toISOString(), words: { role: 'FIXER', name: 'Miko', plainTitle: '' }, opener: '', hint: '', idle: null }
+const PRESENCE: MikoPresence = { model: null, core: null, status: null, handoffBytes: null, handoffTokens: null, shard: null, skills: [], crawlers: [] }
+const PANEL: MikoPanelParts = { windows: [WINDOW], bars: () => ({ ctx: '', spent: '' }), presence: PRESENCE, now: NOW.toISOString(), words: { role: 'FIXER', name: 'Miko', plainTitle: '', tree: LORE.boardMikoTree }, opener: '', hint: '', idle: null }
 
 const roots: string[] = []
 
@@ -54,7 +56,7 @@ function terminalIn(text: string): ReturnType<typeof terminalOf> {
   return terminalOf(text, read => readTranscript(read).actions)
 }
 
-function pageOf(events: SeedEvent[], roles: { role: string, status: string, state: string }[] = []): string {
+function pageOf(events: SeedEvent[], roles: { role: string, status: string, state: string }[] = [], handoff: string | null = null): string {
   const root = mkdtempSync(path.join(tmpdir(), 'board-session-card-'))
   roots.push(root)
   const busPath = path.join(root, 'bus.db')
@@ -64,6 +66,8 @@ function pageOf(events: SeedEvent[], roles: { role: string, status: string, stat
   db.close()
   const eddiesFile = path.join(root, 'eddies.json')
   writeFileSync(eddiesFile, JSON.stringify({ contextLimit: 1_000_000, sessionSpend: 10_000_000, agentSpend: 1_000_000, warnRatio: 0.8 }))
+  if (handoff !== null)
+    writeFileSync(path.join(root, 'miko.md'), handoff)
   let html = ''
   expect(printBoard(busPath, NOW, (text) => {
     html += text
@@ -124,20 +128,46 @@ describe('the terminal block of a session card', () => {
 })
 
 describe('the Miko strip', () => {
-  it('each crawler of Miko is a numbered row with its kind, state chip, what it does, its age and its usage', () => {
+  it('each crawler of Miko is a numbered branch with its kind, state chip, age, and its task and usage inside', () => {
     const crawlers = [
       { id: 'a1', kind: 'review', description: 'reading the diff', startedAt: new Date(NOW.getTime() - 4 * 60_000).toISOString(), state: 'CRAWLING', context: 100_000, spent: 50_000 },
       { id: 'a2', kind: 'implementer', description: null, startedAt: null, state: 'IDLE', context: null, spent: null },
     ]
     const html = mikoPanel({ ...PANEL, presence: { ...PRESENCE, crawlers } })
-    const rows = /<ul class="miko-crawler-rows">([\s\S]*?)<\/ul>/.exec(html)![1]!
-    expect(rows).toBe([
-      '<li class="miko-crawler" data-state="crawling"><div class="crawler-top"><span class="crawler-name">CRAWLER #01 · review</span><span class="crawler-chip">CRAWLING</span></div><div class="crawler-what">reading the diff · 4 min</div><div class="crawler-use">CTX 100k · SPENT 50k</div></li>',
-      '<li class="miko-crawler" data-state="idle"><div class="crawler-top"><span class="crawler-name">CRAWLER #02 · implementer</span><span class="crawler-chip">IDLE</span></div></li>',
+    const branch = html.slice(html.indexOf('<details open data-tree="miko-crawlers">'))
+    expect(branch).toContain([
+      '<li><details data-tree="miko-crawlers-01"><summary><span><b>#01</b> · review</span><span class="chipd" data-state="crawling">CRAWLING</span><span class="d">4 min</span></summary>',
+      '<ul><li><div class="row"><span class="k">task</span><span>reading the diff · 4 min</span></div></li><li><div class="row"><span class="k">ctx</span><span class="d">100k</span></div></li><li><div class="row"><span class="k">spent</span><span class="d">50k</span></div></li></ul></details></li>',
+      '<li><div class="flat"><span><b>#02</b> · implementer</span><span class="chipd" data-state="idle">IDLE</span></div></li>',
     ].join(''))
-    expect(html.indexOf('miko-crawlers')).toBeGreaterThan(html.indexOf('miko-self'))
-    expect(mikoPanel(PANEL)).not.toContain('miko-crawler-rows')
+    expect(mikoPanel(PANEL)).not.toContain('data-tree="miko-crawlers"')
     expect(mikoPanel(PANEL)).toContain('FLATLINED')
+  })
+
+  it('the window shard of the bus and the handoff file land in the tree', () => {
+    const until = '2026-10-20T17:53:00.000Z'
+    const html = pageOf([
+      { ts: minutesAgo(2), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w-1', core: 7, crawlers: [] }) },
+      { ts: minutesAgo(30), type: SHARD_ISSUED, card: null, payload: JSON.stringify({ id: 'sh-1', by: 'owner', scope: 'merge', until, window: true }) },
+    ], [{ role: 'miko', status: 'idle', state: 'awake' }], 'STATUS: CONTINUE\nbody\n')
+    expect(html).toContain('<span class="scope-chip">merge</span> <span class="d">· ends</span>')
+    expect(html).toContain('<span class="d">· 9h 53m left</span>')
+    expect(html).toContain(`<span class="tok">${promptTokens('STATUS: CONTINUE\nbody\n')} tok</span>`)
+    expect(html).toContain('<span class="ver">v7</span>')
+  })
+
+  it('an expired or revoked shard, one not for the window and one past its end read NO SHARD, and a missing handoff reads NONE', () => {
+    const shard = (type: string, minutes: number, payload: Record<string, unknown>): SeedEvent => ({ ts: minutesAgo(minutes), type, card: null, payload: JSON.stringify(payload) })
+    const html = pageOf([
+      shard(SHARD_ISSUED, 40, { id: 'sh-1', scope: 'merge', until: '2026-10-20T17:00:00.000Z', window: true }),
+      shard(SHARD_EXPIRED, 35, { id: 'sh-1' }),
+      shard(SHARD_ISSUED, 30, { id: 'sh-2', scope: 'merge', until: '2026-10-20T17:00:00.000Z', window: 1 }),
+      shard(SHARD_REVOKED, 25, { id: 'sh-2' }),
+      shard(SHARD_ISSUED, 20, { id: 'sh-3', scope: 'merge', until: '2026-10-20T17:00:00.000Z' }),
+      shard(SHARD_ISSUED, 15, { id: 'sh-4', scope: 'merge', until: minutesAgo(1), window: true }),
+    ], [{ role: 'miko', status: 'idle', state: 'awake' }])
+    expect(html).toContain('<span class="none-chip">NO SHARD</span>')
+    expect(html).toContain('<span class="none-chip">NONE</span>')
   })
 
   it('the Miko panel carries no bus column', () => {
@@ -175,7 +205,7 @@ describe('the board page', () => {
       { ts: minutesAgo(1), type: 'netwatch.tick', card: null, payload: '{}' },
       { ts: minutesAgo(2), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w-1', crawlers }) },
     ], [{ role: 'miko', status: 'idle', state: 'awake' }])
-    expect(html).toContain('<div class="crawler-what">reading the diff · 3 min</div>')
+    expect(html).toContain('<div class="row"><span class="k">task</span><span>reading the diff · 3 min</span></div>')
   })
 
   it('a live answer round shows its passed steps and the current one from answer.step', () => {

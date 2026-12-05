@@ -13,8 +13,8 @@ import { ATTACH_RECORD, daemonsCell, homeShort, mikoBay, mikoMode, mikoPanel } f
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
-const PRESENCE = { model: null, core: null, status: null, handoffBytes: null, skills: [], crawlers: [] }
-const PANEL: MikoPanelParts = { windows: [], bars: () => '', presence: PRESENCE, now: '2026-11-18T12:00:00.000Z', words: { role: 'FIXER', name: 'MIKO', plainTitle: '' }, opener: '', hint: '', idle: null }
+const PRESENCE = { model: null, core: null, status: null, handoffBytes: null, handoffTokens: null, shard: null, skills: [], crawlers: [] }
+const PANEL: MikoPanelParts = { windows: [], bars: () => ({ ctx: '', spent: '' }), presence: PRESENCE, now: '2026-11-18T12:00:00.000Z', words: { role: 'FIXER', name: 'MIKO', plainTitle: '', tree: LORE.boardMikoTree }, opener: '', hint: '', idle: null }
 const MANIFESTS: Readonly<Record<string, string>> = {
   'browser-lab': '---\nname: browser-lab\ndaemon: BROWSER_LAB\ndaemon-sketch: hex-iris\n---\n\nbody\n',
   'mcp-devkit': '---\nname: mcp-devkit\ndaemon: MCP_DEVKIT\ndaemon-sketch: adapter-chip\n---\n',
@@ -164,11 +164,10 @@ describe('the DAEMONS cell as the design draws it', () => {
   it('matches the Daemons7 design', () => {
     const home = path.dirname(REPOSITORY_ROOT)
     const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [], LORE, () => false, home, grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, home))) })
-    const self = html.indexOf('<div class="miko-self">')
-    const crawlers = html.indexOf('<div class="miko-crawlers"')
+    const tree = html.indexOf('<div class="mtree miko-tree">')
     const daemons = html.indexOf('<div class="miko-daemons dtree bevel">')
-    expect([self >= 0, crawlers > self, daemons > crawlers]).toEqual([true, true, true])
-    expect(STYLE).toContain('&[data-strip] { grid-template-columns: minmax(12rem, 1fr) minmax(12rem, 0.85fr) minmax(0, 1.25fr);')
+    expect([tree >= 0, daemons > tree]).toEqual([true, true])
+    expect(STYLE).toContain('&[data-strip] { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);')
 
     expect(html).toContain('<div class="miko-daemons dtree bevel"><details open><summary class="daemons-head"><span class="head-d">DAEMONS</span><span class="daemons-chip">INSTALLED · 1</span><span class="none-chip">0 LOADED</span></summary>')
     expect([LORE.boardDaemonsHead.title, PLAIN_LORE.boardDaemonsHead.title]).toEqual(['DAEMONS', 'DAEMONS'])
@@ -267,7 +266,8 @@ describe('the mode', () => {
     const root = repository(true)
     const html = panelOf(root)
     expect(html).toContain('data-mode="hijack" data-strip>')
-    expect(html).toContain(`<div class="svc-line miko-where"><span class="mode-chip">HIJACK</span><span>breached ${root}</span></div>`)
+    expect(html).toContain('<span class="lore">MIKO</span><span class="mode-chip">HIJACK</span></summary>')
+    expect(html).toContain(`<div class="row"><span class="k">where</span><span>breached ${root}</span></div>`)
     expect(cssValue('--hijack')).toBe('#ff4d6d')
     expect(STYLE).toContain('.svc[data-role="window"][data-mode="hijack"] { --_accent: var(--hijack); }')
     expect(STYLE).toContain('.mode-chip { padding: 0 0.35rem; background: var(--hijack); color: var(--void);')
@@ -277,7 +277,7 @@ describe('the mode', () => {
     const root = repository()
     const html = panelOf(root)
     expect(html).toContain('data-mode="init" data-strip>')
-    expect(html).toContain(`<div class="svc-line miko-where"><span>own repo ${root}</span></div>`)
+    expect(html).toContain(`<div class="row"><span class="k">where</span><span>own repo ${root}</span></div>`)
     expect(html).not.toContain('mode-chip')
     expect(html).not.toContain('breached')
     expect(STYLE).toContain('.svc[data-role="window"][data-mode="init"] { --_accent: var(--wire); }')

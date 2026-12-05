@@ -2,7 +2,8 @@ import type { BusService, CrawlerReading } from '../../../src/commands/board/bus
 import type { MikoPanelParts, MikoPresence } from '../../cli/board-page/miko-panel.js'
 import type { SessionCardParts, SessionView, TranscriptAction } from '../../cli/board-page/session-card.js'
 import { describe, expect, it } from 'vitest'
-import { crawlerRow, handoffSize, mikoPanel, windowLine } from '../../cli/board-page/miko-panel.js'
+import { LORE } from '../../../src/ui/lore.js'
+import { crawlerRow, handoffSize, mikoPanel, spanLeft, tokenCount, windowRow } from '../../cli/board-page/miko-panel.js'
 import { NO_SESSION_VIEW, roundClock, roundPhase, sessionCard, stateLine, terminalOf } from '../../cli/board-page/session-card.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')
@@ -10,8 +11,9 @@ const EXPECTED_MS = 20 * 60_000
 const ANSWER: BusService = { role: 'answer', task: '#861', tree: null, step: 'answer · pulse 1 min ago', session: 's-one' }
 const PARTS: SessionCardParts = { opener: '', hint: '', bars: '', agents: '', over: false, now: NOW.toISOString() }
 const WINDOW: BusService = { role: 'window', task: 'miko', tree: null, step: 'window · awake' }
-const PRESENCE: MikoPresence = { model: null, core: null, status: null, handoffBytes: null, skills: [], crawlers: [] }
-const PANEL: MikoPanelParts = { windows: [WINDOW], bars: () => '', presence: PRESENCE, now: NOW.toISOString(), words: { role: 'FIXER', name: 'Miko', plainTitle: '' }, opener: '', hint: '', idle: null }
+const TREE = LORE.boardMikoTree
+const PRESENCE: MikoPresence = { model: null, core: null, status: null, handoffBytes: null, handoffTokens: null, shard: null, skills: [], crawlers: [] }
+const PANEL: MikoPanelParts = { windows: [WINDOW], bars: () => ({ ctx: '', spent: '' }), presence: PRESENCE, now: NOW.toISOString(), words: { role: 'FIXER', name: 'Miko', plainTitle: '', tree: TREE }, opener: '', hint: '', idle: null }
 const CRAWLER: CrawlerReading = { id: 'a1', kind: 'review', description: null, startedAt: null, state: 'IDLE', context: null, spent: null }
 
 function startedBefore(ms: number, expectedMs: number | null = null): SessionView {
@@ -116,32 +118,41 @@ describe('the terminal block of a session card', () => {
 
 describe('the crawler row', () => {
   it('the tenth crawler is numbered #10 and a crawler with only a context shows no SPENT', () => {
-    expect(crawlerRow({ ...CRAWLER, context: 1_000 }, 9, NOW.toISOString())).toContain('CRAWLER #10 · review</span>')
-    expect(crawlerRow({ ...CRAWLER, context: 1_000 }, 9, NOW.toISOString())).toContain('<div class="crawler-use">CTX 1k</div>')
+    const html = crawlerRow({ ...CRAWLER, context: 1_000 }, 9, NOW.toISOString(), TREE)
+    expect(html).toContain('<span><b>#10</b> · review</span>')
+    expect(html).toContain('<div class="row"><span class="k">ctx</span><span class="d">1k</span></div>')
+    expect(html).not.toContain('<span class="k">spent</span>')
   })
 
-  it('a crawler with neither description nor start time shows no what line and never a dash', () => {
-    const html = crawlerRow(CRAWLER, 0, NOW.toISOString())
-    expect(html).not.toContain('crawler-what')
+  it('a crawler with neither description nor start time shows no task row and never a dash', () => {
+    const html = crawlerRow(CRAWLER, 0, NOW.toISOString(), TREE)
+    expect(html).not.toContain('<span class="k">task</span>')
     expect(html).not.toContain('—')
   })
 })
 
 describe('the Miko strip', () => {
-  it('the hint sits only on the first window', () => {
+  it('the hint sits once, on the root of the tree', () => {
     const html = mikoPanel({ ...PANEL, windows: [WINDOW, { ...WINDOW, task: 'second' }], hint: '<i data-hint></i>' })
     expect(html.match(/data-hint/g)).toHaveLength(1)
-    expect(html.indexOf('data-hint')).toBeLessThan(html.lastIndexOf('miko-self'))
+    expect(html.indexOf('data-hint')).toBeLessThan(html.indexOf('</summary>'))
   })
 
-  it('the window line hides every missing part and is absent when none is known', () => {
-    expect(windowLine(PRESENCE)).toBe('')
-    expect(windowLine({ ...PRESENCE, status: 'CONTINUE' })).toBe('<div class="svc-line miko-window">status [CONTINUE]</div>')
-    expect(windowLine({ ...PRESENCE, core: 7, handoffBytes: 1_023 })).toBe('<div class="svc-line miko-window">window v7 · handoff 1023 B</div>')
+  it('the window row keeps the version and status out when unknown and reads NONE with no handoff', () => {
+    expect(windowRow(PRESENCE, TREE)).toBe('<li><div class="row"><span class="k">window</span><span><span class="d">· handoff</span> <span class="none-chip">NONE</span></span></div></li>')
+    expect(windowRow({ ...PRESENCE, status: 'CONTINUE' }, TREE)).toContain('<span><span class="st-chip">CONTINUE</span> <span class="d">· handoff</span>')
+    expect(windowRow({ ...PRESENCE, core: 7, handoffBytes: 1_023 }, TREE)).toContain('<span><span class="ver">v7</span> <span class="d">· handoff</span> <span class="d">[</span>1023 B<span class="d">]</span></span>')
   })
 
-  it('a handoff of exactly one kilobyte reads in KB', () => {
+  it('a handoff of exactly one kilobyte reads in KB, and a thousand tokens read 1k', () => {
     expect(handoffSize(1_024)).toBe('1 KB')
     expect(handoffSize(3_584)).toBe('3.5 KB')
+    expect([tokenCount(999), tokenCount(1_000), tokenCount(1_229)]).toEqual(['999', '1k', '1.2k'])
+  })
+
+  it('a shard ending within the hour reads its minutes alone, and one already past reads 0m', () => {
+    expect(spanLeft('2026-10-20T08:59:00.000Z', NOW.toISOString())).toBe('59m')
+    expect(spanLeft('2026-10-20T09:00:00.000Z', NOW.toISOString())).toBe('1h 0m')
+    expect(spanLeft('2026-10-20T07:00:00.000Z', NOW.toISOString())).toBe('0m')
   })
 })
