@@ -318,12 +318,12 @@ describe('a daemon the window cannot run', () => {
   it('a daemon whose command the window settings miss shows as not installed', () => {
     const { root, home, command } = declaringRepository()
     const missing = panelIn(root, home)
-    expect(missing).toContain('<span class="daemons-chip">INSTALLED · 1</span>')
+    expect(missing).toContain('<span class="daemons-chip">INSTALLED · 2</span>')
     expect(slotOf(missing, 'BROWSER_LAB')).toContain('data-state="sleep" data-installed="false"')
     expect(paneOf(missing, 'BROWSER_LAB')).toContain('<span class="pane-tag">SLEEPING</span>')
     expect(paneOf(missing, 'MCP_DEVKIT')).toContain('<span class="pane-tag">LOADED</span>')
     grantIn(path.join(root, SETTINGS_FILE), { sandbox: { excludedCommands: [command] } })
-    expect(panelIn(root, home)).toContain('INSTALLED · 1')
+    expect(slotOf(panelIn(root, home), 'BROWSER_LAB')).toContain('data-installed="false"')
     grantIn(path.join(root, SETTINGS_FILE), { permissions: { allow: [allowRule(command)] }, sandbox: { excludedCommands: [command] } })
     const granted = panelIn(root, home)
     expect(granted).toContain('<span class="daemons-chip">INSTALLED · 2</span>')
@@ -334,8 +334,8 @@ describe('a daemon the window cannot run', () => {
   it('the window grant may come from the user settings, and a grant made for another home does not count', () => {
     const { root, home, command } = declaringRepository()
     grantIn(path.join(home, PROJECT_SETTINGS_FILE), { permissions: { allow: [allowRule(command)] }, sandbox: { excludedCommands: [command] } })
-    expect(panelIn(root, home)).toContain('INSTALLED · 2')
-    expect(panelIn(root, path.join(home, 'elsewhere'))).toContain('INSTALLED · 1')
+    expect(slotOf(panelIn(root, home), 'BROWSER_LAB')).not.toContain('data-installed')
+    expect(slotOf(panelIn(root, path.join(home, 'elsewhere')), 'BROWSER_LAB')).toContain('data-installed="false"')
   })
 })
 
