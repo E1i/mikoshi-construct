@@ -11,9 +11,11 @@ import { appendCardEvent } from '../../core/card-bodies.js'
 import { closedWaitIds } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
+import { REVIEW_ROUNDS } from '../../core/identifiers.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { REVIEW_ROUNDS_SPENT, ReviewWorker } from '../../nodes/review/review-worker.js'
+import { limitChoiceLine } from '../../nodes/review/review-executor.js'
+import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
 import { changesRoundsOf, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { cardStatesOfTheBus, planOfCard } from '../../supervisor/composition.js'
 import { RECUT_GRACE_MS } from '../../supervisor/derive-queues.js'
@@ -403,19 +405,19 @@ describe('the re-cut of a pull request at the review round limit', () => {
     expect(ownerWaits(fixed.bench.db)).toEqual([expect.stringContaining('GitHub answered 502')])
   })
 
-  it('a re-cut that stops before its outcome is recorded gets an owner wait from the queue once its grace is over', async () => {
+  it('a re-cut that stops before its outcome is recorded gets the owner wait of the limit at once, and the queue opens no second after its grace', async () => {
     const fixed = fixture(cardText(), { recutThrows: true })
     fixed.reviewer.findings = [NARROW_FINDING]
     await reviewToTheLimit(fixed)
     fixed.bench.tick()
 
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toHaveLength(1)
-    expect(ownerWaits(fixed.bench.db)).toEqual([])
+    expect(ownerWaits(fixed.bench.db)).toEqual([limitChoiceLine(CARD, PR, roundLimitLine(PR, REVIEW_ROUNDS))])
     fixed.bench.clock.advance(RECUT_GRACE_MS)
     fixed.bench.tick()
     fixed.bench.tick()
 
-    expect(ownerWaits(fixed.bench.db)).toEqual([expect.stringContaining(`PR #${PR} reached the review round limit (D-104), and the bus holds neither its re-cut nor an owner wait`)])
+    expect(ownerWaits(fixed.bench.db)).toHaveLength(1)
     untouched(fixed)
   })
 
