@@ -67,6 +67,8 @@ const AT_THE_BASE: Record<string, string> = {
   [GATE]: `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [] } })}\n`,
   [TOUCHED]: WITH_METER,
   [OTHER]: `${IMPORT_OF('meter')}\nexport const other = meter\n`,
+  'scripts/ports/meter.ts': 'export const meter = 1\n',
+  'scripts/ports/github.ts': 'export const github = 1\n',
   [DECLARED]: `${JSON.stringify({ module: 'quality', paths: [KNOWN, OTHER] }, null, 2)}\n`,
   [`${DECLARATIONS}/factory-contract.json`]: `${JSON.stringify({ module: 'factory-contract', paths: [RATCHET] }, null, 2)}\n`,
 }

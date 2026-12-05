@@ -50,3 +50,26 @@ export function withDiff<T extends Touching>(task: T | null, diff: string[] | nu
 export function unclearField(task: Touching | null): string | null {
   return task === null ? null : UNCLEAR_LINE.exec(task.body)?.[1]?.trim() ?? null
 }
+
+export interface ChainCard {
+  cardId: number
+  depends: readonly number[]
+  lane: string
+  planned?: boolean
+  started?: boolean
+  held?: boolean
+}
+
+export const outsideThePlan = (card: Omit<ChainCard, 'lane'>): boolean => card.planned !== true && card.started !== true
+
+export const mayPrecede = (other: Omit<ChainCard, 'lane'>, card: Omit<ChainCard, 'lane'>): boolean => other.held !== true && !(card.planned === true && outsideThePlan(other))
+
+export function releaseAfter<C extends ChainCard>(card: C, after: readonly number[], live: readonly C[], chained: (other: C) => boolean, precedes: (first: C, then: C) => boolean): number[] | null {
+  const byId = new Map(live.map(other => [other.cardId, other]))
+  const kept = after.filter((parent) => {
+    const other = byId.get(parent)
+    return (other === undefined || mayPrecede(other, card)) && (card.depends.includes(parent) || (other !== undefined && chained(other) && !precedes(card, other)))
+  })
+  const missing = live.filter(other => other.cardId !== card.cardId && other.lane === card.lane && !after.includes(other.cardId) && mayPrecede(other, card) && chained(other) && precedes(other, card)).map(other => other.cardId)
+  return kept.length === after.length && missing.length === 0 ? null : [...kept, ...missing]
+}
