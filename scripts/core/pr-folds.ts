@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CardBus } from './card-reads.js'
 import type { Fold, StoredEvent } from './stored.js'
 import { cardOfPr, linkedPrOf } from './card-readings.js'
 import { MAIN_ADVANCED, PR_CLOSED, PR_OBSERVED, PR_OPENED } from './events.js'
@@ -58,6 +59,18 @@ export function openedPrOf(event: StoredEvent, fields: PrFieldChecks): number {
 
 export function prRow(db: DatabaseSync, pr: number): PrRow | undefined {
   return db.prepare('SELECT * FROM prs WHERE pr = ?').get(pr) as PrRow | undefined
+}
+
+export type PrLinkBus = Pick<CardBus, 'linkedPrs' | 'prOf'>
+
+export function linkRefusalOn(bus: PrLinkBus, cardId: number): string | null {
+  const linkedPr = bus.linkedPrs().get(cardId) ?? null
+  if (linkedPr === null)
+    return null
+  const linked = bus.prOf(linkedPr)
+  if (linked === null || linked.state === 'open')
+    return `card ${cardId} is linked to pr ${linkedPr}, which is still open`
+  return linked.state === 'merged' ? `card ${cardId} is linked to pr ${linkedPr}, which is merged` : null
 }
 
 export function linkRefusal(db: DatabaseSync, cardId: number): string | null {

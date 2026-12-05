@@ -168,6 +168,87 @@ export interface CardReads<Need extends string = string> {
   dependentsInStateOf: (cardId: number, state: string) => CardDependent[]
 }
 
+export interface CardBusEventsQuery extends CardEventsQuery {
+  pr?: number | null
+  task?: string
+  since?: number
+  before?: number
+  keys?: readonly string[]
+  mentions?: string
+  notBy?: string
+  withCard?: boolean
+  newestFirst?: boolean
+  limit?: number
+}
+
+export interface CardBusEvent extends CardEvent {
+  ts: string
+  actor: string | null
+  card_id: number | null
+  pr: number | null
+  head: string | null
+  dedupe_key: string
+  payload: string
+  legacy: boolean
+}
+
+export interface CardBusTask {
+  task_key: string
+  queue: string
+  card_id: number
+  pr: number | null
+  head: string | null
+  state: string
+  lease_gen: number
+  lease_until: string | null
+  failures: number
+  event_id: number
+}
+
+export interface CardBusTaskFilter {
+  queue?: string
+  state?: string
+  after?: number
+}
+
+export interface CardBusAppend {
+  ts: string | null
+  type: string
+  actor: string | null
+  cardId: number | null
+  pr: number | null
+  head: string | null
+  dedupeKey: string
+  payload: unknown
+  legacy: boolean
+}
+
+export interface CardBusPr {
+  card_id: number | null
+  state: string | null
+}
+
+export type ByCard = 'card_id'
+
+export interface CardBusOps {
+  events: (query: CardBusEventsQuery) => CardBusEvent[]
+  lastPer: (key: ByCard, query: CardBusEventsQuery) => CardBusEvent[]
+  allTasks: () => CardBusTask[]
+  tasksOfCard: (cardId: number, filter: CardBusTaskFilter) => CardBusTask[]
+  tasksOfQueue: (queue: string) => CardBusTask[]
+  append: (event: CardBusAppend) => boolean
+  appendTask: (event: CardBusAppend) => boolean
+  mergedCards: () => readonly number[]
+  prOf: (pr: number) => CardBusPr | null
+  pathsOutsideTheBody: (cardId: number, text: string) => string[]
+  waitClosedBefore: (id: string, eventId: number) => boolean
+  decidedOnTheCardAfter: (eventId: number, cardId: number) => boolean
+  blocksOfCardLine: (line: string) => unknown[] | null
+  staleLineOf: (projections: readonly string[]) => string | null
+}
+
+export type CardBus<Need extends string = string> = CardReads<Need> & CardBusOps
+
 export const CARD_BODIES = 'card_bodies'
 const OWNER_WAITS = 'owner_waits'
 const OPEN_WAIT_STATE = 'open'
