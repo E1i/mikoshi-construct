@@ -1,14 +1,54 @@
-import type { BusCard, BusFacts } from '../../../src/commands/board/bus.js'
-import type { OverheadTotals } from '../../window/card-overhead.js'
 import { SIZES } from '../../../src/card/grammar.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
-import { PIPELINE_OVER_WORK } from '../../window/card-overhead.js'
 import { compact, escaped } from './session-card.js'
 
-type Ledger = NonNullable<NonNullable<BusFacts['overhead']>['ledger']>
-type LedgerCard = Ledger['cards'][number]
-type LedgerSession = LedgerCard['sessions'][number]
-type LedgerEddies = Ledger['eddies'][number]
+type Reading<T> = T | 'UNREAD'
+
+interface OverheadTotals {
+  workMs: number
+  gatesMs: number
+  reviewMs: number
+  answerMs: number
+  waitMs: number
+  ciMs: number
+  pipelineMs: number
+  totalMs: number
+}
+
+interface LedgerSession {
+  role: string
+  spent: Reading<number>
+}
+
+interface LedgerCard extends OverheadTotals {
+  card: number
+  shape: string
+  planMs: number | null
+  factMs: number
+  sessions: readonly LedgerSession[]
+}
+
+interface LedgerEddies {
+  role: string
+  sessions: number
+  unread: number
+  spent: Reading<number>
+}
+
+interface Ledger {
+  cards: readonly LedgerCard[]
+  eddies: readonly LedgerEddies[]
+}
+
+interface CardLine {
+  id: number
+  line: string | null
+}
+
+export interface LedgerFacts {
+  overhead?: { ledger?: Ledger }
+  cards: readonly CardLine[]
+}
 
 interface Slice {
   colour: string
@@ -22,6 +62,7 @@ interface TimePart {
 }
 
 const WORDS = PLAIN_LORE.boardLedger
+const PIPELINE_OVER_WORK = 2
 const MINUTE_MS = 60_000
 const HOUR_MINUTES = 60
 const FULL_TURN = 360
@@ -236,12 +277,12 @@ function roleRows(card: LedgerCard, cardSpent: number | null): string {
   }).join('')
 }
 
-function slugOf(card: number, cards: readonly BusCard[]): string {
+function slugOf(card: number, cards: readonly CardLine[]): string {
   const line = cards.find(each => each.id === card)?.line ?? null
   return line === null ? '' : CARD_SLUG.exec(line)?.[1] ?? ''
 }
 
-function cardBranch(card: LedgerCard, first: boolean, most: number, cards: readonly BusCard[]): string {
+function cardBranch(card: LedgerCard, first: boolean, most: number, cards: readonly CardLine[]): string {
   const spent = spentOf(card.sessions)
   const summary = [
     `<span class="id">#${card.card}</span>`,
@@ -255,7 +296,7 @@ function cardBranch(card: LedgerCard, first: boolean, most: number, cards: reado
   return `<li><details data-tree="ledger-${card.card}"${first ? ' open' : ''}><summary class="cardsum">${summary}</summary><ul>${roleRows(card, spent)}</ul></details></li>`
 }
 
-function drillDown(ledger: Ledger, cards: readonly BusCard[]): string {
+function drillDown(ledger: Ledger, cards: readonly CardLine[]): string {
   const ranked = [...ledger.cards].sort((a, b) => (spentOf(b.sessions) ?? -1) - (spentOf(a.sessions) ?? -1) || a.card - b.card).slice(0, TOP_CARDS)
   const most = spentOf(ranked[0]?.sessions ?? []) ?? 0
   const branches = ranked.map((card, index) => cardBranch(card, index === 0, most, cards)).join('')
@@ -274,7 +315,7 @@ function chips(split: OverheadTotals, eddies: readonly LedgerEddies[]): string {
   return `<span class="chips">${chip(WORDS.time, ratio === null ? NONE : `${ratio.toFixed(1)}×`, WORDS.timeNorm(PIPELINE_OVER_WORK), timeMark)}${chip(WORDS.eddies, eddiesValue, WORDS.noNorm, known.length === 0 ? ' data-none' : ' data-c="wire"')}</span>`
 }
 
-export function ledgerSection(facts: BusFacts): string {
+export function ledgerSection(facts: LedgerFacts): string {
   const ledger = facts.overhead?.ledger
   if (ledger === undefined || ledger.cards.length === 0)
     return ''

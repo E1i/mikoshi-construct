@@ -1,46 +1,43 @@
-import type { BusCard, BusFacts } from '../../../src/commands/board/bus.js'
+import type { LedgerFacts } from '../../cli/board-page/ledger.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
-import { busPanel } from '../../cli/board-page/bus-panel.js'
 import { ledgerSection } from '../../cli/board-page/ledger.js'
 
-type Ledger = NonNullable<NonNullable<BusFacts['overhead']>['ledger']>
+type Ledger = NonNullable<NonNullable<LedgerFacts['overhead']>['ledger']>
 type LedgerCard = Ledger['cards'][number]
 type LedgerSession = LedgerCard['sessions'][number]
 
 const MINUTE_MS = 60_000
-const NOW = '2026-12-02T03:00:00.000Z'
 const WORDS = PLAIN_LORE.boardLedger
 const BOARD_PAGE = path.join(import.meta.dirname, '../../cli/board-page.ts')
+const BUS_PANEL = path.join(import.meta.dirname, '../../cli/board-page/bus-panel.ts')
 
-function session(role: string, id: string, spent: number | 'UNREAD', model = 'opus'): LedgerSession {
-  return { session: id, role, model: spent === 'UNREAD' ? 'UNREAD' : model, spent }
+function session(role: string, spent: number | 'UNREAD'): LedgerSession {
+  return { role, spent }
 }
 
 function card(id: number, size: string, factMinutes: number, sessions: LedgerSession[], split: Partial<LedgerCard> = {}): LedgerCard {
   const planMs = size === 'S' ? 30 * MINUTE_MS : size === 'XS' ? 15 * MINUTE_MS : null
   const factMs = factMinutes * MINUTE_MS
-  return { card: id, shape: `implement/construct/${size}/cheap/auto`, endedAt: NOW, planMs, factMs, sessions, workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: factMs, ...split }
+  return { card: id, shape: `implement/construct/${size}/cheap/auto`, planMs, factMs, sessions, workMs: 0, gatesMs: 0, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 0, totalMs: factMs, ...split }
 }
 
-function busCard(id: number, line: string): BusCard {
-  return { id, state: 'merged', stage: 'merged', lane: null, line, since: NOW, body: true, closed: true, closedAt: NOW } as BusCard
+function busCard(id: number, line: string): LedgerFacts['cards'][number] {
+  return { id, line }
 }
 
-function factsOf(ledger: Ledger | undefined, cards: BusCard[] = []): BusFacts {
-  return { at: NOW, pulse: NOW, slots: [], waits: [], cards, ...(ledger === undefined ? {} : { overhead: { cards: [], days: [], ledger } }) } as unknown as BusFacts
+function factsOf(ledger: Ledger | undefined, cards: LedgerFacts['cards'] = []): LedgerFacts {
+  return { cards, ...(ledger === undefined ? {} : { overhead: { ledger } }) }
 }
 
 function full(): Ledger {
   return {
-    day: '2026-12-02',
-    through: 9,
     cards: [
-      card(2623, 'S', 36, [session('answer', 'a1', 3_700_000), session('answer', 'a2', 0), session('review', 'r1', 570_000), session('launch', 'l1', 730_000)], { workMs: 12 * MINUTE_MS, waitMs: 10 * MINUTE_MS, ciMs: 6 * MINUTE_MS, reviewMs: 4 * MINUTE_MS, gatesMs: 3 * MINUTE_MS, answerMs: 1 * MINUTE_MS, pipelineMs: 24 * MINUTE_MS }),
-      card(2607, 'XS', 10, [session('launch', 'l2', 900_000)], { workMs: 8 * MINUTE_MS, pipelineMs: 2 * MINUTE_MS, ciMs: 2 * MINUTE_MS }),
-      card(2645, 'M', 96, [session('launch', 'l3', 1_830_000)], { workMs: 50 * MINUTE_MS, pipelineMs: 46 * MINUTE_MS, waitMs: 46 * MINUTE_MS }),
+      card(2623, 'S', 36, [session('answer', 3_700_000), session('answer', 0), session('review', 570_000), session('launch', 730_000)], { workMs: 12 * MINUTE_MS, waitMs: 10 * MINUTE_MS, ciMs: 6 * MINUTE_MS, reviewMs: 4 * MINUTE_MS, gatesMs: 3 * MINUTE_MS, answerMs: 1 * MINUTE_MS, pipelineMs: 24 * MINUTE_MS }),
+      card(2607, 'XS', 10, [session('launch', 900_000)], { workMs: 8 * MINUTE_MS, pipelineMs: 2 * MINUTE_MS, ciMs: 2 * MINUTE_MS }),
+      card(2645, 'M', 96, [session('launch', 1_830_000)], { workMs: 50 * MINUTE_MS, pipelineMs: 46 * MINUTE_MS, waitMs: 46 * MINUTE_MS }),
     ],
     eddies: [
       { role: 'launch', sessions: 3, unread: 0, spent: 3_460_000 },
@@ -53,11 +50,9 @@ function full(): Ledger {
 
 function gaps(): Ledger {
   return {
-    day: '2026-12-02',
-    through: 4,
     cards: [
-      card(2701, 'S', 27, [session('launch', 'l1', 'UNREAD'), session('review', 'r1', 400_000)]),
-      card(2702, 'S', 27, [session('launch', 'l2', 'UNREAD')]),
+      card(2701, 'S', 27, [session('launch', 'UNREAD'), session('review', 400_000)]),
+      card(2702, 'S', 27, [session('launch', 'UNREAD')]),
     ],
     eddies: [
       { role: 'launch', sessions: 2, unread: 2, spent: 'UNREAD' },
@@ -95,15 +90,10 @@ describe('the ledger under BUS', () => {
     expect(drill).toContain('<div class="rolerow"><b>answer</b><span>× 2</span>')
   })
 
-  it('a day with no closed card renders no section, and the BUS panel carries no overhead tile', () => {
-    const empty = { day: '2026-12-02', through: 0, cards: [], eddies: [{ role: 'window', sessions: 1, unread: 0, spent: 5 }] }
+  it('a day with no closed card renders no section', () => {
+    const empty = { cards: [], eddies: [{ role: 'window', sessions: 1, unread: 0, spent: 5 }] }
     expect(ledgerSection(factsOf(empty))).toBe('')
     expect(ledgerSection(factsOf(undefined))).toBe('')
-    const panel = busPanel({ facts: factsOf(empty), freshMs: MINUTE_MS, snapshot: null, startCommand: 'pnpm bus:run' })
-    expect(panel).not.toContain('class="oh bevel lg"')
-    expect(panel).not.toContain('data-role="overhead"')
-    const today = busPanel({ facts: factsOf(full()), freshMs: MINUTE_MS, snapshot: null, startCommand: 'pnpm bus:run' })
-    expect(today.indexOf('class="bus-panel')).toBeLessThan(today.indexOf('class="oh bevel lg"'))
   })
 
   it('missing data renders not on the bus yet or UNREAD and never 0', () => {
@@ -121,7 +111,7 @@ describe('the ledger under BUS', () => {
   })
 
   it('an eddies reading with every session unread puts UNREAD on the chip, not 0', () => {
-    const allUnread = { ...gaps(), cards: [card(2702, 'S', 27, [session('launch', 'l2', 'UNREAD')])], eddies: [{ role: 'launch', sessions: 1, unread: 1, spent: 'UNREAD' as const }] }
+    const allUnread = { ...gaps(), cards: [card(2702, 'S', 27, [session('launch', 'UNREAD')])], eddies: [{ role: 'launch', sessions: 1, unread: 1, spent: 'UNREAD' as const }] }
     const html = ledgerSection(factsOf(allUnread))
     expect(html).toContain('<span class="kchip" data-none>EDDIES [UNREAD <span class="d">/ no norm</span>]</span>')
     expect(html).toContain('<div class="donut empty">')
@@ -132,5 +122,6 @@ describe('the ledger under BUS', () => {
     const page = readFileSync(BOARD_PAGE, 'utf8')
     expect(page).not.toContain('overheadLines')
     expect(page).not.toContain('lineTile(\'overhead\'')
+    expect(readFileSync(BUS_PANEL, 'utf8')).toContain('ledgerSection(parts.facts)')
   })
 })
