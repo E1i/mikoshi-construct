@@ -1,6 +1,6 @@
-import type { ChainCard } from '../../nodes/launch/lane-chain.js'
+import type { ChainCard } from '../../nodes/launch/holders.js'
 import { describe, expect, it } from 'vitest'
-import { mayPrecede, releaseAfter } from '../../nodes/launch/lane-chain.js'
+import * as holders from '../../nodes/launch/holders.js'
 
 const LANE = 'lane-1'
 const HELD = 1791
@@ -24,7 +24,7 @@ function chainedTo(late: Card): (other: Card) => boolean {
 function afterList(late: Card, after: readonly number[], ahead: readonly Card[]): readonly number[] {
   const live = [...ahead, late]
   const precedes = (first: Card, then: Card): boolean => then.started !== true && live.indexOf(first) < live.indexOf(then)
-  return releaseAfter(late, after, live, chainedTo(late), precedes) ?? after
+  return holders.releaseAfter(late, after, live, chainedTo(late), precedes) ?? after
 }
 
 describe('a held or unplanned card is never in the after list of a chained card', () => {
@@ -55,6 +55,6 @@ describe('a held or unplanned card is never in the after list of a chained card'
   })
 
   it('a started card outside the plan still precedes, because it is moving', () => {
-    expect(mayPrecede(card(UNPLANNED, { planned: false, started: true }), card(LATE))).toBe(true)
+    expect(holders.mayPrecede(card(UNPLANNED, { planned: false, started: true }), card(LATE))).toBe(true)
   })
 })
