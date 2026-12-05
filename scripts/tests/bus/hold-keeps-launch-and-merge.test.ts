@@ -164,6 +164,16 @@ describe('a hold keeps the merge node', () => {
     expect(made.gitHub.puts).toEqual([])
   })
 
+  it('a merge denied for a wait reason on a held card is denied as held for the owner, naming the hold', () => {
+    const made = heldBench()
+    const lease = made.lease()!
+    holdEvent(made.db, made.clock.now().toISOString(), CARD_HELD, HELD_CARD, 'hold', { request: 1, reason: 'the owner reads it first' })
+    made.gitHub.pulls.set(HELD_PR, { ...made.gitHub.pulls.get(HELD_PR)!, mergeable_state: 'blocked' })
+
+    expect(made.merge(lease)).toMatchObject({ kind: 'denied', denial: { reason: HELD_FOR_OWNER, detail: `card #${HELD_CARD} is held for the owner: the owner reads it first` }, next: 'queued' })
+    expect(made.gitHub.puts).toEqual([])
+  })
+
   it('a pull request already merged on GitHub is recorded as merged under a hold', () => {
     const made = heldBench()
     const lease = made.lease()!

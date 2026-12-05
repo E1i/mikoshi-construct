@@ -341,6 +341,15 @@ describe('a window takeover of a card the bus has no route for', () => {
     expect(eventsOf(made.db, CARD_TAKEOVER)).toHaveLength(1)
   })
 
+  it('a card whose draft pull request holds it is refused until it is released', () => {
+    const { made } = ownerStoppedCard()
+    made.gitHub.open({ number: PR_OF_THE_CARD, draft: true })
+    made.tick()
+
+    expect(takeover(made)).toMatchObject({ kind: 'refused', detail: `card #${CARD} has the draft pull request #${PR_OF_THE_CARD}, which is the owner's until it is marked ready; release it before a takeover` })
+    expect(heldOrTakenOver(made)).toEqual([])
+  })
+
   it('a takeover names its card and reason at the command line', () => {
     expect(requestOf(['takeover', '--card', String(CARD)])).toBeNull()
     expect(requestOf(['takeover', '--reason', REASON])).toBeNull()
