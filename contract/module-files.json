@@ -416,6 +416,7 @@
     "scripts/tests/bus/card-line-by-size.test.ts",
     "scripts/tests/bus/card-measure.test.ts",
     "scripts/tests/bus/card-sessions.test.ts",
+    "scripts/tests/bus/card-state-one-reader.test.ts",
     "scripts/tests/bus/card-tree.test.ts",
     "scripts/tests/bus/card-wait-states.test.ts",
     "scripts/tests/bus/card.test.ts",

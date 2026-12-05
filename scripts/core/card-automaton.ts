@@ -82,6 +82,12 @@ function stateOf(db: DatabaseSync, cardId: number): CardState {
   return cardOf(db, cardId)?.state ?? null
 }
 
+const QUEUED_SINCE = `SELECT card_id, event_id FROM cards WHERE state = '${QUEUED_CARD}'`
+
+export function queuedSince(db: DatabaseSync): Map<number, number> {
+  return new Map((db.prepare(QUEUED_SINCE).all() as { card_id: number, event_id: number }[]).map(row => [Number(row.card_id), Number(row.event_id)]))
+}
+
 function linkedPrState(db: DatabaseSync, cardId: number, prs: CardPrReadings): string | null {
   const pr = cardOf(db, cardId)?.pr ?? null
   return pr === null ? null : prs.stateOf(db, pr)
@@ -176,9 +182,16 @@ function mergedInTheJournalBefore(bus: BusContract, db: DatabaseSync, cardId: nu
   return bus.latest(db, { types: [JOURNAL_MERGE], card: cardId, before, legacy: true }) !== null
 }
 
+export const AMEND_SOURCE = 'amend'
+const AN_AMEND_KEEPS_ENDED = new Set<CardState>([CLOSED_CARD, DROPPED_CARD])
+
+function amendOfAnEndedCard(db: DatabaseSync, event: StoredEvent, cardId: number): boolean {
+  return payloadObjectOf(event).source === AMEND_SOURCE && AN_AMEND_KEEPS_ENDED.has(stateOf(db, cardId))
+}
+
 function foldAdmitted(bus: BusContract, db: DatabaseSync, event: StoredEvent): void {
   const cardId = event.card_id ?? reject(`${CARD_ADMITTED} needs a card_id`)
-  if (isBackfill(payloadObjectOf(event)) || !ADMITTED_AGAIN.has(stateOf(db, cardId)))
+  if (isBackfill(payloadObjectOf(event)) || !ADMITTED_AGAIN.has(stateOf(db, cardId)) || amendOfAnEndedCard(db, event, cardId))
     return
   moveCard(db, cardId, mergedInTheJournalBefore(bus, db, cardId, event.id) ? MERGED_CARD : QUEUED_CARD, event.id)
 }
