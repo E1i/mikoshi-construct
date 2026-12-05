@@ -11,9 +11,12 @@ import { appendCardEvent } from '../../core/card-bodies.js'
 import { closedWaitIds } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
+import { REVIEW_ROUNDS } from '../../core/identifiers.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { REVIEW_ROUNDS_SPENT, ReviewWorker } from '../../nodes/review/review-worker.js'
+import { repeatStopLine } from '../../nodes/review/review-executor.js'
+import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
+import { LIMIT_CHOICES, limitChoiceLine } from '../../nodes/review/tail-card.js'
 import { changesRoundsOf, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { cardStatesOfTheBus, planOfCard } from '../../supervisor/composition.js'
 import { RECUT_GRACE_MS } from '../../supervisor/derive-queues.js'
@@ -84,8 +87,15 @@ interface FixtureOptions {
   admit?: CardAdmit
   latestOnGitHub?: GhResponse
   recutThrows?: boolean
+  noRecut?: boolean
+  recutAs?: RecutOutcome
   patch?: GitHubPut
 }
+
+const ROUTED_OUTCOMES: RecutOutcome[] = [
+  { kind: 'recut', pr: PR + 1, cards: [CARD], carrier: CARD },
+  { kind: 'parked', pr: PR, card: CARD },
+]
 
 function fixture(text: string, options: FixtureOptions = {}): Fixture {
   const bench = liveBench()
@@ -100,14 +110,16 @@ function fixture(text: string, options: FixtureOptions = {}): Fixture {
     return { status: 201, headers: {}, body: { number } }
   }
   const gitHub: GitHub = endpoint => endpoint.startsWith(ISSUES) ? options.latestOnGitHub ?? { status: 200, headers: {}, body: [{ number: Math.max(...bench.gitHub.pulls.keys()) }] } : bench.gitHub.client(endpoint)
-  const recutter = new RoundLimitRecutter({ db: bench.db, gitHub, post, patch: options.patch ?? bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => closedWaitIds(bench.db), planOfCard, admit: options.admit })
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: reviewer.verdict, findings: reviewer.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', recut: { recut: (at) => {
-    if (options.recutThrows === true)
-      throw new Error('database is locked')
-    const outcome = recutter.recut(at)
-    outcomes.push(outcome)
-    return outcome
-  } } })
+  const recutter = new RoundLimitRecutter({ db: bench.db, gitHub, post, patch: options.patch ?? bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => closedWaitIds(bench.db), planOfCard, admit: options.admit, waitText: limitChoiceLine })
+  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: reviewer.verdict, findings: reviewer.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', ...(options.noRecut === true
+    ? {}
+    : { recut: { recut: (at) => {
+        if (options.recutThrows === true)
+          throw new Error('database is locked')
+        const outcome = options.recutAs ?? recutter.recut(at)
+        outcomes.push(outcome)
+        return outcome
+      } } }) })
   admitCard(bench, text)
   return { bench, worker, posts, outcomes, reviewer, decision: options.decision ?? 'auto' }
 }
@@ -403,20 +415,64 @@ describe('the re-cut of a pull request at the review round limit', () => {
     expect(ownerWaits(fixed.bench.db)).toEqual([expect.stringContaining('GitHub answered 502')])
   })
 
-  it('a re-cut that stops before its outcome is recorded gets an owner wait from the queue once its grace is over', async () => {
+  it('a re-cut that stops before its outcome is recorded gets the owner wait of the limit at once, and the queue opens no second after its grace', async () => {
     const fixed = fixture(cardText(), { recutThrows: true })
     fixed.reviewer.findings = [NARROW_FINDING]
     await reviewToTheLimit(fixed)
     fixed.bench.tick()
 
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toHaveLength(1)
-    expect(ownerWaits(fixed.bench.db)).toEqual([])
+    expect(ownerWaits(fixed.bench.db)).toEqual([limitChoiceLine(CARD, PR, roundLimitLine(PR, REVIEW_ROUNDS))])
     fixed.bench.clock.advance(RECUT_GRACE_MS)
     fixed.bench.tick()
     fixed.bench.tick()
 
-    expect(ownerWaits(fixed.bench.db)).toEqual([expect.stringContaining(`PR #${PR} reached the review round limit (D-104), and the bus holds neither its re-cut nor an owner wait`)])
+    expect(ownerWaits(fixed.bench.db)).toHaveLength(1)
     untouched(fixed)
+  })
+
+  it('a review at the limit with no re-cut wired opens the owner wait of merge, slices or stop, and the stopped PR is not reviewed into a second', async () => {
+    const fixed = fixture(cardText(), { noRecut: true })
+    fixed.reviewer.findings = [NARROW_FINDING]
+    await reviewToTheLimit(fixed)
+
+    expect(ownerWaits(fixed.bench.db)).toEqual([limitChoiceLine(CARD, PR, roundLimitLine(PR, REVIEW_ROUNDS))])
+    for (const choice of LIMIT_CHOICES)
+      expect(ownerWaits(fixed.bench.db)[0]).toContain(choice)
+    expect(await fixed.worker.step()).toEqual({ kind: 'idle' })
+    expect(ownerWaits(fixed.bench.db)).toHaveLength(1)
+    untouched(fixed)
+  })
+
+  it('a review that stops on a repeat opens the same owner wait, naming the repeat', async () => {
+    const fixed = fixture(cardText(), { noRecut: true })
+    fixed.reviewer.findings = ['the second row is dropped']
+    await reviewHead(fixed, HEADS[0]!)
+    await reviewHead(fixed, HEADS[1]!)
+
+    expect(ownerWaits(fixed.bench.db)).toEqual([limitChoiceLine(CARD, PR, repeatStopLine(PR))])
+  })
+
+  it('a re-cut that ends in its own owner wait leaves exactly one open wait, and it offers merge, slices or stop', async () => {
+    const fixed = fixture(cardText({ decision: 'owner' }), { decision: 'owner' })
+    fixed.reviewer.findings = [NARROW_FINDING]
+    await reviewToTheLimit(fixed)
+
+    expect(fixed.outcomes).toEqual([expect.objectContaining({ kind: 'owner_wait', pr: PR })])
+    const waits = ownerWaits(fixed.bench.db)
+    expect(waits).toHaveLength(1)
+    for (const choice of LIMIT_CHOICES)
+      expect(waits[0]).toContain(choice)
+    expect(waits[0]).toContain(`#${CARD} "<${LIMIT_CHOICES.join('|')}>"`)
+  })
+
+  it.each(ROUTED_OUTCOMES)('a re-cut that routes the PR ($kind) opens no owner wait at review time', async (outcome) => {
+    const fixed = fixture(cardText(), { recutAs: outcome })
+    fixed.reviewer.findings = [NARROW_FINDING]
+    await reviewToTheLimit(fixed)
+
+    expect(fixed.outcomes.map(each => each.kind)).toEqual([outcome.kind])
+    expect(ownerWaits(fixed.bench.db)).toEqual([])
   })
 
   it('a re-cut that ended in its own owner wait or a new PR gets no second wait from the queue', async () => {

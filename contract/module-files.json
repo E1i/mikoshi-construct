@@ -1161,6 +1161,7 @@
     "scripts/tests/nodes/review-reads-decisions-in-force.test.ts",
     "scripts/tests/nodes/review-sandbox-norm.test.ts",
     "scripts/tests/nodes/review-verdict-follows-the-findings.test.ts",
+    "scripts/tests/nodes/review/round-limit-opens-owner-wait.test.ts",
     "scripts/tests/nodes/update/update-key-per-action.test.ts",
     "scripts/tests/nodes/widen-from-the-tree-question-path.test.ts",
     "scripts/tests/nodes/widen-from-the-tree.test.ts",

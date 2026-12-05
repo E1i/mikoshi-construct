@@ -10,16 +10,17 @@ import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { CardDiffSource, Carried } from './carried-verdict.js'
 import type { TestSource } from './depth-sources.js'
-import type { RoundLimitAt, RoundLimitRecut } from './pr-close.js'
+import type { RecutOutcome, RoundLimitAt, RoundLimitRecut } from './pr-close.js'
 import type { ReachSource } from './reachability.js'
 import type { Denial, VerdictWord } from './record-verdict.js'
 import type { EarlierVerdict, ReviewDepth, ReviewPlan, ReviewPlanner } from './review-depth.js'
 import type { HeldTree, LeftoverTree, Review, Reviewer } from './reviewer.js'
-import type { TailIntake } from './tail-card.js'
+import type { LimitWait, TailIntake } from './tail-card.js'
 import { createHash } from 'node:crypto'
 import process from 'node:process'
 import { cardBodyText } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
+import { closedWaitIds } from '../../core/card-reads.js'
+import { appendEvent, inTransaction, openBusWait } from '../../core/db.js'
 import { events, latest } from '../../core/events-query.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, POLICY_DENIED, REVIEW_DRIP, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, REVIEW_TREE_ORPHANED, ROUND_EXTENDED } from '../../core/events.js'
 import { REVIEW_ROUNDS, reviewInputOfKey } from '../../core/identifiers.js'
@@ -37,7 +38,7 @@ import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } fro
 import { freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
 import { PREFIX, REVIEW_BAR_LINE, REVIEW_CEILING, REVIEW_CEILING_MINUTES, ReviewFailed, withBusFindings } from './reviewer.js'
-import { mutationOnlyFindings } from './tail-card.js'
+import { limitWaitOf, mutationOnlyFindings } from './tail-card.js'
 
 const CI_NOT_READY = 'ci_not_ready'
 export const REVIEW_FAILED = 'review_failed'
@@ -486,9 +487,13 @@ export class ReviewExecutor {
     if (review.verdict === 'pass' && review.findings.length === 0)
       this.supersededTails(lease)
     if (limit !== null && limit.rule.kind !== 'extend' && lease.pr !== null) {
+      const line = repeats ? repeatStopLine(lease.pr) : roundLimitLine(lease.pr, REVIEW_ROUNDS)
       if (limit.rule.kind !== 'park')
-        this.noted(lease.pr, repeats ? repeatStopLine(lease.pr) : roundLimitLine(lease.pr, REVIEW_ROUNDS))
-      this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: review.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
+        this.noted(lease.pr, line)
+      const outcome = this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: review.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
+      const wait = limitWaitOf({ cardId: lease.cardId, pr: lease.pr, line }, outcome)
+      if (wait !== null)
+        this.choiceAtTheLimit(lease, wait)
     }
     return { kind: 'recorded', taskKey: lease.taskKey, verdict: review.verdict, depth: plan.depth, model: review.model }
   }
@@ -652,12 +657,23 @@ export class ReviewExecutor {
     }
   }
 
-  private recutAtTheLimit(at: RoundLimitAt): void {
+  private recutAtTheLimit(at: RoundLimitAt): RecutOutcome | null {
     try {
-      this.parts.recut?.recut(at)
+      return this.parts.recut?.recut(at) ?? null
     }
     catch (error) {
-      console.error(`${PREFIX}PR #${at.pr}: the re-cut at the round limit stopped before its outcome was recorded, and the queue opens the owner wait for it: ${error instanceof Error ? error.message : String(error)}`)
+      console.error(`${PREFIX}PR #${at.pr}: the re-cut at the round limit stopped before its outcome was recorded, so the bus opens the owner wait for it: ${error instanceof Error ? error.message : String(error)}`)
+      return null
+    }
+  }
+
+  private choiceAtTheLimit(lease: Lease, { lift, ...wait }: LimitWait): void {
+    const { db } = this.parts
+    try {
+      inTransaction(db, () => openBusWait(db, closedWaitIds(db), this.ts(), lease.actor, { ...wait, lift }))
+    }
+    catch (error) {
+      console.error(`${PREFIX}PR #${wait.pr}: the owner wait at the round limit was not opened, the bus event ${REVIEW_ROUNDS_SPENT} holds the stop: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
