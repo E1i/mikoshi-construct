@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { HoldBus } from '../../core/card-hold.js'
 import type { EventRow, EventsQuery } from '../../core/events-query.js'
 import type { CarriedTree, Lease } from '../../core/lease.js'
 import type { PrRow } from '../../core/pr-readings.js'
@@ -6,7 +7,7 @@ import type { InForceDecision } from '../../policy/decisions/index.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { cardSessionsIn } from '../../core/card-bodies.js'
-import { cardHoldOf } from '../../core/card-hold.js'
+import { cardHoldOn } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { EITHER_JOURNAL, events as eventsOf, latest } from '../../core/events-query.js'
 import { CARD_STARTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, TASK_SUPERSEDED } from '../../core/events.js'
@@ -192,10 +193,11 @@ function openPrsOf(db: DatabaseSync, cardId: number): PrRow[] {
   return prs.ofCard(db, cardId).filter(row => row.state === OPEN_PR)
 }
 
-export function ownerHoldOf(db: DatabaseSync, cardId: number): string | null {
-  const hold = cardHoldOf(db, cardId)
-  if (hold !== null)
-    return hold
+export function ownerHoldOf(db: DatabaseSync, holds: HoldBus, cardId: number): string | null {
+  return cardHoldOn(holds, cardId) ?? draftHoldOf(db, cardId)
+}
+
+export function draftHoldOf(db: DatabaseSync, cardId: number): string | null {
   const draft = openPrsOf(db, cardId).filter(row => row.draft === DRAFT).at(-1)
   return draft === undefined ? null : `card #${cardId} has the draft pull request #${draft.pr}, which is the owner's until it is marked ready`
 }

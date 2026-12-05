@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { NobodyHoldsBus } from '../../core/cards-nobody-holds.js'
 import type { BoundDecision } from '../../core/identifiers.js'
 import type { Candidate, CandidateRules, QuestionAnswered, QueuedTask, QueueSource } from '../../core/queue.js'
 import { aDowngradeWaitOpenOn, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-reads.js'
@@ -33,6 +34,7 @@ export interface AnswerParts {
   answered: QuestionAnswered
   continuations: DecidedContinuer
   windowWho: string
+  nobodyHolds: (db: DatabaseSync) => NobodyHoldsBus
 }
 
 function downgradeWaitOpenOn(card: string): string {
@@ -89,9 +91,9 @@ function shiftCardBodyOf(windowWho: string): string {
   return `SELECT ${notACardOf(windowWho)(':card')} AS shift, ${cardBodyShaOf(':card')} AS card_body`
 }
 
-function strandedAnswerCandidates(db: DatabaseSync, windowWho: string): Candidate[] {
-  const shiftCardBody = db.prepare(shiftCardBodyOf(windowWho))
-  return strandedAnswers(db).flatMap(({ card, answer }) => {
+function strandedAnswerCandidates(db: DatabaseSync, parts: AnswerParts): Candidate[] {
+  const shiftCardBody = db.prepare(shiftCardBodyOf(parts.windowWho))
+  return strandedAnswers(db, parts.nobodyHolds(db)).flatMap(({ card, answer }) => {
     const row = shiftCardBody.get({ card }) as { shift: number, card_body: unknown }
     return row.shift === 1 ? [{ pr: null, card_id: card, head: answer.to, card_body: row.card_body }] : []
   })
@@ -103,7 +105,7 @@ export function answerCandidates(db: DatabaseSync, ts: string, parts: AnswerPart
   const answering = new Set(leased.map(row => row.card_id))
   const leasedKeys = new Set(leased.map(row => row.task_key))
   const merged = rules.mergedCards(db)
-  const rows = [...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged).map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(db, parts.windowWho)]
+  const rows = [...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged).map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(db, parts)]
   const planned = rows.flatMap(found => openCandidates(db, ts, 'answer', found, rules)).filter(task => !answering.has(task.cardId) || leasedKeys.has(keyOf(task)))
   return parts.continuations(db, planned, { decisions: rules.decisionsAt(db, ts), sql: { cardBody: cardBodyShaOf, latestTurn: latestTurnOf, notAWindowCard: notACardOf(parts.windowWho), downgradeWaitOpenOn }, pastTheLimit: (pr, head) => rules.outOfRounds(db, 'answer', pr) && rules.mergeDecided(db, ts, pr, head) === null, cardBodyOf: answerCardBodyOf })
 }

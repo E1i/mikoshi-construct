@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusLease, BusNeedsUpdate, BusQuestionOpen, BusTaskContract } from '../../core/bus-contract.js'
+import type { HoldBus } from '../../core/card-hold.js'
 import type { CardContractReads, CardFields } from '../../intake/card-contract.js'
 import type { AllowedRule, AuthorityRule, MergeFacts, PatchedFile } from '../../policy/policy.js'
 import type { CompositionRecord } from '../../policy/touch-scope.js'
@@ -11,7 +12,7 @@ import { Buffer } from 'node:buffer'
 import { changedFiles, changedPaths, mainFilesSince, REFUSED_NOT_UP_TO_DATE } from '../../cli/check-catalog.js'
 import { loadCompositionModels } from '../../composition/files.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
-import { cardHoldOf, HOLD_RECHECK_MS } from '../../core/card-hold.js'
+import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { closedWaitIds } from '../../core/card-reads.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, SHARD_USED } from '../../core/events.js'
 import { ofPr } from '../../core/pr-readings.js'
@@ -68,10 +69,14 @@ export type MergeOutcome
     | { kind: 'denied', taskKey: string, denial: MergeDenial, next: BusAfterFailure }
     | { kind: 'fenced', taskKey: string }
 
+export interface HoldingBusCardTransitions extends BusCardTransitions {
+  busOf: (db: DatabaseSync) => HoldBus
+}
+
 export interface ExecutorParts {
   bus: MergeBus
   db: DatabaseSync
-  cards: BusCardTransitions
+  cards: HoldingBusCardTransitions
   gitHub: GitHub
   put: GitHubPut
   publish: StatusPublisher
@@ -185,7 +190,7 @@ export class MergeExecutor {
       const checked = this.fresh(lease)
       if (checked.kind === 'denied')
         return this.denied(lease, this.heldInsteadOfAWait(lease, checked.denial))
-      const hold = checked.mergedCommit === null ? cardHoldOf(this.parts.db, lease.cardId) : null
+      const hold = checked.mergedCommit === null ? cardHoldOn(this.parts.cards.busOf(this.parts.db), lease.cardId) : null
       if (hold !== null)
         return this.denied(lease, { kind: 'technical', reason: HELD_FOR_OWNER, detail: hold })
       const asked = checked.mergedCommit === null ? this.heldByAnOpenQuestion(lease) : null
@@ -257,7 +262,7 @@ export class MergeExecutor {
   private heldInsteadOfAWait(lease: Lease, denial: MergeDenial): MergeDenial {
     if (denial.kind !== 'technical' || !WAIT_REASONS.has(denial.reason) || denial.parkedUntil !== undefined)
       return denial
-    const hold = cardHoldOf(this.parts.db, lease.cardId)
+    const hold = cardHoldOn(this.parts.cards.busOf(this.parts.db), lease.cardId)
     return hold === null ? denial : { kind: 'technical', reason: HELD_FOR_OWNER, detail: hold }
   }
 

@@ -39,7 +39,6 @@ import { cardBodyShaOfCard, LEASED } from '../../core/queue.js'
 import { shadowReading } from '../../core/report.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { ofQueue as tasksOfQueue } from '../../core/tasks-query.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
 import { namesCard } from '../../policy/decisions/decisions.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { GhFailed, PROCESS_GH_PORT } from '../../ports/gh.js'
@@ -51,7 +50,7 @@ import { realIsolationReader } from '../../ports/isolation.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
 import { plannerProcess, REVIEW_PLAN_FLAG } from '../../ports/review-planner.js'
 import { reviewSessionSpawner } from '../../ports/session.js'
-import { busProjections, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, planOfCard, pullRequests, requiredCheckAt, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
+import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, planOfCard, pullRequests, requiredCheckAt, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { BusTailIntake } from './bus-tail-intake.js'
 import { busUnstartedTails, gitReviewPlanner } from './depth-sources.js'
@@ -100,7 +99,7 @@ const BUS_DIR = defaultBusDir()
 const MORSE_JOURNAL = path.join(BUS_DIR, 'morse.jsonl')
 
 function busReviewPlanner(cwd: string, busPath: string): ReviewPlanner {
-  return gitReviewPlanner(cwd, MORSE_JOURNAL, busCardBodies(busPath))
+  return gitReviewPlanner(cwd, MORSE_JOURNAL, cardBodiesAt(busPath))
 }
 
 const PLANNER_REFUSED = 2

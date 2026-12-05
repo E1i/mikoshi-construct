@@ -34,7 +34,6 @@ import { treeReportPath } from '../../core/places.js'
 import { headOf } from '../../core/pr-readings.js'
 import { byKey as taskByKey } from '../../core/tasks-query.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { realIsolationReader } from '../../ports/isolation.js'
@@ -43,7 +42,7 @@ import { promptsDirOf } from '../../ports/prompt-store.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { launchDirOf, restoreReport, savedReportOf, treeHoldsACommit, treePrOfThisBuild, treePrPublisher } from '../../ports/tree-publish.js'
-import { answerParts, cardAllowances, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
+import { answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { answerCandidates } from './answer-candidates.js'
 import { AnswerExecutor } from './answer-executor.js'
@@ -152,7 +151,7 @@ export class AnswerNode extends Node<AnswerStep> {
 
   constructor(private readonly answerParts: AnswerNodeParts) {
     super('answer', { db: answerParts.db, clock: answerParts.clock, session: answerParts.session, mode: answerParts.mode, env: answerParts.env, silentMs: answerParts.silentMs, supply: nodeSupply() })
-    this.executor = new AnswerExecutor({ ...answerParts, cards: this.suppliedCards })
+    this.executor = new AnswerExecutor({ ...answerParts, cards: { ...this.suppliedCards, busOf: cardBusOfTheBus } })
     this.declare(ANSWER_NODE, scopeOf)
   }
 
@@ -263,7 +262,8 @@ async function main(): Promise<number> {
   const cwd = process.cwd()
   const busPath = defaultBusPath()
   const client = clientAdapterOfTheBus()
-  const tools = realAnswererTools(client, busPath)
+  const cardText = cardBodiesAt(busPath)
+  const tools = realAnswererTools(client, busPath, cardText)
   const cwds = clientCwdsOf(client.processes)
   return runAnswerWorker(process.argv.slice(2), {
     busPath,
@@ -271,7 +271,7 @@ async function main(): Promise<number> {
     pushPolicy: tools.pushPolicy,
     liveSession: card => liveSessionIn(card, cwds),
     ownerMerges: () => readFileSync(path.join(cwd, OWNER_MERGES), 'utf8'),
-    cardText: busCardBodies(busPath),
+    cardText,
     session: randomUUID(),
     pause: sleep,
     isolation: realIsolationReader(process.env, cwd, client.processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX }),

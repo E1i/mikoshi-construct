@@ -20,7 +20,7 @@ import { HELD_AT_THE_EXIT, launchCandidates, startableCards } from '../../nodes/
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
 import { HELD_FOR_OWNER } from '../../nodes/merge/merge-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
 
@@ -120,7 +120,7 @@ describe('a hold keeps the launch node', () => {
     const db = busWithCards()
     draftPr(db, PARENT)
 
-    expect(ownerHoldOf(db, PARENT)).toContain('has the draft pull request')
+    expect(ownerHoldOf(db, cardBusOfTheBus(db), PARENT)).toContain('has the draft pull request')
     expect(cardHoldOf(db, PARENT)).toBeNull()
     db.close()
   })

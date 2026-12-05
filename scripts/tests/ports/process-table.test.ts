@@ -209,7 +209,7 @@ describe('the process table is read once per tick by the supervisor', () => {
     expect(snapshotProcesses(machineProcesses()).commandLine(4200)).toBe('sh card-session s-1')
     expect(launchStillRuns({ pgid: spawned, session: 's-2' }, snapshotProcesses(machineProcesses()))).toBe(true)
     expect(chainProcess({ dir: '/shift/lane-1', card_id: 1, parking: 'p', sha: 'a', pid: spawned, leader: spawned, boundary: 0, state: 'running' }, snapshotProcesses(machineProcesses()))).toBe('unknown')
-    expect(realAnswererTools(claudeClient, bus).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
+    expect(realAnswererTools(claudeClient, bus, () => null).children!.started({ actor: 'worker:answer:w1', taskKey: 'answer:1:2:abc', kind: 'answer', tree: null }, 4200)).toBe(true)
     expect(snapshotSessionPorts().pulseOf('s-1')).toBe('4200')
     expect(psPgid(4200)).toBe(4200)
     expect(ShiftCardStarter.prototype.identify(spawned)?.pgid).toBe(spawned)

@@ -15,7 +15,7 @@ import * as tasks from '../../../core/tasks-query.js'
 import { lastEventId } from '../../../core/watermark.js'
 import { answerSourceOf, cardSessionOf, carriedTreeOf, failedChecksOn, openPrOfCard, ownerHoldOf } from '../../../nodes/answer/answer-source.js'
 import { decisionRows, recordDecision } from '../../../policy/decisions/index.js'
-import { busProjections, DECISION_EVENT_READS } from '../../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, DECISION_EVENT_READS } from '../../../supervisor/composition.js'
 import { liveTaskOf } from '../../../window/requests/request.js'
 
 const TS = '2026-11-20T08:00:00.000Z'
@@ -292,7 +292,7 @@ describe('the answer source reads the newest of what stands on the card and its 
     for (const pr of [PR, NEWER_PR])
       db.prepare(`INSERT INTO prs (pr, card_id, base, head, state, ci, draft, event_id) VALUES (?, ?, 'main', ?, 'open', 'green', 1, ?)`).run(pr, CARD, LEASE_HEAD, event)
     expect(openPrOfCard(db, CARD)).toBe(NEWER_PR)
-    expect(ownerHoldOf(db, CARD)).toContain(`#${NEWER_PR},`)
+    expect(ownerHoldOf(db, cardBusOfTheBus(db), CARD)).toContain(`#${NEWER_PR},`)
   })
 
   it('takes the findings of the newest changes review at the lease head, past a later pass and a review of another head', () => {

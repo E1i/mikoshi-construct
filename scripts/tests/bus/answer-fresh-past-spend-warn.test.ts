@@ -57,7 +57,7 @@ function cardWithLastSession(spent: number, home: Home): AnswerRequest {
 }
 
 async function nextAnswerRound(request: AnswerRequest) {
-  const real = realAnswererTools(claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'))
+  const real = realAnswererTools(claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'), () => null)
   const runs: AnswerRun[] = []
   const heads = ['a'.repeat(40), 'e'.repeat(40)]
   const answered = await claudeAnswerer(path.join(path.dirname(request.card.worktree), 'answers'), {

@@ -7,7 +7,7 @@ import { cardReadsOf } from '../../core/card-reads.js'
 import { byId, EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import * as prs from '../../core/pr-readings.js'
 import { startStillOpen } from '../window-session-end.js'
-import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, decisionsInForceAt, holdLayersOf, legacyHistory, ownerHoldOf, PR_OBSERVED, REJECTED, sameDecisionWords, settledCards } from './reach.js'
+import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, cardHoldOf, decisionsInForceAt, draftHoldOf, holdLayersOf, legacyHistory, PR_OBSERVED, REJECTED, sameDecisionWords, settledCards } from './reach.js'
 import { ENDED_CARDS, flagsOf, launchNobodyTookOf, liveTaskOf, messageOf } from './request.js'
 
 export interface PrAsObserved {
@@ -90,7 +90,7 @@ export class RequestContext {
     if (owner)
       return null
     const layers = holdLayersOf(this.db, cardId)
-    const hold = layers.owner === null || layers.takeover !== null ? ownerHoldOf(this.db, cardId) : null
+    const hold = layers.owner === null || layers.takeover !== null ? cardHoldOf(this.db, cardId) ?? draftHoldOf(this.db, cardId) : null
     if (hold !== null)
       return `${hold}; release it before a takeover`
     const task = launchNobodyTookOf(this.db, cardId) === null ? liveTaskOf(this.db, cardId) : null

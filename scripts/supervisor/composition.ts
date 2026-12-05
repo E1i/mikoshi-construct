@@ -17,6 +17,7 @@ import type { PlanOfCard } from '../core/plan-readings.js'
 import type { CandidateRules, Derived, MayRequeue, QueuedTask, QueueSource, RequeueRow } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
+import type { CardBodyReader } from '../intake/parking-reads.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { DriftWatch } from '../nodes/merge/weights-drift.js'
@@ -48,7 +49,7 @@ import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { driftOfRun } from '../ci/weights-law.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { blocksOfCardLine, busCardReads, closeOpenWaitsOfCard } from '../core/bus-readings.js'
+import { blocksOfCardLine, busCardReads, closeOpenWaitsOfCard, readOnlyBusAt } from '../core/bus-readings.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, pathsOutsideTheBody } from '../core/card-bodies.js'
@@ -77,6 +78,7 @@ import * as tasks from '../core/tasks-query.js'
 import { busHeldCards } from '../intake/bus-intake.js'
 import { cardContract } from '../intake/card-contract.js'
 import { BusWeightsRecompute } from '../intake/intake.js'
+import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { answerSource } from '../nodes/answer/answer-candidates.js'
 import { faultedAnswerLift, isFaultedAnswerWaitText } from '../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../nodes/answer/answered-stop-route.js'
@@ -234,8 +236,16 @@ export function busContract(): typeof COMPOSED_BUS_CONTRACT {
   return COMPOSED_BUS_CONTRACT
 }
 
-export function cardTransitions(): CardTransitions {
-  return { appendedOnCard: (db, event) => appendedOnCard(BUS_CONTRACT, db, event) }
+export interface CardTransitionsOfTheBus extends CardTransitions {
+  busOf: (db: DatabaseSync) => CardBus<OwnerWaitNeed>
+}
+
+export function cardBodiesAt(busPath: string): CardBodyReader {
+  return cardBodyReaderOf(readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly))
+}
+
+export function cardTransitions(): CardTransitionsOfTheBus {
+  return { appendedOnCard: (db, event) => appendedOnCard(BUS_CONTRACT, db, event), busOf: cardBusOfTheBus }
 }
 
 export function pullRequests(db: DatabaseSync): readonly PullHead[] {
@@ -496,7 +506,7 @@ export function mergeParts(): MergeParts {
 }
 
 export function answerParts(): AnswerParts {
-  return { rules: candidateRules(), answered: ownerQuestionAnswered, continuations: (db, planned, how) => withDecidedContinuations(db, planned, how, CONTINUATION_READS), windowWho: WINDOW_WHO }
+  return { rules: candidateRules(), answered: ownerQuestionAnswered, continuations: (db, planned, how) => withDecidedContinuations(db, planned, how, CONTINUATION_READS), windowWho: WINDOW_WHO, nobodyHolds: cardBusOfTheBus }
 }
 
 export function updateParts(): UpdateSourceParts {
