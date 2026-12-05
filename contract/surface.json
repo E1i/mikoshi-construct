@@ -2082,8 +2082,10 @@
         "name-only",
         "others",
         "output-type",
+        "size",
         "stdin",
-        "window"
+        "window",
+        "witness"
       ],
       "json": false,
       "unknownFlag": "not read"
@@ -2333,8 +2335,10 @@
         "name-only",
         "others",
         "output-type",
+        "size",
         "stdin",
-        "window"
+        "window",
+        "witness"
       ],
       "json": false,
       "unknownFlag": "not read"
