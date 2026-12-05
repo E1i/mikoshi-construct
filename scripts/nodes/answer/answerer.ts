@@ -753,8 +753,9 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
         throw new WitnessUnselected(left)
       return null
     }
+    const importsUnresolved = (): string | null => unresolvedImportQuestion(card.worktree, tools.pending?.(card) ?? [])
     const publish = async (): Promise<string | null> => {
-      const noPath = await withoutTheNewViolation() ?? await witnessesSelected() ?? unresolvedImportQuestion(card.worktree, tools.pending?.(card) ?? [])
+      const noPath = await withoutTheNewViolation() ?? await witnessesSelected() ?? importsUnresolved()
       if (noPath !== null)
         return noPath
       const gap = pushTree()
@@ -765,8 +766,8 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const owner = ownerAfter(MERGE_STEP)
       if (owner !== null)
         return owner
-      const left = merged === 0 ? pushTree() : gap
-      return left === null ? null : unmergedQuestion(card, left)
+      const left = merged === 0 ? importsUnresolved() ?? pushTree() : gap
+      return left === null || typeof left === 'string' ? left : unmergedQuestion(card, left)
     }
     try {
       const code = await run(invocationOf(resumed ? 'resume' : 'start', prompt), '')

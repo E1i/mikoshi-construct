@@ -62,6 +62,35 @@ describe('answer head imports resolve before the push', () => {
     expect(unresolvedImportQuestion(tree, ['a/changed.ts'])).toBeNull()
   })
 
+  it('an import written inside a single-quoted string is not read', () => {
+    const tree = treeOf({
+      'a/changed.ts': 'const sample = \'import { x } from "./gone.js"\'\nconst other = "import \'./also.js\'"\nexport { other, sample }\n',
+    })
+    expect(unresolvedImportQuestion(tree, ['a/changed.ts'])).toBeNull()
+  })
+
+  it('a nested template literal does not desynchronise the reading of the imports after it', () => {
+    const tree = treeOf({
+      'a/changed.ts': `const x = 1\nconst sample = \`outer \${\`import { y } from './fixture.js'\`} tail \${x}\`\nconst quote = /['"\`]/\nimport { real } from './real-gone.js'\nexport { quote, real, sample }\n`,
+    })
+    const question = unresolvedImportQuestion(tree, ['a/changed.ts'])
+    expect(question).toContain('a/real-gone.js')
+    expect(question).not.toContain('fixture.js')
+  })
+
+  it('an extensionless import of a directory without an index file is named', () => {
+    const tree = treeOf({
+      'a/changed.ts': `import { bare } from './bare'\n`,
+      'a/bare/readme.md': 'no index here\n',
+    })
+    expect(unresolvedImportQuestion(tree, ['a/changed.ts'])).toContain('a/bare')
+  })
+
+  it('a template file is not judged, since its imports resolve only in the project init composes', () => {
+    const tree = treeOf({ 'templates/stacks/x/app/src/app.ts': `import { config } from './config.js'\n` })
+    expect(unresolvedImportQuestion(tree, ['templates/stacks/x/app/src/app.ts'])).toBeNull()
+  })
+
   it('a deleted changed file and a non-code file are skipped', () => {
     const tree = treeOf({ 'a/notes.md': `import { x } from './missing.js'\n` })
     expect(unresolvedImportQuestion(tree, ['a/deleted.ts', 'a/notes.md'])).toBeNull()
