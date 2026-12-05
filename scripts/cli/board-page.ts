@@ -25,7 +25,7 @@ import { fieldCommand } from '../../src/card/witness-fields.js'
 import { CARD_STAGES, latestCardEvents, openTasks } from '../../src/commands/board/bus.js'
 import { DROPPED, droppedLine, goalOf, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
 import { BOARD_BUS, busFacts } from '../../src/commands/board/index.js'
-import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, overheadLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget } from '../../src/commands/board/screens.js'
+import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget } from '../../src/commands/board/screens.js'
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
 import { BANNER, LORE, PLAIN_LORE } from '../../src/ui/lore.js'
 import { currentVersion } from '../../src/version.js'
@@ -376,7 +376,7 @@ function servicesSlot(page: BoardPage): string {
     `<div class="panel-head"><h2 id="h-services">${PLAIN_LORE.boardTabServices}</h2>${servicesMeta(page)}</div>`,
     '<div class="svc-wrap" data-svc-wrap><div class="svc-grid">',
     ...facts.services.filter(service => service.role !== WINDOW_ROLE).map(service => serviceTile(service, page)),
-    ...matrixLines(facts, PLAIN_LORE).map(line => lineTile('matrix', line)).concat(overheadLines(facts, PLAIN_LORE).map(line => lineTile('overhead', line))),
+    ...matrixLines(facts, PLAIN_LORE).map(line => lineTile('matrix', line)),
     '</div></div>',
     mikoStrip(page),
     busPanel({ facts, freshMs: FRESH_MS, snapshot: page.snapshot ?? null, startCommand: pnpmCommand('bus:run') }),

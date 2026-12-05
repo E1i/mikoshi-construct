@@ -1,6 +1,7 @@
 import type { BusFacts, BusPanelFacts, BusSlot } from '../../../src/commands/board/bus.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
 import { BUS_VERSION } from '../../core/bus-version.js'
+import { ledgerSection } from './ledger.js'
 import { escaped } from './session-card.js'
 
 export type Health = 'green' | 'yellow' | 'red'
@@ -228,5 +229,5 @@ export function busPanel(parts: BusPanelParts): string {
   const panel = parts.facts.panel ?? NO_PANEL
   const down = busDown(parts.facts, parts.freshMs)
   const body = down ? downBody(parts, panel) : `<div class="bus-body">${[flowCell(panel, parts.facts.at), familiesCell(panel), healthCell(healthRows(parts, panel)), slotsCell(parts.facts.slots), recentCell(panel)].join('')}</div>`
-  return `<div class="bus-panel bevel"${down ? ' data-down' : ''} role="region" aria-label="bus">${header(parts, panel, down)}${body}</div>`
+  return `<div class="bus-panel bevel"${down ? ' data-down' : ''} role="region" aria-label="bus">${header(parts, panel, down)}${body}</div>${ledgerSection(parts.facts)}`
 }
