@@ -1,8 +1,14 @@
 import type { Graph } from '../../ci/layers.js'
 import type { LayerMap } from '../../core/layer-map.js'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { narrowRun } from '../../ci/layers.js'
-import { budgetOf, budgetPlan, readTestWeights, SIZE_BUDGET_SECONDS, SIZE_FLAG, UNSIZED_BUDGET_SECONDS, windowCardOf, windowPlan, WITNESS_FLAG } from '../../ci/select.js'
+import { budgetLine, budgetOf, budgetPlan, readTestWeights, SIZE_BUDGET_SECONDS, SIZE_FLAG, UNSIZED_BUDGET_SECONDS, windowCardOf, windowPlan, WITNESS_FLAG } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
 
 interface Round { card: number, commit: string, changed: string[], witnesses: string[] }
@@ -81,5 +87,47 @@ describe('the window gate is sized from the card the window names', () => {
     expect(card).toEqual({ witnesses: round.witnesses })
     expect(windowPlan(run, round.changed, graph, card, WEIGHTS, MAP).budget.limit).toBe(UNSIZED_BUDGET_SECONDS)
     expect(() => windowCardOf(['--window', SIZE_FLAG, 'XL'])).toThrow(/XL is not a card size/)
+  })
+
+  it('the last --size the window passes is the size of the card', () => {
+    expect(windowCardOf(['--window', SIZE_FLAG, 'S', SIZE_FLAG, 'M']).size).toBe('M')
+    expect(windowCardOf(['--window', SIZE_FLAG, 'M', SIZE_FLAG, 'XS']).size).toBe('XS')
+  })
+
+  it('every --witness the window passes is a witness of the card, in order', () => {
+    const witnesses = [round.witnesses[0]!, TODAYS_ROUNDS[0]!.witnesses[0]!, TODAYS_ROUNDS[2]!.witnesses[0]!]
+    expect(windowCardOf(['--window', ...witnesses.flatMap(test => [WITNESS_FLAG, test])])).toEqual({ witnesses })
+  })
+})
+
+const SELECT_ENTRY = fileURLToPath(new URL('../../ci/select.ts', import.meta.url))
+const BASE_SHA = '0123456789abcdef0123456789abcdef01234567'
+
+function fakeBin(dir: string, name: string, body: string): void {
+  const file = path.join(dir, name)
+  writeFileSync(file, `#!/bin/sh\n${body}\n`)
+  chmodSync(file, 0o755)
+}
+
+function windowGateOutput(args: readonly string[]): string {
+  const bin = mkdtempSync(path.join(tmpdir(), 'window-gate-bin-'))
+  try {
+    fakeBin(bin, 'git', `shift 2\ncase "$1" in\n  diff|ls-files) ;;\n  *) echo ${BASE_SHA} ;;\nesac\nexit 0`)
+    fakeBin(bin, 'gh', `echo '[]'`)
+    const run = spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), SELECT_ENTRY, '--window', ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` } })
+    expect(run.stderr).toBe('')
+    expect(run.status).toBe(0)
+    return run.stdout
+  }
+  finally {
+    rmSync(bin, { recursive: true, force: true })
+  }
+}
+
+describe('the --window CLI passes its arguments into the plan', () => {
+  it('a window gate run with --size M prints the M budget, not the unsized one', () => {
+    const output = windowGateOutput([SIZE_FLAG, 'M'])
+    expect(output).toContain(budgetLine('window', { trimmed: [], seconds: 0, limit: SIZE_BUDGET_SECONDS.M!, size: 'M' }))
+    expect(output).not.toContain(budgetLine('window', { trimmed: [], seconds: 0, limit: UNSIZED_BUDGET_SECONDS }))
   })
 })
