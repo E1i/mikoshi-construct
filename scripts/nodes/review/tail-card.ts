@@ -167,14 +167,12 @@ export interface LimitWait {
   lift: { on: Array<'decision' | 'amend' | 'pr-merged'> }
 }
 
-const ROUTED_AT_THE_LIMIT: ReadonlySet<string> = new Set(['recut', 'parked'])
-
 export function limitChoiceLine(cardId: number, pr: number, line: string): string {
   return `${line} Card #${cardId} waits for the owner on PR #${pr}: ${LIMIT_CHOICES.join(' / ')} — merge the PR as it stands, cut the card into slices, or stop it. Answer with ${OWNER_ANSWER_COMMAND} #${cardId} "<${LIMIT_CHOICES.join('|')}>".`
 }
 
-export function limitWaitOf(stop: LimitStop, outcome: { kind: string } | null): LimitWait | null {
-  if (outcome !== null && ROUTED_AT_THE_LIMIT.has(outcome.kind))
+export function limitWaitOf(stop: LimitStop, recutOutcome: { kind: string } | null): LimitWait | null {
+  if (recutOutcome !== null)
     return null
   return { need: 'decision', text: limitChoiceLine(stop.cardId, stop.pr, stop.line), card: stop.cardId, pr: stop.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }
 }

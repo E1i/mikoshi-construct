@@ -88,8 +88,14 @@ interface FixtureOptions {
   latestOnGitHub?: GhResponse
   recutThrows?: boolean
   noRecut?: boolean
+  recutAs?: RecutOutcome
   patch?: GitHubPut
 }
+
+const ROUTED_OUTCOMES: RecutOutcome[] = [
+  { kind: 'recut', pr: PR + 1, cards: [CARD], carrier: CARD },
+  { kind: 'parked', pr: PR, card: CARD },
+]
 
 function fixture(text: string, options: FixtureOptions = {}): Fixture {
   const bench = liveBench()
@@ -110,7 +116,7 @@ function fixture(text: string, options: FixtureOptions = {}): Fixture {
     : { recut: { recut: (at) => {
         if (options.recutThrows === true)
           throw new Error('database is locked')
-        const outcome = recutter.recut(at)
+        const outcome = options.recutAs ?? recutter.recut(at)
         outcomes.push(outcome)
         return outcome
       } } }) })
@@ -445,6 +451,28 @@ describe('the re-cut of a pull request at the review round limit', () => {
     await reviewHead(fixed, HEADS[1]!)
 
     expect(ownerWaits(fixed.bench.db)).toEqual([limitChoiceLine(CARD, PR, repeatStopLine(PR))])
+  })
+
+  it('a re-cut that ends in its own owner wait leaves exactly one open wait, and it offers merge, slices or stop', async () => {
+    const fixed = fixture(cardText({ decision: 'owner' }), { decision: 'owner' })
+    fixed.reviewer.findings = [NARROW_FINDING]
+    await reviewToTheLimit(fixed)
+
+    expect(fixed.outcomes).toEqual([expect.objectContaining({ kind: 'owner_wait', pr: PR })])
+    const waits = ownerWaits(fixed.bench.db)
+    expect(waits).toHaveLength(1)
+    for (const choice of LIMIT_CHOICES)
+      expect(waits[0]).toContain(choice)
+    expect(waits[0]).toContain(`#${CARD} "<${LIMIT_CHOICES.join('|')}>"`)
+  })
+
+  it.each(ROUTED_OUTCOMES)('a re-cut that routes the PR ($kind) opens no owner wait at review time', async (outcome) => {
+    const fixed = fixture(cardText(), { recutAs: outcome })
+    fixed.reviewer.findings = [NARROW_FINDING]
+    await reviewToTheLimit(fixed)
+
+    expect(fixed.outcomes.map(each => each.kind)).toEqual([outcome.kind])
+    expect(ownerWaits(fixed.bench.db)).toEqual([])
   })
 
   it('a re-cut that ended in its own owner wait or a new PR gets no second wait from the queue', async () => {
