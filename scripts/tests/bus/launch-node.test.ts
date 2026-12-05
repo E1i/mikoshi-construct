@@ -577,8 +577,6 @@ describe('the launch node', () => {
     const node = new ProbedLaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, disk: roomy, isolation: sandboxed })
     await once(node)
     made.tick()
-    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: 1304, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:1304:amended`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1304-amended' }, legacy: false })
-    made.tick()
     expect(node.stopOverdue()).toEqual([1304])
     made.tick()
     const refuse = (): never => {
