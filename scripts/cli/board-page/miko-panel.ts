@@ -9,6 +9,38 @@ export interface MikoWords {
   role: string
   name: string
   plainTitle: string
+  tree: MikoTreeLore
+}
+
+export interface MikoTreeLore {
+  where: string
+  window: string
+  shard: string
+  ctx: string
+  spent: string
+  skills: string
+  task: string
+  crawlers: string
+  handoff: string
+  tokens: (count: string) => string
+  ends: string
+  left: (span: string) => string
+  noHandoff: string
+  noShard: string
+  noShardLine: string
+  noSkills: string
+  liveCrawlers: (count: number) => string
+  flatlined: string
+}
+
+export interface MikoShard {
+  scope: string
+  until: string
+}
+
+export interface MikoGauges {
+  ctx: string
+  spent: string
 }
 
 export interface MikoCrawler {
@@ -25,6 +57,8 @@ export interface MikoPresence {
   core: number | null
   status: string | null
   handoffBytes: number | null
+  handoffTokens: number | null
+  shard: MikoShard | null
   skills: readonly string[]
   crawlers: readonly MikoCrawler[]
 }
@@ -51,7 +85,7 @@ export interface DaemonsReading {
 
 export interface MikoPanelParts<Window = unknown> {
   windows: readonly Window[]
-  bars: (service: Window) => string
+  bars: (service: Window) => MikoGauges
   presence: MikoPresence
   now: string
   words: MikoWords
@@ -92,11 +126,6 @@ export function mikoMode(root: string, exists: (file: string) => boolean, home: 
 
 export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home)): MikoBay {
   return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(daemonCatalog(root, DISK_CATALOG, home), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore }
-}
-
-function modeLine(mode: MikoMode, lore: DaemonWords): string {
-  const chip = mode.hijacked ? `<span class="mode-chip">${escaped(lore.boardMikoChip)}</span>` : ''
-  return `<div class="svc-line miko-where">${chip}<span>${escaped(lore.boardMikoWhere(mode.hijacked, mode.path))}</span></div>`
 }
 
 function runs(daemon: Daemon): boolean {
@@ -155,85 +184,151 @@ export function daemonsCell(reading: DaemonsReading, lore: DaemonWords): string 
   return `<div class="miko-daemons dtree bevel"><details open>${daemonsHead(daemons, lore)}${body}</details></div>`
 }
 
-const CRAWLERS_HEAD = 'CRAWLERS'
-const FLATLINED = 'FLATLINED'
-const SIGNAL_LOST = 'NO ACTIVE CRAWLERS · SIGNAL LOST'
-const SKILLS_HEAD = 'SKILLS'
 const KILOBYTE = 1_024
+const THOUSAND = 1_000
+const MINUTES_PER_HOUR = 60
+const MINUTE_MS = 60_000
+const CLOCK_WIDTH = 2
 const CRAWLER_NUMBER_WIDTH = 2
 const PART_JOIN = ' · '
+const SCOPE_JOIN = /\s*\+\s*/g
+export const MIKO_ROOT_TREE = 'miko'
+export const MIKO_CRAWLERS_TREE = 'miko-crawlers'
 
 export function handoffSize(bytes: number): string {
   return bytes < KILOBYTE ? `${bytes} B` : `${Number((bytes / KILOBYTE).toFixed(1))} KB`
+}
+
+export function tokenCount(tokens: number): string {
+  return tokens < THOUSAND ? String(tokens) : `${Number((tokens / THOUSAND).toFixed(1))}k`
+}
+
+export class HandoffTokens {
+  private last: { file: string, mtimeMs: number, tokens: number } | null = null
+
+  constructor(private readonly count: (text: string) => number) {}
+
+  counted<Handoff extends { file: string, text: string | null, mtimeMs?: number | null }>(handoff: Handoff): Handoff & { tokens: number | null } {
+    const { file, text, mtimeMs } = handoff
+    if (text === null || mtimeMs == null)
+      return { ...handoff, tokens: null }
+    if (this.last === null || this.last.file !== file || this.last.mtimeMs !== mtimeMs)
+      this.last = { file, mtimeMs, tokens: this.count(text) }
+    return { ...handoff, tokens: this.last.tokens }
+  }
+}
+
+function clock(stamp: string): string {
+  const at = new Date(stamp)
+  return [at.getHours(), at.getMinutes()].map(part => String(part).padStart(CLOCK_WIDTH, '0')).join(':')
+}
+
+export function spanLeft(until: string, now: string): string {
+  const minutes = Math.max(0, Math.ceil((Date.parse(until) - Date.parse(now)) / MINUTE_MS))
+  const [hours, rest] = [Math.floor(minutes / MINUTES_PER_HOUR), minutes % MINUTES_PER_HOUR]
+  return hours === 0 ? `${rest}m` : `${hours}h ${rest}m`
 }
 
 function joined(parts: readonly (string | null)[]): string {
   return parts.filter(part => part !== null).join(PART_JOIN)
 }
 
-function mikoTitle(words: MikoWords, model: string | null, hint: string): string {
-  return `<div class="svc-top"${words.plainTitle}><span class="svc-kind">${words.role}</span><span class="lore">${words.name}</span>${model === null ? '' : `<span class="miko-model">(${escaped(model)})</span>`}${hint}</div>`
+function leaf(body: string): string {
+  return `<li>${body}</li>`
 }
 
-export function windowLine(presence: MikoPresence): string {
-  const line = joined([
-    presence.core === null ? null : `window v${presence.core}`,
-    presence.status === null ? null : `status [${presence.status}]`,
-    presence.handoffBytes === null ? null : `handoff ${handoffSize(presence.handoffBytes)}`,
-  ])
-  return line === '' ? '' : `<div class="svc-line miko-window">${escaped(line)}</div>`
+function row(key: string, value: string): string {
+  return leaf(`<div class="row"><span class="k">${escaped(key)}</span>${value}</div>`)
 }
 
-function skillsRow(skills: readonly string[]): string {
-  if (skills.length === 0)
+function tree(key: string, open: boolean, summary: string, children: readonly string[], summaryAttributes = ''): string {
+  return `<details${open ? ' open' : ''} data-tree="${escaped(key)}"><summary${summaryAttributes}>${summary}</summary><ul>${children.join('')}</ul></details>`
+}
+
+const dim = (text: string): string => `<span class="d">${escaped(text)}</span>`
+
+function handoffValue(presence: MikoPresence, words: MikoTreeLore): string {
+  if (presence.handoffBytes === null)
+    return `<span class="none-chip">${escaped(words.noHandoff)}</span>`
+  const tokens = presence.handoffTokens === null ? '' : ` ${dim('/')} <span class="tok">${escaped(words.tokens(tokenCount(presence.handoffTokens)))}</span>`
+  return `${dim('[')}${escaped(handoffSize(presence.handoffBytes))}${tokens}${dim(']')}`
+}
+
+export function windowRow(presence: MikoPresence, words: MikoTreeLore): string {
+  const version = presence.core === null ? '' : `<span class="ver">v${presence.core}</span> `
+  const status = presence.status === null ? '' : `<span class="st-chip">${escaped(presence.status)}</span> `
+  return row(words.window, `<span>${version}${status}${dim(`${PART_JOIN.trimStart()}${words.handoff}`)} ${handoffValue(presence, words)}</span>`)
+}
+
+export function shardRow(shard: MikoShard | null, now: string, words: MikoTreeLore): string {
+  if (shard === null)
+    return row(words.shard, `<span><span class="none-chip">${escaped(words.noShard)}</span> ${dim(`${PART_JOIN.trimStart()}${words.noShardLine}`)}</span>`)
+  const scope = shard.scope.replace(SCOPE_JOIN, ' + ')
+  return row(words.shard, `<span><span class="scope-chip">${escaped(scope)}</span> ${dim(`${PART_JOIN.trimStart()}${words.ends}`)} <b>${clock(shard.until)}</b> ${dim(`${PART_JOIN.trimStart()}${words.left(spanLeft(shard.until, now))}`)}</span>`)
+}
+
+function skillsRow(skills: readonly string[], words: MikoTreeLore): string {
+  const value = skills.length === 0
+    ? `<span class="none">${escaped(words.noSkills)}</span>`
+    : `<span class="miko-skills">${skills.map(skill => `<span class="miko-skill">${escaped(skill)}</span>`).join('')}</span>`
+  return row(words.skills, value)
+}
+
+function gaugeRows(gauges: MikoGauges | null, words: MikoTreeLore): string {
+  if (gauges === null)
     return ''
-  return `<div class="miko-skills"><span class="miko-skills-head">${SKILLS_HEAD}</span>${skills.map(skill => `<span class="miko-skill">${escaped(skill)}</span>`).join('')}</div>`
+  return [gauges.ctx === '' ? '' : row(words.ctx, gauges.ctx), gauges.spent === '' ? '' : row(words.spent, gauges.spent)].join('')
 }
 
-function mikoSelf<Window>(service: Window, parts: MikoPanelParts<Window>, first: boolean): string {
-  return [
-    '<div class="miko-self">',
-    mikoTitle(parts.words, first ? parts.presence.model : null, first ? parts.hint : ''),
-    first && parts.bay !== undefined ? modeLine(parts.bay.mode, parts.bay.lore) : '',
-    first ? windowLine(parts.presence) : '',
-    first ? skillsRow(parts.presence.skills) : '',
-    parts.bars(service),
-    '</div>',
-  ].join('')
-}
-
-function mikoLeft<Window>(parts: MikoPanelParts<Window>): string {
-  if (parts.windows.length > 0)
-    return parts.windows.map((service, index) => mikoSelf(service, parts, index === 0)).join('')
-  const where = parts.bay === undefined ? '' : modeLine(parts.bay.mode, parts.bay.lore)
-  return `<div class="miko-self">${mikoTitle(parts.words, null, '')}${where}${parts.idle === null ? '' : `<div class="svc-line">${escaped(parts.idle)}</div>`}</div>`
-}
-
-export function crawlerRow(crawler: MikoCrawler, index: number, now: string): string {
+export function crawlerRow(crawler: MikoCrawler, index: number, now: string, words: MikoTreeLore): string {
   const number = String(index + 1).padStart(CRAWLER_NUMBER_WIDTH, '0')
-  const what = joined([crawler.description, crawler.startedAt === null ? null : `${minutesBetween(crawler.startedAt, now)} min`])
-  const use = joined([crawler.context === null ? null : `CTX ${compact(crawler.context)}`, crawler.spent === null ? null : `SPENT ${compact(crawler.spent)}`])
-  return [
-    `<li class="miko-crawler" data-state="${escaped(crawler.state.toLowerCase())}">`,
-    `<div class="crawler-top"><span class="crawler-name">${escaped(`CRAWLER #${number} · ${crawler.kind}`)}</span><span class="crawler-chip">${escaped(crawler.state)}</span></div>`,
-    what === '' ? '' : `<div class="crawler-what">${escaped(what)}</div>`,
-    use === '' ? '' : `<div class="crawler-use">${escaped(use)}</div>`,
-    '</li>',
-  ].join('')
+  const minutes = crawler.startedAt === null ? null : `${minutesBetween(crawler.startedAt, now)} min`
+  const task = joined([crawler.description, minutes])
+  const summary = `<span><b>#${number}</b>${escaped(`${PART_JOIN}${crawler.kind}`)}</span><span class="chipd" data-state="${escaped(crawler.state.toLowerCase())}">${escaped(crawler.state)}</span>${minutes === null ? '' : dim(minutes)}`
+  const children = [
+    task === '' ? '' : row(words.task, `<span>${escaped(task)}</span>`),
+    crawler.context === null ? '' : row(words.ctx, dim(compact(crawler.context))),
+    crawler.spent === null ? '' : row(words.spent, dim(compact(crawler.spent))),
+  ].filter(child => child !== '')
+  return leaf(children.length === 0 ? `<div class="flat">${summary}</div>` : tree(`${MIKO_CRAWLERS_TREE}-${number}`, false, summary, children))
 }
 
-export function crawlersCell(crawlers: readonly MikoCrawler[], now: string): string {
+export function crawlersBranch(crawlers: readonly MikoCrawler[], now: string, words: MikoTreeLore): string {
   const live = crawlers.length
-  const head = `<div class="crawlers-head"><span class="crawlers-title">${CRAWLERS_HEAD}</span><span class="crawlers-live"${live > 0 ? ' data-live' : ''}>LIVE · ${live}</span></div>`
-  const body = live === 0
-    ? `<div class="crawlers-flatline"><span class="flatline-stamp">${FLATLINED}</span><span class="flatline-line">${SIGNAL_LOST}</span></div>`
-    : `<ul class="miko-crawler-rows">${crawlers.map((crawler, index) => crawlerRow(crawler, index, now)).join('')}</ul>`
-  return `<div class="miko-crawlers"${live === 0 ? ' data-flatlined' : ''}>${head}${body}</div>`
+  const head = `<span class="head-c">${escaped(words.crawlers)}</span><span class="crawlers-live"${live > 0 ? ' data-live' : ''}>${escaped(words.liveCrawlers(live))}</span>`
+  if (live === 0)
+    return leaf(`<div class="flat">${head}<span class="flatline-stamp">${escaped(words.flatlined)}</span></div>`)
+  return leaf(tree(MIKO_CRAWLERS_TREE, true, head, crawlers.map((crawler, index) => crawlerRow(crawler, index, now, words))))
+}
+
+function rootSummary<Window>(parts: MikoPanelParts<Window>, live: boolean): string {
+  const { words, bay } = parts
+  const model = live && parts.presence.model !== null ? `<span class="miko-model">(${escaped(parts.presence.model)})</span>` : ''
+  const chip = bay?.mode.hijacked === true ? `<span class="mode-chip">${escaped(bay.lore.boardMikoChip)}</span>` : ''
+  return `<span class="svc-kind">${words.role}</span><span class="lore">${words.name}</span>${model}${chip}${live ? parts.hint : ''}`
+}
+
+function mikoTree<Window>(parts: MikoPanelParts<Window>): string {
+  const { presence, bay } = parts
+  const lore = parts.words.tree
+  const first = parts.windows[0]
+  const where = bay === undefined ? '' : row(lore.where, `<span>${escaped(bay.lore.boardMikoWhere(bay.mode.hijacked, bay.mode.path))}</span>`)
+  const idle = first === undefined && parts.idle !== null ? leaf(`<div class="svc-line">${escaped(parts.idle)}</div>`) : ''
+  const children = [
+    where,
+    idle,
+    windowRow(presence, lore),
+    shardRow(presence.shard, parts.now, lore),
+    gaugeRows(first === undefined ? null : parts.bars(first), lore),
+    skillsRow(presence.skills, lore),
+    crawlersBranch(presence.crawlers, parts.now, lore),
+  ]
+  return `<div class="mtree miko-tree">${tree(MIKO_ROOT_TREE, true, rootSummary(parts, first !== undefined), children, ` class="root-sum"${parts.words.plainTitle}`)}</div>`
 }
 
 export function mikoPanel<Window>(parts: MikoPanelParts<Window>): string {
   const { bay } = parts
   const mode = bay === undefined ? '' : ` data-mode="${bay.mode.hijacked ? 'hijack' : 'init'}"`
   const daemons = bay === undefined ? '' : daemonsCell(bay.daemons, bay.lore)
-  return `<div class="svc bevel" data-role="window"${parts.opener}${mode} data-strip>${mikoLeft(parts)}${crawlersCell(parts.presence.crawlers, parts.now)}${daemons}</div>`
+  return `<div class="svc bevel" data-role="window"${parts.opener}${mode} data-strip>${mikoTree(parts)}${daemons}</div>`
 }
