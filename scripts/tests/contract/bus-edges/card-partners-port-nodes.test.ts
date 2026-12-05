@@ -19,6 +19,10 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/nodes/review/review-worker.ts': ['scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/sqlite.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
 }
 const NODES_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
+const DB_FORMS_CUT_TO_THE_CLI_AND_INTAKE_SLICE: Readonly<Record<string, readonly string[]>> = {
+  'scripts/nodes/launch/launch-candidates.ts': ['cardHoldOf', 'pathsStillOutside'],
+  'scripts/nodes/launch/launch-worker.ts': ['cardHoldOf'],
+}
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
   'scripts/core/card-hold.ts': ['pathsStillOutside', 'outsideTouchesStops', 'holdLayersOf', 'withdrawQueuedTasksOfHeldCard', 'withdrawLaunchTasksOfHeldCards', 'answersWithdrawnByAClosedHold', 'releaseHoldAndQueueAgain', 'liftableHolds', 'holdThatStays', 'ownerHoldGround', 'cardHoldOf', 'queueAgain'],
   'scripts/core/cards-nobody-holds.ts': ['cardsNobodyHolds'],
@@ -130,7 +134,7 @@ describe('the nodes importers pass the bus port bound at a node root into the ca
       const source = textOf(file)
       return { file, dbForms: dbFormsImported(file, source), onABareDb: partnerCalls(file, source).filter(call => call.bareDb).map(call => call.name), busCore: busImportsOf(file, source, owned) }
     })
-    expect(readings).toEqual(NODES_IMPORTERS.map(file => ({ file, dbForms: [], onABareDb: [], busCore: BUS_IMPORTS_HELD_BEFORE_THE_PORT[file] })))
+    expect(readings).toEqual(NODES_IMPORTERS.map(file => ({ file, dbForms: DB_FORMS_CUT_TO_THE_CLI_AND_INTAKE_SLICE[file] ?? [], onABareDb: [], busCore: BUS_IMPORTS_HELD_BEFORE_THE_PORT[file] })))
     expect(NODES_IMPORTERS.flatMap(file => partnerCalls(file, textOf(file))).length).toBeGreaterThan(0)
   })
 })
