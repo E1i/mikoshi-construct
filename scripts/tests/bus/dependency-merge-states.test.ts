@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_MOVED, CARD_VERIFIED, REVIEW_RECORDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_MOVED, CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
 import { completeTask, failTask, leaseNext, leaseQueued } from '../../core/lease.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
@@ -150,6 +150,46 @@ describe('the merged cards the composition passes', () => {
     expect(answerCandidates(bench.db, now(bench), mergedByTheComposition).filter(task => task.cardId === CARD).map(task => task.head)).toEqual([OLD_HEAD])
     expect(unmergedDependenciesOf(bench.db, [DEPENDENCY], CARD)).toEqual([])
     expect(unmergedDependenciesOf(bench.db, [], CARD)).toEqual([DEPENDENCY])
+  })
+})
+
+const CLOSED_DEPENDENCY_PR = 2226
+
+function closedBeforeTheHead(merged: boolean, card = DEPENDENCY): MergeBench {
+  const bench = newBench()
+  appendEvent(bench.db, { ts: now(bench), type: PR_CLOSED, actor: 'netwatch', cardId: card, pr: CLOSED_DEPENDENCY_PR, head: null, dedupeKey: `${PR_CLOSED}:${CLOSED_DEPENDENCY_PR}:${card}`, payload: { merged }, legacy: false })
+  bench.gitHub.open({ number: PR, head: OLD_HEAD, mergeable_state: 'blocked', review: 'failure' })
+  admitted(bench, [DEPENDENCY], 'admission-1')
+  settle(bench)
+  return bench
+}
+
+function answersWithNoMergedCardsRead(bench: MergeBench): (string | undefined)[] {
+  const parts = answerParts()
+  const noMergedCards = { ...parts, rules: { ...parts.rules, mergedCards: () => [] } }
+  return answerCandidates(bench.db, now(bench), noMergedCards).filter(task => task.cardId === CARD).map(task => task.head)
+}
+
+describe('a dependency merged by pr.closed alone', () => {
+  it('a dependency closed merged by pr.closed alone does not hold the answer', () => {
+    const bench = closedBeforeTheHead(true)
+
+    expect(unmergedDependenciesOf(bench.db, [], CARD)).toEqual([])
+    expect(answersWithNoMergedCardsRead(bench)).toEqual([OLD_HEAD])
+  })
+
+  it('a dependency closed without a merge still holds the answer', () => {
+    const bench = closedBeforeTheHead(false)
+
+    expect(unmergedDependenciesOf(bench.db, [], CARD)).toEqual([DEPENDENCY])
+    expect(answersWithNoMergedCardsRead(bench)).toEqual([])
+  })
+
+  it('a pr.closed merged on another card does not count for the dependency', () => {
+    const bench = closedBeforeTheHead(true, OTHER_DEPENDENCY)
+
+    expect(unmergedDependenciesOf(bench.db, [], CARD)).toEqual([DEPENDENCY])
+    expect(answersWithNoMergedCardsRead(bench)).toEqual([])
   })
 })
 

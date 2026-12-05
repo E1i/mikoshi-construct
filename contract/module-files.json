@@ -868,7 +868,6 @@
     "scripts/tests/core/card-reads.test.ts",
     "scripts/tests/core/core-runs-no-git.test.ts",
     "scripts/tests/core/dead-code-cleanup.test.ts",
-    "scripts/tests/core/dependency-merged-by-pr-closed.test.ts",
     "scripts/tests/core/events.test.ts",
     "scripts/tests/core/factory-paths-follow.test.ts",
     "scripts/tests/core/factory-paths.test.ts",
