@@ -27,11 +27,14 @@ afterEach(() => {
 
 interface Amend { repo: string, file: string, parking: string, admitted: string }
 
-function bodyWith(witness: string): string {
-  return `card: ${LINE}\nbranch: feat/card-${CARD}\ntouches: src/board/**\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nWitnesses:\n- ${witness}\n`
+const SECOND_ACCEPTANCE = '`pnpm exec vitest run scripts/tests/a.test.ts -t \'the other change\'` exits 0; red on main'
+const SECOND_INVARIANT = '`pnpm exec vitest run scripts/tests/a.test.ts -t \'the other change\'` exits 0'
+
+function bodyWith(...witnesses: string[]): string {
+  return `card: ${LINE}\nbranch: feat/card-${CARD}\ntouches: src/board/**\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nWitnesses:\n${witnesses.map(witness => `- ${witness}\n`).join('')}`
 }
 
-function amendThatLowersTheWitness(): Amend {
+function amendThatLowersTheWitness(admittedWith: readonly string[] = [ACCEPTANCE], amendedTo: readonly string[] = [INVARIANT]): Amend {
   const root = mkdtempSync(path.join(tmpdir(), 'downgrade-answer-acts-'))
   roots.push(root)
   const repo = path.join(root, 'repo')
@@ -42,19 +45,19 @@ function amendThatLowersTheWitness(): Amend {
   const parking = path.join(root, 'parking')
   mkdirSync(parking)
   const file = path.join(parking, `${CARD}.md`)
-  writeFileSync(file, bodyWith(ACCEPTANCE))
+  writeFileSync(file, bodyWith(...admittedWith))
   const first = runAdmit({ file, dir: repo, dryRun: false, autoConfirm: true, parkingRoot: parking }, () => NOW)
   if (first.status !== 'admitted')
     throw new Error(`the first admit is ${first.status}`)
   const admitted = first.card.text
-  writeFileSync(file, bodyWith(INVARIANT))
+  writeFileSync(file, bodyWith(...amendedTo))
   return { repo, file, parking, admitted }
 }
 
 const ASKED = `разрешить понижение свидетеля #${CARD} W1`
 const WAIT = 'W16590802'
 const CONSENTING = [OWNER_PROSE, 'да', 'Да, можно', 'go ahead']
-const NOT_CONSENTING = ['нет', 'never', 'reject', 'отказ', 'против', 'no, keep the witness', 'да, но не сейчас', 'yes, but wait for #2494', 'да, только W1', 'обсудим', 'ок, W1 остаётся', 'да, сохранить W1', 'ok, decline', 'accept nothing', 'yes, W1 stays as it is', 'Fine, W1 is the launch-node test now.', 'W1 = the two launch-node tests; e2e is its own card']
+const NOT_CONSENTING = ['нет', 'never', 'reject', 'отказ', 'против', 'no, keep the witness', 'да, но не сейчас', 'yes, but wait for #2494', 'да, только W1', 'обсудим', 'ок, W1 остаётся', 'да, сохранить W1', 'ok, decline', 'accept nothing', 'yes, W1 stays as it is', 'Fine, W1 is the launch-node test now.', 'W1 = the two launch-node tests; e2e is its own card', `take W1 of #1${CARD}`, `take AW1 of #${CARD}`, `take W1 of A#${CARD}`]
 
 function answered(asked: string, words: string): string {
   return ownerAnswerOnADowngrade(WAIT, [asked], words).words
@@ -94,6 +97,13 @@ describe('construct intake --admit takes the owner answer recorded on a downgrad
     const both = ownerAnswerOnADowngrade(WAIT, [ASKED, `разрешить понижение свидетеля #${CARD} W2`], `take the launch-node test as W1 of #${CARD}`)
     expect(both).toMatchObject({ allowed: [ASKED], kept: [`разрешить понижение свидетеля #${CARD} W2`] })
     expect(admitWith(amendThatLowersTheWitness(), [both.words]).result.status).not.toBe('ownerWait')
+  })
+
+  it('an answer that allows W1 and keeps W2 does not let through an amend that lowers W2', () => {
+    const both = ownerAnswerOnADowngrade(WAIT, [ASKED, `разрешить понижение свидетеля #${CARD} W2`], `take the launch-node test as W1 of #${CARD}`)
+    const lowersW2 = amendThatLowersTheWitness([ACCEPTANCE, SECOND_ACCEPTANCE], [ACCEPTANCE, SECOND_INVARIANT])
+    expect(admitWith(lowersW2, []).result).toMatchObject({ status: 'ownerWait', downgrades: [SECOND_ACCEPTANCE] })
+    expect(admitWith(lowersW2, [both.words]).result.status).toBe('ownerWait')
   })
 
   it('a no to another witness does not hide this downgrade: it is asked', () => {

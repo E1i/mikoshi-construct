@@ -57,9 +57,9 @@ function downgradeWait(at: Room, witnesses: readonly string[] = [WITNESS], admit
   appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_WAITING, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${WITNESS_DOWNGRADE}:${CARD}:${bodySha}`, payload: { reason: WITNESS_DOWNGRADE, witnesses, actions, bodySha }, legacy: false })
   reduce(at.bench.db, 'pending', busProjections())
   const waiting = events(at.bench.db, { types: [CARD_WAITING], card: CARD }).find(event => event.data?.bodySha === bodySha)
-  const [open] = openWaitsOfCard(at.bench.db, CARD)
-  expect(open?.id).toBe(downgradeWaitId(waiting!.id))
-  return open!.id
+  const id = downgradeWaitId(waiting!.id)
+  expect(openWaitsOfCard(at.bench.db, CARD).map(open => open.id)).toContain(id)
+  return id
 }
 
 function decisionWait(at: Room): string {
@@ -201,6 +201,21 @@ describe('an owner answer to a witness-downgrade wait', () => {
 
     expect(answer(at, 'да').kind).toBe('done')
 
+    expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(true)
+    expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(false)
+  })
+
+  it('an answer to the second of two open downgrade waits of the card reads the witness that wait asked', () => {
+    const at = room()
+    const first = downgradeWait(at, [WITNESS], BOTH_ADMITTED, 'first-body')
+    const second = downgradeWait(at, [OTHER_WITNESS], BOTH_ADMITTED, 'second-body')
+    expect(openWaitsOfCard(at.bench.db, CARD).map(open => open.id)).toEqual(expect.arrayContaining([first, second]))
+
+    const outcome = ownerCloses(at, second, 'да')
+
+    expect(outcome.kind).toBe('done')
+    expect(outcome.detail).toContain(`read as allowing ${downgradeAction(CARD, OTHER_WITNESS, BOTH_ADMITTED)}`)
+    expect(stateOf(at, first)).toBe('open')
     expect(allowed(at, [OTHER_WITNESS], BOTH_ADMITTED)).toBe(true)
     expect(allowed(at, [WITNESS], BOTH_ADMITTED)).toBe(false)
   })
