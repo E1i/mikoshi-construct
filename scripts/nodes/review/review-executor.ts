@@ -10,6 +10,7 @@ import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { CardDiffSource, Carried } from './carried-verdict.js'
 import type { TestSource } from './depth-sources.js'
+import type { LimitWait } from './limit-choice.js'
 import type { RecutOutcome, RoundLimitAt, RoundLimitRecut } from './pr-close.js'
 import type { ReachSource } from './reachability.js'
 import type { Denial, VerdictWord } from './record-verdict.js'
@@ -26,7 +27,7 @@ import { ARTIFACT_REMOVED, BOARD_ALARM, POLICY_DENIED, REVIEW_DRIP, REVIEW_RECOR
 import { REVIEW_ROUNDS, reviewInputOfKey } from '../../core/identifiers.js'
 import { completeTask, failTask, releaseTask, StaleLease, supersedeLease } from '../../core/lease.js'
 import { TREE_LEFT } from '../../core/node.js'
-import { OWNER_ANSWER_COMMAND, pnpmCommand } from '../../core/owner-commands.js'
+import { pnpmCommand } from '../../core/owner-commands.js'
 import { allFindingsRepeat } from '../../policy/repeat-finding.js'
 import { BODIES_OWNER_AMENDED_FOR_A_PR, changesRoundsOf, limitRuleOf, ownerAmendedSinceThePreviousReview, REPEAT_FINDINGS, REVIEWS_OF_A_PR } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard } from '../../policy/shards.js'
@@ -34,6 +35,7 @@ import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { carriedVerdict, carriedVerdictLine, recordedVerdictOf, RULES_VERSION_KEY } from './carried-verdict.js'
 import { gitCardDiff, gitDepthSources, gitTestSource, provenWitnesses } from './depth-sources.js'
+import { limitWaitOf } from './limit-choice.js'
 import { gitReachSource, unreachedFinding, unreachedModules, withUnreached } from './reachability.js'
 import { freshDenial, recordVerdict } from './record-verdict.js'
 import { fullReview } from './review-depth.js'
@@ -352,14 +354,6 @@ export function repeatStopLine(pr: number): string {
   return `Review stopped on a repeat: every finding of this round on PR #${pr} repeats an earlier round, so another answer would spend its tokens on what answers already did not close. The bus queues no further review or answer for it and does not merge it; it goes the way of the round limit (D-104), a re-cut or an owner decision. The findings are in the bus event ${REVIEW_ROUNDS_SPENT}.`
 }
 
-export const LIMIT_CHOICES = ['merge', 'slices', 'stop'] as const
-
-export function limitChoiceLine(cardId: number, pr: number, line: string): string {
-  return `${line} Card #${cardId} waits for the owner on PR #${pr}: ${LIMIT_CHOICES.join(' / ')} — merge the PR as it stands, cut the card into slices, or stop it. Answer with ${OWNER_ANSWER_COMMAND} #${cardId} "<${LIMIT_CHOICES.join('|')}>".`
-}
-
-const ROUTED_AT_THE_LIMIT: ReadonlySet<RecutOutcome['kind']> = new Set(['recut', 'parked'])
-
 function treeFields({ tree }: Review): EventPayload<typeof REVIEW_RECORDED> {
   return tree === undefined ? {} : { tree_origin: tree.origin, treeBefore: tree.before, treeAfter: tree.after, treeMutated: tree.mutated }
 }
@@ -499,8 +493,9 @@ export class ReviewExecutor {
       if (limit.rule.kind !== 'park')
         this.noted(lease.pr, line)
       const outcome = this.recutAtTheLimit({ cardId: lease.cardId, pr: lease.pr, head: lease.head, findings: review.findings, ...(limit.rule.kind === 'park' ? { mutations: limit.rule.mutations } : {}) })
-      if (outcome === null || !ROUTED_AT_THE_LIMIT.has(outcome.kind))
-        this.choiceAtTheLimit(lease, lease.pr, line)
+      const wait = limitWaitOf({ cardId: lease.cardId, pr: lease.pr, line }, outcome)
+      if (wait !== null)
+        this.choiceAtTheLimit(lease, wait)
     }
     return { kind: 'recorded', taskKey: lease.taskKey, verdict: review.verdict, depth: plan.depth, model: review.model }
   }
@@ -674,13 +669,13 @@ export class ReviewExecutor {
     }
   }
 
-  private choiceAtTheLimit(lease: Lease, pr: number, line: string): void {
+  private choiceAtTheLimit(lease: Lease, { lift, ...wait }: LimitWait): void {
     const { db } = this.parts
     try {
-      inTransaction(db, () => openBusWait(db, closedWaitIds(db), this.ts(), lease.actor, { need: 'decision', text: limitChoiceLine(lease.cardId, pr, line), card: lease.cardId, pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
+      inTransaction(db, () => openBusWait(db, closedWaitIds(db), this.ts(), lease.actor, { ...wait, lift }))
     }
     catch (error) {
-      console.error(`${PREFIX}PR #${pr}: the owner wait at the round limit was not opened, the bus event ${REVIEW_ROUNDS_SPENT} holds the stop: ${error instanceof Error ? error.message : String(error)}`)
+      console.error(`${PREFIX}PR #${wait.pr}: the owner wait at the round limit was not opened, the bus event ${REVIEW_ROUNDS_SPENT} holds the stop: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
 
