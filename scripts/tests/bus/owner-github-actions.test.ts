@@ -8,7 +8,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MERGED_CARD } from '../../core/card-automaton.js'
 import { CLOSED_WAIT, openOwnerWait, OWNER_WAITS } from '../../core/db.js'
-import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
+import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
 import { QUEUE_ACTOR } from '../../core/queue.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { CiRerunner, NO_RUN_ALARM, NO_RUN_BOUND_MS, PrBodyFileAppender } from '../../nodes/review/pr-rerun.js'
@@ -50,11 +50,11 @@ function cardTree(): string {
   return tree
 }
 
-function requests(bench: MergeBench, tree = '/nowhere', pushPolicy: () => PushPolicy = () => 'bus', gitHub: GitHub = bench.gitHub.client, patch: GitHubPut | null = bench.gitHub.patch): WindowRequests {
+function requests(bench: MergeBench, tree = '/nowhere', pushPolicy: () => PushPolicy = () => 'bus', gitHub: GitHub = bench.gitHub.client, patch: GitHubPut = bench.gitHub.patch): WindowRequests {
   const closer = new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
   const parts = { db: bench.db, gitHub, clock: bench.clock.now, pushPolicy }
   const appender = new PrBodyFileAppender(parts, bench.gitHub.patch, cardId => cardId === CARD ? tree : '/nowhere')
-  const rerunner = new CiRerunner(parts, bench.gitHub.post, patch ?? undefined)
+  const rerunner = new CiRerunner(parts, bench.gitHub.post, patch)
   return new WindowRequests(bench.db, bench.clock.now, {
     treeOf: refuse,
     exists: refuse,
@@ -67,6 +67,11 @@ function requests(bench: MergeBench, tree = '/nowhere', pushPolicy: () => PushPo
     appendBodyFile: (attempt, pr, file) => appender.append(attempt, pr, file),
     rerunCi: (attempt, pr) => rerunner.rerun(attempt, pr),
   })
+}
+
+function firstSeen(bench: MergeBench, head: string): number {
+  const row = bench.db.prepare('SELECT ts FROM events WHERE type = ? AND pr = ? AND head = ? ORDER BY id LIMIT 1').get(PR_OBSERVED, PR, head) as { ts: string }
+  return Date.parse(row.ts)
 }
 
 function ask(bench: MergeBench, request: Record<string, unknown>): number {
@@ -165,12 +170,14 @@ describe('the owner\'s GitHub actions go through bus:request', () => {
 
   it('a card PR head with no workflow run past the bound gets CI started', () => {
     const bench = benchWithOpenPr({ runs: [] })
+    const seen = firstSeen(bench, HEAD)
+    bench.clock.ms = seen + NO_RUN_BOUND_MS - 1
     ask(bench, { kind: 'ci.rerun', pr: PR })
     expect(requests(bench).run()).toMatchObject([{ kind: 'refused', detail: expect.stringContaining(HEAD) }])
     expect(deniedRules(bench, 'rerun')).toEqual(['no_run_yet'])
     expect(bench.gitHub.closes).toEqual([])
 
-    bench.clock.advance(NO_RUN_BOUND_MS)
+    bench.clock.ms = seen + NO_RUN_BOUND_MS
     const started = ask(bench, { kind: 'ci.rerun', pr: PR })
     expect(requests(bench).run()).toMatchObject([{ kind: 'done', request: started, detail: expect.stringContaining(HEAD) }])
     expect(bench.gitHub.closes).toEqual([{ pr: PR, fields: { state: 'closed' } }, { pr: PR, fields: { state: 'open' } }])
@@ -191,26 +198,51 @@ describe('the owner\'s GitHub actions go through bus:request', () => {
     expect(bench.gitHub.closes).toHaveLength(2)
     expect(bench.db.prepare('SELECT pr, head FROM events WHERE type = ?').all(BOARD_ALARM)).toEqual([{ pr: PR, head: HEAD }])
     expect(eventsOf(bench.db, BOARD_ALARM)).toMatchObject([{ reason: NO_RUN_ALARM, ref: HEAD }])
-  })
 
-  it('a head with no run past the bound and no way to reopen the PR raises the alarm naming the head', () => {
-    const bench = benchWithOpenPr({ runs: [] })
     bench.clock.advance(NO_RUN_BOUND_MS)
     ask(bench, { kind: 'ci.rerun', pr: PR })
-    expect(requests(bench, '/nowhere', () => 'bus', bench.gitHub.client, null).run()).toMatchObject([{ kind: 'refused', detail: expect.stringContaining(`PR #${PR} head ${HEAD}`) }])
-    expect(deniedRules(bench, 'rerun')).toEqual(['no_run_on_head'])
-    expect(bench.gitHub.closes).toEqual([])
-    expect(eventsOf(bench.db, BOARD_ALARM)).toMatchObject([{ reason: NO_RUN_ALARM, ref: HEAD }])
+    expect(requests(bench).run()).toMatchObject([{ kind: 'refused' }])
+    expect(eventsOf(bench.db, BOARD_ALARM)).toHaveLength(1)
+    expect(bench.gitHub.closes).toHaveLength(2)
   })
 
-  it('a reopen GitHub refuses is a refused answer and records no restart', () => {
+  it('the bound counts from the first sight of the current head, not of the pull request', () => {
+    const bench = benchWithOpenPr({ runs: [] })
+    bench.clock.advance(2 * NO_RUN_BOUND_MS)
+    bench.tick()
+    const pushed = sha('b')
+    bench.gitHub.pulls.get(PR)!.head = pushed
+    bench.tick()
+    ask(bench, { kind: 'ci.rerun', pr: PR })
+    expect(requests(bench).run()).toMatchObject([{ kind: 'refused', detail: expect.stringContaining(pushed) }])
+    expect(deniedRules(bench, 'rerun')).toEqual(['no_run_yet'])
+    expect(bench.gitHub.closes).toEqual([])
+
+    bench.clock.ms = firstSeen(bench, pushed) + NO_RUN_BOUND_MS
+    ask(bench, { kind: 'ci.rerun', pr: PR })
+    expect(requests(bench).run()).toMatchObject([{ kind: 'done' }])
+    expect(bench.gitHub.closes).toHaveLength(2)
+  })
+
+  it('a reopen GitHub refuses after the close raises the alarm naming the PR and the head it left closed', () => {
     const bench = benchWithOpenPr({ runs: [] })
     bench.clock.advance(NO_RUN_BOUND_MS)
     const refusing: GitHubPut = (endpoint, fields) => fields.state === 'open' ? { status: 422, headers: {}, body: { message: 'state cannot be changed' } } : bench.gitHub.patch(endpoint, fields)
     ask(bench, { kind: 'ci.rerun', pr: PR })
     expect(requests(bench, '/nowhere', () => 'bus', bench.gitHub.client, refusing).run()).toMatchObject([{ kind: 'refused', detail: `GitHub answered 422 to setting PR #${PR} open to start CI on the head ${HEAD}: state cannot be changed` }])
     expect(commandEvents(bench, COMMAND_EXECUTED, 'rerun')).toMatchObject([{ ok: false, status: 422 }])
-    bench.gitHub.reopen(PR)
+    expect(bench.gitHub.pulls.get(PR)?.state).toBe('closed')
+    expect(bench.db.prepare('SELECT pr, head FROM events WHERE type = ?').all(BOARD_ALARM)).toEqual([{ pr: PR, head: HEAD }])
+    expect(eventsOf(bench.db, BOARD_ALARM)).toMatchObject([{ reason: NO_RUN_ALARM, cause: 'left_closed', ref: HEAD, detail: expect.stringContaining(`PR #${PR} head ${HEAD} was closed to start CI and is left closed`) }])
+  })
+
+  it('a close GitHub refuses leaves the PR open, raises no alarm and records no restart', () => {
+    const bench = benchWithOpenPr({ runs: [] })
+    bench.clock.advance(NO_RUN_BOUND_MS)
+    const refusing: GitHubPut = () => ({ status: 403, headers: {}, body: { message: 'Resource not accessible by integration' } })
+    ask(bench, { kind: 'ci.rerun', pr: PR })
+    expect(requests(bench, '/nowhere', () => 'bus', bench.gitHub.client, refusing).run()).toMatchObject([{ kind: 'refused' }])
+    expect(eventsOf(bench.db, BOARD_ALARM)).toEqual([])
     ask(bench, { kind: 'ci.rerun', pr: PR })
     expect(requests(bench).run()).toMatchObject([{ kind: 'done' }])
   })
