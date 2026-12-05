@@ -43,7 +43,7 @@ import { busSessionPulse, measureCardSession } from '../../supervisor/heartbeat.
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
 import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBaseProblem, freshBaseTask, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
 import { conceptWidening } from './concept-scope.js'
-import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient } from './duties/index.js'
+import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
 import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes } from './stream-edits.js'
@@ -753,8 +753,9 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
         throw new WitnessUnselected(left)
       return null
     }
+    const importsUnresolved = (): string | null => unresolvedImportQuestion(card.worktree, tools.pending?.(card) ?? [])
     const publish = async (): Promise<string | null> => {
-      const noPath = await withoutTheNewViolation() ?? await witnessesSelected()
+      const noPath = await withoutTheNewViolation() ?? await witnessesSelected() ?? importsUnresolved()
       if (noPath !== null)
         return noPath
       const gap = pushTree()
@@ -765,8 +766,8 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const owner = ownerAfter(MERGE_STEP)
       if (owner !== null)
         return owner
-      const left = merged === 0 ? pushTree() : gap
-      return left === null ? null : unmergedQuestion(card, left)
+      const left = merged === 0 ? importsUnresolved() ?? pushTree() : gap
+      return left === null || typeof left === 'string' ? left : unmergedQuestion(card, left)
     }
     try {
       const code = await run(invocationOf(resumed ? 'resume' : 'start', prompt), '')

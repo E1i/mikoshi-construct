@@ -103,7 +103,7 @@ function eventOf(made: MergeBench, type: string, cardId: number | null, payload:
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type, actor: 'worker:launch:launch-1', cardId, pr: null, head: null, dedupeKey: key, payload, legacy: false })
 }
 
-async function answerLeaving(changed: readonly string[], shard: boolean, publish?: () => void): Promise<Answering> {
+async function answerLeaving(changed: readonly string[], shard: boolean, publish?: () => void, edits: (spawned: number) => Record<string, string> = () => ({})): Promise<Answering> {
   const made = mergeBench()
   benches.push(made)
   const home = mkdtempSync(path.join(tmpdir(), 'bus-answer-concept-'))
@@ -121,14 +121,16 @@ async function answerLeaving(changed: readonly string[], shard: boolean, publish
   queueTask(made.db, reduced, { queue: 'answer', cardId: CARD_ID, stop })
   const lease = leaseNext(made.db, pullRequests(made.db), reduced, 'answer', 'worker:answer:worker-1') as Lease
   const published: string[] = []
-  const heads = [sha('a'), sha('e')]
+  let spawned = 0
   const answerer = claudeAnswerer(path.join(home, 'answers'), {
     client: claudeClient,
     cardText: () => CARD_TEXT,
     available: () => true,
-    remoteHead: () => heads.shift() ?? null,
+    remoteHead: () => published.length === 0 ? sha('a') : sha('e'),
     spawn: async (run) => {
       writeInto(worktree, Object.fromEntries([TOUCHED, ...changed].map(file => [file, `${REPOSITORY[file] ?? ''}// answered\n`])))
+      spawned += 1
+      writeInto(worktree, edits(spawned))
       ranTheGreenGate(run)
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
@@ -208,5 +210,30 @@ describe('an answer widens within the card\'s concept (D-360, D-371, D-441 (1))'
       expect((outcome as { detail: string }).detail).toContain(`left changes to ${refused}, outside`)
       expect(published).toEqual([])
     }
+  })
+})
+
+const MISSING_IMPORT = { [TOUCHED]: 'import { gone } from \'./gone.js\'\n\nexport const answer = gone\n' }
+
+describe('an answer head whose changed file imports a module the tree does not hold is not pushed (#2728)', () => {
+  it('the answer stops on a question naming the missing path and publishes nothing', async () => {
+    const { outcome, published } = await answerLeaving([IMPORTER], true, undefined, () => MISSING_IMPORT)
+
+    expect(published).toEqual([])
+    expect(outcome).not.toMatchObject({ kind: 'answered' })
+    expect(JSON.stringify(outcome)).toContain('scripts/nodes/answer/gone.js')
+  })
+
+  it('a merge session after a fresh-base conflict is checked again before its push', async () => {
+    let pushes = 0
+    const conflictOnce = (): void => {
+      pushes += 1
+      if (pushes === 1)
+        FRESH_BASE_CONFLICT()
+    }
+    const { outcome, published } = await answerLeaving([IMPORTER], true, conflictOnce, spawned => spawned >= 2 ? MISSING_IMPORT : {})
+
+    expect(published).toEqual([])
+    expect(JSON.stringify(outcome)).toContain('scripts/nodes/answer/gone.js')
   })
 })
