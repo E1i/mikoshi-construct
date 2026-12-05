@@ -6,7 +6,8 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { appendEvent } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
-import { COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED } from '../../core/events.js'
+import { events } from '../../core/events-query.js'
+import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
 import { cardPrPolicy } from '../../policy/policy.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
 import { runsToRerun } from './ci-rerun-runs.js'
@@ -16,6 +17,10 @@ export const RERUN_COMMAND = 'rerun'
 export const BODY_COMMAND = 'body'
 const REPO = 'repos/{owner}/{repo}'
 const RERUN_ACCEPTED = 201
+const PULL_WRITTEN = 200
+const MINUTE_MS = 60_000
+export const NO_RUN_BOUND_MS = 15 * MINUTE_MS
+export const NO_RUN_ALARM = 'ci_no_run'
 
 export interface ActionOutcome {
   done: boolean
@@ -33,6 +38,7 @@ interface Written {
   result: CommandResult
   detail: string
   fields?: { runs: number[], run?: number }
+  key?: string
 }
 
 type Prepared<W>
@@ -73,7 +79,7 @@ abstract class CardPrWrite<A, W> {
       return this.denied(attempt, pr, pull.cardId, prepared.rule, prepared.detail)
     this.record(attempt, pr, pull.cardId, POLICY_ALLOWED, this.keyOf(POLICY_ALLOWED, attempt), { command: this.command, rule: verdict.rule, detail: prepared.detail })
     const written = this.written(pull, prepared.write)
-    this.record(attempt, pr, pull.cardId, COMMAND_EXECUTED, this.keyOf(COMMAND_EXECUTED, attempt), { command: this.command, ...written.result, ...written.fields })
+    this.record(attempt, pr, pull.cardId, COMMAND_EXECUTED, written.key ?? this.keyOf(COMMAND_EXECUTED, attempt), { command: this.command, ...written.result, ...written.fields })
     return { done: written.result.ok, why: written.detail }
   }
 
@@ -115,11 +121,19 @@ function answerMessage(response: GhResponse): string {
   return typeof message === 'string' ? `: ${message}` : ''
 }
 
-export class CiRerunner extends CardPrWrite<null, number[]> {
+type CiWrite
+  = | { kind: 'rerun', ids: number[] }
+    | { kind: 'restart', patch: GitHubPut }
+
+export function ciRestartKeyOf(pr: number, head: string): string {
+  return `${COMMAND_EXECUTED}:${RERUN_COMMAND}:restart:${pr}:${head}`
+}
+
+export class CiRerunner extends CardPrWrite<null, CiWrite> {
   protected readonly command = RERUN_COMMAND
   protected readonly verb = 're-run the failed jobs of'
 
-  constructor(parts: CardPrWriteParts, private readonly post: GitHubPut) {
+  constructor(parts: CardPrWriteParts, private readonly post: GitHubPut, private readonly patch?: GitHubPut, private readonly boundMs = NO_RUN_BOUND_MS) {
     super(parts)
   }
 
@@ -127,19 +141,58 @@ export class CiRerunner extends CardPrWrite<null, number[]> {
     return this.act(attempt, pr, null)
   }
 
-  protected prepare(pull: CardPull): Prepared<number[]> {
+  protected prepare(pull: CardPull): Prepared<CiWrite> {
     const response = this.parts.gitHub(runsOnHeadEndpoint(pull.head))
     if (response.status !== 200)
       return { kind: 'failed', detail: `GitHub answered ${response.status} to the read of the runs on ${pull.head}${answerMessage(response)}` }
-    const chosen = runsToRerun((response.body as { workflow_runs?: WorkflowRun[] } | null)?.workflow_runs ?? [])
+    const onHead = (response.body as { workflow_runs?: WorkflowRun[] } | null)?.workflow_runs ?? []
+    if (onHead.length === 0)
+      return this.noRunOnHead(pull)
+    const chosen = runsToRerun(onHead)
     if (chosen.kind === 'none')
       return { kind: 'denied', rule: 'no_failed_run', detail: `no run on the head ${pull.head} of PR #${pull.pr} failed or was cancelled with nothing newer of its workflow going, so nothing is re-run` }
     if (chosen.kind === 'again')
       return { kind: 'denied', rule: 'already_rerun', detail: `run ${String(chosen.run.id)} on the head ${pull.head} of PR #${pull.pr} is at attempt ${String(chosen.run.run_attempt)}; a second re-run is the owner's` }
-    return { kind: 'ready', write: chosen.ids, detail: `the failed or cancelled runs ${chosen.ids.join(', ')} on the head ${pull.head} of PR #${pull.pr}, each at its first attempt` }
+    return { kind: 'ready', write: { kind: 'rerun', ids: chosen.ids }, detail: `the failed or cancelled runs ${chosen.ids.join(', ')} on the head ${pull.head} of PR #${pull.pr}, each at its first attempt` }
   }
 
-  protected write(pull: CardPull, ids: number[]): Written {
+  protected write(pull: CardPull, write: CiWrite): Written {
+    return write.kind === 'restart' ? this.restarted(pull, write.patch) : this.rerunAll(pull, write.ids)
+  }
+
+  private noRunOnHead(pull: CardPull): Prepared<CiWrite> {
+    const now = this.parts.clock().getTime()
+    const seen = events(this.parts.db, { types: [PR_OBSERVED], pr: pull.pr, head: pull.head, limit: 1 })[0]
+    if (seen === undefined || now - Date.parse(seen.ts) < this.boundMs)
+      return { kind: 'denied', rule: 'no_run_yet', detail: `no workflow run on the head ${pull.head} of PR #${pull.pr} yet, and the bus has seen that head for less than ${this.boundMinutes()} minutes, so CI is not started yet` }
+    const restart = events(this.parts.db, { keys: [ciRestartKeyOf(pull.pr, pull.head)], limit: 1 })[0]
+    if (restart === undefined && this.patch !== undefined)
+      return { kind: 'ready', write: { kind: 'restart', patch: this.patch }, detail: `no workflow run on the head ${pull.head} of PR #${pull.pr} past ${this.boundMinutes()} minutes, so the PR is closed and reopened to start CI through its pull_request trigger` }
+    if (restart !== undefined && now - Date.parse(restart.ts) < this.boundMs)
+      return { kind: 'denied', rule: 'no_run_yet', detail: `the bus closed and reopened PR #${pull.pr} at ${restart.ts} to start CI on the head ${pull.head} and no workflow run is there yet; it waits ${this.boundMinutes()} minutes before the alarm` }
+    return this.alarmed(pull, restart === undefined ? 'the bus has no way to close and reopen it to start CI' : `the bus closed and reopened it at ${restart.ts} to start CI and does not start it a second time`)
+  }
+
+  private alarmed(pull: CardPull, because: string): Prepared<CiWrite> {
+    const detail = `PR #${pull.pr} head ${pull.head} has no workflow run past ${this.boundMinutes()} minutes; ${because}`
+    appendEvent(this.parts.db, { ts: this.parts.clock().toISOString(), type: BOARD_ALARM, actor: `worker:${this.command}-pr:bus`, cardId: pull.cardId, pr: pull.pr, head: pull.head, dedupeKey: `${BOARD_ALARM}:${NO_RUN_ALARM}:${pull.pr}:${pull.head}`, payload: { reason: NO_RUN_ALARM, ref: pull.head, detail }, legacy: false })
+    return { kind: 'denied', rule: 'no_run_on_head', detail }
+  }
+
+  private boundMinutes(): number {
+    return Math.round(this.boundMs / MINUTE_MS)
+  }
+
+  private restarted(pull: CardPull, patch: GitHubPut): Written {
+    for (const state of ['closed', 'open']) {
+      const response = patch(`${REPO}/pulls/${pull.pr}`, { state })
+      if (response.status !== PULL_WRITTEN)
+        return { result: { ok: false, status: response.status }, detail: `GitHub answered ${response.status} to setting PR #${pull.pr} ${state} to start CI on the head ${pull.head}${answerMessage(response)}` }
+    }
+    return { result: { ok: true, status: PULL_WRITTEN }, key: ciRestartKeyOf(pull.pr, pull.head), detail: `closed and reopened PR #${pull.pr} to start CI on the head ${pull.head}, which had no workflow run past ${this.boundMinutes()} minutes` }
+  }
+
+  private rerunAll(pull: CardPull, ids: number[]): Written {
     for (const id of ids) {
       const response = this.post(rerunFailedJobsEndpoint(id), {})
       if (response.status !== RERUN_ACCEPTED)
