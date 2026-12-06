@@ -117,7 +117,7 @@ function requeuedByHand(db: DatabaseSync, task: QueuedTask, after: string): void
 }
 
 describe('a re-admit withdraws the tasks of the earlier admit generation', () => {
-  it('a re-admit withdraws the launch task of the earlier admit generation', () => {
+  it('a re-admit withdraws the queued launch task of the earlier admit generation by the queue derivation', () => {
     const db = openBus(busFile())
     admit(db, FIRST_ADMISSION)
     const old = launchOf(FIRST_ADMISSION)
@@ -228,7 +228,7 @@ function launchOfAnEarlierAdmission(readmitBefore: boolean) {
 }
 
 describe('the launch executor and a lease of an earlier admit generation', () => {
-  it('a leased launch task whose admission a re-admit replaced is withdrawn with stale_admission and starts nothing', () => {
+  it('a re-admit withdraws the launch task of the earlier admit generation even once leased: stale_admission, and nothing starts', () => {
     const run = launchOfAnEarlierAdmission(true)
 
     expect(run.lease.taskKey).toBe(keyOf(launchOf('admission-1')))
