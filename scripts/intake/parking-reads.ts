@@ -31,7 +31,7 @@ function fromBus<T>(busPath: string, absent: T, read: (db: DatabaseSync) => T): 
   }
 }
 
-function busAt(busPath: string): BusPort {
+export function readOnlyBusPortAt(busPath: string): BusPort {
   return (absent, read) => fromBus(busPath, absent, read)
 }
 
@@ -40,7 +40,7 @@ export function cardBodyReaderOf(bus: BusPort): CardBodyReader {
 }
 
 export function busCardBodies(busPath: string): CardBodyReader {
-  return cardBodyReaderOf(busAt(busPath))
+  return cardBodyReaderOf(readOnlyBusPortAt(busPath))
 }
 
 export function cardBodies(db: DatabaseSync): CardBody[] {
@@ -70,5 +70,5 @@ export function parkedDependsOf(bus: BusPort): Map<number, number[]> {
 }
 
 export function busParkedDepends(busPath: string): Map<number, number[]> {
-  return parkedDependsOf(busAt(busPath))
+  return parkedDependsOf(readOnlyBusPortAt(busPath))
 }
