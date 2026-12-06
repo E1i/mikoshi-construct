@@ -4807,6 +4807,7 @@
           "scripts/supervisor/expected-time.ts",
           "scripts/supervisor/heartbeat.ts",
           "scripts/supervisor/liveness-sites.ts",
+          "scripts/supervisor/readmission.ts",
           "scripts/supervisor/scheduler.ts",
           "scripts/supervisor/stamp.ts",
           "scripts/supervisor/workers.ts"
