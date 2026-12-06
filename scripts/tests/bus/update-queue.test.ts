@@ -8,7 +8,7 @@ import { CARD_ADMITTED, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events
 import { taskKey } from '../../core/identifiers.js'
 import { ownerInbox } from '../../core/inbox.js'
 import { expireLeases, LEASE_MS, leaseNext } from '../../core/lease.js'
-import { NoLiveVerdict } from '../../core/node.js'
+import { NoLiveVerdict } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
