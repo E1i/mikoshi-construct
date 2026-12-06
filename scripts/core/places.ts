@@ -1,5 +1,4 @@
 import type { Card } from '../../src/card/grammar.js'
-import type { ExitReason } from '../nodes/launch/continuation.js'
 import type { GhCaller } from '../ports/gh.js'
 import path from 'node:path'
 import { repoSlugOf } from './bus-path.js'
@@ -7,6 +6,8 @@ import { repoSlugOf } from './bus-path.js'
 export { reportPath, treeReportPath } from './factory-paths.js'
 
 export const SHIFT_JOURNAL = 'shift.jsonl'
+
+export type ExitReason = 'closed' | 'eddies-stop' | 'guard-refusal' | 'owner-question' | 'boundary' | 'eddies-warn' | 'ended'
 
 export function noGitRemoteReason(dir: string): string {
   return `${dir} has no git remote that names an <owner>/<repo>, so gh has no repository to read; run it inside a clone with an origin remote`

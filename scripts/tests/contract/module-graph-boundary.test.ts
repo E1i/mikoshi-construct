@@ -49,7 +49,7 @@ const LAWFUL = {
   'scripts/beta/index.ts': 'export const beta = 1\n',
   'scripts/beta/impl.ts': 'export const impl = 1\n',
   'scripts/gamma/index.ts': 'export const gamma = 1\n',
-  'scripts/main.ts': 'import \'./alpha/index.js\'\nimport \'./beta/impl.js\'\nimport \'./gamma/index.js\'\n',
+  'scripts/main.ts': 'import \'./alpha/index.js\'\nimport \'./beta/index.js\'\nimport \'./gamma/index.js\'\n',
   'scripts/tests/alpha.test.ts': 'import \'../beta/impl.js\'\n',
 }
 
@@ -90,8 +90,13 @@ describe('module graph imports', () => {
 })
 
 describe('module graph boundary (law 3)', () => {
-  it('an import into the contract of a module in may_use is lawful, and roots and tests are outside the law', () => {
+  it('an import into the contract of a module in may_use is lawful, a root reaching contracts is lawful, and tests are outside the law', () => {
     expect(linesFor({ ...LAWFUL, 'scripts/alpha/use.ts': 'import { beta } from \'../beta/index.js\'\n' })).toEqual([])
+  })
+
+  it('a root reaching the internals of a decided module is red, and an undecided module has no contract drawn to hold it to', () => {
+    expect(linesFor({ ...LAWFUL, 'scripts/main.ts': 'import \'./beta/impl.js\'\nimport \'./gamma/index.js\'\n' }))
+      .toEqual(['scripts/main.ts -> scripts/beta/impl.ts: outside-contract'])
   })
 
   it('an import into the impl of another module is red', () => {
