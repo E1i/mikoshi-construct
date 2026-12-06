@@ -7,8 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { cardHoldOf } from '../../core/card-hold.js'
-import { closedWaitIds } from '../../core/card-readings.js'
+import { cardHoldOn } from '../../core/card-hold.js'
 import { appendEvent, BUS_DB_VARIABLE, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, QUESTION_AGENT, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { ANSWER_SOURCE, OPEN_OWNER_STOP_OF_CARD } from '../../core/inbox.js'
@@ -20,7 +19,7 @@ import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { mergePolicy } from '../../policy/policy.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections, cardStatesOfTheBus, cardTransitions, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { cardBody, sha } from './github-fake.js'
 import { mergeBench } from './merge-bench.js'
@@ -31,6 +30,10 @@ const TAKEOVER_REASON = 'the window answers it by hand'
 const TOUCH = 'src/board/run.ts'
 const REFUSED = 'src/board/tail.ts'
 const NOW = new Date('2026-11-09T09:00:00.000Z')
+
+function cardHoldOf(db: DatabaseSync, card: number): string | null {
+  return cardHoldOn(cardBusOfTheBus(db), card)
+}
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -116,7 +119,7 @@ function stoppedOutsideTouches(w: AmendWorld): void {
   queueTask(w.db, ts, { queue: 'answer', cardId: CARD })
   const lease = leaseNext(w.db, pullRequests(w.db), ts, 'answer', 'worker:answer:a1')!
   completeTask(w.db, cardTransitions(), ts, lease, [])
-  openBusWait(w.db, closedWaitIds(w.db), ts, 'worker:answer:a1', { need: 'decision', text: `card #${CARD} asks: may the answer touch ${REFUSED}?`, command: cardDecisionCommand(CARD), card: CARD })
+  openBusWait(w.db, cardReadsOfTheBus(w.db).closedWaitIds(), ts, 'worker:answer:a1', { need: 'decision', text: `card #${CARD} asks: may the answer touch ${REFUSED}?`, command: cardDecisionCommand(CARD), card: CARD })
   appendEvent(w.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:a1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:outside`, payload: { reason: QUESTION_OWNER, detail: `the answer left changes to ${REFUSED}`, widen: [REFUSED] }, legacy: false })
   reduce(w.db, 'pending', busProjections())
 }

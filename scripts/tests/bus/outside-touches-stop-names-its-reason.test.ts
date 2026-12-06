@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { printBoard } from '../../cli/board-page.js'
 import { ownerHolds } from '../../cli/board-page/live-cards.js'
-import { cardHoldOf, outsideTouchesReason, outsideTouchesStops } from '../../core/card-hold.js'
+import { cardHoldOn, outsideTouchesReason, outsideTouchesStopsOn } from '../../core/card-hold.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
@@ -16,7 +16,7 @@ import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js
 import { heldSessionStop, launchCandidates, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { UNREAD_THERMAL } from '../../ports/host-thermal.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus } from '../../supervisor/composition.js'
 
 const TS = '2026-11-27T22:57:00.000Z'
 const LATER_MS = Date.parse(TS) + 20 * 60_000
@@ -26,6 +26,10 @@ const CARD = 2324
 const ANOTHER_CARD = 2325
 const MISSED = ['scripts/cli/card.ts', 'scripts/cli/mutate.ts']
 const BOARD_NO_REASON = 'the hold names no reason'
+
+function cardHoldOf(db: DatabaseSync, card: number): string | null {
+  return cardHoldOn(cardBusOfTheBus(db), card)
+}
 const roots: string[] = []
 
 afterEach(() => {
@@ -91,7 +95,7 @@ class Bench {
 
   boardReason(): string | undefined {
     const read = new BusRead(this.db)
-    return ownerHolds(read.slice(CARD_HELD, ['reason', 'takeover']), read.slice(CARD_RELEASED, ['takeover']), outsideTouchesStops(this.db, read.slice(CARD_STOPPED, ['code', 'paths']))).get(CARD)
+    return ownerHolds(read.slice(CARD_HELD, ['reason', 'takeover']), read.slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsOn(cardBusOfTheBus(this.db), read.slice(CARD_STOPPED, ['code', 'paths']))).get(CARD)
   }
 
   launchLine(): string | undefined {

@@ -8,7 +8,6 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { closedWaitIds } from '../../core/card-readings.js'
 import { appendEvent, openBusWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STOPPED, OWNER_WAIT_OPENED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
-import { runInbox } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
 import { scopeWideningAsked } from '../../nodes/answer/answer-executor.js'
 import { ANSWER_ON } from '../../nodes/answer/answer-worker.js'
@@ -21,7 +20,7 @@ import { busProjections, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { shardDecisions } from '../../window/board.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { eventsOf, mergeBench, runInbox } from './merge-bench.js'
 
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
 const benches: MergeBench[] = []

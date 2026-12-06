@@ -7,7 +7,6 @@ import { CARD_BODIES, cardReadsOf } from './card-reads.js'
 import { cardIdsInEvents, EITHER_JOURNAL, events, eventsWhere } from './events-query.js'
 import { CARD_CLOSED, CARD_STOPPED, CARD_WAITING, LADDER_RUN, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
 
-export { standingStopOf } from '../supervisor/card-waits.js'
 export type { StandingStop } from '../supervisor/card-waits.js'
 export { cardBodyLanes, cardsWithTheirLines, linkedPrs, stateEventsOfCardsIn } from './card-reads.js'
 export type { CardBodyLane, CardWithItsLine } from './card-reads.js'

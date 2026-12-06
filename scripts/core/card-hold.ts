@@ -1,16 +1,12 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CardBus } from './card-reads.js'
-import type { BusEvent, WaitLift } from './db.js'
+import type { CardBus, CardBusAppend, EitherJournal } from './card-reads.js'
+import type { WaitLift } from './db.js'
 import type { Queue } from './identifiers.js'
-import { pathsOutsideTheBody } from './card-bodies.js'
-import { closedWaitsOfCard } from './card-readings.js'
-import { appendEvent, isWaitLift } from './db.js'
-import { EITHER_JOURNAL, events } from './events-query.js'
+import { isWaitLift } from './db.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, TASK_FAILED, TASK_REQUEUED, TASK_WITHDRAWN } from './events.js'
 import { generationOfKey } from './identifiers.js'
-import { generationField, QUEUE_ACTOR, QUEUED, TASK_FOLDS, WITHDRAWN } from './queue.js'
-import { storedByKey } from './stored.js'
-import * as tasks from './tasks-query.js'
+import { generationField, QUEUE_ACTOR, QUEUED, WITHDRAWN } from './queue.js'
+
+const EITHER_JOURNAL: EitherJournal = 'either'
 
 export const HOLD_RECHECK_MS = 5 * 60_000
 
@@ -23,23 +19,6 @@ export type SessionStopCode = typeof OUTSIDE_TOUCHES | typeof OPEN_QUESTION
 export const SESSION_STOP_CODES: readonly SessionStopCode[] = [OUTSIDE_TOUCHES, OPEN_QUESTION]
 
 export type HoldBus = Pick<CardBus, 'events' | 'closedWaitsOfCard' | 'pathsOutsideTheBody' | 'tasksOfCard' | 'tasksOfQueue' | 'append' | 'appendTask'>
-
-function holdBusOf(db: DatabaseSync): HoldBus {
-  return {
-    events: query => events(db, query),
-    closedWaitsOfCard: cardId => closedWaitsOfCard(db, cardId),
-    pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text),
-    tasksOfCard: (cardId, filter) => tasks.ofCard(db, cardId, filter),
-    tasksOfQueue: queue => tasks.ofQueue(db, queue),
-    append: event => appendEvent(db, event),
-    appendTask: (event) => {
-      const appended = appendEvent(db, event)
-      if (appended)
-        TASK_FOLDS[event.type]!(db, storedByKey(db, event.dedupeKey))
-      return appended
-    },
-  }
-}
 
 export interface SessionStop {
   code: SessionStopCode
@@ -82,10 +61,6 @@ export function pathsStillOutsideOn(bus: HoldBus, cardId: number, stop: number, 
   return uncovered.length === 0 || ownerAnsweredSince(bus, cardId, stop) ? [] : uncovered
 }
 
-export function pathsStillOutside(db: DatabaseSync, cardId: number, stop: number, paths: readonly string[]): string[] {
-  return pathsStillOutsideOn(holdBusOf(db), cardId, stop, paths)
-}
-
 export function outsideTouchesStopsOn(bus: HoldBus, stops: readonly StopRow[]): Map<number, string> {
   const latest = new Map<number, StopRow>()
   for (const stop of [...stops].sort((a, b) => a.id - b.id)) {
@@ -96,10 +71,6 @@ export function outsideTouchesStopsOn(bus: HoldBus, stops: readonly StopRow[]): 
     const missed = stop.fields.code === OUTSIDE_TOUCHES ? pathsStillOutsideOn(bus, card, stop.id, namedPaths(stop.fields.paths)) : []
     return missed.length > 0 ? [[card, outsideTouchesReason(stop.id, missed)] as const] : []
   }))
-}
-
-export function outsideTouchesStops(db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
-  return outsideTouchesStopsOn(holdBusOf(db), stops)
 }
 
 function unnamedHoldReason(bus: HoldBus, cardId: number): string {
@@ -183,10 +154,6 @@ export function holdLayersOn(bus: HoldBus, cardId: number): HoldLayers {
   return layers
 }
 
-export function holdLayersOf(db: DatabaseSync, cardId: number): HoldLayers {
-  return holdLayersOn(holdBusOf(db), cardId)
-}
-
 export function holderOf(layers: HoldLayers): string | null {
   const latest = latestLayerOf(layers)
   return latest === null ? null : latest === 'owner' ? 'the owner' : 'the window'
@@ -198,7 +165,7 @@ function queueRowOf(row: HoldTask): QueueTaskRow {
 
 function withdrawnByAHold(bus: HoldBus, ts: string, rows: readonly HoldTask[], mark: (row: HoldTask) => string): string[] {
   for (const row of rows) {
-    const event: BusEvent = { ts, type: TASK_WITHDRAWN, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${WITHDRAWN_BY_A_HOLD}${mark(row)}:${row.task_key}`, payload: { task_key: row.task_key, queue: row.queue, ...generationField(generationOfKey(row.task_key, { queue: row.queue as Queue, cardId: row.card_id })) }, legacy: false }
+    const event: CardBusAppend = { ts, type: TASK_WITHDRAWN, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${WITHDRAWN_BY_A_HOLD}${mark(row)}:${row.task_key}`, payload: { task_key: row.task_key, queue: row.queue, ...generationField(generationOfKey(row.task_key, { queue: row.queue as Queue, cardId: row.card_id })) }, legacy: false }
     bus.appendTask(event)
   }
   return rows.map(row => row.task_key)
@@ -206,10 +173,6 @@ function withdrawnByAHold(bus: HoldBus, ts: string, rows: readonly HoldTask[], m
 
 export function withdrawQueuedTasksOfHeldCardOn(bus: HoldBus, ts: string, cardId: number, request: number): string[] {
   return withdrawnByAHold(bus, ts, bus.tasksOfCard(cardId, { state: QUEUED }), () => `request-${request}`)
-}
-
-export function withdrawQueuedTasksOfHeldCard(db: DatabaseSync, ts: string, cardId: number, request: number): string[] {
-  return withdrawQueuedTasksOfHeldCardOn(holdBusOf(db), ts, cardId, request)
 }
 
 const LAUNCH_QUEUE: Queue = 'launch'
@@ -226,10 +189,6 @@ export function withdrawLaunchTasksOfHeldCardsOn(bus: HoldBus, ts: string): stri
   return withdrawnByAHold(bus, ts, held, row => `hold-${openedOf.get(row.task_key)}:event-${row.event_id}`)
 }
 
-export function withdrawLaunchTasksOfHeldCards(db: DatabaseSync, ts: string): string[] {
-  return withdrawLaunchTasksOfHeldCardsOn(holdBusOf(db), ts)
-}
-
 function queuedTasksWithdrawnSince(bus: HoldBus, cardId: number, opened: number): QueueTaskRow[] {
   const rows = bus.tasksOfCard(cardId, { state: WITHDRAWN, after: opened })
   const byAHold = new Set(bus.events({ types: [TASK_WITHDRAWN], ids: rows.map(row => row.event_id), legacy: EITHER_JOURNAL })
@@ -242,10 +201,6 @@ export function answersWithdrawnByAClosedHoldOn(bus: HoldBus, cardId: number, op
   if (opened === null || holderOf(holdLayersOn(bus, cardId)) !== null)
     return []
   return [...answersWithdrawnSince(bus, cardId, opened), ...queuedTasksWithdrawnSince(bus, cardId, opened)]
-}
-
-export function answersWithdrawnByAClosedHold(db: DatabaseSync, cardId: number, opened: number | null): QueueTaskRow[] {
-  return answersWithdrawnByAClosedHoldOn(holdBusOf(db), cardId, opened)
 }
 
 export interface HoldRelease {
@@ -262,10 +217,6 @@ export function releaseHoldAndQueueAgainOn(bus: HoldBus, ts: string, cardId: num
   const again = answersWithdrawnByAClosedHoldOn(bus, cardId, opened)
   again.forEach(task => queueAgainOn(bus, ts, task, release.request, release.after))
   return { released, requeued: again.map(task => task.task_key) }
-}
-
-export function releaseHoldAndQueueAgain(db: DatabaseSync, ts: string, cardId: number, release: HoldRelease): { released: boolean, requeued: string[] } {
-  return releaseHoldAndQueueAgainOn(holdBusOf(db), ts, cardId, release)
 }
 
 export interface LiftableHold {
@@ -294,26 +245,14 @@ export function liftableHoldsOn(bus: HoldBus): LiftableHold[] {
   })
 }
 
-export function liftableHolds(db: DatabaseSync): LiftableHold[] {
-  return liftableHoldsOn(holdBusOf(db))
-}
-
 export function holdThatStaysOn(bus: HoldBus, cardId: number): string | null {
   const holder = holderOf(holdLayersOn(bus, cardId))
   return holder === null ? null : `; queued nothing: ${cardHoldOn(bus, cardId)}; the answer resumes when ${holder} releases it`
 }
 
-export function holdThatStays(db: DatabaseSync, cardId: number): string | null {
-  return holdThatStaysOn(holdBusOf(db), cardId)
-}
-
 export function ownerHoldGroundOn(bus: HoldBus, cardId: number): { named: string } | null {
   const { owner } = holdLayersOn(bus, cardId)
   return owner === null ? null : { named: `the owner holds it: ${owner.reason}` }
-}
-
-export function ownerHoldGround(db: DatabaseSync, cardId: number): { named: string } | null {
-  return ownerHoldGroundOn(holdBusOf(db), cardId)
 }
 
 export function cardHoldOn(bus: HoldBus, cardId: number): string | null {
@@ -323,16 +262,8 @@ export function cardHoldOn(bus: HoldBus, cardId: number): string | null {
   return owner === null ? null : `card #${cardId} is held for the owner: ${owner.reason}`
 }
 
-export function cardHoldOf(db: DatabaseSync, cardId: number): string | null {
-  return cardHoldOn(holdBusOf(db), cardId)
-}
-
 export function queueAgainOn(bus: HoldBus, ts: string, task: QueueTaskRow, request: number | null, after: string): void {
   const plain = { queue: task.queue, cardId: task.card_id, pr: task.pr ?? undefined, head: task.head ?? undefined }
   const generation = generationOfKey(task.task_key, plain)
   bus.appendTask({ ts, type: TASK_REQUEUED, actor: QUEUE_ACTOR, cardId: task.card_id, pr: task.pr, head: task.head, dedupeKey: `${TASK_REQUEUED}:${task.task_key}:${after}`, payload: { task_key: task.task_key, queue: task.queue, ...(generation === undefined ? {} : { generation }), ...(request === null ? {} : { request }) }, legacy: false })
-}
-
-export function queueAgain(db: DatabaseSync, ts: string, task: QueueTaskRow, request: number | null, after: string): void {
-  queueAgainOn(holdBusOf(db), ts, task, request, after)
 }

@@ -201,7 +201,6 @@ const A_WAIT_CLOSED_BEFORE = `SELECT 1 FROM ${OWNER_WAITS_TABLE} WHERE id = ? AN
 export function waitClosedBefore(db: DatabaseSync, id: string, eventId: number): boolean {
   return db.prepare(A_WAIT_CLOSED_BEFORE).get(id, eventId) !== undefined
 }
-
 export function staleLineOf(db: DatabaseSync, projections: readonly string[]): string | null {
   for (const projection of projections) {
     const stale = staleProjection(db, projection as ReadProjection)

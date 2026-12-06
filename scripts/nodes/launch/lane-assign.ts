@@ -14,7 +14,7 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads, currentLane, latestAssignment } from '../../core/bus-readings.js'
 import { DEFERRED_CARD, RUNNING_CARD, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { cardBodyText } from '../../core/card-bodies.js'
-import { ownerHoldGround } from '../../core/card-hold.js'
+import { ownerHoldGroundOn } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent } from '../../core/db.js'
 import { BY_CARD, events, lastPer, latest } from '../../core/events-query.js'
@@ -26,7 +26,7 @@ import * as prs from '../../core/pr-readings.js'
 import { all as allTasks } from '../../core/tasks-query.js'
 import { processGit } from '../../ports/git.js'
 import { mayPrecede, outsideThePlan, releaseAfter } from './holders.js'
-import { dependencyReadings, droppedCards, freeMachineSlots, holdReason, laneHeadHolds, startableCards } from './launch-candidates.js'
+import { dependencyReadings, droppedCards, freeMachineSlots, holdReason, holdsOfTheLaunch, laneHeadHolds, startableCards } from './launch-candidates.js'
 import { taskConflicts } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
 
@@ -323,7 +323,7 @@ function laneCardFrom(cardId: number, payload: Record<string, unknown>): LaneCar
 }
 
 function laneCardOf(db: DatabaseSync, cardId: number): LaneCard {
-  return { ...laneCardFrom(cardId, latestPayload(db, cardId)), planned: plans.ofCard(db, cardId)?.state === OPEN_PLAN, held: ownerHoldGround(db, cardId) !== null }
+  return { ...laneCardFrom(cardId, latestPayload(db, cardId)), planned: plans.ofCard(db, cardId)?.state === OPEN_PLAN, held: ownerHoldGroundOn(holdsOfTheLaunch(db), cardId) !== null }
 }
 
 type Size = ShiftTask['card']['size']

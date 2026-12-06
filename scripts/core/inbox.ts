@@ -1,9 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardBus, CardBusEvent } from './card-reads.js'
-import type { EventRow } from './events-query.js'
-import { blocksOfCardLine, DECISIONS, OWNER_WAITS, readCurrent, staleLine, waitClosedBefore } from './bus-readings.js'
-import { admittedBodyOf } from './card-readings.js'
-import { EITHER_JOURNAL, events, latestOfCardWhere } from './events-query.js'
+import { DECISIONS, OWNER_WAITS } from './bus-readings.js'
+import { EITHER_JOURNAL, latestOfCardWhere } from './events-query.js'
 import { CARD_ADMITTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, SHARD_DECIDED, WINDOW_REQUEST } from './events.js'
 
 export { RESTART_MISSED } from './events.js'
@@ -47,16 +45,6 @@ export type InboxBus = Pick<CardBus, 'events' | 'admittedBodyOf' | 'waitClosedBe
 export type OwnerInboxBus = InboxBus & Pick<CardBus, 'staleLineOf'>
 
 export type MergedAt = (cardId: number) => readonly number[]
-
-function inboxBusOf(db: DatabaseSync): InboxBus {
-  return {
-    events: query => events(db, query),
-    admittedBodyOf: cardId => admittedBodyOf(db, cardId),
-    waitClosedBefore: (id, eventId) => waitClosedBefore(db, id, eventId),
-    decidedOnTheCardAfter: (eventId, cardId) => decidedOnTheCardAfter(db, eventId, cardId),
-    blocksOfCardLine: line => blocksOfCardLine(db, CARD_BLOCKS, line),
-  }
-}
 
 function blocksIn(bus: InboxBus, event: CardBusEvent): unknown[] | null {
   const card = event.data?.card
@@ -136,10 +124,6 @@ function latestOwnerStopBetween(bus: InboxBus, cardId: number, after: number, be
 export function amendLeavesTheWidenOfTheWaitUncoveredOn(bus: InboxBus, cardId: number, waitOpened: number, amend: number): boolean {
   const stop = latestOwnerStopBetween(bus, cardId, waitOpened, amend)
   return stop !== null && widenAsked(stop) !== null && !widenedByAnAmend(bus, stop)
-}
-
-export function amendLeavesTheWidenOfTheWaitUncovered(db: DatabaseSync, cardId: number, waitOpened: number, amend: number): boolean {
-  return amendLeavesTheWidenOfTheWaitUncoveredOn(inboxBusOf(db), cardId, waitOpened, amend)
 }
 
 function waitClosedAt(bus: InboxBus, wait: string, eventId: number): boolean {
@@ -227,10 +211,6 @@ export function ownerQuestionAnsweredOn(bus: InboxBus, stopId: number, mergedAt:
   return answeredThroughTheOwnerChannel(bus, stop, wait) || waitClosedByAnAmend(bus, stop, wait) || namedAsTheAnswerByAnAmend(bus, stop, wait) || everyBlockerMergedAfter(bus, stop, mergedAt)
 }
 
-export function ownerQuestionAnsweredAt(db: DatabaseSync, stopId: number, prs: InboxPrReadings): boolean {
-  return ownerQuestionAnsweredOn(inboxBusOf(db), stopId, cardId => prs.mergedAt(db, cardId))
-}
-
 export function ownerQuestionAnswered(stop: string): string {
   return `(${OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
 }
@@ -246,24 +226,8 @@ export interface InboxLine {
   payload: string
 }
 
-const ANSWERED_STOP = `SELECT ${OWNER_QUESTION_ANSWERED}(?) AS answered`
-
-function anOpenOwnerQuestion(db: DatabaseSync, item: EventRow): boolean {
-  return item.data?.reason === QUESTION_OWNER && Number((db.prepare(ANSWERED_STOP).get(item.id) as { answered: number }).answered) !== 1
-}
-
-function inTheInbox(db: DatabaseSync, item: EventRow): boolean {
-  return item.type === POLICY_DENIED ? item.data?.kind === 'authority' : anOpenOwnerQuestion(db, item)
-}
-
 function lineOf(item: CardBusEvent): InboxLine {
   return { id: item.id, type: item.type, card_id: item.card_id, pr: item.pr, head: item.head, payload: item.payload }
-}
-
-export function ownerInbox(db: DatabaseSync): InboxLine[] {
-  return events(db, { types: [POLICY_DENIED, CARD_STOPPED] })
-    .filter(item => inTheInbox(db, item))
-    .map(lineOf)
 }
 
 function inTheInboxOn(bus: InboxBus, item: CardBusEvent, mergedAt: MergedAt): boolean {
@@ -312,13 +276,4 @@ export function runInboxOn(bus: OwnerInboxBus, mergedAt: MergedAt, out: (line: s
     return STALE_EXIT
   }
   return printedInbox(ownerInboxOn(bus, mergedAt), out)
-}
-
-export function runInbox(db: DatabaseSync, out: (line: string) => void): number {
-  const reading = readCurrent(db, [DECISIONS, OWNER_WAITS], () => ownerInbox(db))
-  if (reading.stale !== null) {
-    out(`${PREFIX}${staleLine(reading.stale)}`)
-    return STALE_EXIT
-  }
-  return printedInbox(reading.rows, out)
 }

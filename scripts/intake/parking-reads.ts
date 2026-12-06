@@ -39,11 +39,7 @@ export function cardBodyReaderOf(bus: BusPort): CardBodyReader {
   return cardId => bus(null, db => cardBodyText(db, cardId))
 }
 
-export function busCardBodies(busPath: string): CardBodyReader {
-  return cardBodyReaderOf(readOnlyBusPortAt(busPath))
-}
-
-export function cardBodies(db: DatabaseSync): CardBody[] {
+function cardBodies(db: DatabaseSync): CardBody[] {
   return (db.prepare(EVERY_BODY).all() as { card_id: number, text: string }[]).map(row => ({ card: Number(row.card_id), text: row.text }))
 }
 
@@ -61,14 +57,10 @@ function dependsOf(column: string | null): number[] {
   }
 }
 
-export function parkedDepends(db: DatabaseSync): Map<number, number[]> {
+function parkedDepends(db: DatabaseSync): Map<number, number[]> {
   return new Map((db.prepare(PARKED_DEPENDS).all() as { card_id: number, depends: string | null }[]).map(row => [Number(row.card_id), dependsOf(row.depends)]))
 }
 
 export function parkedDependsOf(bus: BusPort): Map<number, number[]> {
   return bus(new Map(), parkedDepends)
-}
-
-export function busParkedDepends(busPath: string): Map<number, number[]> {
-  return parkedDependsOf(readOnlyBusPortAt(busPath))
 }

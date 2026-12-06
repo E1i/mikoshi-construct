@@ -13,7 +13,7 @@ import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { recordGhostLine } from '../../core/journal.js'
 import { reduce } from '../../core/reducer.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
+import { cardBodyReaderOf, readOnlyBusPortAt } from '../../intake/parking-reads.js'
 import { approverOf, revokeEvent } from '../../ladder/approval.js'
 import { hashBrief, morseApprove } from '../../ladder/hash.js'
 import { busProjections } from '../../supervisor/composition.js'
@@ -78,7 +78,7 @@ function scenario(options: Scenario = {}): World {
 }
 
 function approveWithSuggestion(world: World): Promise<MorseApproval> {
-  return morseApprove(world.brief, { card: CARD, cardBody: busCardBodies(world.busPath), journalPath: world.journalPath, now: NOW, runBuild: world.runBuild, preflight: world.preflight })
+  return morseApprove(world.brief, { card: CARD, cardBody: cardBodyReaderOf(readOnlyBusPortAt(world.busPath)), journalPath: world.journalPath, now: NOW, runBuild: world.runBuild, preflight: world.preflight })
 }
 
 async function approve(world: World): Promise<string> {
@@ -269,10 +269,10 @@ describe('mORSE suggests a cheaper contour', () => {
 
   it('leaves the contour unchanged', async () => {
     const world = scenario({ cardLine: ladderCard('S'), expectLine: forecastOf(17) })
-    const parkedBefore = busCardBodies(world.busPath)(CARD)
+    const parkedBefore = cardBodyReaderOf(readOnlyBusPortAt(world.busPath))(CARD)
     const approval = await approveWithSuggestion(world)
     expect(approval.suggestion).toBeDefined()
-    expect(busCardBodies(world.busPath)(CARD)).toBe(parkedBefore)
+    expect(cardBodyReaderOf(readOnlyBusPortAt(world.busPath))(CARD)).toBe(parkedBefore)
     expect(readFileSync(world.approvedPath, 'utf8')).toBe(`${approval.line}\n`)
     expect(journalOf(world).filter(event => event.event === 'approval')).toHaveLength(1)
     expect(approval.suggestion).toContain('the contour stays as the card says')

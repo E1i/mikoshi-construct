@@ -1,15 +1,16 @@
 import type { CardBusEvent } from '../../core/card-reads.js'
 import type { BusEvent } from '../../core/db.js'
-import type { InboxBus } from '../../core/inbox.js'
+import type { InboxBus, InboxPrReadings } from '../../core/inbox.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent } from '../../core/db.js'
-import { OPEN_OWNER_STOP_OF_CARD, ownerInbox, ownerInboxOn, ownerQuestionAnsweredAt, ownerQuestionAnsweredOn, runInbox, runInboxOn } from '../../core/inbox.js'
+import { OPEN_OWNER_STOP_OF_CARD, ownerInboxOn, ownerQuestionAnsweredOn, runInboxOn } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
 import { lastEventId } from '../../core/watermark.js'
 import { busProjections, cardBusOfTheBus, INBOX_PR_READINGS, openComposedBus } from '../../supervisor/composition.js'
+import { ownerInbox, runInbox } from './merge-bench.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const TS = '2026-10-10T08:00:00.000Z'
@@ -20,6 +21,10 @@ afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
+
+function ownerQuestionAnsweredAt(db: ReturnType<typeof openComposedBus>, stopId: number, prs: InboxPrReadings): boolean {
+  return ownerQuestionAnsweredOn(cardBusOfTheBus(db), stopId, cardId => prs.mergedAt(db, cardId))
+}
 
 function newBus(): ReturnType<typeof openComposedBus> {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-inbox-'))

@@ -24,8 +24,8 @@ import { recordDecision } from '../../policy/decisions/index.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
 import { HEAL_ACTOR, HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
-import { closeWaitsOfEndedCards } from '../../supervisor/card-waits.js'
-import { busProjections, openComposedBus, waitLiftParts } from '../../supervisor/composition.js'
+import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
+import { busProjections, cardBusOfTheBus, openComposedBus, waitLiftParts } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
@@ -769,7 +769,7 @@ describe('the reducer of the owner_waits projection', () => {
     reduce(db, 'pending', busProjections())
     const wait = openWaitOn(db, 1265, 10)
     reduce(db, 'pending', busProjections())
-    expect(closeWaitsOfEndedCards(db, '2026-10-09T12:01:00.000Z')).toEqual([wait])
+    expect(closeWaitsOfEndedCardsOn(cardBusOfTheBus(db), '2026-10-09T12:01:00.000Z')).toEqual([wait])
     reduce(db, 'pending', busProjections())
     expect(waits(db).map(each => [each.id, each.state, each.answer])).toEqual([[wait, 'closed', 'card #1265 merged']])
     db.close()

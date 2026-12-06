@@ -18,7 +18,7 @@ import { cardHoldOn } from '../../core/card-hold.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
-import { OWNER, ownerInbox } from '../../core/inbox.js'
+import { OWNER } from '../../core/inbox.js'
 import { failTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask, withdrawTask } from '../../core/queue.js'
@@ -48,7 +48,7 @@ import { countLineAppender, realRequestTools, worktreesHolding } from '../../win
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, REQUEST_RULE, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
+import { eventsOf, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
 const PR = 970

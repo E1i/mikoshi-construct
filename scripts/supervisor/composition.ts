@@ -359,6 +359,7 @@ function cardWaitParts(): CardWaitParts {
     prsOfCard: (db, cardId) => prs.ofCard(db, cardId).map(row => row.pr),
     cardFolds: busCardFolds(),
     amendLeavesTheWidenOfTheWaitUncovered: (db, cardId, waitOpened, amend) => amendLeavesTheWidenOfTheWaitUncoveredOn(cardBusOfTheBus(db), cardId, waitOpened, amend),
+    closeWaitsOfAnEndedCard: (db, cardId, eventId) => closeWaitsOfAnEndedCardOn(endedCardBusOf(db), cardId, eventId),
   }
 }
 
@@ -417,6 +418,7 @@ export function busPrFolds(): Record<string, Fold> {
     transitions: { prMerged: cardPrMerged },
     fields: PR_FIELDS,
     cardOfBranch,
+    links: cardBusOfTheBus,
     closed: closingTheWaitsOfAClosedPr(cardWaitParts()),
   }), busCardLinkFolds())
 }

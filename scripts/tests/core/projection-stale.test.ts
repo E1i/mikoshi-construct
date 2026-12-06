@@ -9,11 +9,12 @@ import { appendedOnCard, CARDS_PROJECTION } from '../../core/card-automaton.js'
 import { openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../core/events.js'
-import { runInbox, runInboxOn } from '../../core/inbox.js'
+import { runInboxOn } from '../../core/inbox.js'
 import { reduce, reducedTypes, SNAPSHOT } from '../../core/reducer.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { currentDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { runInbox } from '../bus/merge-bench.js'
 
 const TS = '2026-11-09T08:02:45.000Z'
 const CARD = 7

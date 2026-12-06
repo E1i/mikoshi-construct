@@ -10,7 +10,7 @@ import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
 import { reduce } from '../../core/reducer.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
+import { cardBodyReaderOf, readOnlyBusPortAt } from '../../intake/parking-reads.js'
 import { killQuietly, psPgid, shellWord, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { sessionEnv } from '../../ports/session.js'
@@ -117,7 +117,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
     { launchDir, claude, treePr },
     {
       client: claudeClient,
-      read: busCardBodies(busPath),
+      read: cardBodyReaderOf(readOnlyBusPortAt(busPath)),
       cut: () => worktree,
       base: tree => git(tree, ['rev-parse', 'HEAD']).trim(),
       spawnDetached: (run) => {

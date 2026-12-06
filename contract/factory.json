@@ -5523,7 +5523,7 @@
       "scripts/policy/decisions/index.ts": 8,
       "scripts/policy/decisions/wait-folds.ts": 1,
       "scripts/ports/worktree-home.ts": 1,
-      "scripts/supervisor/card-waits.ts": 4,
+      "scripts/supervisor/card-waits.ts": 2,
       "scripts/supervisor/derive-queues.ts": 1,
       "scripts/window/plan-folds.ts": 5
     },
