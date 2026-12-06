@@ -321,9 +321,9 @@ export class AnswerExecutor {
           return this.outcomes.ownersStop(lease, `${ownerPath} is an owner path: ${source.detail}`)
         const scope = admittedScopeOf(this.parts.db, lease.cardId)
         const { uncovered, widened: sources } = questionWidenOf(scope, source.widen.paths)
-        if (scope === null || uncovered.length > 0)
+        if (uncovered.length > 0)
           return this.outcomes.stopped(lease, QUESTION_AGENT, `${uncovered.join(', ')} not in the touches or creates the card was admitted with: ${source.detail}`, { widen: uncovered })
-        if (sources.length > 0) {
+        if (scope !== null && sources.length > 0) {
           const reason = `${sources.join(', ')}, by the window's amend of the card`
           widened = { reason, paths: sources, event: this.outcomes.event(lease, SCOPE_WIDENED, { paths: sources, admission: scope.admission, detail: source.detail }) }
         }
