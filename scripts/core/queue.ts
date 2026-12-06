@@ -10,18 +10,18 @@ import { dependencyWaitOf, mergedCardsBinding } from './dependency-wait.js'
 import { events } from './events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, declaredPart, INTAKE_EVENT, INTAKE_MOVE_EVENT, MERGE_DONE, POLICY_DENIED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './events.js'
 import { A_CARD_DECISION_REOPENS, answerDecisionOfKey, cardDecisionKeyOf, decidedTaskDecisionOfKey, decisionSegment, generationOfKey, QUEUES, reviewInputOf, reviewInputOfKey, taskKey } from './identifiers.js'
+import { QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
 import { payloadOf, reject } from './stored.js'
 import { inStates as tasksInStates } from './tasks-query.js'
 import { lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
 
+export { QUEUE_ACTOR, QUEUED, WITHDRAWN } from './stored-event.js'
+
 export const LEASE_MS = 30 * 60_000
 export const SESSION_HELD_QUEUES: readonly Queue[] = ['review']
-export const QUEUE_ACTOR = 'policy'
 export const FAILURES_TO_STOP = 3
 
-export const QUEUED = 'queued'
 export const LEASED = 'leased'
-export const WITHDRAWN = 'withdrawn'
 export const COMPLETED = 'completed'
 export const STOPPED = 'stopped'
 export const SUPERSEDED = 'superseded'

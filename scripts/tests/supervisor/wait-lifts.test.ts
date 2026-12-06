@@ -3,7 +3,6 @@ import type { WaitLift } from '../../core/db.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { closedWaitIds, openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, isWaitLift, liftHeldAtOpen, openOwnerWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
@@ -12,7 +11,7 @@ import { faultedAnswerLift } from '../../nodes/answer/answer-executor.js'
 import { EMPTY_ROUND_LIFTS } from '../../nodes/answer/duties/source.js'
 import { GROWTH_LIFTS } from '../../nodes/update/update-executor.js'
 import { recordDecision } from '../../policy/decisions/index.js'
-import { answerParts, busProjections, candidateRules, deadEndParts, openComposedBus, orderAndShardTermTicks, waitLiftParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, candidateRules, cardReadsOfTheBus, deadEndParts, openComposedBus, orderAndShardTermTicks, waitLiftParts } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
@@ -76,7 +75,7 @@ function swept(db: DatabaseSync): string[] {
 }
 
 function stillOpen(db: DatabaseSync, id: string): boolean {
-  return openOwnerWaits(db).some(wait => wait.id === id)
+  return cardReadsOfTheBus(db).openOwnerWaits().some(wait => wait.id === id)
 }
 
 function reducedAnswerOf(db: DatabaseSync, id: string): unknown {
@@ -179,7 +178,7 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     observed(db, HEAD)
     const first = opened(db, faultedAnswerLift(HEAD), 'the tree cannot be read')
     const ask = { need: 'decision' as const, text: 'the tree cannot be read', card: CARD, pr: PR, lift: faultedAnswerLift(HEAD) }
-    expect(openOwnerWait(db, OPENED_AT, 'worker:answer:worker-1', ask, closedWaitIds(db))).toBe(first)
+    expect(openOwnerWait(db, OPENED_AT, 'worker:answer:worker-1', ask, cardReadsOfTheBus(db).closedWaitIds())).toBe(first)
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).get()).toEqual({ n: 1 })
     const blind = opened(db, faultedAnswerLift(HEAD), 'the tree cannot be read')
     expect([stillOpen(db, first), stillOpen(db, blind)]).toEqual([true, false])
@@ -191,7 +190,7 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     put(db, CARD_WAITING, { card: CARD, payload: { reason: WITNESS_DOWNGRADE, witnesses: ['W1'], actions, bodySha: 'readmitted' } })
     reduce(db, 'pending', busProjections())
 
-    const downgrades = openOwnerWaits(db).filter(wait => wait.id.startsWith('W'))
+    const downgrades = cardReadsOfTheBus(db).openOwnerWaits().filter(wait => wait.id.startsWith('W'))
     expect(downgrades).toHaveLength(1)
     const refused = db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all() as { reason: string }[]
     expect(refused).toContainEqual({ reason: expect.stringContaining(`the same reason is already open on card #${CARD} as ${downgrades[0]!.id}`) })

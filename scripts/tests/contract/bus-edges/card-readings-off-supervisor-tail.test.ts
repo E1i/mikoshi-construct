@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -16,7 +16,7 @@ function textOf(file: string): string {
 
 describe('the tail of card-readings off the supervisor', () => {
   it('card-readings holds no reader of open-wait openings by card, which has no caller', () => {
-    expect(textOf(CARD_READINGS)).not.toMatch(WAIT_EVENTS_READER)
+    expect(existsSync(path.join(ROOT, CARD_READINGS)) ? textOf(CARD_READINGS) : '').not.toMatch(WAIT_EVENTS_READER)
   })
 
   it('derive-queues defines no copy of the standing stop of a card', () => {

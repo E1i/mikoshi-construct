@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { readOnlyBusAt } from '../../core/bus-readings.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
-import { cardBodiesOf, cardBodyReaderOf, parkedDependsOf, readOnlyBusPortAt } from '../../intake/parking-reads.js'
+import { cardBodiesOf, cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
 import { busProjections } from '../../supervisor/composition.js'
 
 const roots: string[] = []

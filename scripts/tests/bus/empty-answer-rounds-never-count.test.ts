@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { closedWaitIds, openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, closeOwnerWait, openBusWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_ROUNDS_SPENT } from '../../core/events.js'
 import { REVIEW_ROUNDS } from '../../core/identifiers.js'
@@ -17,7 +16,7 @@ import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { EMPTY_ROUND_LIFTS } from '../../nodes/answer/duties/source.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardReadsOfTheBus, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
@@ -120,7 +119,7 @@ describe('a question.agent stop after an empty round', () => {
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
-    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toEqual([])
+    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
   })
 
   it('a question stop on a head its own answer pushed closes the empty-round wait standing on it', async () => {
@@ -129,7 +128,7 @@ describe('a question.agent stop after an empty round', () => {
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED)).toMatchObject([{ id: standing, answer: expect.stringContaining('the owner holds no question') as unknown }])
-    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toEqual([])
+    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
   })
 
   it('a question stop on a head its own answer pushed closes no empty-round wait a second time', async () => {
@@ -137,7 +136,7 @@ describe('a question.agent stop after an empty round', () => {
     const alreadyClosed = anEmptyRoundWaitStanding(card)
     closeOwnerWait(card.made.db, card.made.clock.now().toISOString(), 'owner', alreadyClosed, 'closed by the owner', 1)
     card.made.tick()
-    expect(closedWaitIds(card.made.db)).toContain(alreadyClosed)
+    expect(cardReadsOfTheBus(card.made.db).closedWaitIds()).toContain(alreadyClosed)
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED).filter(closed => closed.id === alreadyClosed)).toHaveLength(1)
@@ -145,12 +144,12 @@ describe('a question.agent stop after an empty round', () => {
 
   it('a question stop on a head its own answer pushed leaves the card\'s other open owner wait open', async () => {
     const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: HEAD })
-    const other = openBusWait(card.made.db, closedWaitIds(card.made.db), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD}: which base does the fix go on?`, command: `construct answer #${CARD}`, card: CARD })
+    const other = openBusWait(card.made.db, cardReadsOfTheBus(card.made.db).closedWaitIds(), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD}: which base does the fix go on?`, command: `construct answer #${CARD}`, card: CARD })
     card.made.tick()
 
     await anEmptyRoundThenTheNext(card)
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED).filter(closed => closed.id === other)).toEqual([])
-    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD).map(wait => wait.id)).toContain(other)
+    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.id)).toContain(other)
   })
 
   it('a question stop on a head no answer pushed still waits for a decision', async () => {
@@ -158,7 +157,7 @@ describe('a question.agent stop after an empty round', () => {
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`card #${CARD} waits for the owner`) as unknown, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } }])
-    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toHaveLength(1)
+    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 
   it('a question stop on a head other than the one its answer pushed still waits for a decision', async () => {
@@ -166,7 +165,7 @@ describe('a question.agent stop after an empty round', () => {
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`card #${CARD} waits for the owner`) as unknown, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } }])
-    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toHaveLength(1)
+    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 })
 
@@ -179,13 +178,13 @@ describe('a question.owner stop after an empty round', () => {
     expect(await card.executor.answer(card.lease()!)).toMatchObject({ kind: 'denied', next: 'withdrawn' })
     card.made.tick()
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`${QUESTION_OWNER} stop left nothing`) as unknown }])
-    expect(openOwnerWaits(card.made.db).filter(wait => wait.card === CARD)).toHaveLength(1)
+    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 })
 
 function anEmptyRoundWaitStanding(card: Card): string {
   const text = `card #${CARD} waits for the owner: an answer round after its ${QUESTION_AGENT} stop left nothing, so no answer round runs until a decision bound to the card, an amend or a new head`
-  const standing = openBusWait(card.made.db, closedWaitIds(card.made.db), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text, command: cardDecisionCommand(CARD), card: CARD, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } })
+  const standing = openBusWait(card.made.db, cardReadsOfTheBus(card.made.db).closedWaitIds(), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text, command: cardDecisionCommand(CARD), card: CARD, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } })
   card.made.tick()
   return standing
 }

@@ -6,14 +6,13 @@ import { PLAIN_LORE } from '../../../src/ui/lore.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { CARD_TYPES_FOLDED_ON_APPEND, CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, readCurrent, staleProjection } from '../../core/bus-readings.js'
 import { appendedOnCard, CARDS_PROJECTION } from '../../core/card-automaton.js'
-import { openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUESTION_OWNER } from '../../core/events.js'
 import { runInboxOn } from '../../core/inbox.js'
 import { reduce, reducedTypes, SNAPSHOT } from '../../core/reducer.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { currentDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
-import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, cardReadsOfTheBus, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
 import { runInbox } from '../bus/merge-bench.js'
 
 const TS = '2026-11-09T08:02:45.000Z'
@@ -49,8 +48,8 @@ describe('a reader of a projection behind its events', () => {
     reduce(db, 'pending', busProjections())
     const cutOver = lastId(db)
     waitForTheOwner(db)
-    expect(openOwnerWaits(db)).toEqual([])
-    expect(readCurrent(db, [OWNER_WAITS], () => openOwnerWaits(db))).toEqual({ stale: { projection: OWNER_WAITS, type: OWNER_WAIT_OPENED, latest: lastId(db), through: cutOver } })
+    expect(cardReadsOfTheBus(db).openOwnerWaits()).toEqual([])
+    expect(readCurrent(db, [OWNER_WAITS], () => cardReadsOfTheBus(db).openOwnerWaits())).toEqual({ stale: { projection: OWNER_WAITS, type: OWNER_WAIT_OPENED, latest: lastId(db), through: cutOver } })
     const out: string[] = []
     expect(runInbox(db, line => out.push(line))).toBe(1)
     expect(out).toEqual([`[bus:inbox] owner_waits is stale: reduced through event ${cutOver}, behind ${OWNER_WAIT_OPENED} ${lastId(db)}`])
@@ -124,7 +123,7 @@ describe('a reader of a projection behind its events', () => {
     reduce(db, 'pending', busProjections())
     expect([watermarkOf(db, OWNER_WAITS), watermarkOf(db, DECISIONS)]).toEqual([watermarkOf(db, SNAPSHOT), watermarkOf(db, SNAPSHOT)])
     expect(watermarkOf(db, SNAPSHOT)).toBeGreaterThanOrEqual(3)
-    expect(readCurrent(db, [OWNER_WAITS, DECISIONS, CARDS], () => ({ waits: openOwnerWaits(db).map(each => each.id), decisions: inForceDecisions(db).map(each => each.decisionId) })))
+    expect(readCurrent(db, [OWNER_WAITS, DECISIONS, CARDS], () => ({ waits: cardReadsOfTheBus(db).openOwnerWaits().map(each => each.id), decisions: inForceDecisions(db).map(each => each.decisionId) })))
       .toEqual({ stale: null, rows: { waits: [wait], decisions: [1] }, at: decided })
     appendedOnCard(BUS_CONTRACT, db, { ts: TS, type: CARD_STOPPED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_OWNER }, legacy: false })
     expect(staleProjection(db, CARDS)).toBeNull()

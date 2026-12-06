@@ -1,15 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardBus } from '../core/card-reads.js'
+import type { CardBus, CardBusEvent, CardBusEventsQuery, EitherJournal } from '../core/card-reads.js'
 import type { Fold, StoredEvent } from '../core/stored-event.js'
-import { latestOfEachType } from '../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { foldCardBody } from '../core/card-bodies.js'
-import { CLOSED_WAIT, isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID } from '../core/db.js'
-import { EITHER_JOURNAL, events } from '../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, DECISIONS_CUT_OVER, DECISIONS_IMPORTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
-import { reject } from '../core/stored-event.js'
-import { payloadOf } from '../core/stored.js'
+import { CLOSED_WAIT, isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, payloadOf, reject, WAIT_ID } from '../core/stored-event.js'
 import { cardIdOf, positiveInteger } from '../ports/identifier-shapes.js'
 
 export interface CardWaitParts {
@@ -56,7 +52,11 @@ export interface OwnerWaitParts {
   decisionFolds: Readonly<Record<string, Fold>>
   answersOfTheDecisions: (db: DatabaseSync, eventId: number) => readonly DecisionAnswer[]
   closeWaitsOfAnEndedCard: (db: DatabaseSync, cardId: number | null, eventId: number) => void
+  eventsOf: (db: DatabaseSync, query: CardBusEventsQuery) => CardBusEvent[]
+  latestIdOf: (db: DatabaseSync, type: string) => number | null
 }
+
+const EITHER_JOURNAL: EitherJournal = 'either'
 
 export function filled(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
@@ -112,16 +112,16 @@ function foldOwnerWaitOpened(db: DatabaseSync, event: StoredEvent, parts: OwnerW
     .run(id, need, text, parts.commandOf({ id, need, card, pr }, command), card, pr, event.ts, event.id)
 }
 
-function refusedOpening(db: DatabaseSync, id: string): boolean {
-  return events(db, { types: [REJECTED], keys: [`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`], limit: 1 }).length > 0
+function refusedOpening(db: DatabaseSync, id: string, parts: OwnerWaitParts): boolean {
+  return parts.eventsOf(db, { types: [REJECTED], keys: [`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`], limit: 1 }).length > 0
 }
 
-function foldOwnerWaitClosed(db: DatabaseSync, event: StoredEvent): void {
+function foldOwnerWaitClosed(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
   const payload = payloadOf(event)
   const id = typeof payload.id === 'string' && (WAIT_ID.test(payload.id) || DOWNGRADE_WAIT_ID.test(payload.id)) ? payload.id : reject(`id is not Q<N> or ${DOWNGRADE_WAIT_PREFIX}<N>`)
   const answer = filled(payload.answer) ?? reject('answer is empty')
   const wait = db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(id) as { state: string } | undefined
-  if (wait === undefined && refusedOpening(db, id))
+  if (wait === undefined && refusedOpening(db, id, parts))
     return
   if (wait === undefined)
     reject(`${id} was never opened`)
@@ -149,10 +149,10 @@ function foldWitnessDowngradeWait(db: DatabaseSync, event: StoredEvent, parts: O
   parts.closeWaitsOfAnEndedCard(db, cardId, event.id)
 }
 
-function waitsOpenedForTheCommands(db: DatabaseSync, commands: readonly string[]): number[] {
+function waitsOpenedForTheCommands(db: DatabaseSync, commands: readonly string[], parts: OwnerWaitParts): number[] {
   if (commands.length === 0)
     return []
-  return events(db, { types: [OWNER_WAIT_OPENED], legacy: EITHER_JOURNAL }).filter(opened => typeof opened.data?.command === 'string' && commands.includes(opened.data.command)).map(opened => opened.id)
+  return parts.eventsOf(db, { types: [OWNER_WAIT_OPENED], legacy: EITHER_JOURNAL }).filter(opened => typeof opened.data?.command === 'string' && commands.includes(opened.data.command)).map(opened => opened.id)
 }
 
 function closeWaitsTheDecisionsAnswer(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
@@ -161,17 +161,13 @@ function closeWaitsTheDecisionsAnswer(db: DatabaseSync, event: StoredEvent, part
     db.prepare(`
       UPDATE owner_waits SET state = '${CLOSED_WAIT}', answer = ?, event_id = ?
       WHERE state = '${OPEN_WAIT}' AND (event_id IN (SELECT value FROM json_each(?)) OR (need IN ('decision', 'command') AND card_id IN (SELECT value FROM json_each(?)) AND (json_array_length(?) = 0 OR id IN (SELECT value FROM json_each(?)))))
-    `).run(decision.answer, event.id, JSON.stringify(waitsOpenedForTheCommands(db, decision.commands)), decision.scope, named, named)
+    `).run(decision.answer, event.id, JSON.stringify(waitsOpenedForTheCommands(db, decision.commands, parts)), decision.scope, named, named)
   }
-}
-
-function decisionsCutOverOf(db: DatabaseSync): number | null {
-  return latestOfEachType(db, [DECISIONS_CUT_OVER])[0]?.latest ?? null
 }
 
 function foldDecisionClosingWaits(db: DatabaseSync, event: StoredEvent, parts: OwnerWaitParts): void {
   parts.decisionFolds[event.type]!(db, event)
-  const cutOver = decisionsCutOverOf(db)
+  const cutOver = parts.latestIdOf(db, DECISIONS_CUT_OVER)
   if (cutOver !== null && event.id < cutOver)
     closeWaitsTheDecisionsAnswer(db, event, parts)
 }
@@ -180,7 +176,7 @@ export function ownerWaitFolds(parts: OwnerWaitParts): Record<string, Fold> {
   const decisionClosingWaits: Fold = (db, event) => foldDecisionClosingWaits(db, event, parts)
   return {
     [OWNER_WAIT_OPENED]: (db, event) => foldOwnerWaitOpened(db, event, parts),
-    [OWNER_WAIT_CLOSED]: foldOwnerWaitClosed,
+    [OWNER_WAIT_CLOSED]: (db, event) => foldOwnerWaitClosed(db, event, parts),
     [CARD_WAITING]: (db, event) => foldWitnessDowngradeWait(db, event, parts),
     [DECISION_RECORDED]: decisionClosingWaits,
     [DECISIONS_IMPORTED]: decisionClosingWaits,

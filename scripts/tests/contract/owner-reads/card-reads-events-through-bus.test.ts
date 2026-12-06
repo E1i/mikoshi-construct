@@ -7,8 +7,13 @@ const CARD_DOMAIN_READERS = ['scripts/core/card-automaton.ts', 'scripts/core/car
 const EVENTS_IN_SQL = /\b(?:FROM|JOIN)\s+"?events\b/i
 const EVENTS_QUERY = /from '(?:\.\/|\.\.\/core\/)events-query\.js'/
 const INJECTED_BUS_CONTRACT = /import type \{[^}]*\bBusContract\b[^}]*\} from '\.\/bus-contract\.js'/
-const READERS_GIVEN_THE_BUS = ['scripts/core/card-automaton.ts', 'scripts/core/card-bodies.ts']
-const readsThroughTheBus = (file: string): boolean => (READERS_GIVEN_THE_BUS.includes(file) ? INJECTED_BUS_CONTRACT : EVENTS_QUERY).test(readFileSync(path.join(ROOT, file), 'utf8'))
+const INJECTED_CARD_BUS = /export type HoldBus = Pick<CardBus, 'events'/
+const READERS_GIVEN_THE_BUS: Readonly<Record<string, RegExp>> = {
+  'scripts/core/card-automaton.ts': INJECTED_BUS_CONTRACT,
+  'scripts/core/card-bodies.ts': INJECTED_BUS_CONTRACT,
+  'scripts/core/card-hold.ts': INJECTED_CARD_BUS,
+}
+const readsThroughTheBus = (file: string): boolean => (READERS_GIVEN_THE_BUS[file] ?? EVENTS_QUERY).test(readFileSync(path.join(ROOT, file), 'utf8'))
 
 describe('the card domain reads events through the bus', () => {
   it('card-automaton, card-bodies and card-hold name the events table in no SQL', () => {
@@ -16,7 +21,7 @@ describe('the card domain reads events through the bus', () => {
     expect(naming).toEqual([])
   })
 
-  it('each of them imports the events query of the bus, or takes the bus contract from its composition root', () => {
+  it('each of them imports the events query of the bus, or takes the bus contract or the card bus port from its composition root', () => {
     const without = CARD_DOMAIN_READERS.filter(file => !readsThroughTheBus(file))
     expect(without).toEqual([])
   })

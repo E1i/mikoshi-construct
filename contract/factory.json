@@ -3711,7 +3711,6 @@
           "scripts/core/card-automaton.ts",
           "scripts/core/card-hold.ts",
           "scripts/supervisor/card-waits.ts",
-          "scripts/core/card-readings.ts",
           "scripts/core/card-reads.ts"
         ],
         "may_use": [
@@ -3744,7 +3743,6 @@
           "scripts/core/card-automaton.ts",
           "scripts/core/card-hold.ts",
           "scripts/supervisor/card-waits.ts",
-          "scripts/core/card-readings.ts",
           "scripts/core/card-reads.ts"
         ],
         "status": "decided"
@@ -5495,7 +5493,6 @@
       "scripts/core/bus-readings.ts": 3,
       "scripts/core/card-automaton.ts": 3,
       "scripts/core/card-bodies.ts": 1,
-      "scripts/core/card-readings.ts": 11,
       "scripts/core/card-reads.ts": 3,
       "scripts/core/chain.ts": 2,
       "scripts/core/db.ts": 3,

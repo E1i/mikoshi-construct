@@ -7,10 +7,10 @@ import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BuildCursor, FULL_BUILD_MS } from '../../cli/board-page/sections.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { closedWaitIds } from '../../core/card-readings.js'
 import { appendEvent, BOARD_TIMER_PERIOD_MS, openBus, openBusWait } from '../../core/db.js'
 import { BUS_PULSE, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events.js'
 import { readEventsStamp } from '../../core/every.js'
+import { cardReadsOfTheBus } from '../../supervisor/composition.js'
 import { REDUCER_PERIOD_MS } from '../../supervisor/reducer-loop.js'
 import { BusTick, composeReducerPass, QUIET_REDUCED_MS } from '../../supervisor/run.js'
 import { Clock } from '../bus/github-fake.js'
@@ -94,7 +94,7 @@ describe('with no new event every steady loop of bus:run sleeps', () => {
     clock.advance(REDUCER_PERIOD_MS)
     pass.run()
     expect(mark()).toBe(first)
-    openBusWait(bus.real, closedWaitIds(bus.real), clock.now().toISOString(), 'worker:test:idle', { need: 'command', text: 'folded', command: 'true' })
+    openBusWait(bus.real, cardReadsOfTheBus(bus.real).closedWaitIds(), clock.now().toISOString(), 'worker:test:idle', { need: 'command', text: 'folded', command: 'true' })
     clock.advance(REDUCER_PERIOD_MS)
     expect(pass.run().applied).toBeGreaterThan(0)
     expect(Number(mark())).toBeGreaterThan(Number(first))

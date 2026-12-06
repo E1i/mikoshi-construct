@@ -9,13 +9,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { closedWaitIds } from '../../core/card-readings.js'
 import { appendEvent, openBus, openBusWait } from '../../core/db.js'
 import { lastEventId } from '../../core/events-query.js'
 import { OWNER_WAIT_OPENED, PROCESS_HEARTBEAT } from '../../core/events.js'
 import { Node, runNode, SWITCH_FLAG } from '../../core/node.js'
 import { reducedThrough } from '../../core/reducer.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ReducerPass } from '../../supervisor/reducer-loop.js'
 import { composeReducerPass } from '../../supervisor/run.js'
@@ -74,7 +73,7 @@ function append(db: DatabaseSync, type: string, ms: number, turn: number): void 
 }
 
 function openWait(db: DatabaseSync, ms: number): void {
-  openBusWait(db, closedWaitIds(db), new Date(ms).toISOString(), OTHER_WORKER, { need: 'command', text: 'folded', command: 'true' })
+  openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), new Date(ms).toISOString(), OTHER_WORKER, { need: 'command', text: 'folded', command: 'true' })
 }
 
 type Arrivals = (db: DatabaseSync, turn: number, ms: number) => void

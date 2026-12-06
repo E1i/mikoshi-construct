@@ -2,18 +2,20 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
 import type { EventType, WaitLifter } from './events.js'
 import type { ReadProjection } from './projection-types.js'
+import type { OwnerWaitNeed } from './stored-event.js'
 import type { CardTasks, TaskRow } from './tasks-query.js'
 import { existsSync } from 'node:fs'
-import { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, lastTextFieldPerCard, latest, newestEventsOfEachCard, stampsAmong } from './events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, LANE_ASSIGNED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, SESSION_HEARTBEAT } from './events.js'
+import { busPanelRow, EITHER_JOURNAL, events, lastObjectFieldPerCard, lastPer, lastSlotsPerQueue, lastTextFieldPerCard, latest, latestOfCardWhere, newestEventsOfEachCard, stampsAmong } from './events-query.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STOPPED, LANE_ASSIGNED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, SESSION_HEARTBEAT } from './events.js'
 import { CARDS, FOLDED_ON_APPEND, OWNER_WAITS as OWNER_WAITS_TABLE, PROJECTION_TYPES } from './projection-types.js'
+import { CLOSED_WAIT, OPEN_WAIT } from './stored-event.js'
 import { all as allTasks, inStates, ofCard as tasksOfCard, ofQueue as tasksOfQueue } from './tasks-query.js'
 
 export type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
 export { EITHER_JOURNAL } from './events-query.js'
 export { CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, REDUCED_IN_ORDER } from './projection-types.js'
 export type { ReadProjection } from './projection-types.js'
-export type { TaskRow } from './tasks-query.js'
+export { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS } from './stored-event.js'
 
 export type BusOpener = (busPath: string) => DatabaseSync
 
@@ -133,11 +135,8 @@ export function readLastReduced<T>(db: DatabaseSync, projections: readonly ReadP
   return { rows: read(), behind }
 }
 
-export const OWNER_WAIT_NEEDS = ['decision', 'merge', 'command'] as const
-export const OPEN_WAIT = 'open'
-export const CLOSED_WAIT = 'closed'
-
-export type OwnerWaitNeed = typeof OWNER_WAIT_NEEDS[number]
+export type { OwnerWaitNeed } from './stored-event.js'
+export type { TaskRow } from './tasks-query.js'
 
 export interface OwnerWait {
   id: string
@@ -201,6 +200,14 @@ const A_WAIT_CLOSED_BEFORE = `SELECT 1 FROM ${OWNER_WAITS_TABLE} WHERE id = ? AN
 export function waitClosedBefore(db: DatabaseSync, id: string, eventId: number): boolean {
   return db.prepare(A_WAIT_CLOSED_BEFORE).get(id, eventId) !== undefined
 }
+export const OWNER_QUESTION_ANSWERED = 'owner_question_answered'
+
+export function ownerQuestionAnswered(stop: string): string {
+  return `(${OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
+}
+
+export const OPEN_OWNER_STOP_OF_CARD = latestOfCardWhere('stop', `stop.type = '${CARD_STOPPED}' AND json_extract(stop.payload, '$.reason') = '${QUESTION_OWNER}' AND NOT ${ownerQuestionAnswered('stop')}`)
+
 export function staleLineOf(db: DatabaseSync, projections: readonly string[]): string | null {
   for (const projection of projections) {
     const stale = staleProjection(db, projection as ReadProjection)

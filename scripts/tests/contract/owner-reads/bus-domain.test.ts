@@ -25,7 +25,8 @@ describe('the bus reads prs and owner_waits only as values its composition passe
   })
 
   it('the open owner waits are read by card, not by the bus', () => {
-    expect(MODULE_FILES.card).toContain('scripts/core/card-readings.ts')
+    expect(MODULE_FILES.card).toContain('scripts/core/card-reads.ts')
+    expect(readFileSync(path.join(REPO_ROOT, 'scripts/core/card-reads.ts'), 'utf8')).toContain('openOwnerWaits')
     expect(readFileSync(path.join(REPO_ROOT, 'scripts/core/bus-readings.ts'), 'utf8')).not.toContain('openOwnerWaits')
   })
 })

@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ParkedTask, Priority } from '../../../src/card/parking.js'
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { DependencyReadings, Settled } from '../../core/card-automaton.js'
-import type { HoldBus, SessionStopCode } from '../../core/card-hold.js'
+import type { HoldReads, SessionStopCode } from '../../core/card-hold.js'
 import type { EventRow } from '../../core/events-query.js'
 import type { LeaseOrder } from '../../core/lease.js'
 import type { MachineHold, MachineSessions } from '../../core/machine-sessions.js'
@@ -23,7 +23,7 @@ import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
-import { prOf } from '../../core/identifiers.js'
+import { generationOfKey, prOf } from '../../core/identifiers.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
 import * as prs from '../../core/pr-readings.js'
@@ -104,23 +104,9 @@ function decidedOnTheCardSince(bus: BusRead, cardId: number, stop: number): bool
   return bus.where({ from: stop + 1 }).slice(DECISION_RECORDED, ['scope']).some(decided => Array.isArray(decided.fields.scope) && decided.fields.scope.includes(cardId))
 }
 
-const HOLDS_READ_ONLY = 'the launch reads the holds of a card and writes none'
-
-function refusedHoldWrite(): never {
-  throw new Error(HOLDS_READ_ONLY)
-}
-
-export function holdsOfTheLaunch(db: DatabaseSync): HoldBus {
+export function holdsOfTheLaunch(db: DatabaseSync): HoldReads {
   const reads = busCardReads(db)
-  return {
-    events: reads.events,
-    tasksOfCard: reads.tasksOfCard,
-    tasksOfQueue: reads.tasksOfQueue,
-    closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard,
-    pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text),
-    append: refusedHoldWrite,
-    appendTask: refusedHoldWrite,
-  }
+  return { ...reads, generationOfKey: (key, task) => generationOfKey(key, task as Parameters<typeof generationOfKey>[1]), closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text) }
 }
 
 function questionStillOpen(db: DatabaseSync, bus: BusRead, cardId: number, stop: number): boolean {

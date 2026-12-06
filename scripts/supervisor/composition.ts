@@ -49,7 +49,7 @@ import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { driftOfRun } from '../ci/weights-law.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { blocksOfCardLine, busCardReads, closeOpenWaitsOfCard, readOnlyBusAt } from '../core/bus-readings.js'
+import { blocksOfCardLine, busCardReads, closeOpenWaitsOfCard, latestOfEachType, OWNER_QUESTION_ANSWERED, ownerQuestionAnswered, readOnlyBusAt } from '../core/bus-readings.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { admittedCardVersion, backfillPendingSliceParents, cardOfBranch, pathsOutsideTheBody } from '../core/card-bodies.js'
@@ -61,8 +61,8 @@ import { appendEvent, currentHeadOf, defaultBusPath, inTransaction, openBus, ope
 import { byId, cardIdsInEvents, EITHER_JOURNAL, events, lastMainSha, lastPrLifecycleEvent, openPrsAmong, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
 import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, RATCHET_THRESHOLD_SET, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
-import { prOf } from '../core/identifiers.js'
-import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, decidedOnTheCardAfter, OWNER, OWNER_QUESTION_ANSWERED, ownerQuestionAnswered, ownerQuestionAnsweredOn } from '../core/inbox.js'
+import { generationOfKey, prOf } from '../core/identifiers.js'
+import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, decidedOnTheCardAfter, OWNER, ownerQuestionAnsweredOn } from '../core/inbox.js'
 import { foreignVersion, instanceOf, provenIdentity, recordWorkerIdentity, SWITCH_FLAG, UNHANDED } from '../core/node.js'
 import { prClosed, previousObservationOf } from '../core/observations.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
@@ -213,6 +213,7 @@ export function cardBusOfTheBus(db: DatabaseSync): CardBus<OwnerWaitNeed> {
   return {
     ...cardReadsOf<OwnerWaitNeed>(db, reads),
     ...reads,
+    generationOfKey: (key, task) => generationOfKey(key, task as Parameters<typeof generationOfKey>[1]),
     append: event => appendEvent(db, event),
     appendTask: event => appendedAndFolded(db, event),
     mergedCards: () => prs.mergedCards(db),
@@ -432,7 +433,7 @@ export function busDecisionFolds(): Record<string, Fold> {
 }
 
 export function busOwnerWaitFolds(): Record<string, Fold> {
-  return ownerWaitFolds({ commandOf: ownerWaitCommand, decisionFolds: busDecisionFolds(), answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, DECISION_EVENT_READS), closeWaitsOfAnEndedCard: (db, cardId, eventId) => closeWaitsOfAnEndedCardOn(endedCardBusOf(db), cardId, eventId) })
+  return ownerWaitFolds({ commandOf: ownerWaitCommand, decisionFolds: busDecisionFolds(), answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, DECISION_EVENT_READS), closeWaitsOfAnEndedCard: (db, cardId, eventId) => closeWaitsOfAnEndedCardOn(endedCardBusOf(db), cardId, eventId), eventsOf: (db, query) => events(db, query), latestIdOf: (db, type) => latestOfEachType(db, [type as EventType])[0]?.latest ?? null })
 }
 
 export function busProjections(): Projections {

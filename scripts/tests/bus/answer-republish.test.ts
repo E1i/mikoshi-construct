@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { closedWaitIds, openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, openBusWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED, PR_OPENED, QUESTION_OWNER } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
@@ -17,7 +16,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { answerParts, cardTransitions } from '../../supervisor/composition.js'
+import { answerParts, cardReadsOfTheBus, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
@@ -94,7 +93,7 @@ const anOpenPullRequest: Condition = (made) => {
 }
 
 const anOpenOwnerWait: Condition = (made) => {
-  openBusWait(made.db, closedWaitIds(made.db), made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD} asks: which way`, card: CARD })
+  openBusWait(made.db, cardReadsOfTheBus(made.db).closedWaitIds(), made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD} asks: which way`, card: CARD })
 }
 
 const aLiveTask: Condition = (made) => {
@@ -152,7 +151,7 @@ describe('an answered card the answer round left with no pull request', () => {
 
     expect(publish).toHaveBeenCalledTimes(1)
     expect(outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: expect.stringContaining(`card #${CARD} was answered at ${sha('b')} with no pull request`) })
-    expect(openOwnerWaits(bench.made.db).filter(wait => wait.card === CARD)).toHaveLength(1)
+    expect(cardReadsOfTheBus(bench.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 
   it('a stranded card leased on a head other than the answered one is not published', async () => {
@@ -184,7 +183,7 @@ describe('an answered card the answer round left with no pull request', () => {
     expect(publish).not.toHaveBeenCalled()
     expect(outcome.kind).not.toBe('published')
     expect(outcome.kind).not.toBe('stopped')
-    expect(openOwnerWaits(bench.made.db).filter(wait => wait.card === CARD)).toEqual([])
+    expect(cardReadsOfTheBus(bench.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
   })
 })
 

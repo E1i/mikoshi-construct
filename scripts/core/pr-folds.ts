@@ -2,8 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CardBus } from './card-reads.js'
 import type { Fold, StoredEvent } from './stored-event.js'
 import { MAIN_ADVANCED, PR_CLOSED, PR_OBSERVED, PR_OPENED } from './events.js'
-import { reject } from './stored-event.js'
-import { payloadOf } from './stored.js'
+import { payloadOf, reject } from './stored-event.js'
 
 const MERGEABLE = new Set(['clean', 'behind', 'dirty', 'blocked'])
 const CI = new Set(['pending', 'green', 'red'])

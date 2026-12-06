@@ -7,7 +7,6 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
-import { openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
 import { completeTask, leaseNext } from '../../core/lease.js'
@@ -15,7 +14,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
-import { cardBusOfTheBus, cardTransitions, waitLiftsTick } from '../../supervisor/composition.js'
+import { cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, waitLiftsTick } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from '../bus/github-fake.js'
@@ -58,7 +57,7 @@ function aCard(review?: 'success'): Card {
   return {
     bench,
     sources: new AnswerSources({ db: bench.db, clock: bench.clock.now }),
-    waits: () => openOwnerWaits(bench.db).filter(wait => wait.card === CARD).map(wait => wait.text),
+    waits: () => cardReadsOfTheBus(bench.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.text),
     lease: (head, decision) => ({ taskKey: `answer:${CARD}:${head}${decision === undefined ? '' : `:decision-${decision}`}`, queue: 'answer', cardId: CARD, pr: PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' }),
     at,
   }
@@ -397,7 +396,7 @@ function heldAfterAnEmptyRound(): HeldCard {
   const answerLease = (head: string): Lease => ({ taskKey: `answer:${HELD_CARD}:${head}`, queue: 'answer', cardId: HELD_CARD, pr: HELD_PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' })
   expect(sources.sourceOf(answerLease(OLD_HEAD))).toBeNull()
   bench.tick()
-  return { bench, sources, answerLease, waitsOfTheCard: () => openOwnerWaits(bench.db).filter(wait => wait.card === HELD_CARD).map(wait => wait.text) }
+  return { bench, sources, answerLease, waitsOfTheCard: () => cardReadsOfTheBus(bench.db).openOwnerWaits().filter(wait => wait.card === HELD_CARD).map(wait => wait.text) }
 }
 
 describe('the owner wait an empty answer round opens names its own exits', () => {

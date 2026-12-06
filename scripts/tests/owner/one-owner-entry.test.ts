@@ -6,7 +6,6 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { OWNER_WAIT_NEEDS } from '../../core/bus-readings.js'
-import { openOwnerWaits } from '../../core/card-readings.js'
 import { openOwnerWait } from '../../core/db.js'
 import { WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
@@ -16,7 +15,7 @@ import { answerWord, runOwnerAnswer } from '../../owner/answer.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench } from '../bus/merge-bench.js'
@@ -75,7 +74,7 @@ function waitAsking(at: Room, need: string, command: string | null): string {
 }
 
 function printedFor(at: Room, wait: string, asked: string | null = null): string {
-  const row = openOwnerWaits(at.bench.db).find(open => open.id === wait)!
+  const row = cardReadsOfTheBus(at.bench.db).openOwnerWaits().find(open => open.id === wait)!
   const printed = ownerWaitCommand({ id: row.id, need: row.need, card: row.card, pr: row.pr }, asked)
   expect(row.command).toBe(printed)
   return printed
@@ -141,7 +140,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
     const printed = printedFor(at, wait, ASKED_BY_NEED[need])
 
     if (need === 'merge') {
-      const row = openOwnerWaits(at.bench.db).find(open => open.id === wait)!
+      const row = cardReadsOfTheBus(at.bench.db).openOwnerWaits().find(open => open.id === wait)!
       expect(printed).toBe(ownerMergeLine(PR))
       expect(row.command).toContain(`merge PR #${PR}`)
       expect(`${row.command} ${row.text}`).not.toContain(OWNER_ANSWER_COMMAND)
@@ -216,7 +215,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
     const at = room()
     waitAsking(at, 'command', ownerMoveCommand('launch', CARD))
     waitAsking(at, 'command', ownerMoveCommand('takeover', CARD))
-    expect(openOwnerWaits(at.bench.db)).toHaveLength(2)
+    expect(cardReadsOfTheBus(at.bench.db).openOwnerWaits()).toHaveLength(2)
 
     expect(answers(at, `#${CARD}`, `launch: ${MOVE_REASON}`)).toBe(0)
 

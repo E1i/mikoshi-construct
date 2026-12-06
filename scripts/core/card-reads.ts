@@ -223,6 +223,13 @@ export interface CardBusAppend {
   legacy: boolean
 }
 
+export interface CardBusTaskIdentity {
+  queue: string
+  cardId: number
+  pr?: number
+  head?: string
+}
+
 export interface CardBusPr {
   card_id: number | null
   state: string | null
@@ -238,6 +245,7 @@ export interface CardBusOps {
   tasksOfQueue: (queue: string) => CardBusTask[]
   append: (event: CardBusAppend) => boolean
   appendTask: (event: CardBusAppend) => boolean
+  generationOfKey: (key: string, task: CardBusTaskIdentity) => string | undefined
   mergedCards: () => readonly number[]
   prOf: (pr: number) => CardBusPr | null
   pathsOutsideTheBody: (cardId: number, text: string) => string[]

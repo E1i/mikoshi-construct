@@ -10,7 +10,6 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_CONTRACT } from '../../../core/bus-adapter.js'
 import { CARD_TYPES_FOLDED_ON_APPEND, CARDS, PROJECTION_TYPES, REDUCED_IN_ORDER } from '../../../core/bus-readings.js'
-import { openOwnerWaits } from '../../../core/card-readings.js'
 import { appendEvent, openBus } from '../../../core/db.js'
 import { COMPOSITION_ROOTS_RECORD, INTERNAL_MODULES_FILE, MODULE_FILES, readDeclarations, trackedFrom, validateDeclarations } from '../../../core/declarations.js'
 import { EVENT_CATALOG, READINGS_CATALOG, renderEvents, renderReadings } from '../../../core/declared-events.js'
@@ -21,6 +20,7 @@ import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, rea
 import { BusRead } from '../../../ports/bus-read.js'
 import { mainMergeInCardTree } from '../../../ports/main-merge.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
+import { cardReadsOfTheBus } from '../../../supervisor/composition.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
 import { benchNetWatch } from '../net-watch-bench.js'
 
@@ -120,7 +120,7 @@ function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDe
 
 function groupsOf(cards: readonly Card[]): { prs: number[], owners: number } {
   const { db, declarations } = observedBus(cards)
-  new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-17T00:00:30Z', () => declarations, '', () => openOwnerWaits(db)).step()
+  new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-17T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
   const groups = orderGroups(readOrder(busEvents(db), declarations), declarations)
   const owners = Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(OWNER_WAIT_OPENED) as { n: number }).n)
   db.close()

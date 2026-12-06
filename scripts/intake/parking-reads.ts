@@ -1,9 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { existsSync } from 'node:fs'
 import { CLOSED_CARD, DROPPED_CARD } from '../core/card-automaton.js'
 import { CARD_BODIES, cardBodyText } from '../core/card-bodies.js'
-import { BUSY_TIMEOUT_MS } from '../core/db.js'
-import { openDatabase } from '../core/sqlite.js'
 
 export type CardBodyReader = (cardId: number) => string | null
 
@@ -18,22 +15,6 @@ const PARKED_DEPENDS = `
   WHERE cards.state IS NULL OR cards.state NOT IN ('${CLOSED_CARD}', '${DROPPED_CARD}')
   ORDER BY body.card_id
 `
-
-function fromBus<T>(busPath: string, absent: T, read: (db: DatabaseSync) => T): T {
-  if (!existsSync(busPath))
-    return absent
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return read(db)
-  }
-  finally {
-    db.close()
-  }
-}
-
-export function readOnlyBusPortAt(busPath: string): BusPort {
-  return (absent, read) => fromBus(busPath, absent, read)
-}
 
 export function cardBodyReaderOf(bus: BusPort): CardBodyReader {
   return cardId => bus(null, db => cardBodyText(db, cardId))

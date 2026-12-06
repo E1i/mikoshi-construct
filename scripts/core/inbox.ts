@@ -1,7 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardBus, CardBusEvent } from './card-reads.js'
-import { DECISIONS, OWNER_WAITS } from './bus-readings.js'
-import { EITHER_JOURNAL, latestOfCardWhere } from './events-query.js'
+import type { CardBus, CardBusEvent, EitherJournal } from './card-reads.js'
 import { CARD_ADMITTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, SHARD_DECIDED, WINDOW_REQUEST } from './events.js'
 
 export { RESTART_MISSED } from './events.js'
@@ -9,7 +7,9 @@ export const OWNER = 'owner'
 export const ANSWER_SOURCE = 'answer'
 export const PREFIX = '[bus:inbox] '
 export const CARD_BLOCKS = 'card_blocks'
-export const OWNER_QUESTION_ANSWERED = 'owner_question_answered'
+
+const EITHER_JOURNAL: EitherJournal = 'either'
+const THE_INBOX_PROJECTIONS = ['decisions', 'owner_waits']
 
 export interface InboxPrReadings {
   mergedAt: (db: DatabaseSync, cardId: number) => readonly number[]
@@ -211,12 +211,6 @@ export function ownerQuestionAnsweredOn(bus: InboxBus, stopId: number, mergedAt:
   return answeredThroughTheOwnerChannel(bus, stop, wait) || waitClosedByAnAmend(bus, stop, wait) || namedAsTheAnswerByAnAmend(bus, stop, wait) || everyBlockerMergedAfter(bus, stop, mergedAt)
 }
 
-export function ownerQuestionAnswered(stop: string): string {
-  return `(${OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
-}
-
-export const OPEN_OWNER_STOP_OF_CARD = latestOfCardWhere('stop', `stop.type = '${CARD_STOPPED}' AND json_extract(stop.payload, '$.reason') = '${QUESTION_OWNER}' AND NOT ${ownerQuestionAnswered('stop')}`)
-
 export interface InboxLine {
   id: number
   type: string
@@ -270,7 +264,7 @@ function printedInbox(lines: readonly InboxLine[], out: (line: string) => void):
 }
 
 export function runInboxOn(bus: OwnerInboxBus, mergedAt: MergedAt, out: (line: string) => void): number {
-  const stale = bus.staleLineOf([DECISIONS, OWNER_WAITS])
+  const stale = bus.staleLineOf(THE_INBOX_PROJECTIONS)
   if (stale !== null) {
     out(`${PREFIX}${stale}`)
     return STALE_EXIT

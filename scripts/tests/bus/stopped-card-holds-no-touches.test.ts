@@ -9,7 +9,6 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { waitsLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
-import { openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OWNER_WAIT_OPENED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
@@ -20,7 +19,7 @@ import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates, reportedWindowQuestions } from '../../nodes/launch/launch-candidates.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
 
@@ -151,8 +150,8 @@ describe('a question the window settles under a decision in force', () => {
 
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: QUESTION_AGENT, code: OPEN_QUESTION, window: [{ question: WINDOW_QUESTION, decision: DECISION }] })])
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'decision', decision: DECISION })])
-    expect(openOwnerWaits(made.db)).toEqual([expect.objectContaining({ card: CARD, lifter: 'window', decision: DECISION })])
-    expect(waitsLines({ waits: openOwnerWaits(made.db) } as Parameters<typeof waitsLines>[0], PLAIN_LORE)).toEqual([expect.stringMatching(/^waits for the window · 1 · /)])
+    expect(cardReadsOfTheBus(made.db).openOwnerWaits()).toEqual([expect.objectContaining({ card: CARD, lifter: 'window', decision: DECISION })])
+    expect(waitsLines({ waits: cardReadsOfTheBus(made.db).openOwnerWaits() } as Parameters<typeof waitsLines>[0], PLAIN_LORE)).toEqual([expect.stringMatching(/^waits for the window · 1 · /)])
   })
 
   it('a window-question line whose decision tail carries more than the decision id is not a window question', () => {
@@ -164,6 +163,6 @@ describe('a question the window settles under a decision in force', () => {
     const made = await stoppedWith(`question: ${OWNER_QUESTION}`)
 
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'decision' })])
-    expect(openOwnerWaits(made.db)).toEqual([expect.objectContaining({ card: CARD, lifter: 'owner', decision: null })])
+    expect(cardReadsOfTheBus(made.db).openOwnerWaits()).toEqual([expect.objectContaining({ card: CARD, lifter: 'owner', decision: null })])
   })
 })
