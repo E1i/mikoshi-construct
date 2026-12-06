@@ -1377,14 +1377,6 @@
           "tree"
         ]
       },
-      "window.woken": {
-        "complete": true,
-        "keys": [
-          "lines",
-          "quiet",
-          "through"
-        ]
-      },
       "witness.fields.backfilled": {
         "complete": true,
         "keys": [
