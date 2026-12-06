@@ -2409,6 +2409,7 @@
           "scripts/supervisor/session-view.ts",
           "scripts/supervisor/start.ts",
           "scripts/supervisor/supervisor.ts",
+          "scripts/window/bus-copy.ts",
           "scripts/window/card-measure.ts",
           "scripts/window/compact-start.ts",
           "scripts/window/exit.ts",
@@ -2496,11 +2497,14 @@
         "namedIn": [
           "scripts/cli/board-page/bench.ts",
           "scripts/core/bus-path.ts",
-          "scripts/supervisor/supervisor.ts"
+          "scripts/supervisor/supervisor.ts",
+          "scripts/window/bus-copy.ts"
         ],
-        "owner": "scripts/core/bus-path.ts",
+        "owner": "scripts/window/bus-copy.ts",
         "source": "owner",
-        "writers": []
+        "writers": [
+          "scripts/window/bus-copy.ts"
+        ]
       },
       "~/.construct/bus/answers": {
         "derived": false,
@@ -5224,7 +5228,9 @@
       "scripts/nodes/answer/answerer.ts": 1,
       "scripts/ports/worktree.ts": 1
     },
-    "owner-commands": {},
+    "owner-commands": {
+      "scripts/window/bus-copy.ts": 1
+    },
     "owner-decisions": {
       "scripts/core/bus-path.ts": 1,
       "scripts/core/inbox.ts": 1

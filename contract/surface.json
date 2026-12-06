@@ -1812,6 +1812,15 @@
       "json": false,
       "unknownFlag": "not read"
     },
+    "bus:copy": {
+      "entries": [
+        "scripts/window/bus-copy.ts"
+      ],
+      "exits": [],
+      "flags": [],
+      "json": false,
+      "unknownFlag": "not read"
+    },
     "bus:import": {
       "entries": [
         "scripts/intake/import.ts"
