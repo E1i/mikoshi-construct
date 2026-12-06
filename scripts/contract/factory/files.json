@@ -53,7 +53,7 @@
   { "path": "~/.construct/bus.snapshot.db", "names": ["bus.snapshot.db"] },
   { "path": "~/.construct/bus.archive.db", "names": ["bus.archive.db"] },
   { "path": "~/.construct/bus/locks.log", "names": ["locks.log"] },
-  { "path": "~/.construct/machine", "names": [".construct/machine"] },
+  { "path": "~/.construct/machine", "names": [".construct/machine"], "owner": "scripts/core/machine-sessions.ts" },
   { "path": "~/.construct/bus/answers", "names": [".construct/bus/answers"] },
   { "path": "~/.construct/bus/reviews", "names": [".construct/bus/reviews"] },
   { "path": "~/.construct/bus/launch", "names": [".construct/bus/launch"] },

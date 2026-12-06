@@ -171,6 +171,13 @@ describe.concurrent('every command exits with the code it exits with today, as a
     expect(await say()).toBe(2)
   })
 
+  it('limit: written 0, refused 2', async () => {
+    const w = world()
+    const limit = async (...args: string[]): Promise<number | null> => (await runCli(['limit', ...args], w.home, { CONSTRUCT_MACHINE_DIR: path.join(w.home, 'machine') })).status
+    expect(await limit('--quiet', 'on')).toBe(0)
+    expect(await limit('--quiet', 'maybe')).toBe(2)
+  })
+
   it('run-record: recorded 0, refused 2', async () => {
     const w = world()
     const record = async (text: string): Promise<number | null> => (await runCli(['run-record', text, '--dir', w.dir], w.home, { CONSTRUCT_BUS_DB: path.join(w.home, 'no-bus.db') })).status
