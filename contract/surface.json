@@ -488,6 +488,11 @@
       "waiting": 3,
       "written": 0
     },
+    "limit": {
+      "failed": 1,
+      "refused": 2,
+      "written": 0
+    },
     "mutate apply": {
       "applied": 0,
       "failed": 1,

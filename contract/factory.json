@@ -5856,6 +5856,14 @@
           "CardsOfTheBus": "type CardsOfTheBus = BusCardStates & { readonly foreign?: ReadonlySet<number>; }"
         }
       },
+      "src/commands/limit.ts": {
+        "constants": [
+          "LIMIT_EXIT"
+        ],
+        "functions": {},
+        "reexports": [],
+        "types": {}
+      },
       "src/commands/liveness.ts": {
         "constants": [
           "SHOWN_ACTIONS"

@@ -1,12 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
-import { runCommand } from 'citty'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet, setMachineLimit } from '../scripts/core/machine-sessions.js'
 import { LIMIT_DIR_VARIABLE, LIMIT_EXIT, LIMIT_FILE, limitDirOf, printLimit, runLimit } from '../src/commands/limit.js'
-import { main } from '../src/program.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
@@ -25,23 +22,12 @@ afterEach(() => {
 })
 
 describe('construct limit --quiet', () => {
-  it('construct limit --quiet on writes quiet true to limit.json and a missing quiet reads as false', async () => {
+  it('construct limit --quiet on writes quiet true to limit.json and a missing quiet reads as false', () => {
     expect(machineQuiet(dir)).toBe(false)
     setMachineLimit(dir, 3)
     expect(stored()).toEqual({ sessions: 3 })
     expect(machineQuiet(dir)).toBe(false)
-    const before = process.env[MACHINE_DIR_VARIABLE]
-    process.env[MACHINE_DIR_VARIABLE] = dir
-    try {
-      await runCommand(main, { rawArgs: ['limit', '--quiet', 'on', '--plain'] })
-    }
-    finally {
-      if (before === undefined)
-        delete process.env[MACHINE_DIR_VARIABLE]
-      else
-        process.env[MACHINE_DIR_VARIABLE] = before
-      process.exitCode = undefined
-    }
+    expect(runLimit({ quiet: 'on', env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })).toEqual({ kind: 'written', file: path.join(dir, MACHINE_LIMIT_FILE), quiet: true })
     expect(stored()).toEqual({ sessions: 3, quiet: true })
     expect(machineQuiet(dir)).toBe(true)
   })

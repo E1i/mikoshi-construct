@@ -2254,6 +2254,7 @@
     "tests/fixtures/cli-help/graph.txt",
     "tests/fixtures/cli-help/init.txt",
     "tests/fixtures/cli-help/intake.txt",
+    "tests/fixtures/cli-help/limit.txt",
     "tests/fixtures/cli-help/main.txt",
     "tests/fixtures/cli-help/mutate-apply.txt",
     "tests/fixtures/cli-help/mutate-judge.txt",
