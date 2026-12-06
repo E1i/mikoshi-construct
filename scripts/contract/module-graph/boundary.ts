@@ -1,4 +1,4 @@
-import type { ModuleGraphSpec } from '../factory/modules.js'
+import type { ModuleGraphSpec, ModulePart } from '../factory/modules.js'
 import type { ImportEdge, PathAliases } from './imports.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
@@ -81,11 +81,68 @@ function reasonsFor(spec: ModuleGraphSpec, fromModule: string, toHolder: string,
   return reasons
 }
 
+function rootReasons(spec: ModuleGraphSpec, toHolder: string, to: string): ViolationReason[] {
+  const target = spec.modules[toHolder]
+  return target?.status === 'decided' && !heldBy(target.contract, to) ? ['outside-contract'] : []
+}
+
 function judged(spec: ModuleGraphSpec, { from, to }: ImportEdge): Violation {
   const fromModule = holderOf(spec, from)
   const toHolder = holderOf(spec, to)
+  if (fromModule === COMPOSITION_ROOT)
+    return { from, to, fromModule, toHolder, reasons: rootReasons(spec, toHolder, to) }
   const crossesBoundary = isGraphModule(spec, fromModule) && fromModule !== toHolder
   return { from, to, fromModule, toHolder, reasons: crossesBoundary ? reasonsFor(spec, fromModule, toHolder, from, to) : [] }
+}
+
+export const INNER_REASONS = ['unplaced', 'upward', 'outside-part-contract'] as const
+
+export type InnerReason = typeof INNER_REASONS[number]
+
+export interface InnerViolation {
+  from: string
+  to: string
+  module: string
+  fromPart: string
+  toPart: string
+  reasons: InnerReason[]
+}
+
+const NO_PART = -1
+const UNPLACED_PART = 'no part'
+
+export function partIndex(parts: readonly ModulePart[], file: string): number {
+  return parts.findIndex(({ owns }) => heldBy(owns, file))
+}
+
+export function partsOfModule(spec: ModuleGraphSpec, module: string): readonly ModulePart[] {
+  return spec.parts?.[module] ?? []
+}
+
+function innerReasons(parts: readonly ModulePart[], fromAt: number, toAt: number, to: string): InnerReason[] {
+  if (fromAt === NO_PART || toAt === NO_PART)
+    return ['unplaced']
+  if (fromAt === toAt)
+    return []
+  return [...(toAt > fromAt ? ['upward' as const] : []), ...(heldBy(parts[toAt]!.contract, to) ? [] : ['outside-part-contract' as const])]
+}
+
+function innerJudged(spec: ModuleGraphSpec, { from, to }: ImportEdge): InnerViolation | undefined {
+  const module = holderOf(spec, from)
+  const parts = partsOfModule(spec, module)
+  if (parts.length === 0 || module !== holderOf(spec, to) || !isGraphModule(spec, module))
+    return undefined
+  const [fromAt, toAt] = [partIndex(parts, from), partIndex(parts, to)]
+  const partName = (at: number): string => parts[at]?.id ?? UNPLACED_PART
+  return { from, to, module, fromPart: partName(fromAt), toPart: partName(toAt), reasons: innerReasons(parts, fromAt, toAt, to) }
+}
+
+export function innerViolations(spec: ModuleGraphSpec, graph: readonly ImportEdge[]): InnerViolation[] {
+  return graph.map(edge => innerJudged(spec, edge)).filter((judgedEdge): judgedEdge is InnerViolation => judgedEdge !== undefined && judgedEdge.reasons.length > 0)
+}
+
+export function innerViolationLine({ from, to, module, fromPart, toPart, reasons }: InnerViolation): string {
+  return `${module}: ${from} (${fromPart}) -> ${to} (${toPart}): ${reasons.join(', ')}`
 }
 
 function isViolating(violation: Violation): boolean {
@@ -157,7 +214,7 @@ export function boundaryReport(root: string = REPO_ROOT, spec: ModuleGraphSpec =
 }
 
 export function boundaryKey({ fromModule, toHolder }: Pick<Violation, 'fromModule' | 'toHolder'>): string {
-  return `${BOUNDARY_PREFIX}${fromModule}->${toHolder.replaceAll(' ', '-')}`
+  return `${BOUNDARY_PREFIX}${fromModule.replaceAll(' ', '-')}->${toHolder.replaceAll(' ', '-')}`
 }
 
 export function boundaryNumbers(violations: readonly Violation[]): Record<string, number> {
