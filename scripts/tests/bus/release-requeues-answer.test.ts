@@ -11,7 +11,7 @@ import { CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPE
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { sha } from './github-fake.js'
@@ -65,7 +65,7 @@ function requested(made: MergeBench, argv: string[]): void {
 }
 
 function requestsApplied(made: MergeBench): string[] {
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS).run().map(outcome => outcome.detail)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run().map(outcome => outcome.detail)
 }
 
 function executor({ made, trees }: HeldCard, clock: () => Date = made.clock.now): AnswerExecutor {

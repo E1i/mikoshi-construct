@@ -62,7 +62,7 @@ function temporary(prefix: string): string {
 
 function request(made: MergeBench, argv: string[], channel?: string): RequestOutcome {
   requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, channel).run()[0]!
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, channel, undefined, undefined, undefined, windowRequestBus()).run()[0]!
 }
 
 function cardWithAQueuedAnswer(): MergeBench {

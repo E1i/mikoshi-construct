@@ -7,7 +7,7 @@ import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
-import { busProjections, openComposedBus, orderAndShardTermTicks } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, openComposedBus, orderAndShardTermTicks } from '../../supervisor/composition.js'
 import { holdFor } from '../../window/requests/hold.js'
 import { requestOf } from '../../window/window-requests.js'
 
@@ -40,7 +40,7 @@ function held(db: DatabaseSync, argv: readonly string[]): void {
   sequence += 1
   const payload = requestOf(['hold', '--card', String(CARD), ...argv])
   expect(payload).not.toBeNull()
-  const context = { db, now: () => TS } as unknown as RequestContext
+  const context = { db, now: () => TS, holds: () => cardBusOfTheBus(db) } as unknown as RequestContext
   expect(holdFor(context, sequence, payload!, CARD_HELD)).toMatchObject({ done: true })
   reduce(db, 'pending', busProjections())
 }
@@ -122,7 +122,7 @@ describe('a window hold until #N merges carries its lift as data and the sweep l
       const db = bus()
       sequence += 1
       const payload = requestOf(['hold', '--card', String(CARD), '--reason', `hold until #${BLOCKER} ${wording}`])
-      const executed = holdFor({ db, now: () => TS } as unknown as RequestContext, sequence, payload!, CARD_HELD)
+      const executed = holdFor({ db, now: () => TS, holds: () => cardBusOfTheBus(db) } as unknown as RequestContext, sequence, payload!, CARD_HELD)
       expect(executed, wording).toMatchObject({ done: false, why: expect.stringContaining(`--until-merged #${BLOCKER}`) })
       expect(cardHoldOf(db, CARD), wording).toBeNull()
     }

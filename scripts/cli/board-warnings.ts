@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusFacts } from '../../src/commands/board/bus.js'
+import type { StopRow } from '../core/card-hold.js'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
+import { outsideTouchesStopsOn } from '../core/card-hold.js'
 import { BY_CARD, EITHER_JOURNAL, lastPer } from '../core/events-query.js'
 import { all as everyPr } from '../core/pr-readings.js'
 import { holdReason, plannedStalls, questionReleasedLine, questionReleasedOverlaps, unexplainedStall } from '../nodes/launch/launch-candidates.js'
@@ -14,7 +16,7 @@ import { Meter } from '../ports/meter.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
 import { overheadReadingOf, overheadWarningLines } from '../window/board.js'
-import { IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
+import { holdsReadBy, IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
 import { windowOpenPrs } from '../window/window-prs.js'
 import { rerunModeOf } from './check-catalog.js'
 
@@ -91,6 +93,10 @@ const PASS = 'pass'
 
 function openPassHeads(db: DatabaseSync): { pr: number, head: string }[] {
   return everyPr(db).flatMap(row => row.state === OPEN && row.verdict_on_head === PASS && row.head !== null ? [{ pr: row.pr, head: row.head }] : [])
+}
+
+export function outsideTouchesStopsReadBy(db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
+  return outsideTouchesStopsOn(holdsReadBy(db), stops)
 }
 
 export function stalePassCountOf(db: DatabaseSync): number {

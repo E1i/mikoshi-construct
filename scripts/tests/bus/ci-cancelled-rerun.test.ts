@@ -21,7 +21,7 @@ import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js
 import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { answerParts, busProjections, cardTransitions, deadEndEvents, updateParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, cardTransitions, deadEndEvents, updateParts, windowRequestBus } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -286,7 +286,7 @@ function aCiRerunSpentOnTheHead(made: MergeBench): string {
 
 function requestContext(db: DatabaseSync, at: Date): RequestContext {
   const tools = { causeHolds: () => null } as unknown as RequestTools
-  return new RequestContext(db, () => at, tools, 'owner', () => null, 'repository', {} as ReachGitHub, null)
+  return new RequestContext(db, () => at, tools, 'owner', () => null, 'repository', {} as ReachGitHub, windowRequestBus())
 }
 
 function alarmKeysOf(db: DatabaseSync): unknown[] {

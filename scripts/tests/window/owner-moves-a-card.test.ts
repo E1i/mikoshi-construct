@@ -23,7 +23,7 @@ import { storedByKey } from '../../core/stored.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
@@ -77,7 +77,7 @@ function requests(made: Room, causes: (string | null)[] = []): WindowRequests {
   const refuse = (): never => {
     throw new Error('the owner moves call no other tool')
   }
-  return new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => causes.shift() ?? null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client)
+  return new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => causes.shift() ?? null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client, windowRequestBus())
 }
 
 function ownerSays(made: Room, move: OwnerMove, target: string | number): string {
@@ -158,7 +158,7 @@ function stopRun(made: Room, processes: ProcessTable): Executed {
   const refuse = (): never => {
     throw new Error('the owner stop calls no other tool')
   }
-  const context = new RequestContext(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client, null)
+  const context = new RequestContext(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client, windowRequestBus())
   return ownerStopExecutor(processes)(context, id, { card: CARD })
 }
 

@@ -5,7 +5,7 @@ import { byId, latest } from '../../core/events-query.js'
 import * as prs from '../../core/pr-readings.js'
 import * as tasks from '../../core/tasks-query.js'
 import { windowSessionEndGround } from '../window-session-end.js'
-import { appendEvent, CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, cardIdOf, identityOfRow, inTransaction, OPEN_OWNER_STOP_OF_CARD, openPrOfCard, OWNER, ownerHoldGround, withdrawTaskWithin, WITNESS_RECORDED } from './reach.js'
+import { appendEvent, CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, cardIdOf, identityOfRow, inTransaction, OPEN_OWNER_STOP_OF_CARD, openPrOfCard, OWNER, ownerHoldGroundOn, withdrawTaskWithin, WITNESS_RECORDED } from './reach.js'
 import { launchNobodyTookOf, TAKEOVER_AFTER_MINUTES, text } from './request.js'
 
 const MS_PER_MINUTE = 60_000
@@ -61,7 +61,7 @@ export function takeover(context: RequestContext, request: number, payload: Requ
   const route = context.routeOf(cardId, owner)
   if (route !== null)
     return { done: false, why: route }
-  const ground = owner ? { named: `the owner's word, with no ${TAKEOVER_AFTER_MINUTES} minutes and no route to wait out` } : windowSessionEndGround(db, cardId) ?? ownerHoldGround(db, cardId) ?? noRouteGround(context, cardId)
+  const ground = owner ? { named: `the owner's word, with no ${TAKEOVER_AFTER_MINUTES} minutes and no route to wait out` } : windowSessionEndGround(db, cardId) ?? ownerHoldGroundOn(context.holds(), cardId) ?? noRouteGround(context, cardId)
   if (typeof ground !== 'object')
     return { done: false, why: ground }
   const ts = context.now()

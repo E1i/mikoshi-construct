@@ -10,7 +10,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { HELD_FOR_OWNER } from '../../nodes/merge/merge-executor.js'
-import { cardBusOfTheBus, cardTransitions } from '../../supervisor/composition.js'
+import { cardBusOfTheBus, cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
 import { sha } from './github-fake.js'
@@ -43,7 +43,7 @@ const UNUSED_REQUEST_TOOLS: RequestTools = {
 
 function request(made: MergeBench, argv: string[]): RequestOutcome {
   requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS).run()[0]!
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]!
 }
 
 function startedCard(made: MergeBench): void {

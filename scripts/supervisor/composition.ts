@@ -17,7 +17,7 @@ import type { PlanOfCard } from '../core/plan-readings.js'
 import type { CandidateRules, Derived, MayRequeue, QueuedTask, QueueSource, RequeueRow } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
-import type { CardBodyReader } from '../intake/parking-reads.js'
+import type { BusPort, CardBodyReader } from '../intake/parking-reads.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
 import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { DriftWatch } from '../nodes/merge/weights-drift.js'
@@ -181,8 +181,12 @@ export function refusesForeignCard(db: DatabaseSync, lease: Lease, understands: 
   return version === null ? null : foreignVersion(understands, 'card', version, `card #${lease.cardId} (${lease.taskKey})`)
 }
 
-export function windowRequestBus(): typeof BUS_CONTRACT {
-  return BUS_CONTRACT
+export function windowRequestBus(): typeof BUS_CONTRACT & { holdsOf: typeof cardBusOfTheBus } {
+  return { ...BUS_CONTRACT, holdsOf: cardBusOfTheBus }
+}
+
+export function busPortAt(busPath: string): BusPort {
+  return readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly)
 }
 
 export function planOfCard(db: DatabaseSync, cardId: number): PlanOfCard | null {
@@ -431,7 +435,7 @@ export function busOwnerWaitFolds(): Record<string, Fold> {
 
 export function busProjections(): Projections {
   return {
-    folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db)), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, ROLES_PROJECTION.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), PLAN_FOLDS, cardWaitFolds(cardWaitParts())],
+    folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db), cardBusOfTheBus), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, ROLES_PROJECTION.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), PLAN_FOLDS, cardWaitFolds(cardWaitParts())],
     incremental: [ROLES_PROJECTION, TASKS_PROJECTION, CHAINS_PROJECTION, CARDS_PROJECTION],
   }
 }

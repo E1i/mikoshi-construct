@@ -38,7 +38,7 @@ function held(db: DatabaseSync, argv: readonly string[]): void {
   sequence += 1
   const payload = requestOf(['hold', '--card', String(CARD), ...argv])
   expect(payload).not.toBeNull()
-  const context = { db, now: () => TS } as unknown as RequestContext
+  const context = { db, now: () => TS, holds: () => cardBusOfTheBus(db) } as unknown as RequestContext
   expect(holdFor(context, sequence, payload!, CARD_HELD)).toMatchObject({ done: true })
   reduce(db, 'pending', busProjections())
 }
@@ -109,7 +109,7 @@ describe('a hold lifts on the card its declared lift names and never on a card i
     expect(cardHoldOf(db, CARD)).toBe(`card #${CARD} is held for the owner: ${reason}`)
 
     const fresh = bus()
-    const context = { db: fresh, now: () => TS } as unknown as RequestContext
+    const context = { db: fresh, now: () => TS, holds: () => cardBusOfTheBus(fresh) } as unknown as RequestContext
     expect(holdFor(context, 1, requestOf(['hold', '--card', String(CARD), '--reason', reason])!, CARD_HELD)).toMatchObject({ done: false })
     expect(cardHoldOf(fresh, CARD)).toBeNull()
   })

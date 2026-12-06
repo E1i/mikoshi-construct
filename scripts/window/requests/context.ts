@@ -1,13 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardReads } from '../../core/card-reads.js'
-import type { bodyNotFoldedYet, GitHub } from './reach.js'
+import type { bodyNotFoldedYet, GitHub, HoldBus } from './reach.js'
 import type { Executed, RequestPayload, RequestTools } from './request.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { byId, EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import * as prs from '../../core/pr-readings.js'
 import { startStillOpen } from '../window-session-end.js'
-import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, cardHoldOf, decisionsInForceAt, draftHoldOf, holdLayersOf, legacyHistory, PR_OBSERVED, REJECTED, sameDecisionWords, settledCards } from './reach.js'
+import { CARD_ANSWERED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, cardHoldOn, decisionsInForceAt, draftHoldOf, holdLayersOn, legacyHistory, PR_OBSERVED, REJECTED, sameDecisionWords, settledCards } from './reach.js'
 import { ENDED_CARDS, flagsOf, launchNobodyTookOf, liveTaskOf, messageOf } from './request.js'
 
 export interface PrAsObserved {
@@ -19,6 +19,10 @@ export interface PrAsObserved {
 }
 
 export type CardBodiesBus = Parameters<typeof bodyNotFoldedYet>[0]
+
+export type WindowRequestBus = CardBodiesBus & { holdsOf: (db: DatabaseSync) => HoldBus }
+
+export const NO_REQUEST_BUS = 'the window request context holds no bus port; the root binds it with windowRequestBus()'
 
 export type RequestExecutor = (context: RequestContext, request: number, payload: RequestPayload) => Executed
 
@@ -44,8 +48,14 @@ function rejectedEventsOf(db: DatabaseSync, cardId: number): Set<unknown> {
 export class RequestContext {
   readonly cards: CardReads
 
-  constructor(readonly db: DatabaseSync, readonly clock: () => Date, readonly tools: RequestTools, readonly ownerChannel: string, readonly releaseVersion: () => string | null, readonly repository: string, readonly gitHub: GitHub, readonly bus: CardBodiesBus | null) {
+  constructor(readonly db: DatabaseSync, readonly clock: () => Date, readonly tools: RequestTools, readonly ownerChannel: string, readonly releaseVersion: () => string | null, readonly repository: string, readonly gitHub: GitHub, readonly bus: WindowRequestBus | null) {
     this.cards = cardReadsOf(db, busCardReads(db))
+  }
+
+  holds(): HoldBus {
+    if (this.bus === null)
+      throw new Error(NO_REQUEST_BUS)
+    return this.bus.holdsOf(this.db)
   }
 
   heldCard(cardId: number): HeldCard | null {
@@ -89,8 +99,9 @@ export class RequestContext {
       return card === null ? `the bus holds no card #${cardId}; there is nothing to move` : `card #${cardId} is ${card.state}; there is nothing to ${owner ? 'move' : 'take over'}`
     if (owner)
       return null
-    const layers = holdLayersOf(this.db, cardId)
-    const hold = layers.owner === null || layers.takeover !== null ? cardHoldOf(this.db, cardId) ?? draftHoldOf(this.db, cardId) : null
+    const holds = this.holds()
+    const layers = holdLayersOn(holds, cardId)
+    const hold = layers.owner === null || layers.takeover !== null ? cardHoldOn(holds, cardId) ?? draftHoldOf(this.db, cardId) : null
     if (hold !== null)
       return `${hold}; release it before a takeover`
     const task = launchNobodyTookOf(this.db, cardId) === null ? liveTaskOf(this.db, cardId) : null

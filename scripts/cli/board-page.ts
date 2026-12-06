@@ -33,7 +33,6 @@ import { cardRunsOf, catalogLayersByTest, catalogModuleLayers } from '../ci/card
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { staleLine } from '../core/bus-readings.js'
-import { outsideTouchesStops } from '../core/card-hold.js'
 import { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS, defaultBusPath, openBoardBeatWriter, recordBoardBeat } from '../core/db.js'
 import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, TASK_LEASED } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
@@ -60,7 +59,7 @@ import { HandoffTokens, mikoBay, mikoPanel } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
-import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
+import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, outsideTouchesStopsReadBy, overheadBusFacts, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
 import { cardChain } from './card-chain.js'
 
 export const PREFIX = '[bus:board] '
@@ -1018,7 +1017,7 @@ function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: 
 }
 
 function ownerHoldsOf(db: DatabaseSync, read: BusRead = new BusRead(db)): Map<number, string> {
-  return ownerHolds(read.slice(CARD_HELD, ['reason', 'takeover']), read.slice(CARD_RELEASED, ['takeover']), outsideTouchesStops(db, read.slice(CARD_STOPPED, ['code', 'paths'])))
+  return ownerHolds(read.slice(CARD_HELD, ['reason', 'takeover']), read.slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsReadBy(db, read.slice(CARD_STOPPED, ['code', 'paths'])))
 }
 
 export function writeBoardPage(file: string, html: string, files: BoardFiles = DISK_FILES): void {

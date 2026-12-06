@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { HoldBus } from '../core/card-hold.js'
 import type { EventRow } from '../core/events-query.js'
 import type { CiReading } from '../ports/ci-reading.js'
 import type { WatchCursor } from './watch-store.js'
@@ -11,7 +12,8 @@ import { fileURLToPath } from 'node:url'
 import { PRIORITIES } from '../../src/card/parking.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { IN_REVIEW_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
-import { cardHoldOf, holdLayersOf } from '../core/card-hold.js'
+import { pathsOutsideTheBody } from '../core/card-bodies.js'
+import { cardHoldOn, holdLayersOn } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, defaultBusPath, lastBoardBeat, openBus } from '../core/db.js'
 import { BY_CARD, BY_PR, EITHER_JOURNAL, events, lastEventId, lastPer, latest } from '../core/events-query.js'
@@ -631,8 +633,20 @@ function signalsReader(bus: string): (now: number) => WatchSignal[] {
   }
 }
 
+export const HOLDS_READ_ONLY = 'a reader of the holds of a card writes none'
+
+function refusedHoldWrite(): never {
+  throw new Error(HOLDS_READ_ONLY)
+}
+
+export function holdsReadBy(db: DatabaseSync): HoldBus {
+  const reads = busCardReads(db)
+  const { events, tasksOfCard, tasksOfQueue } = reads
+  return { events, tasksOfCard, tasksOfQueue, closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text), append: refusedHoldWrite, appendTask: refusedHoldWrite }
+}
+
 function heldWithItsPullRequestClosed(db: DatabaseSync, cardId: number): boolean {
-  if (cardHoldOf(db, cardId) === null)
+  if (cardHoldOn(holdsReadBy(db), cardId) === null)
     return false
   const states = prsOfCard(db, cardId).map(row => row.state)
   return states.includes(CLOSED_PR) && !states.includes(OPEN_PR)
@@ -656,7 +670,7 @@ function stuckPrs(bus: string): StuckPr[] {
 }
 
 function windowHolds(bus: string, card: number): boolean {
-  return readBus(bus, db => startedByTheWindow(latest(db, { card, types: [CARD_STARTED] })) || holdLayersOf(db, card).takeover !== null)
+  return readBus(bus, db => startedByTheWindow(latest(db, { card, types: [CARD_STARTED] })) || holdLayersOn(holdsReadBy(db), card).takeover !== null)
 }
 
 export function wakeKey(actor: string, wake: Wake, ts: string): string {

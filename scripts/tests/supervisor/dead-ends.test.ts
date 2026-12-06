@@ -12,7 +12,7 @@ import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
-import { busProjections, deadEndEvents, deadEndParts, openComposedBus } from '../../supervisor/composition.js'
+import { busProjections, deadEndEvents, deadEndParts, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
 import { ANSWERED_ADMISSION, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
@@ -126,7 +126,7 @@ function windowRequeue(db: DatabaseSync, key: string): number {
 
 function requestContext(db: DatabaseSync): RequestContext {
   const tools = { causeHolds: () => null } as unknown as RequestTools
-  return new RequestContext(db, () => PAST_THE_ROUND, tools, 'owner', () => null, 'repository', {} as GitHub, null)
+  return new RequestContext(db, () => PAST_THE_ROUND, tools, 'owner', () => null, 'repository', {} as GitHub, windowRequestBus())
 }
 
 describe('a dead-end alarm names the task key a window requeue looks up', () => {
@@ -194,7 +194,7 @@ function windowOf(db: DatabaseSync): WindowBench {
   const channel = mkdtempSync(path.join(tmpdir(), 'dead-ends-owner-'))
   channels.push(channel)
   const clock = (): Date => new Date(LAST_EVENT_AT)
-  const requests = new WindowRequests(db, clock, { causeHolds: () => null, closeDropped: () => [] } as unknown as RequestTools, channel, () => null, 'repository', {} as GitHub)
+  const requests = new WindowRequests(db, clock, { causeHolds: () => null, closeDropped: () => [] } as unknown as RequestTools, channel, () => null, 'repository', {} as GitHub, windowRequestBus())
   const run = (request: Record<string, unknown>): RequestOutcome => {
     const id = requestFromWindow(db, LAST_EVENT_AT, 'dead-ends', request)
     const outcome = requests.run().find(each => each.request === id)!

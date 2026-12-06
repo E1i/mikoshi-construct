@@ -19,7 +19,7 @@ import { BUS_DB_VARIABLE, BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { FACTORY_FOLDERS } from '../core/factory-paths.js'
 import { DOCS_LAYER, LAYER_MAP, layerOf, layersOf, readLayerMap, recordsOf } from '../core/layer-map.js'
 import { openDatabase } from '../core/sqlite.js'
-import { cardBodies } from '../intake/parking-reads.js'
+import { cardBodiesOf } from '../intake/parking-reads.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
 import { gitIn, withWorktree } from '../ports/worktree.js'
 
@@ -456,7 +456,7 @@ function main(): void {
   const catalog = buildCatalog({
     graph: cruise(),
     testText: test => readFileSync(path.join(REPO_ROOT, test), 'utf8'),
-    cards: cardBodies(db),
+    cards: cardBodiesOf((_absent, read) => read(db)),
     briefs: readBriefs(handoff),
     journal: ghostJournalOf(busPath),
   })

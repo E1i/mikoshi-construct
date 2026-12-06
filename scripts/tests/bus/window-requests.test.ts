@@ -36,7 +36,7 @@ import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardTransitions, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardTransitions, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
@@ -95,7 +95,7 @@ function room(bench: MergeBench = mergeBench()): Room {
       closePr: request => new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
       closeDropped: () => new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
       ...tools,
-    }, channelOf(made), () => made.releaseVersion, root, bench.gitHub.client),
+    }, channelOf(made), () => made.releaseVersion, root, bench.gitHub.client, windowRequestBus()),
   }
   rooms.push(made)
   return made
@@ -1071,8 +1071,8 @@ describe('a hold withdraws every queued task of the card', () => {
 })
 
 describe('the window takes the bus contract from the composition root', () => {
-  it('the composition root hands out the bus contract itself', () => {
-    expect(windowRequestBus()).toBe(BUS_CONTRACT)
+  it('the composition root hands out the bus contract and binds the hold port to the card bus', () => {
+    expect(windowRequestBus()).toEqual({ ...BUS_CONTRACT, holdsOf: cardBusOfTheBus })
   })
 
   it('an amend on a request runner composed without the contract is refused and says why', () => {

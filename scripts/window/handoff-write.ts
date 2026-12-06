@@ -14,11 +14,11 @@ import { MERGE_DONE } from '../core/events.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
 import { statusLineOf as lastStatusLineOf, statusOf } from '../core/handoff-status.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { busParkedDepends } from '../intake/parking-reads.js'
+import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard, OWNERS_OF_A_STOP } from '../policy/shards.js'
 import { execGh, readGhJson } from '../ports/gh.js'
 import { CARD_VARIABLE } from '../ports/session.js'
-import { busProjections, clientAdapterOfTheBus, pullRequests } from '../supervisor/composition.js'
+import { busPortAt, busProjections, clientAdapterOfTheBus, pullRequests } from '../supervisor/composition.js'
 import { MERGE_PAST_THE_BUS, readAtLine, readBoard, waitText } from './board.js'
 import { appended, archiveOfDay, DAY_FILE_LIMIT, dayBytes, dayFileNamedIn, splitDay } from './day-archive.js'
 import { projectRoot, realExitReadings, UNKNOWN } from './eddies-measure.js'
@@ -426,7 +426,7 @@ function errorLine(error: unknown): string {
 
 function busParked(busPath: string): ParkedDepends {
   try {
-    return busParkedDepends(busPath)
+    return parkedDependsOf(busPortAt(busPath))
   }
   catch {
     return new Map()
