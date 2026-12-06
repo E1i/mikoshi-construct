@@ -10,8 +10,7 @@ import type { StoredEvent } from './stored.js'
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import { BUS_VERSION, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, recordBusVersion, UNRECORDED_VERSION } from './bus-version.js'
 import { appendEvent, inTransaction, openBus } from './db.js'
-import { EITHER_JOURNAL, events } from './events-query.js'
-import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED } from './events.js'
+import { CARD_STOPPED, NODE_DETECTED, NODE_EQUIVALENCE } from './events.js'
 import { readEventsStamp } from './every.js'
 import { INLINE_QUEUES } from './executor-holds.js'
 import { aliveBy, instanceOf, leaseHandedOver, provenIdentity, prTree, recordChildEnded, recordChildStarted, recordWorkerIdentity, releaseUnstarted } from './handover.js'
@@ -200,17 +199,6 @@ export class NodeRefused extends Error {}
 export class ForeignVersion extends NodeRefused {}
 
 export class QueueHeld extends NodeRefused {}
-
-export class NoLiveVerdict extends NodeRefused {
-  constructor(worker = 'merge') {
-    super(`no ${REVIEW_RECORDED} written by ${LIVE_REVIEWER}<session> yet; the ${worker} worker switches on after the review worker's first live verdict`)
-  }
-}
-
-export function firstLiveVerdict(db: DatabaseSync): number | null {
-  const [first] = events(db, { types: [REVIEW_RECORDED], actorPrefix: LIVE_REVIEWER, exceptActor: DRY_RUN_ACTOR, legacy: EITHER_JOURNAL, limit: 1 })
-  return first === undefined ? null : first.id
-}
 
 const FOREIGN_CARD = 'foreign-card-version'
 
