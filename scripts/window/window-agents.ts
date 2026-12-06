@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { WINDOW_WHO } from '../../src/card/parking.js'
@@ -74,6 +74,16 @@ export function agentsFileText(root: string): string {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT')
       return ''
     throw error
+  }
+}
+
+export function agentsMarkOf(root: string): string | null {
+  try {
+    const stat = statSync(path.join(root, AGENTS_FILE))
+    return `${stat.size}:${stat.mtimeMs}`
+  }
+  catch {
+    return null
   }
 }
 

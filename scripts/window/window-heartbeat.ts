@@ -15,7 +15,7 @@ import { jsonText, newestFirst } from '../core/window-live.js'
 import { windowModeOf } from '../ports/session.js'
 import { measureSession } from '../supervisor/heartbeat.js'
 import { LOADED_CORE_VARIABLE } from './eddies-measure.js'
-import { windowPresenceOf } from './window-agents.js'
+import { agentsMarkOf, windowPresenceOf } from './window-agents.js'
 
 export { lastLoopBeats, LOOP_PROCESS } from '../core/window-live.js'
 
@@ -95,12 +95,23 @@ export function recordWindowHeartbeat(db: DatabaseSync, ts: string, session: str
   return appendEvent(db, { ts, type: WINDOW_HEARTBEAT, actor: `${WINDOW_ACTOR}${session}`, cardId: null, pr: null, head: null, dedupeKey: `${WINDOW_HEARTBEAT}:${session}:${ts}`, payload: { session, ...fields }, legacy: false })
 }
 
-export function windowBeat(bus: string, window: WindowSession | null, now: () => number, measure: SessionMeasure = measureSession, say: (line: string) => void = line => console.error(line), look: WindowLooker = lookAtWindow): () => void {
+export type AgentsMarker = (window: WindowSession) => string | null
+
+function markWindowAgents(window: WindowSession): string | null {
+  return agentsMarkOf(window.root ?? process.cwd())
+}
+
+export function windowBeat(bus: string, window: WindowSession | null, now: () => number, measure: SessionMeasure = measureSession, say: (line: string) => void = line => console.error(line), look: WindowLooker = lookAtWindow, marker: AgentsMarker = markWindowAgents): () => void {
   let last = Number.NEGATIVE_INFINITY
+  let beatenMark: string | null | undefined
   const named = new Set<string>()
   return () => {
     const at = now()
-    if (window === null || at - last < WINDOW_BEAT_MS)
+    if (window === null)
+      return
+    const mark = marker(window)
+    const scheduled = at - last >= WINDOW_BEAT_MS
+    if (!scheduled && mark === beatenMark)
       return
     try {
       const db = openBus(bus)
@@ -115,7 +126,9 @@ export function windowBeat(bus: string, window: WindowSession | null, now: () =>
       finally {
         db.close()
       }
-      last = at
+      if (scheduled)
+        last = at
+      beatenMark = mark
     }
     catch (error) {
       if (!busLocked(error))
