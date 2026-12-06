@@ -222,12 +222,12 @@ function cardLineOf(config) {
 }
 
 function contextThresholdOf(root, config, caller) {
-  const { isCardSession, isTabWindowIn, worktreeHomesOf } = tabWindow
+  const { isCardSession, isTabWindowIn, underTheLoop, worktreeHomesOf } = tabWindow
   const inCardSession = isCardSession(process.env)
   const cardLine = inCardSession ? cardLineOf(config) : null
   if (cardLine != null)
     return cardLine
-  if (!inCardSession && config[WINDOW_LINE] !== undefined)
+  if (!inCardSession && underTheLoop(process.env) && config[WINDOW_LINE] !== undefined)
     return { limit: config[WINDOW_LINE], limitName: WINDOW_LINE, atLine: true }
   const point = caller.session_id != null && isTabWindowIn(process.env, root, worktreeHomesOf(process.env)) ? compactionPointOf(root) : null
   return point == null ? { limit: config.contextLimit, limitName: 'contextLimit' } : { ...point, compacts: true }

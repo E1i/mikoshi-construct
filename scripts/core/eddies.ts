@@ -79,8 +79,8 @@ export function positive(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
 }
 
-export function windowLineOf(config: Record<string, unknown>, inCardSession: boolean): ContextLine | null {
-  const line = inCardSession ? null : positive(config[WINDOW_CONTEXT_LINE])
+export function windowLineOf(config: Record<string, unknown>, inLoopWindow: boolean): ContextLine | null {
+  const line = inLoopWindow ? positive(config[WINDOW_CONTEXT_LINE]) : null
   return line === null ? null : { line, key: WINDOW_CONTEXT_LINE }
 }
 
@@ -96,9 +96,9 @@ function warnOf(limit: number | null, warnRatio: number | null): Reading<number>
   return limit === null || warnRatio === null || warnRatio > 1 ? UNKNOWN : limit * warnRatio
 }
 
-export function contextLimitsOf(config: Record<string, unknown>, cardLine: ContextLine | null, inCardSession: boolean): ContextLimits {
+export function contextLimitsOf(config: Record<string, unknown>, cardLine: ContextLine | null, inLoopWindow: boolean): ContextLimits {
   const warnRatio = positive(config.warnRatio)
-  const line = cardLine ?? windowLineOf(config, inCardSession)
+  const line = cardLine ?? windowLineOf(config, inLoopWindow)
   const contextWarn = line?.line ?? warnOf(positive(config.contextLimit), warnRatio)
   return {
     contextWarn,
