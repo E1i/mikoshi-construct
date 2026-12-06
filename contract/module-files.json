@@ -620,6 +620,7 @@
     "scripts/tests/bus/shadow-report.test.ts",
     "scripts/tests/bus/shardlabel.test.ts",
     "scripts/tests/bus/sqlite.test.ts",
+    "scripts/tests/bus/stale-admit-task-withdrawn.test.ts",
     "scripts/tests/bus/stamp-entry.ts",
     "scripts/tests/bus/stamp.test.ts",
     "scripts/tests/bus/start-order.test.ts",

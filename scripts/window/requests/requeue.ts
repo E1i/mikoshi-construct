@@ -6,7 +6,8 @@ import type { Executed, RequestPayload } from './request.js'
 import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import * as prs from '../../core/pr-readings.js'
 import * as tasks from '../../core/tasks-query.js'
-import { BOARD_ALARM, closedByRounds, FAILURES_TO_STOP, inTransaction, LEASED, queueAgain, QUEUED, TASK_REQUEUED } from './reach.js'
+import { replacingAdmission } from '../../nodes/launch/launch-executor.js'
+import { BOARD_ALARM, CARD_ADMITTED, closedByRounds, FAILURES_TO_STOP, identityOfRow, inTransaction, LEASED, queueAgain, QUEUED, TASK_REQUEUED } from './reach.js'
 import { messageOf, text } from './request.js'
 
 function requeuesOnRequestSince(db: DatabaseSync, alarm: number, key: string): number {
@@ -35,6 +36,9 @@ export function requeue(context: RequestContext, request: number, payload: Reque
   const task = queueRowOf(stored)
   if (task.state === QUEUED || task.state === LEASED)
     return { done: false, why: `${key} is ${task.state} already` }
+  const replacing = replacingAdmission(db, task.card_id, identityOfRow(task).generation)
+  if (replacing !== null)
+    return { done: false, why: `${key} is of an admission that ${CARD_ADMITTED} ${replacing} of card #${task.card_id} replaced; the task of the current admission is derived anew` }
   if (task.pr !== null) {
     const pr = prs.ofPr(db, task.pr)
     if (pr?.state !== 'open' || pr.head !== task.head)
