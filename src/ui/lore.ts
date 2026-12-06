@@ -47,6 +47,8 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   unknownFlag: (flags: string[]) => string
   sayNeedsWords: string
   ownerSaid: (file: string) => string
+  limitQuietInvalid: (given: string | undefined) => string
+  limitQuietWritten: (quiet: boolean, file: string) => string
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => string
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => string
   initRefusedAttached: string
@@ -525,6 +527,8 @@ export const LORE: Lore = {
   needsTerminal: 'No terminal for the interactive flow; pass --yes (and --preset) to run non-interactively.',
   sayNeedsWords: `DEAD AIR // the owner channel takes words: ${constructCommand('say')} "<your words>"; nothing was written`,
   ownerSaid: (file: string) => `WORD BURNED INTO THE OWNER CHANNEL // ${file}`,
+  limitQuietInvalid: (given: string | undefined) => `BAD SIGNAL // --quiet takes on or off${given === undefined ? '' : `, not ${given}`}: ${constructCommand('limit')} --quiet on|off; nothing was written`,
+  limitQuietWritten: (quiet: boolean, file: string) => `MACHINE LIMIT REWRITTEN // quiet ${quiet ? 'on' : 'off'} in ${file}`,
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `RUN BURNED INTO THE BUS // one ladder.run event in ${detail}`, file: `RUN BURNED INTO THE LEDGER // one line in ${detail}; no bus is wired here`, present: `RUN ALREADY ON THE BUS // ${detail} holds this exact ladder.run; nothing new was written`, refused: `RUN REJECTED // ${detail}; a run record is one JSON object with only the fields step 4 of /implement names; nothing was written`, needsBus: `RUN HELD // a bus is wired at ${detail} and only the factory writes to it; run construct-intake run-record with the same record; nothing was written` })[outcome],
   unknownFlag: (flags: string[]) => `BREACH FAILED // UNKNOWN ICE: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not wired into this command; nothing was written`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `BREACH FAILED // WRONG CHROME: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written`,
@@ -775,17 +779,9 @@ export const LORE: Lore = {
     why: 'The ladder runs the harness as written in a plain shell; a package script name or a node_modules/.bin binary never resolves there, so every rung would flatline before it measured anything.',
     next: suggestions.map(suggestion => `--harness ${suggestion}`).join('  or  '),
   }),
-  attachRefusedRequiredCheck: {
-    what: 'BREACH FAILED // CHECK UNRESOLVED: no CI job with a fixed check name runs this gate (none runs it, or it is a matrix, an expression or a reusable workflow)',
-    why: 'The bus waits for a check run named after the job; a name that only exists once the workflow has expanded, or a job that was not found, cannot be read from the file.',
-    next: 'Name the CI job with --required-check "<name>", or attach without a gate with --harness none. Nothing was written.',
-  },
+  attachRefusedRequiredCheck: { what: 'BREACH FAILED // CHECK UNRESOLVED: no CI job with a fixed check name runs this gate (none runs it, or it is a matrix, an expression or a reusable workflow)', why: 'The bus waits for a check run named after the job; a name that only exists once the workflow has expanded, or a job that was not found, cannot be read from the file.', next: 'Name the CI job with --required-check "<name>", or attach without a gate with --harness none. Nothing was written.' },
   attachHarnessEditsFiles: (marks: string[]) => ({ what: `The harness rewrites the tree: ${marks.join(', ')}`, why: 'It runs on the base and after every change; a gate that fixes what it checks turns a red change green and slips its own edits into the diff under review.', next: `${constructCommand('detach')}, then jack in again with the form that only checks (eslint . rather than eslint . --fix).` }),
-  attachRefusedSettingsIndex: {
-    what: 'BREACH FAILED // INDEX UNREADABLE: .claude/settings.local.json exists and .git/index cannot be read here, so whether git tracks it cannot be told',
-    why: 'The guard entry goes into that file only while git does not track it; an edit to a tracked file would sit in the owner\'s diff.',
-    next: 'Rewrite the index in a form this CLI reads (git update-index --index-version 3, no split or sparse index) or move .claude/settings.local.json aside, then jack in again. Nothing was written.',
-  },
+  attachRefusedSettingsIndex: { what: 'BREACH FAILED // INDEX UNREADABLE: .claude/settings.local.json exists and .git/index cannot be read here, so whether git tracks it cannot be told', why: 'The guard entry goes into that file only while git does not track it; an edit to a tracked file would sit in the owner\'s diff.', next: 'Rewrite the index in a form this CLI reads (git update-index --index-version 3, no split or sparse index) or move .claude/settings.local.json aside, then jack in again. Nothing was written.' },
   attachRefusedSettingsTracked: {
     what: 'BREACH FAILED // SETTINGS TRACKED: .claude/settings.local.json is tracked by git',
     why: 'The guard entry would be written into a tracked file and sit in the owner\'s diff; an exclude line does nothing for a tracked path.',
@@ -938,6 +934,8 @@ export const PLAIN_LORE: Lore = {
   needsTerminal: 'No terminal for the interactive flow; pass --yes (and --preset) to run non-interactively.',
   sayNeedsWords: `No words given: run ${constructCommand('say')} "<your words>"; nothing was written.`,
   ownerSaid: (file: string) => `Said into the owner channel: ${file}`,
+  limitQuietInvalid: (given: string | undefined) => `--quiet takes on or off${given === undefined ? '' : `, not ${given}`}: run ${constructCommand('limit')} --quiet on|off; nothing was written.`,
+  limitQuietWritten: (quiet: boolean, file: string) => `Quiet is ${quiet ? 'on' : 'off'} in ${file}; the other machine limits there are unchanged.`,
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `Run recorded as one ladder.run event in ${detail}.`, file: `Run recorded as one line in ${detail}; no bus is wired here.`, present: `Run already recorded: ${detail} holds this exact ladder.run event; nothing new was written.`, refused: `Run not recorded (${detail}): a run record is one JSON object with only the fields step 4 of /implement names; nothing was written.`, needsBus: `Run not recorded: a bus is wired at ${detail}, and the published CLI does not write to a bus; run construct-intake run-record with the same record. Nothing was written.` })[outcome],
   unknownFlag: (flags: string[]) => `Unknown ${flags.length === 1 ? 'flag' : 'flags'}: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not part of this command; nothing was written.`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `Refused: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written.`,

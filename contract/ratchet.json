@@ -46,7 +46,7 @@
   "lines:scripts/cli/board-page.ts": 1188,
   "lines:scripts/construct/browser-lab.mjs": 809,
   "lines:scripts/supervisor/supervisor.ts": 1000,
-  "lines:src/ui/lore.ts": 1323,
+  "lines:src/ui/lore.ts": 1321,
   "overlaps:answer-duties": 1,
   "overlaps:bus-read": 154,
   "overlaps:ci-reading": 0,

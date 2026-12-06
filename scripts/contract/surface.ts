@@ -18,6 +18,7 @@ import { DOCTOR_EXIT } from '../../src/commands/doctor/index.js'
 import { GRAPH_EXIT } from '../../src/commands/graph.js'
 import { INIT_EXIT } from '../../src/commands/init.js'
 import { INTAKE_EXIT } from '../../src/commands/intake/index.js'
+import { LIMIT_EXIT } from '../../src/commands/limit.js'
 import { MUTATE_APPLY_EXIT, MUTATE_JUDGE_EXIT } from '../../src/commands/mutate/index.js'
 import { RUN_RECORD_EXIT } from '../../src/commands/run-record.js'
 import { SOULKILL_EXIT } from '../../src/commands/soulkill.js'
@@ -105,6 +106,7 @@ export const CONTRACT_COMMANDS = [
   'graph',
   'init',
   'intake',
+  'limit',
   'mutate apply',
   'mutate judge',
   'run-record',
@@ -473,6 +475,7 @@ export function exitTables(): Record<ContractCommand | typeof SYNC_APPLY_FORM, R
     'mutate judge': withFailed(MUTATE_JUDGE_EXIT),
     'atlas': withFailed(ATLAS_EXIT),
     'say': withFailed(SAY_EXIT),
+    'limit': withFailed(LIMIT_EXIT),
     'run-record': withFailed(RUN_RECORD_EXIT),
   }
 }

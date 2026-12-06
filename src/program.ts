@@ -25,6 +25,7 @@ import { printAdmit, runAdmit } from './commands/intake/admit.js'
 import { listFlagOf, runAmend } from './commands/intake/amend.js'
 import { defaultParking, INTAKE_EXIT, printIntake, readStdinToEnd, runIntake } from './commands/intake/index.js'
 import { printMove, runMove } from './commands/intake/move.js'
+import { printLimit, runLimit } from './commands/limit.js'
 import { applyExit, applyJson, applyMutation, judgeExit, judgeJson, printApply, printJudge, REPORT_FORMATS, runJudge } from './commands/mutate/index.js'
 import { printRunRecord, runRecord } from './commands/run-record.js'
 import { printDetectReport, SOULKILL_EXIT, soulkillJson } from './commands/soulkill.js'
@@ -373,6 +374,23 @@ const say = withKnownFlags(defineCommand({
   },
 }), ROOT_META)
 
+const limit = withKnownFlags(defineCommand({
+  meta: { name: 'limit', description: 'Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory; --quiet on|off is the one limit it writes so far' },
+  args: {
+    plain: commonArgs.plain,
+    johnny: commonArgs.johnny,
+    quiet: { type: 'string', description: 'on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off' },
+  },
+  run({ args }) {
+    const console = ui(args)
+    const failed = reported(console, () => {
+      process.exitCode = printLimit(console, runLimit({ quiet: args.quiet, env: process.env, home: homedir() }))
+    })
+    if (failed !== 0)
+      process.exitCode = failed
+  },
+}), ROOT_META)
+
 const RUN_RECORD_FROM_STDIN = '-'
 
 function runRecordCommand(ladderRun: LadderRunPort | undefined) {
@@ -603,6 +621,7 @@ export function createMain(bus?: Partial<BusPorts>) {
       intake,
       mutate,
       say,
+      limit,
       'run-record': runRecordCommand(bus?.ladderRun),
     },
   })
