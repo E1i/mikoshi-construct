@@ -25,6 +25,7 @@ import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { fencedSessionEnd } from './fenced-session.js'
 import { launchableCard } from './launch-candidates.js'
+import { replacingAdmissionAmong } from './stale-admission.js'
 
 export const HELD_TREE_CHANGED = 'held_tree_changed'
 export const LAUNCH_KIND = 'launch'
@@ -97,25 +98,8 @@ export interface LaunchParts {
 
 const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, STALE_ADMISSION])
 
-function admissionOfRow(row: { dedupe_key: string, data?: Record<string, unknown> | null }): string {
-  const admission = row.data?.admission
-  return typeof admission === 'string' && admission !== '' ? admission : row.dedupe_key
-}
-
-function ofTheAdmission(generation: string, admission: string): boolean {
-  return generation === admission || generation.startsWith(`${admission}:`)
-}
-
-export function replacingAdmission(db: DatabaseSync, cardId: number, generation: string | undefined): string | null {
-  if (generation === undefined)
-    return null
-  const admissions = events(db, { types: [CARD_ADMITTED], card: cardId }).map(admissionOfRow)
-  const current = admissions.at(-1)
-  return current !== undefined && !ofTheAdmission(generation, current) && admissions.some(admission => ofTheAdmission(generation, admission)) ? current : null
-}
-
 function staleAdmissionDetail(db: DatabaseSync, lease: Lease): string | null {
-  const current = replacingAdmission(db, lease.cardId, generationOfKey(lease.taskKey, { queue: LAUNCH_KIND, cardId: lease.cardId }))
+  const current = replacingAdmissionAmong(generationOfKey(lease.taskKey, { queue: LAUNCH_KIND, cardId: lease.cardId }), events(db, { types: [CARD_ADMITTED], card: lease.cardId }))
   return current === null ? null : `task ${lease.taskKey} is of an admission that ${CARD_ADMITTED} ${current} of card #${lease.cardId} replaced`
 }
 
