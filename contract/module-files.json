@@ -1690,6 +1690,7 @@
     "declarations/events/window.request.json",
     "declarations/events/window.request.refused.json",
     "declarations/events/window.subagent.json",
+    "declarations/events/window.woken.json",
     "declarations/events/witness.downgrade.json",
     "declarations/events/witness.fields.backfilled.json",
     "declarations/events/witness.phase.json",
