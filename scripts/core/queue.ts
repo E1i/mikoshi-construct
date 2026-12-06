@@ -491,12 +491,16 @@ function ofTheAdmission(generation: string, admission: string): boolean {
   return generation === admission || generation.startsWith(`${admission}:`)
 }
 
-function ofAnEarlierAdmission(db: DatabaseSync, cardId: number, generation: string | undefined, before?: number): boolean {
+export function replacingAdmission(db: DatabaseSync, cardId: number, generation: string | undefined, before?: number): string | null {
   if (generation === undefined)
-    return false
+    return null
   const admissions = events(db, { types: [CARD_ADMITTED], card: cardId, before }).map(admissionOf)
   const current = admissions.at(-1)
-  return current !== undefined && !ofTheAdmission(generation, current) && admissions.some(admission => ofTheAdmission(generation, admission))
+  return current !== undefined && !ofTheAdmission(generation, current) && admissions.some(admission => ofTheAdmission(generation, admission)) ? current : null
+}
+
+function ofAnEarlierAdmission(db: DatabaseSync, cardId: number, generation: string | undefined, before?: number): boolean {
+  return replacingAdmission(db, cardId, generation, before) !== null
 }
 
 export function taskRow(db: DatabaseSync, key: string): { state: string, event_id: number } | undefined {
