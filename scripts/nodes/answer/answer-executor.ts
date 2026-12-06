@@ -40,6 +40,7 @@ import { CONCEPT_WIDENING_REASON } from './concept-scope.js'
 import { ratchetRefusal, ratchetRowsAskedToGrow, refusalRepeatedLine, REFUSED_GROWTH_REPEATED, refusedAgain } from './derived-refusal.js'
 import { AnswerOutcomes, AnswerPublishing, AnswerSources, leftNoNewHead, localHead, OwnerQuestions, pendingPathsOf, strandedAnswerOf, treeDirtyOf, treeMergeOf } from './duties/index.js'
 import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, WitnessUnselected } from './duties/tree.js'
+import { outsideTouchesStopOf, questionWidenOf } from './twin-widen.js'
 
 export interface HoldingCardTransitions extends CardTransitions {
   busOf: (db: DatabaseSync) => HoldBus
@@ -128,7 +129,7 @@ function ownersEvenUnderTheDecision(paths: readonly string[]): string | undefine
 }
 
 export function scopeWideningAsked(question: string, scope: AdmittedScope | null, underAShard: boolean): string[] {
-  return !underAShard || scope === null || !ASKS_ABOUT_THE_SCOPE.test(question) ? [] : pathsOutside(scope.touches, scope.creates, pathsIn(question))
+  return !underAShard || scope === null || !ASKS_ABOUT_THE_SCOPE.test(question) ? [] : questionWidenOf(scope, pathsIn(question)).uncovered
 }
 
 export function questionAskedTwiceLine(cardId: number, question: string): string {
@@ -319,11 +320,13 @@ export class AnswerExecutor {
         if (ownerPath !== undefined)
           return this.outcomes.ownersStop(lease, `${ownerPath} is an owner path: ${source.detail}`)
         const scope = admittedScopeOf(this.parts.db, lease.cardId)
-        const uncovered = scope === null ? source.widen.paths : pathsOutside(scope.touches, scope.creates, source.widen.paths)
-        if (scope === null || uncovered.length > 0)
+        const { uncovered, widened: sources } = questionWidenOf(scope, source.widen.paths)
+        if (uncovered.length > 0)
           return this.outcomes.stopped(lease, QUESTION_AGENT, `${uncovered.join(', ')} not in the touches or creates the card was admitted with: ${source.detail}`, { widen: uncovered })
-        const reason = `${source.widen.paths.join(', ')}, by the window's amend of the card`
-        widened = { reason, paths: source.widen.paths, event: this.outcomes.event(lease, SCOPE_WIDENED, { paths: source.widen.paths, admission: scope.admission, detail: source.detail }) }
+        if (scope !== null && sources.length > 0) {
+          const reason = `${sources.join(', ')}, by the window's amend of the card`
+          widened = { reason, paths: sources, event: this.outcomes.event(lease, SCOPE_WIDENED, { paths: sources, admission: scope.admission, detail: source.detail }) }
+        }
       }
       const card = this.tree(lease)
       if (card === null)
@@ -406,8 +409,16 @@ export class AnswerExecutor {
     const stop = this.sessionStop(lease, widened, card, answered)
     if (stop?.code !== OUTSIDE_TOUCHES)
       return null
-    const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${stop.paths.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${stop.blocker}`
-    return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { code: OUTSIDE_TOUCHES, blocker: stop.blocker, paths: stop.paths, widen: stop.paths }, widened === null ? [] : [widened.event])
+    const outside = outsideTouchesStopOf(stop.paths)
+    if (outside.kind === 'regenerate')
+      return this.twinOnlyStop(lease, outside.twins, `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on the derived ${outside.twins.join(', ')}, outside the touches: ${stop.blocker}`, widened, card)
+    const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${outside.paths.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${stop.blocker}`
+    return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { code: OUTSIDE_TOUCHES, blocker: stop.blocker, paths: outside.paths, widen: outside.paths }, widened === null ? [] : [widened.event])
+  }
+
+  private twinOnlyStop(lease: Lease, twins: readonly string[], refusal: string, widened: Widened | null, card: CardSession): AnswerOutcome {
+    return this.twinRegenerated(lease, twins, refusal, widened, card)
+      ?? this.outcomes.ownersStop(lease, `${refusal}; ${derivedRefusalNote(twins)}the changes stay uncommitted in the card tree until they are dropped`, widened === null ? [] : [widened.event])
   }
 
   private withdrawnUnderTheHold(lease: Lease, hold: string): AnswerOutcome {
@@ -583,18 +594,18 @@ export class AnswerExecutor {
       return returned
     if (denial.reason !== 'outside_touches')
       return this.outcomes.denied(lease, denial)
-    const twin = card === undefined ? null : this.twinRegenerated(lease, denial, widened, card)
+    const twin = card === undefined ? null : this.twinRegenerated(lease, pathsIn(denial.detail), denial.detail, widened, card)
     if (twin !== null)
       return twin
     return this.outcomes.ownersStop(lease, `${denial.detail}; ${derivedRefusalNote(pathsIn(denial.detail))}the refused changes stay uncommitted in the card tree until the touches are widened or the changes are dropped`, widened === null ? [] : [widened.event], undefined, this.refusedPathsToWiden(denial.detail))
   }
 
-  private twinRegenerated(lease: Lease, denial: AnswerDenial, widened: Widened | null, card: CardSession): AnswerOutcome | null {
+  private twinRegenerated(lease: Lease, refused: readonly string[], refusal: string, widened: Widened | null, card: CardSession): AnswerOutcome | null {
     const admitted = admittedScopeOf(this.parts.db, lease.cardId)
     if (admitted === null)
       return null
     const twins = this.parts.twins ?? gitTwins(this.parts.db, this.parts.trees ?? realCardTrees())
-    const answer = refusedTwinAnswer(pathsIn(denial.detail), admitted, twins.tree(card, lease.cardId), [...this.changedIn(card)])
+    const answer = refusedTwinAnswer(refused, admitted, twins.tree(card, lease.cardId), [...this.changedIn(card)])
     const scopeEvents = widened === null ? [] : [widened.event]
     if (answer.kind === 'owner')
       return null
@@ -602,7 +613,7 @@ export class AnswerExecutor {
       return this.outcomes.stopped(lease, QUESTION_AGENT, twinUnconvergedLine(lease.cardId, answer.twins, answer.sources, answer.detail), answer.sources.length === 0 ? {} : { widen: answer.sources }, scopeEvents)
     const derived = answer.files
     if (answer.rest.length > 0)
-      return this.outcomes.ownersStop(lease, restStopLine(denial.detail, derived, answer.rest), scopeEvents, undefined, this.refusedPathsToWiden(denial.detail))
+      return this.outcomes.ownersStop(lease, restStopLine(refusal, derived, answer.rest), scopeEvents, undefined, this.refusedPathsToWiden(refusal))
     let head: string | null
     try {
       head = twins.commit(card, lease)

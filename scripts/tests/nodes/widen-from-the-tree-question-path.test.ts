@@ -11,7 +11,7 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT, QUESTION_OWN
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
-import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
+import { AnswerExecutor, scopeWideningAsked } from '../../nodes/answer/answer-executor.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from '../bus/github-fake.js'
@@ -22,6 +22,7 @@ const TOUCHED = 'scripts/nodes/answer/answer-executor.ts'
 const CHANGED_OUTSIDE = 'scripts/core/card-bodies.ts'
 const NOT_CHANGED = 'scripts/nodes/answer/answerer.ts'
 const EVENT_NAME = 'scope.widened'
+const FACTORY = 'contract/factory.json'
 const QUESTION = `may the touches widen to ${CHANGED_OUTSIDE} and ${NOT_CHANGED}, so the answer records ${EVENT_NAME}?`
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -69,5 +70,11 @@ describe('under a shard the widen a scope question asks for comes from the card 
 
     expect(stop).toEqual(expect.objectContaining({ reason: QUESTION_OWNER }))
     expect(stop).not.toHaveProperty('widen')
+  })
+
+  it('the scope a question asks to widen leaves out the paths the touches cover and every registered twin', () => {
+    const scope = { admission: 1, touches: [TOUCHED], creates: [] }
+
+    expect(scopeWideningAsked(`may the touches widen to ${CHANGED_OUTSIDE}, ${TOUCHED} and ${FACTORY}?`, scope, true)).toEqual([CHANGED_OUTSIDE])
   })
 })

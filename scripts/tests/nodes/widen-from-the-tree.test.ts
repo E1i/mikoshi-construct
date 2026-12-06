@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
@@ -41,9 +41,14 @@ interface Bench {
   sessions: () => number
 }
 
-function stopOnTheCard(made: MergeBench): void {
+interface BenchStop {
+  widen?: readonly string[]
+  admitted?: boolean
+}
+
+function stopOnTheCard(made: MergeBench, widen: readonly string[] = []): void {
   const ts = made.clock.now().toISOString()
-  appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:${ts}`, payload: { reason: QUESTION_AGENT, detail: 'a question' }, legacy: false })
+  appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:${ts}`, payload: { reason: QUESTION_AGENT, detail: 'a question', ...(widen.length === 0 ? {} : { widen }) }, legacy: false })
   made.tick()
 }
 
@@ -53,17 +58,18 @@ function queueAnswerOnTheLatestStop(made: MergeBench): void {
   made.tick()
 }
 
-function bench(changed: readonly string[], replies: readonly Answered[]): Bench {
+function bench(changed: readonly string[], replies: readonly Answered[], stop: BenchStop = {}): Bench {
   const made = mergeBench()
   benches.push(made)
   const trees = mkdtempSync(path.join(tmpdir(), 'widen-tree-'))
   roots.push(trees)
   const ts = made.clock.now().toISOString()
   const text = `card: #${CARD} a-card [implement/construct/M/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${TOUCHED}\ncontinue: auto\nwho: shift\n\nDo it.\n`
-  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
+  if (stop.admitted !== false)
+    appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
   appendEvent(made.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree: path.join(trees, `mc-${CARD}`), branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
   made.tick()
-  stopOnTheCard(made)
+  stopOnTheCard(made, stop.widen)
   queueAnswerOnTheLatestStop(made)
   let sessions = 0
   const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer: async () => {
@@ -129,7 +135,7 @@ interface TwinBench {
   commits: () => number
 }
 
-function twinBench(refused: readonly string[], changed: readonly string[], base: Record<string, string>, left: Record<string, string>, generated: (run: number) => string, pushed: string | null = sha('b')): TwinBench {
+function twinBench(refused: readonly string[], changed: readonly string[], base: Record<string, string>, left: Record<string, string>, generated: (run: number) => string, pushed: string | null = sha('b'), reply: Answered | null = null): TwinBench {
   const files = new Map<string, string | null>(Object.entries({ ...base, ...left }))
   let runs = 0
   let commits = 0
@@ -153,6 +159,8 @@ function twinBench(refused: readonly string[], changed: readonly string[], base:
   }
   const run = bench(changed, [])
   const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: run.made.db, answerer: async (request) => {
+    if (reply !== null)
+      return reply
     throw new AnswerOutsideTouches(request.lease, refused)
   }, ownerMerges: () => '', clock: run.made.clock.now, trees: { home: tmpdir(), exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [...changed], twins })
   return { run: { ...run, executor }, files, commits: () => commits }
@@ -221,5 +229,47 @@ describe('the answer node answers a refused generated twin itself', () => {
     expect(stops[0]).toMatchObject({ reason: 'question.owner', widen: [FOREIGN] })
     expect(twin.files.get(FACTORY)).toBe('{"v":2}\n')
     expect(twin.commits()).toBe(0)
+  })
+
+  it('a context-warn stop on a twin alone drops and regenerates it, with no widen stop and no owner wait', async () => {
+    const twin = twinBench([], [TOUCHED, FACTORY], { [FACTORY]: '{"v":1}\n' }, { [FACTORY]: '{"v":"hand"}\n' }, () => '{"v":2}\n', sha('b'), contextWarnAsking(`the touches do not cover ${FACTORY}; widen them`))
+
+    expect(await twinOutcome(twin)).toMatchObject({ kind: 'answered', head: sha('b') })
+
+    expect(stopsAfterTheFirst(twin.run.made)).toEqual([])
+    expect(eventsOf(twin.run.made.db, OWNER_WAIT_OPENED)).toEqual([])
+    expect(twin.files.get(FACTORY)).toBe('{"v":2}\n')
+    expect(twin.commits()).toBe(1)
+    expect(eventsOf(twin.run.made.db, CARD_ANSWERED).at(-1)).toMatchObject({ source: REGENERATED_TWIN, regenerated: [FACTORY] })
+  })
+})
+
+describe('a question stop whose widen names a registered twin', () => {
+  it('a widen naming only a twin runs the answer, opens no stop and records no scope.widened', async () => {
+    const run = bench([TOUCHED], [ASKS_AGAIN], { widen: [FACTORY] })
+
+    await answerOnce(run)
+
+    expect(run.sessions()).toBe(1)
+    expect(eventsOf(run.made.db, SCOPE_WIDENED)).toEqual([])
+    expect(eventsOf(run.made.db, CARD_STOPPED).filter(stop => Array.isArray(stop.widen))).toEqual([expect.objectContaining({ widen: [FACTORY] })])
+  })
+
+  it('a widen naming a twin and a path the touches already cover widens only that path, with no stop', async () => {
+    const run = bench([TOUCHED], [ASKS_AGAIN], { widen: [TOUCHED, FACTORY] })
+
+    await answerOnce(run)
+
+    expect(run.sessions()).toBe(1)
+    expect(eventsOf(run.made.db, SCOPE_WIDENED)).toEqual([expect.objectContaining({ paths: [TOUCHED] })])
+  })
+
+  it('with no admitted scope a widen naming only a twin opens no stop with nothing to widen', async () => {
+    const run = bench([TOUCHED], [ASKS_AGAIN], { widen: [FACTORY], admitted: false })
+
+    await answerOnce(run)
+
+    expect(run.sessions()).toBe(1)
+    expect(eventsOf(run.made.db, CARD_STOPPED).filter(stop => Array.isArray(stop.widen) && stop.widen.length === 0)).toEqual([])
   })
 })
