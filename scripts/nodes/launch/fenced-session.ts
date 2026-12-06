@@ -1,23 +1,12 @@
 import type { BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
-import { isBackfill } from '../../core/backfill-source.js'
-import { CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
+import type { CardEventReader } from '../../supervisor/readmission.js'
+import { CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
+import { readmission } from '../../supervisor/readmission.js'
 
 export const FENCED_SESSION = 'fenced-session'
 
 const SESSION_STARTS = [CARD_STARTED, CARD_CONTINUED]
 const SESSION_CLOSES = [CARD_STOPPED, CARD_SESSION_ENDED]
-
-export interface CardEventsQuery {
-  card: number
-  types: readonly string[]
-  since?: number
-  newestFirst?: boolean
-  limit?: number
-}
-
-export interface CardEventReader {
-  events: (query: CardEventsQuery) => readonly BusEventRow[]
-}
 
 export interface FencedLaunch {
   ts: string
@@ -30,18 +19,6 @@ export interface StoppedSession {
   session: string
   pid: number
   pgid: number
-}
-
-export function latestAdmission(reader: CardEventReader, cardId: number): Record<string, unknown> | undefined {
-  return reader.events({ card: cardId, types: [CARD_ADMITTED], newestFirst: true }).map(row => row.data ?? {}).find(admitted => !isBackfill(admitted))
-}
-
-export function readmission(reader: CardEventReader, ts: string, actor: string, cardId: number, admission: string): BusEventDraft | null {
-  const admitted = latestAdmission(reader, cardId)
-  if (admitted === undefined)
-    return null
-  const { lane, decision, contour, depends } = admitted
-  return { ts, type: CARD_ADMITTED, actor, cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${admission}`, payload: { lane, decision, contour, depends, admission }, legacy: false }
 }
 
 function openStartOf(reader: CardEventReader, cardId: number, session: string): BusEventRow | null {

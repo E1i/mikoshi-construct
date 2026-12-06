@@ -138,6 +138,8 @@ describe('the session a window tree.cut opens ends when the window pushes', () =
     at.made.tick()
     expect(sweep(at, claudeIn(TREE))).toEqual([expect.stringContaining('was released at event')])
     expect(context(at).routeOf(CARD)).toBeNull()
+    expect(eventsOf(at.made.db, CARD_STOPPED)).toEqual([])
+    expect(eventsOf(at.made.db, CARD_ADMITTED)).toHaveLength(1)
   })
 
   it('a pull request the bus opened past the base of the cut ends its session', () => {

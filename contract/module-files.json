@@ -2910,6 +2910,7 @@
     "scripts/supervisor/liveness-sites.ts",
     "scripts/supervisor/netwatch-root.ts",
     "scripts/supervisor/package-generation.ts",
+    "scripts/supervisor/readmission.ts",
     "scripts/supervisor/recorded-worker.ts",
     "scripts/supervisor/reducer-loop.ts",
     "scripts/supervisor/reducer-thread.ts",

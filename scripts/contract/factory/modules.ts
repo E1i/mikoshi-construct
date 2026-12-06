@@ -60,7 +60,7 @@ const SESSION_CONTRACT = [
   factory('ports/result.ts'),
   factory('cli/slot.ts'),
   'src/commands/liveness.ts',
-  ...supervisor('bg', 'expected-time', 'heartbeat', 'liveness-sites', 'scheduler', 'stamp', 'workers'),
+  ...supervisor('bg', 'expected-time', 'heartbeat', 'liveness-sites', 'readmission', 'scheduler', 'stamp', 'workers'),
 ]
 
 const INTAKE_COMMAND = 'src/commands/intake'

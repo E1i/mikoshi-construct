@@ -42,6 +42,17 @@ describe('an undriven session stops the card', () => {
     expect(bus.latest({ types: [CARD_ADMITTED] })?.data).toEqual({ lane: 'lane-a', decision: 'cheap', contour: 'cheap', depends: [], admission: `${UNDRIVEN_SESSION}:${start}` })
   })
 
+  it('the readmission carries the latest of several admissions, not the first', () => {
+    const bus = new BusFake()
+    record(bus, CARD_ADMITTED, `${CARD_ADMITTED}:older`, { lane: 'lane-old', decision: 'cheap', contour: 'cheap', depends: [] })
+    record(bus, CARD_ADMITTED, `${CARD_ADMITTED}:newer`, { lane: 'lane-new', decision: 'ladder', contour: 'ladder', depends: [7] })
+    const start = record(bus, CARD_STARTED, `${CARD_STARTED}:own`, { session: 's-own', worktree: TREE })
+
+    const again = undrivenStop(bus, endOf(start, 'undriven')).find(event => event.type === CARD_ADMITTED)
+
+    expect(again?.payload).toEqual({ lane: 'lane-new', decision: 'ladder', contour: 'ladder', depends: [7], admission: `${UNDRIVEN_SESSION}:${start}` })
+  })
+
   it('the stop and the readmission are written once for one start', () => {
     const bus = new BusFake()
     const start = started(bus)

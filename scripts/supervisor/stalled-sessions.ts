@@ -7,8 +7,9 @@ import type { GitRunner } from '../ports/git.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ActionOf, LeasedRound, UnendedStart } from './expected-time.js'
 import type { LeaseBeat } from './heartbeat.js'
+import type { CardEventReader } from './readmission.js'
 import type { LifeOf, SessionLife } from './recorded-worker.js'
-import type { AdmissionQuery, SessionEndKind } from './undriven-stop.js'
+import type { SessionEndKind } from './undriven-stop.js'
 import path from 'node:path'
 import process from 'node:process'
 import { appendEvent, inTransaction } from '../core/db.js'
@@ -172,7 +173,7 @@ export class UndrivenSessions {
   }
 
   private stopUndriven(start: UnendedStart, kind: SessionEndKind, ts: string): void {
-    const reader = { events: (query: AdmissionQuery) => events(this.db, query) }
+    const reader: CardEventReader = { events: query => events(this.db, query) }
     for (const event of undrivenStop(reader, { ts, actor: STALLED_ACTOR, cardId: start.card_id, startId: start.id, kind, tree: start.worktree }))
       appendEvent(this.db, event)
   }
