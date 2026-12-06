@@ -2189,9 +2189,10 @@
         "derived": false,
         "directory": false,
         "namedIn": [
+          "scripts/window/agents-journal.ts",
           "scripts/window/window-agents.ts"
         ],
-        "owner": "scripts/window/window-agents.ts",
+        "owner": "scripts/window/agents-journal.ts",
         "source": "owner",
         "writers": []
       },
