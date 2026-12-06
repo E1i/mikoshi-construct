@@ -21,7 +21,7 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, liveSessionIn, refusedOwnerQuestionIn } from '../../nodes/answer/answerer.js'
 import { pendingPathsOf } from '../../nodes/answer/duties/index.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
-import { answerParts, busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { answerParts, busProjections, cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -86,7 +86,7 @@ const UNUSED_REQUEST_TOOLS: RequestTools = {
 
 function windowRequests(made: MergeBench, argv: string[]): string[] {
   requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS).run().map(outcome => outcome.kind)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run().map(outcome => outcome.kind)
 }
 
 interface Run {

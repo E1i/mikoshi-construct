@@ -10,7 +10,7 @@ import { FAILURES_TO_STOP } from '../../core/queue.js'
 import { launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -53,7 +53,7 @@ function plainRequeue(bench: MergeBench, cardId: number, cause: string): { kind:
     throw new Error('the way back writes nothing in the tree')
   }
   requestFromWindow(bench.db, bench.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(cardId) })
-  const outcomes = new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => cause, closePr: refuse, closeDropped: () => [] }).run()
+  const outcomes = new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => cause, closePr: refuse, closeDropped: () => [] }, undefined, undefined, undefined, undefined, windowRequestBus()).run()
   bench.tick()
   return outcomes
 }

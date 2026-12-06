@@ -1,7 +1,7 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed, RequestPayload } from './request.js'
-import { heldLiftOf, releaseHoldAndQueueAgain } from '../../core/card-hold.js'
-import { appendEvent, CARD_HELD, CARD_RELEASED, cardIdOf, holdThatStays, inTransaction, QUEUE_ACTOR, withdrawQueuedTasksOfHeldCard } from './reach.js'
+import { heldLiftOf, releaseHoldAndQueueAgainOn } from '../../core/card-hold.js'
+import { appendEvent, CARD_HELD, CARD_RELEASED, cardIdOf, holdThatStaysOn, inTransaction, QUEUE_ACTOR, withdrawQueuedTasksOfHeldCardOn } from './reach.js'
 import { text } from './request.js'
 
 const UNTIL_A_CARD_MERGES = /\buntil\s+#(\d+)\s+(?:merges|is merged|has merged)\b/i
@@ -21,13 +21,14 @@ export function holdFor(context: RequestContext, request: number, payload: Reque
     return { done: false, why: `hold #${cardId} names until ${textOnly} merges only in its reason, and nothing lifts a reason; hold again with --until-merged ${textOnly}` }
   const ts = context.now()
   const dedupeKey = `${type}:request-${request}`
+  const holds = context.holds()
   const { requeued, withdrawn } = inTransaction(context.db, () => {
     if (type === CARD_RELEASED)
-      return { requeued: releaseHoldAndQueueAgain(context.db, ts, cardId, { dedupeKey, reason, request, after: `request-${request}` }).requeued, withdrawn: [] }
+      return { requeued: releaseHoldAndQueueAgainOn(holds, ts, cardId, { dedupeKey, reason, request, after: `request-${request}` }).requeued, withdrawn: [] }
     appendEvent(context.db, { ts, type, actor: QUEUE_ACTOR, cardId, pr: null, head: null, dedupeKey, payload: { request, ...(reason === null ? {} : { reason }), ...heldLiftOf(cardIdOf(payload.untilMerged)) }, legacy: false })
-    return { requeued: [], withdrawn: withdrawQueuedTasksOfHeldCard(context.db, ts, cardId, request) }
+    return { requeued: [], withdrawn: withdrawQueuedTasksOfHeldCardOn(holds, ts, cardId, request) }
   })
-  const stays = type === CARD_RELEASED ? holdThatStays(context.db, cardId) : null
+  const stays = type === CARD_RELEASED ? holdThatStaysOn(holds, cardId) : null
   const withdrawnLine = withdrawn.length === 0 ? '' : `; withdrawn: ${withdrawn.join(', ')}`
   return { done: true, why: `${type} #${cardId}${reason === null ? '' : `: ${reason}`}${withdrawnLine}${stays ?? (requeued.length === 0 ? '' : `; queued again: ${requeued.join(', ')}`)}` }
 }

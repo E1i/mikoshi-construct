@@ -5,7 +5,7 @@ export type { CardAdmissionsPort, CardEventPort } from '../../../src/commands/in
 export { parseTaken } from '../../../src/commands/intake/numbers.js'
 export { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
 export { appendCardEvent, bodyNotFoldedYet, cardBodyText, FACTORY_MODES, isFactoryMode, laid } from '../../core/card-bodies.js'
-export { answersWithdrawnByAClosedHold, cardHoldOf, holdLayersOf, holdThatStays, ownerHoldGround, queueAgain, type QueueTaskRow, withdrawQueuedTasksOfHeldCard } from '../../core/card-hold.js'
+export { answersWithdrawnByAClosedHoldOn, cardHoldOn, type HoldBus, holdLayersOn, holdThatStaysOn, ownerHoldGroundOn, queueAgainOn, type QueueTaskRow, withdrawQueuedTasksOfHeldCardOn } from '../../core/card-hold.js'
 export { appendEvent, closeOwnerWait, defaultBusPath, inTransaction, isOwnerWaitNeed, OPEN_WAIT, openBus, openOwnerWait, OWNER_WAIT_NEEDS } from '../../core/db.js'
 export { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_PLANNED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_UNPLANNED, CHILD_ENDED, CHILD_STARTED, COMMAND_EXECUTED, declaredPayload, FACTORY_MODE, NUMBERS_FOREIGN, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_OPENED, POLICY_DENIED, PR_OBSERVED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, SHARD_DECIDED, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 export { prOf, REVIEW_ROUNDS, reviewInputOf } from '../../core/identifiers.js'

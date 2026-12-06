@@ -5,7 +5,7 @@ import type { AdmitResult, AmendedStop, AmendFlags, CardAdmissionsPort, CardEven
 import type { Executed, RequestPayload } from './request.js'
 import { cardIdsInEvents, events } from '../../core/events-query.js'
 import { withWitnessRecords, witnessRecordsOf } from '../../quality/witness-records.js'
-import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, cardBodyText, cardIdOf, correctionText, INTAKE_ACTOR_PREFIX, inTransaction, laid, launchWaitsOf, layLanes, OPEN_OWNER_STOP_OF_CARD, queueAgain, repositoryLanes, runAmend } from './reach.js'
+import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, cardBodyText, cardIdOf, correctionText, INTAKE_ACTOR_PREFIX, inTransaction, laid, launchWaitsOf, layLanes, OPEN_OWNER_STOP_OF_CARD, queueAgainOn, repositoryLanes, runAmend } from './reach.js'
 import { messageOf, text } from './request.js'
 
 const HELD_WITHOUT_STATE = 'held'
@@ -75,7 +75,7 @@ function resumeAfterAmend(context: RequestContext, request: number, cardId: numb
   const task = answerToResumeAfterAmend(context.db, cardId, stop, text(payload.touches))
   try {
     if (typeof task !== 'string')
-      inTransaction(context.db, () => queueAgain(context.db, context.now(), task, request, `request-${request}`))
+      inTransaction(context.db, () => queueAgainOn(context.holds(), context.now(), task, request, `request-${request}`))
     return typeof task === 'string' ? task : `the stop ${stop.id} is settled: its answer ${task.task_key} queued again`
   }
   catch (error) {

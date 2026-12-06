@@ -16,7 +16,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { mergeOfTheCard } from '../../ports/gh.js'
-import { busProjections, cardTransitions, deadEndParts, openComposedBus, waitLiftsTick } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, deadEndParts, openComposedBus, waitLiftsTick, windowRequestBus } from '../../supervisor/composition.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { MERGES_ASKED_PER_STEP } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
@@ -257,7 +257,7 @@ describe('a held card has no launch task, and the owner\'s launch goes first', (
 
     requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
 
-    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS).run()[0]).not.toMatchObject({ kind: 'done' })
+    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]).not.toMatchObject({ kind: 'done' })
     expect(eventsOf(bench.db, CARD_TAKEOVER)).toEqual([])
     expect(taskState(bench.db, LAUNCH).state).toBe('queued')
   })
@@ -266,7 +266,7 @@ describe('a held card has no launch task, and the owner\'s launch goes first', (
     const bench = benchWithAQueuedLaunch()
     requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
 
-    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS).run()[0]).toMatchObject({ kind: 'done' })
+    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]).toMatchObject({ kind: 'done' })
     expect(eventsOf(bench.db, CARD_TAKEOVER)).toEqual([expect.objectContaining({ ground: expect.stringContaining('no launch node ever leased') as unknown })])
     expect(taskState(bench.db, LAUNCH).state).toBe('withdrawn')
   })

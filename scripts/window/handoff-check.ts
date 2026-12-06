@@ -9,7 +9,7 @@ import { defaultBusPath } from '../core/db.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
 import { HANDOFF_FIELDS } from '../core/handoff-fields.js'
 import { HANDOFF_WRITE_COMMAND, PNPM_FORM_LABEL } from '../core/owner-commands.js'
-import { busParkedDepends } from '../intake/parking-reads.js'
+import { parkedDependsOf, readOnlyBusPortAt } from '../intake/parking-reads.js'
 
 export const PREFIX = '[handoff:check] '
 
@@ -287,7 +287,7 @@ if (isEntry) {
   process.exitCode = runHandoffCheck(process.argv.slice(2), {
     exists: existsSync,
     read: file => readFileSync(file, 'utf8'),
-    parked: () => busParkedDepends(defaultBusPath()),
+    parked: () => parkedDependsOf(readOnlyBusPortAt(defaultBusPath())),
     home: os.homedir(),
     handoffDir: handoffDirOf(process.env, os.homedir(), process.cwd()),
     out: line => process.stdout.write(`${line}\n`),

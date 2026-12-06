@@ -1,7 +1,6 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { CardStarter, LaunchOutcome } from '../../nodes/launch/launch-executor.js'
 import type { GitHubPut } from '../../ports/github.js'
-import type { RequestContext } from '../../window/requests/context.js'
 import type { RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFile, execFileSync } from 'node:child_process'
@@ -15,6 +14,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
 import { factoryMode } from '../../core/card-bodies.js'
+import { cardHoldOn } from '../../core/card-hold.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
@@ -23,6 +23,7 @@ import { failTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask, withdrawTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
+import { readOnlyBusPortAt } from '../../intake/parking-reads.js'
 import { launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor, technical } from '../../nodes/launch/launch-executor.js'
 import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
@@ -36,12 +37,13 @@ import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardTransitions, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardTransitions, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
+import { NO_REQUEST_BUS, RequestContext } from '../../window/requests/context.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
-import { productionDeps, STALL_MS } from '../../window/watch.js'
+import { HOLDS_READ_ONLY, holdsReadBy, productionDeps, STALL_MS } from '../../window/watch.js'
 import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, REQUEST_RULE, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -95,7 +97,7 @@ function room(bench: MergeBench = mergeBench()): Room {
       closePr: request => new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
       closeDropped: () => new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
       ...tools,
-    }, channelOf(made), () => made.releaseVersion, root, bench.gitHub.client),
+    }, channelOf(made), () => made.releaseVersion, root, bench.gitHub.client, windowRequestBus()),
   }
   rooms.push(made)
   return made
@@ -1071,12 +1073,44 @@ describe('a hold withdraws every queued task of the card', () => {
 })
 
 describe('the window takes the bus contract from the composition root', () => {
-  it('the composition root hands out the bus contract itself', () => {
-    expect(windowRequestBus()).toBe(BUS_CONTRACT)
+  it('the composition root hands out the bus contract and binds the hold port to the card bus', () => {
+    expect(windowRequestBus()).toEqual({ ...BUS_CONTRACT, holdsOf: cardBusOfTheBus })
   })
 
   it('an amend on a request runner composed without the contract is refused and says why', () => {
     const context = { bus: null } as unknown as RequestContext
     expect(executeAmend(context, 1, { kind: 'amend', card: 5 })).toEqual({ done: false, why: '#5: this request runner was composed without the bus contract; amend runs only under bus:run' })
+  })
+
+  it('a request context composed without the bus port names the root that binds it when a request asks for the holds', () => {
+    const made = room()
+    const bare = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, null)
+    expect(() => bare.holds()).toThrow(NO_REQUEST_BUS)
+    const bound = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, windowRequestBus())
+    expect(cardHoldOn(bound.holds(), CARD)).toBeNull()
+  })
+
+  it('the holds reader the watch and the board share reads a hold and refuses every write', () => {
+    const made = room()
+    ask(made, { kind: 'hold', card: CARD, reason: 'the owner holds it' })
+    expect(made.requests().run()).toMatchObject([{ kind: 'done' }])
+    const reader = holdsReadBy(made.bench.db)
+    expect(cardHoldOn(reader, CARD)).toBe(`card #${CARD} is held for the owner: the owner holds it`)
+    const before = eventsOf(made.bench.db, CARD_RELEASED).length
+    const release = { ts: made.bench.clock.now().toISOString(), type: CARD_RELEASED, actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_RELEASED}:reader`, payload: {}, legacy: false }
+    expect(() => reader.append(release)).toThrow(HOLDS_READ_ONLY)
+    expect(() => reader.appendTask(release)).toThrow(HOLDS_READ_ONLY)
+    expect(eventsOf(made.bench.db, CARD_RELEASED)).toHaveLength(before)
+  })
+
+  it('the bus port the handoff check binds at its entry opens the bus read-only and reads nothing from a missing bus', () => {
+    const made = room()
+    const busPath = path.join(made.root, 'bus.db')
+    expect(readOnlyBusPortAt(busPath)('absent', () => 'read')).toBe('absent')
+    expect(existsSync(busPath)).toBe(false)
+    openBus(busPath).close()
+    const port = readOnlyBusPortAt(busPath)
+    expect(port(0, db => (db.prepare('SELECT COUNT(*) AS n FROM events').get() as { n: number }).n)).toBe(0)
+    expect(() => port(null, db => db.exec(`INSERT INTO events (ts, type, dedupe_key, payload) VALUES ('t', 'x', 'k', '{}')`))).toThrow(/readonly/)
   })
 })

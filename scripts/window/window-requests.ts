@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CardReads } from '../core/card-reads.js'
 import type { ClosedPr, Pull } from '../ports/snapshot.js'
 import type { DeliveredFacts, PullReading } from './delivered-close.js'
-import type { CardBodiesBus } from './requests/context.js'
+import type { WindowRequestBus } from './requests/context.js'
 import type { GitHub, StoredEvent } from './requests/reach.js'
 import type { RequestOutcome, RequestPayload, RequestTools } from './requests/request.js'
 import type { SessionOwner } from './window-heartbeat.js'
@@ -83,7 +83,7 @@ export function pendingRequests(db: DatabaseSync): StoredEvent[] {
 export class WindowRequests {
   private readonly context: RequestContext
 
-  constructor(private readonly db: DatabaseSync, clock: () => Date, private readonly tools: RequestTools, ownerChannel: string = ownerChannelOf(os.homedir()), releaseVersion: () => string | null = () => readReleaseVersion(), repository: string = process.cwd(), gitHub: GitHub = ghApi(repository), bus: CardBodiesBus | null = null) {
+  constructor(private readonly db: DatabaseSync, clock: () => Date, private readonly tools: RequestTools, ownerChannel: string = ownerChannelOf(os.homedir()), releaseVersion: () => string | null = () => readReleaseVersion(), repository: string = process.cwd(), gitHub: GitHub = ghApi(repository), bus: WindowRequestBus | null = null) {
     this.context = new RequestContext(db, clock, tools, ownerChannel, releaseVersion, repository, gitHub, bus)
   }
 

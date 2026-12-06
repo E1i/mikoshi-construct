@@ -51,7 +51,7 @@ import { transcriptFile } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardTransitions, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -563,7 +563,7 @@ describe('the launch node', () => {
     }
     requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1302) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools).run()).toMatchObject([{ kind: 'done' }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
     made.tick()
     expect(taskState(made.db, launchKey(1302))).toMatchObject({ state: 'queued' })
   })
@@ -584,7 +584,7 @@ describe('the launch node', () => {
     }
     requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1304) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools).run()).toMatchObject([{ kind: 'done' }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
     made.tick()
 
     await once(node)
@@ -609,7 +609,7 @@ describe('the launch node', () => {
     }
     requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(1303) })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(made.db, made.clock.now, tools).run()).toMatchObject([{ kind: 'refused', detail: `${launchKey(1303)} stays completed: the bus rejected its task.requeued` }])
+    expect(new WindowRequests(made.db, made.clock.now, tools, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'refused', detail: `${launchKey(1303)} stays completed: the bus rejected its task.requeued` }])
     made.tick()
     expect(taskState(made.db, launchKey(1303))).toMatchObject({ state: 'completed' })
   })
@@ -701,7 +701,7 @@ describe('the launch node', () => {
       const channel = path.join(root, 'owner-answers')
       sayToOwnerChannel(channel, `${wait}: go on without them`, made.clock.now())
       requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer: 'go on without them', from: ANSWER_SOURCE })
-      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel).run()).toMatchObject([{ kind: 'done' }])
+      expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
     }
     finally {
       rmSync(root, { recursive: true, force: true })

@@ -6,7 +6,7 @@ import type { Executed, RequestPayload } from './request.js'
 import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import * as prs from '../../core/pr-readings.js'
 import * as tasks from '../../core/tasks-query.js'
-import { BOARD_ALARM, closedByRounds, FAILURES_TO_STOP, inTransaction, LEASED, queueAgain, QUEUED, TASK_REQUEUED } from './reach.js'
+import { BOARD_ALARM, closedByRounds, FAILURES_TO_STOP, inTransaction, LEASED, queueAgainOn, QUEUED, TASK_REQUEUED } from './reach.js'
 import { messageOf, text } from './request.js'
 
 function requeuesOnRequestSince(db: DatabaseSync, alarm: number, key: string): number {
@@ -51,7 +51,8 @@ export function requeue(context: RequestContext, request: number, payload: Reque
   if (holds !== null && !keepsTheTree)
     return { done: false, why: `the cause of ${BOARD_ALARM} ${alarm!.id} holds: ${holds}` }
   try {
-    inTransaction(db, () => queueAgain(db, ts, task, request, `request-${request}`))
+    const bus = context.holds()
+    inTransaction(db, () => queueAgainOn(bus, ts, task, request, `request-${request}`))
   }
   catch (error) {
     return { done: false, why: messageOf(error) }

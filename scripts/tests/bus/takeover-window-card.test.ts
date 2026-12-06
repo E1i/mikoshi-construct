@@ -12,6 +12,7 @@ import { TURN_JOURNAL_FILE } from '../../../src/commands/cost/turns.js'
 import { CLOSED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_CLOSED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, QUESTION_OWNER, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { windowRequestBus } from '../../supervisor/composition.js'
 import { superviseUntilReplaced } from '../../supervisor/supervisor.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
@@ -124,7 +125,7 @@ function treeWithJournal(): string {
 
 function takeover(made: MergeBench): RequestOutcome {
   requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS).run()[0]!
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]!
 }
 
 describe('the end of a window session', () => {
