@@ -120,10 +120,6 @@ export function setMachineLimit(dir: string, sessions: number, loadPerCore?: num
   writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { sessions, ...(loadPerCore === undefined ? {} : { loadPerCore }), ...quietOf(limitFileAt(dir)) })
 }
 
-export function setMachineQuiet(dir: string, quiet: boolean): void {
-  writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { ...limitFileAt(dir), quiet })
-}
-
 export function machineQuiet(dir: string): boolean {
   return limitFileAt(dir).quiet === true
 }

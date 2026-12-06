@@ -779,17 +779,9 @@ export const LORE: Lore = {
     why: 'The ladder runs the harness as written in a plain shell; a package script name or a node_modules/.bin binary never resolves there, so every rung would flatline before it measured anything.',
     next: suggestions.map(suggestion => `--harness ${suggestion}`).join('  or  '),
   }),
-  attachRefusedRequiredCheck: {
-    what: 'BREACH FAILED // CHECK UNRESOLVED: no CI job with a fixed check name runs this gate (none runs it, or it is a matrix, an expression or a reusable workflow)',
-    why: 'The bus waits for a check run named after the job; a name that only exists once the workflow has expanded, or a job that was not found, cannot be read from the file.',
-    next: 'Name the CI job with --required-check "<name>", or attach without a gate with --harness none. Nothing was written.',
-  },
+  attachRefusedRequiredCheck: { what: 'BREACH FAILED // CHECK UNRESOLVED: no CI job with a fixed check name runs this gate (none runs it, or it is a matrix, an expression or a reusable workflow)', why: 'The bus waits for a check run named after the job; a name that only exists once the workflow has expanded, or a job that was not found, cannot be read from the file.', next: 'Name the CI job with --required-check "<name>", or attach without a gate with --harness none. Nothing was written.' },
   attachHarnessEditsFiles: (marks: string[]) => ({ what: `The harness rewrites the tree: ${marks.join(', ')}`, why: 'It runs on the base and after every change; a gate that fixes what it checks turns a red change green and slips its own edits into the diff under review.', next: `${constructCommand('detach')}, then jack in again with the form that only checks (eslint . rather than eslint . --fix).` }),
-  attachRefusedSettingsIndex: {
-    what: 'BREACH FAILED // INDEX UNREADABLE: .claude/settings.local.json exists and .git/index cannot be read here, so whether git tracks it cannot be told',
-    why: 'The guard entry goes into that file only while git does not track it; an edit to a tracked file would sit in the owner\'s diff.',
-    next: 'Rewrite the index in a form this CLI reads (git update-index --index-version 3, no split or sparse index) or move .claude/settings.local.json aside, then jack in again. Nothing was written.',
-  },
+  attachRefusedSettingsIndex: { what: 'BREACH FAILED // INDEX UNREADABLE: .claude/settings.local.json exists and .git/index cannot be read here, so whether git tracks it cannot be told', why: 'The guard entry goes into that file only while git does not track it; an edit to a tracked file would sit in the owner\'s diff.', next: 'Rewrite the index in a form this CLI reads (git update-index --index-version 3, no split or sparse index) or move .claude/settings.local.json aside, then jack in again. Nothing was written.' },
   attachRefusedSettingsTracked: {
     what: 'BREACH FAILED // SETTINGS TRACKED: .claude/settings.local.json is tracked by git',
     why: 'The guard entry would be written into a tracked file and sit in the owner\'s diff; an exclude line does nothing for a tracked path.',

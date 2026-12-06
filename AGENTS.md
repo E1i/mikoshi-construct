@@ -17,7 +17,7 @@ construct — architecture policy, an optional OpenAPI contract, a quality harne
 instructions — into a new or existing repository, hands the repository to the agent for discovery,
 and afterwards reads back what that repository has become. The commands `src/program.ts` lists:
 `init`, `attach` (alias `jack-in`), `detach` (alias `jack-out`), `soulkill` (aliases `inspect`,
-`capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `run-record`. Pitch and lifecycle:
+`capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`. Pitch and lifecycle:
 [README.md § What it does](README.md#what-it-does); every command, its flags and its output:
 [docs/cli.md](docs/cli.md).
 
@@ -46,7 +46,7 @@ the tree; these top-level modules exist and are not in it.
 | `src/model/` | `construct.model.json`: `schema.ts` (the shape and `modelVersion`), `write.ts` (read and write, refusing a record a later build wrote), `birth.ts` (the model `init` writes), `state.ts` (each claim's and hypothesis's state, derived from the facts under it), `graph.ts` / `page.ts` / `svg.ts` (the picture and the self-contained HTML), `path.ts` (where the chain stops), `ownership.ts` |
 | `src/sync/` | `replay.ts` (re-render today's template groups for the recorded preset), `classify.ts` (every path into one of the eight classes), `variant.ts` (which template variant wrote an append-block target), `ownership.ts`, `write.ts` |
 | `src/commands/` | `init.ts`, `soulkill.ts`, `graph.ts`, `sync/`, and `cost/` (a `CostSource` per runtime — only Claude Code is readable — summing token counts from `~/.claude/projects/<dir>` session files and joining them to the `/implement` ledger record), beside the `doctor/` CLAUDE.md does list |
-| `src/record-ahead.ts`, `src/version.ts` | The shared "this record was written by a later build" error, and the version constant `tsup` stamps into the build |
+| `src/record-ahead.ts`, `src/version.ts` | The shared "this record was written by a later build" error, and the version `tsup` stamps into the build |
 | `scripts/` | The harness this repository materialized for itself and then grew: `composition/` and `model/` (check + render for the two kinds of diagram), `privacy/` (no home path or unlisted domain in a published artifact), `docs/` (every anchored nav link resolves to a rendered heading), `release-notes/`, `release/`, `construct/implement.workflow` (the `/implement` ladder), `tests/` |
 | `architecture/` | Policy, the decision records, the epistemic rules, the observations corpus, and this repository's own composition models and rendered flow docs |
 | `docs/` | The VitePress site `docs:build` publishes; `docs/cli.md` is the per-command reference |
@@ -83,7 +83,7 @@ model:check && privacy:check && lint && typecheck && test && docs:build && docs:
 that edits a composition model, `construct.model.json` or the docs nav and skips the matching render
 fails on the check, not on the render.
 
-The `pnpm dev # run the service locally` line above comes from the construct's generic block and does
+The `pnpm dev # run the service locally` line above is the construct's generic one and does
 not apply here. Acceptance for template changes is in [CLAUDE.md § Commands](CLAUDE.md#commands).
 <!-- /construct:discover:commands -->
 
@@ -103,7 +103,7 @@ here. Before proposing an architecture, answer the questions and name the catego
   <!-- construct:discover:composition-roots -->
   `src/program.ts` wires each command and alias — `init`, `attach`/`jack-in`,
   `detach`/`jack-out`, `soulkill`/`inspect`/`capture`, `doctor`, `sync`, `cost`, `board`, `graph`,
-  `atlas`, `intake`, `mutate`, `say`, `run-record` — to `src/commands/*` and `src/atlas`, `say` straight to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
+  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record` — to `src/commands/*` and `src/atlas`, `say` straight to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
   clack `Prompter`, and is the only place that reads `process.stdout` / `process.stdin` for a TTY or
   picks `stderrWriter` over `stdoutWriter` so a `--json` run keeps stdout machine-readable.
 

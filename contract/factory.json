@@ -2783,11 +2783,14 @@
         "namedIn": [
           "scripts/core/machine-sessions.ts",
           "scripts/nodes/merge/version-smoke.ts",
-          "src/commands/limit.ts"
+          "src/commands/limit.ts",
+          "src/program.ts"
         ],
         "owner": "scripts/core/machine-sessions.ts",
         "source": "owner",
-        "writers": []
+        "writers": [
+          "src/commands/limit.ts"
+        ]
       },
       "~/.construct/owner-decisions.md": {
         "derived": true,

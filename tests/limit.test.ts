@@ -4,8 +4,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { runCommand } from 'citty'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineQuiet, setMachineLimit, setMachineQuiet } from '../scripts/core/machine-sessions.js'
-import { LIMIT_EXIT, printLimit, runLimit } from '../src/commands/limit.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet, setMachineLimit } from '../scripts/core/machine-sessions.js'
+import { LIMIT_DIR_VARIABLE, LIMIT_EXIT, LIMIT_FILE, limitDirOf, printLimit, runLimit } from '../src/commands/limit.js'
 import { main } from '../src/program.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
@@ -64,14 +64,22 @@ describe('construct limit --quiet', () => {
   })
 
   it('setMachineLimit keeps quiet on and a quiet that is not true reads as false', () => {
-    setMachineQuiet(dir, true)
+    const place = { env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir }
+    runLimit({ quiet: 'on', ...place })
     setMachineLimit(dir, 5, 2)
     expect(stored()).toEqual({ sessions: 5, loadPerCore: 2, quiet: true })
     writeFileSync(path.join(dir, MACHINE_LIMIT_FILE), JSON.stringify({ quiet: 'true' }))
     expect(machineQuiet(dir)).toBe(false)
     writeFileSync(path.join(dir, MACHINE_LIMIT_FILE), '[true]')
     expect(machineQuiet(dir)).toBe(false)
-    setMachineQuiet(dir, true)
+    runLimit({ quiet: 'on', ...place })
     expect(stored()).toEqual({ quiet: true })
+  })
+
+  it('the CLI names the same file and directory the factory reads', () => {
+    expect(LIMIT_FILE).toBe(MACHINE_LIMIT_FILE)
+    expect(LIMIT_DIR_VARIABLE).toBe(MACHINE_DIR_VARIABLE)
+    for (const env of [{}, { [MACHINE_DIR_VARIABLE]: dir }])
+      expect(limitDirOf({ env, home: '/home/someone' })).toBe(machineDir(env, '/home/someone'))
   })
 })
