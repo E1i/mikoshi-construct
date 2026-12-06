@@ -1,6 +1,7 @@
 {
   "contextLimit": 250000,
   "cardContextLine": 150000,
+  "windowContextLine": 100000,
   "cardContextLineBySize": {
     "XS": 150000,
     "S": 150000,

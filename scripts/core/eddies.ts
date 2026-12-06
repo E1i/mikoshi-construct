@@ -84,6 +84,29 @@ export function windowLineOf(config: Record<string, unknown>, inCardSession: boo
   return line === null ? null : { line, key: WINDOW_CONTEXT_LINE }
 }
 
+export interface ContextLimits {
+  contextWarn: Reading<number>
+  contextWarnKey: Reading<string>
+  spendWarn: Reading<number>
+}
+
+export const CONTEXT_LIMIT_KEY = 'contextLimit × warnRatio'
+
+function warnOf(limit: number | null, warnRatio: number | null): Reading<number> {
+  return limit === null || warnRatio === null || warnRatio > 1 ? UNKNOWN : limit * warnRatio
+}
+
+export function contextLimitsOf(config: Record<string, unknown>, cardLine: ContextLine | null, inCardSession: boolean): ContextLimits {
+  const warnRatio = positive(config.warnRatio)
+  const line = cardLine ?? windowLineOf(config, inCardSession)
+  const contextWarn = line?.line ?? warnOf(positive(config.contextLimit), warnRatio)
+  return {
+    contextWarn,
+    contextWarnKey: contextWarn === UNKNOWN ? UNKNOWN : line?.key ?? CONTEXT_LIMIT_KEY,
+    spendWarn: warnOf(positive(config.sessionSpend), warnRatio),
+  }
+}
+
 function atOrAbove(value: Reading<number>, limit: Reading<number>): boolean {
   return value !== UNKNOWN && limit !== UNKNOWN && value >= limit
 }

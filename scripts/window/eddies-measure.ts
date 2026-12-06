@@ -4,7 +4,7 @@ import type { ClientAdapter } from '../ports/client/contract.js'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { repositoryRoot } from '../core/built-entry.js'
-import { positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf } from '../core/eddies.js'
+import { contextLimitsOf, positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE } from '../core/eddies.js'
 import { eventsSince } from '../core/events-query.js'
 import { openDatabase } from '../core/sqlite.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn, findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/adapter.js'
@@ -136,10 +136,6 @@ export function sessionGauges(home: string, root: string, session: string): Sess
   }
 }
 
-function warnOf(limit: number | null, warnRatio: number | null): Reading<number> {
-  return limit === null || warnRatio === null || warnRatio > 1 ? UNKNOWN : limit * warnRatio
-}
-
 function cardLineOf(config: Record<string, unknown>, env: NodeJS.ProcessEnv) {
   return env[CARD_VARIABLE] ? cardLineOfConfig(config, env[CARD_SIZE_VARIABLE]) : null
 }
@@ -148,14 +144,8 @@ function limitsOf(root: string, env: NodeJS.ProcessEnv): { contextWarn: Reading<
   const config = eddiesConfigIn(root)
   if (config === null)
     return { contextWarn: UNKNOWN, contextWarnSource: UNKNOWN, spendWarn: UNKNOWN }
-  const warnRatio = positive(config.warnRatio)
-  const line = cardLineOf(config, env) ?? windowLineOf(config, Boolean(env[CARD_VARIABLE]))
-  const contextWarn = line?.line ?? warnOf(positive(config.contextLimit), warnRatio)
-  return {
-    contextWarn,
-    contextWarnSource: contextWarn === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${line?.key ?? 'contextLimit × warnRatio'}`,
-    spendWarn: warnOf(positive(config.sessionSpend), warnRatio),
-  }
+  const { contextWarn, contextWarnKey, spendWarn } = contextLimitsOf(config, cardLineOf(config, env), Boolean(env[CARD_VARIABLE]))
+  return { contextWarn, contextWarnSource: contextWarnKey === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${contextWarnKey}`, spendWarn }
 }
 
 export function coreVersionIn(root: string): Reading<number> {
