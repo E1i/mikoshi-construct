@@ -2923,7 +2923,6 @@
     "scripts/supervisor/start.ts",
     "scripts/supervisor/supervisor.ts",
     "scripts/supervisor/wait-lifts.ts",
-    "scripts/supervisor/window-context-line.ts",
     "scripts/supervisor/workers.ts",
     "scripts/window/eddies-measure.ts",
     "scripts/window/handoff-check.ts",

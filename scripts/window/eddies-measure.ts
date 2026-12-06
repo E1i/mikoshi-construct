@@ -1,17 +1,17 @@
+import type { Reading } from '../core/eddies.js'
 import type { TranscriptCounters as Counters, MeasuredSubagent } from '../ports/client/claude/adapter.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
-import type { Reading } from '../supervisor/window-context-line.js'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { repositoryRoot } from '../core/built-entry.js'
+import { positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf } from '../core/eddies.js'
 import { eventsSince } from '../core/events-query.js'
 import { openDatabase } from '../core/sqlite.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn, findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/adapter.js'
 import { GAUGE_UNREAD } from '../ports/client/contract.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../ports/session.js'
-import { positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf } from '../supervisor/window-context-line.js'
 
-export type { Reading } from '../supervisor/window-context-line.js'
+export type { Reading } from '../core/eddies.js'
 export { stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE }
 
 export const THRESHOLDS = ['context', 'spend'] as const

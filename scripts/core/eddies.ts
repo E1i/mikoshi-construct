@@ -52,3 +52,54 @@ export function readBudgetLines(dir: string | undefined): BudgetLine[] {
     return []
   }
 }
+
+export type WindowStop = 'context' | 'spend' | 'done' | 'core'
+
+export const UNKNOWN = 'unknown'
+export const WINDOW_CONTEXT_LINE = 'windowContextLine'
+
+export type Reading<T> = T | typeof UNKNOWN
+
+export interface ContextLine {
+  line: number
+  key: string
+}
+
+export interface StopReadings {
+  context: Reading<number>
+  contextWarn: Reading<number>
+  budgetWarned: Reading<boolean>
+  spent: Reading<number>
+  spendWarn: Reading<number>
+  coreLoaded: Reading<number>
+  coreOnMain: Reading<number>
+}
+
+export function positive(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+export function windowLineOf(config: Record<string, unknown>, inCardSession: boolean): ContextLine | null {
+  const line = inCardSession ? null : positive(config[WINDOW_CONTEXT_LINE])
+  return line === null ? null : { line, key: WINDOW_CONTEXT_LINE }
+}
+
+function atOrAbove(value: Reading<number>, limit: Reading<number>): boolean {
+  return value !== UNKNOWN && limit !== UNKNOWN && value >= limit
+}
+
+function loadedCoreBelowMain(readings: StopReadings): boolean {
+  return readings.coreLoaded !== UNKNOWN && readings.coreOnMain !== UNKNOWN && readings.coreLoaded < readings.coreOnMain
+}
+
+export function stopReasonOf(status: string | null, readings: StopReadings): WindowStop | null {
+  if (status === 'DONE')
+    return 'done'
+  if (readings.context === UNKNOWN || atOrAbove(readings.context, readings.contextWarn) || readings.budgetWarned === true)
+    return 'context'
+  if (atOrAbove(readings.spent, readings.spendWarn))
+    return 'spend'
+  if (loadedCoreBelowMain(readings))
+    return 'core'
+  return null
+}
