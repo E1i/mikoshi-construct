@@ -1,7 +1,9 @@
 import type { WindowLook, WindowSession } from '../../window/window-heartbeat.js'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openBus } from '../../core/db.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
@@ -217,6 +219,89 @@ describe('the window heartbeat', () => {
     db.close()
     expect(row.actor).toBe(`${WINDOW_ACTOR}window-1`)
     expect(JSON.parse(row.payload)).toEqual({ session: 'window-1', mode: 'loop', root, context: 25_500, spent: 1_500 + 24_000 * 1.25 + 21_000 * 0.1, core: 7, crawlers: [], skills: [] })
+  })
+})
+
+describe('a crawler reaches the bus at once', () => {
+  const HOOK = path.resolve(import.meta.dirname, '../../../.claude/hooks/window-agents.mjs')
+  const SESSION = 'w-1'
+  const SECOND = 1_000
+
+  function crawlerTree(): { home: string, root: string, bus: string } {
+    const home = mkdtempSync(path.join(tmpdir(), 'crawler-home-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'crawler-tree-'))
+    roots.push(home, root)
+    const transcript = path.join(home, '.claude', 'projects', '-repo', `${SESSION}.jsonl`)
+    mkdirSync(path.dirname(transcript), { recursive: true })
+    writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'go' } })}\n`)
+    return { home, root, bus: busFile() }
+  }
+
+  function hook(root: string, name: string, id: string): void {
+    const input = JSON.stringify({ hook_event_name: name, agent_id: id, agent_type: 'explore', session_id: SESSION })
+    execFileSync(process.execPath, [HOOK], { input, env: { ...process.env, CLAUDE_PROJECT_DIR: root, CONSTRUCT_CARD: '' } })
+  }
+
+  function crawlerBeats(bus: string): { ts: string, crawlers: string[] }[] {
+    const db = openBus(bus)
+    try {
+      const rows = db.prepare('SELECT ts, payload FROM events WHERE type = ? ORDER BY id').all(WINDOW_HEARTBEAT) as { ts: string, payload: string }[]
+      return rows.map(row => ({ ts: row.ts, crawlers: (JSON.parse(row.payload) as { crawlers: { id: string }[] }).crawlers.map(crawler => crawler.id) }))
+    }
+    finally {
+      db.close()
+    }
+  }
+
+  const at = (ms: number): string => new Date(ms).toISOString()
+
+  it('a SubagentStart beats a window.heartbeat carrying the crawler within seconds, a SubagentStop one without it, and the five-minute schedule stays', () => {
+    const { home, root, bus } = crawlerTree()
+    let now = START
+    const beat = windowBeat(bus, { session: SESSION, mode: 'loop', root }, () => now, () => ({}), () => {}, seen => lookAtWindow(seen, {}, home))
+    beat()
+    hook(root, 'SubagentStart', 'a1')
+    now += 2 * SECOND
+    beat()
+    now += SECOND
+    beat()
+    hook(root, 'SubagentStop', 'a1')
+    now += 2 * SECOND
+    beat()
+    now = START + WINDOW_BEAT_MS - 1
+    beat()
+    now = START + WINDOW_BEAT_MS
+    beat()
+    expect(crawlerBeats(bus)).toEqual([
+      { ts: at(START), crawlers: [] },
+      { ts: at(START + 2 * SECOND), crawlers: ['a1'] },
+      { ts: at(START + 5 * SECOND), crawlers: [] },
+      { ts: at(START + WINDOW_BEAT_MS), crawlers: [] },
+    ])
+  })
+
+  it('a crawler beat lost to a locked bus is retried on the next poll, not five minutes later', () => {
+    const { home, root, bus } = crawlerTree()
+    const locked = lockedBusError(bus)
+    let now = START
+    let lock = false
+    const beat = windowBeat(bus, { session: SESSION, mode: 'loop', root }, () => now, () => ({}), () => {}, (seen) => {
+      if (lock)
+        throw locked
+      return lookAtWindow(seen, {}, home)
+    })
+    beat()
+    hook(root, 'SubagentStart', 'a1')
+    lock = true
+    now += SECOND
+    beat()
+    lock = false
+    now += SECOND
+    beat()
+    expect(crawlerBeats(bus)).toEqual([
+      { ts: at(START), crawlers: [] },
+      { ts: at(START + 2 * SECOND), crawlers: ['a1'] },
+    ])
   })
 })
 
