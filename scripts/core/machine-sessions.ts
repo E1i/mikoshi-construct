@@ -105,10 +105,23 @@ function defaultSessionLimit(cores: number): number {
   return Math.max(1, Math.floor(cores / CORES_PER_DEFAULT_SESSION))
 }
 
-interface LimitFile { sessions?: unknown, loadPerCore?: unknown, workers?: unknown }
+interface LimitFile { sessions?: unknown, loadPerCore?: unknown, workers?: unknown, quiet?: unknown }
+
+function limitFileAt(dir: string): LimitFile {
+  const stored = readJson<unknown>(path.join(dir, MACHINE_LIMIT_FILE))
+  return typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? stored as LimitFile : {}
+}
+
+function quietOf(file: LimitFile): { quiet?: true } {
+  return file.quiet === true ? { quiet: true } : {}
+}
 
 export function setMachineLimit(dir: string, sessions: number, loadPerCore?: number): void {
-  writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { sessions, ...(loadPerCore === undefined ? {} : { loadPerCore }) })
+  writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { sessions, ...(loadPerCore === undefined ? {} : { loadPerCore }), ...quietOf(limitFileAt(dir)) })
+}
+
+export function machineQuiet(dir: string): boolean {
+  return limitFileAt(dir).quiet === true
 }
 
 function positive(value: unknown): value is number {

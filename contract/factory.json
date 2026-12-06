@@ -2785,11 +2785,15 @@
         "directory": true,
         "namedIn": [
           "scripts/core/machine-sessions.ts",
-          "scripts/nodes/merge/version-smoke.ts"
+          "scripts/nodes/merge/version-smoke.ts",
+          "src/commands/limit.ts",
+          "src/program.ts"
         ],
         "owner": "scripts/core/machine-sessions.ts",
         "source": "owner",
-        "writers": []
+        "writers": [
+          "src/commands/limit.ts"
+        ]
       },
       "~/.construct/owner-decisions.md": {
         "derived": true,
@@ -3760,6 +3764,7 @@
           "src/commands/sync/**",
           "src/commands/graph.ts",
           "src/commands/init.ts",
+          "src/commands/limit.ts",
           "src/commands/soulkill.ts",
           "src/commands/mutate/index.ts",
           "src/failure.ts",
@@ -3816,6 +3821,7 @@
           "src/commands/sync/**",
           "src/commands/graph.ts",
           "src/commands/init.ts",
+          "src/commands/limit.ts",
           "src/commands/soulkill.ts",
           "src/commands/mutate/index.ts",
           "src/failure.ts",
@@ -5851,6 +5857,14 @@
         "types": {
           "CardsOfTheBus": "type CardsOfTheBus = BusCardStates & { readonly foreign?: ReadonlySet<number>; }"
         }
+      },
+      "src/commands/limit.ts": {
+        "constants": [
+          "LIMIT_EXIT"
+        ],
+        "functions": {},
+        "reexports": [],
+        "types": {}
       },
       "src/commands/liveness.ts": {
         "constants": [
