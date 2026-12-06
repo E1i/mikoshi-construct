@@ -469,6 +469,7 @@
     "scripts/tests/bus/executor.test.ts",
     "scripts/tests/bus/fault-stop-dirty-tree-every-node.test.ts",
     "scripts/tests/bus/fault-stop-dirty-tree.test.ts",
+    "scripts/tests/bus/fenced-launch-leaves-no-session.test.ts",
     "scripts/tests/bus/first-tick-bound.test.ts",
     "scripts/tests/bus/first-tick-bound.ts",
     "scripts/tests/bus/fixtures/role-returned-incident.json",
@@ -1856,6 +1857,7 @@
   "node-launch": [
     "scripts/ladder/ladder-starter.ts",
     "scripts/nodes/launch/body-amend.ts",
+    "scripts/nodes/launch/fenced-session.ts",
     "scripts/nodes/launch/header.md",
     "scripts/nodes/launch/holders.ts",
     "scripts/nodes/launch/host-gate.ts",

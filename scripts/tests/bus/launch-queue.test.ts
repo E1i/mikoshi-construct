@@ -18,7 +18,7 @@ import { runIntake } from '../../../src/commands/intake/index.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { CARD_DECISIONS_HEADING } from '../../core/card-decisions.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
@@ -27,6 +27,7 @@ import { reduce } from '../../core/reducer.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { importJournal } from '../../intake/import.js'
 import { busCardBodies } from '../../intake/parking-reads.js'
+import { FENCED_SESSION } from '../../nodes/launch/fenced-session.js'
 import { currentLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
@@ -977,6 +978,41 @@ describe('the launch queue', () => {
     expect(eventsOf(bench.db, CARD_STARTED)).toEqual([{ session: 'earlier' }])
     expect(starter.stops.map(card => card.pid)).toEqual([7])
     expect(taskState(bench.db, launch(945))).toMatchObject({ state: 'leased' })
+    bench.close()
+  })
+
+  it('a fenced launch ends the session recorded under the session it started and stopped, and the card is queued again', () => {
+    const bench = launchBench()
+    const starter = new FakeStarter((card) => {
+      appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:racing', cardId: card.cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:racing-${card.cardId}`, payload: { session: `s-${card.cardId}`, pid: 7, pgid: 7 }, legacy: false })
+      return { kind: 'started', card: { session: `s-${card.cardId}`, worktree: '/t', branch: 'b', base: 'f'.repeat(40), pid: 7, pgid: 7 } }
+    })
+    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+    bench.admit(947, 'lane-a')
+    bench.tick()
+
+    expect(executor.launch(bench.leaseLaunch()!)).toEqual({ kind: 'fenced', taskKey: launch(947) })
+    expect(starter.stops.map(card => card.pid)).toEqual([7])
+    expect(eventsOf(bench.db, CARD_SESSION_ENDED)).toEqual([expect.objectContaining({ session: 's-947', stopped: true })])
+    expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault', detail: expect.stringContaining(FENCED_SESSION) })])
+    expect(eventsOf(bench.db, CARD_ADMITTED).at(-1)).toMatchObject({ lane: 'lane-a', contour: 'cheap', admission: `${FENCED_SESSION}:${CARD_STARTED}:racing-947` })
+    expect(launchableCard(bench.db, 947)).not.toBeNull()
+    bench.close()
+  })
+
+  it('a fenced launch leaves a session recorded under another session id running', () => {
+    const bench = launchBench()
+    const starter = new FakeStarter((card) => {
+      bench.started(card.cardId)
+      return { kind: 'started', card: { session: `s-${card.cardId}`, worktree: '/t', branch: 'b', base: 'f'.repeat(40), pid: 7, pgid: 7 } }
+    })
+    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+    bench.admit(948, 'lane-a')
+    bench.tick()
+
+    expect(executor.launch(bench.leaseLaunch()!)).toEqual({ kind: 'fenced', taskKey: launch(948) })
+    expect(eventsOf(bench.db, CARD_SESSION_ENDED)).toEqual([])
+    expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([])
     bench.close()
   })
 

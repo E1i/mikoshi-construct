@@ -20,7 +20,6 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { parseParkingFile } from '../../../src/card/parking.js'
-import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
@@ -49,10 +48,11 @@ import { lastHeartbeat } from '../../supervisor/heartbeat.js'
 import { launchStillRuns, snapshotProcesses } from '../restart/chain-process.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
+import { latestAdmission, readmission } from './fenced-session.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { currentLane, laneOverlapRecorder, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
 import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
-import { continuedAndRecorded, LaunchExecutor } from './launch-executor.js'
+import { cardEventReader, continuedAndRecorded, LaunchExecutor } from './launch-executor.js'
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
 import { reportClosingOf } from './tree-pr.js'
@@ -202,9 +202,6 @@ export function splitByRepository(worktree: string, asked: readonly string[]): A
   return { widen: asked.filter(file => isRepositoryPath(worktree, file)), dropped: asked.filter(file => !isRepositoryPath(worktree, file)) }
 }
 
-function latestAdmission(db: DatabaseSync, cardId: number): Record<string, unknown> | undefined {
-  return events(db, { card: cardId, types: [CARD_ADMITTED], newestFirst: true }).map(row => row.data ?? {}).find(admitted => !isBackfill(admitted))
-}
 export const AMENDED_AFTER_START = 'amended-after-start'
 export const WITHDRAWN_TO_CHEAP = 'withdrawn-to-cheap'
 
@@ -518,7 +515,7 @@ export class LaunchNode extends Node<LaunchStep> {
   private movedToCheap(start: RunningStart, card: StartedCard): boolean {
     if (card.contour !== 'ladder')
       return false
-    return latestAdmission(this.db, start.card_id)?.contour === 'cheap'
+    return latestAdmission(cardEventReader(this.db), start.card_id)?.contour === 'cheap'
   }
 
   private withdrawFromLadder(start: RunningStart, card: StartedCard): boolean {
@@ -589,7 +586,7 @@ export class LaunchNode extends Node<LaunchStep> {
   }
 
   private admittedLane(cardId: number): string | null {
-    const lane = latestAdmission(this.db, cardId)?.lane
+    const lane = latestAdmission(cardEventReader(this.db), cardId)?.lane
     return typeof lane === 'string' ? lane : null
   }
 
@@ -610,11 +607,9 @@ export class LaunchNode extends Node<LaunchStep> {
   }
 
   private readmit(ts: string, cardId: number, admission: string): void {
-    const admitted = latestAdmission(this.db, cardId)
-    if (admitted === undefined)
-      return
-    const { lane, decision, contour, depends } = admitted
-    appendEvent(this.db, { ts, type: CARD_ADMITTED, actor: this.actor, cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${admission}`, payload: { lane, decision, contour, depends, admission }, legacy: false })
+    const again = readmission(cardEventReader(this.db), ts, this.actor, cardId, admission)
+    if (again !== null)
+      appendEvent(this.db, again)
   }
 
   private supersedeTheStoppedLaunch(ts: string, cardId: number, task: LaunchTaskRow): void {
