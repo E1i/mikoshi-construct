@@ -6,11 +6,13 @@ import type { DiskReader } from '../../ports/disk.js'
 import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
+import type { CardEventReader } from './fenced-session.js'
 import type { Contour, TreeReader } from './launch-candidates.js'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { launchStartKey, launchStartLease } from '../../core/card-automaton.js'
 import { cardBodyText, cardOfBranch } from '../../core/card-bodies.js'
+import { inTransaction } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { events } from '../../core/events-query.js'
 import { CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
@@ -19,6 +21,7 @@ import { ChildLog, instanceOf, recordChildEnded, recordChildStarted } from '../.
 import { DISK_LOW, diskLowDetail, statfsReader } from '../../ports/disk.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
+import { fencedSessionEnd } from './fenced-session.js'
 import { launchableCard } from './launch-candidates.js'
 
 export const HELD_TREE_CHANGED = 'held_tree_changed'
@@ -103,6 +106,10 @@ function heldOnAnotherBranch(db: DatabaseSync, cardId: number, heldBranch: unkno
 
 const RELEASE_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set([DISK_LOW, NO_ISOLATION])
 
+export function cardEventReader(db: DatabaseSync): CardEventReader {
+  return { events: query => events(db, query) }
+}
+
 export function technical(reason: LaunchTechnicalReason, detail: string): LaunchDenial {
   return { kind: 'technical', reason, detail }
 }
@@ -139,6 +146,7 @@ export class LaunchExecutor {
   }
 
   launch(lease: Lease): LaunchOutcome {
+    const begun: { card: StartedCard | null } = { card: null }
     try {
       assertHeld(this.parts.db, lease)
       const launchable = launchableCard(this.parts.db, lease.cardId)
@@ -164,15 +172,26 @@ export class LaunchExecutor {
         starter.stop(card)
         return this.denied(lease, technical('not_detached', `card #${lease.cardId} runs as pid ${card.pid} in process group ${card.pgid}, not as its own group leader; it was stopped`))
       }
+      begun.card = card
       const outcome = this.started(lease, card, starter, isolation)
       child.recorded = this.childStarted(lease, card, starter) ? card.pid : null
       return outcome
     }
     catch (error) {
-      if (error instanceof StaleLease)
-        return { kind: 'fenced', taskKey: lease.taskKey }
-      throw error
+      if (!(error instanceof StaleLease))
+        throw error
+      if (begun.card !== null)
+        this.endRecordedSession(lease, begun.card)
+      return { kind: 'fenced', taskKey: lease.taskKey }
     }
+  }
+
+  private endRecordedSession(lease: Lease, stopped: StartedCard): void {
+    inTransaction(this.parts.db, () => {
+      const launch = { ts: this.ts(), actor: lease.actor, cardId: lease.cardId, taskKey: lease.taskKey }
+      for (const event of fencedSessionEnd(cardEventReader(this.parts.db), launch, stopped))
+        this.parts.cards.appendedOnCard(this.parts.db, event)
+    })
   }
 
   private heldTreeOf(cardId: number, contour: Contour): { continueIn?: HeldTree } {
