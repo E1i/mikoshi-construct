@@ -1143,6 +1143,7 @@
     "scripts/tests/nodes/answer/answer-per-changes-verdict.test.ts",
     "scripts/tests/nodes/answer/answer-touches-at-the-edit.test.ts",
     "scripts/tests/nodes/answer/answered-stop-relaunches.test.ts",
+    "scripts/tests/nodes/answer/twin-is-never-a-widen.test.ts",
     "scripts/tests/nodes/close/artifact-lifetimes.test.ts",
     "scripts/tests/nodes/close/card-calibration.test.ts",
     "scripts/tests/nodes/close/dropped-card-frees-everything.test.ts",
