@@ -20,6 +20,7 @@ const GIT_IDENTITY = ['-c', 'user.name=fixture', '-c', 'user.email=fixture', '-c
 const HEAD_OF_PR_1578 = '3fca761f'
 const BRANCHED_FROM = '21cb92a6'
 const PORTS_ADAPTERS_ROW = 'boundary:ports->ports-adapters'
+const ROWS_OF_THE_LATER_ROOT_LAW = `${BOUNDARY_PREFIX}composition-root->`
 const roots: string[] = []
 
 afterAll(() => {
@@ -158,6 +159,6 @@ describe('the boundary ratchet holds every import the base already had', () => {
     expect(recorded[PORTS_ADAPTERS_ROW] ?? 0).toBe(0)
     expect(generated[PORTS_ADAPTERS_ROW]).toBe(12)
     expect(ownershipMoves(head, [PORTS_ADAPTERS_ROW], sources)).toEqual(new Map([[PORTS_ADAPTERS_ROW, 12]]))
-    expect(grewLines(checkRatchet(head, recorded, generated, sources))).toEqual([])
+    expect(grewLines(checkRatchet(head, recorded, generated, sources)).filter(line => !line.startsWith(ROWS_OF_THE_LATER_ROOT_LAW))).toEqual([])
   })
 })

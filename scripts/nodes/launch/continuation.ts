@@ -1,4 +1,5 @@
 import type { ContinueMode } from '../../../src/card/task-file.js'
+import type { ExitReason } from '../../core/places.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, readFileSync } from 'node:fs'
 import { eddiesJournalPath } from '../../core/places.js'
@@ -9,8 +10,6 @@ export const HANDOFF_INVALID = 'handoff-invalid'
 export const CONTINUE_PROMPT = 'Прочитай handoff задачи целиком и продолжай с места остановки'
 export const QUESTION_LINE = /^question:/m
 export const BOUNDARY_LINE = /^boundary:\s*\S/m
-
-export type ExitReason = 'closed' | 'eddies-stop' | 'guard-refusal' | 'owner-question' | 'boundary' | 'eddies-warn' | 'ended'
 
 export interface SessionEvidence {
   exit: number | null

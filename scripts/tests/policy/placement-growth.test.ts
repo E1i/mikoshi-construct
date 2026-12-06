@@ -9,7 +9,7 @@ import { boundaryRowOf, boundaryRowsOf, placementGraphOf, placementGrowth } from
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 
-const EDGE_OUTSIDE_A_CONTRACT: ImportEdge = { from: 'scripts/cli/board-page.ts', to: 'scripts/nodes/merge/merge-candidates.ts', kinds: ['import'] }
+const EDGE_OUTSIDE_A_CONTRACT: ImportEdge = { from: 'scripts/cli/board-page.ts', to: 'scripts/nodes/merge/merge-executor.ts', kinds: ['import'] }
 
 function read(file: string): string {
   return readFileSync(path.join(REPO_ROOT, file), 'utf8')

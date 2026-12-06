@@ -1,6 +1,6 @@
 import type { ModuleGraphSpec } from '../factory/modules.js'
-import type { BoundaryReport, Violation, ViolationReason } from './boundary.js'
-import type { SourceCycle } from './cycles.js'
+import type { BoundaryReport, InnerViolation, Violation, ViolationReason } from './boundary.js'
+import type { PartCycle, SourceCycle } from './cycles.js'
 import type { ImportEdge } from './imports.js'
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
@@ -8,12 +8,12 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from '../../core/built-entry.js'
 import { isTool, MODULE_GRAPH } from '../factory/modules.js'
-import { boundaryViolations, graphImporters, graphModules, stronglyConnected, VIOLATION_REASONS } from './boundary.js'
-import { mayUseCycles, sourceCycles } from './cycles.js'
+import { boundaryViolations, graphImporters, graphModules, innerViolations, stronglyConnected, VIOLATION_REASONS } from './boundary.js'
+import { mayUseCycles, partCycles, sourceCycles } from './cycles.js'
 import { buildImportGraph, byText, readAliases } from './imports.js'
 import { ownerOf, sourceFiles } from './ownership.js'
 
-export const REPORT_VERSION = 1
+export const REPORT_VERSION = 2
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
 const UNOWNED = 'unowned'
@@ -67,6 +67,22 @@ export interface ModuleGraphReport {
   components: string[][]
   chains: SourceCycle[]
   mayUseCycles: string[][]
+  inner: InnerStructure
+}
+
+export interface InnerStructure {
+  parts: Record<string, string[]>
+  violations: InnerViolation[]
+  cycles: PartCycle[]
+}
+
+export function innerStructure(spec: ModuleGraphSpec, imports: readonly ImportEdge[]): InnerStructure {
+  const declared = spec.parts ?? {}
+  return {
+    parts: Object.fromEntries(Object.keys(declared).sort(byText).map(module => [module, declared[module]!.map(({ id }) => id)])),
+    violations: innerViolations(spec, imports),
+    cycles: partCycles(spec, imports),
+  }
 }
 
 function canonical(value: unknown): unknown {
@@ -156,6 +172,7 @@ export function moduleGraphReport(spec: ModuleGraphSpec, files: readonly string[
     components: boundary.scc,
     chains,
     mayUseCycles: cycles,
+    inner: innerStructure(spec, imports),
   }
 }
 
