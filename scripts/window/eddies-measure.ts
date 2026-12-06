@@ -16,6 +16,7 @@ export const UNKNOWN = 'unknown'
 export const SESSION_EXIT_EVENT = 'session-exit'
 export const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
 export const LOADED_CORE_VARIABLE = 'MIKO_LOADED_CORE'
+export const WINDOW_CONTEXT_LINE = 'windowContextLine'
 const CORE_FILE = path.join('architecture', 'window-core.md')
 const CORE_VERSION_LINE = /^window-core v(\d+)$/m
 export const EDDIES_JOURNAL_FILE = path.join('.construct', 'eddies.jsonl')
@@ -147,16 +148,21 @@ function cardLineOf(config: Record<string, unknown>, env: NodeJS.ProcessEnv) {
   return env[CARD_VARIABLE] ? cardLineOfConfig(config, env[CARD_SIZE_VARIABLE]) : null
 }
 
+function windowLineOf(config: Record<string, unknown>, env: NodeJS.ProcessEnv): { line: number, key: string } | null {
+  const line = env[CARD_VARIABLE] ? null : positive(config[WINDOW_CONTEXT_LINE])
+  return line === null ? null : { line, key: WINDOW_CONTEXT_LINE }
+}
+
 function limitsOf(root: string, env: NodeJS.ProcessEnv): { contextWarn: Reading<number>, contextWarnSource: Reading<string>, spendWarn: Reading<number> } {
   const config = eddiesConfigIn(root)
   if (config === null)
     return { contextWarn: UNKNOWN, contextWarnSource: UNKNOWN, spendWarn: UNKNOWN }
   const warnRatio = positive(config.warnRatio)
-  const cardLine = cardLineOf(config, env)
-  const contextWarn = cardLine?.line ?? warnOf(positive(config.contextLimit), warnRatio)
+  const line = cardLineOf(config, env) ?? windowLineOf(config, env)
+  const contextWarn = line?.line ?? warnOf(positive(config.contextLimit), warnRatio)
   return {
     contextWarn,
-    contextWarnSource: contextWarn === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${cardLine?.key ?? 'contextLimit × warnRatio'}`,
+    contextWarnSource: contextWarn === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${line?.key ?? 'contextLimit × warnRatio'}`,
     spendWarn: warnOf(positive(config.sessionSpend), warnRatio),
   }
 }
