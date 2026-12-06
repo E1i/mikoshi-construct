@@ -47,7 +47,8 @@ describe('a card\'s dead end is read by a scan agent on a copy of the bus, and t
     expect(cells.at(-1)).toBe('window')
     expect(cells.at(-2)).toContain(`hands the card to a scan agent, which runs \`${BUS_COPY_RUN}\``)
 
-    expect(read('.claude/agents/scan.md')).toContain('pnpm bus:copy')
+    const scan = read('.claude/agents/scan.md').replaceAll('\n', ' ')
+    expect(scan).toContain(`\`pnpm bus:copy <your scratch dir>\` puts a copy of \`${SNAPSHOT_FILE}\` there as \`${COPY_FILE}\`, and you query that file`)
     const allowed = (JSON.parse(read('contract/factory-permissions.json')) as { allow?: string[] }).allow ?? []
     expect(allowed).toContain('Bash(pnpm bus:copy:*)')
     expect((JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts['bus:copy']).toMatch(/ scripts\/window\/bus-copy\.ts$/)

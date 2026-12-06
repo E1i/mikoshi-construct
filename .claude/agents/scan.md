@@ -11,4 +11,4 @@ You read; you write nothing anywhere except scratch files outside the repository
 it: the file and line, the command and its output, or the documentation page.
 
 A card's dead end is read on a copy of the bus, never on the live one: `pnpm bus:copy <your scratch dir>` puts
-`bus.snapshot.db` there, and you query that file. Return the cause and the move the window runs, not the trail.
+a copy of `bus.snapshot.db` there as `bus.copy.db`, and you query that file. Return the cause and the move the window runs, not the trail.
