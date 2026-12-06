@@ -10,37 +10,10 @@ import { openBus } from '../core/db.js'
 import { findTranscript, measuredSession, stoppedTasksOf } from '../ports/client/claude/adapter.js'
 import { processGit } from '../ports/git.js'
 import { cardTree } from '../ports/worktree-home.js'
+import { agentLines, AGENTS_FILE, agentsFileText, liveAgentStarts } from './agents-journal.js'
 import { SESSION_VARIABLE } from './window-requests.js'
 
-export { stoppedTasksOf }
-
-export const AGENTS_FILE = '.construct/window-agents.jsonl'
-
-interface AgentLine {
-  event: string
-  id: string
-  type: string | null
-  session: string | null
-  at: string | null
-}
-
-function stringOrNull(value: unknown): string | null {
-  return typeof value === 'string' ? value : null
-}
-
-export function agentLines(text: string): AgentLine[] {
-  return text.split('\n').flatMap((line) => {
-    try {
-      const entry = JSON.parse(line) as Partial<Record<keyof AgentLine, unknown>> | null
-      if (typeof entry?.event !== 'string' || typeof entry.id !== 'string')
-        return []
-      return [{ event: entry.event, id: entry.id, type: stringOrNull(entry.type), session: stringOrNull(entry.session), at: stringOrNull(entry.at) }]
-    }
-    catch {
-      return []
-    }
-  })
-}
+export { agentLines, AGENTS_FILE, agentsFileText, liveAgentStarts, stoppedTasksOf }
 
 const PLAIN_SESSION = /^[\w-]+$/
 
@@ -63,17 +36,6 @@ export function stoppedTasksIn(transcript: string | null): Set<string> {
   }
   catch {
     return new Set()
-  }
-}
-
-export function agentsFileText(root: string): string {
-  try {
-    return readFileSync(path.join(root, AGENTS_FILE), 'utf8')
-  }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-      return ''
-    throw error
   }
 }
 
@@ -142,19 +104,6 @@ export function skillsOf(text: string): string[] {
     return typeof name === 'string' ? [name.trim()] : []
   }))
   return [...new Set(names)]
-}
-
-export function liveAgentStarts(text: string, session: string): Map<string, { type: string | null, at: string | null }> {
-  const live = new Map<string, { type: string | null, at: string | null }>()
-  for (const line of agentLines(text)) {
-    if (line.session !== session)
-      continue
-    if (line.event === 'start')
-      live.set(line.id, { type: line.type, at: line.at })
-    else if (line.event === 'stop')
-      live.delete(line.id)
-  }
-  return live
 }
 
 function readOrNull(file: string): string | null {

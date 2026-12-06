@@ -2189,9 +2189,10 @@
         "derived": false,
         "directory": false,
         "namedIn": [
+          "scripts/window/agents-journal.ts",
           "scripts/window/window-agents.ts"
         ],
-        "owner": "scripts/window/window-agents.ts",
+        "owner": "scripts/window/agents-journal.ts",
         "source": "owner",
         "writers": []
       },
@@ -4505,6 +4506,7 @@
           "scripts/core/merge-event.ts",
           "scripts/core/pr-folds.ts",
           "scripts/core/pr-readings.ts",
+          "scripts/core/pr-live-verdict.ts",
           "scripts/core/cards-nobody-holds.ts",
           "scripts/core/pr-status.ts",
           "scripts/core/withdrawn-status.ts",
@@ -4537,6 +4539,7 @@
           "scripts/core/merge-event.ts",
           "scripts/core/pr-folds.ts",
           "scripts/core/pr-readings.ts",
+          "scripts/core/pr-live-verdict.ts",
           "scripts/core/cards-nobody-holds.ts",
           "scripts/core/pr-status.ts",
           "scripts/core/withdrawn-status.ts",
