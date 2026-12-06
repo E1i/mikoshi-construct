@@ -4,20 +4,21 @@ import type { CiReading } from '../ports/ci-reading.js'
 import type { WatchCursor } from './watch-store.js'
 import type { SessionOwner } from './window-heartbeat.js'
 import type { WindowPr } from './window-prs.js'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { PRIORITIES } from '../../src/card/parking.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { IN_REVIEW_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
-import { cardHoldOf } from '../core/card-hold.js'
+import { cardHoldOf, holdLayersOf } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
-import { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, defaultBusPath, lastBoardBeat, openBus } from '../core/db.js'
+import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, defaultBusPath, lastBoardBeat, openBus } from '../core/db.js'
 import { BY_CARD, BY_PR, EITHER_JOURNAL, events, lastEventId, lastPer, latest } from '../core/events-query.js'
-import { BOARD_ALARM, BUS_PULSE, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, GHOST_LINE, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, SESSION_STALLED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WITNESS_RECORDED, WORKER_DOWN } from '../core/events.js'
+import { BOARD_ALARM, BUS_PULSE, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, GHOST_LINE, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, SESSION_STALLED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { HEARTBEAT_QUEUES } from '../core/lease.js'
+import { machineDir, machineQuiet } from '../core/machine-sessions.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { ofCard as prsOfCard } from '../core/pr-readings.js'
 import { ARRAYS_TOO, objectOrEmpty } from '../core/stored.js'
@@ -30,12 +31,13 @@ import { ReleaseLoops, textOf } from './release-loop.js'
 import { noWindowRefusal } from './tab.js'
 import { ownerAnswersOfWaits } from './watch-owner-answer.js'
 import { WatchRefusal } from './watch-refusal.js'
-import { ONCE_STORE, OnceStore, parentGone } from './watch-store.js'
+import { legacyCursor, ONCE_STORE, OnceStore, parentGone, readWokenSignals, readWokenStalls, rememberSignals, rememberStalls, signalIdentity, withWokenSignals } from './watch-store.js'
 import { LOOP_PROCESS, windowBeat, windowOf } from './window-heartbeat.js'
-import { windowOpenPrs } from './window-prs.js'
+import { startedByTheWindow, windowOpenPrs } from './window-prs.js'
 import { requestActor } from './window-requests.js'
 
 export { USER_SETTINGS }
+export { parseWokenStalls, signalIdentity, withWoken, withWokenSignals } from './watch-store.js'
 
 export const STOP_EVENT = 'relaunch-stop'
 export const WAKING_EVENTS = ['merge', 'fall', 'relaunch-stop', 'stop']
@@ -43,6 +45,8 @@ export const WAKING_BUS_EVENTS = [GHOST_LINE, STOP_EVENT, REVIEW_RECORDED, MERGE
 const OWNER_ANSWER_TYPES = { waitOpened: OWNER_WAIT_OPENED, waitClosed: OWNER_WAIT_CLOSED, decided: DECISION_RECORDED, cardWaiting: CARD_WAITING, turns: [CARD_STARTED, CARD_CONTINUED, CARD_CLOSED, CARD_DROPPED], fieldsOf: payloadOf }
 const RELEASE_TYPES = { released: TASK_RELEASED, completed: TASK_COMPLETED, fieldsOf: payloadOf }
 const RELEASE_LOOP_TYPES = [TASK_RELEASED, TASK_COMPLETED]
+export const QUIET_WAKING_EVENTS = [OWNER_WAIT_OPENED, BOARD_ALARM]
+export const QUIET_HELD_CARD_EVENTS = [MERGE_DONE, CARD_STOPPED]
 export const HEAD_BOUND_EVENTS = [STOP_EVENT, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, CARD_STOPPED]
 export const FAILED_CI = 'red'
 export const PASSED_CI = 'green'
@@ -160,12 +164,34 @@ export interface WatchDeps {
   signals?: (now: number) => WatchSignal[]
   wokenSignals: () => ReadonlyMap<string, string>
   rememberSignals: (woken: readonly WatchSignal[]) => void
+  quiet?: () => boolean
+  windowHolds?: (card: number) => boolean
+  woken?: (wake: Wake) => void
   emit: (line: string) => Promise<void>
   beforeCommit: () => Promise<void>
   beat: () => void
 }
 
+export interface Wake { through: number, lines: number, quiet: boolean, card?: number }
+
 export interface Delivery { line: string | null, cursor: WatchCursor }
+
+type QuietDeps = Pick<WatchDeps, 'quiet' | 'windowHolds'>
+
+export function quietOn(deps: QuietDeps): boolean {
+  return deps.quiet?.() === true
+}
+
+export function quietLets(deps: QuietDeps, quiet: boolean = quietOn(deps)): (event: BusEvent) => boolean {
+  if (!quiet)
+    return () => true
+  return (event) => {
+    if (QUIET_WAKING_EVENTS.includes(event.type))
+      return true
+    const card = cardOfEvent(event)
+    return QUIET_HELD_CARD_EVENTS.includes(event.type) && card !== null && deps.windowHolds?.(card) === true
+  }
+}
 
 export interface WatchArgs { once: boolean, card?: number, tail?: true }
 
@@ -388,7 +414,8 @@ function busLines(state: WatchState, deps: WatchDeps): string[] {
   const events = deps.busEventsAfter(state.busId)
   for (const event of events)
     state.busId = Math.max(state.busId, event.id)
-  return events.filter(event => wakesTheWindow(state, event) && !ofSupersededHead(event, deps)).map(event => state.releaseLoops.wokenLine(event, busLine))
+  const lets = quietLets(deps)
+  return events.filter(event => wakesTheWindow(state, event) && !ofSupersededHead(event, deps) && lets(event)).map(event => state.releaseLoops.wokenLine(event, busLine))
 }
 
 function newStalls(known: Set<string>, deps: WatchDeps): CardActivity[] {
@@ -405,24 +432,17 @@ function newStuck(known: Set<string>, deps: WatchDeps): StuckPr[] {
   return fresh
 }
 
-export function signalIdentity(signal: Pick<WatchSignal, 'kind' | 'subject'>): string {
-  return `${signal.kind} · ${signal.subject}`
-}
-
 export function newSignals(woken: ReadonlyMap<string, string>, signals: readonly WatchSignal[]): WatchSignal[] {
   return signals.filter(signal => woken.get(signalIdentity(signal)) !== signal.facts)
 }
 
-export function withWokenSignals(woken: ReadonlyMap<string, string>, signals: readonly WatchSignal[]): Map<string, string> {
-  return new Map([...woken, ...signals.map(signal => [signalIdentity(signal), signal.facts] as const)])
-}
-
 export function tick(state: WatchState, deps: WatchDeps, now = Date.now()): string[] {
+  const quiet = quietOn(deps)
   const stuck = newStuck(state.stuck, deps).map(stuckLine)
   const stalls = newStalls(state.stalls, deps).map(stall => stallLine(stall, now))
   const signals = newSignals(state.signals, deps.signals?.(now) ?? [])
   state.signals = withWokenSignals(state.signals, signals)
-  return [...busLines(state, deps), ...signals.map(signal => signal.line), ...stuck, ...stalls]
+  return [...busLines(state, deps), ...signals.map(signal => signal.line), ...(quiet ? [] : [...stuck, ...stalls])]
 }
 
 export function cardOfEvent(event: BusEvent): number | null {
@@ -452,10 +472,11 @@ function latestKey(event: BusEvent): string {
 
 function catchUp(cursor: WatchCursor, deps: WatchDeps, seen: BusMemory, end: number, card: number | undefined): Delivery {
   const latest = new Map<string, BusEvent>()
+  const lets = quietLets(deps)
   for (const event of deps.busEventsAfter(cursor.busId)) {
     if (event.id > end)
       break
-    if (wakesTheWindow(seen, event) && !ofSupersededHead(event, deps) && (card === undefined || cardOfEvent(event) === card))
+    if (wakesTheWindow(seen, event) && !ofSupersededHead(event, deps) && lets(event) && (card === undefined || cardOfEvent(event) === card))
       latest.set(latestKey(event), event)
   }
   const atEnd = { ...cursor, busId: end }
@@ -473,12 +494,13 @@ export function selectOnce(cursor: WatchCursor, deps: WatchDeps, card?: number):
   if (end - cursor.busId > CATCHUP_LAG)
     return catchUp(cursor, deps, seen, end, card)
   let skipped: Delivery | undefined
+  const lets = quietLets(deps)
   for (const event of deps.busEventsAfter(cursor.busId)) {
     if (event.id > end)
       return skipped
     if (!wakesTheWindow(seen, event))
       continue
-    if (!ofSupersededHead(event, deps) && (card === undefined || cardOfEvent(event) === card))
+    if (!ofSupersededHead(event, deps) && lets(event) && (card === undefined || cardOfEvent(event) === card))
       return { line: seen.releaseLoops.wokenLine(event, busLine), cursor: { ...cursor, busId: event.id } }
     skipped = { line: null, cursor: { ...cursor, busId: event.id } }
   }
@@ -492,10 +514,11 @@ function wokenBefore(woken: ReadonlyMap<number, number>, stall: CardActivity): b
 interface StuckLines { text: string, stalled: CardActivity[], signals: WatchSignal[] }
 
 function stuckLines(known: Set<string>, deps: WatchDeps, card: number | undefined, now: number): StuckLines | undefined {
+  const quiet = quietOn(deps)
   const ofCard = (cardId: number): boolean => card === undefined || cardId === card
-  const stuck = deps.stuck().filter(each => !known.has(stuckKey(each)) && ofCard(each.cardId))
+  const stuck = quiet ? [] : deps.stuck().filter(each => !known.has(stuckKey(each)) && ofCard(each.cardId))
   const woken = deps.wokenStalls()
-  const stalled = deps.stalls().filter(stall => !wokenBefore(woken, stall) && ofCard(stall.cardId))
+  const stalled = quiet ? [] : deps.stalls().filter(stall => !wokenBefore(woken, stall) && ofCard(stall.cardId))
   const signals = newSignals(deps.wokenSignals(), deps.signals?.(now) ?? [])
   for (const each of stuck)
     known.add(stuckKey(each))
@@ -529,6 +552,7 @@ export async function deliverOnce(store: OnceStore, deps: WatchDeps, card?: numb
     catch (error) {
       throw new WatchRefusal(`miko:watch: the line could not be written to stdout (${(error as Error).message}); the cursor stays where it was`)
     }
+    deps.woken?.({ through: delivery.cursor.busId, lines: delivery.line.split('\n').length, quiet: quietOn(deps), ...(card === undefined ? {} : { card }) })
     if (stuck !== undefined && stuck.signals.length > 0)
       deps.rememberSignals(stuck.signals)
     store.write(delivery.cursor)
@@ -631,59 +655,16 @@ function stuckPrs(bus: string): StuckPr[] {
   return readBus(bus, db => stuckOf(windowOpenPrs(db)))
 }
 
-function legacyCursor(file: string): string | undefined {
-  return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+function windowHolds(bus: string, card: number): boolean {
+  return readBus(bus, db => startedByTheWindow(latest(db, { card, types: [CARD_STARTED] })) || holdLayersOf(db, card).takeover !== null)
 }
 
-export function parseWokenStalls(text: string): Map<number, number> | undefined {
-  try {
-    const parsed: unknown = JSON.parse(text)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-      return undefined
-    const entries = Object.entries(parsed as Record<string, unknown>)
-    if (!entries.every(([card, id]) => /^[1-9]\d*$/.test(card) && Number.isSafeInteger(id) && (id as number) > 0))
-      return undefined
-    return new Map(entries.map(([card, id]) => [Number(card), id as number]))
-  }
-  catch {
-    return undefined
-  }
+export function wakeKey(actor: string, wake: Wake, ts: string): string {
+  return `${WINDOW_WOKEN}:${actor}:${wake.through}:${ts}`
 }
 
-function readWokenStalls(file: string): Map<number, number> {
-  if (!existsSync(file))
-    return new Map()
-  const text = readFileSync(file, 'utf8')
-  const woken = parseWokenStalls(text)
-  if (woken === undefined)
-    throw new WatchRefusal(`miko:watch: ${file} is not {"<card>": <last event id it woke on>}: ${JSON.stringify(text.slice(0, 200))}`)
-  return woken
-}
-
-export function withWoken(woken: ReadonlyMap<number, number>, stalls: readonly CardActivity[]): Map<number, number> {
-  const next = new Map(woken)
-  for (const stall of stalls)
-    next.set(stall.cardId, Math.max(next.get(stall.cardId) ?? 0, stall.lastEventId))
-  return next
-}
-
-function writeWhole(file: string, value: unknown): void {
-  const draft = `${file}.draft`
-  writeFileSync(draft, `${JSON.stringify(value)}\n`)
-  renameSync(draft, file)
-}
-
-function rememberStalls(file: string, stalls: readonly CardActivity[]): void {
-  writeWhole(file, Object.fromEntries([...withWoken(readWokenStalls(file), stalls)].sort((a, b) => a[0] - b[0])))
-}
-
-function readWokenSignals(file: string): Map<string, string> {
-  const woken = existsSync(file) ? Object.entries(payloadOf(readFileSync(file, 'utf8'))) : []
-  return new Map(woken.filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
-}
-
-function rememberSignals(file: string, signals: readonly WatchSignal[]): void {
-  writeWhole(file, Object.fromEntries(withWokenSignals(readWokenSignals(file), signals)))
+function recordWake(bus: string, actor: string, wake: Wake, ts: string): void {
+  readBus(bus, db => appendEvent(db, { ts, type: WINDOW_WOKEN, actor, cardId: wake.card ?? null, pr: null, head: null, dedupeKey: wakeKey(actor, wake, ts), payload: { through: wake.through, lines: wake.lines, quiet: wake.quiet }, legacy: false }))
 }
 
 export function productionDeps(handoff: string, bus: string, client: SessionOwner): WatchDeps {
@@ -707,6 +688,9 @@ export function productionDeps(handoff: string, bus: string, client: SessionOwne
     signals: signalsReader(bus),
     wokenSignals: () => readWokenSignals(path.join(handoff, WOKEN_SIGNALS)),
     rememberSignals: signals => rememberSignals(path.join(handoff, WOKEN_SIGNALS), signals),
+    quiet: () => machineQuiet(machineDir(process.env)),
+    windowHolds: card => windowHolds(bus, card),
+    woken: wake => recordWake(bus, actor, wake, new Date().toISOString()),
     emit: emitLine,
     beforeCommit: async () => {},
     beat: windowBeat(bus, windowOf(client, process.env), Date.now),
@@ -757,8 +741,11 @@ async function watchForever(deps: WatchDeps): Promise<void> {
     if (parentGone(owner))
       throw new WatchRefusal(parentGoneLine(owner.parent))
     deps.beat()
-    for (const line of tick(state, deps))
+    const lines = tick(state, deps)
+    for (const line of lines)
       process.stdout.write(`${line}\n`)
+    if (lines.length > 0)
+      deps.woken?.({ through: state.busId, lines: lines.length, quiet: quietOn(deps) })
     await new Promise(resolve => setTimeout(resolve, POLL_MS))
   }
 }
