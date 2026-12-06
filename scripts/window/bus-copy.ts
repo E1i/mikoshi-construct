@@ -5,24 +5,23 @@ import { fileURLToPath } from 'node:url'
 import { defaultBusPath, SNAPSHOT_FILE, snapshotPathOf } from '../core/bus-path.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 
-export const BUS_COPY_USAGE = `usage: ${pnpmCommand('bus:copy', '<dir>')} — copies bus.snapshot.db into <dir>; the live bus.db is never opened`
+export const COPY_FILE = 'bus.copy.db'
+
+export const BUS_COPY_USAGE = `usage: ${pnpmCommand('bus:copy', '<dir>')} — copies bus.snapshot.db into <dir> as ${COPY_FILE}; the live bus.db is never opened`
 
 export type BusCopy
   = | { kind: 'copied', file: string }
     | { kind: 'refused', reason: string }
 
-function sameFile(left: string, right: string): boolean {
-  return path.resolve(left) === path.resolve(right)
-}
-
 export function copyBusSnapshot(busPath: string, dir: string): BusCopy {
   const source = snapshotPathOf(busPath)
   if (!existsSync(source))
     return { kind: 'refused', reason: `no ${SNAPSHOT_FILE} beside the bus at ${source}; the supervisor writes it, and the live bus.db is never copied in its place` }
-  const target = path.join(path.resolve(dir), SNAPSHOT_FILE)
-  if (sameFile(target, source) || sameFile(path.dirname(target), path.dirname(busPath)))
+  const agentDir = path.resolve(dir)
+  if (agentDir === path.resolve(path.dirname(busPath)))
     return { kind: 'refused', reason: `${dir} is the bus's own directory; name a directory of the agent's own` }
-  mkdirSync(path.dirname(target), { recursive: true })
+  const target = path.join(agentDir, COPY_FILE)
+  mkdirSync(agentDir, { recursive: true })
   copyFileSync(source, target)
   return { kind: 'copied', file: target }
 }

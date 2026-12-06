@@ -2501,11 +2501,9 @@
           "scripts/supervisor/supervisor.ts",
           "scripts/window/bus-copy.ts"
         ],
-        "owner": "scripts/window/bus-copy.ts",
+        "owner": "scripts/core/bus-path.ts",
         "source": "owner",
-        "writers": [
-          "scripts/window/bus-copy.ts"
-        ]
+        "writers": []
       },
       "~/.construct/bus/answers": {
         "derived": false,

@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_FILE, SNAPSHOT_FILE } from '../../core/bus-path.js'
-import { BUS_COPY_USAGE, copyBusSnapshot, runBusCopy } from '../../window/bus-copy.js'
+import { BUS_COPY_USAGE, COPY_FILE, copyBusSnapshot, runBusCopy } from '../../window/bus-copy.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
 const read = (file: string): string => readFileSync(path.join(REPO, file), 'utf8')
@@ -60,8 +60,8 @@ describe('a card\'s dead end is read by a scan agent on a copy of the bus, and t
 
     const copy = copyBusSnapshot(busPath, agent)
 
-    expect(copy).toEqual({ kind: 'copied', file: path.join(agent, SNAPSHOT_FILE) })
-    expect(readFileSync(path.join(agent, SNAPSHOT_FILE), 'utf8')).toBe(SNAPSHOT_BYTES)
+    expect(copy).toEqual({ kind: 'copied', file: path.join(agent, COPY_FILE) })
+    expect(readFileSync(path.join(agent, COPY_FILE), 'utf8')).toBe(SNAPSHOT_BYTES)
     expect(existsSync(busPath)).toBe(false)
     expect(existsSync(path.join(agent, BUS_FILE))).toBe(false)
   })
@@ -87,7 +87,7 @@ describe('a card\'s dead end is read by a scan agent on a copy of the bus, and t
 
     expect(copy.kind).toBe('refused')
     expect(copy.kind === 'refused' && copy.reason).toContain(SNAPSHOT_FILE)
-    expect(existsSync(path.join(agent, SNAPSHOT_FILE))).toBe(false)
+    expect(existsSync(path.join(agent, COPY_FILE))).toBe(false)
     expect(existsSync(path.join(agent, BUS_FILE))).toBe(false)
   })
 
@@ -96,6 +96,8 @@ describe('a card\'s dead end is read by a scan agent on a copy of the bus, and t
     writeFileSync(snapshot, SNAPSHOT_BYTES)
 
     expect(copyBusSnapshot(busPath, path.dirname(busPath)).kind).toBe('refused')
+    expect(copyBusSnapshot(busPath, `${path.dirname(busPath)}${path.sep}.`).kind).toBe('refused')
+    expect(existsSync(path.join(path.dirname(busPath), COPY_FILE))).toBe(false)
     expect(readFileSync(snapshot, 'utf8')).toBe(SNAPSHOT_BYTES)
   })
 
@@ -109,8 +111,10 @@ describe('a card\'s dead end is read by a scan agent on a copy of the bus, and t
     expect(runBusCopy([], busPath, write)).toBe(2)
     expect(runBusCopy(['a', 'b'], busPath, write)).toBe(2)
     expect(runBusCopy(['--dir'], busPath, write)).toBe(2)
+    expect(runBusCopy([''], busPath, write)).toBe(2)
     expect(runBusCopy(['--help'], busPath, write)).toBe(0)
-    expect(lines).toEqual([BUS_COPY_USAGE, BUS_COPY_USAGE, BUS_COPY_USAGE, BUS_COPY_USAGE])
+    expect(runBusCopy(['-h'], busPath, write)).toBe(0)
+    expect(lines).toEqual(Array.from({ length: 6 }).fill(BUS_COPY_USAGE))
 
     const agent = tempDir()
     expect(runBusCopy([agent], busPath, write)).toBe(1)
@@ -118,6 +122,6 @@ describe('a card\'s dead end is read by a scan agent on a copy of the bus, and t
 
     writeFileSync(snapshot, SNAPSHOT_BYTES)
     expect(runBusCopy(['--', agent], busPath, write)).toBe(0)
-    expect(lines.at(-1)).toBe(path.join(agent, SNAPSHOT_FILE))
+    expect(lines.at(-1)).toBe(path.join(agent, COPY_FILE))
   })
 })
