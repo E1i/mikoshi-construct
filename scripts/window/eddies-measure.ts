@@ -1,18 +1,22 @@
+import type { Reading } from '../core/eddies.js'
 import type { TranscriptCounters as Counters, MeasuredSubagent } from '../ports/client/claude/adapter.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { repositoryRoot } from '../core/built-entry.js'
+import { contextLimitsOf, positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE } from '../core/eddies.js'
 import { eventsSince } from '../core/events-query.js'
 import { openDatabase } from '../core/sqlite.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn, findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/adapter.js'
 import { GAUGE_UNREAD } from '../ports/client/contract.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../ports/session.js'
 
+export type { Reading } from '../core/eddies.js'
+export { stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE }
+
 export const THRESHOLDS = ['context', 'spend'] as const
 export type StopReason = typeof THRESHOLDS[number] | 'done' | 'core'
 
-export const UNKNOWN = 'unknown'
 export const SESSION_EXIT_EVENT = 'session-exit'
 export const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
 export const LOADED_CORE_VARIABLE = 'MIKO_LOADED_CORE'
@@ -24,9 +28,6 @@ const SESSION_CONTEXT_LEVEL = 'session-context'
 const JOURNAL_VERSION = 1
 const PLAIN_ID = /^[\w-]{1,128}$/
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
-
-type Unknown = typeof UNKNOWN
-export type Reading<T> = T | Unknown
 
 export const GAUGES_UNREAD = GAUGE_UNREAD
 export const NO_TRANSCRIPT = 'no-transcript'
@@ -98,10 +99,6 @@ function attempt<T>(read: () => T | null | undefined): Reading<T> {
   }
 }
 
-function positive(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-}
-
 interface JournalLine {
   event?: unknown
   level?: unknown
@@ -139,10 +136,6 @@ export function sessionGauges(home: string, root: string, session: string): Sess
   }
 }
 
-function warnOf(limit: number | null, warnRatio: number | null): Reading<number> {
-  return limit === null || warnRatio === null || warnRatio > 1 ? UNKNOWN : limit * warnRatio
-}
-
 function cardLineOf(config: Record<string, unknown>, env: NodeJS.ProcessEnv) {
   return env[CARD_VARIABLE] ? cardLineOfConfig(config, env[CARD_SIZE_VARIABLE]) : null
 }
@@ -151,14 +144,8 @@ function limitsOf(root: string, env: NodeJS.ProcessEnv): { contextWarn: Reading<
   const config = eddiesConfigIn(root)
   if (config === null)
     return { contextWarn: UNKNOWN, contextWarnSource: UNKNOWN, spendWarn: UNKNOWN }
-  const warnRatio = positive(config.warnRatio)
-  const cardLine = cardLineOf(config, env)
-  const contextWarn = cardLine?.line ?? warnOf(positive(config.contextLimit), warnRatio)
-  return {
-    contextWarn,
-    contextWarnSource: contextWarn === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${cardLine?.key ?? 'contextLimit × warnRatio'}`,
-    spendWarn: warnOf(positive(config.sessionSpend), warnRatio),
-  }
+  const { contextWarn, contextWarnKey, spendWarn } = contextLimitsOf(config, cardLineOf(config, env), env)
+  return { contextWarn, contextWarnSource: contextWarnKey === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${contextWarnKey}`, spendWarn }
 }
 
 export function coreVersionIn(root: string): Reading<number> {

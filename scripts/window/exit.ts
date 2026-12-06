@@ -17,7 +17,7 @@ import { claudeAdapterWith, ownerMessagesOf } from '../ports/client/claude/adapt
 import { OsProcessTable, rowsOf } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { appendExitLine, EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, realExitReadings, SESSION_EXIT_EVENT, UNKNOWN } from './eddies-measure.js'
+import { appendExitLine, EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, realExitReadings, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, mikoHandoff, PREFIX } from './loop.js'
 import { realRoleStopObserver } from './role-bus.js'
 import { windowEndObserver } from './role-end.js'
@@ -25,7 +25,7 @@ import { tabWindowOf } from './tab.js'
 import { dirtyOpenCardTrees, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn } from './window-agents.js'
 import { SESSION_VARIABLE } from './window-requests.js'
 
-export { ownerMessagesOf }
+export { ownerMessagesOf, stopReasonOf }
 
 export const FRESH_MS = 2 * 60 * 1000
 export const LOOP_SCRIPT = path.normalize(FACTORY_RUNTIME.mikoLoopEntry)
@@ -118,26 +118,6 @@ export function sessionClaudeOf(client: Pick<ClientProcesses, 'isClient'>, table
 
 export function isMikoLoop(row: ProcessRow): boolean {
   return row.args.includes(LOOP_SCRIPT) || row.args.includes(BUILT_LOOP_SCRIPT)
-}
-
-function atOrAbove(value: Reading<number>, limit: Reading<number>): boolean {
-  return value !== UNKNOWN && limit !== UNKNOWN && value >= limit
-}
-
-function loadedCoreBelowMain(readings: ExitReadings): boolean {
-  return readings.coreLoaded !== UNKNOWN && readings.coreOnMain !== UNKNOWN && readings.coreLoaded < readings.coreOnMain
-}
-
-export function stopReasonOf(status: string | null, readings: ExitReadings): StopReason | null {
-  if (status === 'DONE')
-    return 'done'
-  if (readings.context === UNKNOWN || atOrAbove(readings.context, readings.contextWarn) || readings.budgetWarned === true)
-    return 'context'
-  if (atOrAbove(readings.spent, readings.spendWarn))
-    return 'spend'
-  if (loadedCoreBelowMain(readings))
-    return 'core'
-  return null
 }
 
 function budgetWarnFinding(budgetWarned: Reading<boolean>): string {

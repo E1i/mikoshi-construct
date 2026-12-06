@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { windowModeOf } from './session-marks.js'
 
 const EDDIES_JOURNAL = path.join('.construct', 'eddies.jsonl')
 const BUDGET_EVENTS = ['budget-stop', 'budget-warn'] as const
@@ -51,4 +52,79 @@ export function readBudgetLines(dir: string | undefined): BudgetLine[] {
   catch {
     return []
   }
+}
+
+export type WindowStop = 'context' | 'spend' | 'done' | 'core'
+
+export const UNKNOWN = 'unknown'
+export const WINDOW_CONTEXT_LINE = 'windowContextLine'
+const LOOP_WINDOW = 'loop'
+
+export type Reading<T> = T | typeof UNKNOWN
+
+export interface ContextLine {
+  line: number
+  key: string
+}
+
+export interface StopReadings {
+  context: Reading<number>
+  contextWarn: Reading<number>
+  budgetWarned: Reading<boolean>
+  spent: Reading<number>
+  spendWarn: Reading<number>
+  coreLoaded: Reading<number>
+  coreOnMain: Reading<number>
+}
+
+export function positive(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+export function windowLineOf(config: Record<string, unknown>, inLoopWindow: boolean): ContextLine | null {
+  const line = inLoopWindow ? positive(config[WINDOW_CONTEXT_LINE]) : null
+  return line === null ? null : { line, key: WINDOW_CONTEXT_LINE }
+}
+
+export interface ContextLimits {
+  contextWarn: Reading<number>
+  contextWarnKey: Reading<string>
+  spendWarn: Reading<number>
+}
+
+export const CONTEXT_LIMIT_KEY = 'contextLimit × warnRatio'
+
+function warnOf(limit: number | null, warnRatio: number | null): Reading<number> {
+  return limit === null || warnRatio === null || warnRatio > 1 ? UNKNOWN : limit * warnRatio
+}
+
+export function contextLimitsOf(config: Record<string, unknown>, cardLine: ContextLine | null, env: NodeJS.ProcessEnv): ContextLimits {
+  const warnRatio = positive(config.warnRatio)
+  const line = cardLine ?? windowLineOf(config, windowModeOf(env) === LOOP_WINDOW)
+  const contextWarn = line?.line ?? warnOf(positive(config.contextLimit), warnRatio)
+  return {
+    contextWarn,
+    contextWarnKey: contextWarn === UNKNOWN ? UNKNOWN : line?.key ?? CONTEXT_LIMIT_KEY,
+    spendWarn: warnOf(positive(config.sessionSpend), warnRatio),
+  }
+}
+
+function atOrAbove(value: Reading<number>, limit: Reading<number>): boolean {
+  return value !== UNKNOWN && limit !== UNKNOWN && value >= limit
+}
+
+function loadedCoreBelowMain(readings: StopReadings): boolean {
+  return readings.coreLoaded !== UNKNOWN && readings.coreOnMain !== UNKNOWN && readings.coreLoaded < readings.coreOnMain
+}
+
+export function stopReasonOf(status: string | null, readings: StopReadings): WindowStop | null {
+  if (status === 'DONE')
+    return 'done'
+  if (readings.context === UNKNOWN || atOrAbove(readings.context, readings.contextWarn) || readings.budgetWarned === true)
+    return 'context'
+  if (atOrAbove(readings.spent, readings.spendWarn))
+    return 'spend'
+  if (loadedCoreBelowMain(readings))
+    return 'core'
+  return null
 }
