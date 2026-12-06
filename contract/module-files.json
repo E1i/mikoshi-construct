@@ -1880,7 +1880,6 @@
     "scripts/nodes/launch/report-collect.ts",
     "scripts/nodes/launch/session-journal.ts",
     "scripts/nodes/launch/shared-files.ts",
-    "scripts/nodes/launch/stale-admission.ts",
     "scripts/nodes/launch/start-pick.ts",
     "scripts/nodes/launch/tree-pr-cli.ts"
   ],

@@ -23,9 +23,8 @@ import { STALE_ADMISSION } from '../../core/queue.js'
 import { DISK_LOW, diskLowDetail, statfsReader } from '../../ports/disk.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
-import { fencedSessionEnd } from './fenced-session.js'
+import { fencedSessionEnd, replacingAdmission } from './fenced-session.js'
 import { launchableCard } from './launch-candidates.js'
-import { replacingAdmissionAmong } from './stale-admission.js'
 
 export const HELD_TREE_CHANGED = 'held_tree_changed'
 export const LAUNCH_KIND = 'launch'
@@ -99,7 +98,7 @@ export interface LaunchParts {
 const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, STALE_ADMISSION])
 
 function staleAdmissionDetail(db: DatabaseSync, lease: Lease): string | null {
-  const current = replacingAdmissionAmong(generationOfKey(lease.taskKey, { queue: LAUNCH_KIND, cardId: lease.cardId }), events(db, { types: [CARD_ADMITTED], card: lease.cardId }))
+  const current = replacingAdmission(cardEventReader(db), lease.cardId, generationOfKey(lease.taskKey, { queue: LAUNCH_KIND, cardId: lease.cardId }))
   return current === null ? null : `task ${lease.taskKey} is of an admission that ${CARD_ADMITTED} ${current} of card #${lease.cardId} replaced`
 }
 
