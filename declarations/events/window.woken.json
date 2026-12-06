@@ -1,0 +1,9 @@
+{
+  "event": "window.woken",
+  "constant": "WINDOW_WOKEN",
+  "payload": [
+    "lines",
+    "quiet",
+    "through"
+  ]
+}

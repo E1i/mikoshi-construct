@@ -2786,7 +2786,6 @@
         "namedIn": [
           "scripts/core/machine-sessions.ts",
           "scripts/nodes/merge/version-smoke.ts",
-          "scripts/window/watch.ts",
           "src/commands/limit.ts",
           "src/program.ts"
         ],
