@@ -1,14 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEvent } from './db.js'
+import type { EventRow } from './events-query.js'
 import type { BoundDecision, Queue, TaskIdentity } from './identifiers.js'
 import type { Fold, StoredEvent } from './stored.js'
 import type { IncrementalProjection } from './watermark.js'
 import { BACKFILL_SOURCE, isFullSha, MAIN_BRANCH } from '../ports/identifier-shapes.js'
 import { appendEvent, inTransaction } from './db.js'
 import { dependencyWaitOf, mergedCardsBinding } from './dependency-wait.js'
+import { events } from './events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, declaredPart, INTAKE_EVENT, INTAKE_MOVE_EVENT, MERGE_DONE, POLICY_DENIED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './events.js'
 import { A_CARD_DECISION_REOPENS, answerDecisionOfKey, cardDecisionKeyOf, decidedTaskDecisionOfKey, decisionSegment, generationOfKey, QUEUES, reviewInputOf, reviewInputOfKey, taskKey } from './identifiers.js'
 import { payloadOf, reject } from './stored.js'
+import { inStates as tasksInStates } from './tasks-query.js'
 import { lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
 
 export const LEASE_MS = 30 * 60_000
@@ -459,7 +462,7 @@ export interface Derived {
   superseded: string[]
 }
 
-export function identityOf(event: StoredEvent): { key: string, queue: Queue } {
+export function identityOf(event: StoredEvent): { key: string, queue: Queue, cardId: number, generation?: string } {
   const payload = payloadOf(event)
   const queue = QUEUES.find(each => each === payload.queue) ?? reject(`queue is not one of ${QUEUES.join(' | ')}`)
   const cardId = event.card_id ?? reject(`${event.type} needs a card_id`)
@@ -474,7 +477,26 @@ export function identityOf(event: StoredEvent): { key: string, queue: Queue } {
   const key = keyOf({ queue, cardId, pr: event.pr ?? undefined, head: event.head ?? undefined, generation, stop, input, cardBody, base, prBody, action: actionOfKey(queue, payload.task_key), decision: decidedTaskDecisionOfKey(queue, payload.task_key) })
   if (payload.task_key !== key)
     reject(`task_key ${String(payload.task_key)} is not ${key}`)
-  return { key, queue }
+  return { key, queue, cardId, generation }
+}
+
+export const STALE_ADMISSION = 'stale_admission'
+
+function admissionOf(row: EventRow): string {
+  const admission = row.data?.admission
+  return typeof admission === 'string' && admission !== '' ? admission : row.dedupe_key
+}
+
+function ofTheAdmission(generation: string, admission: string): boolean {
+  return generation === admission || generation.startsWith(`${admission}:`)
+}
+
+function ofAnEarlierAdmission(db: DatabaseSync, cardId: number, generation: string | undefined, before?: number): boolean {
+  if (generation === undefined)
+    return false
+  const admissions = events(db, { types: [CARD_ADMITTED], card: cardId, before }).map(admissionOf)
+  const current = admissions.at(-1)
+  return current !== undefined && !ofTheAdmission(generation, current) && admissions.some(admission => ofTheAdmission(generation, admission))
 }
 
 export function taskRow(db: DatabaseSync, key: string): { state: string, event_id: number } | undefined {
@@ -498,8 +520,10 @@ function foldSuperseded(db: DatabaseSync, event: StoredEvent): void {
 }
 
 function foldRequeued(db: DatabaseSync, event: StoredEvent): void {
-  const { key, queue } = identityOf(event)
+  const { key, queue, cardId, generation } = identityOf(event)
   const task = taskRow(db, key) ?? reject(`task ${key} was never queued`)
+  if (ofAnEarlierAdmission(db, cardId, generation, event.id))
+    reject(`task ${key} is of an admission a later ${CARD_ADMITTED} of card ${cardId} replaced`)
   const requeuable = queue === 'answer' || queue === 'update' || (queue === 'review' && payloadOf(event).cause === A_CARD_DECISION_REOPENS) ? REQUEUABLE_AFTER_COMPLETION : REQUEUABLE
   if (!requeuable.has(task.state))
     reject(`task ${key} is ${task.state}, not ${[...requeuable].join(' or ')}`)
@@ -721,6 +745,8 @@ export function supersededAnswerWithinItsLease(db: DatabaseSync, cardId: number,
 }
 
 function mayBeRequeued(db: DatabaseSync, ts: string, row: RequeueRow, mayRequeue: MayRequeue): boolean {
+  if (ofAnEarlierAdmission(db, row.card_id, identityOfRow(row).generation))
+    return false
   const continuesADecision = row.cause === undefined && answerDecisionOfKey(row.queue, row.task_key) !== undefined
   return continuesADecision || mayRequeue(db, ts, { queue: row.queue, pr: row.pr, head: row.head })
 }
@@ -732,8 +758,22 @@ export function requeueTask(db: DatabaseSync, ts: string, row: RequeueRow, mayRe
   return written(db, row.cause === undefined ? event : { ...event, payload: { ...event.payload as Record<string, unknown>, cause: row.cause } })
 }
 
+function unfinishedTasksOfAGeneration(db: DatabaseSync): TaskRow[] {
+  return tasksInStates(db, [...UNFINISHED]).flatMap((row) => {
+    const queue = QUEUES.find(each => each === row.queue)
+    return queue === undefined || row.pr !== null || row.head !== null ? [] : [{ task_key: row.task_key, queue, card_id: row.card_id, pr: null, head: null }]
+  })
+}
+
+function withdrawEarlierAdmissions(db: DatabaseSync, ts: string): string[] {
+  return unfinishedTasksOfAGeneration(db)
+    .filter(row => ofAnEarlierAdmission(db, row.card_id, identityOfRow(row).generation) && withdrawTask(db, ts, identityOfRow(row), STALE_ADMISSION))
+    .map(row => row.task_key)
+}
+
 export function deriveQueues(db: DatabaseSync, ts: string, sources: readonly QueueSource[], mayRequeue: MayRequeue): Derived {
   const derived: Derived = { queued: [], superseded: [] }
+  withdrawEarlierAdmissions(db, ts)
   for (const source of sources) {
     for (const row of source.requeue?.(db, ts) ?? []) {
       if (requeueTask(db, ts, row, mayRequeue))
