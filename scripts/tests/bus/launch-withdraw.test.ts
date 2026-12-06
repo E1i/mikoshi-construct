@@ -1,18 +1,22 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { Lease } from '../../core/lease.js'
 import type { QueuedTask, QueueSource, RequeueRow } from '../../core/queue.js'
+import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, TASK_REQUEUED, TASK_WITHDRAWN } from '../../core/events.js'
-import { failTask, leaseQueued } from '../../core/lease.js'
-import { appendedAndReduced, deriveQueues, FAILURES_TO_STOP, keyOf, QUEUE_ACTOR, QUEUED, queueTask, queueTaskWithin, STALE_ADMISSION, STOPPED, WITHDRAWN, withdrawTask } from '../../core/queue.js'
+import { CARD_ADMITTED, CARD_STARTED, POLICY_DENIED, TASK_REQUEUED, TASK_WITHDRAWN } from '../../core/events.js'
+import { failTask, leaseNext, leaseQueued } from '../../core/lease.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { appendedAndReduced, deriveQueues, FAILURES_TO_STOP, keyOf, QUEUE_ACTOR, QUEUED, queueTask, queueTaskWithin, replacingAdmission, STALE_ADMISSION, STOPPED, WITHDRAWN, withdrawTask } from '../../core/queue.js'
+import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { runWithdrawLegacy } from '../../nodes/launch/launch-root.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { eventCount, eventsOf, taskState } from './merge-bench.js'
+import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
 
 const TS = '2026-10-19T09:00:00.000Z'
 const roots: string[] = []
@@ -174,6 +178,114 @@ describe('a re-admit withdraws the tasks of the earlier admit generation', () =>
     deriveQueues(db, TS, [], anyRequeue)
 
     expect(stateOf(db, task)).toBe(WITHDRAWN)
+    db.close()
+  })
+})
+
+class ReadmittingStarter implements CardStarter {
+  starts: QueuedCard[] = []
+  stops = 0
+  constructor(private readonly during: () => void = () => {}) {}
+
+  start(card: QueuedCard): CardStart {
+    this.starts.push(card)
+    this.during()
+    return { kind: 'started', card: { session: 's', worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }
+  }
+
+  stop(): void {
+    this.stops++
+  }
+}
+
+function launchOfAnEarlierAdmission(readmitBefore: boolean) {
+  const bench = mergeBench()
+  try {
+    const now = (): string => bench.clock.now().toISOString()
+    const readmit = (): void => {
+      appendEvent(bench.db, { ts: now(), type: CARD_ADMITTED, actor: QUEUE_ACTOR, cardId: READMITTED_CARD, pr: null, head: null, dedupeKey: SECOND_ADMISSION, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-2' }, legacy: false })
+    }
+    appendEvent(bench.db, { ts: now(), type: CARD_ADMITTED, actor: QUEUE_ACTOR, cardId: READMITTED_CARD, pr: null, head: null, dedupeKey: FIRST_ADMISSION, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1' }, legacy: false })
+    bench.tick()
+    const lease: Lease = leaseNext(bench.db, pullRequests(bench.db), now(), 'launch', 'worker:launch:w')!
+    if (readmitBefore)
+      readmit()
+    const starter = new ReadmittingStarter(readmitBefore ? undefined : readmit)
+    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1024 ** 3, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const outcome = executor.launch(lease)
+    return {
+      lease,
+      outcome,
+      starter,
+      task: taskState(bench.db, keyOf(launchOf('admission-1'))),
+      started: eventsOf(bench.db, CARD_STARTED),
+      denials: eventsOf(bench.db, POLICY_DENIED),
+    }
+  }
+  finally {
+    bench.close()
+  }
+}
+
+describe('the launch executor and a lease of an earlier admit generation', () => {
+  it('a leased launch task whose admission a re-admit replaced is withdrawn with stale_admission and starts nothing', () => {
+    const run = launchOfAnEarlierAdmission(true)
+
+    expect(run.lease.taskKey).toBe(keyOf(launchOf('admission-1')))
+    expect(run.outcome).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: STALE_ADMISSION } })
+    expect(run.starter.starts).toEqual([])
+    expect(run.started).toEqual([])
+    expect(run.task.state).toBe(WITHDRAWN)
+    expect(run.denials).toMatchObject([{ command: 'launch', kind: 'technical', reason: STALE_ADMISSION }])
+  })
+
+  it('a re-admit landing while the session starts fences the start: no card.started, and the started session is stopped', () => {
+    const run = launchOfAnEarlierAdmission(false)
+
+    expect(run.starter.starts).toHaveLength(1)
+    expect(run.outcome).toEqual({ kind: 'fenced', taskKey: run.lease.taskKey })
+    expect(run.started).toEqual([])
+    expect(run.starter.stops).toBe(1)
+  })
+})
+
+function admittedBus(...admissions: readonly (readonly [string, Record<string, unknown>?])[]): DatabaseSync {
+  const db = openBus(busFile())
+  for (const [dedupeKey, payload = {}] of admissions)
+    admit(db, dedupeKey, payload)
+  return db
+}
+
+describe('the replacing admission of a task generation', () => {
+  it('a task of an earlier admission is replaced by the latest one, a decision suffix included', () => {
+    const db = admittedBus([FIRST_ADMISSION], [SECOND_ADMISSION])
+    expect(replacingAdmission(db, READMITTED_CARD, FIRST_ADMISSION)).toBe(SECOND_ADMISSION)
+    expect(replacingAdmission(db, READMITTED_CARD, `${FIRST_ADMISSION}:decision-7`)).toBe(SECOND_ADMISSION)
+    db.close()
+  })
+
+  it('the task of the current admission is not replaced', () => {
+    const twice = admittedBus([FIRST_ADMISSION], [SECOND_ADMISSION])
+    expect(replacingAdmission(twice, READMITTED_CARD, SECOND_ADMISSION)).toBeNull()
+    twice.close()
+    const once = admittedBus([FIRST_ADMISSION])
+    expect(replacingAdmission(once, READMITTED_CARD, FIRST_ADMISSION)).toBeNull()
+    once.close()
+  })
+
+  it('a task of no recorded admission, or with no generation, is not judged by admission', () => {
+    const db = admittedBus([FIRST_ADMISSION], [SECOND_ADMISSION])
+    expect(replacingAdmission(db, READMITTED_CARD, 'decision-9')).toBeNull()
+    expect(replacingAdmission(db, READMITTED_CARD, undefined)).toBeNull()
+    db.close()
+    const none = admittedBus()
+    expect(replacingAdmission(none, READMITTED_CARD, FIRST_ADMISSION)).toBeNull()
+    none.close()
+  })
+
+  it('an admission named in the payload wins over the dedupe key of its event', () => {
+    const db = admittedBus([FIRST_ADMISSION, { admission: 'admission-2326-80b41c376e5b' }], [SECOND_ADMISSION, { admission: 'admission-2326-9e4696a27c74' }])
+    expect(replacingAdmission(db, READMITTED_CARD, 'admission-2326-80b41c376e5b')).toBe('admission-2326-9e4696a27c74')
     db.close()
   })
 })
