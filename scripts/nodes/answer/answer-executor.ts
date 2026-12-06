@@ -40,6 +40,7 @@ import { CONCEPT_WIDENING_REASON } from './concept-scope.js'
 import { ratchetRefusal, ratchetRowsAskedToGrow, refusalRepeatedLine, REFUSED_GROWTH_REPEATED, refusedAgain } from './derived-refusal.js'
 import { AnswerOutcomes, AnswerPublishing, AnswerSources, leftNoNewHead, localHead, OwnerQuestions, pendingPathsOf, strandedAnswerOf, treeDirtyOf, treeMergeOf } from './duties/index.js'
 import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, WitnessUnselected } from './duties/tree.js'
+import { outsideTouchesStopOf, questionWidenOf } from './twin-widen.js'
 
 export interface HoldingCardTransitions extends CardTransitions {
   busOf: (db: DatabaseSync) => HoldBus
@@ -128,7 +129,7 @@ function ownersEvenUnderTheDecision(paths: readonly string[]): string | undefine
 }
 
 export function scopeWideningAsked(question: string, scope: AdmittedScope | null, underAShard: boolean): string[] {
-  return !underAShard || scope === null || !ASKS_ABOUT_THE_SCOPE.test(question) ? [] : pathsOutside(scope.touches, scope.creates, pathsIn(question)).filter(file => !isRegisteredDerived(file))
+  return !underAShard || scope === null || !ASKS_ABOUT_THE_SCOPE.test(question) ? [] : questionWidenOf(scope, pathsIn(question)).uncovered
 }
 
 export function questionAskedTwiceLine(cardId: number, question: string): string {
@@ -319,8 +320,7 @@ export class AnswerExecutor {
         if (ownerPath !== undefined)
           return this.outcomes.ownersStop(lease, `${ownerPath} is an owner path: ${source.detail}`)
         const scope = admittedScopeOf(this.parts.db, lease.cardId)
-        const sources = source.widen.paths.filter(file => !isRegisteredDerived(file))
-        const uncovered = scope === null ? sources : pathsOutside(scope.touches, scope.creates, sources)
+        const { uncovered, widened: sources } = questionWidenOf(scope, source.widen.paths)
         if (scope === null || uncovered.length > 0)
           return this.outcomes.stopped(lease, QUESTION_AGENT, `${uncovered.join(', ')} not in the touches or creates the card was admitted with: ${source.detail}`, { widen: uncovered })
         if (sources.length > 0) {
@@ -409,11 +409,11 @@ export class AnswerExecutor {
     const stop = this.sessionStop(lease, widened, card, answered)
     if (stop?.code !== OUTSIDE_TOUCHES)
       return null
-    const sources = stop.paths.filter(file => !isRegisteredDerived(file))
-    if (sources.length === 0)
-      return this.twinOnlyStop(lease, stop.paths, `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on the derived ${stop.paths.join(', ')}, outside the touches: ${stop.blocker}`, widened, card)
-    const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${sources.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${stop.blocker}`
-    return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { code: OUTSIDE_TOUCHES, blocker: stop.blocker, paths: sources, widen: sources }, widened === null ? [] : [widened.event])
+    const outside = outsideTouchesStopOf(stop.paths)
+    if (outside.kind === 'regenerate')
+      return this.twinOnlyStop(lease, outside.twins, `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on the derived ${outside.twins.join(', ')}, outside the touches: ${stop.blocker}`, widened, card)
+    const detail = `card #${lease.cardId} answer session ${answered.session} stopped at the context warn on ${outside.paths.join(', ')}, outside the touches the card was admitted with; no answer restart is spent and the card waits for intake to widen its touches: ${stop.blocker}`
+    return this.outcomes.stopped(lease, QUESTION_AGENT, detail, { code: OUTSIDE_TOUCHES, blocker: stop.blocker, paths: outside.paths, widen: outside.paths }, widened === null ? [] : [widened.event])
   }
 
   private twinOnlyStop(lease: Lease, twins: readonly string[], refusal: string, widened: Widened | null, card: CardSession): AnswerOutcome {
