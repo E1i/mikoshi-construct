@@ -91,6 +91,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     'src/commands/sync/**',
     'src/commands/graph.ts',
     'src/commands/init.ts',
+    'src/commands/limit.ts',
     'src/commands/soulkill.ts',
     'src/commands/mutate/index.ts',
     'src/failure.ts',

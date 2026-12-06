@@ -296,6 +296,19 @@
     "jack-out": {
       "aliasOf": "detach"
     },
+    "limit": {
+      "flags": {
+        "johnny": {
+          "type": "boolean"
+        },
+        "plain": {
+          "type": "boolean"
+        },
+        "quiet": {
+          "type": "string"
+        }
+      }
+    },
     "mutate apply": {
       "flags": {
         "dir": {
@@ -2885,6 +2898,7 @@
     "graph": 1,
     "init": 1,
     "intake": 1,
+    "limit": 1,
     "mutate apply": 1,
     "mutate judge": 1,
     "run-record": 1,

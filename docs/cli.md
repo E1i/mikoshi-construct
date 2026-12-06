@@ -1136,6 +1136,25 @@ identity, even when it relays the owner's chat words.
 Exit `0` when the file was written; `1` when it ran in a window or card session, or the write failed; `2`
 when no words were given. On a refusal and on `2` nothing is written.
 
+## construct limit
+
+The machine-wide limits every bus on this machine reads, kept in `limit.json` in the machine directory
+(`~/.construct/machine`, or the directory `CONSTRUCT_MACHINE_DIR` names). The one limit it writes so far is
+`quiet`: `--quiet on` writes `"quiet": true`, `--quiet off` writes `"quiet": false`, and every other
+field already in the file (`sessions`, `loadPerCore`, `workers`) is kept as it was. A file with no
+`quiet`, or no file at all, reads as `false`. The window's wake filter is what reads the flag.
+
+```bash
+construct limit --quiet on
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `--quiet <on\|off>` | — | Write `quiet` into `limit.json`: `true` for `on`, `false` for `off`. |
+
+Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is missing or is
+neither `on` nor `off`, and nothing is written.
+
 ## pnpm owner:answer
 
 The owner's answer to one open wait, in this repository: `pnpm owner:answer <Q<N>|#<card>> "<words>"`.
