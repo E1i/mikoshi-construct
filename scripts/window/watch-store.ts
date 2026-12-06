@@ -1,7 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import { openDatabase } from '../core/sqlite.js'
+import { ARRAYS_TOO, objectOrEmpty } from '../core/stored.js'
 import { alive } from '../supervisor/bg.js'
 import { WatchRefusal } from './watch-refusal.js'
 
@@ -183,4 +184,71 @@ export class OnceStore {
       rmSync(ownerFile(this.file), { force: true })
     this.db.close()
   }
+}
+
+export interface WokenSignal { kind: string, subject: string, facts: string }
+
+export interface WokenStall { cardId: number, lastEventId: number }
+
+export function legacyCursor(file: string): string | undefined {
+  return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+}
+
+export function signalIdentity(signal: Pick<WokenSignal, 'kind' | 'subject'>): string {
+  return `${signal.kind} · ${signal.subject}`
+}
+
+export function withWokenSignals(woken: ReadonlyMap<string, string>, signals: readonly WokenSignal[]): Map<string, string> {
+  return new Map([...woken, ...signals.map(signal => [signalIdentity(signal), signal.facts] as const)])
+}
+
+export function parseWokenStalls(text: string): Map<number, number> | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+      return undefined
+    const entries = Object.entries(parsed as Record<string, unknown>)
+    if (!entries.every(([card, id]) => /^[1-9]\d*$/.test(card) && Number.isSafeInteger(id) && (id as number) > 0))
+      return undefined
+    return new Map(entries.map(([card, id]) => [Number(card), id as number]))
+  }
+  catch {
+    return undefined
+  }
+}
+
+export function readWokenStalls(file: string): Map<number, number> {
+  if (!existsSync(file))
+    return new Map()
+  const text = readFileSync(file, 'utf8')
+  const woken = parseWokenStalls(text)
+  if (woken === undefined)
+    throw new WatchRefusal(`miko:watch: ${file} is not {"<card>": <last event id it woke on>}: ${JSON.stringify(text.slice(0, 200))}`)
+  return woken
+}
+
+export function withWoken(woken: ReadonlyMap<number, number>, stalls: readonly WokenStall[]): Map<number, number> {
+  const next = new Map(woken)
+  for (const stall of stalls)
+    next.set(stall.cardId, Math.max(next.get(stall.cardId) ?? 0, stall.lastEventId))
+  return next
+}
+
+function writeWhole(file: string, value: unknown): void {
+  const draft = `${file}.draft`
+  writeFileSync(draft, `${JSON.stringify(value)}\n`)
+  renameSync(draft, file)
+}
+
+export function rememberStalls(file: string, stalls: readonly WokenStall[]): void {
+  writeWhole(file, Object.fromEntries([...withWoken(readWokenStalls(file), stalls)].sort((a, b) => a[0] - b[0])))
+}
+
+export function readWokenSignals(file: string): Map<string, string> {
+  const woken = existsSync(file) ? Object.entries(objectOrEmpty(readFileSync(file, 'utf8'), ARRAYS_TOO)) : []
+  return new Map(woken.filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+}
+
+export function rememberSignals(file: string, signals: readonly WokenSignal[]): void {
+  writeWhole(file, Object.fromEntries(withWokenSignals(readWokenSignals(file), signals)))
 }
