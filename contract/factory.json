@@ -2410,6 +2410,7 @@
           "scripts/supervisor/session-view.ts",
           "scripts/supervisor/start.ts",
           "scripts/supervisor/supervisor.ts",
+          "scripts/window/bus-copy.ts",
           "scripts/window/card-measure.ts",
           "scripts/window/compact-start.ts",
           "scripts/window/exit.ts",
@@ -2497,7 +2498,8 @@
         "namedIn": [
           "scripts/cli/board-page/bench.ts",
           "scripts/core/bus-path.ts",
-          "scripts/supervisor/supervisor.ts"
+          "scripts/supervisor/supervisor.ts",
+          "scripts/window/bus-copy.ts"
         ],
         "owner": "scripts/core/bus-path.ts",
         "source": "owner",

@@ -170,6 +170,10 @@ accepted takeover appends `card.held` and `card.takeover`, both by the window an
 denies the card as held. The window makes the minimal change in the tree by hand, and `pnpm bus:request release --card <N>`
 ends the takeover and queues again each answer task the hold withdrew. A hold, a takeover included, keeps launch, answer, merge, continuations and restarts until its `card.released`.
 
+A card's dead end no window-recipes row names is diagnosed by a `scan` agent on a copy of the bus, not in the
+window: it runs `pnpm bus:copy <dir>`, a copy of `bus.snapshot.db`, never `bus.db`, and returns only the cause and
+the move; the window runs the move.
+
 `pnpm bus:request drop --card <N> --reason <text>` appends `card.dropped` by the window, with the reason, for a card the bus knows that has no admitted body and has not ended; a card with a body keeps the `pnpm intake --move` route.
 
 `pnpm doctor:factory`

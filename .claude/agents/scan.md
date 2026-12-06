@@ -9,3 +9,6 @@ The first line of your final report is exactly `[scan:<task>]`, with the task na
 
 You read; you write nothing anywhere except scratch files outside the repository. Each fact you return names what produced
 it: the file and line, the command and its output, or the documentation page.
+
+A card's dead end is read on a copy of the bus, never on the live one: `pnpm bus:copy <your scratch dir>` puts
+a copy of `bus.snapshot.db` there as `bus.copy.db`, and you query that file. Return the cause and the move the window runs, not the trail.

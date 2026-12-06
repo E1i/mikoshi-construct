@@ -54,12 +54,12 @@ the cards is `pnpm board --json --live`, never the whole `pnpm board --json`.
 
 - тупик карты — сначала навык window-recipes
 - Before a question about the state of work, or while any Ghost is running, read [window.md § Status and the board, lines 5–35](window.md#status-and-the-board).
-- Before committing, opening or merging a pull request, cutting a branch or writing a changeset, read [window.md § Pull requests and branches, lines 265–297](window.md#pull-requests-and-branches).
-- Before a merge to `main` while a version pull request is open, read [window.md § The version pull request lock, lines 298–307](window.md#the-version-pull-request-lock).
-- Before taking new work after a finished step, read [window.md § The boundary, lines 36–182](window.md#the-boundary).
-- Before launching a role, or after a pull that touches `.claude/agents/**`, read [window.md § Role definitions are read when a session starts, lines 319–331](window.md#role-definitions-are-read-when-a-session-starts).
-- Before choosing the contour of a task, read [window.md § Choosing the contour: cheap path or ladder path, lines 332–413](window.md#choosing-the-contour-cheap-path-or-ladder-path).
-- Before launching a Ghost, approving a brief or naming a task, read [window.md § Ghosts, lines 414–551](window.md#ghosts).
-- Before publishing a release note, a changeset, a README line or a record, read [window.md § Published claims, lines 308–318](window.md#published-claims).
-- Before giving a verdict on a run, read [window.md § Giving the verdict, lines 562–581](window.md#giving-the-verdict).
-- Before mutating, or briefing a subagent that mutates, read [window.md § Mutations, lines 552–561](window.md#mutations).
+- Before committing, opening or merging a pull request, cutting a branch or writing a changeset, read [window.md § Pull requests and branches, lines 269–301](window.md#pull-requests-and-branches).
+- Before a merge to `main` while a version pull request is open, read [window.md § The version pull request lock, lines 302–311](window.md#the-version-pull-request-lock).
+- Before taking new work after a finished step, read [window.md § The boundary, lines 36–186](window.md#the-boundary).
+- Before launching a role, or after a pull that touches `.claude/agents/**`, read [window.md § Role definitions are read when a session starts, lines 323–335](window.md#role-definitions-are-read-when-a-session-starts).
+- Before choosing the contour of a task, read [window.md § Choosing the contour: cheap path or ladder path, lines 336–417](window.md#choosing-the-contour-cheap-path-or-ladder-path).
+- Before launching a Ghost, approving a brief or naming a task, read [window.md § Ghosts, lines 418–555](window.md#ghosts).
+- Before publishing a release note, a changeset, a README line or a record, read [window.md § Published claims, lines 312–322](window.md#published-claims).
+- Before giving a verdict on a run, read [window.md § Giving the verdict, lines 566–585](window.md#giving-the-verdict).
+- Before mutating, or briefing a subagent that mutates, read [window.md § Mutations, lines 556–565](window.md#mutations).
