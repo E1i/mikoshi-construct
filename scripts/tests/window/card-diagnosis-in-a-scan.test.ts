@@ -37,19 +37,18 @@ afterEach(() => {
 describe('a card\'s dead end is read by a scan agent on a copy of the bus, and the window gets only the cause and the move', () => {
   it('the window procedure for a card with no launch line routes the diagnosis to a scan agent on a bus copy', () => {
     const window = read('architecture/window.md')
-    expect(window).toContain('is diagnosed\nby a `scan` agent on a copy of the bus, not in the window')
-    expect(window).toContain(`The scan agent runs \`${BUS_COPY_RUN}\``)
-    expect(window).toContain('returns only the cause and the move; the window runs the move')
-    expect(read('architecture/window-core.md')).toContain('A card\'s dead end with no recipe line is a `scan` agent\'s on `pnpm bus:copy`')
+    expect(window).toContain('is diagnosed by a `scan` agent on a copy of the bus, not in the\nwindow')
+    expect(window).toContain(`it runs \`${BUS_COPY_RUN}\`, a copy of \`bus.snapshot.db\`, never \`bus.db\``)
+    expect(window).toContain('returns only the cause and\nthe move; the window runs the move')
 
     const rows = recipeRowsWithoutALine()
     expect(rows, 'window-recipes has a row for a dead end no other row names').toHaveLength(1)
     const cells = rows[0]!.split('|').map(cell => cell.trim()).filter(Boolean)
-    expect(cells.at(-1)).toBe('scan')
-    expect(cells.at(-2)).toContain('pnpm bus:copy')
+    expect(cells.at(-1)).toBe('window')
+    expect(cells.at(-2)).toContain(`hands the card to a scan agent, which runs \`${BUS_COPY_RUN}\``)
 
     expect(read('.claude/agents/scan.md')).toContain('pnpm bus:copy')
-    const allowed = (JSON.parse(read('.claude/settings.json')) as { permissions?: { allow?: string[] } }).permissions?.allow ?? []
+    const allowed = (JSON.parse(read('contract/factory-permissions.json')) as { allow?: string[] }).allow ?? []
     expect(allowed).toContain('Bash(pnpm bus:copy:*)')
     expect((JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts['bus:copy']).toMatch(/ scripts\/window\/bus-copy\.ts$/)
   })
@@ -100,7 +99,7 @@ describe('a card\'s dead end is read by a scan agent on a copy of the bus, and t
     expect(readFileSync(snapshot, 'utf8')).toBe(SNAPSHOT_BYTES)
   })
 
-  it('the command prints the copy\'s path and exits 0, a refusal exits 1, and a call without one directory prints the usage and exits 2', () => {
+  it('the command prints the copy\'s path and exits 0, a refusal exits 1, and a call without one directory prints the usage and exits 2, and --help prints it and exits 0', () => {
     const { busPath, snapshot } = busHome()
     const lines: string[] = []
     const write = (line: string): void => {
@@ -109,7 +108,9 @@ describe('a card\'s dead end is read by a scan agent on a copy of the bus, and t
 
     expect(runBusCopy([], busPath, write)).toBe(2)
     expect(runBusCopy(['a', 'b'], busPath, write)).toBe(2)
-    expect(lines).toEqual([BUS_COPY_USAGE, BUS_COPY_USAGE])
+    expect(runBusCopy(['--dir'], busPath, write)).toBe(2)
+    expect(runBusCopy(['--help'], busPath, write)).toBe(0)
+    expect(lines).toEqual([BUS_COPY_USAGE, BUS_COPY_USAGE, BUS_COPY_USAGE, BUS_COPY_USAGE])
 
     const agent = tempDir()
     expect(runBusCopy([agent], busPath, write)).toBe(1)

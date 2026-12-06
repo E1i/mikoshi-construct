@@ -28,7 +28,11 @@ export function copyBusSnapshot(busPath: string, dir: string): BusCopy {
 
 export function runBusCopy(args: readonly string[], busPath: string, write: (line: string) => void): number {
   const [dir, ...rest] = args.filter(arg => arg !== '--')
-  if (dir === undefined || dir === '' || rest.length > 0) {
+  if (dir === '--help' || dir === '-h') {
+    write(BUS_COPY_USAGE)
+    return 0
+  }
+  if (dir === undefined || dir === '' || dir.startsWith('-') || rest.length > 0) {
     write(BUS_COPY_USAGE)
     return 2
   }

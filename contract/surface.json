@@ -1817,7 +1817,9 @@
         "scripts/window/bus-copy.ts"
       ],
       "exits": [],
-      "flags": [],
+      "flags": [
+        "help"
+      ],
       "json": false,
       "unknownFlag": "not read"
     },
