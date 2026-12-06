@@ -156,6 +156,8 @@ describe('the session a window tree.cut opens ends when the window pushes', () =
     expect(sweep(at)).toHaveLength(1)
     expect(sweep(at)).toEqual([])
     expect(endsOf(at)).toHaveLength(1)
+    expect(eventsOf(at.made.db, CARD_STOPPED)).toEqual([])
+    expect(eventsOf(at.made.db, CARD_ADMITTED)).toHaveLength(1)
   })
 })
 
@@ -167,6 +169,12 @@ describe('a session nobody drives is ended by the bus after its round time', () 
     expect(sweep(at, claudeIn('/Users/someone/projects/repo'))).toEqual([expect.stringContaining(`no live process runs in its tree ${TREE}`)])
     expect(endsOf(at)).toEqual([expect.objectContaining({ actor: STALLED_ACTOR, head: null, stopped: false })])
     expect(context(at).routeOf(CARD)).toBeNull()
+    expect(eventsOf(at.made.db, CARD_STOPPED)).toEqual([expect.objectContaining({ reason: 'fault', detail: expect.stringContaining(TREE) })])
+    expect(eventsOf(at.made.db, CARD_ADMITTED).at(-1)).toEqual(expect.objectContaining({ lane: 'lane-1', admission: expect.stringContaining('undriven-session:') }))
+    at.made.clock.advance(UNDRIVEN_AFTER_MS)
+    expect(sweep(at, claudeIn('/Users/someone/projects/repo'))).toEqual([])
+    expect(eventsOf(at.made.db, CARD_STOPPED)).toHaveLength(1)
+    expect(eventsOf(at.made.db, CARD_ADMITTED)).toHaveLength(2)
   })
 
   it('a live session is not ended', () => {

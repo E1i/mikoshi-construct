@@ -3,14 +3,16 @@ import type { BusEvent } from '../core/db.js'
 import type { BudgetLine } from '../core/eddies.js'
 import type { EventRow } from '../core/events-query.js'
 import type { CardTransitions, Lease } from '../core/lease.js'
+import type { CardEventsQuery } from '../nodes/launch/fenced-session.js'
 import type { GitRunner } from '../ports/git.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ActionOf, LeasedRound, UnendedStart } from './expected-time.js'
 import type { LeaseBeat } from './heartbeat.js'
 import type { LifeOf, SessionLife } from './recorded-worker.js'
+import type { SessionEndKind } from './undriven-stop.js'
 import path from 'node:path'
 import process from 'node:process'
-import { appendEvent } from '../core/db.js'
+import { appendEvent, inTransaction } from '../core/db.js'
 import { spendStopOf } from '../core/eddies.js'
 import { messageOf } from '../core/errors.js'
 import { EITHER_JOURNAL, events } from '../core/events-query.js'
@@ -26,6 +28,7 @@ import { beatsOfLease, heartbeatsOfLease } from './heartbeat.js'
 import { minutesSince, withinReviewRound } from './review-round.js'
 import { transcriptActionIn } from './session-view.js'
 import { signal } from './signal-sent.js'
+import { undrivenStop } from './undriven-stop.js'
 
 export const STALLED_AFTER_MS = 30 * 60_000
 export const REVIEW_STALLED_AFTER_MS = 8 * 60_000
@@ -104,6 +107,7 @@ interface SessionEnd {
   pr: number | null
   head: string | null
   detail: string
+  kind: SessionEndKind
 }
 
 function unliveReview(session: string | null, life: SessionLife): string {
@@ -144,10 +148,10 @@ export class UndrivenSessions {
     const named = `the session started at event ${start.id}`
     const push = firstPushAfter(this.db, start)
     if (push !== null)
-      return { pr: push.pr, head: push.head, detail: `${named} pushed ${push.head}${push.pr === null ? '' : ` to PR #${push.pr}`}, over its base ${start.base ?? 'not recorded'}, so the bus records its end` }
+      return { pr: push.pr, head: push.head, kind: 'pushed', detail: `${named} pushed ${push.head}${push.pr === null ? '' : ` to PR #${push.pr}`}, over its base ${start.base ?? 'not recorded'}, so the bus records its end` }
     const release = firstReleaseAfter(this.db, start)
     if (release !== null)
-      return { pr: null, head: null, detail: `${named} was released at event ${release}, so the bus records its end` }
+      return { pr: null, head: null, kind: 'released', detail: `${named} was released at event ${release}, so the bus records its end` }
     return this.undriven(start, named, nowMs)
   }
 
@@ -155,11 +159,23 @@ export class UndrivenSessions {
     const minutes = Math.floor((nowMs - Date.parse(start.ts)) / 60_000)
     if (start.worktree === null || nowMs - Date.parse(start.ts) < this.roundMs || treeLives(this.trees, start.worktree) !== false)
       return null
-    return { pr: null, head: null, detail: `${named} ran ${minutes} min, past its round time of ${Math.floor(this.roundMs / 60_000)} min, and no live process runs in its tree ${start.worktree}, so the bus records its end` }
+    return { pr: null, head: null, kind: 'undriven', detail: `${named} ran ${minutes} min, past its round time of ${Math.floor(this.roundMs / 60_000)} min, and no live process runs in its tree ${start.worktree}, so the bus records its end` }
   }
 
   private record(start: UnendedStart, end: SessionEnd, nowMs: number): boolean {
-    return appendEvent(this.db, { ts: new Date(nowMs).toISOString(), type: CARD_SESSION_ENDED, actor: STALLED_ACTOR, cardId: start.card_id, pr: end.pr, head: end.head, dedupeKey: `${CARD_SESSION_ENDED}:${UNDRIVEN_MARK}:${start.id}`, payload: { session: start.session, stopped: false, detail: end.detail }, legacy: false })
+    const ts = new Date(nowMs).toISOString()
+    return inTransaction(this.db, () => {
+      const ended = appendEvent(this.db, { ts, type: CARD_SESSION_ENDED, actor: STALLED_ACTOR, cardId: start.card_id, pr: end.pr, head: end.head, dedupeKey: `${CARD_SESSION_ENDED}:${UNDRIVEN_MARK}:${start.id}`, payload: { session: start.session, stopped: false, detail: end.detail }, legacy: false })
+      if (ended)
+        this.stopUndriven(start, end.kind, ts)
+      return ended
+    })
+  }
+
+  private stopUndriven(start: UnendedStart, kind: SessionEndKind, ts: string): void {
+    const reader = { events: (query: CardEventsQuery) => events(this.db, query) }
+    for (const event of undrivenStop(reader, { ts, actor: STALLED_ACTOR, cardId: start.card_id, startId: start.id, kind, tree: start.worktree }))
+      appendEvent(this.db, event)
   }
 }
 
