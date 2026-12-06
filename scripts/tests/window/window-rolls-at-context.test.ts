@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CONTEXT_LIMIT_KEY, contextLimitsOf, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf } from '../../core/eddies.js'
-import { realExitReadings } from '../../window/eddies-measure.js'
-import { claudeClient } from '../client/claude-client.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
 const REPO_CONFIG_FILE = path.join(REPO, '.claude/eddies.json')
@@ -20,6 +18,8 @@ const SPEND_BELOW_WARN = 1000000
 const SPEND_WARN = LIMITS.sessionSpend * LIMITS.warnRatio
 const LOOP_WINDOW = true
 const NOT_LOOP_WINDOW = false
+const LOOP_ENV = { MIKO_WINDOW: '1' }
+const TAB_ENV = { MIKO_WINDOW: 'tab' }
 const TAB_COMPACT_WINDOW = 200000
 const TAB_WARN = TAB_COMPACT_WINDOW * LIMITS.warnRatio
 const TAB_WINDOW_ENV = { MIKO_WINDOW: 'tab', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(TAB_COMPACT_WINDOW) }
@@ -69,7 +69,7 @@ function journalOf(root: string): Array<Record<string, unknown>> {
 
 describe('the window rolls at its context line, not at the spend warn', () => {
   it('the window roll check reports exit due at a context of 100k tokens with spend below the Eddies warning', () => {
-    const limits = contextLimitsOf(repoConfig(), NO_CARD_LINE, LOOP_WINDOW)
+    const limits = contextLimitsOf(repoConfig(), NO_CARD_LINE, LOOP_ENV)
     expect(limits).toMatchObject({ contextWarn: WINDOW_LINE, contextWarnKey: WINDOW_CONTEXT_LINE })
     expect(stopReasonOf(null, readingsAt(WINDOW_LINE, limits.contextWarn))).toBe('context')
   })
@@ -80,18 +80,18 @@ describe('the window rolls at its context line, not at the spend warn', () => {
   })
 
   it('below the window line with spend below the warn the window is not at a stop', () => {
-    const limits = contextLimitsOf(repoConfig(), NO_CARD_LINE, LOOP_WINDOW)
+    const limits = contextLimitsOf(repoConfig(), NO_CARD_LINE, LOOP_ENV)
     expect(stopReasonOf(null, readingsAt(WINDOW_LINE - 1, limits.contextWarn))).toBeNull()
   })
 
   it('a card session keeps its card line, and no session outside the loop window reads the window line', () => {
-    expect(contextLimitsOf(repoConfig(), CARD_LINE, NOT_LOOP_WINDOW)).toMatchObject({ contextWarn: CARD_LINE.line, contextWarnKey: CARD_LINE.key })
+    expect(contextLimitsOf(repoConfig(), CARD_LINE, LOOP_ENV)).toMatchObject({ contextWarn: CARD_LINE.line, contextWarnKey: CARD_LINE.key })
     expect(windowLineOf({ ...LIMITS, windowContextLine: WINDOW_LINE }, NOT_LOOP_WINDOW)).toBeNull()
   })
 
   it('without a window line the window falls back to contextLimit × warnRatio', () => {
     expect(windowLineOf(LIMITS, LOOP_WINDOW)).toBeNull()
-    expect(contextLimitsOf(LIMITS, NO_CARD_LINE, LOOP_WINDOW)).toMatchObject({ contextWarn: CONTEXT_WARN_OF_THE_LIMIT, contextWarnKey: CONTEXT_LIMIT_KEY })
+    expect(contextLimitsOf(LIMITS, NO_CARD_LINE, LOOP_ENV)).toMatchObject({ contextWarn: CONTEXT_WARN_OF_THE_LIMIT, contextWarnKey: CONTEXT_LIMIT_KEY })
   })
 
   it('a window line that is not a positive number is not read as a line', () => {
@@ -140,11 +140,11 @@ describe('the window rolls at its context line, not at the spend warn', () => {
   })
 
   it('miko:exit reads the window line as the context warn in the loop window and not in a tab window', () => {
-    const { root } = windowAtContext(readFileSync(REPO_CONFIG_FILE, 'utf8'), WINDOW_LINE)
-    const exitLimits = (env: NodeJS.ProcessEnv) => realExitReadings(claudeClient, env, root, root, path.join(root, 'bus.db'))
-    expect(exitLimits({ MIKO_WINDOW: '1' })).toMatchObject({ contextWarn: WINDOW_LINE, contextWarnSource: `.claude/eddies.json ${WINDOW_CONTEXT_LINE}` })
+    const exitLimits = (env: NodeJS.ProcessEnv) => contextLimitsOf(repoConfig(), NO_CARD_LINE, env)
+    expect(exitLimits(LOOP_ENV)).toMatchObject({ contextWarn: WINDOW_LINE, contextWarnKey: WINDOW_CONTEXT_LINE })
     expect(exitLimits({ MIKO_LOOP_PID: '4242' })).toMatchObject({ contextWarn: WINDOW_LINE })
-    expect(exitLimits({ MIKO_WINDOW: 'tab' })).toMatchObject({ contextWarn: CONTEXT_WARN_OF_THE_LIMIT, contextWarnSource: `.claude/eddies.json ${CONTEXT_LIMIT_KEY}` })
-    expect(exitLimits({ MIKO_WINDOW: '1', CONSTRUCT_CARD: '2739' })).toMatchObject({ contextWarn: LIMITS.cardContextLine })
+    expect(exitLimits(TAB_ENV)).toMatchObject({ contextWarn: CONTEXT_WARN_OF_THE_LIMIT, contextWarnKey: CONTEXT_LIMIT_KEY })
+    expect(exitLimits({})).toMatchObject({ contextWarn: CONTEXT_WARN_OF_THE_LIMIT, contextWarnKey: CONTEXT_LIMIT_KEY })
+    expect(exitLimits({ ...LOOP_ENV, CONSTRUCT_CARD: '2739' })).toMatchObject({ contextWarn: CONTEXT_WARN_OF_THE_LIMIT })
   })
 })

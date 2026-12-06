@@ -9,7 +9,7 @@ import { eventsSince } from '../core/events-query.js'
 import { openDatabase } from '../core/sqlite.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn, findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/adapter.js'
 import { GAUGE_UNREAD } from '../ports/client/contract.js'
-import { CARD_SIZE_VARIABLE, CARD_VARIABLE, windowModeOf } from '../ports/session.js'
+import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../ports/session.js'
 
 export type { Reading } from '../core/eddies.js'
 export { stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE }
@@ -27,7 +27,6 @@ const BUDGET_WARN_EVENT = 'budget-warn'
 const SESSION_CONTEXT_LEVEL = 'session-context'
 const JOURNAL_VERSION = 1
 const PLAIN_ID = /^[\w-]{1,128}$/
-const LOOP_WINDOW = 'loop'
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 
 export const GAUGES_UNREAD = GAUGE_UNREAD
@@ -145,7 +144,7 @@ function limitsOf(root: string, env: NodeJS.ProcessEnv): { contextWarn: Reading<
   const config = eddiesConfigIn(root)
   if (config === null)
     return { contextWarn: UNKNOWN, contextWarnSource: UNKNOWN, spendWarn: UNKNOWN }
-  const { contextWarn, contextWarnKey, spendWarn } = contextLimitsOf(config, cardLineOf(config, env), windowModeOf(env) === LOOP_WINDOW)
+  const { contextWarn, contextWarnKey, spendWarn } = contextLimitsOf(config, cardLineOf(config, env), env)
   return { contextWarn, contextWarnSource: contextWarnKey === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${contextWarnKey}`, spendWarn }
 }
 

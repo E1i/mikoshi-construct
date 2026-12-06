@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { windowModeOf } from './session-marks.js'
 
 const EDDIES_JOURNAL = path.join('.construct', 'eddies.jsonl')
 const BUDGET_EVENTS = ['budget-stop', 'budget-warn'] as const
@@ -57,6 +58,7 @@ export type WindowStop = 'context' | 'spend' | 'done' | 'core'
 
 export const UNKNOWN = 'unknown'
 export const WINDOW_CONTEXT_LINE = 'windowContextLine'
+const LOOP_WINDOW = 'loop'
 
 export type Reading<T> = T | typeof UNKNOWN
 
@@ -96,9 +98,9 @@ function warnOf(limit: number | null, warnRatio: number | null): Reading<number>
   return limit === null || warnRatio === null || warnRatio > 1 ? UNKNOWN : limit * warnRatio
 }
 
-export function contextLimitsOf(config: Record<string, unknown>, cardLine: ContextLine | null, inLoopWindow: boolean): ContextLimits {
+export function contextLimitsOf(config: Record<string, unknown>, cardLine: ContextLine | null, env: NodeJS.ProcessEnv): ContextLimits {
   const warnRatio = positive(config.warnRatio)
-  const line = cardLine ?? windowLineOf(config, inLoopWindow)
+  const line = cardLine ?? windowLineOf(config, windowModeOf(env) === LOOP_WINDOW)
   const contextWarn = line?.line ?? warnOf(positive(config.contextLimit), warnRatio)
   return {
     contextWarn,
