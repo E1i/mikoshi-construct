@@ -3,8 +3,9 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { defaultBusPath, SNAPSHOT_FILE, snapshotPathOf } from '../core/bus-path.js'
+import { pnpmCommand } from '../core/owner-commands.js'
 
-export const BUS_COPY_USAGE = 'usage: pnpm bus:copy <dir> — copies bus.snapshot.db into <dir>; the live bus.db is never opened'
+export const BUS_COPY_USAGE = `usage: ${pnpmCommand('bus:copy', '<dir>')} — copies bus.snapshot.db into <dir>; the live bus.db is never opened`
 
 export type BusCopy
   = | { kind: 'copied', file: string }

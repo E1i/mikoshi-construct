@@ -5230,9 +5230,7 @@
       "scripts/nodes/answer/answerer.ts": 1,
       "scripts/ports/worktree.ts": 1
     },
-    "owner-commands": {
-      "scripts/window/bus-copy.ts": 1
-    },
+    "owner-commands": {},
     "owner-decisions": {
       "scripts/core/bus-path.ts": 1,
       "scripts/core/inbox.ts": 1
