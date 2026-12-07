@@ -1,10 +1,12 @@
 import type { OwnerWaitRow } from '../../core/card-reads.js'
 import type { RequestContext, RequestExecutor } from './context.js'
+import type { GeneralDecision } from './general-decision.js'
 import type { Executed } from './request.js'
 import { events } from '../../core/events-query.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveReasonOf } from '../../core/owner-commands.js'
 import { payloadOf } from '../../core/stored.js'
-import { ANSWER_SOURCE, cardIdOf, changesRoundsOf, closeOwnerWait, consumeOwnerWordClosing, decisionOnAWait, inTransaction, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WAIT_OPENED, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR, REQUEST_DONE, REQUEST_REFUSED, REVIEW_ROUNDS, storedByKey, WINDOW_REQUEST } from './reach.js'
+import { writtenGeneralDecision } from './general-decision.js'
+import { ANSWER_SOURCE, cardIdOf, changesRoundsOf, closeOwnerWait, consumeOwnerWordClosing, decisionOnAWait, decisionsInForceAt, inTransaction, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WAIT_OPENED, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR, REQUEST_DONE, REQUEST_REFUSED, REVIEW_ROUNDS, storedByKey, WINDOW_REQUEST } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
 
 type Wait = Omit<OwnerWaitRow, 'state'>
@@ -38,6 +40,20 @@ function bound(context: RequestContext, words: string, card: number | null): { d
     return { done: true, why: `a decision with these words is bound to card #${card} already` }
   const written = context.writtenDecision([...flagsOf('--card', `#${card}`), ...context.settledFlags(), `${OWNER_SOURCE} ${words}`])
   return { done: written.code === 0, why: written.lines.join('; ') }
+}
+
+function general(context: RequestContext, words: string): GeneralDecision {
+  return writtenGeneralDecision({ inForce: () => decisionsInForceAt(context.db, context.clock()), write: decided => context.writtenDecision([...context.settledFlags(), `${OWNER_SOURCE} ${decided}`]) }, words)
+}
+
+function decisionOf(context: RequestContext, wait: Wait, answer: string): string {
+  const words = decisionOnAWait(wait.id, answer)
+  if (wait.card_id === null) {
+    const decision = general(context, words)
+    return decision.done ? `written as a general decision: ${decision.why}` : `the general decision is not written: ${decision.why}`
+  }
+  const decision = bound(context, words, wait.card_id)
+  return decision.done ? `bound to card #${wait.card_id} as a decision: ${decision.why}` : `the decision binding it to card #${wait.card_id} is not written: ${decision.why}`
 }
 
 function sameMoveTarget(asked: Record<string, unknown>, written: Record<string, unknown> | null | undefined): boolean {
@@ -74,8 +90,7 @@ function closed(context: RequestContext, request: number, wait: Wait, answer: st
     return { done: false, why: `${wait.id} is closed already` }
   if (!binds(binding, wait))
     return { done: true, why: `closed ${wait.id}: ${answer}` }
-  const decision = bound(context, decisionOnAWait(wait.id, answer), wait.card_id)
-  return { done: true, why: `closed ${wait.id}: ${answer}; ${decision.done ? `bound to card #${wait.card_id} as a decision: ${decision.why}` : `the decision binding it to card #${wait.card_id} is not written: ${decision.why}`}` }
+  return { done: true, why: `closed ${wait.id}: ${answer}; ${decisionOf(context, wait, answer)}` }
 }
 
 export const execute: RequestExecutor = (context, request, payload) => {
