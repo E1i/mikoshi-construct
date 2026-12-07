@@ -1,7 +1,7 @@
-import type { CardOverhead, CardOverheadRow, OverheadEvent } from '../../window/card-overhead.js'
+import type { CardOverhead, CardOverheadRow, LedgerEvent, OverheadEvent } from '../../window/card-overhead.js'
 import { describe, expect, it } from 'vitest'
-import { ANSWER_STEP, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED } from '../../core/events.js'
-import { overheadOf, overheadWarnings, PIPELINE_OVER_WORK, shapeDays, shapeOf, UNKNOWN_SHAPE } from '../../window/card-overhead.js'
+import { ANSWER_STEP, CARD_CLOSED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
+import { foldBeats, overheadOf, overheadWarnings, PIPELINE_OVER_WORK, shapeDays, shapeOf, UNKNOWN_SHAPE } from '../../window/card-overhead.js'
 
 const MINUTE_MS = 60_000
 const START = Date.parse('2026-12-01T10:00:00.000Z')
@@ -112,6 +112,18 @@ describe('card overhead telemetry', () => {
   it('answer rounds count in pipeline, not in work', () => {
     const card = overheadOf([at(0, CARD_STARTED), at(10, CARD_SESSION_ENDED), at(40, ANSWER_STEP, { step: 'session', seconds: 900 }), at(60, MERGE_DONE)], START + 99 * MINUTE_MS)
     expect(card).toEqual(overhead({ workMs: 10 * MINUTE_MS, answerMs: 15 * MINUTE_MS, pipelineMs: 15 * MINUTE_MS, totalMs: 60 * MINUTE_MS, endedAt: at(60, MERGE_DONE).ts }))
+  })
+
+  it('a step session beat counts toward the role its session started with', () => {
+    const beat = (id: number, minute: number, data: Record<string, unknown>): LedgerEvent => ({ ...at(minute, SESSION_HEARTBEAT, data), id, card_id: 7, pr: null })
+    const tallies = foldBeats(new Map(), [
+      beat(1, 0, { step: 'answer', session: 's-answer' }),
+      beat(2, 5, { step: 'session', session: 's-answer', model: 'opus', spent: 4 }),
+      beat(3, 9, { step: 'session', session: 's-answer', model: 'opus', spent: 6 }),
+      beat(4, 10, { step: 'session', session: 's-unknown', model: 'opus', spent: 1 }),
+      beat(5, 11, { step: 'session', model: 'opus', spent: 1 }),
+    ])
+    expect([...tallies.values()]).toEqual([{ session: 's-answer', role: 'answer', card: 7, model: 'opus', spent: 6, lastTs: at(9, SESSION_HEARTBEAT).ts }])
   })
 
   it('the daily summary sorts the shapes of one day', () => {
