@@ -15,6 +15,10 @@ export function positiveInteger(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
+export function prOf(value: unknown): number | null {
+  return positiveInteger(value)
+}
+
 export function cardIdOf(value: unknown): number | null {
   if (typeof value === 'number')
     return positiveInteger(value)

@@ -1,9 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import type { BoundReadOnlyBus } from './bus-readings.js'
 import type { OwnerWaitNeed, WaitLift, WaitLiftKind } from './stored-event.js'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../ports/bus-shapes.js'
 import { isFullSha } from '../ports/identifier-shapes.js'
 import { OPEN_OWNER_STOP_OF_CARD, OWNER_WAITS, readOnlyBusAt } from './bus-readings.js'
 import { events } from './events-query.js'
@@ -13,13 +15,12 @@ import { openDatabase } from './sqlite.js'
 import { CLOSED_WAIT, isOwnerWaitNeed, isWaitLift, OPEN_WAIT, OWNER_WAIT_NEEDS, WAIT_ID, WAIT_LIFT_KINDS } from './stored-event.js'
 
 export { BUS_DB_VARIABLE, defaultBusPath } from './bus-path.js'
-export const BUSY_TIMEOUT_MS = 30_000
+export { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE }
+export type { BusEvent }
 
 export function readOnlyBusPortAt(busPath: string): BoundReadOnlyBus {
   return readOnlyBusAt(busPath, file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }))
 }
-export const DECISION_IN_FORCE = 'in-force'
-export const DECISION_ARCHIVED = 'archived'
 
 const IN_MEMORY = ':memory:'
 export const CACHE_KIB = 262_144
@@ -258,18 +259,6 @@ function addMissingColumns(db: DatabaseSync): void {
     if (!columns.some(each => each.name === column))
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
   }
-}
-
-export interface BusEvent {
-  ts: string | null
-  type: string
-  actor: string | null
-  cardId: number | null
-  pr: number | null
-  head: string | null
-  dedupeKey: string
-  payload: unknown
-  legacy: boolean
 }
 
 export function openBus(file: string): DatabaseSync {
