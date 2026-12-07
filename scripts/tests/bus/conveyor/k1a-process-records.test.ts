@@ -30,10 +30,10 @@ import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../../nodes/witness/witness-worker.js'
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
-import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, recordSpawned, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
+import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
 import { busProjections, cardTransitions, nodeSupply, recordOwnStart, reviewLaunch, workerIdentity } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { generationEnv, ownIdentity, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
+import { generationEnv, ownIdentity, recordSpawned, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
 import { eventsOf, mergeBench } from '../merge-bench.js'
@@ -94,7 +94,7 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
   it('a worker started through startDetached records its identity', async () => {
     const { busDir, busPath, db } = bus()
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
-    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses)
+    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses, { record: recordSpawned })
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const spawned = Number(result.stdout[0])
     groups.push(spawned)
@@ -279,7 +279,7 @@ describe('k1a [needs ps]: every process the supervisor starts has exactly one li
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath }
     const restart = workerLaunches(reviewLaunch(() => [])).restart
     const busRunStandIn = ['nohup', 'sleep', '120']
-    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn } : {}))
+    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn, record: recordSpawned } : { record: recordSpawned }))
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const leaders = result.stdout.map(Number).filter(Number.isInteger)
     groups.push(...leaders)

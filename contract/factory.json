@@ -6422,6 +6422,20 @@
       }
     },
     "modules": {
+      "scripts/ports/bus-process-flags.ts": {
+        "constants": [
+          "GENERATION_VARIABLE",
+          "INSTANCE_VARIABLE",
+          "LIVE_FLAG",
+          "SWITCH_FLAG",
+          "UNHANDED"
+        ],
+        "functions": {},
+        "language": "factory",
+        "reexports": [],
+        "technologyWords": [],
+        "types": {}
+      },
       "scripts/ports/bus-read.ts": {
         "constants": [
           "ANY",

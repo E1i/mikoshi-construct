@@ -1,0 +1,5 @@
+export const SWITCH_FLAG = '--on'
+export const LIVE_FLAG = '--live'
+export const INSTANCE_VARIABLE = 'BUS_INSTANCE'
+export const GENERATION_VARIABLE = 'BUS_GENERATION'
+export const UNHANDED = 'unhanded'
