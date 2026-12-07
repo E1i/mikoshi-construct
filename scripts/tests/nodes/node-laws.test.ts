@@ -3,7 +3,9 @@ import type { Lease } from '../../core/lease.js'
 import type { NodeContext, NodeKind, NodeStep } from '../../core/node.js'
 import type { QueuedTask } from '../../core/queue.js'
 import type { AnswerParts } from '../../nodes/answer/answer-executor.js'
+import type { AnswerSource } from '../../nodes/answer/answer-source.js'
 import type { AnswerNodeParts } from '../../nodes/answer/answer-worker.js'
+import type { AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { LawCell, LawCells, LawId, LawNode, LawSite } from '../../nodes/laws.js'
@@ -29,7 +31,7 @@ import { TICK_MS } from '../../core/cadence.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_OPENED, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_RELEASED, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_RELEASED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { completeTask, leaseNext, recordWorkerStarted } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
@@ -43,13 +45,14 @@ import { AnswerNode } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { handoffBuilder, handoffWrittenSince, reportSince } from '../../nodes/launch/launch-root.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { ANSWER_STOP_SPENDS_NO_RESTART, CARD_WAIT_STATES, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LAWS, LIVE_SESSION_WAIT_LIFTED, MERGE_OUTSIDE_TOUCHES_REFUSED, NO_HEAD_OF_LINE, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, SESSION_BEAT_BESIDE_STALE_WINDOW, sourceOf } from '../../nodes/laws.js'
+import { ANSWER_STOP_SPENDS_NO_RESTART, CARD_WAIT_STATES, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LAWS, LIVE_SESSION_WAIT_LIFTED, MERGE_OUTSIDE_TOUCHES_REFUSED, NO_HEAD_OF_LINE, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, SESSION_BEAT_BESIDE_STALE_WINDOW, sourceOf } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { dryRun } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { launchName } from '../../supervisor/bg.js'
 import { answerParts, busProjections, cardTransitions, nodeSupply, reviewLaunch, updateParts } from '../../supervisor/composition.js'
@@ -747,6 +750,112 @@ async function answerRoundWaitsForTheOwnersDecision(): Promise<void> {
   }
 }
 
+const DECIDED_CARD = 1834
+const DECIDED_PR = DECIDED_CARD - 100
+const DECISION_ON_THE_CARD = 813
+const DECIDED_QUESTION = 'may the retry back off?'
+
+function decidedCardBody(): string {
+  return `card: #${DECIDED_CARD} a-card [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${DECIDED_CARD}\ntouches: scripts/a.ts\ncontinue: auto\nwho: shift\n\nDo it.\n`
+}
+
+function decideOnTheCard(made: ReturnType<typeof mergeBench>): void {
+  recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: DECISION_ON_THE_CARD, text: 'the retry backs off twice, then stops', cards: [DECIDED_CARD] })
+  made.tick()
+  made.tick()
+}
+
+async function answerQueuedByTheDecision(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const trees = scratchDir('z9-answer-')
+    const ts = (): string => made.clock.now().toISOString()
+    const text = decidedCardBody()
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DECIDED_CARD}`, payload: { card: `#${DECIDED_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DECIDED_CARD}`, text, textSha: textSha(text) }, legacy: false })
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DECIDED_CARD}`, payload: { session: 'card-session-1', worktree: path.join(trees, `mc-${DECIDED_CARD}`), branch: `feat/card-${DECIDED_CARD}`, base: sha('1') }, legacy: false })
+    made.gitHub.open({ number: DECIDED_PR, head: sha('a'), review: 'success' })
+    made.tick()
+    appendEvent(made.db, { ts: ts(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: DECIDED_CARD, pr: DECIDED_PR, head: sha('a'), dedupeKey: `${CARD_STOPPED}:${DECIDED_CARD}`, payload: { reason: QUESTION_AGENT, detail: DECIDED_QUESTION }, legacy: false })
+    made.tick()
+    const sources: { task: string, source: AnswerSource }[] = []
+    const answerer = async (request: AnswerRequest): Promise<{ session: string, resumed: boolean, before: string, after: string, owner: null }> => {
+      sources.push({ task: request.lease.taskKey, source: request.source })
+      return { session: `answer-${sources.length}`, resumed: false, before: sha('a'), after: sha('a'), owner: null }
+    }
+    const round = async (): Promise<void> => {
+      await runAnswerNode({ silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {} })
+      made.tick()
+    }
+    await round()
+    await round()
+    const awaited = sources.length
+    if (awaited > 1)
+      throw new Error(`the answer node ran ${awaited} sessions on a question stop no decision lifted`)
+    decideOnTheCard(made)
+    await round()
+    await round()
+    const decided = sources.slice(awaited)
+    const tasks = [...new Set(decided.map(each => each.task))]
+    const onTheDecision = decided.every(({ source }) => source.kind === 'decision' && source.decisionId === DECISION_ON_THE_CARD)
+    if (tasks.length !== 1 || !tasks[0]!.endsWith(`:decision-${DECISION_ON_THE_CARD}`) || !onTheDecision)
+      throw new Error(`a decision bound to the card that lifts its question stop did not queue exactly one answer on it: ${JSON.stringify(tasks)}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function launchQueuedByTheDecision(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const worktree = scratchDir('z9-launch-')
+    const text = decidedCardBody()
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:admission-1`, payload: { card: `#${DECIDED_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1', text, textSha: textSha(text) }, legacy: false })
+    made.tick()
+    const starter = new RelaunchingStarter()
+    let started = 0
+    const first: CardStarter = { start: (card) => {
+      started += 1
+      return { kind: 'started', card: { session: `s-${card.cardId}`, worktree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }
+    }, stop: () => {} }
+    const launchDir = scratchDir('z9-launch-dir-')
+    const handoff = [`current card: #${DECIDED_CARD}`, `queue: #${DECIDED_CARD}`, 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: the owner decides the back-off', 'continue when: decided'].join('\n')
+    writeFileSync(path.join(launchDir, `report-${DECIDED_CARD}.md`), `${handoff}\nquestion: ${DECIDED_QUESTION}\n`)
+    const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: first, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: handoffWrittenSince(launchDir), reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z9-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const round = async (): Promise<number> => {
+      const controller = new AbortController()
+      await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+      made.tick()
+      launch.stopOverdue()
+      made.clock.advance(HOLD_RECHECK_MS)
+      made.tick()
+      return started + starter.started + starter.continued
+    }
+    await round()
+    const awaited = await round()
+    if (awaited !== 1 || eventsOf(made.db, CARD_STOPPED).length !== 1)
+      throw new Error(`a launch stopped on its question was launched again before a decision lifted it: ${awaited} sessions, ${eventsOf(made.db, CARD_STOPPED).length} stops`)
+    decideOnTheCard(made)
+    const decided = await round()
+    if (decided !== awaited + 1)
+      throw new Error(`a decision bound to the card that lifts its question stop launched ${decided - awaited} sessions, not one`)
+    const settled = await round()
+    if (settled !== decided)
+      throw new Error(`one decision bound to the card launched it ${settled - awaited} times`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function decisionLiftsStopAndQueuesItsAnswer(node: LawNode): Promise<void> {
+  if (node === 'answer')
+    return answerQueuedByTheDecision()
+  if (node === 'launch')
+    return launchQueuedByTheDecision()
+  throw new Error(`no decision lifting an awaited stop is wired on ${node}`)
+}
+
 const OUTSIDE_CARD = 1796
 const OUTSIDE_PR = OUTSIDE_CARD - 100
 
@@ -791,6 +900,7 @@ const WITNESSES: Witnesses = {
   [LAUNCH_STOP_SPENDS_NO_CONTINUATION]: { law: 'Z8', run: launchStopSpendsNoContinuation },
   [ANSWER_STOP_SPENDS_NO_RESTART]: { law: 'Z8', run: answerStopSpendsNoRestart },
   [OWNER_LAUNCH_PAST_CONDITIONS]: { law: 'Z10', run: ownerLaunchPastConditions },
+  [DECISION_LIFTS_STOP_QUEUES_ANSWER]: { law: 'Z9', run: decisionLiftsStopAndQueuesItsAnswer },
 }
 
 function cellKinds(cell: LawCell): string[] {
@@ -937,6 +1047,14 @@ describe('the laws of a node', () => {
     expect(gapRows().filter(({ law, node }) => law === 'Z7' && node === 'review')).toHaveLength(1)
     expect(recordedLawGaps()[`${LAW_GAP_PREFIX}Z7:review`]).toBe(1)
     expect(await lawOutcome('Z7', 'review', WITNESSES)).toBe(`${SESSION_BEAT_BESIDE_STALE_WINDOW}: passes without calling ${sourceOf('review')}`)
+  })
+
+  it('z9 holds in answer and launch', async () => {
+    expect(LAW_CELLS.Z9.answer).toEqual({ witness: DECISION_LIFTS_STOP_QUEUES_ANSWER })
+    expect(LAW_CELLS.Z9.launch).toEqual({ witness: DECISION_LIFTS_STOP_QUEUES_ANSWER })
+    expect(await lawOutcome('Z9', 'answer', WITNESSES)).toBeNull()
+    expect(await lawOutcome('Z9', 'launch', WITNESSES)).toBeNull()
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z9:`))).toEqual([])
   })
 
   it('a new gap row is a ratchet break', () => {
