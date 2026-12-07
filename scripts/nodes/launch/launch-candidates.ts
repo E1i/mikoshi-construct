@@ -16,7 +16,7 @@ import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/park
 import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
-import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, isQueued, QUEUED_CARD, settledOf, unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, generationQueuedBy, isQueued, QUEUED_CARD, settledOf, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
@@ -779,7 +779,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
     }
     free -= 1
     busy.push(started)
-    chosen.push({ cardId: life.cardId, generation: life.generation, ...continuedTree(life, trees) })
+    chosen.push({ cardId: life.cardId, generation: generationQueuedBy(BUS_CONTRACT, db, life.generation, settled, life.cardId), ...continuedTree(life, trees) })
   }
   if ('skipped' in onOverlap)
     logSkips(db, onOverlap.skipped, verdict, lives, launching, startableStalls(db, now(), treeLive, shared, lanes, machine).filter(card => !chosen.some(each => each.cardId === card.cardId)), heldThisTick)
