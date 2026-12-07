@@ -7,6 +7,7 @@ const HELD = 1791
 const UNPLANNED = 2326
 const MOVABLE = 2695
 const LATE = 2512
+const GONE = 2725
 const SHARED_TOUCH = 'scripts/shared.ts'
 
 interface Card extends ChainCard {
@@ -52,6 +53,14 @@ describe('a held or unplanned card is never in the after list of a chained card'
 
   it('a released card chains its followers again', () => {
     expect(afterList(card(LATE), [], [card(HELD, { held: false })])).toEqual([HELD])
+  })
+
+  it('an unplanned card still chains behind an unplanned card overlapping it ahead', () => {
+    expect(afterList(card(LATE, { planned: false }), [], [card(UNPLANNED, { planned: false })])).toEqual([UNPLANNED])
+  })
+
+  it('a declared dependency that already left the live set stays in the after list', () => {
+    expect(afterList(card(LATE, { depends: [GONE] }), [GONE], [])).toEqual([GONE])
   })
 
   it('a started card outside the plan still precedes, because it is moving', () => {
