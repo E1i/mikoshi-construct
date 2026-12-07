@@ -3128,10 +3128,7 @@
             "witness": "Z4-live-session-wait-lifted"
           },
           "close": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "intake": {
             "witness": "Z4-intake-wait-record"
@@ -3143,34 +3140,22 @@
             ]
           },
           "merge": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "netwatch": {
             "notApplicable": "netwatch opens no wait: a retry-after is a netwatch.skipped event carrying its until, and the clock lifts it"
           },
           "restart": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "review": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "supervisor": {
             "notApplicable": "StalledSessions opens no wait: it raises session.stalled, queues a dead session's task again or ends a review session"
           },
           "update": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "window": {
             "gap": [
@@ -3179,10 +3164,7 @@
             ]
           },
           "witness": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           }
         },
         "text": "every \"waits\" has a wait record and the one who lifts it"

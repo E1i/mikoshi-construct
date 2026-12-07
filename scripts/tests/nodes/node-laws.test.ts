@@ -17,6 +17,7 @@ import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/
 import type { OverTime } from '../../supervisor/stalled-sessions.js'
 import type { BusWorker } from '../../supervisor/workers.js'
 import type { WatchDeps, BusEvent as WatchEvent } from '../../window/watch.js'
+import type { MergeBench } from '../bus/merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -33,14 +34,14 @@ import { cardBodyText } from '../../core/card-bodies.js'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
 import { observeChain } from '../../core/chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, MERGE_DONE, NETWATCH_SKIPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_RELEASED, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
+import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, MERGE_DONE, NETWATCH_SKIPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { completeTask, failTask, leaseNext, leaseQueued, recordWorkerStarted } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Node } from '../../core/node.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, keyOf, LEASE_MS, queueTask, queueTaskWithin } from '../../core/queue.js'
+import { FAILURES_TO_STOP, keyOf, LEASE_MS, NEEDS_UPDATE, queueTask, queueTaskWithin } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerNode } from '../../nodes/answer/answer-worker.js'
@@ -48,7 +49,7 @@ import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { CloseNode } from '../../nodes/close/close-worker.js'
 import { handoffBuilder, handoffWrittenSince, reportSince } from '../../nodes/launch/launch-root.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { ANSWER_STOP_SPENDS_NO_RESTART, CARD_WAIT_STATES, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NO_HEAD_OF_LINE, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD } from '../../nodes/laws.js'
+import { ANSWER_STOP_SPENDS_NO_RESTART, CARD_WAIT_STATES, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NO_HEAD_OF_LINE, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
 import { RestartWorker } from '../../nodes/restart/restart-worker.js'
@@ -60,6 +61,7 @@ import { UpdateNode } from '../../nodes/update/update-worker.js'
 import { UNFIT } from '../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { recordDecision } from '../../policy/decisions/index.js'
+import { GREEN, WITNESS_REASON } from '../../policy/policy.js'
 import { activeDecisionsShard, DECISIONS_SCOPE, WINDOW_SHARD_HOURS } from '../../policy/shards.js'
 import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
@@ -1187,6 +1189,10 @@ function admittedTouching(made: ReturnType<typeof mergeBench>, touches: string, 
 async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
   if (node !== 'merge')
     throw new Error(`no merge scope check is wired on ${node}`)
+  await mergeHeldOutsideTouchesUntilTheAmend(() => {})
+}
+
+async function mergeHeldOutsideTouchesUntilTheAmend(whileHeld: (made: MergeBench) => void): Promise<void> {
   const made = liveBench()
   try {
     admittedTouching(made, 'scripts/a.ts', 'body-1')
@@ -1195,6 +1201,7 @@ async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
     const refused = made.merge(made.lease()!)
     if (refused.kind !== 'denied' || refused.denial.kind !== 'technical' || refused.denial.reason !== HEAD_OUTSIDE_TOUCHES || !refused.denial.detail.includes('package.json') || refused.denial.detail.includes('scripts/tests/a.test.ts'))
       throw new Error(`a head with package.json outside the touches was not refused for it alone: ${JSON.stringify(refused)}`)
+    whileHeld(made)
     admittedTouching(made, 'scripts/a.ts, package.json', 'body-2')
     made.clock.advance(HOLD_RECHECK_MS)
     made.tick()
@@ -1437,27 +1444,39 @@ async function closeStepOf(windowMovesTheWitness: boolean): Promise<string | und
   const made = mergeBench()
   const quiet = vi.spyOn(console, 'log').mockImplementation(() => {})
   try {
-    admitClosedCard(made, 'worker:intake:by-hand', `body:${WINDOW_CLOSED_CARD}`, closedCardText('Close it.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main'))
-    made.gitHub.open({ number: WINDOW_CLOSED_PR })
-    made.tick()
-    cardVerified(made.db, made.clock.now().toISOString(), WINDOW_CLOSED_CARD, WINDOW_CLOSED_PR, 'run')
-    made.gitHub.close(WINDOW_CLOSED_PR, true)
-    made.tick()
-    detectClose(made.db, made.clock.now)
-    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: WINDOW_CLOSED_CARD, pr: WINDOW_CLOSED_PR, head: sha('a'), dedupeKey: `${MERGE_DONE}:${WINDOW_CLOSED_PR}`, payload: { commit: sha('f'), rule: 'auto', witnessBase: sha('e') }, legacy: false })
+    mergedWithAWitnessToClose(made)
     if (windowMovesTheWitness) {
       underTheWindowShard(made.db, made.clock.now())
       admitClosedCard(made, WINDOW_AMENDS, `window-amend:${WINDOW_CLOSED_CARD}`, closedCardText('Close it. The window moved its witness to the law suite.'))
     }
-    const node = new CloseNode({ silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session: 'close-z3', parking: scratchDir('z3-close-parking-'), mode: 'shadow', env: {} })
-    const controller = new AbortController()
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal })
-    return node.getState().lastStep?.kind
+    return await closeStep(made, 'close-z3')
   }
   finally {
     quiet.mockRestore()
     made.close()
   }
+}
+
+const WITNESSED_CLOSE_TEXT = closedCardText('Close it.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main')
+const CLOSED_HEAD = sha('a')
+const CLOSED_WITNESS_BASE = sha('e')
+
+function mergedWithAWitnessToClose(made: MergeBench): void {
+  admitClosedCard(made, 'worker:intake:by-hand', `body:${WINDOW_CLOSED_CARD}`, WITNESSED_CLOSE_TEXT)
+  made.gitHub.open({ number: WINDOW_CLOSED_PR })
+  made.tick()
+  cardVerified(made.db, made.clock.now().toISOString(), WINDOW_CLOSED_CARD, WINDOW_CLOSED_PR, 'run')
+  made.gitHub.close(WINDOW_CLOSED_PR, true)
+  made.tick()
+  detectClose(made.db, made.clock.now)
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: WINDOW_CLOSED_CARD, pr: WINDOW_CLOSED_PR, head: CLOSED_HEAD, dedupeKey: `${MERGE_DONE}:${WINDOW_CLOSED_PR}`, payload: { commit: sha('f'), rule: 'auto', witnessBase: CLOSED_WITNESS_BASE }, legacy: false })
+}
+
+async function closeStep(made: MergeBench, session: string): Promise<string | undefined> {
+  const node = new CloseNode({ silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session, parking: scratchDir(`${session}-parking-`), mode: 'shadow', env: {} })
+  const controller = new AbortController()
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+  return node.getState().lastStep?.kind
 }
 
 async function closeTakesTheWindowAmend(): Promise<void> {
@@ -1502,6 +1521,167 @@ async function windowDecisionUnderAShard(node: LawNode): Promise<void> {
   await decided()
 }
 
+function waitRecordOf(db: DatabaseSync, reason: string, node: LawNode): Record<string, unknown> {
+  const record = eventsOf(db, TASK_RELEASED).find(wait => wait.reason === reason)
+  if (record === undefined)
+    throw new Error(`the ${node} node waited on ${reason} and left no ${TASK_RELEASED} as its wait record`)
+  return record
+}
+
+const CI_NOT_READY = 'ci_not_ready'
+const CI_WAITING_PR = 1742
+
+async function reviewRound(made: MergeBench, reviewer: Reviewer, session: string): Promise<void> {
+  const controller = new AbortController()
+  await new ReviewNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: made.clock.now, session, mode: 'shadow', env: {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) }).run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+async function reviewWaitsForItsCi(): Promise<void> {
+  const made = mergeBench()
+  try {
+    made.gitHub.open({ number: CI_WAITING_PR })
+    made.tick()
+    detectReview(made)
+    made.tick()
+    made.gitHub.pulls.get(CI_WAITING_PR)!.required = 'pending'
+    const reviewed: number[] = []
+    const reviewer: Reviewer = async (lease) => {
+      reviewed.push(lease.pr!)
+      return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}` }
+    }
+    await reviewRound(made, reviewer, 'review-z4-1')
+    waitRecordOf(made.db, CI_NOT_READY, 'review')
+    if (reviewed.length !== 0)
+      throw new Error(`PR #${CI_WAITING_PR} was reviewed while its required check was pending`)
+    made.gitHub.pulls.get(CI_WAITING_PR)!.required = 'success'
+    made.clock.advance(TICK_MS)
+    made.tick()
+    await reviewRound(made, reviewer, 'review-z4-2')
+    if (reviewed.join() !== String(CI_WAITING_PR))
+      throw new Error(`the review of #${CI_WAITING_PR} was not lifted once its required check turned green: ${reviewed.join() || 'no review'}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+function mergeWaitsForTheAmend(): Promise<void> {
+  return mergeHeldOutsideTouchesUntilTheAmend((made) => {
+    if (typeof waitRecordOf(made.db, HEAD_OUTSIDE_TOUCHES, 'merge').until !== 'string')
+      throw new Error(`the merge held on ${HEAD_OUTSIDE_TOUCHES} recorded no until for its recheck`)
+  })
+}
+
+const BOUNDARY_CARD = 1843
+const BOUNDARY_LEADER = 4343
+
+function restartWaitsForTheBoundary(): void {
+  const made = mergeBench()
+  try {
+    const ts = (): string => made.clock.now().toISOString()
+    const dir = `/shift/z4-${BOUNDARY_CARD}`
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: BOUNDARY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${BOUNDARY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${BOUNDARY_CARD}` }, legacy: false })
+    made.tick()
+    const chainAt = (boundary: boolean): boolean => observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: BOUNDARY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary, state: 'running' })
+    chainAt(false)
+    queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: BOUNDARY_CARD, head: NEW_MAIN })
+    const signalled: number[] = []
+    const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z4' })
+    const waiting = worker.step()
+    if (waiting.kind !== 'waiting')
+      throw new Error(`a chain between its boundaries was not waited on: ${waiting.kind}`)
+    waitRecordOf(made.db, waiting.why, 'restart')
+    made.clock.advance(TICK_MS)
+    chainAt(true)
+    const handed = worker.step()
+    if (handed.kind !== 'handed' || signalled.join() !== String(BOUNDARY_LEADER))
+      throw new Error(`the restart wait was not lifted once the chain reached its boundary: ${handed.kind}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+const UNCOMPUTED_PR = 1745
+
+function updateWaitsForMergeability(): void {
+  const made = mergeBench()
+  try {
+    made.gitHub.open({ number: UNCOMPUTED_PR, review: 'success', mergeable_state: 'behind' })
+    made.tick()
+    const ts = made.clock.now().toISOString()
+    appendEvent(made.db, { ts, type: POLICY_DENIED, actor: 'policy', cardId: UNCOMPUTED_PR + 100, pr: UNCOMPUTED_PR, head: sha('a'), dedupeKey: `${POLICY_DENIED}:z4-update:${UNCOMPUTED_PR}`, payload: { command: 'merge', kind: 'technical', reason: NEEDS_UPDATE, detail: `#${UNCOMPUTED_PR} is behind main` }, legacy: false })
+    queueTask(made.db, ts, { queue: 'update', cardId: UNCOMPUTED_PR + 100, pr: UNCOMPUTED_PR, head: sha('a') })
+    made.gitHub.open({ number: UNCOMPUTED_PR, review: 'success', mergeable_state: 'unknown' })
+    const node = new UpdateNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'update-z4', mode: 'live', env: {} })
+    const leased = (): Lease => {
+      const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', node.actor)
+      if (lease === null)
+        throw new Error(`no update task of #${UNCOMPUTED_PR} is queued to lease`)
+      return lease
+    }
+    node.handleUnderWitness(leased())
+    waitRecordOf(made.db, 'not_mergeable', 'update')
+    made.gitHub.open({ number: UNCOMPUTED_PR, review: 'success', mergeable_state: 'behind' })
+    made.clock.advance(TICK_MS)
+    node.handleUnderWitness(leased())
+    if (eventsOf(made.db, UPDATE_DONE).length !== 1)
+      throw new Error(`the update of #${UNCOMPUTED_PR} was not lifted once GitHub computed its mergeability`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function closeWaitsForTheWitnessRecord(): Promise<void> {
+  const made = mergeBench()
+  const quiet = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    mergedWithAWitnessToClose(made)
+    const held = await closeStep(made, 'close-z4-1')
+    if (held !== 'denied' || !eventsOf(made.db, POLICY_DENIED).some(denial => denial.command === 'close' && denial.reason === WITNESS_REASON))
+      throw new Error(`a merged card with no witness record closed as ${held ?? 'nothing'} and left no ${WITNESS_REASON} denial as its wait record`)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: WITNESS_RECORDED, actor: 'worker:witness:z4', cardId: WINDOW_CLOSED_CARD, pr: WINDOW_CLOSED_PR, head: CLOSED_HEAD, dedupeKey: `${WITNESS_RECORDED}:z4:${WINDOW_CLOSED_CARD}`, payload: { head: CLOSED_HEAD, base: CLOSED_WITNESS_BASE, cardBody: textSha(WITNESSED_CLOSE_TEXT).slice(0, 12), verdict: GREEN, detail: 'every card witness red on the base and green on the head' }, legacy: false })
+    made.clock.advance(TICK_MS)
+    made.tick()
+    const lifted = await closeStep(made, 'close-z4-2')
+    if (lifted !== 'closed')
+      throw new Error(`the close was not lifted by the witness record: ${lifted ?? 'nothing'}`)
+  }
+  finally {
+    quiet.mockRestore()
+    made.close()
+  }
+}
+
+async function witnessStopWaitsForTheWidening(): Promise<void> {
+  await onAWitnessedCard(async ({ db, trees }) => {
+    const shell: TimedShell = async (_command, cwd) => ({ status: existsSync(path.join(cwd, LATER_FILE)) ? 0 : 1, output: '', timedOut: false })
+    const witnessRound = async (session: string): Promise<void> => {
+      const controller = new AbortController()
+      await new WitnessNode({ silentMs: SILENT_MS, db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session, mode: 'live', env: {}, shell, trees }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    }
+    await witnessRound('witness-z4-1')
+    const stop = eventsOf(db, CARD_STOPPED).find(stopped => stopped.reason === QUESTION_AGENT)
+    if (stop === undefined || !Array.isArray(stop.paths))
+      throw new Error('a witness outside the touches left no stop naming the paths whose widening lifts it')
+    windowAmendsTheWitnessedCard(db)
+    reduce(db, 'pending', busProjections())
+    await witnessRound('witness-z4-2')
+    const verdicts = eventsOf(db, WITNESS_RECORDED).map(recorded => String(recorded.verdict))
+    if (verdicts.length !== 2 || verdicts[0] !== UNFIT || verdicts[1] === UNFIT)
+      throw new Error(`the witness stop was not lifted by the widening of the touches: ${verdicts.join() || 'nothing'}`)
+  }, { body: LATER_BODY })
+}
+
+async function nodeWaitIsRecordedAndLifted(node: LawNode): Promise<void> {
+  const nodes: Partial<Record<LawNode, () => unknown>> = { close: closeWaitsForTheWitnessRecord, merge: mergeWaitsForTheAmend, restart: restartWaitsForTheBoundary, review: reviewWaitsForItsCi, update: updateWaitsForMergeability, witness: witnessStopWaitsForTheWidening }
+  const waits = nodes[node]
+  if (waits === undefined)
+    throw new Error(`no wait of the ${node} node is wired to its record and the one who lifts it`)
+  await waits()
+}
+
 const WITNESSES: Witnesses = {
   [RESTART_KEEPS_SESSION]: { law: 'Z1', run: onNodes(restartKeepsSession) },
   [REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT]: { law: 'Z1', run: onNodes(reviewKeepsSessionAndLeavesNoDescendant) },
@@ -1509,6 +1689,7 @@ const WITNESSES: Witnesses = {
   [INFRASTRUCTURE_RETRIED]: { law: 'Z2', run: infrastructureFailureIsRetried },
   [DIRECT_IMPORTER_WIDENED]: { law: 'Z3', run: onNodes(directImporterWidened) },
   [LIVE_SESSION_WAIT_LIFTED]: { law: 'Z4', run: onNodes(liveSessionWaitIsRecordedAndLifted) },
+  [NODE_WAIT_RECORDED_AND_LIFTED]: { law: 'Z4', run: onNodes(nodeWaitIsRecordedAndLifted) },
   [EVERY_LAUNCH_WRITES_ITS_EVENT]: { law: 'Z5', run: onNodes(everyLaunchWritesItsEvent) },
   [LAUNCH_BODY_FROM_LATEST_ADMISSION]: { law: 'Z3', run: onNodes(launchBodyFromLatestAdmission) },
   [MERGE_OUTSIDE_TOUCHES_REFUSED]: { law: 'Z3', run: onNodes(mergeRefusesOutsideTouches) },
@@ -1695,6 +1876,16 @@ describe('the laws of a node', () => {
     await expect(WITNESSES[WINDOW_DECISION_UNDER_A_SHARD]!.run('answer')).rejects.toThrow('no window decision under a shard is wired on answer')
     expect(gapRows().filter(({ law }) => law === 'Z3')).toEqual([])
     expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z3:`))).toEqual([])
+  }, 120_000)
+
+  it(`${laneWaitLaw} holds in close, merge, restart, review, update and witness`, async () => {
+    for (const node of ['close', 'merge', 'restart', 'review', 'update', 'witness'] as const) {
+      expect(LAW_CELLS.Z4[node], node).toEqual({ witness: NODE_WAIT_RECORDED_AND_LIFTED })
+      expect(await lawOutcome('Z4', node, WITNESSES), node).toBeNull()
+    }
+    await expect(WITNESSES[NODE_WAIT_RECORDED_AND_LIFTED]!.run('launch')).rejects.toThrow('no wait of the launch node is wired to its record and the one who lifts it')
+    expect(gapRows().filter(({ law }) => law === 'Z4').map(({ node }) => node)).toEqual(['launch', 'window'])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z4:`))).toEqual([`${LAW_GAP_PREFIX}Z4:launch`, `${LAW_GAP_PREFIX}Z4:window`])
   }, 120_000)
 
   it('law Z5 holds in every node', async () => {
