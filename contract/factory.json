@@ -3457,7 +3457,7 @@
         "text": "a decision that lifts an awaited stop also queues its answer"
       }
     },
-    "lawsVersion": 5
+    "lawsVersion": 6
   },
   "modules": {
     "composition_imports": {
