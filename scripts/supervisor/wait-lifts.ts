@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { HoldBus } from '../core/card-hold.js'
+import type { HoldBus, LiftableHold } from '../core/card-hold.js'
 import type { WaitLift, WaitLiftKind } from '../core/db.js'
 import type { EventRow } from '../core/events-query.js'
 import type { QueuedTask } from '../core/queue.js'
 import { busCardReads } from '../core/bus-readings.js'
-import { liftableHoldsOn, outsideTouchesLift, releaseHoldAndQueueAgainOn } from '../core/card-hold.js'
+import { liftHoldsOn, outsideTouchesLift } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { closeOwnerWait, currentHeadOf, headPassed, inTransaction, isWaitLift, mergeOfPr } from '../core/db.js'
 import { events } from '../core/events-query.js'
@@ -164,14 +164,8 @@ export class WaitLifts {
   }
 
   private holds(ts: string): string[] {
-    return liftableHoldsOn(this.parts.holds).flatMap((hold) => {
-      const answer = this.liftOf({ event: hold.event, id: `hold ${hold.event}`, card: hold.card, pr: null, lift: hold.lift })
-      if (answer === null)
-        return []
-      const after = `lift-${hold.event}`
-      const { released, requeued } = inTransaction(this.db, () => releaseHoldAndQueueAgainOn(this.parts.holds, ts, hold.card, { dedupeKey: `card.released:${after}`, reason: answer, request: null, after }))
-      return released ? [`hold ${hold.event} #${hold.card} ${answer}${requeued.length === 0 ? '' : `; queued again: ${requeued.join(', ')}`}`] : []
-    })
+    const answerOf = (hold: LiftableHold): string | null => this.liftOf({ event: hold.event, id: `hold ${hold.event}`, card: hold.card, pr: null, lift: hold.lift ?? null })
+    return liftHoldsOn(this.parts.holds, ts, this.clock(), answerOf, run => inTransaction(this.db, run))
   }
 
   private outsideTouchesStops(ts: string): string[] {
