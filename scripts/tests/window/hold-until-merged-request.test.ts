@@ -8,7 +8,7 @@ import { CARD_ADMITTED, CARD_HELD, MERGE_DONE, REQUEST_REFUSED } from '../../cor
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { busProjections, cardBusOfTheBus, openComposedBus, orderAndShardTermTicks, windowRequestBus } from '../../supervisor/composition.js'
-import { runRequest, WindowRequests } from '../../window/window-requests.js'
+import { requestOf, runRequest, WindowRequests } from '../../window/window-requests.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const TS = '2026-11-30T08:00:00.000Z'
@@ -106,5 +106,31 @@ describe('a window hold until a card merges reaches the bus with its lift', () =
     expect(requested(db, '--reason', 'the owner holds it')).toEqual([expect.objectContaining({ kind: 'done' })])
     expect(liftableHolds(db)).toEqual([])
     expect(cardHoldOf(db, CARD)).not.toBeNull()
+  })
+})
+
+describe('a window hold with an end time reaches the bus with its end as a lift', () => {
+  const END = '2026-11-30T22:00+07:00'
+  const END_UTC = '2026-11-30T15:00:00.000Z'
+
+  it('requestOf parses hold --until into the UTC end, and refuses an --until that is not an ISO time with its zone', () => {
+    expect(requestOf(['hold', '--card', String(CARD), '--reason', 'the owner holds it', '--until', END])).toEqual({ kind: 'hold', card: CARD, reason: 'the owner holds it', until: END_UTC })
+    for (const until of ['2026-11-30 22:00', '2026-11-30T22:00', 'tomorrow', '2026-02-30T22:00Z'])
+      expect(requestOf(['hold', '--card', String(CARD), '--reason', 'the owner holds it', '--until', until]), until).toBeNull()
+  })
+
+  it('bus:request hold --until writes a card.held whose lift carries the end time in UTC', () => {
+    const db = bus()
+    expect(requested(db, '--reason', 'the owner holds it for the night', '--until', END)).toEqual([expect.objectContaining({ kind: 'done' })])
+    const payload = JSON.parse((db.prepare(`SELECT payload FROM events WHERE type = '${CARD_HELD}'`).get() as { payload: string }).payload) as unknown
+    expect(payload).toMatchObject({ lift: { until: END_UTC } })
+    expect(liftableHoldsOn(cardBusOfTheBus(db), new Date(END_UTC))).toEqual([expect.objectContaining({ card: CARD, ended: END_UTC })])
+  })
+
+  it('bus:request hold whose reason names an end time without --until is refused with the flag to hold again with', () => {
+    const db = bus()
+    const [outcome] = requested(db, '--reason', 'until 2026-11-30 22:00')
+    expect(outcome).toMatchObject({ kind: 'refused', detail: expect.stringContaining('hold again with --until ') })
+    expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${CARD_HELD}'`).get()).toEqual({ n: 0 })
   })
 })

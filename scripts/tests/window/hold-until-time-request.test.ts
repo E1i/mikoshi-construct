@@ -59,7 +59,7 @@ describe('a window hold with an end time reaches the bus with its end as data', 
     expect(asked('until 2026-12-06 22:00 passed', undefined, null, CARD_RELEASED)).toBeNull()
   })
 
-  it.each(['2026-12-06 22:00', '2026-12-06T22:00', 'tomorrow', '2026-13-40T22:00Z'])('--until that is not an ISO time with its zone is no end time, and a hold carrying it is refused: %j', (until) => {
+  it.each(['2026-12-06 22:00', '2026-12-06T22:00', 'tomorrow', '2026-13-40T22:00Z', '2026-02-30T22:00Z', '2026-12-06T24:00Z'])('--until that is not an ISO time with its zone is no end time, and a hold carrying it is refused: %j', (until) => {
     expect(holdEndOf(until)).toBeNull()
     expect(asked('the owner holds it', until)).toEqual(expect.stringContaining('hold again with --until '))
   })

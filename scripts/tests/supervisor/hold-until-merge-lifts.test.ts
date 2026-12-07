@@ -152,3 +152,28 @@ describe('a window hold until #N merges carries its lift as data and the sweep l
     expect(cardHoldOf(db, CARD)).not.toBeNull()
   })
 })
+
+describe('a hold with an end time is lifted by the supervisor tick on its own clock', () => {
+  const PASSED_END = '2026-11-29T22:00+07:00'
+  const PASSED_END_UTC = '2026-11-29T15:00:00.000Z'
+  const FAR_END = '2099-01-01T00:00Z'
+
+  it('the composed tick releases a hold whose end has passed and queues the card again, once', () => {
+    const db = bus()
+    held(db, ['--reason', 'the owner holds it for the night', '--until', PASSED_END])
+    expect(launchState(db)).toBe('withdrawn')
+    expect(tick(db)).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`hold \\d+ #${CARD} lifted: its end time ${PASSED_END_UTC} has passed; queued again: `))]))
+    expect(cardHoldOf(db, CARD)).toBeNull()
+    expect(launchState(db)).toBe('queued')
+    expect(tick(db).filter(line => line.includes('hold '))).toEqual([])
+    expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${CARD_RELEASED}'`).get()).toEqual({ n: 1 })
+  })
+
+  it('the composed tick leaves a hold whose end is still ahead', () => {
+    const db = bus()
+    held(db, ['--reason', 'the owner holds it for the night', '--until', FAR_END])
+    expect(tick(db).filter(line => line.includes('hold '))).toEqual([])
+    expect(cardHoldOf(db, CARD)).not.toBeNull()
+    expect(launchState(db)).toBe('withdrawn')
+  })
+})

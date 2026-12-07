@@ -230,13 +230,25 @@ export interface LiftableHold {
   ended?: string
 }
 
-const ISO_TIME_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/
+const ISO_TIME_WITH_ZONE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|([+-])(\d{2}):(\d{2}))$/
+const MINUTE_MS = 60_000
+
+function zoneOffsetMs(match: RegExpExecArray): number {
+  const [,,, sign, hours, minutes] = match
+  if (sign === undefined)
+    return 0
+  return (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * MINUTE_MS
+}
 
 export function holdEndOf(value: unknown): string | null {
-  if (typeof value !== 'string' || !ISO_TIME_WITH_ZONE.test(value))
+  const match = typeof value === 'string' ? ISO_TIME_WITH_ZONE.exec(value) : null
+  if (match === null)
     return null
-  const at = Date.parse(value)
-  return Number.isFinite(at) ? new Date(at).toISOString() : null
+  const at = Date.parse(value as string)
+  if (!Number.isFinite(at))
+    return null
+  const asWritten = new Date(at + zoneOffsetMs(match)).toISOString().slice(0, match[1]!.length)
+  return asWritten === match[1] ? new Date(at).toISOString() : null
 }
 
 export type HeldLift = Partial<WaitLift> & { until?: string }
