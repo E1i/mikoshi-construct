@@ -1955,7 +1955,9 @@
         "scripts/nodes/restart/restart-worker.ts"
       ],
       "exits": [],
-      "flags": [],
+      "flags": [
+        "on"
+      ],
       "json": false,
       "unknownFlag": "not read"
     },
@@ -1968,6 +1970,7 @@
         "body-file",
         "dry-run",
         "json",
+        "on",
         "plan"
       ],
       "json": true,

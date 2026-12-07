@@ -3,7 +3,7 @@ import type { Lease } from '../../../core/lease.js'
 import type { NodeStep, NodeSupply, ProcessIdentity } from '../../../core/node.js'
 import type { QueuedTask } from '../../../core/queue.js'
 import type { CardStart, CardStarter, ChildExit, QueuedCard, StartedCard } from '../../../nodes/launch/launch-executor.js'
-import type { RowIdentity } from '../../../ports/process-table.js'
+import type { ProcessTable, RowIdentity } from '../../../ports/process-table.js'
 import type { DetachedLaunch, RunningProcess } from '../../../supervisor/bg.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -33,7 +33,7 @@ import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
 import { busProjections, cardTransitions, nodeSupply, recordOwnStart, reviewLaunch, workerIdentity } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { generationEnv, ownIdentity, recordSpawned, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
+import { generationEnv, ownIdentity, recordingStart, recordSpawned, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
 import { eventsOf, mergeBench } from '../merge-bench.js'
@@ -89,6 +89,30 @@ const noProcesses = (): RunningProcess[] => []
 function sameIdentity(record: Record<string, unknown>, row: RowIdentity): boolean {
   return record.pid === row.pid && record.lstart === row.lstart
 }
+
+const STAND_IN_STARTED = 'Mon Dec  7 10:00:00 2026'
+const HIGHEST_PID = 99_999
+
+const everyPidListed: ProcessTable = {
+  snapshot: () => ({ readable: true, rows: Array.from({ length: HIGHEST_PID + 1 }, (_, pid) => ({ pid, ppid: 1, pgid: pid, started: STAND_IN_STARTED, command: 'sleep 120' })) }),
+  clientCwds: () => ({ kind: 'listed' as const, cwds: [] }),
+  cpuSample: () => '',
+}
+
+describe('k1a: recordingStart is the start that records a spawned worker', () => {
+  it('a launch started through recordingStart() leaves the spawnedActor WORKER_STARTED row on the bus', () => {
+    const { busDir, busPath, db } = bus()
+    const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
+    const launch = workerLaunches(reviewLaunch(() => [])).restart
+    const result = recordingStart({ argv: ['nohup', 'sleep', '120'], table: everyPidListed })(launch, busDir, env, noProcesses)
+    expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    const spawned = Number(result.stdout[0])
+    groups.push(spawned)
+    const parent = started(db).find(record => record.pid === spawned)
+    expect(parent).toMatchObject({ pid: spawned, pgid: spawned, generation: GENERATION, lstart: new Date(STAND_IN_STARTED).toISOString() })
+    expect(parent!.worker).toBe(spawnedActor(launch.script, String(parent!.instance)))
+  })
+})
 
 describe('k1a [needs ps]: a worker started through startDetached records its identity', () => {
   it('a worker started through startDetached records its identity', async () => {
