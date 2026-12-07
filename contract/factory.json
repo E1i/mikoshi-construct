@@ -3087,9 +3087,7 @@
             "witness": "Z3-direct-importer-widened"
           },
           "close": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           },
           "intake": {
             "witness": "Z3-intake-witness-transfer"
@@ -3104,30 +3102,22 @@
             "notApplicable": "netwatch records what GitHub shows as bus events and takes no decision a window decision governs"
           },
           "restart": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           },
           "supervisor": {
             "notApplicable": "StalledSessions applies the stall lines it is built with and takes no decision a window decision governs"
           },
           "update": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           },
           "window": {
             "notApplicable": "the window is where these decisions are taken; the law is about the nodes that act on them"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           }
         },
         "text": "decisions of the window under a shard act the same in every node"
