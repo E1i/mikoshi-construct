@@ -23,6 +23,7 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { writeAgreedText } from './agreed.js'
 import { tiedArgsSha256 } from './args-chain.js'
 import { runInstall } from './install.js'
+import { ladderStopIsCardFall } from './ladder-fall.js'
 import { carryLedgerLines, ladderRunMark, ledgerPathOf, NO_LADDER_RUN, readLadderOutcome, runSourceOf } from './ledger.js'
 import { lookupMatrixRow } from './matrix.js'
 import { approvalCarryEvent, regeneratedCheckFailedOutcome, regeneratedCheckFailures } from './regenerated.js'
@@ -76,7 +77,14 @@ export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnS
   }
 }
 
-const LADDER_STOPS_THAT_ARE_NOT_FALLS = new Set(['done', 'base moved'])
+function reportTextOf(reportPath: string): string {
+  try {
+    return readFileSync(reportPath, 'utf8')
+  }
+  catch {
+    return ''
+  }
+}
 
 export const FALL_ACTOR_PREFIX = 'worker:ladder:'
 
@@ -251,7 +259,7 @@ async function launchTask(client: ClientAdapter, ctx: TaskContext, task: Prepare
     actual: ladder.actual,
   })
 
-  if (!LADDER_STOPS_THAT_ARE_NOT_FALLS.has(ladder.status))
+  if (ladderStopIsCardFall(ladder.status, reportTextOf(task.reportPath)))
     recordFall(task.card.id, 'ladder-not-done', task.sessionId)
 
   const line = `${ladder.status === NO_LADDER_RUN ? NO_LADDER_RUN : `ladder ${ladder.status}`}${carryFailure}`
