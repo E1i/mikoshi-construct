@@ -398,6 +398,10 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   boardEveryWithJson: string
   boardEveryWithStdin: string
   boardStaleInvalid: string
+  boardTerminalAlone: string
+  boardTerminalPortInvalid: string
+  boardTerminalListening: (url: string, tokenFile: string) => string
+  boardTerminalNoShell: string
   boardCardStanding: (release: string | null, why: string) => string
   boardCardHeld: (reason: string) => string
   boardCardBlockedBy: (cards: string[]) => string
@@ -482,6 +486,10 @@ const BOARD_TABS_LORE = {
   boardEveryWithJson: '--every redraws the text board and cannot be combined with --json',
   boardEveryWithStdin: '--every re-reads --prs each frame, and stdin can be read once: pass --prs a file',
   boardStaleInvalid: '--stale takes a number of hours greater than 0',
+  boardTerminalAlone: '--terminal starts the terminal server and draws no board: run it without --json, --every and --prs',
+  boardTerminalPortInvalid: '--terminal takes a port, a whole number from 0 to 65535; 0 lets the system choose',
+  boardTerminalListening: (url: string, tokenFile: string) => `terminal server on ${url}, 127.0.0.1 only; a request is admitted with Authorization: Bearer <the token in ${tokenFile}>, and never from a window or card session. Ctrl-C stops it`,
+  boardTerminalNoShell: 'no shell yet: this build carries no terminal, so a shell request is answered 501 and nothing is started',
   boardCardStanding: (release: string | null, why: string) => `${release === null ? 'no open release' : `release ${release}`} \u00B7 ${why}`,
   boardCardHeld: (reason: string) => `held: ${reason}`,
   boardCardBlockedBy: (cards: string[]) => `blocked by ${cards.join(', ')}`,

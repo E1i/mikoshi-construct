@@ -8,6 +8,7 @@ import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { PrsReading } from './prs.js'
+import type { SessionMarks, TerminalServer } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -24,6 +25,7 @@ import { healAt, healLines } from './heal.js'
 import { ladderItems, prItems } from './items.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
 import { screenLines } from './screens.js'
+import { NO_SHELL, startTerminalServer } from './server.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
@@ -196,6 +198,15 @@ function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
     case 'absent': return [ui.lore.boardBusAbsent(bus.file)]
     case 'unreadable': return [ui.lore.boardBusUnreadable(bus.file, bus.reason)]
   }
+}
+
+export function startBoardTerminal(ownerDirectory: string, port: number, inSession: SessionMarks): Promise<TerminalServer> {
+  return startTerminalServer({ ownerDirectory, port, shell: NO_SHELL, inSession })
+}
+
+export function printBoardTerminal(ui: Ui, server: TerminalServer): void {
+  ui.line(ui.lore.boardTerminalListening(server.url, server.tokenFile))
+  ui.line(ui.lore.boardTerminalNoShell)
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {
