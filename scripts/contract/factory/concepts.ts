@@ -4,7 +4,6 @@ import path from 'node:path'
 import ts from 'typescript'
 import { FACTORY_NAMED, FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { GENERATED_FILES, GENERATED_PATHS } from '../../core/generated-files.js'
-import { BUS_TABLES } from '../../ports/bus-read.js'
 import {
   adjacentLiterals,
   called,
@@ -79,6 +78,58 @@ export function exportedNames(file: string): ReadonlySet<string> {
   return new Set(source.statements.flatMap(namesExportedBy))
 }
 
+export type ExportedLiteral = number | string | readonly ExportedLiteral[]
+
+function withoutAssertions(expression: ts.Expression): ts.Expression {
+  if (ts.isAsExpression(expression) || ts.isSatisfiesExpression(expression) || ts.isParenthesizedExpression(expression))
+    return withoutAssertions(expression.expression)
+  return expression
+}
+
+function literalValueOf(expression: ts.Expression, where: string): ExportedLiteral {
+  const bare = withoutAssertions(expression)
+  if (ts.isNumericLiteral(bare))
+    return Number(bare.text)
+  if (ts.isStringLiteral(bare) || ts.isNoSubstitutionTemplateLiteral(bare))
+    return bare.text
+  if (ts.isArrayLiteralExpression(bare))
+    return bare.elements.map(element => literalValueOf(element, where))
+  throw new Error(`${where} is not a number, string or array literal`)
+}
+
+export function exportedLiteral(file: string, name: string): ExportedLiteral {
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, false)
+  for (const statement of source.statements) {
+    if (!ts.isVariableStatement(statement) || !exportModifiers(statement).exported)
+      continue
+    const declaration = statement.declarationList.declarations.find(candidate => ts.isIdentifier(candidate.name) && candidate.name.text === name)
+    if (declaration?.initializer !== undefined)
+      return literalValueOf(declaration.initializer, `${name} in ${file}`)
+  }
+  throw new Error(`${file} exports no constant ${name}`)
+}
+
+export function exportedNumber(file: string, name: string): number {
+  const value = exportedLiteral(file, name)
+  if (typeof value !== 'number')
+    throw new Error(`${name} in ${file} is not a number`)
+  return value
+}
+
+export function exportedString(file: string, name: string): string {
+  const value = exportedLiteral(file, name)
+  if (typeof value !== 'string')
+    throw new Error(`${name} in ${file} is not a string`)
+  return value
+}
+
+export function exportedStrings(file: string, name: string): readonly string[] {
+  const value = exportedLiteral(file, name)
+  if (!Array.isArray(value) || !value.every(entry => typeof entry === 'string'))
+    throw new Error(`${name} in ${file} is not an array of strings`)
+  return value as readonly string[]
+}
+
 function isFile(file: string): boolean {
   return existsSync(file) && statSync(file).isFile()
 }
@@ -142,6 +193,7 @@ const SURFACE_FILE = path.resolve(import.meta.dirname, '../../..', GENERATED_FIL
 const GH_RUN_VERBS = new Set(['view', 'list', 'cancel', 'download', 'watch', 'rerun'])
 
 const BUS_READ_PORT = 'scripts/ports/bus-read.ts'
+const BUS_TABLES = exportedStrings(path.resolve(import.meta.dirname, '../../..', BUS_READ_PORT), 'BUS_TABLES')
 const READ_OF_A_BUS_TABLE = new RegExp(`\\b(?:FROM|JOIN)\\s+"?(?:${BUS_TABLES.join('|')})\\b`)
 const SQL_WRITE = /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b/
 
