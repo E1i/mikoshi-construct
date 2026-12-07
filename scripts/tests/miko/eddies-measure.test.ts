@@ -99,6 +99,12 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
     expect(realExitReadings(claudeClient, env, dir, dir, path.join(dir, 'bus.db'))).toEqual({ ...UNREAD, contextWarn: LIMITS.contextLimit * LIMITS.warnRatio, contextWarnSource: '.claude/eddies.json contextLimit × warnRatio', spendWarn: LIMITS.sessionSpend * LIMITS.warnRatio })
   })
 
+  it('in the loop window with no card takes the window line of the config as the context warn, not contextLimit × warnRatio', () => {
+    const windowLine = 100000
+    const dir = scratch({ ...LIMITS, windowContextLine: windowLine })
+    expect(realExitReadings(claudeClient, { MIKO_WINDOW: '1' }, dir, dir, path.join(dir, 'bus.db'))).toMatchObject({ contextWarn: windowLine, contextWarnSource: '.claude/eddies.json windowContextLine' })
+  })
+
   it.each([
     { name: 'a warn ratio above one', limits: { ...LIMITS, warnRatio: 2 }, read: UNREAD },
     { name: 'a session spend of zero', limits: { ...LIMITS, sessionSpend: 0 }, read: { ...UNREAD, contextWarn: LIMITS.contextLimit * LIMITS.warnRatio, contextWarnSource: '.claude/eddies.json contextLimit × warnRatio' } },
