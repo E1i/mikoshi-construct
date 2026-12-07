@@ -45,10 +45,6 @@ export interface GapRow {
   cards: readonly number[]
 }
 
-export const LAW_CELLS_WITNESSES = 1823
-export const CARD_WAIT_STATES = 1740
-const WAIT_STATES_AND_THEIR_WITNESSES = [CARD_WAIT_STATES, LAW_CELLS_WITNESSES]
-export const NO_HEAD_OF_LINE = 1744
 export const RESTART_KEEPS_SESSION = 'Z1-restart-keeps-session'
 export const REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT = 'Z1-review-keeps-session-and-leaves-no-descendant'
 export const LEAVING_NODE_KEEPS_ITS_CHILDREN = 'Z1-leaving-node-keeps-its-children'
@@ -60,6 +56,7 @@ export const INFRASTRUCTURE_RETRIED = 'Z2-infrastructure-retried'
 export const ABANDONED_READ_AS_RERUN = 'Z2-abandoned-read-as-rerun'
 export const LIVE_SESSION_WAIT_LIFTED = 'Z4-live-session-wait-lifted'
 export const NODE_WAIT_RECORDED_AND_LIFTED = 'Z4-node-wait-recorded-and-lifted'
+export const WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER = 'Z4-window-woken-by-the-wait-and-its-lifter'
 export const EVERY_LAUNCH_WRITES_ITS_EVENT = 'Z5-every-launch-writes-its-event'
 export const DIRECT_IMPORTER_WIDENED = 'Z3-direct-importer-widened'
 export const LAUNCH_BODY_FROM_LATEST_ADMISSION = 'Z3-launch-body-from-latest-admission'
@@ -71,15 +68,12 @@ export const LAUNCH_STOP_SPENDS_NO_CONTINUATION = 'Z8-launch-stop-spends-no-cont
 export const ANSWER_STOP_SPENDS_NO_RESTART = 'Z8-answer-stop-spends-no-restart'
 export const OWNER_LAUNCH_PAST_CONDITIONS = 'Z10-owner-launch-past-conditions'
 export const DECISION_LIFTS_STOP_QUEUES_ANSWER = 'Z9-decision-lifts-stop-queues-answer'
+export const DIRTY_TREE_HAS_A_WAY_BACK = 'Z6-dirty-tree-has-a-way-back'
 const MOVES_NO_CARD_ON_THE_OWNERS_WORD = 'the owner\'s moves run as window requests the bus answers (scripts/window/window-requests.ts); this node holds no timer or condition an owner move passes'
 const CONTINUES_NO_CARD_SESSION = 'the node continues no session of a card, so no stop of one decides a continuation here'
 const NO_INFRASTRUCTURE_TO_FAIL = 'the node starts no session, runs no test and judges no CI run, so no timeout under load, abandoned run or usage limit reaches it as its own failure'
 const STARTS_NO_SESSION = 'the node starts no session, so no child process of its own outlives it'
 const NO_SESSION_TO_READ = 'the node starts no session, so the factory reading holds no beat of its own to weigh'
-
-function gap(...cards: number[]): LawCell {
-  return { gap: cards }
-}
 
 function everyNode(cell: LawCell): Record<LawNode, LawCell> {
   return Object.fromEntries(LAW_NODES.map(node => [node, cell])) as Record<LawNode, LawCell>
@@ -102,7 +96,7 @@ const WINDOW: Record<LawId, LawCell> = {
   Z1: { notApplicable: 'miko:watch starts no session and no child process; it reads the bus and writes its own cursor' },
   Z2: { witness: INFRASTRUCTURE_RETRIED },
   Z3: { notApplicable: 'the window is where these decisions are taken; the law is about the nodes that act on them' },
-  Z4: gap(...WAIT_STATES_AND_THEIR_WITNESSES),
+  Z4: { witness: WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER },
   Z5: { notApplicable: 'miko:watch launches nothing; a card the window starts is launched by the launch node, which writes the event' },
   Z6: { notApplicable: 'miko:watch writes no card tree, only its cursor beside the handoff' },
   Z7: { witness: WINDOW_BESIDE_SESSIONS },
@@ -171,9 +165,9 @@ export const LAW_CELLS: LawCells = {
     merge: { witness: MERGE_OUTSIDE_TOUCHES_REFUSED },
     ...beyondNodes('Z3'),
   },
-  Z4: { ...everyNode({ witness: NODE_WAIT_RECORDED_AND_LIFTED }), answer: { witness: LIVE_SESSION_WAIT_LIFTED }, launch: gap(CARD_WAIT_STATES, NO_HEAD_OF_LINE), ...beyondNodes('Z4') },
+  Z4: { ...everyNode({ witness: NODE_WAIT_RECORDED_AND_LIFTED }), answer: { witness: LIVE_SESSION_WAIT_LIFTED }, ...beyondNodes('Z4') },
   Z5: { ...everyNode({ witness: EVERY_LAUNCH_WRITES_ITS_EVENT }), ...beyondNodes('Z5') },
-  Z6: { ...everyNode(gap(LAW_CELLS_WITNESSES)), ...beyondNodes('Z6') },
+  Z6: { ...everyNode({ witness: DIRTY_TREE_HAS_A_WAY_BACK }), ...beyondNodes('Z6') },
   Z7: {
     answer: { witness: LIVENESS_FROM_TWO_SIGNALS },
     close: { notApplicable: NO_SESSION_TO_READ },
