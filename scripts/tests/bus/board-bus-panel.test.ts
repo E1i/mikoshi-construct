@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE, printBoard } from '../../cli/board-page.js'
 import { BUS_VERSION } from '../../core/bus-version.js'
-import { BUS_PULSE, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events.js'
+import { BUS_PULSE, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events.js'
 
 const NOW = new Date('2026-11-17T08:00:00.000Z')
 const MINUTE_MS = 60_000
@@ -188,5 +188,53 @@ describe('the bus panel', () => {
     expect(panel).toContain(`BUS DOWN V${BUS_VERSION}`)
     expect(panel).toContain('●</span> NO PULSE · —')
     expect(panel).toContain('last event — · — · start the bus with pnpm bus:run')
+  })
+})
+
+const ALARMED = 2663
+const OTHER = 2664
+const HEAD_A = 'a'.repeat(40)
+const HEAD_B = 'b'.repeat(40)
+
+function deadEnd(seconds: number, card: number, key: string): SeedEvent {
+  return { ...event(seconds, 'board.alarm', card, { reason: 'dead-end', state: 'in_review' }), dedupe: key }
+}
+
+function observed(seconds: number, card: number, head: string): SeedEvent {
+  return { ...event(seconds, PR_OBSERVED, card, { head }), pr: 900, head }
+}
+
+function shownAlarm(events: SeedEvent[]): string {
+  const panel = busPanelOf(pageOf({ events: [tick(500), ...events, tick(10)] }).html)
+  const match = /data-node="alarms" data-health="[a-z]+"><span>ALARMS<\/span><b>([^<]+)<\/b>/.exec(panel)
+  expect(match).not.toBeNull()
+  return match![1]!
+}
+
+describe('a board alarm lives only while its card stays where it was alarmed', () => {
+  it('an alarm on a card merged after it is not shown on the board', () => {
+    expect(shownAlarm([deadEnd(300, ALARMED, 'alarm:a'), { ...event(100, PR_CLOSED, ALARMED, { merged: true }), pr: 900 }])).toBe('none open')
+    expect(shownAlarm([deadEnd(300, ALARMED, 'alarm:a'), { ...event(100, MERGE_DONE, ALARMED), pr: 900 }])).toBe('none open')
+  })
+
+  it('an alarm on a card that has not moved stays on the board', () => {
+    expect(shownAlarm([observed(400, ALARMED, HEAD_A), deadEnd(300, ALARMED, 'alarm:a'), observed(100, ALARMED, HEAD_A), { ...event(50, PR_CLOSED, ALARMED, { merged: false }), pr: 900 }])).toBe(`dead-end · #${ALARMED}`)
+  })
+
+  it('an alarm on a card released after it is not shown', () => {
+    expect(shownAlarm([deadEnd(300, ALARMED, 'alarm:a'), event(100, CARD_RELEASED, ALARMED)])).toBe('none open')
+  })
+
+  it('an alarm on a card whose pull request got a new head after it is not shown', () => {
+    expect(shownAlarm([observed(400, ALARMED, HEAD_A), deadEnd(300, ALARMED, 'alarm:a'), observed(100, ALARMED, HEAD_B)])).toBe('none open')
+  })
+
+  it('a merge before the alarm does not clear it', () => {
+    expect(shownAlarm([{ ...event(400, MERGE_DONE, ALARMED), pr: 900 }, deadEnd(300, ALARMED, 'alarm:a')])).toBe(`dead-end · #${ALARMED}`)
+  })
+
+  it('another card moving on does not clear the alarm, and a moved-on newer alarm yields to the older open one', () => {
+    expect(shownAlarm([deadEnd(300, ALARMED, 'alarm:a'), { ...event(100, MERGE_DONE, OTHER), pr: 901 }])).toBe(`dead-end · #${ALARMED}`)
+    expect(shownAlarm([deadEnd(400, OTHER, 'alarm:b'), deadEnd(300, ALARMED, 'alarm:a'), { ...event(100, MERGE_DONE, ALARMED), pr: 900 }])).toBe(`dead-end · #${OTHER}`)
   })
 })
