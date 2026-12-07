@@ -23,7 +23,7 @@ import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
-import { generationOfKey, prOf } from '../../core/identifiers.js'
+import { prOf } from '../../core/identifiers.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
 import * as prs from '../../core/pr-readings.js'
@@ -106,7 +106,7 @@ function decidedOnTheCardSince(bus: BusRead, cardId: number, stop: number): bool
 
 export function holdsOfTheLaunch(db: DatabaseSync): HoldReads {
   const reads = busCardReads(db)
-  return { ...reads, generationOfKey: (key, task) => generationOfKey(key, task as Parameters<typeof generationOfKey>[1]), closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text) }
+  return { ...reads, closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text) }
 }
 
 function questionStillOpen(db: DatabaseSync, bus: BusRead, cardId: number, stop: number): boolean {

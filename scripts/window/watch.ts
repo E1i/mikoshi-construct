@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { HoldBus } from '../core/card-hold.js'
+import type { HoldBus, HoldReads } from '../core/card-hold.js'
 import type { EventRow } from '../core/events-query.js'
 import type { CiReading } from '../ports/ci-reading.js'
 import type { WatchCursor } from './watch-store.js'
@@ -19,7 +19,6 @@ import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, defaultBusPath, 
 import { BY_CARD, BY_PR, EITHER_JOURNAL, events, lastEventId, lastPer, latest } from '../core/events-query.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, GHOST_LINE, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, SESSION_STALLED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
-import { generationOfKey } from '../core/identifiers.js'
 import { HEARTBEAT_QUEUES } from '../core/lease.js'
 import { machineDir, machineQuiet } from '../core/machine-sessions.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
@@ -640,10 +639,10 @@ function refusedHoldWrite(): never {
   throw new Error(HOLDS_READ_ONLY)
 }
 
-export function holdsReadBy(db: DatabaseSync): HoldBus {
+export function holdsReadBy(db: DatabaseSync): HoldReads & Pick<HoldBus, 'append' | 'appendTask'> {
   const reads = busCardReads(db)
   const { events, tasksOfCard, tasksOfQueue } = reads
-  return { events, tasksOfCard, tasksOfQueue, generationOfKey: (key, task) => generationOfKey(key, task as Parameters<typeof generationOfKey>[1]), closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text), append: refusedHoldWrite, appendTask: refusedHoldWrite }
+  return { events, tasksOfCard, tasksOfQueue, closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text), append: refusedHoldWrite, appendTask: refusedHoldWrite }
 }
 
 function heldWithItsPullRequestClosed(db: DatabaseSync, cardId: number): boolean {

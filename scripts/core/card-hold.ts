@@ -17,7 +17,7 @@ export const SESSION_STOP_CODES: readonly SessionStopCode[] = [OUTSIDE_TOUCHES, 
 
 export type HoldBus = Pick<CardBus, 'events' | 'closedWaitsOfCard' | 'pathsOutsideTheBody' | 'tasksOfCard' | 'tasksOfQueue' | 'append' | 'appendTask' | 'generationOfKey'>
 
-export type HoldReads = Omit<HoldBus, 'append' | 'appendTask'>
+export type HoldReads = Omit<HoldBus, 'append' | 'appendTask' | 'generationOfKey'>
 
 export interface SessionStop {
   code: SessionStopCode
@@ -162,7 +162,7 @@ function queueRowOf(row: HoldTask): QueueTaskRow {
   return { task_key: row.task_key, queue: row.queue, card_id: row.card_id, pr: row.pr, head: row.head, state: row.state }
 }
 
-function generationOf(bus: HoldReads, row: HoldTask): { generation?: string } {
+function generationOf(bus: HoldBus, row: HoldTask): { generation?: string } {
   const generation = bus.generationOfKey(row.task_key, { queue: row.queue, cardId: row.card_id })
   return generation === undefined ? {} : { generation }
 }
@@ -182,7 +182,7 @@ export function withdrawQueuedTasksOfHeldCardOn(bus: HoldBus, ts: string, cardId
 const LAUNCH_QUEUE = 'launch'
 const OWNER_GENERATION = 'owner-'
 
-function isOwnerTask(bus: HoldReads, row: HoldTask): boolean {
+function isOwnerTask(bus: HoldBus, row: HoldTask): boolean {
   return generationOf(bus, row).generation?.startsWith(OWNER_GENERATION) === true
 }
 
