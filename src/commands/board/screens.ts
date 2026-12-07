@@ -149,10 +149,13 @@ function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, 
   const depends = openDepends(card, facts.cards)
   const lane = facts.laneHeads?.find(head => head.card === card.id)
   const queued = facts.queued?.find(standingInQueue => standingInQueue.card === card.id)
+  const fallen = facts.fallen?.find(each => each.card === card.id)
   if (held !== undefined)
     return lore.boardCardHeld(held)
   if (wait !== undefined)
     return lore.boardCardWaitsOn(`${wait.id} ${wait.text}`)
+  if (fallen !== undefined)
+    return lore.boardCardFellAtLimit(fallen.falls)
   if (depends.length > 0)
     return lore.boardCardBlockedBy(depends)
   if (lane !== undefined)
@@ -160,7 +163,7 @@ function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, 
   return queued === undefined ? lore.boardCardNoBlocker : lore.boardCardWaitsOn(queuedLine(queued, new Date(facts.at)))
 }
 
-type StandingFacts = Pick<BusFacts, 'at' | 'cards' | 'waits' | 'laneHeads' | 'queued'>
+type StandingFacts = Pick<BusFacts, 'at' | 'cards' | 'waits' | 'laneHeads' | 'queued' | 'fallen'>
 
 export function standingLine(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string | null {
   if (isRunning(card) || !isUnsettled(card))

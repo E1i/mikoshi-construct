@@ -513,6 +513,7 @@
     "scripts/tests/bus/lanes-retired.test.ts",
     "scripts/tests/bus/launch-git-denied.test.ts",
     "scripts/tests/bus/launch-ladder-handoff.test.ts",
+    "scripts/tests/bus/launch-names-why-a-card-waits.test.ts",
     "scripts/tests/bus/launch-node.test.ts",
     "scripts/tests/bus/launch-overload-spawns-nothing.test.ts",
     "scripts/tests/bus/launch-picks-the-next-compatible-card.test.ts",

@@ -24,7 +24,7 @@ import { DISK_LOW, diskLowDetail, statfsReader } from '../../ports/disk.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { fencedSessionEnd } from './fenced-session.js'
-import { launchableCard } from './launch-candidates.js'
+import { atFallLimit, FELL_TWICE, launchableCard } from './launch-candidates.js'
 
 export const HELD_TREE_CHANGED = 'held_tree_changed'
 export const LAUNCH_KIND = 'launch'
@@ -158,7 +158,7 @@ export class LaunchExecutor {
       assertHeld(this.parts.db, lease)
       const launchable = launchableCard(this.parts.db, lease.cardId)
       if (launchable === null)
-        return this.denied(lease, technical('card_not_queued', `card #${lease.cardId} is no longer queued`))
+        return this.denied(lease, technical('card_not_queued', atFallLimit(this.parts.db, lease.cardId) ? `card #${lease.cardId} is not launched: ${FELL_TWICE}` : `card #${lease.cardId} is no longer queued`))
       const stale = staleAdmissionDetail(this.parts.db, lease)
       if (stale !== null)
         return this.denied(lease, technical(STALE_ADMISSION, stale))

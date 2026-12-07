@@ -155,15 +155,7 @@ export function heldStopLine(cardId: number, held: HeldSessionStop): string {
   return `${held.code}: card #${cardId} is not launched again since stop ${held.stop}: ${why}`
 }
 
-interface LifeRow {
-  id: number
-  ts: string
-  type: string
-  card_id: number
-  pr: number | null
-  dedupe_key: string
-  payload: string
-}
+type LifeRow = Pick<EventRow, 'id' | 'ts' | 'type' | 'pr' | 'dedupe_key' | 'payload'> & { card_id: number }
 
 export interface LaunchableCard { lane: string | null, contour: Contour }
 
@@ -300,9 +292,7 @@ export function cardLives(db: DatabaseSync): Map<number, CardLife> {
   return new Map([...CARD_LIVES.of(db).lives].map(([cardId, life]) => [cardId, { ...life, depends: [...life.depends], closedUnmergedByPr: new Map(life.closedUnmergedByPr), diff: life.diff === null ? null : [...life.diff] }]))
 }
 
-function cardSet(db: DatabaseSync, read: CardRead): Set<number> {
-  return new Set(read(db))
-}
+const cardSet = (db: DatabaseSync, read: CardRead): Set<number> => new Set(read(db))
 
 function answersOfASession(db: DatabaseSync): Set<number> {
   return new Set(events(db, { types: [CARD_ANSWERED], withCard: true }).filter(row => typeof row.data?.session === 'string').map(row => row.id))
@@ -325,9 +315,13 @@ function reviewDue(life: CardLife, settled: Settled): boolean {
   return life.contour === 'ladder' && life.started && !life.closed && life.freeRow !== null && !settled.merged.has(life.cardId)
 }
 
+export function atFallLimit(db: DatabaseSync, cardId: number): boolean {
+  return (fallCounts(db).get(cardId) ?? 0) >= FALLS_BEFORE_CUT
+}
+
 export function launchableCard(db: DatabaseSync, cardId: number): LaunchableCard | null {
   const life = cardLives(db).get(cardId)
-  if (life === undefined || life.windowsToWork || (fallCounts(db).get(cardId) ?? 0) >= FALLS_BEFORE_CUT || cardSet(db, NO_LONGER_CANDIDATES).has(cardId))
+  if (life === undefined || life.windowsToWork || atFallLimit(db, cardId) || cardSet(db, NO_LONGER_CANDIDATES).has(cardId))
     return null
   const settled = settledCards(db, cardSet(db, MERGED_CARDS))
   return isQueued(life, settled) || reviewDue(life, settled) ? { lane: life.lane, contour: life.contour } : null
@@ -452,11 +446,13 @@ export type StartableHold
     | { kind: 'depends', depends: number }
     | { kind: 'dropped-depends', dropped: number }
     | { kind: 'outside-touches', stop: number, paths: string[] }
+    | { kind: 'fell-twice' }
 
 export type MachineReader = Pick<MachineSessions, 'free' | 'held' | 'waiting'>
 export const freeMachineSlots = (): number => machineSessions(isAlive).free()
 
 export const UNEXPLAINED_HOLD = 'no holder found: it can start and has not, and the scheduler names no reason'
+export const FELL_TWICE = `fell twice: cut the task into sub-cards (architecture/window.md § Two falls cut the task); no launch starts it again, the owner's launch included`
 
 export function holdReason(hold: StartableHold): string {
   switch (hold.kind) {
@@ -488,6 +484,8 @@ export function holdReason(hold: StartableHold): string {
       return `its dependency #${hold.dropped} is dropped, so it never launches until its depends are amended or it is dropped`
     case 'outside-touches':
       return `${outsideTouchesReason(hold.stop, hold.paths)}; it starts once intake widens its touches, or a decision bound to the card or the owner's word closing its wait says no widening is needed`
+    case 'fell-twice':
+      return FELL_TWICE
   }
 }
 
@@ -715,7 +713,9 @@ export function plannedStalls(db: DatabaseSync, nowMs: number, treeLive: TreeRea
   return [...startableStalls(db, nowMs, treeLive, shared, lanes, machine), ...heldSessions(db, nowMs, machine)]
 }
 
-function logSkips(db: DatabaseSync, onSkip: LaunchCatch['skipped'], verdict: OverlapVerdict<CardHolder>, lives: ReadonlyMap<number, CardLife>, launching: ReadonlySet<number>, stalls: readonly StartableCard[], heldThisTick: ReadonlyMap<number, StartableHold>): void {
+function logSkips(db: DatabaseSync, onSkip: LaunchCatch['skipped'], verdict: OverlapVerdict<CardHolder>, lives: ReadonlyMap<number, CardLife>, launching: ReadonlySet<number>, stalls: readonly StartableCard[], heldThisTick: ReadonlyMap<number, StartableHold>, fallen: readonly CardLife[]): void {
+  for (const life of fallen)
+    onSkip(life.cardId, holdReason({ kind: 'fell-twice' }))
   for (const card of stalls) {
     const overlap = card.hold.kind === 'window' || card.hold.kind === 'unclear' ? null : verdict.on(lives.get(card.cardId)!)
     const hold = overlap === null ? heldThisTick.get(card.cardId) ?? card.hold : overlapHold(overlap, openPrNumbers(db))
@@ -782,7 +782,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
     chosen.push({ cardId: life.cardId, generation: life.generation, ...continuedTree(life, trees) })
   }
   if ('skipped' in onOverlap)
-    logSkips(db, onOverlap.skipped, verdict, lives, launching, startableStalls(db, now(), treeLive, shared, lanes, machine).filter(card => !chosen.some(each => each.cardId === card.cardId)), heldThisTick)
+    logSkips(db, onOverlap.skipped, verdict, lives, launching, startableStalls(db, now(), treeLive, shared, lanes, machine).filter(card => !chosen.some(each => each.cardId === card.cardId)), heldThisTick, open.filter(life => (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT && isQueued(life, settled)))
   if ('stamp' in onOverlap) {
     const starting = new Set(chosen.map(candidate => candidate.cardId))
     recordLaneHolds(db, laneHeadHolds(db, treeLive, now, shared, lanes, machine).filter(head => !starting.has(head.cardId)), onOverlap.stamp)

@@ -174,6 +174,7 @@ export interface BusFacts {
   tails?: BusTail[]
   queued?: QueuedStanding[]
   laneHeads?: LaneHead[]
+  fallen?: FallenCard[]
   window?: BusWindow
   panel?: BusPanelFacts
   restart?: BusRestart
@@ -183,6 +184,11 @@ export interface BusFacts {
 export interface BusRestart {
   sha: string | null
   at: string
+}
+
+export interface FallenCard {
+  card: number
+  falls: number
 }
 
 export interface LaneHead {
@@ -690,6 +696,16 @@ function laneHeadFacts(events: BoardEvents, cards: readonly BusCard[]): Pick<Bus
   return heads.length === 0 ? {} : { laneHeads: heads }
 }
 
+export const FALL_LIMIT = 2
+
+function fallenFacts(events: BoardEvents): Pick<BusFacts, 'fallen'> {
+  const falls = new Map<number, number>()
+  for (const row of events.of(CARD_FELL).filter(row => row.legacy === 0 && row.card_id !== null))
+    falls.set(row.card_id!, (falls.get(row.card_id!) ?? 0) + 1)
+  const fallen = [...falls].filter(([, count]) => count >= FALL_LIMIT).map(([card, count]) => ({ card, falls: count }))
+  return fallen.length === 0 ? {} : { fallen }
+}
+
 function queuedFacts(bus: BoardBus, db: BusDb): Pick<BusFacts, 'queued'> {
   const queued = queuedStandings(bus, db)
   return queued.length === 0 ? {} : { queued }
@@ -743,6 +759,7 @@ export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: Tra
     ...tailFacts(events),
     ...queuedFacts(bus, db),
     ...laneHeadFacts(events, cards),
+    ...fallenFacts(events),
     ...lastRestart(bus, db),
     ...bus.overhead === undefined ? {} : { overhead: bus.overhead(db, now) },
     panel,
