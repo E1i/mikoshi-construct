@@ -619,6 +619,16 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toHaveLength(waits)
     })
 
+    it('the window reads a removed test weights table as unread, as the bus does, and leaves the pull request to the bus', () => {
+      const made = room()
+      made.bench.gitHub.open({ number: PR, head: HEAD, review: 'failure', files: [WEIGHTS_PATH] })
+      made.bench.tick()
+      withLiveShard(made)
+      ask(made, WAIT)
+      made.requests().run()
+      expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toEqual([])
+    })
+
     it('a pull request the shard does not cover still opens the wait', () => {
       const made = room()
       openPr(made, ['.github/workflows/release.yml'])

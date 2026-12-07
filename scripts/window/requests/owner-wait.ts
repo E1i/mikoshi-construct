@@ -10,8 +10,13 @@ const PULL_FILES_PAGE = 100
 function textAtHead(meter: Meter, file: string, head: string | undefined): string | null {
   if (head === undefined)
     return null
-  const read = meter.get(`${REPO}/contents/${file}?ref=${head}`) as { content?: string }
-  return typeof read.content === 'string' ? Buffer.from(read.content, 'base64').toString('utf8') : null
+  try {
+    const read = meter.get(`${REPO}/contents/${file}?ref=${head}`) as { content?: string }
+    return typeof read.content === 'string' ? Buffer.from(read.content, 'base64').toString('utf8') : null
+  }
+  catch {
+    return null
+  }
 }
 
 function patchedFilesOfPull(meter: Meter, pr: number): PatchedFile[] {

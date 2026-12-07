@@ -381,6 +381,8 @@ describe('the merge policy', () => {
       'two entries with no comma': '{\n  "tests/card/closed.test.ts": 0.1\n  "tests/card/open.test.ts": 0.2\n}\n',
       'an infinite weight': '{\n  "tests/card/closed.test.ts": 1e999\n}\n',
       'a command after the table': '{\n  "tests/card/closed.test.ts": 0.1\n}\nexecSync("x")\n',
+      'a command before the table': 'execSync("x")\n{\n  "tests/card/closed.test.ts": 0.1\n}\n',
+      'a trailing comma with no space': '{"tests/card/closed.test.ts": 0.1,}',
       'no text': '',
     }
     for (const [shape, weightsAtHead] of Object.entries(notATable))
