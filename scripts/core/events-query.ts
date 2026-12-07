@@ -1,6 +1,6 @@
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from 'node:sqlite'
 import type { StoredEvent } from './stored.js'
-import { CARD_ADMITTED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from './events.js'
+import { CARD_ADMITTED, CARD_RELEASED, MAIN_ADVANCED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_STATUS_SET, PROCESS_HEARTBEAT, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SHARD_USED } from './events.js'
 import { payloadOf, Rejection } from './stored.js'
 
 export type { Reading, ReadProjection, StaleProjection } from './bus-readings.js'
@@ -544,6 +544,12 @@ export function lastSlotsPerQueue(db: DatabaseSync, heartbeat: string): QueueSlo
   return db.prepare(LAST_SLOTS_PER_QUEUE).all(heartbeat) as unknown as QueueSlotsBeat[]
 }
 
+const CARD_MOVED_PAST_ALARM = `SELECT 1 FROM events m WHERE m.card_id = a.card_id AND m.id > a.id AND (
+    m.type IN ('${MERGE_DONE}', '${CARD_RELEASED}')
+    OR (m.type = '${PR_CLOSED}' AND json_valid(m.payload) AND json_extract(m.payload, '$.merged') = 1)
+    OR (m.type = '${PR_OBSERVED}' AND m.head IS NOT NULL AND NOT EXISTS (SELECT 1 FROM events h WHERE h.card_id = a.card_id AND h.id < a.id AND h.head = m.head))
+  )`
+
 const BUS_PANEL = `SELECT
   (SELECT json_object('id', id, 'ts', ts) FROM events ORDER BY id DESC LIMIT 1) AS last,
   (SELECT json_group_array(json_object('ts', ts, 'type', type)) FROM events WHERE ts >= :since) AS half_hour,
@@ -551,7 +557,7 @@ const BUS_PANEL = `SELECT
   (SELECT json_group_array(json_object('id', id, 'ts', ts, 'payload', payload)) FROM (SELECT id, ts, payload FROM events WHERE type = :pulse ORDER BY id DESC LIMIT 2)) AS ticks,
   (SELECT json_group_array(json_object('id', id, 'ts', ts, 'type', type, 'card', card_id, 'payload', payload)) FROM (SELECT id, ts, type, card_id, payload FROM events WHERE type NOT IN (SELECT value FROM json_each(:quiet)) ORDER BY id DESC LIMIT :recent)) AS recent,
   (SELECT json_group_array(json_object('process', process, 'ts', ts)) FROM heartbeats WHERE type = :heartbeat AND json_extract(payload, '$.retired') IS NULL) AS workers,
-  (SELECT json_object('ts', a.ts, 'card', a.card_id, 'payload', a.payload) FROM events a WHERE a.type = :alarm AND NOT EXISTS (SELECT 1 FROM events c WHERE c.type = :cleared AND json_valid(c.payload) AND json_extract(c.payload, '$.alarm') = a.dedupe_key) ORDER BY a.id DESC LIMIT 1) AS alarm`
+  (SELECT json_object('ts', a.ts, 'card', a.card_id, 'payload', a.payload) FROM events a WHERE a.type = :alarm AND NOT EXISTS (SELECT 1 FROM events c WHERE c.type = :cleared AND json_valid(c.payload) AND json_extract(c.payload, '$.alarm') = a.dedupe_key) AND NOT EXISTS (${CARD_MOVED_PAST_ALARM}) ORDER BY a.id DESC LIMIT 1) AS alarm`
 
 export interface BusPanelQuery {
   since: string
