@@ -5775,9 +5775,7 @@
         "types": {}
       },
       "src/commands/board/bus.ts": {
-        "constants": [
-          "CARD_STAGES"
-        ],
+        "constants": [],
         "functions": {
           "boardFacts": "(bus: BoardBus, db: BusDb, now: Date, transcripts: TranscriptReader = clientTranscriptReader): BusFacts",
           "latestCardEvents": "(bus: BoardBus, db: BusDb, perCard: number): Map<number, BusCardEvent[]>",
@@ -5785,6 +5783,8 @@
         },
         "reexports": [
           "BusPanelFacts",
+          "CARD_STAGES",
+          "CardStage",
           "OwnerWait"
         ],
         "types": {
@@ -5793,7 +5793,6 @@
           "BusMatrix": "interface BusMatrix { pr: number; head: string | null; full: string | null; killed: number; survived: number; notRun: number; }",
           "BusService": "interface BusService { role: string; task: string; tree: string | null; step: string; session?: string; gauges?: ServiceGauges; subagents?: SubagentReading[]; }",
           "BusSlot": "interface BusSlot { queue: string; used: number; total: number | null; }",
-          "CardStage": "type CardStage = typeof CARD_STAGES[number]",
           "CardsAtStage": "interface CardsAtStage { stage: CardStage; cards: number[]; }"
         }
       },
@@ -5847,8 +5846,6 @@
           "backlogCards": "(cards: BusCard[], at: string, all: boolean): BusCard[]",
           "byStage": "(cards: readonly BusCard[]): BusCard[]",
           "counted": "(count: number, noun: string): string",
-          "inLiveView": "(card: BusCard, standing: CardStanding): boolean",
-          "isLive": "(card: BusCard): boolean",
           "isQueued": "(card: BusCard): boolean",
           "liftedByTheWindow": "(wait: OwnerWait): boolean",
           "markedName": "(name: string, card: BusCard): string",
@@ -5865,10 +5862,12 @@
           "waitAction": "(wait: OwnerWait, lore: Lore): string",
           "waitTarget": "(wait: OwnerWait): string | null"
         },
-        "reexports": [],
-        "types": {
-          "CardStanding": "interface CardStanding { releases: ReadonlyMap<number, string>; held: ReadonlyMap<number, string>; }"
-        }
+        "reexports": [
+          "CardStanding",
+          "inLiveView",
+          "isLive"
+        ],
+        "types": {}
       },
       "src/commands/ci/state.ts": {
         "constants": [

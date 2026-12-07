@@ -1,9 +1,14 @@
 import type { Lore } from '../../ui/lore.js'
-import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, CardStage, OwnerWait } from './bus.js'
+import type { BusCard, BusFacts, BusGroup, BusMatrix, BusTail, OwnerWait } from './bus.js'
+import type { CardStage, CardStanding } from './live-view.js'
 import { ADMIT_COMMAND, ownerWaitCommand, pnpmCommand, windowCommandOf } from '../../../scripts/core/owner-commands.js'
-import { CARD_STAGES, FLOW_STAGES, LIVE_STAGES, LIVE_STATES, SHORT_SHA } from './bus.js'
+import { SHORT_SHA } from './bus.js'
 import { planLine } from './goal.js'
+import { CARD_STAGES, flowColumn, heldLine, inLiveView, isLive, isRunning, isUnsettled } from './live-view.js'
 import { queuedLine } from './sessions.js'
+
+export type { CardStanding }
+export { inLiveView, isLive }
 
 const CARD_PREFIX = /^card:\s*/
 const MATRIX_ROLE = 'matrix'
@@ -33,8 +38,6 @@ export interface Hint {
 export const REGISTER_PLAN_HINT: Hint = { who: 'window', command: pnpmCommand(REQUEST_SCRIPT, 'plan', '--op', 'open', '--plan', '<id>', '--title', '<text>', '--goal', '<text>', '--file', '<absolute plan file>') }
 export const ADMIT_CARD_HINT: Hint = { who: 'window', command: `${ADMIT_COMMAND} <parking>/<N>.md` }
 
-const RUNNING_STAGES: readonly CardStage[] = ['in work', 'answer/changes', 'review', 'ready']
-const SETTLED_STAGES: readonly CardStage[] = ['merged', 'dropped']
 const DEPENDS_PART = /· depends ([^·]*)/
 const CARD_NUMBER = /#(\d+)/g
 const SLICE_MARK = '◧'
@@ -112,29 +115,8 @@ function tallyLines(cards: BusCard[]): string[] {
   return live.length === 0 ? [] : [tallyLine(taskTally(live))]
 }
 
-export function isLive(card: BusCard): boolean {
-  return card.body && !card.closed && LIVE_STAGES.includes(card.stage) && LIVE_STATES.includes(card.state ?? '')
-}
-
-export interface CardStanding {
-  releases: ReadonlyMap<number, string>
-  held: ReadonlyMap<number, string>
-}
-
 export function standingOf(facts: Pick<BusFacts, 'goal'>, held: ReadonlyMap<number, string> = new Map()): CardStanding {
   return { releases: new Map(facts.goal?.plans.flatMap(plan => plan.cards.map(card => [card.card, plan.id] as const)) ?? []), held }
-}
-
-function isRunning(card: BusCard): boolean {
-  return isLive(card) && RUNNING_STAGES.includes(card.stage)
-}
-
-function isUnsettled(card: BusCard): boolean {
-  return !card.closed && !SETTLED_STAGES.includes(card.stage)
-}
-
-export function inLiveView(card: BusCard, standing: CardStanding): boolean {
-  return !standing.held.has(card.id) && (isRunning(card) || (isUnsettled(card) && standing.releases.has(card.id)))
 }
 
 function openDepends(card: BusCard, cards: readonly BusCard[]): string[] {
@@ -163,8 +145,10 @@ function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, 
 type StandingFacts = Pick<BusFacts, 'at' | 'cards' | 'waits' | 'laneHeads' | 'queued'>
 
 export function standingLine(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string | null {
-  if (isRunning(card) || !isUnsettled(card))
+  if (!isUnsettled(card))
     return null
+  if (isRunning(card))
+    return heldLine(card, standing, lore)
   return lore.boardCardStanding(standing.releases.get(card.id) ?? null, blockerOf(card, facts, standing, lore))
 }
 
@@ -177,8 +161,7 @@ function endedRecently(card: BusCard, at: string): boolean {
 }
 
 export function flowLines(cards: BusCard[], lore: Lore): string[] {
-  const live = cards.filter(isLive)
-  return lore.boardFlowColumns.map((title, column) => lore.boardColumnLine(title, live.filter(card => FLOW_STAGES[column]!.includes(card.stage)).map(flowName)))
+  return lore.boardFlowColumns.map((title, column) => lore.boardColumnLine(title, flowColumn(cards, column).map(flowName)))
 }
 
 export function byStage(cards: readonly BusCard[]): BusCard[] {

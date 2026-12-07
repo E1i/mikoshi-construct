@@ -142,9 +142,11 @@ describe('the LIVE filter after a reload', () => {
 })
 
 describe('the LIVE set', () => {
-  it('lIVE holds the running card and the open release card, never a card of that release held by an owner decision', () => {
+  it('lIVE holds every card the flow columns count, a card held by an owner decision among them', () => {
     const { busPath, db } = seededBus()
-    expect(liveCards(projectedRows(busPath, db))).toEqual([RUNNING, IN_RELEASE])
+    const rows = projectedRows(busPath, db)
+    expect(liveCards(rows)).toEqual([RUNNING, IN_RELEASE, HELD])
+    expect(rowOf(rows, BACKLOG)).not.toContain('data-stage="planned"')
     db.close()
   })
 

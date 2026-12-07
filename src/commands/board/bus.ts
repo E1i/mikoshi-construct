@@ -3,6 +3,7 @@ import type { GateRunRow } from './gate-runs.js'
 import type { Goal } from './goal.js'
 import type { BoardReads, BusDb, OwnerWait, EventRow as QueriedEvent, TaskRow } from './index.js'
 import type { Ledger, OverheadSplit } from './ledger-reading.js'
+import type { CardStage } from './live-view.js'
 import type { QueuedStanding, TranscriptReader } from './sessions.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
 import { PLAIN_LORE } from '../../ui/lore.js'
@@ -38,15 +39,11 @@ export const SESSION_DEATH_KEY = `${CARD_STOPPED}:session-end:`
 export const SHORT_SHA = 7
 export const SUBAGENT_SHOWN_HOURS = 12
 export const SESSION_SHOWN_MINUTES = 10
-export const LIVE_STATES = ['queued', 'running', 'changes', 'in_review', 'ready', 'stopped']
-export const CARD_STAGES = ['planned', 'queue', 'in work', 'review', 'answer/changes', 'ready', 'merged', 'stopped', 'dropped'] as const
+export type { CardStage }
+export type { BusPanelFacts } from './bus-panel.js'
+
 const HOUR_MS = 3_600_000
 const MINUTE_MS = 60_000
-
-export type CardStage = typeof CARD_STAGES[number]
-
-export const FLOW_STAGES: readonly (readonly CardStage[])[] = [['planned'], ['in work', 'answer/changes'], ['review'], ['ready']]
-export const LIVE_STAGES: readonly CardStage[] = FLOW_STAGES.flat()
 
 const STAGE_OF_STATE: Readonly<Record<string, CardStage>> = {
   queued: 'planned',
@@ -92,8 +89,8 @@ export interface CardsAtStage {
   cards: number[]
 }
 
-export type { BusPanelFacts } from './bus-panel.js'
 export type { OwnerWait, OwnerWaitNeed } from './index.js'
+export { CARD_STAGES, FLOW_STAGES } from './live-view.js'
 
 export interface ServiceGauges {
   context: number | null
