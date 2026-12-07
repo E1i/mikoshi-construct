@@ -90,6 +90,9 @@
         },
         "stale": {
           "type": "string"
+        },
+        "terminal": {
+          "type": "string"
         }
       }
     },

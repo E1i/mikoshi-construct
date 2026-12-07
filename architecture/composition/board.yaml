@@ -8,7 +8,11 @@ description: >-
   the security invariants stands. `readBoard` turns what was read into items, `buildView` decides which are
   shown, stale, open or merged, and `printBoard` or `boardJson` renders it. With `--every` the root repeats the
   read and the render for each frame and clears the screen between them. Nothing is written: not the board,
-  not a frame, not a record.
+  not a frame, not a record. With `--terminal` the root draws no board: it refuses a window or card
+  session, then `startBoardTerminal` starts the terminal server on 127.0.0.1 only, outside the read and
+  render loop. The server refuses a request that carries a window or card session's marks, admits one only
+  with the owner token in `~/.construct-owner`, and asks the shell port for a shell only on an admitted
+  `POST /shell`; the port the board wires reports no shell until the pty lands.
 doc: architecture/board.md
 boundaries:
   - id: entry
@@ -19,6 +23,8 @@ boundaries:
     label: View
   - id: report
     label: Report
+  - id: terminal
+    label: Terminal · 127.0.0.1, owner token only
 nodes:
   - id: cli
     label: construct board (citty) · refuses a bad flag, loops under --every
@@ -48,6 +54,18 @@ nodes:
     label: printBoard / boardJson · the table, the hint, the merged line
     path: src/commands/board/index.ts
     boundary: report
+  - id: terminal
+    label: startBoardTerminal(ownerDirectory, port) · wires the shell port
+    path: src/commands/board/index.ts
+    boundary: terminal
+  - id: server
+    label: terminalHandler · refuses session marks (403), admits only the owner token (401)
+    path: src/commands/board/server.ts
+    boundary: terminal
+  - id: shell
+    label: ShellPort.open · asked only on an admitted POST /shell · NO_SHELL until the pty
+    path: src/commands/board/server.ts
+    boundary: terminal
 edges:
   - {from: cli, to: run, kind: sequence}
   - {from: run, to: ledger, kind: sequence}
@@ -56,3 +74,6 @@ edges:
   - {from: prs, to: items, kind: fan-in}
   - {from: items, to: view, kind: sequence}
   - {from: view, to: print, kind: sequence}
+  - {from: cli, to: terminal, kind: route}
+  - {from: terminal, to: server, kind: wires}
+  - {from: server, to: shell, kind: sequence}

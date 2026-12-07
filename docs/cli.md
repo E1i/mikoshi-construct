@@ -1986,6 +1986,7 @@ the screen, so none of them is silently dropped.
 | `--every <seconds>` | | Redraw every `<seconds>`, re-reading each source; refused with `--json` and with `--prs -`. |
 | `--geek` | `false` | The raw sections of the earlier board in place of the screen. |
 | `--json` | `false` | The raw board as a JSON object (`user-board/1`); it does not read the bus. |
+| `--terminal <port>` | not started | Start the board terminal server on `127.0.0.1:<port>` instead of drawing the board (see below); `0` or no value lets the system choose, and the line it prints names the port taken; refused with `--json`, `--every` and `--prs`. |
 
 ```bash
 gh pr list --state all --limit 100 --json number,title,state,createdAt,closedAt,mergedAt,statusCheckRollup | npx mikoshi-construct board --prs -
@@ -2026,6 +2027,20 @@ every 10 seconds by the board timer, which runs outside the bus tick on a read-o
 carries only live cards — those not merged, dropped or closed — and the cards merged in the last 24
 hours. History is not on it: `pnpm board --all` writes `board-history.html` beside `bus.db` on demand,
 every card included, and prints its path.
+
+### The terminal server
+
+`construct board --terminal <port>` starts a local server for the owner's shell and draws no board. It listens
+on `127.0.0.1` only, and runs until you stop it with Ctrl-C. It refuses to start in a window or card
+session, and refuses with `403` any request that carries a window or card session's marks (the headers
+`construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`). It admits a request only with
+`Authorization: Bearer <token>`, the token in `~/.construct-owner/board-terminal.token`, which the first
+start writes for you alone (mode `0600`) and every later start reads, setting a looser file back to
+`0600` (the directory `~/.construct-owner` keeps the mode it had); an empty token file admits nobody,
+and any other request is answered
+`401`. A shell is asked for only by an admitted `POST /shell`, so the server costs nothing until then and
+stays outside the board's own read and render loop. This build carries no terminal yet: `POST /shell`
+answers `501` with `{"shell":"absent"}` and starts nothing.
 
 ## construct graph
 

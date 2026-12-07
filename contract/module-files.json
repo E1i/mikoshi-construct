@@ -142,6 +142,7 @@
     "src/commands/board/ledger-reading.ts",
     "src/commands/board/prs.ts",
     "src/commands/board/screens.ts",
+    "src/commands/board/server.ts",
     "src/commands/board/sessions.ts",
     "src/commands/board/table.ts",
     "src/commands/board/view.ts"
@@ -2056,6 +2057,7 @@
     "tests/board/queue-stage.test.ts",
     "tests/board/review-drip-tail.test.ts",
     "tests/board/screens.test.ts",
+    "tests/board/server.test.ts",
     "tests/board/session-no-pulse.test.ts",
     "tests/board/slice-admission-group.test.ts",
     "tests/board/slice-group.test.ts",
