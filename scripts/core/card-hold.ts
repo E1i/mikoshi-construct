@@ -272,6 +272,51 @@ export function liftableHoldsOn(bus: HoldReads, now: Date): LiftableHold[] {
   })
 }
 
+export function endedHoldAnswer(ended: string): string {
+  return `lifted: its end time ${ended} has passed`
+}
+
+export type HoldLiftAnswer = (hold: LiftableHold) => string | null
+
+export type HoldLiftScope = (run: () => { released: boolean, requeued: string[] }) => { released: boolean, requeued: string[] }
+
+export function liftHoldsOn(bus: HoldBus, ts: string, now: Date, answerOf: HoldLiftAnswer, within: HoldLiftScope): string[] {
+  return liftableHoldsOn(bus, now).flatMap((hold) => {
+    const answer = hold.ended === undefined ? answerOf(hold) : endedHoldAnswer(hold.ended)
+    if (answer === null)
+      return []
+    const after = `lift-${hold.event}`
+    const { released, requeued } = within(() => releaseHoldAndQueueAgainOn(bus, ts, hold.card, { dedupeKey: `${CARD_RELEASED}:${after}`, reason: answer, request: null, after }))
+    return released ? [`hold ${hold.event} #${hold.card} ${answer}${requeued.length === 0 ? '' : `; queued again: ${requeued.join(', ')}`}`] : []
+  })
+}
+
+const UNTIL_A_CARD_MERGES = /\buntil\s+#(\d+)\s+(?:merges|is merged|has merged)\b/i
+const UNTIL_A_TIME = /\buntil\s+(\d{4}-\d{2}-\d{2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?)?|\d{1,2}:\d{2}\b)/i
+const UNTIL_FLAG = '--until <ISO time with its zone, as 2026-12-06T22:00+07:00>'
+
+export interface HoldAsked {
+  type: string
+  cardId: number
+  reason: string | null
+  untilMerged: number | null
+  until: unknown
+}
+
+export function holdRefusalOf(asked: HoldAsked): string | null {
+  const { type, cardId, reason, untilMerged, until } = asked
+  if (type !== CARD_HELD)
+    return null
+  const end = holdEndOf(until)
+  if (until !== undefined && end === null)
+    return `hold #${cardId} names an end time that is not an ISO time with its zone: ${String(until)}; hold again with ${UNTIL_FLAG}`
+  const merge = reason === null || untilMerged !== null ? null : UNTIL_A_CARD_MERGES.exec(reason)
+  if (merge !== null)
+    return `hold #${cardId} names until #${merge[1]} merges only in its reason, and nothing lifts a reason; hold again with --until-merged #${merge[1]}`
+  const time = reason === null || end !== null ? null : UNTIL_A_TIME.exec(reason)
+  return time === null ? null : `hold #${cardId} names its end time ${time[1]} only in its reason, and nothing lifts a reason; hold again with ${UNTIL_FLAG}`
+}
+
 export function holdThatStaysOn(bus: HoldReads, cardId: number): string | null {
   const holder = holderOf(holdLayersOn(bus, cardId))
   return holder === null ? null : `; queued nothing: ${cardHoldOn(bus, cardId)}; the answer resumes when ${holder} releases it`
