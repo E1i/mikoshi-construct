@@ -69,6 +69,7 @@ export const LAUNCH_STOP_SPENDS_NO_CONTINUATION = 'Z8-launch-stop-spends-no-cont
 export const ANSWER_STOP_SPENDS_NO_RESTART = 'Z8-answer-stop-spends-no-restart'
 export const OWNER_LAUNCH_PAST_CONDITIONS = 'Z10-owner-launch-past-conditions'
 export const DECISION_LIFTS_STOP_QUEUES_ANSWER = 'Z9-decision-lifts-stop-queues-answer'
+export const DIRTY_TREE_HAS_A_WAY_BACK = 'Z6-dirty-tree-has-a-way-back'
 const MOVES_NO_CARD_ON_THE_OWNERS_WORD = 'the owner\'s moves run as window requests the bus answers (scripts/window/window-requests.ts); this node holds no timer or condition an owner move passes'
 const CONTINUES_NO_CARD_SESSION = 'the node continues no session of a card, so no stop of one decides a continuation here'
 const NO_INFRASTRUCTURE_TO_FAIL = 'the node starts no session, runs no test and judges no CI run, so no timeout under load, abandoned run or usage limit reaches it as its own failure'
@@ -171,7 +172,14 @@ export const LAW_CELLS: LawCells = {
   },
   Z4: { ...everyNode({ witness: NODE_WAIT_RECORDED_AND_LIFTED }), answer: { witness: LIVE_SESSION_WAIT_LIFTED }, ...beyondNodes('Z4') },
   Z5: { ...everyNode({ witness: EVERY_LAUNCH_WRITES_ITS_EVENT }), ...beyondNodes('Z5') },
-  Z6: { ...everyNode(gap(LAW_CELLS_WITNESSES)), ...beyondNodes('Z6') },
+  Z6: {
+    ...everyNode(gap(LAW_CELLS_WITNESSES)),
+    answer: { witness: DIRTY_TREE_HAS_A_WAY_BACK },
+    close: { witness: DIRTY_TREE_HAS_A_WAY_BACK },
+    launch: { witness: DIRTY_TREE_HAS_A_WAY_BACK },
+    merge: { witness: DIRTY_TREE_HAS_A_WAY_BACK },
+    ...beyondNodes('Z6'),
+  },
   Z7: {
     answer: { witness: LIVENESS_FROM_TWO_SIGNALS },
     close: { notApplicable: NO_SESSION_TO_READ },
