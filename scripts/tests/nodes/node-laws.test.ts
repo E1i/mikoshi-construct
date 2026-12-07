@@ -34,8 +34,9 @@ import { LAW_GAP_PREFIX, lawGapNumbers, ratchetBreaks, readRatchet } from '../..
 import { TICK_MS } from '../../core/cadence.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
+import { observeChain } from '../../core/chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_RELEASED, WINDOW_HEARTBEAT, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, MERGE_DONE, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_RELEASED, WINDOW_HEARTBEAT, WITNESS_RECORDED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { completeTask, leaseNext, leaseQueued, recordWorkerStarted } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
@@ -47,17 +48,21 @@ import { reduce } from '../../core/reducer.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerNode } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { CloseNode } from '../../nodes/close/close-worker.js'
 import { handoffBuilder, handoffWrittenSince, reportSince } from '../../nodes/launch/launch-root.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { ANSWER_STOP_SPENDS_NO_RESTART, CARD_WAIT_STATES, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, MERGE_OUTSIDE_TOUCHES_REFUSED, NO_HEAD_OF_LINE, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, SESSION_BEAT_BESIDE_STALE_WINDOW, sourceOf } from '../../nodes/laws.js'
+import { ANSWER_STOP_SPENDS_NO_RESTART, CARD_WAIT_STATES, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, MERGE_OUTSIDE_TOUCHES_REFUSED, NO_HEAD_OF_LINE, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, SESSION_BEAT_BESIDE_STALE_WINDOW, sourceOf, WINDOW_DECISION_UNDER_A_SHARD } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
+import { RestartWorker } from '../../nodes/restart/restart-worker.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { dryRun, ReviewNode } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
+import { UNFIT } from '../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { recordDecision } from '../../policy/decisions/index.js'
+import { activeDecisionsShard, DECISIONS_SCOPE, WINDOW_SHARD_HOURS } from '../../policy/shards.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
@@ -69,9 +74,10 @@ import { STALLED_AFTER_MS, StalledSessions } from '../../supervisor/stalled-sess
 import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 import { busLine, wakesTheWindow, watchState } from '../../window/watch.js'
+import { detectClose } from '../bus/close-detection.js'
 import { ranTheGreenGate } from '../bus/gate-stream.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench, mergeBench } from '../bus/merge-bench.js'
+import { cardVerified, eventsOf, liveBench, mergeBench } from '../bus/merge-bench.js'
 import { benchNetWatch } from '../bus/net-watch-bench.js'
 import { detectReview } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -299,6 +305,10 @@ class UpdateNodeUnderWitness extends UpdateNode {
   handleUnderWitness(lease: Lease): void {
     this.handle(lease)
   }
+
+  candidatesUnderWitness(): QueuedTask[] {
+    return this.candidates()
+  }
 }
 
 type LaunchCheck = (made: ReturnType<typeof mergeBench>, starter: RelaunchingStarter) => void
@@ -356,36 +366,50 @@ async function loadTimeoutIsPushed(): Promise<void> {
   }
 }
 
-function abandonedRunIsRerun(): void {
+const ABANDONED_PR = 1493
+
+interface AbandonedRunBench { db: DatabaseSync, gitHub: FakeGitHub, clock: Clock, client: GitHub, busTick: BusTick }
+
+function abandonedRunBench(): AbandonedRunBench {
   const db = openBus(path.join(scratchDir('z2-update-'), 'bus.db'))
+  const gitHub = new FakeGitHub()
+  const clock = new Clock()
+  const url = 'https://api.github.com/repos/{owner}/{repo}/check-runs/77/annotations'
+  const client: GitHub = (endpoint) => {
+    if (endpoint === 'repos/{owner}/{repo}/check-runs/77/annotations')
+      return { status: 200, headers: {}, body: [{ title: ABANDONED_TITLE }] }
+    const response = gitHub.client(endpoint)
+    if (!endpoint.includes('/check-runs'))
+      return response
+    const body = response.body as { check_runs: { name: string, conclusion: string | null }[] }
+    return { ...response, body: { check_runs: body.check_runs.map(check => check.name === 'required' && check.conclusion === 'failure' ? { ...check, id: 77, output: { annotations_count: 1, annotations_url: url } } : check) } }
+  }
+  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, client, clock.now), clock.now)
+  busTick.run()
+  clock.advance(TICK_MS)
+  gitHub.open({ number: ABANDONED_PR, required: 'failure', failed: [], runs: [{ id: 4343, run_attempt: 1, status: 'completed', conclusion: 'failure' }] })
+  busTick.run()
+  clock.advance(TICK_MS)
+  return { db, gitHub, clock, client, busTick }
+}
+
+function updateNodeOn({ db, gitHub, clock, client }: AbandonedRunBench): UpdateNodeUnderWitness {
+  return new UpdateNodeUnderWitness({ silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {}, session: 'update-node-1', mode: 'live', env: {} })
+}
+
+function abandonedRunIsRerun(): void {
+  const bench = abandonedRunBench()
+  const { db, gitHub, clock } = bench
   try {
-    const gitHub = new FakeGitHub()
-    const clock = new Clock()
-    const url = 'https://api.github.com/repos/{owner}/{repo}/check-runs/77/annotations'
-    const client: GitHub = (endpoint) => {
-      if (endpoint === 'repos/{owner}/{repo}/check-runs/77/annotations')
-        return { status: 200, headers: {}, body: [{ title: ABANDONED_TITLE }] }
-      const response = gitHub.client(endpoint)
-      if (!endpoint.includes('/check-runs'))
-        return response
-      const body = response.body as { check_runs: { name: string, conclusion: string | null }[] }
-      return { ...response, body: { check_runs: body.check_runs.map(check => check.name === 'required' && check.conclusion === 'failure' ? { ...check, id: 77, output: { annotations_count: 1, annotations_url: url } } : check) } }
-    }
-    const busTick = new BusTick(db, busProjections(), benchNetWatch(db, client, clock.now), clock.now)
-    busTick.run()
-    clock.advance(TICK_MS)
-    gitHub.open({ number: 1493, required: 'failure', failed: [], runs: [{ id: 4343, run_attempt: 1, status: 'completed', conclusion: 'failure' }] })
-    busTick.run()
-    clock.advance(TICK_MS)
     const ts = clock.now().toISOString()
-    if (answerCandidates(db, ts, answerParts()).some(task => task.pr === 1493))
+    if (answerCandidates(db, ts, answerParts()).some(task => task.pr === ABANDONED_PR))
       throw new Error('a required red only from abandoned jobs queued an answer')
-    for (const task of updateCandidates(db, ts, updateParts()).filter(each => each.pr === 1493))
+    for (const task of updateCandidates(db, ts, updateParts()).filter(each => each.pr === ABANDONED_PR))
       queueTaskWithin(db, ts, task)
     const lease = leaseNext(db, pullRequests(db), ts, 'update', 'worker:update:worker-1')
     if (lease === null)
       throw new Error('a required red only from abandoned jobs queued no rerun')
-    new UpdateNodeUnderWitness({ silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {}, session: 'update-node-1', mode: 'live', env: {} }).handleUnderWitness(lease)
+    updateNodeOn(bench).handleUnderWitness(lease)
     if (gitHub.reruns.join() !== '4343' || db.prepare('SELECT 1 FROM events WHERE type = ?').get(CI_RERUN_REQUESTED) === undefined)
       throw new Error('the abandoned run was not re-run')
   }
@@ -532,7 +556,15 @@ const LEFT_PR = 1736
 
 interface WitnessedCard { db: DatabaseSync, trees: WitnessTrees }
 
-async function onAWitnessedCard(run: (card: WitnessedCard) => Promise<void>): Promise<void> {
+const WITNESSED_BODY = 'Write done.txt.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main'
+
+function witnessedText(touches: string[], body: string): string {
+  return parkingFileText({ card: `#${LEFT_CARD} witnessed [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: 'feat/witnessed', touches, continue: 'stop', who: 'shift', body })
+}
+
+interface WitnessedWorld { body?: string, amend?: (db: DatabaseSync) => void }
+
+async function onAWitnessedCard(run: (card: WitnessedCard) => Promise<void>, world: WitnessedWorld = {}): Promise<void> {
   const root = scratchDir('witnessed-card-')
   const repo = path.join(root, 'repo')
   const git = (...args: string[]): string => execFileSync('git', ['-C', repo, '-c', 'user.name=bus', '-c', 'user.email=bus@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
@@ -547,8 +579,9 @@ async function onAWitnessedCard(run: (card: WitnessedCard) => Promise<void>): Pr
   const head = commit('done.txt')
   const db = openBus(path.join(root, 'bus.db'))
   try {
-    const text = parkingFileText({ card: `#${LEFT_CARD} witnessed [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: 'feat/witnessed', touches: ['done.txt'], continue: 'stop', who: 'shift', body: 'Write done.txt.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main' })
+    const text = witnessedText(['done.txt'], world.body ?? WITNESSED_BODY)
     appendEvent(db, { ts: '2026-10-21T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: LEFT_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LEFT_CARD}`, payload: { card: `#${LEFT_CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+    world.amend?.(db)
     appendEvent(db, { ts: '2026-10-21T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: LEFT_CARD, pr: LEFT_PR, head, dedupeKey: `${PR_OBSERVED}:${LEFT_PR}:${head}`, payload: { card_id: LEFT_CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
     reduce(db, 'pending', busProjections())
     const turns = new SetupTurns()
@@ -1184,6 +1217,172 @@ async function leavingNodeKeepsItsChildren(node: LawNode): Promise<void> {
   await leave()
 }
 
+const WINDOW_DECISION = 2837
+const WINDOW_DECISION_TEXT = 'the window decides this card under its merge+decisions shard'
+const WINDOW_AMENDS = 'worker:intake:window'
+
+function underTheWindowShard(db: DatabaseSync, now: Date): void {
+  const until = new Date(now.getTime() + WINDOW_SHARD_HOURS * 3_600_000).toISOString()
+  appendEvent(db, { ts: now.toISOString(), type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:ws-z3`, payload: { id: 'ws-z3', by: 'window', run: null, window: true, scope: DECISIONS_SCOPE, until }, legacy: false })
+  if (activeDecisionsShard(db, now) === null)
+    throw new Error('the window holds no merge+decisions shard to decide under')
+}
+
+const WINDOW_DECIDED_PR = 1738
+
+async function reviewReadsTheWindowDecision(): Promise<void> {
+  const made = mergeBench()
+  try {
+    made.gitHub.open({ number: WINDOW_DECIDED_PR })
+    made.tick()
+    detectReview(made)
+    underTheWindowShard(made.db, made.clock.now())
+    recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: WINDOW_DECISION, text: WINDOW_DECISION_TEXT, cards: [WINDOW_DECIDED_PR + 100] })
+    made.tick()
+    const read: number[] = []
+    const reviewer: Reviewer = async (lease, _plan, _card, _proven, decisions = []) => {
+      read.push(...decisions.map(decision => decision.decisionId))
+      return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}` }
+    }
+    const controller = new AbortController()
+    await new ReviewNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: made.clock.now, session: 'review-node-1', mode: 'shadow', env: {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    if (!read.includes(WINDOW_DECISION))
+      throw new Error(`the reviewer of #${WINDOW_DECIDED_PR} was not given the window's decision on its card: ${read.join(', ') || 'none'}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+function updateKeysOnTheWindowDecision(): void {
+  const bench = abandonedRunBench()
+  try {
+    const node = updateNodeOn(bench)
+    const updates = (): QueuedTask[] => node.candidatesUnderWitness().filter(task => task.pr === ABANDONED_PR)
+    const before = updates()
+    if (before.length === 0 || before.some(task => task.decision !== undefined))
+      throw new Error(`the update of #${ABANDONED_PR} has no candidate, or one keyed on a decision before any was taken`)
+    underTheWindowShard(bench.db, bench.clock.now())
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: WINDOW_DECISION, text: WINDOW_DECISION_TEXT, cards: [before[0]!.cardId] })
+    bench.busTick.run()
+    const after = updates()
+    if (after.length === 0 || after.some(task => task.decision !== WINDOW_DECISION))
+      throw new Error(`the update of #${ABANDONED_PR} is not keyed on the window's decision on its card: ${after.map(task => task.decision).join(', ')}`)
+  }
+  finally {
+    bench.db.close()
+  }
+}
+
+const LATER_FILE = 'scripts/later.ts'
+const LATER_BODY = `Write done.txt.\n\nWitnesses:\n- \`test -f ${LATER_FILE}\` exits 0; red on main`
+
+async function witnessVerdictOf(world: WitnessedWorld): Promise<string[]> {
+  const verdicts: string[] = []
+  await onAWitnessedCard(async ({ db, trees }) => {
+    const shell: TimedShell = async (_command, cwd) => ({ status: existsSync(path.join(cwd, LATER_FILE)) ? 0 : 1, output: '', timedOut: false })
+    const controller = new AbortController()
+    await new WitnessNode({ silentMs: SILENT_MS, db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session: 'witness-1', mode: 'live', env: {}, shell, trees }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    verdicts.push(...eventsOf(db, WITNESS_RECORDED).map(recorded => String(recorded.verdict)))
+  }, world)
+  return verdicts
+}
+
+function windowAmendsTheWitnessedCard(db: DatabaseSync): void {
+  underTheWindowShard(db, new Date('2026-10-21T10:00:30.000Z'))
+  const text = witnessedText(['done.txt', LATER_FILE], LATER_BODY)
+  appendEvent(db, { ts: '2026-10-21T10:00:30.000Z', type: CARD_ADMITTED, actor: WINDOW_AMENDS, cardId: LEFT_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LEFT_CARD}:window-amend`, payload: { card: `#${LEFT_CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+}
+
+async function witnessJudgesTheWindowAmend(): Promise<void> {
+  const unamended = await witnessVerdictOf({ body: LATER_BODY })
+  if (unamended.join() !== UNFIT)
+    throw new Error(`a witness naming ${LATER_FILE} outside the touches was recorded ${unamended.join() || 'nothing'}, not ${UNFIT}`)
+  const amended = await witnessVerdictOf({ body: LATER_BODY, amend: windowAmendsTheWitnessedCard })
+  if (amended.length !== 1 || amended[0] === UNFIT)
+    throw new Error(`the witness did not judge the touches the window amended under its shard: ${amended.join() || 'nothing'}`)
+}
+
+const WINDOW_CLOSED_PR = 1739
+const WINDOW_CLOSED_CARD = WINDOW_CLOSED_PR + 100
+
+function closedCardText(body: string): string {
+  return `card: #${WINDOW_CLOSED_CARD} witnessed [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${WINDOW_CLOSED_CARD}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\n${body}\n`
+}
+
+function admitClosedCard(made: ReturnType<typeof mergeBench>, actor: string, key: string, text: string): void {
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor, cardId: WINDOW_CLOSED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${key}`, payload: { card: `#${WINDOW_CLOSED_CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+}
+
+async function closeStepOf(windowMovesTheWitness: boolean): Promise<string | undefined> {
+  const made = mergeBench()
+  const quiet = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    admitClosedCard(made, 'worker:intake:by-hand', `body:${WINDOW_CLOSED_CARD}`, closedCardText('Close it.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main'))
+    made.gitHub.open({ number: WINDOW_CLOSED_PR })
+    made.tick()
+    cardVerified(made.db, made.clock.now().toISOString(), WINDOW_CLOSED_CARD, WINDOW_CLOSED_PR, 'run')
+    made.gitHub.close(WINDOW_CLOSED_PR, true)
+    made.tick()
+    detectClose(made.db, made.clock.now)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: WINDOW_CLOSED_CARD, pr: WINDOW_CLOSED_PR, head: sha('a'), dedupeKey: `${MERGE_DONE}:${WINDOW_CLOSED_PR}`, payload: { commit: sha('f'), rule: 'auto', witnessBase: sha('e') }, legacy: false })
+    if (windowMovesTheWitness) {
+      underTheWindowShard(made.db, made.clock.now())
+      admitClosedCard(made, WINDOW_AMENDS, `window-amend:${WINDOW_CLOSED_CARD}`, closedCardText('Close it. The window moved its witness to the law suite.'))
+    }
+    const node = new CloseNode({ silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session: 'close-z3', parking: scratchDir('z3-close-parking-'), mode: 'shadow', env: {} })
+    const controller = new AbortController()
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+    return node.getState().lastStep?.kind
+  }
+  finally {
+    quiet.mockRestore()
+    made.close()
+  }
+}
+
+async function closeTakesTheWindowAmend(): Promise<void> {
+  const unamended = await closeStepOf(false)
+  if (unamended !== 'denied')
+    throw new Error(`a card whose witness has no record closed as ${unamended ?? 'nothing'}, not denied`)
+  const amended = await closeStepOf(true)
+  if (amended !== 'closed')
+    throw new Error(`a card whose witness the window moved out under its shard closed as ${amended ?? 'nothing'}, not closed`)
+}
+
+const DROPPED_CARD_BY_THE_WINDOW = 1840
+const OPEN_CARD_BESIDE_IT = 1841
+
+function restartTakesTheWindowDrop(): void {
+  const made = mergeBench()
+  try {
+    const ts = (): string => made.clock.now().toISOString()
+    for (const card of [DROPPED_CARD_BY_THE_WINDOW, OPEN_CARD_BESIDE_IT])
+      appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${card}` }, legacy: false })
+    made.tick()
+    for (const card of [DROPPED_CARD_BY_THE_WINDOW, OPEN_CARD_BESIDE_IT])
+      observeChain(made.db, ts(), 'worker:chain:shift-1', { dir: `/shift/z3-${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('1'), pid: card, leader: null, boundary: true, state: 'running' })
+    underTheWindowShard(made.db, made.clock.now())
+    appendEvent(made.db, { ts: ts(), type: CARD_DROPPED, actor: 'worker:window:z3', cardId: DROPPED_CARD_BY_THE_WINDOW, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:z3-${DROPPED_CARD_BY_THE_WINDOW}`, payload: { request: 1, reason: 'the window dropped it under its shard' }, legacy: false })
+    made.tick()
+    const step = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z3' }).step()
+    const chains = step.kind === 'dead_chains' ? step.chains.map(chain => `${chain.cardId}:${chain.state}`).sort().join() : step.kind
+    if (chains !== `${DROPPED_CARD_BY_THE_WINDOW}:stopped,${OPEN_CARD_BESIDE_IT}:fault`)
+      throw new Error(`the restart node did not read the window's drop under its shard as an ended card: ${chains}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function windowDecisionUnderAShard(node: LawNode): Promise<void> {
+  const nodes: Partial<Record<LawNode, () => unknown>> = { close: closeTakesTheWindowAmend, restart: restartTakesTheWindowDrop, review: reviewReadsTheWindowDecision, update: updateKeysOnTheWindowDecision, witness: witnessJudgesTheWindowAmend }
+  const decided = nodes[node]
+  if (decided === undefined)
+    throw new Error(`no window decision under a shard is wired on ${node}`)
+  await decided()
+}
+
 const WITNESSES: Witnesses = {
   [RESTART_KEEPS_SESSION]: { law: 'Z1', run: onNodes(restartKeepsSession) },
   [REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT]: { law: 'Z1', run: onNodes(reviewKeepsSessionAndLeavesNoDescendant) },
@@ -1194,6 +1393,7 @@ const WITNESSES: Witnesses = {
   [EVERY_LAUNCH_WRITES_ITS_EVENT]: { law: 'Z5', run: onNodes(everyLaunchWritesItsEvent) },
   [LAUNCH_BODY_FROM_LATEST_ADMISSION]: { law: 'Z3', run: onNodes(launchBodyFromLatestAdmission) },
   [MERGE_OUTSIDE_TOUCHES_REFUSED]: { law: 'Z3', run: onNodes(mergeRefusesOutsideTouches) },
+  [WINDOW_DECISION_UNDER_A_SHARD]: { law: 'Z3', run: onNodes(windowDecisionUnderAShard) },
   [SESSION_BEAT_BESIDE_STALE_WINDOW]: { law: 'Z7', run: onNodes(sessionBeatBesideStaleWindow) },
   [LAUNCH_STOP_SPENDS_NO_CONTINUATION]: { law: 'Z8', run: onNodes(launchStopSpendsNoContinuation) },
   [ANSWER_STOP_SPENDS_NO_RESTART]: { law: 'Z8', run: onNodes(answerStopSpendsNoRestart) },
@@ -1366,6 +1566,16 @@ describe('the laws of a node', () => {
     expect(recordedLawGaps()[`${LAW_GAP_PREFIX}Z7:review`]).toBe(1)
     expect(await lawOutcome('Z7', 'review', WITNESSES)).toBe(`${SESSION_BEAT_BESIDE_STALE_WINDOW}: passes without calling ${sourceOf('review')}`)
   })
+
+  it('law Z3 holds in close, restart, review, update and witness', async () => {
+    for (const node of ['close', 'restart', 'review', 'update', 'witness'] as const) {
+      expect(LAW_CELLS.Z3[node], node).toEqual({ witness: WINDOW_DECISION_UNDER_A_SHARD })
+      expect(await lawOutcome('Z3', node, WITNESSES), node).toBeNull()
+    }
+    await expect(WITNESSES[WINDOW_DECISION_UNDER_A_SHARD]!.run('answer')).rejects.toThrow('no window decision under a shard is wired on answer')
+    expect(gapRows().filter(({ law }) => law === 'Z3')).toEqual([])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z3:`))).toEqual([])
+  }, 120_000)
 
   it('law Z9 holds in answer and launch', async () => {
     expect(LAW_CELLS.Z9.answer).toEqual({ witness: DECISION_LIFTS_STOP_QUEUES_ANSWER })
