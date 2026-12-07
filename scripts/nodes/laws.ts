@@ -171,7 +171,7 @@ export const LAW_CELLS: LawCells = {
     ...beyondNodes('Z3'),
   },
   Z4: { ...everyNode(gap(...WAIT_STATES_AND_THEIR_WITNESSES)), answer: { witness: LIVE_SESSION_WAIT_LIFTED }, launch: gap(CARD_WAIT_STATES, NO_HEAD_OF_LINE), ...beyondNodes('Z4') },
-  Z5: { ...everyNode(gap(LAW_CELLS_WITNESSES)), launch: { witness: EVERY_LAUNCH_WRITES_ITS_EVENT }, ...beyondNodes('Z5') },
+  Z5: { ...everyNode({ witness: EVERY_LAUNCH_WRITES_ITS_EVENT }), ...beyondNodes('Z5') },
   Z6: { ...everyNode(gap(LAW_CELLS_WITNESSES)), ...beyondNodes('Z6') },
   Z7: {
     answer: { witness: LIVENESS_FROM_TWO_SIGNALS },

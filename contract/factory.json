@@ -3190,14 +3190,10 @@
       "Z5": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "close": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "intake": {
             "notApplicable": "intake launches nothing; it admits a card the launch node later starts"
@@ -3206,38 +3202,28 @@
             "witness": "Z5-every-launch-writes-its-event"
           },
           "merge": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "netwatch": {
             "notApplicable": "netwatch launches nothing"
           },
           "restart": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "supervisor": {
             "notApplicable": "StalledSessions launches nothing"
           },
           "update": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "window": {
             "notApplicable": "miko:watch launches nothing; a card the window starts is launched by the launch node, which writes the event"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           }
         },
         "text": "every launch writes its own event"
