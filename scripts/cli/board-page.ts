@@ -55,7 +55,7 @@ import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { busFresh, busPanel, pulseAgeMs } from './board-page/bus-panel.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
-import { HandoffTokens, mikoBay, mikoPanel } from './board-page/miko-panel.js'
+import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, TERMINAL_SCRIPT, xtermAssets } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
@@ -354,7 +354,7 @@ function mikoStrip(page: BoardPage, { facts } = page): string {
   const words = { role: LORE.boardWindowRole, name: LORE.boardWindowName, plainTitle: WINDOW_PLAIN_TITLE, tree: LORE.boardMikoTree }
   const handoff = page.handoff.text
   const presence = { model: modelLabel(page.windowGauges?.model), core: facts.window?.core ?? null, status: handoff === null ? null : statusLineOf(handoff)?.status ?? null, handoffBytes: handoff === null ? null : new TextEncoder().encode(handoff).length, handoffTokens: page.handoff.tokens ?? null, shard: facts.window?.shard ?? null, skills: facts.window?.skills ?? [], crawlers: facts.window?.crawlers ?? [] }
-  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE) })
+  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board', '--terminal', '0')) })
 }
 
 function liveAttribute(facts: BusFacts): string {
@@ -776,8 +776,8 @@ export const VIEW_KEY = 'construct-board:view'
 
 const PAGE_SCRIPT = path.join(import.meta.dirname, 'board-page', 'script.js')
 const SCRIPT_NAMES_GLOBAL = 'window.BOARD_NAMES'
-const SCRIPT_NAMES = { drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
-const SCRIPT = `\n${SCRIPT_NAMES_GLOBAL} = ${JSON.stringify(SCRIPT_NAMES)};\n${readFileSync(PAGE_SCRIPT, 'utf8')}`
+const SCRIPT_NAMES = { xterm: xtermAssets(), terminal: null, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
+const SCRIPT = `\n${SCRIPT_NAMES_GLOBAL} = ${JSON.stringify(SCRIPT_NAMES)};\n${readFileSync(PAGE_SCRIPT, 'utf8')}\n${TERMINAL_SCRIPT}\n`
 
 function dialogParts(page: BoardPage, kept: (card: number) => string | undefined = () => undefined, made = new Map<number, string>()): DialogPart[] {
   const cards = page.facts.cards.flatMap((card): DialogPart[] => {

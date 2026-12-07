@@ -1,0 +1,126 @@
+import type { ShellOpening, ShellPort } from './server.js'
+import { randomUUID } from 'node:crypto'
+
+export const NODE_PTY = 'node-pty'
+export const TERMINAL_NAME = 'xterm-256color'
+export const FIRST_SIZE = { cols: 120, rows: 32 }
+export const RESIZE_MARK = '\u0000resize:'
+const POSIX_FALLBACK = '/bin/sh'
+const POWERSHELL = 'powershell.exe'
+const CMD = 'cmd.exe'
+const SIZE_SEPARATOR = ','
+
+export interface ShellCommand {
+  file: string
+  args: string[]
+}
+
+export interface Pty {
+  onData: (listener: (data: string) => void) => { dispose: () => void }
+  onExit: (listener: (exit: { exitCode: number }) => void) => { dispose: () => void }
+  write: (data: string) => void
+  resize: (cols: number, rows: number) => void
+  kill: () => void
+}
+
+export interface PtySpawnOptions {
+  name: string
+  cols: number
+  rows: number
+  cwd: string
+  env: NodeJS.ProcessEnv
+}
+
+export interface PtyModule {
+  spawn: (file: string, args: string[], options: PtySpawnOptions) => Pty
+}
+
+export type PtyLoader = () => Promise<PtyModule | null>
+
+export interface ShellSocket {
+  send: (data: string) => void
+  close: () => void
+  on: (event: 'message' | 'close', listener: (data?: unknown) => void) => unknown
+}
+
+type ShellAdapter = (env: NodeJS.ProcessEnv) => ShellCommand
+
+const posixShell: ShellAdapter = env => ({ file: env.SHELL === undefined || env.SHELL === '' ? POSIX_FALLBACK : env.SHELL, args: [] })
+
+const windowsShell: ShellAdapter = (env) => {
+  if (env.PSModulePath !== undefined && env.PSModulePath !== '')
+    return { file: POWERSHELL, args: ['-NoLogo'] }
+  return { file: env.ComSpec ?? env.COMSPEC ?? CMD, args: [] }
+}
+
+const SHELL_ADAPTERS: Partial<Record<NodeJS.Platform, ShellAdapter>> = { win32: windowsShell }
+
+export function shellFor(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): ShellCommand {
+  return (SHELL_ADAPTERS[platform] ?? posixShell)(env)
+}
+
+export const loadNodePty: PtyLoader = async () => {
+  try {
+    return await import('node-pty') as PtyModule
+  }
+  catch {
+    return null
+  }
+}
+
+export function resizeOf(message: string): { cols: number, rows: number } | null {
+  if (!message.startsWith(RESIZE_MARK))
+    return null
+  const [cols, rows] = message.slice(RESIZE_MARK.length).split(SIZE_SEPARATOR).map(Number)
+  return Number.isInteger(cols) && Number.isInteger(rows) && cols > 0 && rows > 0 ? { cols, rows } : null
+}
+
+export interface OwnerShellsPlace {
+  folder: string
+  platform: NodeJS.Platform
+  env: NodeJS.ProcessEnv
+}
+
+export class OwnerShells implements ShellPort {
+  private readonly shells = new Map<string, Pty>()
+
+  constructor(private readonly place: OwnerShellsPlace, private readonly load: PtyLoader = loadNodePty, private readonly newId: () => string = randomUUID) {}
+
+  async open(): Promise<ShellOpening> {
+    const pty = await this.load()
+    if (pty === null)
+      return { status: 'absent' }
+    const shell = shellFor(this.place.platform, this.place.env)
+    const id = this.newId()
+    const opened = pty.spawn(shell.file, shell.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: this.place.folder, env: this.place.env })
+    this.shells.set(id, opened)
+    opened.onExit(() => this.shells.delete(id))
+    return { status: 'opened', id }
+  }
+
+  opened(id: string): boolean {
+    return this.shells.has(id)
+  }
+
+  attach(id: string, socket: ShellSocket): void {
+    const shell = this.shells.get(id)
+    if (shell === undefined)
+      return socket.close()
+    const output = shell.onData(data => socket.send(data))
+    const exit = shell.onExit(() => socket.close())
+    socket.on('message', data => this.input(shell, String(data)))
+    socket.on('close', () => {
+      output.dispose()
+      exit.dispose()
+      this.shells.delete(id)
+      shell.kill()
+    })
+  }
+
+  private input(shell: Pty, message: string): void {
+    const size = resizeOf(message)
+    if (size === null)
+      return shell.write(message)
+    shell.resize(size.cols, size.rows)
+  }
+}

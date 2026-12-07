@@ -1,0 +1,205 @@
+import type { Pty, PtyModule, PtySpawnOptions, ShellSocket } from '../../src/commands/board/pty.js'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { FIRST_SIZE, loadNodePty, NODE_PTY, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME } from '../../src/commands/board/pty.js'
+import { PLAIN_LORE } from '../../src/ui/lore.js'
+
+const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
+const FOLDER = '/work/vedeti-memorial'
+const SHELL_ID = 'shell-1'
+
+class FakePty implements Pty {
+  readonly written: string[] = []
+  readonly sizes: [number, number][] = []
+  killed = false
+  private data: ((data: string) => void)[] = []
+  private exits: ((exit: { exitCode: number }) => void)[] = []
+
+  onData(listener: (data: string) => void) {
+    this.data.push(listener)
+    return {
+      dispose: () => {
+        this.data = this.data.filter(other => other !== listener)
+      },
+    }
+  }
+
+  onExit(listener: (exit: { exitCode: number }) => void) {
+    this.exits.push(listener)
+    return {
+      dispose: () => {
+        this.exits = this.exits.filter(other => other !== listener)
+      },
+    }
+  }
+
+  write(data: string): void {
+    this.written.push(data)
+  }
+
+  resize(cols: number, rows: number): void {
+    this.sizes.push([cols, rows])
+  }
+
+  kill(): void {
+    this.killed = true
+  }
+
+  emit(data: string): void {
+    this.data.forEach(listener => listener(data))
+  }
+
+  exit(): void {
+    this.exits.forEach(listener => listener({ exitCode: 0 }))
+  }
+}
+
+class FakeSocket implements ShellSocket {
+  readonly sent: string[] = []
+  closed = false
+  private listeners = new Map<string, ((data?: unknown) => void)[]>()
+
+  send(data: string): void {
+    this.sent.push(data)
+  }
+
+  close(): void {
+    this.closed = true
+  }
+
+  on(event: 'message' | 'close', listener: (data?: unknown) => void): void {
+    this.listeners.set(event, [...this.listeners.get(event) ?? [], listener])
+  }
+
+  fire(event: 'message' | 'close', data?: unknown): void {
+    this.listeners.get(event)?.forEach(listener => listener(data))
+  }
+}
+
+function spawning(): { module: PtyModule, spawned: { file: string, args: string[], options: PtySpawnOptions, pty: FakePty }[] } {
+  const spawned: { file: string, args: string[], options: PtySpawnOptions, pty: FakePty }[] = []
+  return {
+    spawned,
+    module: {
+      spawn: (file, args, options) => {
+        const pty = new FakePty()
+        spawned.push({ file, args, options, pty })
+        return pty
+      },
+    },
+  }
+}
+
+describe('the OS adapter picks the owner\'s default shell', () => {
+  it('takes $SHELL on darwin and linux, whatever it names, and never a hard-coded zsh', () => {
+    expect(shellFor('darwin', { SHELL: '/opt/homebrew/bin/fish' })).toEqual({ file: '/opt/homebrew/bin/fish', args: [] })
+    expect(shellFor('linux', { SHELL: '/bin/bash' })).toEqual({ file: '/bin/bash', args: [] })
+    expect(shellFor('darwin', {}).file).toBe('/bin/sh')
+    expect(shellFor('linux', { SHELL: '' }).file).toBe('/bin/sh')
+    expect(PTY_SOURCE).not.toMatch(/zsh/)
+  })
+
+  it('takes PowerShell on win32 where it is installed, and cmd from ComSpec where it is not', () => {
+    expect(shellFor('win32', { PSModulePath: 'C:\\Program Files\\PowerShell\\Modules', ComSpec: 'C:\\Windows\\system32\\cmd.exe' }).file).toBe('powershell.exe')
+    expect(shellFor('win32', { ComSpec: 'C:\\Windows\\system32\\cmd.exe' }).file).toBe('C:\\Windows\\system32\\cmd.exe')
+    expect(shellFor('win32', {}).file).toBe('cmd.exe')
+    expect(shellFor('win32', { SHELL: '/usr/bin/bash' }).file).toBe('cmd.exe')
+  })
+})
+
+describe('the owner shells open a pty in the given folder', () => {
+  it('spawns the adapter\'s shell in the folder Miko runs in, with the owner\'s environment', async () => {
+    const env = { SHELL: '/bin/bash', HOME: '/home/owner' }
+    const { module, spawned } = spawning()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env }, async () => module, () => SHELL_ID)
+    expect(await shells.open()).toEqual({ status: 'opened', id: SHELL_ID })
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0].file).toBe('/bin/bash')
+    expect(spawned[0].options).toEqual({ name: TERMINAL_NAME, ...FIRST_SIZE, cwd: FOLDER, env })
+    expect(shells.opened(SHELL_ID)).toBe(true)
+    expect(shells.opened('another')).toBe(false)
+  })
+
+  it('imports node-pty only on open, never when the port is built or wired', async () => {
+    let loads = 0
+    const { module } = spawning()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'darwin', env: { SHELL: '/bin/zsh' } }, async () => {
+      loads += 1
+      return module
+    })
+    expect(loads).toBe(0)
+    await shells.open()
+    expect(loads).toBe(1)
+    expect(PTY_SOURCE).not.toMatch(/^import .*node-pty/m)
+    expect(PTY_SOURCE.match(/import\('node-pty'\)/g)).toHaveLength(1)
+    expect(NODE_PTY).toBe('node-pty')
+  })
+
+  it('answers absent without node-pty, and the NO SHELL reason names the install line', async () => {
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => null)
+    expect(await shells.open()).toEqual({ status: 'absent' })
+    expect(PLAIN_LORE.boardTerminal.noShell).toBe('NO SHELL')
+    const { needsPty, ptyInstall, shellIn } = PLAIN_LORE.boardTerminal
+    expect(ptyInstall).toBe('npm install -g mikoshi-construct --include=optional')
+    expect(needsPty(ptyInstall)).toBe(`the terminal needs node-pty · install it: ${ptyInstall}`)
+    expect(shellIn(FOLDER, ptyInstall)).toContain(ptyInstall)
+  })
+
+  it('reads a missing node-pty as no module, not as a thrown start', async () => {
+    const loaded = await loadNodePty()
+    expect(loaded === null || typeof loaded.spawn === 'function').toBe(true)
+  })
+})
+
+describe('a socket attached to an opened shell carries its bytes both ways', () => {
+  async function attached() {
+    const { module, spawned } = spawning()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID)
+    await shells.open()
+    const socket = new FakeSocket()
+    shells.attach(SHELL_ID, socket)
+    return { shells, socket, pty: spawned[0].pty }
+  }
+
+  it('sends the pty\'s output to the socket and writes the socket\'s input to the pty', async () => {
+    const { socket, pty } = await attached()
+    pty.emit('$ ')
+    socket.fire('message', 'ls\r')
+    expect(socket.sent).toEqual(['$ '])
+    expect(pty.written).toEqual(['ls\r'])
+  })
+
+  it('resizes on the resize mark and writes nothing for it', async () => {
+    const { socket, pty } = await attached()
+    socket.fire('message', `${RESIZE_MARK}100,40`)
+    expect(pty.sizes).toEqual([[100, 40]])
+    expect(pty.written).toEqual([])
+    expect(resizeOf(`${RESIZE_MARK}0,40`)).toBeNull()
+    expect(resizeOf(`${RESIZE_MARK}a,b`)).toBeNull()
+    expect(resizeOf('ls')).toBeNull()
+  })
+
+  it('kills the shell and forgets it when the socket closes', async () => {
+    const { shells, socket, pty } = await attached()
+    socket.fire('close')
+    expect(pty.killed).toBe(true)
+    expect(shells.opened(SHELL_ID)).toBe(false)
+    pty.emit('late')
+    expect(socket.sent).toEqual([])
+  })
+
+  it('closes the socket when the shell exits, and forgets the shell', async () => {
+    const { shells, socket, pty } = await attached()
+    pty.exit()
+    expect(socket.closed).toBe(true)
+    expect(shells.opened(SHELL_ID)).toBe(false)
+  })
+
+  it('closes a socket that names no opened shell', () => {
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => null)
+    const socket = new FakeSocket()
+    shells.attach('missing', socket)
+    expect(socket.closed).toBe(true)
+  })
+})

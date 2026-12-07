@@ -93,6 +93,141 @@ export interface MikoPanelParts<Window = unknown> {
   hint: string
   idle: string | null
   bay?: MikoBay
+  terminal?: MikoTerminal
+}
+
+export interface TerminalWords {
+  ptyInstall: string
+  newTerminal: string
+  noShell: string
+  noneRunning: { before: string, after: string }
+  needsPty: (install: string) => string
+  unreachable: (command: string) => string
+  helpHead: string
+  help: readonly { term: string, line: string, note?: string }[]
+}
+
+export interface MikoTerminal {
+  folder: string
+  startCommand: string
+  words: TerminalWords
+}
+
+export function folderLabel(folder: string): string {
+  return path.basename(folder) || folder
+}
+
+export function mikoTerminal(folder: string, words: TerminalWords, startCommand: string): MikoTerminal {
+  return { folder: folderLabel(folder), startCommand, words }
+}
+
+export const TERMINAL_ID = 'miko-terminal'
+export const TERMINAL_ADD = '+'
+export const XTERM_SCRIPT = '@xterm/xterm'
+export const XTERM_STYLE = '@xterm/xterm/css/xterm.css'
+const NO_SHELL_STATUS = 501
+export const RESIZE_PREFIX = '\\u0000resize:'
+
+export interface XtermAssets {
+  script: string | null
+  style: string | null
+}
+
+function resolvedOrNull(resolve: (specifier: string) => string, specifier: string): string | null {
+  try {
+    return resolve(specifier)
+  }
+  catch {
+    return null
+  }
+}
+
+export const TERMINAL_SCRIPT = String.raw`;(() => {
+  const names = window.BOARD_NAMES
+  const terminal = { xterm: null, tabs: [] }
+  const blockOf = target => target.closest && target.closest('[data-terminal]')
+  const why = (block, line) => {
+    const plate = block.querySelector('[data-terminal-why]')
+    if (plate)
+      plate.textContent = line
+  }
+  const loadXterm = () => {
+    if (terminal.xterm !== null)
+      return terminal.xterm
+    const assets = names.xterm || {}
+    terminal.xterm = new Promise((resolve, reject) => {
+      if (!assets.script)
+        return reject(new Error('xterm'))
+      if (assets.style) {
+        const style = document.createElement('link')
+        style.rel = 'stylesheet'
+        style.href = assets.style
+        document.head.appendChild(style)
+      }
+      const script = document.createElement('script')
+      script.src = assets.script
+      script.onload = () => resolve(window.Terminal)
+      script.onerror = reject
+      document.head.appendChild(script)
+    })
+    return terminal.xterm
+  }
+  const show = (block, chosen) => {
+    terminal.tabs.forEach((tab) => {
+      tab.label.setAttribute('aria-selected', String(tab === chosen))
+      tab.screen.hidden = tab !== chosen
+    })
+    block.toggleAttribute('data-terminal-live', terminal.tabs.length > 0)
+  }
+  const close = (block, tab) => {
+    terminal.tabs = terminal.tabs.filter(other => other !== tab)
+    tab.label.remove()
+    tab.screen.remove()
+    show(block, terminal.tabs[terminal.tabs.length - 1])
+  }
+  const open = async (block, endpoint) => {
+    const opened = await fetch(endpoint.url + '/shell', { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token } })
+    if (opened.status === ${NO_SHELL_STATUS})
+      return why(block, block.dataset.needsPty)
+    const { id } = await opened.json()
+    const Terminal = await loadXterm()
+    const label = document.createElement('span')
+    label.className = 'tab'
+    label.textContent = block.dataset.folder
+    const screen = document.createElement('div')
+    block.querySelector('[data-terminal-screens]').appendChild(screen)
+    block.querySelector('[data-terminal-add]').before(label)
+    if (!block.hasAttribute('data-terminal-keys')) {
+      block.setAttribute('data-terminal-keys', '')
+      block.addEventListener('keydown', event => event.stopPropagation())
+    }
+    const shell = new Terminal({ cursorBlink: true })
+    shell.open(screen)
+    const socket = new WebSocket(endpoint.url.replace(/^http/, 'ws') + '/shell/' + id)
+    const tab = { label, screen }
+    socket.onmessage = event => shell.write(event.data)
+    socket.onclose = () => close(block, tab)
+    shell.onData(data => socket.send(data))
+    shell.onResize(size => socket.readyState === 1 && socket.send('${RESIZE_PREFIX}' + size.cols + ',' + size.rows))
+    label.addEventListener('click', () => show(block, tab))
+    terminal.tabs.push(tab)
+    show(block, tab)
+  }
+  document.addEventListener('click', (event) => {
+    const block = blockOf(event.target)
+    if (!block)
+      return
+    event.stopPropagation()
+    if (!event.target.closest('[data-terminal-add]'))
+      return
+    if (!names.terminal)
+      return why(block, block.dataset.unreachable)
+    open(block, names.terminal).catch(() => why(block, block.dataset.unreachable))
+  }, true)
+})()`
+
+export function xtermAssets(resolve: (specifier: string) => string = specifier => import.meta.resolve(specifier)): XtermAssets {
+  return { script: resolvedOrNull(resolve, XTERM_SCRIPT), style: resolvedOrNull(resolve, XTERM_STYLE) }
 }
 
 export interface MikoBay {
@@ -325,9 +460,23 @@ function mikoTree<Window>(parts: MikoPanelParts<Window>): string {
   return `<div class="mtree miko-tree">${tree(MIKO_ROOT_TREE, true, rootSummary(parts, first !== undefined), children, ` class="root-sum"${parts.words.plainTitle}`)}</div>`
 }
 
+function helpRows(words: TerminalWords): string {
+  return words.help.map(row => `<dt>${escaped(row.term)}</dt><dd>${escaped(row.line)}${row.note === undefined ? '' : ` <i>${escaped(`${PART_JOIN.trimStart()}${row.note}`)}</i>`}</dd>`).join('')
+}
+
+export function terminalBlock(terminal: MikoTerminal): string {
+  const { words } = terminal
+  const data = `data-folder="${escaped(terminal.folder)}" data-needs-pty="${escaped(words.needsPty(words.ptyInstall))}" data-unreachable="${escaped(words.unreachable(terminal.startCommand))}"`
+  const bar = `<div class="tty-bar" data-terminal-tabs><span class="add" role="button" tabindex="0" title="${escaped(words.newTerminal)}" data-terminal-add>${TERMINAL_ADD}</span></div>`
+  const off = `<div class="tty-off" data-terminal-off><span class="flatline-stamp">${escaped(words.noShell)}</span><span data-terminal-why>${escaped(words.noneRunning.before)} <b>${TERMINAL_ADD}</b> ${escaped(words.noneRunning.after)}</span></div>`
+  const help = `<div class="help"><span class="help-head">${escaped(words.helpHead)}</span><dl>${helpRows(words)}</dl></div>`
+  return `<div class="tty2 tty bevel" id="${TERMINAL_ID}" data-terminal ${data}><div class="tty-main">${bar}${off}<div class="tty-screens" data-terminal-screens></div></div>${help}</div>`
+}
+
 export function mikoPanel<Window>(parts: MikoPanelParts<Window>): string {
   const { bay } = parts
   const mode = bay === undefined ? '' : ` data-mode="${bay.mode.hijacked ? 'hijack' : 'init'}"`
   const daemons = bay === undefined ? '' : daemonsCell(bay.daemons, bay.lore)
-  return `<div class="svc bevel" data-role="window"${parts.opener}${mode} data-strip>${mikoTree(parts)}${daemons}</div>`
+  const terminal = parts.terminal === undefined ? '' : terminalBlock(parts.terminal)
+  return `<div class="svc bevel" data-role="window"${parts.opener}${mode} data-strip>${mikoTree(parts)}${daemons}${terminal}</div>`
 }

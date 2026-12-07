@@ -139,10 +139,17 @@ const theIntakeBashSyntaxCheckMaySpawnAndNothingElse = {
   },
 }
 
+const LOADS_ONLY_THE_OPTIONAL_PTY = 'src/commands/board/pty.ts loads one module at runtime, the optional node-pty, by the literal import(\'node-pty\') when the owner opens a terminal (D-1055); every other import() stays forbidden here as everywhere under src/'
+
+const NO_RUNTIME_CODE_LOADING_BUT_THE_PTY = [
+  { selector: 'ImportExpression:not([source.type="Literal"][source.value="node-pty"])', message: LOADS_ONLY_THE_OPTIONAL_PTY },
+  ...NO_RUNTIME_CODE_LOADING.filter(entry => entry.selector !== 'ImportExpression'),
+]
+
 const theOwnerShellOfTheBoardTerminalMaySpawnAndNothingElse = {
   files: ['src/commands/board/pty.ts'],
   rules: {
-    'no-restricted-syntax': ['error', ...ANTFU_RESTRICTED_SYNTAX, ...NO_RUNTIME_CODE_LOADING, ...NO_BARE_INIT_RECORD],
+    'no-restricted-syntax': ['error', ...ANTFU_RESTRICTED_SYNTAX, ...NO_RUNTIME_CODE_LOADING_BUT_THE_PTY, ...NO_BARE_INIT_RECORD],
   },
 }
 
