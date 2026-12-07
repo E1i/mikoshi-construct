@@ -46,9 +46,6 @@ export interface GapRow {
 }
 
 export const LAW_CELLS_WITNESSES = 1823
-export const CARD_WAIT_STATES = 1740
-const WAIT_STATES_AND_THEIR_WITNESSES = [CARD_WAIT_STATES, LAW_CELLS_WITNESSES]
-export const NO_HEAD_OF_LINE = 1744
 export const RESTART_KEEPS_SESSION = 'Z1-restart-keeps-session'
 export const REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT = 'Z1-review-keeps-session-and-leaves-no-descendant'
 export const LEAVING_NODE_KEEPS_ITS_CHILDREN = 'Z1-leaving-node-keeps-its-children'
@@ -60,6 +57,7 @@ export const INFRASTRUCTURE_RETRIED = 'Z2-infrastructure-retried'
 export const ABANDONED_READ_AS_RERUN = 'Z2-abandoned-read-as-rerun'
 export const LIVE_SESSION_WAIT_LIFTED = 'Z4-live-session-wait-lifted'
 export const NODE_WAIT_RECORDED_AND_LIFTED = 'Z4-node-wait-recorded-and-lifted'
+export const WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER = 'Z4-window-woken-by-the-wait-and-its-lifter'
 export const EVERY_LAUNCH_WRITES_ITS_EVENT = 'Z5-every-launch-writes-its-event'
 export const DIRECT_IMPORTER_WIDENED = 'Z3-direct-importer-widened'
 export const LAUNCH_BODY_FROM_LATEST_ADMISSION = 'Z3-launch-body-from-latest-admission'
@@ -102,7 +100,7 @@ const WINDOW: Record<LawId, LawCell> = {
   Z1: { notApplicable: 'miko:watch starts no session and no child process; it reads the bus and writes its own cursor' },
   Z2: { witness: INFRASTRUCTURE_RETRIED },
   Z3: { notApplicable: 'the window is where these decisions are taken; the law is about the nodes that act on them' },
-  Z4: gap(...WAIT_STATES_AND_THEIR_WITNESSES),
+  Z4: { witness: WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER },
   Z5: { notApplicable: 'miko:watch launches nothing; a card the window starts is launched by the launch node, which writes the event' },
   Z6: { notApplicable: 'miko:watch writes no card tree, only its cursor beside the handoff' },
   Z7: { witness: WINDOW_BESIDE_SESSIONS },
@@ -171,7 +169,7 @@ export const LAW_CELLS: LawCells = {
     merge: { witness: MERGE_OUTSIDE_TOUCHES_REFUSED },
     ...beyondNodes('Z3'),
   },
-  Z4: { ...everyNode({ witness: NODE_WAIT_RECORDED_AND_LIFTED }), answer: { witness: LIVE_SESSION_WAIT_LIFTED }, launch: gap(CARD_WAIT_STATES, NO_HEAD_OF_LINE), ...beyondNodes('Z4') },
+  Z4: { ...everyNode({ witness: NODE_WAIT_RECORDED_AND_LIFTED }), answer: { witness: LIVE_SESSION_WAIT_LIFTED }, ...beyondNodes('Z4') },
   Z5: { ...everyNode({ witness: EVERY_LAUNCH_WRITES_ITS_EVENT }), ...beyondNodes('Z5') },
   Z6: { ...everyNode(gap(LAW_CELLS_WITNESSES)), ...beyondNodes('Z6') },
   Z7: {

@@ -1,7 +1,5 @@
 {
   "gate:bus": 631,
-  "law-gaps:Z4:launch": 1,
-  "law-gaps:Z4:window": 1,
   "law-gaps:Z6:answer": 1,
   "law-gaps:Z6:close": 1,
   "law-gaps:Z6:launch": 1,
