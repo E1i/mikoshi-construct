@@ -64,6 +64,7 @@ export const DIRECT_IMPORTER_WIDENED = 'Z3-direct-importer-widened'
 export const LAUNCH_BODY_FROM_LATEST_ADMISSION = 'Z3-launch-body-from-latest-admission'
 export const MERGE_OUTSIDE_TOUCHES_REFUSED = 'Z3-merge-outside-touches-refused'
 export const INTAKE_WITNESS_TRANSFER = 'Z3-intake-witness-transfer'
+export const WINDOW_DECISION_UNDER_A_SHARD = 'Z3-window-decision-under-a-shard'
 export const INTAKE_WAIT_RECORD = 'Z4-intake-wait-record'
 export const LAUNCH_STOP_SPENDS_NO_CONTINUATION = 'Z8-launch-stop-spends-no-continuation'
 export const ANSWER_STOP_SPENDS_NO_RESTART = 'Z8-answer-stop-spends-no-restart'
@@ -163,7 +164,7 @@ export const LAW_CELLS: LawCells = {
     ...beyondNodes('Z2'),
   },
   Z3: {
-    ...everyNode(gap(LAW_CELLS_WITNESSES)),
+    ...everyNode({ witness: WINDOW_DECISION_UNDER_A_SHARD }),
     answer: { witness: DIRECT_IMPORTER_WIDENED },
     launch: { witness: LAUNCH_BODY_FROM_LATEST_ADMISSION },
     merge: { witness: MERGE_OUTSIDE_TOUCHES_REFUSED },
