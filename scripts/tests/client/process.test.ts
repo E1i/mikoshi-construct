@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { isSessionAlive } from '../../ladder/watch-process.js'
 import { launchIsolationCommand } from '../../nodes/launch/launch-root.js'
 import { reviewIsolationCommand } from '../../nodes/review/review-worker.js'
 import { clientCwdsCommand } from '../../ports/process-table.js'
+import { isSessionAlive } from '../../ports/session-liveness.js'
 import { claudeClient } from './claude-client.js'
 
 const SESSION = 'session-1578'
