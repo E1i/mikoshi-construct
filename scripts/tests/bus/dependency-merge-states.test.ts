@@ -1,14 +1,16 @@
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { archiveClosedCards, archivedInState } from '../../core/archive.js'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
+import { archivePathOf } from '../../core/bus-path.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_MOVED, CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
 import { completeTask, failTask, leaseNext, leaseQueued } from '../../core/lease.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
-import { dependencyUpdateDueOn, FAILURES_TO_STOP, queueTask, STOPPED, unmergedDependenciesOf, WITHDRAWN } from '../../core/queue.js'
+import { dependencyUpdateDueOn, FAILURES_TO_STOP, mergeCandidateRowsWithoutPass, queueTask, STOPPED, unmergedDependenciesOf, WITHDRAWN } from '../../core/queue.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
@@ -354,5 +356,63 @@ describe('a dependent PR state × its dependency state', () => {
     expect(answersOfTheCard(bench)).toEqual([])
     const lease = leaseNext(bench.db, pullRequests(bench.db), now(bench), 'update', UPDATE_ACTOR)
     expect(lease === null ? NO_UPDATE : outcomeOf(updateExecutor(bench).update(lease))).toBe(expected)
+  })
+})
+
+const ARCHIVED_DEPENDENCY_PR = 2280
+const ARCHIVED_DEPENDENCY = ARCHIVED_DEPENDENCY_PR + 100
+const ARCHIVED_DEPENDENT_PR = 2281
+const ARCHIVED_DEPENDENT = ARCHIVED_DEPENDENT_PR + 100
+const TWO_DAYS_LATER_MS = 48 * 60 * 60_000
+
+function dependentReadyAfterItsDependencyMerged(): MergeBench {
+  const bench = mergeBench()
+  benches.push(bench)
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  bench.gitHub.open({ number: ARCHIVED_DEPENDENCY_PR, head: sha('b') })
+  bench.gitHub.open({ number: ARCHIVED_DEPENDENT_PR, head: OLD_HEAD, mergeable_state: 'clean', required: 'success' })
+  appendEvent(bench.db, { ts: now(bench), type: CARD_ADMITTED, actor: 'policy', cardId: ARCHIVED_DEPENDENT, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${ARCHIVED_DEPENDENT}:admission-1`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [ARCHIVED_DEPENDENCY], admission: 'admission-1' }, legacy: false })
+  settle(bench)
+  bench.gitHub.close(ARCHIVED_DEPENDENCY_PR, true)
+  settle(bench)
+  return bench
+}
+
+function archiveTheDependencyAs(bench: MergeBench, state: 'merged' | 'dropped'): number {
+  const standing = { card: ARCHIVED_DEPENDENCY, state, prs: [ARCHIVED_DEPENDENCY_PR], openPr: false, openWait: false }
+  return archiveClosedCards(bench.db, archivePathOf(bench.busPath), () => [standing], bench.clock.now().getTime() + TWO_DAYS_LATER_MS).cards
+}
+
+function mergeCandidatesOfTheArchivedDependent(bench: MergeBench): number[] {
+  return mergeCandidateRowsWithoutPass(bench.db, pullRequests(bench.db), mergedCards(bench.db)).map(row => Number(row.pr)).filter(pr => pr === ARCHIVED_DEPENDENT_PR)
+}
+
+describe('a dependency whose merge the archive moved out', () => {
+  it('a dependency whose merge was archived is not an unmerged dependency', () => {
+    const bench = dependentReadyAfterItsDependencyMerged()
+    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), ARCHIVED_DEPENDENT)).toEqual([])
+
+    expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)
+
+    expect(mergedCards(bench.db)).not.toContain(ARCHIVED_DEPENDENCY)
+    expect(archivedInState(bench.db, 'merged')).toEqual([ARCHIVED_DEPENDENCY])
+    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), ARCHIVED_DEPENDENT)).toEqual([])
+  })
+
+  it('a ready PR whose dependency merge was archived is a merge candidate', () => {
+    const bench = dependentReadyAfterItsDependencyMerged()
+    expect(mergeCandidatesOfTheArchivedDependent(bench)).toEqual([ARCHIVED_DEPENDENT_PR])
+
+    expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)
+
+    expect(mergeCandidatesOfTheArchivedDependent(bench)).toEqual([ARCHIVED_DEPENDENT_PR])
+  })
+
+  it('a dependency the archive holds as dropped, not merged, still holds the dependent', () => {
+    const bench = dependentReadyAfterItsDependencyMerged()
+    archiveTheDependencyAs(bench, 'dropped')
+
+    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), ARCHIVED_DEPENDENT)).toEqual([ARCHIVED_DEPENDENCY])
+    expect(mergeCandidatesOfTheArchivedDependent(bench)).toEqual([])
   })
 })

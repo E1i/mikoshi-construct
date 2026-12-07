@@ -877,7 +877,6 @@
     "scripts/tests/contract/target-closed.test.ts",
     "scripts/tests/conveyor/measures.test.ts",
     "scripts/tests/core/archive-bounded-and-wal-truncated.test.ts",
-    "scripts/tests/core/archived-dependency-counts-merged.test.ts",
     "scripts/tests/core/card-decisions.test.ts",
     "scripts/tests/core/card-held-lift-declared.test.ts",
     "scripts/tests/core/card-reads.test.ts",
