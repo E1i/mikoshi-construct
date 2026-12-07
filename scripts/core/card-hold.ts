@@ -226,27 +226,107 @@ export function releaseHoldAndQueueAgainOn(bus: HoldBus, ts: string, cardId: num
 export interface LiftableHold {
   event: number
   card: number
-  lift: WaitLift
+  lift?: WaitLift
+  ended?: string
 }
 
-export function heldLiftOf(until: number | null): { lift?: WaitLift } {
-  return until === null ? {} : { lift: untilMergedLift(until) }
+const ISO_TIME_WITH_ZONE = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|([+-])(\d{2}):(\d{2}))$/
+const MINUTE_MS = 60_000
+
+function zoneOffsetMs(match: RegExpExecArray): number {
+  const [,,, sign, hours, minutes] = match
+  if (sign === undefined)
+    return 0
+  return (sign === '-' ? -1 : 1) * (Number(hours) * 60 + Number(minutes)) * MINUTE_MS
+}
+
+export function holdEndOf(value: unknown): string | null {
+  const match = typeof value === 'string' ? ISO_TIME_WITH_ZONE.exec(value) : null
+  if (match === null)
+    return null
+  const at = Date.parse(value as string)
+  if (!Number.isFinite(at))
+    return null
+  const asWritten = new Date(at + zoneOffsetMs(match)).toISOString().slice(0, match[1]!.length)
+  return asWritten === match[1] ? new Date(at).toISOString() : null
+}
+
+export type HeldLift = Partial<WaitLift> & { until?: string }
+
+export function heldLiftOf(untilMerged: number | null, until: string | null = null): { lift?: HeldLift } {
+  const lift: HeldLift = { ...(untilMerged === null ? {} : untilMergedLift(untilMerged)), ...(until === null ? {} : { until }) }
+  return Object.keys(lift).length === 0 ? {} : { lift }
 }
 
 function declaredCardMergedLift(lift: unknown): WaitLift | null {
-  return isWaitLift(lift) && lift.on.includes('card-merged') && typeof lift.card === 'number' ? lift : null
+  if (!isWaitLift(lift) || !lift.on.includes('card-merged') || typeof lift.card !== 'number')
+    return null
+  return { on: lift.on, card: lift.card }
 }
 
-export function liftableHoldsOn(bus: HoldReads): LiftableHold[] {
+function endPassed(lift: unknown, now: Date): string | null {
+  const end = typeof lift === 'object' && lift !== null ? holdEndOf((lift as HeldLift).until) : null
+  return end !== null && Date.parse(end) <= now.getTime() ? end : null
+}
+
+export function liftableHoldsOn(bus: HoldReads, now: Date): LiftableHold[] {
   const latest = new Map<number, { id: number, type: string, data: Record<string, unknown> | null }>()
   for (const row of bus.events({ types: HOLD_EVENTS })) {
     if (row.card_id !== null)
       latest.set(row.card_id, { id: row.id, type: row.type, data: row.data })
   }
   return [...latest].flatMap(([card, row]) => {
-    const lift = row.type === CARD_HELD && (row.data?.takeover ?? null) === null ? declaredCardMergedLift(row.data?.lift) : null
-    return lift === null ? [] : [{ event: row.id, card, lift }]
+    if (row.type !== CARD_HELD || (row.data?.takeover ?? null) !== null)
+      return []
+    const lift = declaredCardMergedLift(row.data?.lift)
+    const ended = endPassed(row.data?.lift, now)
+    return lift === null && ended === null ? [] : [{ event: row.id, card, ...(lift === null ? {} : { lift }), ...(ended === null ? {} : { ended }) }]
   })
+}
+
+export function endedHoldAnswer(ended: string): string {
+  return `lifted: its end time ${ended} has passed`
+}
+
+export type HoldLiftAnswer = (hold: LiftableHold) => string | null
+
+export type HoldLiftScope = (run: () => { released: boolean, requeued: string[] }) => { released: boolean, requeued: string[] }
+
+export function liftHoldsOn(bus: HoldBus, ts: string, now: Date, answerOf: HoldLiftAnswer, within: HoldLiftScope): string[] {
+  return liftableHoldsOn(bus, now).flatMap((hold) => {
+    const answer = hold.ended === undefined ? answerOf(hold) : endedHoldAnswer(hold.ended)
+    if (answer === null)
+      return []
+    const after = `lift-${hold.event}`
+    const { released, requeued } = within(() => releaseHoldAndQueueAgainOn(bus, ts, hold.card, { dedupeKey: `${CARD_RELEASED}:${after}`, reason: answer, request: null, after }))
+    return released ? [`hold ${hold.event} #${hold.card} ${answer}${requeued.length === 0 ? '' : `; queued again: ${requeued.join(', ')}`}`] : []
+  })
+}
+
+const UNTIL_A_CARD_MERGES = /\buntil\s+#(\d+)\s+(?:merges|is merged|has merged)\b/i
+const UNTIL_A_TIME = /\buntil\s+(\d{4}-\d{2}-\d{2}(?:[T\s]\d{1,2}:\d{2}(?::\d{2})?)?|\d{1,2}:\d{2}\b)/i
+const UNTIL_FLAG = '--until <ISO time with its zone, as 2026-12-06T22:00+07:00>'
+
+export interface HoldAsked {
+  type: string
+  cardId: number
+  reason: string | null
+  untilMerged: number | null
+  until: unknown
+}
+
+export function holdRefusalOf(asked: HoldAsked): string | null {
+  const { type, cardId, reason, untilMerged, until } = asked
+  if (type !== CARD_HELD)
+    return null
+  const end = holdEndOf(until)
+  if (until !== undefined && end === null)
+    return `hold #${cardId} names an end time that is not an ISO time with its zone: ${String(until)}; hold again with ${UNTIL_FLAG}`
+  const merge = reason === null || untilMerged !== null ? null : UNTIL_A_CARD_MERGES.exec(reason)
+  if (merge !== null)
+    return `hold #${cardId} names until #${merge[1]} merges only in its reason, and nothing lifts a reason; hold again with --until-merged #${merge[1]}`
+  const time = reason === null || end !== null ? null : UNTIL_A_TIME.exec(reason)
+  return time === null ? null : `hold #${cardId} names its end time ${time[1]} only in its reason, and nothing lifts a reason; hold again with ${UNTIL_FLAG}`
 }
 
 export function holdThatStaysOn(bus: HoldReads, cardId: number): string | null {
