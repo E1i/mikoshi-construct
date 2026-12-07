@@ -1326,6 +1326,7 @@
     "scripts/tests/window/hold-until-time-request.test.ts",
     "scripts/tests/window/merge-through-the-bus.test.ts",
     "scripts/tests/window/overhead-cost-split.test.ts",
+    "scripts/tests/window/owner-answer-general-decision.test.ts",
     "scripts/tests/window/owner-answer-moves-the-card.test.ts",
     "scripts/tests/window/owner-merge-refusal.test.ts",
     "scripts/tests/window/owner-moves-a-card.test.ts",
