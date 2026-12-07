@@ -582,7 +582,6 @@
     "scripts/tests/bus/release-requeues-held-answer.test.ts",
     "scripts/tests/bus/released-takeover-card-answers.test.ts",
     "scripts/tests/bus/repeat-finding.test.ts",
-    "scripts/tests/bus/replay-closed-delivered-card.test.ts",
     "scripts/tests/bus/replay-shared-dedupe-key.test.ts",
     "scripts/tests/bus/replay-snapshot.test.ts",
     "scripts/tests/bus/replay.test.ts",
