@@ -26,6 +26,7 @@ file. This file is not owner-merged: who merges is decided in [owner-merges.md](
 | `scripts/ladder/hash.ts` | ghosts |
 | `scripts/ladder/install.ts` | ghosts |
 | `scripts/core/journal.ts` | ghosts |
+| `scripts/ladder/ladder-fall.ts` | ghosts |
 | `scripts/ladder/ladder-starter.ts` | plain |
 | `scripts/ladder/ladder.ts` | plain |
 | `scripts/ladder/launch.ts` | ghosts |
