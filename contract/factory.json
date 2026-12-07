@@ -4453,6 +4453,7 @@
           "scripts/ports/host-thermal.ts",
           "scripts/ports/host/macos-thermal.ts",
           "scripts/contract/contours.ts",
+          "scripts/ports/bus-shapes.ts",
           "scripts/ports/card-grants.ts",
           "scripts/ports/ci-reading.ts",
           "scripts/ports/client/claude/adapter.ts",
@@ -6990,12 +6991,7 @@
           "prOf": "(value: unknown): number | null"
         },
         "language": "factory",
-        "reexports": [
-          "BUSY_TIMEOUT_MS",
-          "BusEvent",
-          "DECISION_ARCHIVED",
-          "DECISION_IN_FORCE"
-        ],
+        "reexports": [],
         "technologyWords": [],
         "types": {}
       },

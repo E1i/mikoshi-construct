@@ -1,8 +1,5 @@
 import { createHash } from 'node:crypto'
 
-export { BUSY_TIMEOUT_MS, DECISION_ARCHIVED, DECISION_IN_FORCE } from './bus-shapes.js'
-export type { BusEvent } from './bus-shapes.js'
-
 export const MAIN_BRANCH = 'main'
 export const BACKFILL_SOURCE = 'backfill'
 
