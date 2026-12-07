@@ -3134,10 +3134,7 @@
             "witness": "Z4-intake-wait-record"
           },
           "launch": {
-            "gap": [
-              1740,
-              1744
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "merge": {
             "witness": "Z4-node-wait-recorded-and-lifted"
@@ -3158,10 +3155,7 @@
             "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "window": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-window-woken-by-the-wait-and-its-lifter"
           },
           "witness": {
             "witness": "Z4-node-wait-recorded-and-lifted"

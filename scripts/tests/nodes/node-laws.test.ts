@@ -34,7 +34,7 @@ import { cardBodyText } from '../../core/card-bodies.js'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
 import { observeChain } from '../../core/chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, MERGE_DONE, NETWATCH_SKIPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
+import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, DECISION_RECORDED, LANE_HELD, MERGE_DONE, NETWATCH_SKIPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { completeTask, failTask, leaseNext, leaseQueued, recordWorkerStarted } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
@@ -49,7 +49,7 @@ import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { CloseNode } from '../../nodes/close/close-worker.js'
 import { handoffBuilder, handoffWrittenSince, reportSince } from '../../nodes/launch/launch-root.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { ANSWER_STOP_SPENDS_NO_RESTART, CARD_WAIT_STATES, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NO_HEAD_OF_LINE, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD } from '../../nodes/laws.js'
+import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
 import { RestartWorker } from '../../nodes/restart/restart-worker.js'
@@ -75,7 +75,7 @@ import { slotsVariable } from '../../supervisor/scheduler.js'
 import { STALLED_AFTER_MS, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
-import { busLine, wakesTheWindow, watchState } from '../../window/watch.js'
+import { busLine, productionDeps, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
 import { detectClose } from '../bus/close-detection.js'
 import { ranTheGreenGate } from '../bus/gate-stream.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
@@ -1674,8 +1674,91 @@ async function witnessStopWaitsForTheWidening(): Promise<void> {
   }, { body: LATER_BODY })
 }
 
+const LANE_HOLDER_CARD = 1845
+const LANE_HOLDER_PR = LANE_HOLDER_CARD - 100
+const LANE_HELD_CARD = 1846
+const HELD_LANE = 'lane-a'
+
+function admitOnTheLane(made: MergeBench, cardId: number): void {
+  const text = `card: #${cardId} lane-card [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nStart it.\n`
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:z4-launch:${cardId}`, payload: { lane: HELD_LANE, decision: 'auto', contour: 'cheap', depends: [], admission: `z4-launch-${cardId}`, text, textSha: textSha(text) }, legacy: false })
+}
+
+function latestLaneHold(made: MergeBench, lane?: unknown): Record<string, unknown> | undefined {
+  return eventsOf(made.db, LANE_HELD).filter(held => lane === undefined ? held.card === LANE_HELD_CARD : held.lane === lane).at(-1)
+}
+
+async function launchWaitsBehindAnOpenPullRequest(): Promise<void> {
+  const made = mergeBench()
+  try {
+    admitOnTheLane(made, LANE_HOLDER_CARD)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: LANE_HOLDER_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${LANE_HOLDER_CARD}`, payload: { session: 'holder-session', worktree: `/trees/mc-${LANE_HOLDER_CARD}`, branch: `feat/card-${LANE_HOLDER_CARD}`, base: sha('1') }, legacy: false })
+    made.gitHub.open({ number: LANE_HOLDER_PR })
+    admitOnTheLane(made, LANE_HELD_CARD)
+    made.tick()
+    const started: number[] = []
+    const starter: CardStarter = { start: (card) => {
+      started.push(card.cardId)
+      return { kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4243, pgid: 4243 } }
+    }, stop: () => {} }
+    const round = async (): Promise<void> => {
+      const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-z4', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, reportOf: reportSince(scratchDir('z4-launch-dir-')), machine: new MachineSessions(scratchDir('z4-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+      const controller = new AbortController()
+      await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    }
+    await round()
+    const held = latestLaneHold(made)
+    if (started.includes(LANE_HELD_CARD) || held?.card !== LANE_HELD_CARD || held.hold !== 'open-pr' || !String(held.reason).includes(`#${LANE_HOLDER_PR}`))
+      throw new Error(`a card behind open PR #${LANE_HOLDER_PR} started or left no lane hold naming it: ${JSON.stringify(held ?? null)}`)
+    made.gitHub.close(LANE_HOLDER_PR, true)
+    made.clock.advance(TICK_MS)
+    made.tick()
+    await round()
+    if (!started.includes(LANE_HELD_CARD) || latestLaneHold(made, held.lane)?.hold === 'open-pr')
+      throw new Error(`the lane hold of #${LANE_HELD_CARD} was not lifted once PR #${LANE_HOLDER_PR} merged`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+const WAITING_CARD = 1847
+const FIRST_LIFT = 1848
+const SECOND_LIFT = 1849
+
+async function windowWokenByTheWaitAndItsLifter(site: LawSite): Promise<void> {
+  if (site !== 'window')
+    throw new Error(`no window wake is wired on ${site}`)
+  const made = mergeBench()
+  try {
+    const deps: WatchDeps = { ...productionDeps(scratchDir('z4-window-'), made.busPath, claudeClient), quiet: () => false }
+    const lineFrom = (from: number): string | null | undefined => selectOnce({ offset: 0, busId: from }, deps)?.line
+    const lastId = (): number => deps.lastBusId()
+    const ts = (): string => made.clock.now().toISOString()
+    const beforeWait = lastId()
+    appendEvent(made.db, { ts: ts(), type: CARD_WAITING, actor: 'policy', cardId: WAITING_CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:z4-window`, payload: { reason: 'ladder-approval', detail: 'the ladder waits for the owner' }, legacy: false })
+    made.tick()
+    if (!lineFrom(beforeWait)?.startsWith(`bus ${CARD_WAITING} card ${WAITING_CARD}`))
+      throw new Error(`a card wait did not wake the window: ${lineFrom(beforeWait) ?? 'nothing'}`)
+    const beforeLift = lastId()
+    recordDecision(made.db, { ts: ts(), decisionId: FIRST_LIFT, text: 'take the ladder', cards: [WAITING_CARD] })
+    made.tick()
+    if (!lineFrom(beforeLift)?.startsWith(`bus ${DECISION_RECORDED}`))
+      throw new Error(`the decision that lifts the wait did not wake the window: ${lineFrom(beforeLift) ?? 'nothing'}`)
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: WAITING_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:z4-window`, payload: { session: 'lifted', worktree: `/trees/mc-${WAITING_CARD}`, branch: `feat/card-${WAITING_CARD}`, base: sha('1') }, legacy: false })
+    const afterStart = lastId()
+    recordDecision(made.db, { ts: ts(), decisionId: SECOND_LIFT, text: 'a later word on a started card', cards: [WAITING_CARD] })
+    made.tick()
+    if (lineFrom(afterStart))
+      throw new Error(`a decision on a card whose wait was already lifted woke the window: ${lineFrom(afterStart)}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
 async function nodeWaitIsRecordedAndLifted(node: LawNode): Promise<void> {
-  const nodes: Partial<Record<LawNode, () => unknown>> = { close: closeWaitsForTheWitnessRecord, merge: mergeWaitsForTheAmend, restart: restartWaitsForTheBoundary, review: reviewWaitsForItsCi, update: updateWaitsForMergeability, witness: witnessStopWaitsForTheWidening }
+  const nodes: Partial<Record<LawNode, () => unknown>> = { close: closeWaitsForTheWitnessRecord, launch: launchWaitsBehindAnOpenPullRequest, merge: mergeWaitsForTheAmend, restart: restartWaitsForTheBoundary, review: reviewWaitsForItsCi, update: updateWaitsForMergeability, witness: witnessStopWaitsForTheWidening }
   const waits = nodes[node]
   if (waits === undefined)
     throw new Error(`no wait of the ${node} node is wired to its record and the one who lifts it`)
@@ -1690,6 +1773,7 @@ const WITNESSES: Witnesses = {
   [DIRECT_IMPORTER_WIDENED]: { law: 'Z3', run: onNodes(directImporterWidened) },
   [LIVE_SESSION_WAIT_LIFTED]: { law: 'Z4', run: onNodes(liveSessionWaitIsRecordedAndLifted) },
   [NODE_WAIT_RECORDED_AND_LIFTED]: { law: 'Z4', run: onNodes(nodeWaitIsRecordedAndLifted) },
+  [WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER]: { law: 'Z4', run: windowWokenByTheWaitAndItsLifter },
   [EVERY_LAUNCH_WRITES_ITS_EVENT]: { law: 'Z5', run: onNodes(everyLaunchWritesItsEvent) },
   [LAUNCH_BODY_FROM_LATEST_ADMISSION]: { law: 'Z3', run: onNodes(launchBodyFromLatestAdmission) },
   [MERGE_OUTSIDE_TOUCHES_REFUSED]: { law: 'Z3', run: onNodes(mergeRefusesOutsideTouches) },
@@ -1807,18 +1891,21 @@ describe('the laws of a node', () => {
   })
 
   const laneWaitLaw: LawId = 'Z4'
-  it(`${laneWaitLaw} x launch names the cards that give a card behind an open pull request a wait record and a start`, () => {
-    expect(LAW_CELLS[laneWaitLaw].launch).toEqual({ gap: [CARD_WAIT_STATES, NO_HEAD_OF_LINE] })
-    expect([CARD_WAIT_STATES, NO_HEAD_OF_LINE]).toEqual([1740, 1744])
-    expect(gapRows().filter(({ law, node }) => law === laneWaitLaw && node === 'launch')).toHaveLength(1)
+  it(`${laneWaitLaw} x answer and intake are witnessed by their own wait records`, () => {
     expect(LAW_CELLS[laneWaitLaw].answer).toEqual({ witness: LIVE_SESSION_WAIT_LIFTED })
-  })
-
-  it(`${laneWaitLaw} x intake is witnessed by the wait record of every wait intake leaves, and window names only open cards`, () => {
     expect(LAW_CELLS[laneWaitLaw].intake).toEqual({ witness: INTAKE_WAIT_RECORD })
     expect(gapRows().filter(({ law, node }) => law === laneWaitLaw && node === 'intake')).toEqual([])
-    expect(LAW_CELLS[laneWaitLaw].window).toEqual({ gap: [CARD_WAIT_STATES, LAW_CELLS_WITNESSES] })
   })
+
+  it('law Z4 holds in launch and window', async () => {
+    expect(LAW_CELLS.Z4.launch).toEqual({ witness: NODE_WAIT_RECORDED_AND_LIFTED })
+    expect(LAW_CELLS.Z4.window).toEqual({ witness: WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER })
+    expect(await lawOutcome('Z4', 'launch', WITNESSES)).toBeNull()
+    expect(await lawOutcome('Z4', 'window', WITNESSES)).toBeNull()
+    await expect(WITNESSES[WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER]!.run('launch')).rejects.toThrow('no window wake is wired on launch')
+    expect(gapRows().filter(({ law }) => law === 'Z4')).toEqual([])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z4:`))).toEqual([])
+  }, 120_000)
 
   it('an infrastructure retry and a direct importer widening are witnessed through the node module itself', async () => {
     for (const node of ['answer', 'launch', 'update'] as const) {
@@ -1883,9 +1970,7 @@ describe('the laws of a node', () => {
       expect(LAW_CELLS.Z4[node], node).toEqual({ witness: NODE_WAIT_RECORDED_AND_LIFTED })
       expect(await lawOutcome('Z4', node, WITNESSES), node).toBeNull()
     }
-    await expect(WITNESSES[NODE_WAIT_RECORDED_AND_LIFTED]!.run('launch')).rejects.toThrow('no wait of the launch node is wired to its record and the one who lifts it')
-    expect(gapRows().filter(({ law }) => law === 'Z4').map(({ node }) => node)).toEqual(['launch', 'window'])
-    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z4:`))).toEqual([`${LAW_GAP_PREFIX}Z4:launch`, `${LAW_GAP_PREFIX}Z4:window`])
+    await expect(WITNESSES[NODE_WAIT_RECORDED_AND_LIFTED]!.run('answer')).rejects.toThrow('no wait of the answer node is wired to its record and the one who lifts it')
   }, 120_000)
 
   it('law Z5 holds in every node', async () => {
