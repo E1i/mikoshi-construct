@@ -8,7 +8,7 @@ import { archiveClosedCards, archivedEventsOf, archivedInState } from '../../cor
 import { archivePathOf } from '../../core/bus-path.js'
 import { appendEvent, openBus, openBusWait } from '../../core/db.js'
 import { events } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, OWNER_WAIT_CLOSED, TASK_ENQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, OWNER_WAIT_CLOSED, TASK_ENQUEUED } from '../../core/events.js'
 import { prClosed } from '../../core/observations.js'
 import { reduce } from '../../core/reducer.js'
 import { replayDifferences, shadowReading } from '../../core/report.js'
@@ -218,5 +218,58 @@ describe('the replay check after the archive moved closed cards', () => {
     db.prepare(`UPDATE tasks SET state = 'withdrawn' WHERE task_key = ?`).run(taskKey)
 
     expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual([expect.stringMatching(new RegExp(`^tasks ${taskKey}: state live "withdrawn", replay `))])
+  })
+})
+
+const CLOSED_AT = '2026-12-06T10:00:00.000Z'
+const DELIVERING_CARD = 2663
+const DELIVERING_PR = DELIVERING_CARD + 100_000
+const STOPPED_CARD = 2727
+const WINDOW_ACTOR = 'worker:window:requests'
+
+function closedAsDelivered(db: DatabaseSync): void {
+  appendEvent(db, prClosed(CLOSED_AT, { pr: DELIVERING_PR, cardId: DELIVERING_CARD, merged: true, commit: hexSha(DELIVERING_CARD * 1000), mergedBy: 'bus', mergedAt: ENDED_AT }, 1))
+  appendEvent(db, { ts: CLOSED_AT, type: CARD_VERIFIED, actor: WINDOW_ACTOR, cardId: STOPPED_CARD, pr: DELIVERING_PR, head: null, dedupeKey: `${CARD_VERIFIED}:close-delivered:${STOPPED_CARD}:${DELIVERING_PR}`, payload: { pr: DELIVERING_PR, sharedBy: 'close-delivered request 1', verification: 'code-reading', detail: 'delivered' }, legacy: false })
+  appendEvent(db, { ts: CLOSED_AT, type: CARD_CLOSED, actor: WINDOW_ACTOR, cardId: STOPPED_CARD, pr: DELIVERING_PR, head: null, dedupeKey: `${CARD_CLOSED}:close-delivered:${STOPPED_CARD}`, payload: { verification: 'code-reading' }, legacy: false })
+}
+
+function busOfTheDeliveredClose(): DatabaseSync {
+  const { db, busPath } = emptyBus()
+  mergedCard(db, DELIVERING_CARD, `${CARD_STARTED}:${DELIVERING_CARD}`)
+  admit(db, STOPPED_CARD)
+  appendEvent(db, { ts: ENDED_AT, type: CARD_STOPPED, actor: 'worker:shift:1', cardId: STOPPED_CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${STOPPED_CARD}`, payload: { reason: 'question.owner', detail: 'which pull request' }, legacy: false })
+  reduce(db, 'pending', busProjections())
+  expect(archiveClosedCards(db, archivePathOf(busPath), cardStandings, NOW_MS).cards).toBe(1)
+  reduce(db, 'pending', busProjections())
+  closedAsDelivered(db)
+  reduce(db, 'pending', busProjections())
+  return db
+}
+
+function liveStateOf(db: DatabaseSync, card: number): string | null {
+  return (db.prepare('SELECT state FROM cards WHERE card_id = ?').get(card) as { state: string | null } | undefined)?.state ?? null
+}
+
+describe('a card closed as delivered by the merged PR of an archived card', () => {
+  it('a replay of a card closed as delivered by the merged PR of another card gives closed', () => {
+    const db = busOfTheDeliveredClose()
+
+    expect(archivedInState(db)).toEqual([DELIVERING_CARD])
+    expect(events(db, { card: DELIVERING_CARD }).every(row => row.type !== CARD_ADMITTED)).toBe(true)
+    expect(liveStateOf(db, STOPPED_CARD)).toBe('closed')
+    expect(replayDifferences(db, busProjections()).differences.filter(difference => difference.line.startsWith(`cards ${STOPPED_CARD}:`))).toEqual([])
+  })
+
+  it('replayDifferences is empty after a close-delivered of a stopped card', () => {
+    const db = busOfTheDeliveredClose()
+
+    expect(replayDifferences(db, busProjections()).differences).toEqual([])
+  })
+
+  it('a stopped card whose replay drifts from the live bus still shows after the delivered close', () => {
+    const db = busOfTheDeliveredClose()
+    db.exec(`UPDATE cards SET state = 'stopped' WHERE card_id = ${STOPPED_CARD}`)
+
+    expect(replayDifferences(db, busProjections()).differences.map(difference => difference.line)).toEqual([`cards ${STOPPED_CARD}: state live "stopped", replay "closed"`])
   })
 })
