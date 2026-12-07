@@ -3207,27 +3207,19 @@
       "Z6": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z6-dirty-tree-has-a-way-back"
           },
           "close": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z6-dirty-tree-has-a-way-back"
           },
           "intake": {
             "notApplicable": "intake writes the parking lane and the bus, never a card tree"
           },
           "launch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z6-dirty-tree-has-a-way-back"
           },
           "merge": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z6-dirty-tree-has-a-way-back"
           },
           "netwatch": {
             "notApplicable": "netwatch writes no tree, only bus events and its heartbeat"
