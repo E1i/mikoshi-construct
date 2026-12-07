@@ -3190,14 +3190,10 @@
       "Z5": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "close": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "intake": {
             "notApplicable": "intake launches nothing; it admits a card the launch node later starts"
@@ -3206,38 +3202,28 @@
             "witness": "Z5-every-launch-writes-its-event"
           },
           "merge": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "netwatch": {
             "notApplicable": "netwatch launches nothing"
           },
           "restart": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "supervisor": {
             "notApplicable": "StalledSessions launches nothing"
           },
           "update": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "window": {
             "notApplicable": "miko:watch launches nothing; a card the window starts is launched by the launch node, which writes the event"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           }
         },
         "text": "every launch writes its own event"
@@ -3302,9 +3288,7 @@
       "Z7": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "close": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
@@ -3313,25 +3297,19 @@
             "notApplicable": "intake reads no liveness: it admits from the card text, the decisions in force and the bus card states"
           },
           "launch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "merge": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
           },
           "netwatch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "restart": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "supervisor": {
             "witness": "Z7-review-live-on-one-stale-signal"
@@ -3343,9 +3321,7 @@
             "witness": "Z7-window-beside-sessions"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           }
         },
         "text": "liveness is read from more than one signal"

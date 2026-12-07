@@ -52,7 +52,7 @@ export const NO_HEAD_OF_LINE = 1744
 export const RESTART_KEEPS_SESSION = 'Z1-restart-keeps-session'
 export const REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT = 'Z1-review-keeps-session-and-leaves-no-descendant'
 export const LEAVING_NODE_KEEPS_ITS_CHILDREN = 'Z1-leaving-node-keeps-its-children'
-export const SESSION_BEAT_BESIDE_STALE_WINDOW = 'Z7-session-beat-beside-stale-window'
+export const LIVENESS_FROM_TWO_SIGNALS = 'Z7-liveness-from-two-signals'
 export const PULSE_BESIDE_CARD_SILENCE = 'Z7-pulse-beside-card-silence'
 export const WINDOW_BESIDE_SESSIONS = 'Z7-window-beside-sessions'
 export const REVIEW_LIVE_ON_ONE_STALE_SIGNAL = 'Z7-review-live-on-one-stale-signal'
@@ -91,7 +91,7 @@ const NETWATCH: Record<LawId, LawCell> = {
   Z4: { notApplicable: 'netwatch opens no wait: a retry-after is a netwatch.skipped event carrying its until, and the clock lifts it' },
   Z5: { notApplicable: 'netwatch launches nothing' },
   Z6: { notApplicable: 'netwatch writes no tree, only bus events and its heartbeat' },
-  Z7: gap(LAW_CELLS_WITNESSES),
+  Z7: { witness: LIVENESS_FROM_TWO_SIGNALS },
   Z8: { notApplicable: 'netwatch continues no card session; it records what GitHub shows' },
   Z9: { notApplicable: 'netwatch records no decision and queues no answer; it records what GitHub shows' },
   Z10: { notApplicable: 'netwatch moves no card; it records what GitHub shows' },
@@ -171,17 +171,17 @@ export const LAW_CELLS: LawCells = {
     ...beyondNodes('Z3'),
   },
   Z4: { ...everyNode(gap(...WAIT_STATES_AND_THEIR_WITNESSES)), answer: { witness: LIVE_SESSION_WAIT_LIFTED }, launch: gap(CARD_WAIT_STATES, NO_HEAD_OF_LINE), ...beyondNodes('Z4') },
-  Z5: { ...everyNode(gap(LAW_CELLS_WITNESSES)), launch: { witness: EVERY_LAUNCH_WRITES_ITS_EVENT }, ...beyondNodes('Z5') },
+  Z5: { ...everyNode({ witness: EVERY_LAUNCH_WRITES_ITS_EVENT }), ...beyondNodes('Z5') },
   Z6: { ...everyNode(gap(LAW_CELLS_WITNESSES)), ...beyondNodes('Z6') },
   Z7: {
-    answer: gap(LAW_CELLS_WITNESSES),
+    answer: { witness: LIVENESS_FROM_TWO_SIGNALS },
     close: { notApplicable: NO_SESSION_TO_READ },
-    launch: gap(LAW_CELLS_WITNESSES),
+    launch: { witness: LIVENESS_FROM_TWO_SIGNALS },
     merge: { notApplicable: NO_SESSION_TO_READ },
     restart: { notApplicable: NO_SESSION_TO_READ },
-    review: gap(LAW_CELLS_WITNESSES),
+    review: { witness: LIVENESS_FROM_TWO_SIGNALS },
     update: { notApplicable: NO_SESSION_TO_READ },
-    witness: gap(LAW_CELLS_WITNESSES),
+    witness: { witness: LIVENESS_FROM_TWO_SIGNALS },
     ...beyondNodes('Z7'),
   },
   Z8: {
