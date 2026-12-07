@@ -100,6 +100,18 @@ describe('the inner structure of a module', () => {
     expect(partFaultLines(spec, Object.keys(files))).toEqual(['alpha: scripts/alpha/loose.ts is in none of its parts'])
   })
 
+  it('a placed file importing an unplaced file of its own parted module is unplaced too', () => {
+    const files = { ...LAWFUL, 'scripts/alpha/loose.ts': importing(), 'scripts/alpha/base/inner.ts': importing('../loose.js') }
+
+    expect(innerLines(files)).toEqual(['alpha: scripts/alpha/base/inner.ts (base) -> scripts/alpha/loose.ts (no part): unplaced'])
+  })
+
+  it('a part contract naming a file of a sibling part is not inside the part', () => {
+    const spec = specOf({ alpha: [LAYERED.alpha![0]!, { ...LAYERED.alpha![1]!, contract: ['scripts/alpha/base/api.ts'] }] })
+
+    expect(partFaultLines(spec, Object.keys(LAWFUL))).toEqual(['alpha: the contract scripts/alpha/base/api.ts of part top is not inside the part'])
+  })
+
   it('a file in two parts, a part naming nothing and parts of no module are ownership faults', () => {
     const spec = specOf({
       alpha: [...LAYERED.alpha!, { id: 'again', owns: ['scripts/alpha/base/inner.ts', 'scripts/alpha/gone.ts'], contract: ['scripts/alpha/elsewhere.ts'] }],
