@@ -68,6 +68,8 @@ describe('an exported constant is read from its source text, not imported', () =
     `export const KEY = 'cardVersion'`,
     `export const TABLES = ['cards', 'events'] as const`,
     `export const NESTED = [[1, 2], ['a']] satisfies unknown[]`,
+    `export const WRAPPED = (5)`,
+    'export const TEMPLATE = `cardVersion`',
     `export const COMPUTED = VERSION + 1`,
     `export function notAConstant(): number { return HIDDEN }`,
   ].join('\n'))
@@ -79,6 +81,11 @@ describe('an exported constant is read from its source text, not imported', () =
     expect(exportedString(module, 'KEY')).toBe('cardVersion')
     expect(exportedStrings(module, 'TABLES')).toEqual(['cards', 'events'])
     expect(exportedLiteral(module, 'NESTED')).toEqual([[1, 2], ['a']])
+  })
+
+  it('reads a number through its parentheses and a string written in backticks', () => {
+    expect(exportedNumber(module, 'WRAPPED')).toBe(5)
+    expect(exportedString(module, 'TEMPLATE')).toBe('cardVersion')
   })
 
   it('refuses a constant that is not exported, absent or not a literal', () => {
