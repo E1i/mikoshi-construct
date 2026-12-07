@@ -1046,7 +1046,7 @@ describe('board.html', () => {
     expect(board.content.innerHTML).toBe(board.templates.get('dialog-card-860'))
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
     const pointerOwners = [...style.matchAll(/([^{}\n][^{}]*)\{[^{}]*cursor: pointer/g)].map(match => match[1]!.trim())
-    expect(pointerOwners).toEqual(['.wtab', '[data-open], [data-link], [data-agents], .drill-close'])
+    expect(pointerOwners).toEqual(['.tty-bar > span', '.wtab', '[data-open], [data-link], [data-agents], .drill-close'])
     expect(style).toMatch(/\[data-open\], \[data-link\], \[data-agents\], \.drill-close \{\n {2}cursor: pointer;\n {2}color: var\(--wire\);[\s\S]*?&:focus-visible \{ outline: 2px solid var\(--amber\)/)
     expect(style).not.toMatch(/\.svc-target \{[^}]*color/)
   })
