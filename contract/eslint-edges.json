@@ -75,6 +75,7 @@
     "core/factory-paths.js",
     "core/gh-callers.js",
     "core/handoff-dir.js",
+    "core/handoff-status.js",
     "core/layer-map.js",
     "core/merge-event.js",
     "core/owner-commands.js",
@@ -151,6 +152,7 @@
       "core/merge-event.js",
       "core/owner-commands.js",
       "core/verification.js",
+      "core/handoff-status.js",
       "policy/decisions/decisions.js",
       "policy/live-decision.js",
       "policy/touch-scope.js"
