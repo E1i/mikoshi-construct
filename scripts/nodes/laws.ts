@@ -51,7 +51,8 @@ const WAIT_STATES_AND_THEIR_WITNESSES = [CARD_WAIT_STATES, LAW_CELLS_WITNESSES]
 export const NO_HEAD_OF_LINE = 1744
 export const RESTART_KEEPS_SESSION = 'Z1-restart-keeps-session'
 export const REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT = 'Z1-review-keeps-session-and-leaves-no-descendant'
-export const SESSION_BEAT_BESIDE_STALE_WINDOW = 'Z7-session-beat-beside-stale-window'
+export const LEAVING_NODE_KEEPS_ITS_CHILDREN = 'Z1-leaving-node-keeps-its-children'
+export const LIVENESS_FROM_TWO_SIGNALS = 'Z7-liveness-from-two-signals'
 export const PULSE_BESIDE_CARD_SILENCE = 'Z7-pulse-beside-card-silence'
 export const WINDOW_BESIDE_SESSIONS = 'Z7-window-beside-sessions'
 export const REVIEW_LIVE_ON_ONE_STALE_SIGNAL = 'Z7-review-live-on-one-stale-signal'
@@ -63,6 +64,7 @@ export const DIRECT_IMPORTER_WIDENED = 'Z3-direct-importer-widened'
 export const LAUNCH_BODY_FROM_LATEST_ADMISSION = 'Z3-launch-body-from-latest-admission'
 export const MERGE_OUTSIDE_TOUCHES_REFUSED = 'Z3-merge-outside-touches-refused'
 export const INTAKE_WITNESS_TRANSFER = 'Z3-intake-witness-transfer'
+export const WINDOW_DECISION_UNDER_A_SHARD = 'Z3-window-decision-under-a-shard'
 export const INTAKE_WAIT_RECORD = 'Z4-intake-wait-record'
 export const LAUNCH_STOP_SPENDS_NO_CONTINUATION = 'Z8-launch-stop-spends-no-continuation'
 export const ANSWER_STOP_SPENDS_NO_RESTART = 'Z8-answer-stop-spends-no-restart'
@@ -89,7 +91,7 @@ const NETWATCH: Record<LawId, LawCell> = {
   Z4: { notApplicable: 'netwatch opens no wait: a retry-after is a netwatch.skipped event carrying its until, and the clock lifts it' },
   Z5: { notApplicable: 'netwatch launches nothing' },
   Z6: { notApplicable: 'netwatch writes no tree, only bus events and its heartbeat' },
-  Z7: gap(LAW_CELLS_WITNESSES),
+  Z7: { witness: LIVENESS_FROM_TWO_SIGNALS },
   Z8: { notApplicable: 'netwatch continues no card session; it records what GitHub shows' },
   Z9: { notApplicable: 'netwatch records no decision and queues no answer; it records what GitHub shows' },
   Z10: { notApplicable: 'netwatch moves no card; it records what GitHub shows' },
@@ -97,7 +99,7 @@ const NETWATCH: Record<LawId, LawCell> = {
 
 const WINDOW: Record<LawId, LawCell> = {
   Z1: { notApplicable: 'miko:watch starts no session and no child process; it reads the bus and writes its own cursor' },
-  Z2: gap(LAW_CELLS_WITNESSES),
+  Z2: { witness: INFRASTRUCTURE_RETRIED },
   Z3: { notApplicable: 'the window is where these decisions are taken; the law is about the nodes that act on them' },
   Z4: gap(...WAIT_STATES_AND_THEIR_WITNESSES),
   Z5: { notApplicable: 'miko:watch launches nothing; a card the window starts is launched by the launch node, which writes the event' },
@@ -123,7 +125,7 @@ const INTAKE: Record<LawId, LawCell> = {
 
 const SUPERVISOR: Record<LawId, LawCell> = {
   Z1: { notApplicable: 'StalledSessions starts no process; a session it ends it ends by name, which Z7 judges, not a child left behind' },
-  Z2: gap(LAW_CELLS_WITNESSES),
+  Z2: { witness: INFRASTRUCTURE_RETRIED },
   Z3: { notApplicable: 'StalledSessions applies the stall lines it is built with and takes no decision a window decision governs' },
   Z4: { notApplicable: 'StalledSessions opens no wait: it raises session.stalled, queues a dead session\'s task again or ends a review session' },
   Z5: { notApplicable: 'StalledSessions launches nothing' },
@@ -140,14 +142,14 @@ function beyondNodes(law: LawId): Record<SiteBeyondNodes, LawCell> {
 
 export const LAW_CELLS: LawCells = {
   Z1: {
-    answer: gap(LAW_CELLS_WITNESSES),
+    answer: { witness: LEAVING_NODE_KEEPS_ITS_CHILDREN },
     close: { notApplicable: STARTS_NO_SESSION },
-    launch: gap(LAW_CELLS_WITNESSES),
+    launch: { witness: LEAVING_NODE_KEEPS_ITS_CHILDREN },
     merge: { notApplicable: STARTS_NO_SESSION },
     restart: { notApplicable: STARTS_NO_SESSION },
     review: { witness: REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT },
     update: { notApplicable: STARTS_NO_SESSION },
-    witness: gap(LAW_CELLS_WITNESSES),
+    witness: { witness: LEAVING_NODE_KEEPS_ITS_CHILDREN },
     ...beyondNodes('Z1'),
   },
   Z2: {
@@ -156,13 +158,13 @@ export const LAW_CELLS: LawCells = {
     launch: { witness: INFRASTRUCTURE_RETRIED },
     merge: { notApplicable: 'the merge node merges only on a green CI and starts no session; an abandoned run reaches it as not green, and its rerun belongs to netwatch and the update node' },
     restart: { notApplicable: NO_INFRASTRUCTURE_TO_FAIL },
-    review: gap(LAW_CELLS_WITNESSES),
+    review: { witness: INFRASTRUCTURE_RETRIED },
     update: { witness: INFRASTRUCTURE_RETRIED },
-    witness: gap(LAW_CELLS_WITNESSES),
+    witness: { witness: INFRASTRUCTURE_RETRIED },
     ...beyondNodes('Z2'),
   },
   Z3: {
-    ...everyNode(gap(LAW_CELLS_WITNESSES)),
+    ...everyNode({ witness: WINDOW_DECISION_UNDER_A_SHARD }),
     answer: { witness: DIRECT_IMPORTER_WIDENED },
     launch: { witness: LAUNCH_BODY_FROM_LATEST_ADMISSION },
     merge: { witness: MERGE_OUTSIDE_TOUCHES_REFUSED },
@@ -172,14 +174,14 @@ export const LAW_CELLS: LawCells = {
   Z5: { ...everyNode(gap(LAW_CELLS_WITNESSES)), launch: { witness: EVERY_LAUNCH_WRITES_ITS_EVENT }, ...beyondNodes('Z5') },
   Z6: { ...everyNode(gap(LAW_CELLS_WITNESSES)), ...beyondNodes('Z6') },
   Z7: {
-    answer: gap(LAW_CELLS_WITNESSES),
+    answer: { witness: LIVENESS_FROM_TWO_SIGNALS },
     close: { notApplicable: NO_SESSION_TO_READ },
-    launch: gap(LAW_CELLS_WITNESSES),
+    launch: { witness: LIVENESS_FROM_TWO_SIGNALS },
     merge: { notApplicable: NO_SESSION_TO_READ },
     restart: { notApplicable: NO_SESSION_TO_READ },
-    review: gap(LAW_CELLS_WITNESSES),
+    review: { witness: LIVENESS_FROM_TWO_SIGNALS },
     update: { notApplicable: NO_SESSION_TO_READ },
-    witness: gap(LAW_CELLS_WITNESSES),
+    witness: { witness: LIVENESS_FROM_TWO_SIGNALS },
     ...beyondNodes('Z7'),
   },
   Z8: {

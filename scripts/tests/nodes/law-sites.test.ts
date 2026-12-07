@@ -23,7 +23,7 @@ import { leaseQueued } from '../../core/lease.js'
 import { rerunDueOn } from '../../core/observations.js'
 import { ofPr } from '../../core/pr-readings.js'
 import { keyOf, queueTask } from '../../core/queue.js'
-import { ABANDONED_READ_AS_RERUN, gapRows, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, PULSE_BESIDE_CARD_SILENCE, REVIEW_LIVE_ON_ONE_STALE_SIGNAL, SITES_BEYOND_NODES, sourceOf, WINDOW_BESIDE_SESSIONS } from '../../nodes/laws.js'
+import { ABANDONED_READ_AS_RERUN, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LIVENESS_FROM_TWO_SIGNALS, PULSE_BESIDE_CARD_SILENCE, REVIEW_LIVE_ON_ONE_STALE_SIGNAL, SITES_BEYOND_NODES, sourceOf, WINDOW_BESIDE_SESSIONS } from '../../nodes/laws.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
@@ -207,13 +207,19 @@ const WITNESSES: Readonly<Record<string, Witness>> = {
   [REVIEW_LIVE_ON_ONE_STALE_SIGNAL]: { law: 'Z7', run: reviewLiveOnOneStaleSignal },
 }
 
+const RUN_BY_THE_NODE_SUITE: Readonly<Record<string, LawId>> = { [INFRASTRUCTURE_RETRIED]: 'Z2', [LIVENESS_FROM_TWO_SIGNALS]: 'Z7' }
+
+function runHere(witness: string): boolean {
+  return Object.hasOwn(WITNESSES, witness)
+}
+
 function cellFault(law: LawId, site: SiteBeyondNodes, cell: LawCell | undefined): string | null {
   if (cell === undefined)
     return `${law} × ${site}: no cell`
   if (['witness', 'notApplicable', 'gap'].filter(kind => kind in cell).length !== 1)
     return `${law} × ${site}: a cell is exactly one of witness, notApplicable or gap`
   if ('witness' in cell)
-    return WITNESSES[cell.witness]?.law === law ? null : `${law} × ${site}: witness ${cell.witness} is not a witness of ${law} this suite runs`
+    return (WITNESSES[cell.witness]?.law ?? RUN_BY_THE_NODE_SUITE[cell.witness]) === law ? null : `${law} × ${site}: witness ${cell.witness} is not a witness of ${law} this suite runs`
   if ('notApplicable' in cell)
     return cell.notApplicable.trim() === '' ? `${law} × ${site}: not applicable without its reason` : null
   return cell.gap.length > 0 && cell.gap.every(card => Number.isInteger(card) && card > 0) ? null : `${law} × ${site}: a gap names the card that closes it`
@@ -241,14 +247,14 @@ describe('law sites beyond the bus nodes', () => {
     expect(LAW_NODES.map(sourceOf)).toEqual(LAW_NODES.map(node => FACTORY_WORKERS[node]))
   })
 
-  it('liveness is witnessed on the window, and on netwatch only as a gap while its witness calls the window instead', () => {
+  it('liveness is witnessed on the window, and on netwatch by the node suite, beside a pulse witness that calls the window', () => {
     const cell = LAW_CELLS.Z7.window
 
     expect('witness' in cell).toBe(true)
     const witness = WITNESSES[(cell as { witness: string }).witness]
     expect(witness?.law).toBe('Z7')
     witness!.run('window')
-    expect(LAW_CELLS.Z7.netwatch).toEqual({ gap: [LAW_CELLS_WITNESSES] })
+    expect(LAW_CELLS.Z7.netwatch).toEqual({ witness: LIVENESS_FROM_TWO_SIGNALS })
     pulseBesideCardSilence()
   })
 
@@ -276,8 +282,9 @@ describe('law sites beyond the bus nodes', () => {
     expect(LAW_CELLS.Z7.supervisor).toEqual({ witness: REVIEW_LIVE_ON_ONE_STALE_SIGNAL })
     expect(await reachesSite('supervisor', reviewLiveOnOneStaleSignal)).toBe(true)
     expect(await reachesSite('review', reviewLiveOnOneStaleSignal)).toBe(false)
-    expect(LAW_CELLS.Z7.review).toEqual({ gap: [LAW_CELLS_WITNESSES] })
-    expect(LAW_CELLS.Z2.supervisor).toEqual({ gap: [LAW_CELLS_WITNESSES] })
+    expect(LAW_CELLS.Z7.review).toEqual({ witness: LIVENESS_FROM_TWO_SIGNALS })
+    expect(LAW_CELLS.Z2.supervisor).toEqual({ witness: INFRASTRUCTURE_RETRIED })
+    expect(readRatchet(REPO_ROOT)['law-gaps:Z2:supervisor']).toBeUndefined()
     expect(readRatchet(REPO_ROOT)['law-gaps:Z7:supervisor']).toBeUndefined()
     expect(Object.keys(lawsSection().laws.Z7.cells)).toContain('supervisor')
   })
@@ -295,15 +302,16 @@ describe('law sites beyond the bus nodes', () => {
       return 'witness' in cell ? [{ law, site, witness: cell.witness }] : []
     }))
     const unreached: string[] = []
-    for (const { law, site, witness } of witnessCells) {
+    for (const { law, site, witness } of witnessCells.filter(cell => runHere(cell.witness))) {
       if (!await reachesSite(site, () => WITNESSES[witness]!.run(site)))
         unreached.push(`${law} × ${site}`)
     }
 
-    expect(witnessCells.map(({ law, site }) => `${law} × ${site}`)).toEqual(['Z2 × netwatch', 'Z3 × intake', 'Z4 × intake', 'Z7 × window', 'Z7 × supervisor'])
+    expect(witnessCells.map(({ law, site }) => `${law} × ${site}`)).toEqual(['Z2 × netwatch', 'Z2 × window', 'Z2 × supervisor', 'Z3 × intake', 'Z4 × intake', 'Z7 × netwatch', 'Z7 × window', 'Z7 × supervisor'])
+    expect(witnessCells.filter(cell => !runHere(cell.witness)).map(({ law, site, witness }) => `${law} × ${site}: ${witness}`)).toEqual([`Z2 × window: ${INFRASTRUCTURE_RETRIED}`, `Z2 × supervisor: ${INFRASTRUCTURE_RETRIED}`, `Z7 × netwatch: ${LIVENESS_FROM_TWO_SIGNALS}`])
     expect(unreached).toEqual([])
     expect(await reachesSite('netwatch', () => WITNESSES[PULSE_BESIDE_CARD_SILENCE]!.run('netwatch'))).toBe(false)
-    expect(lawIds().flatMap(law => LAW_SITES.filter(site => 'witness' in LAW_CELLS[law][site]).map(site => `${law} × ${site}`))).toEqual(['Z1 × review', 'Z2 × answer', 'Z2 × launch', 'Z2 × update', 'Z2 × netwatch', 'Z3 × answer', 'Z3 × launch', 'Z3 × merge', 'Z3 × intake', 'Z4 × answer', 'Z4 × intake', 'Z5 × launch', 'Z7 × window', 'Z7 × supervisor', 'Z8 × answer', 'Z8 × launch', 'Z9 × answer', 'Z9 × launch', 'Z10 × launch'])
+    expect(lawIds().flatMap(law => LAW_SITES.filter(site => 'witness' in LAW_CELLS[law][site]).map(site => `${law} × ${site}`))).toEqual(['Z1 × answer', 'Z1 × launch', 'Z1 × review', 'Z1 × witness', 'Z2 × answer', 'Z2 × launch', 'Z2 × review', 'Z2 × update', 'Z2 × witness', 'Z2 × netwatch', 'Z2 × window', 'Z2 × supervisor', 'Z3 × answer', 'Z3 × close', 'Z3 × launch', 'Z3 × merge', 'Z3 × restart', 'Z3 × review', 'Z3 × update', 'Z3 × witness', 'Z3 × intake', 'Z4 × answer', 'Z4 × intake', 'Z5 × launch', 'Z7 × answer', 'Z7 × launch', 'Z7 × review', 'Z7 × witness', 'Z7 × netwatch', 'Z7 × window', 'Z7 × supervisor', 'Z8 × answer', 'Z8 × launch', 'Z9 × answer', 'Z9 × launch', 'Z10 × launch'])
   })
 
   it('every law cell holds a witness that calls its node or a gap on an open card', async () => {
@@ -318,7 +326,7 @@ describe('law sites beyond the bus nodes', () => {
     for (const law of lawIds()) {
       for (const site of BEYOND) {
         const cell = LAW_CELLS[law][site]
-        if ('witness' in cell)
+        if ('witness' in cell && runHere(cell.witness))
           expect(await reachesSite(site, () => WITNESSES[cell.witness]!.run(site)), `${law} × ${site}`).toBe(true)
       }
     }
@@ -340,7 +348,7 @@ describe('law sites beyond the bus nodes', () => {
     for (const law of lawIds()) {
       for (const site of BEYOND) {
         const cell = LAW_CELLS[law][site]
-        if ('witness' in cell) {
+        if ('witness' in cell && runHere(cell.witness)) {
           it(`${law} × ${site}`, async () => {
             expect(await reachesSite(site, () => WITNESSES[cell.witness]!.run(site)), `${cell.witness} does not call ${sourceOf(site)}`).toBe(true)
           })

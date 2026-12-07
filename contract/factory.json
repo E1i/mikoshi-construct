@@ -2961,9 +2961,7 @@
       "Z1": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z1-leaving-node-keeps-its-children"
           },
           "close": {
             "notApplicable": "the node starts no session, so no child process of its own outlives it"
@@ -2972,9 +2970,7 @@
             "notApplicable": "intake starts no session and no child process"
           },
           "launch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z1-leaving-node-keeps-its-children"
           },
           "merge": {
             "notApplicable": "the node starts no session, so no child process of its own outlives it"
@@ -2998,9 +2994,7 @@
             "notApplicable": "miko:watch starts no session and no child process; it reads the bus and writes its own cursor"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z1-leaving-node-keeps-its-children"
           }
         },
         "text": "a process that leaves does not kill its children"
@@ -3070,27 +3064,19 @@
             "notApplicable": "the node starts no session, runs no test and judges no CI run, so no timeout under load, abandoned run or usage limit reaches it as its own failure"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z2-infrastructure-retried"
           },
           "supervisor": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z2-infrastructure-retried"
           },
           "update": {
             "witness": "Z2-infrastructure-retried"
           },
           "window": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z2-infrastructure-retried"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z2-infrastructure-retried"
           }
         },
         "text": "an infrastructure failure (a timeout under load, an abandoned CI run, a usage limit, a failed measurement) is a retry, not a defect and not a question for the owner"
@@ -3101,9 +3087,7 @@
             "witness": "Z3-direct-importer-widened"
           },
           "close": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           },
           "intake": {
             "witness": "Z3-intake-witness-transfer"
@@ -3118,30 +3102,22 @@
             "notApplicable": "netwatch records what GitHub shows as bus events and takes no decision a window decision governs"
           },
           "restart": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           },
           "supervisor": {
             "notApplicable": "StalledSessions applies the stall lines it is built with and takes no decision a window decision governs"
           },
           "update": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           },
           "window": {
             "notApplicable": "the window is where these decisions are taken; the law is about the nodes that act on them"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z3-window-decision-under-a-shard"
           }
         },
         "text": "decisions of the window under a shard act the same in every node"
@@ -3326,9 +3302,7 @@
       "Z7": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "close": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
@@ -3337,25 +3311,19 @@
             "notApplicable": "intake reads no liveness: it admits from the card text, the decisions in force and the bus card states"
           },
           "launch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "merge": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
           },
           "netwatch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "restart": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "supervisor": {
             "witness": "Z7-review-live-on-one-stale-signal"
@@ -3367,9 +3335,7 @@
             "witness": "Z7-window-beside-sessions"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           }
         },
         "text": "liveness is read from more than one signal"
@@ -4453,6 +4419,7 @@
           "scripts/ports/host-thermal.ts",
           "scripts/ports/host/macos-thermal.ts",
           "scripts/contract/contours.ts",
+          "scripts/ports/bus-shapes.ts",
           "scripts/ports/card-grants.ts",
           "scripts/ports/ci-reading.ts",
           "scripts/ports/client/claude/adapter.ts",
@@ -6449,6 +6416,20 @@
           "SliceWhere": "interface SliceWhere { card?: number | typeof ANY; pr?: number | typeof ANY; from?: number; actor?: string; present?: readonly string[]; legacy?: boolean; limit?: number; }"
         }
       },
+      "scripts/ports/bus-shapes.ts": {
+        "constants": [
+          "BUSY_TIMEOUT_MS",
+          "DECISION_ARCHIVED",
+          "DECISION_IN_FORCE"
+        ],
+        "functions": {},
+        "language": "factory",
+        "reexports": [],
+        "technologyWords": [],
+        "types": {
+          "BusEvent": "interface BusEvent { ts: string | null; type: string; actor: string | null; cardId: number | null; pr: number | null; head: string | null; dedupeKey: string; payload: unknown; legacy: boolean; }"
+        }
+      },
       "scripts/ports/card-grants.ts": {
         "constants": [
           "CARD_GRANTS: readonly CardGrant[]",
@@ -6970,7 +6951,8 @@
           "cardIdOfDescription": "(description: string | null | undefined): number | null",
           "isFullSha": "(value: unknown): value is string",
           "positiveInteger": "(value: unknown): number | null",
-          "prBodySha": "(body: string | null | undefined): string"
+          "prBodySha": "(body: string | null | undefined): string",
+          "prOf": "(value: unknown): number | null"
         },
         "language": "factory",
         "reexports": [],
