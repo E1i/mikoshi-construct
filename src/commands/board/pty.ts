@@ -61,7 +61,6 @@ export function shellFor(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): She
 
 export const loadNodePty: PtyLoader = async () => {
   try {
-    // @ts-expect-error node-pty is optional and carries its own types only where it is installed
     return await import('node-pty') as PtyModule
   }
   catch {
