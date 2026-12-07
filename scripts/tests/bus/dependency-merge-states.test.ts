@@ -401,6 +401,25 @@ function archiveTheDependencyAs(bench: MergeBench, state: 'merged' | 'dropped'):
   return archiveClosedCards(bench.db, archivePathOf(bench.busPath), () => [standing], bench.clock.now().getTime() + TWO_DAYS_LATER_MS).cards
 }
 
+const LIVE_DEPENDENCY_PR = 2282
+const LIVE_DEPENDENCY = LIVE_DEPENDENCY_PR + 100
+
+function dependentOnAnArchivedAndALiveMerge(): MergeBench {
+  const bench = mergeBench()
+  benches.push(bench)
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  bench.gitHub.open({ number: ARCHIVED_DEPENDENCY_PR, head: sha('b') })
+  bench.gitHub.open({ number: LIVE_DEPENDENCY_PR, head: sha('d') })
+  bench.gitHub.open({ number: ARCHIVED_DEPENDENT_PR, head: OLD_HEAD, mergeable_state: 'blocked', review: 'success' })
+  appendEvent(bench.db, { ts: now(bench), type: CARD_ADMITTED, actor: 'policy', cardId: ARCHIVED_DEPENDENT, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${ARCHIVED_DEPENDENT}:admission-1`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [ARCHIVED_DEPENDENCY, LIVE_DEPENDENCY], admission: 'admission-1' }, legacy: false })
+  settle(bench)
+  bench.gitHub.close(ARCHIVED_DEPENDENCY_PR, true)
+  bench.gitHub.close(LIVE_DEPENDENCY_PR, true)
+  bench.gitHub.main = MAIN_2
+  settle(bench)
+  return bench
+}
+
 function mergeCandidatesOfTheArchivedDependent(bench: MergeBench): number[] {
   return mergeCandidateRowsWithoutPass(bench.db, pullRequests(bench.db), mergedCards(bench.db)).map(row => Number(row.pr)).filter(pr => pr === ARCHIVED_DEPENDENT_PR)
 }
@@ -434,6 +453,18 @@ describe('a dependency whose merge the archive moved out', () => {
     expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)
 
     expect(answersOfTheArchivedDependent()).toEqual([OLD_HEAD])
+  })
+
+  it('a head with one dependency merged and archived and one merged under it and still live is update-due', () => {
+    const bench = dependentOnAnArchivedAndALiveMerge()
+    const theHead = { card: ARCHIVED_DEPENDENT, pr: ARCHIVED_DEPENDENT_PR, head: OLD_HEAD }
+    expect(dependencyUpdateDueOn(bench.db, mergedCards(bench.db), theHead)).toBe(true)
+
+    expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)
+
+    expect(mergedCards(bench.db)).not.toContain(ARCHIVED_DEPENDENCY)
+    expect(mergedCards(bench.db)).toContain(LIVE_DEPENDENCY)
+    expect(dependencyUpdateDueOn(bench.db, mergedCards(bench.db), theHead)).toBe(true)
   })
 
   it('a dependency the archive holds as dropped, not merged, still holds the dependent', () => {
