@@ -1049,7 +1049,7 @@ describe('the laws of a node', () => {
     expect(await lawOutcome('Z7', 'review', WITNESSES)).toBe(`${SESSION_BEAT_BESIDE_STALE_WINDOW}: passes without calling ${sourceOf('review')}`)
   })
 
-  it('z9 holds in answer and launch', async () => {
+  it('law Z9 holds in answer and launch', async () => {
     expect(LAW_CELLS.Z9.answer).toEqual({ witness: DECISION_LIFTS_STOP_QUEUES_ANSWER })
     expect(LAW_CELLS.Z9.launch).toEqual({ witness: DECISION_LIFTS_STOP_QUEUES_ANSWER })
     expect(await lawOutcome('Z9', 'answer', WITNESSES)).toBeNull()
