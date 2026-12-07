@@ -76,10 +76,6 @@ const NO_INFRASTRUCTURE_TO_FAIL = 'the node starts no session, runs no test and 
 const STARTS_NO_SESSION = 'the node starts no session, so no child process of its own outlives it'
 const NO_SESSION_TO_READ = 'the node starts no session, so the factory reading holds no beat of its own to weigh'
 
-function gap(...cards: number[]): LawCell {
-  return { gap: cards }
-}
-
 function everyNode(cell: LawCell): Record<LawNode, LawCell> {
   return Object.fromEntries(LAW_NODES.map(node => [node, cell])) as Record<LawNode, LawCell>
 }
@@ -172,14 +168,7 @@ export const LAW_CELLS: LawCells = {
   },
   Z4: { ...everyNode({ witness: NODE_WAIT_RECORDED_AND_LIFTED }), answer: { witness: LIVE_SESSION_WAIT_LIFTED }, ...beyondNodes('Z4') },
   Z5: { ...everyNode({ witness: EVERY_LAUNCH_WRITES_ITS_EVENT }), ...beyondNodes('Z5') },
-  Z6: {
-    ...everyNode(gap(LAW_CELLS_WITNESSES)),
-    answer: { witness: DIRTY_TREE_HAS_A_WAY_BACK },
-    close: { witness: DIRTY_TREE_HAS_A_WAY_BACK },
-    launch: { witness: DIRTY_TREE_HAS_A_WAY_BACK },
-    merge: { witness: DIRTY_TREE_HAS_A_WAY_BACK },
-    ...beyondNodes('Z6'),
-  },
+  Z6: { ...everyNode({ witness: DIRTY_TREE_HAS_A_WAY_BACK }), ...beyondNodes('Z6') },
   Z7: {
     answer: { witness: LIVENESS_FROM_TWO_SIGNALS },
     close: { notApplicable: NO_SESSION_TO_READ },
