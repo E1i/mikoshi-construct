@@ -371,9 +371,27 @@ function dependentReadyAfterItsDependencyMerged(): MergeBench {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   bench.gitHub.open({ number: ARCHIVED_DEPENDENCY_PR, head: sha('b') })
   bench.gitHub.open({ number: ARCHIVED_DEPENDENT_PR, head: OLD_HEAD, mergeable_state: 'clean', required: 'success' })
-  appendEvent(bench.db, { ts: now(bench), type: CARD_ADMITTED, actor: 'policy', cardId: ARCHIVED_DEPENDENT, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${ARCHIVED_DEPENDENT}:admission-1`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [ARCHIVED_DEPENDENCY], admission: 'admission-1' }, legacy: false })
+  admittedOnTheArchivedDependency(bench)
   settle(bench)
   bench.gitHub.close(ARCHIVED_DEPENDENCY_PR, true)
+  settle(bench)
+  return bench
+}
+
+function admittedOnTheArchivedDependency(bench: MergeBench): void {
+  appendEvent(bench.db, { ts: now(bench), type: CARD_ADMITTED, actor: 'policy', cardId: ARCHIVED_DEPENDENT, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${ARCHIVED_DEPENDENT}:admission-1`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [ARCHIVED_DEPENDENCY], admission: 'admission-1' }, legacy: false })
+}
+
+function dependentAskedForChangesOnAMergedDependency(): MergeBench {
+  const bench = mergeBench()
+  benches.push(bench)
+  vi.spyOn(console, 'log').mockImplementation(() => {})
+  bench.gitHub.open({ number: ARCHIVED_DEPENDENCY_PR, head: sha('b') })
+  settle(bench)
+  bench.gitHub.close(ARCHIVED_DEPENDENCY_PR, true)
+  settle(bench)
+  bench.gitHub.open({ number: ARCHIVED_DEPENDENT_PR, head: OLD_HEAD, mergeable_state: 'blocked', review: 'failure' })
+  admittedOnTheArchivedDependency(bench)
   settle(bench)
   return bench
 }
@@ -406,6 +424,16 @@ describe('a dependency whose merge the archive moved out', () => {
     expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)
 
     expect(mergeCandidatesOfTheArchivedDependent(bench)).toEqual([ARCHIVED_DEPENDENT_PR])
+  })
+
+  it('a PR asked for changes whose dependency merge was archived is an answer candidate', () => {
+    const bench = dependentAskedForChangesOnAMergedDependency()
+    const answersOfTheArchivedDependent = (): (string | undefined)[] => answerCandidates(bench.db, now(bench), answerParts()).filter(task => task.cardId === ARCHIVED_DEPENDENT).map(task => task.head)
+    expect(answersOfTheArchivedDependent()).toEqual([OLD_HEAD])
+
+    expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)
+
+    expect(answersOfTheArchivedDependent()).toEqual([OLD_HEAD])
   })
 
   it('a dependency the archive holds as dropped, not merged, still holds the dependent', () => {
