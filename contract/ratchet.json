@@ -19,7 +19,7 @@
   "lines-scope:non-test-code-in-scripts-and-src": 1,
   "lines:scripts/cli/board-page.ts": 1187,
   "lines:scripts/construct/browser-lab.mjs": 809,
-  "lines:scripts/supervisor/supervisor.ts": 1000,
+  "lines:scripts/supervisor/supervisor.ts": 997,
   "lines:src/ui/lore.ts": 1321,
   "overlaps:answer-duties": 1,
   "overlaps:bus-read": 141,

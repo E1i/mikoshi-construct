@@ -4405,6 +4405,7 @@
           "scripts/ports/host-thermal.ts",
           "scripts/ports/host/macos-thermal.ts",
           "scripts/contract/contours.ts",
+          "scripts/ports/bus-process-flags.ts",
           "scripts/ports/bus-shapes.ts",
           "scripts/ports/card-grants.ts",
           "scripts/ports/ci-reading.ts",
@@ -6380,6 +6381,20 @@
       }
     },
     "modules": {
+      "scripts/ports/bus-process-flags.ts": {
+        "constants": [
+          "GENERATION_VARIABLE",
+          "INSTANCE_VARIABLE",
+          "LIVE_FLAG",
+          "SWITCH_FLAG",
+          "UNHANDED"
+        ],
+        "functions": {},
+        "language": "factory",
+        "reexports": [],
+        "technologyWords": [],
+        "types": {}
+      },
       "scripts/ports/bus-read.ts": {
         "constants": [
           "ANY",
