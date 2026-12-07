@@ -6994,7 +6994,12 @@
           "prOf": "(value: unknown): number | null"
         },
         "language": "factory",
-        "reexports": [],
+        "reexports": [
+          "BUSY_TIMEOUT_MS",
+          "BusEvent",
+          "DECISION_ARCHIVED",
+          "DECISION_IN_FORCE"
+        ],
         "technologyWords": [],
         "types": {}
       },
