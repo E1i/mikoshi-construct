@@ -36,7 +36,7 @@ import { ANY, BusRead } from '../../ports/bus-read.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
-import { holderOf, HoldRule, observedDiff, unclearField, withDiff } from './holders.js'
+import { holderOf, HoldRule, latestObservationDecides, pullRequestHold, unclearField } from './holders.js'
 import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
@@ -268,7 +268,7 @@ function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: nu
       if (row.pr !== null)
         life.closedUnmergedByPr.set(row.pr, closesUnmerged(row))
       if (row.type === PR_OBSERVED)
-        life.diff = observedDiff(objectOrEmpty(row.payload))
+        life.diff = latestObservationDecides(life.diff, objectOrEmpty(row.payload))
       continue
     }
     if (life !== undefined && row.type === TASK_REQUEUED) {
@@ -421,8 +421,8 @@ function holdsOf(db: DatabaseSync, lives: ReadonlyMap<number, CardLife>, merged:
     const sessionless = !launchHolds && !beating.has(life.cardId)
     if (cardHeld && sessionless && openPrs.has(life.cardId))
       continue
-    const pullRequestOnly = openPrs.has(life.cardId) && life.diff !== null
-    const holder = holderOf(life, pullRequestOnly ? withDiff(life.task, life.diff) : life.task, waitingOnOwner.has(life.cardId) || cardHeld)
+    const { task, pullRequestOnly } = pullRequestHold(life.task, openPrs.has(life.cardId), life.diff)
+    const holder = holderOf(life, task, waitingOnOwner.has(life.cardId) || cardHeld)
     if (isStalled)
       holds.heldByStalls.set(life.lane!, [...(holds.heldByStalls.get(life.lane!) ?? []), holder])
     else if (life.lane !== null && !pullRequestOnly)

@@ -38,13 +38,27 @@ export function holderOf<T extends Touching, P extends string>(card: Omit<Holder
   return { cardId: card.cardId, lane: card.lane, depends: card.depends, priority: card.priority, task, ownerHeld }
 }
 
-export function observedDiff(payload: Record<string, unknown>): string[] | null {
+function observedDiff(payload: Record<string, unknown>): string[] | null {
   const diff = Array.isArray(payload.paths) ? payload.paths.filter((each): each is string => typeof each === 'string') : []
   return diff.length === 0 || payload.pathsTruncated === true ? null : diff
 }
 
-export function withDiff<T extends Touching>(task: T | null, diff: string[] | null): T | null {
+function withDiff<T extends Touching>(task: T | null, diff: string[] | null): T | null {
   return task === null || diff === null ? task : { ...task, touches: diff }
+}
+
+type DiffFold = (held: string[] | null, observed: Record<string, unknown>) => string[] | null
+
+export const latestObservationDecides: DiffFold = (_held, observed) => observedDiff(observed)
+
+export interface PullRequestHold<T extends Touching> {
+  task: T | null
+  pullRequestOnly: boolean
+}
+
+export function pullRequestHold<T extends Touching>(task: T | null, openPr: boolean, diff: string[] | null): PullRequestHold<T> {
+  const pullRequestOnly = openPr && diff !== null
+  return { task: pullRequestOnly ? withDiff(task, diff) : task, pullRequestOnly }
 }
 
 export function unclearField(task: Touching | null): string | null {

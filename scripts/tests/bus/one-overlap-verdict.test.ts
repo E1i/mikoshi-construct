@@ -204,6 +204,11 @@ class SchedulerBench {
     return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: truncated }, HEAD)
   }
 
+  observeAgain(id: number, diff: readonly string[], truncated = false): this {
+    const pr = id + 1000
+    return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}:again`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: truncated }, HEAD)
+  }
+
   holdForOwner(id: number): this {
     return this.append(CARD_HELD, id, null, `${CARD_HELD}:${id}`, { request: 1, reason: 'held' }, null, OWNER)
   }
@@ -283,6 +288,20 @@ describe('a card holds only the resources it touches', () => {
 
   it('an open pull request whose recorded file list is truncated holds all its touches, not the partial list', () => {
     const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/b.ts']).openPr(1, ['scripts/b.ts'], true).admit(2, ['scripts/a.ts'])
+
+    expect(bench.candidates()).not.toContain(2)
+    expect(lineOf(bench.boardLines(), 2)).toContain('overlap with open PR #1001 on scripts/a.ts')
+  })
+
+  it('an open pull request with a live session on its card holds only the files of its diff', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/b.ts']).openPr(1, ['scripts/b.ts']).beat(1).admit(2, ['scripts/a.ts']).admit(3, ['scripts/b.ts'])
+
+    expect(bench.candidates()).toContain(2)
+    expect(bench.candidates()).not.toContain(3)
+  })
+
+  it('a truncated observation after a full one holds all the touches of the card, not the earlier diff', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/b.ts']).openPr(1, ['scripts/b.ts']).observeAgain(1, ['scripts/b.ts'], true).admit(2, ['scripts/a.ts'])
 
     expect(bench.candidates()).not.toContain(2)
     expect(lineOf(bench.boardLines(), 2)).toContain('overlap with open PR #1001 on scripts/a.ts')
