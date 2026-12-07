@@ -5,8 +5,9 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { WebSocket } from 'ws'
 import { invokerOf } from '../../scripts/owner/channel.js'
-import { admitsOwner, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_TOKEN_FILE, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, terminalRefusal } from '../../src/commands/board/server.js'
+import { admitsOwner, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_TOKEN_FILE, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, terminalRefusal } from '../../src/commands/board/server.js'
 
 const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 
@@ -21,15 +22,41 @@ function ownerDirectory(): string {
   return path.join(directory, '.construct-owner')
 }
 
-function countingShell(): ShellPort & { asked: () => number } {
+function countingShell(): ShellPort & { asked: () => number, attached: () => string[] } {
   let asked = 0
+  const ids = new Set<string>()
+  const attached: string[] = []
   return {
-    open: (): ShellOpening => {
+    open: async (): Promise<ShellOpening> => {
+      await Promise.resolve()
       asked += 1
+      ids.add(`shell-${asked}`)
       return { status: 'opened', id: `shell-${asked}` }
     },
+    opened: id => ids.has(id),
+    attach: (id, socket) => {
+      attached.push(id)
+      socket.send(`attached ${id}`)
+    },
     asked: () => asked,
+    attached: () => [...attached],
   }
+}
+
+function upgrade(server: TerminalServer, route: string, headers: Record<string, string>): Promise<number | string> {
+  const url = new URL(route, server.url)
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(`ws://${url.host}${url.pathname}`, { headers })
+    socket.on('unexpected-response', (_request, incoming) => {
+      resolve(incoming.statusCode ?? 0)
+      socket.terminate()
+    })
+    socket.on('message', (data: Buffer) => {
+      resolve(data.toString('utf8'))
+      socket.close()
+    })
+    socket.on('error', reject)
+  })
 }
 
 async function started(shell: ShellPort, directory = ownerDirectory()): Promise<TerminalServer> {
@@ -133,6 +160,43 @@ describe('the board terminal server', () => {
     const server = await started(NO_SHELL)
     const reply = await send(server, 'POST', SHELL_PATH, asOwner(server))
     expect(reply).toEqual({ status: TERMINAL_STATUS.noShell, body: { shell: 'absent' } })
+  })
+
+  it('async shell port', async () => {
+    const shell = countingShell()
+    const server = await started(shell)
+    expect(await send(server, 'POST', SHELL_PATH, asOwner(server))).toEqual({ status: TERMINAL_STATUS.admitted, body: { shell: 'opened', id: 'shell-1' } })
+    const absent = await started(NO_SHELL)
+    expect(await NO_SHELL.open()).toEqual({ status: 'absent' })
+    expect(await send(absent, 'POST', SHELL_PATH, asOwner(absent))).toEqual({ status: TERMINAL_STATUS.noShell, body: { shell: 'absent' } })
+    const failing = await started({ ...NO_SHELL, open: async () => Promise.reject(new Error('no pty')) })
+    expect(await send(failing, 'POST', SHELL_PATH, asOwner(failing))).toEqual({ status: TERMINAL_STATUS.failed, body: { shell: 'failed' } })
+  })
+
+  it('shell socket upgrade', async () => {
+    const shell = countingShell()
+    const server = await started(shell)
+    await send(server, 'POST', SHELL_PATH, asOwner(server))
+    const route = `${SHELL_SOCKET_PREFIX}shell-1`
+    expect(await upgrade(server, route, asOwner(server, { 'construct-card': '2764' }))).toBe(TERMINAL_STATUS.forbidden)
+    expect(await upgrade(server, route, asOwner(server, { 'miko-window': '1' }))).toBe(TERMINAL_STATUS.forbidden)
+    expect(await upgrade(server, route, { 'construct-card': '2764' })).toBe(TERMINAL_STATUS.forbidden)
+    expect(await upgrade(server, route, {})).toBe(TERMINAL_STATUS.unauthorized)
+    expect(await upgrade(server, route, { authorization: 'Bearer wrong' })).toBe(TERMINAL_STATUS.unauthorized)
+    expect(await upgrade(server, `${SHELL_SOCKET_PREFIX}wrong`, {})).toBe(TERMINAL_STATUS.unauthorized)
+    for (const unknown of ['shell-2', 'shell-1/x', ''])
+      expect(await upgrade(server, `${SHELL_SOCKET_PREFIX}${unknown}`, asOwner(server)), unknown).toBe(TERMINAL_STATUS.notFound)
+    expect(await upgrade(server, SHELL_PATH, asOwner(server))).toBe(TERMINAL_STATUS.notFound)
+    expect(shell.attached()).toEqual([])
+    expect(await upgrade(server, route, asOwner(server))).toBe('attached shell-1')
+    expect(shell.attached()).toEqual(['shell-1'])
+    expect(await upgrade(await started(NO_SHELL), route, asOwner(server))).toBe(TERMINAL_STATUS.unauthorized)
+  })
+
+  it('takes the shell id from the socket path alone', () => {
+    expect(shellIdOf('/shell/abc')).toBe('abc')
+    for (const url of [undefined, '/shell', '/shell/', '/shell/a/b', '/shells/a', '/x/shell/a'])
+      expect(shellIdOf(url), String(url)).toBeNull()
   })
 
   it('starts against an owner directory that already exists with a looser token file, sets the file back to 0600 and keeps its token', async () => {

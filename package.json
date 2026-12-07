@@ -223,6 +223,7 @@
     "@clack/prompts": "^1.8.0",
     "citty": "^0.2.2",
     "picocolors": "^1.1.1",
+    "ws": "^8.18.0",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
@@ -230,6 +231,7 @@
     "@changesets/changelog-github": "^1.0.0",
     "@changesets/cli": "^3.0.0",
     "@types/node": "^22.18.0",
+    "@types/ws": "^8.5.12",
     "dependency-cruiser": "18.5.0",
     "eslint": "^10.10.0",
     "mermaid": "^11.17.2",
