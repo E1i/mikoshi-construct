@@ -1,14 +1,17 @@
 import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
+import type { WebSocket } from 'ws'
 import { Buffer } from 'node:buffer'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
+import { createServer, STATUS_CODES } from 'node:http'
 import path from 'node:path'
+import { WebSocketServer } from 'ws'
 
 export const TERMINAL_HOST = '127.0.0.1'
 export const OWNER_TOKEN_FILE = 'board-terminal.token'
 export const SHELL_PATH = '/shell'
+export const SHELL_SOCKET_PREFIX = `${SHELL_PATH}/`
 export const BEARER = 'Bearer '
 
 const TOKEN_BYTES = 32
@@ -16,15 +19,21 @@ const OWNER_ONLY_FILE = 0o600
 const OWNER_ONLY_DIRECTORY = 0o700
 const HIGHEST_PORT = 65535
 
-export const TERMINAL_STATUS = { admitted: 200, unauthorized: 401, forbidden: 403, notFound: 404, methodNotAllowed: 405, noShell: 501 }
+export const TERMINAL_STATUS = { admitted: 200, unauthorized: 401, forbidden: 403, notFound: 404, methodNotAllowed: 405, failed: 500, noShell: 501 }
 
 export type ShellOpening = { status: 'absent' } | { status: 'opened', id: string }
 
 export interface ShellPort {
-  open: () => ShellOpening
+  open: () => Promise<ShellOpening>
+  opened: (id: string) => boolean
+  attach: (id: string, socket: WebSocket) => void
 }
 
-export const NO_SHELL: ShellPort = { open: () => ({ status: 'absent' }) }
+export const NO_SHELL: ShellPort = {
+  open: async () => ({ status: 'absent' }),
+  opened: () => false,
+  attach: () => {},
+}
 
 export type SessionMarks = (env: NodeJS.ProcessEnv) => boolean
 
@@ -98,18 +107,62 @@ function shellAnswer(response: ServerResponse, opening: ShellOpening): void {
   answer(response, TERMINAL_STATUS.admitted, { shell: 'opened', id: opening.id })
 }
 
-export function terminalHandler(token: string, shell: ShellPort, inSession: SessionMarks): (request: IncomingMessage, response: ServerResponse) => void {
-  return (request, response) => {
+export interface TerminalRefused { status: number, refused: string }
+
+export function callerRefusal(headers: IncomingHttpHeaders, token: string, inSession: SessionMarks): TerminalRefused | null {
+  if (inSession(environmentOfHeaders(headers)))
+    return { status: TERMINAL_STATUS.forbidden, refused: 'session' }
+  if (!admitsOwner(headers, token))
+    return { status: TERMINAL_STATUS.unauthorized, refused: 'token' }
+  return null
+}
+
+export function terminalHandler(token: string, shell: ShellPort, inSession: SessionMarks): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
+  return async (request, response) => {
     request.resume()
-    if (inSession(environmentOfHeaders(request.headers)))
-      return answer(response, TERMINAL_STATUS.forbidden, { refused: 'session' })
-    if (!admitsOwner(request.headers, token))
-      return answer(response, TERMINAL_STATUS.unauthorized, { refused: 'token' })
+    const refusal = callerRefusal(request.headers, token, inSession)
+    if (refusal !== null)
+      return answer(response, refusal.status, { refused: refusal.refused })
     if (request.url !== SHELL_PATH)
       return answer(response, TERMINAL_STATUS.notFound, { refused: 'path' })
     if (request.method !== 'POST')
       return answer(response, TERMINAL_STATUS.methodNotAllowed, { refused: 'method' })
-    shellAnswer(response, shell.open())
+    try {
+      shellAnswer(response, await shell.open())
+    }
+    catch {
+      answer(response, TERMINAL_STATUS.failed, { shell: 'failed' })
+    }
+  }
+}
+
+export function shellIdOf(url: string | undefined): string | null {
+  if (url === undefined || !url.startsWith(SHELL_SOCKET_PREFIX))
+    return null
+  const id = url.slice(SHELL_SOCKET_PREFIX.length)
+  return id === '' || id.includes('/') ? null : id
+}
+
+export type SocketAdmission = TerminalRefused | { status: typeof TERMINAL_STATUS.admitted, id: string }
+
+export function socketAdmission(request: IncomingMessage, token: string, shell: ShellPort, inSession: SessionMarks): SocketAdmission {
+  const refusal = callerRefusal(request.headers, token, inSession)
+  if (refusal !== null)
+    return refusal
+  const id = shellIdOf(request.url)
+  return id !== null && shell.opened(id) ? { status: TERMINAL_STATUS.admitted, id } : { status: TERMINAL_STATUS.notFound, refused: 'shell' }
+}
+
+function refuseUpgrade(socket: Socket, status: number): void {
+  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+}
+
+function upgradeHandler(sockets: WebSocketServer, token: string, shell: ShellPort, inSession: SessionMarks): (request: IncomingMessage, socket: Socket, head: Buffer) => void {
+  return (request, socket, head) => {
+    const admission = socketAdmission(request, token, shell, inSession)
+    if (!('id' in admission))
+      return refuseUpgrade(socket, admission.status)
+    sockets.handleUpgrade(request, socket, head, accepted => shell.attach(admission.id, accepted))
   }
 }
 
@@ -120,14 +173,24 @@ function listening(server: Server, port: number): Promise<AddressInfo> {
   })
 }
 
+function closing(server: Server, sockets: WebSocketServer): Promise<void> {
+  for (const client of sockets.clients)
+    client.terminate()
+  sockets.close()
+  return new Promise<void>((resolve, reject) => server.close(error => error === undefined ? resolve() : reject(error)))
+}
+
 export async function startTerminalServer(options: TerminalServerOptions): Promise<TerminalServer> {
   const token = ownerTokenOf(options.ownerDirectory)
-  const server = createServer(terminalHandler(token, options.shell, options.inSession))
+  const handler = terminalHandler(token, options.shell, options.inSession)
+  const server = createServer((request, response) => void handler(request, response))
+  const sockets = new WebSocketServer({ noServer: true })
+  server.on('upgrade', upgradeHandler(sockets, token, options.shell, options.inSession))
   const address = await listening(server, options.port)
   return {
     url: `http://${TERMINAL_HOST}:${address.port}`,
     tokenFile: path.join(options.ownerDirectory, OWNER_TOKEN_FILE),
-    close: () => new Promise<void>((resolve, reject) => server.close(error => error === undefined ? resolve() : reject(error))),
+    close: () => closing(server, sockets),
   }
 }
 
