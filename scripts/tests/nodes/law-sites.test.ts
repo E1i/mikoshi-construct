@@ -23,7 +23,7 @@ import { leaseQueued } from '../../core/lease.js'
 import { rerunDueOn } from '../../core/observations.js'
 import { ofPr } from '../../core/pr-readings.js'
 import { keyOf, queueTask } from '../../core/queue.js'
-import { ABANDONED_READ_AS_RERUN, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LIVENESS_FROM_TWO_SIGNALS, PULSE_BESIDE_CARD_SILENCE, REVIEW_LIVE_ON_ONE_STALE_SIGNAL, SITES_BEYOND_NODES, sourceOf, WINDOW_BESIDE_SESSIONS, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
+import { ABANDONED_READ_AS_RERUN, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LIVENESS_FROM_TWO_SIGNALS, PULSE_BESIDE_CARD_SILENCE, REVIEW_LIVE_ON_ONE_STALE_SIGNAL, SITES_BEYOND_NODES, sourceOf, WINDOW_BESIDE_SESSIONS, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
@@ -318,7 +318,6 @@ describe('law sites beyond the bus nodes', () => {
     expect(closedGapFaults(LAW_CELLS, CARDS_JUDGED_CLOSED)).toEqual([])
     expect(CARDS_JUDGED_CLOSED, 'the card that moves the cells off merged cards counts as merged, so no cell may wait on it').toContain(LAW_REGISTRY_TELLS_THE_TRUTH)
     expect(closedGapFaults(LAW_CELLS, [LAW_REGISTRY_TELLS_THE_TRUTH])).toEqual([])
-    expect(CARDS_JUDGED_CLOSED).not.toContain(LAW_CELLS_WITNESSES)
     expect(lawIds().flatMap(law => LAW_SITES.flatMap((site) => {
       const cell = LAW_CELLS[law][site]
       return 'gap' in cell || 'witness' in cell || 'notApplicable' in cell ? [] : [`${law} × ${site}`]
