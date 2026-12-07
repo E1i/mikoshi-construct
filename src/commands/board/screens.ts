@@ -134,7 +134,7 @@ function isUnsettled(card: BusCard): boolean {
 }
 
 export function inLiveView(card: BusCard, standing: CardStanding): boolean {
-  return !standing.held.has(card.id) && (isRunning(card) || (isUnsettled(card) && standing.releases.has(card.id)))
+  return isLive(card) || (isUnsettled(card) && standing.releases.has(card.id))
 }
 
 function openDepends(card: BusCard, cards: readonly BusCard[]): string[] {
@@ -160,11 +160,18 @@ function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, 
   return queued === undefined ? lore.boardCardNoBlocker : lore.boardCardWaitsOn(queuedLine(queued, new Date(facts.at)))
 }
 
+function heldOnly(card: BusCard, standing: CardStanding, lore: Lore): string | null {
+  const held = standing.held.get(card.id)
+  return held === undefined ? null : lore.boardCardHeld(held)
+}
+
 type StandingFacts = Pick<BusFacts, 'at' | 'cards' | 'waits' | 'laneHeads' | 'queued'>
 
 export function standingLine(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string | null {
-  if (isRunning(card) || !isUnsettled(card))
+  if (!isUnsettled(card))
     return null
+  if (isRunning(card))
+    return heldOnly(card, standing, lore)
   return lore.boardCardStanding(standing.releases.get(card.id) ?? null, blockerOf(card, facts, standing, lore))
 }
 

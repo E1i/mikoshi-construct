@@ -162,13 +162,15 @@ describe('the standing of a card', () => {
   })
   const standing = standingOf(facts, new Map([[3, 'D-325 holds it']]))
 
-  it('lIVE keeps running work and the open release card and leaves out an owner-held card and plain backlog', () => {
-    expect(facts.cards.filter(each => inLiveView(each, standing)).map(each => each.id)).toEqual([1, 2])
+  it('lIVE keeps every card the flow columns count, held or not, and the open release card, and leaves out a stopped or merged card', () => {
+    expect(facts.cards.filter(each => inLiveView(each, standing)).map(each => each.id)).toEqual([1, 2, 3, 5, 7])
   })
 
-  it('an owner hold keeps a running card and an open release card out of LIVE', () => {
+  it('an owner hold keeps a running card and an open release card in LIVE and the running one names its hold', () => {
     const heldStanding = standingOf(facts, new Map([[1, 'D-325 holds it'], [2, 'D-325 holds it']]))
-    expect(facts.cards.filter(each => inLiveView(each, heldStanding)).map(each => each.id)).toEqual([])
+    expect(facts.cards.filter(each => inLiveView(each, heldStanding)).map(each => each.id)).toEqual([1, 2, 3, 5, 7])
+    expect(standingLine(running, facts, heldStanding, PLAIN_LORE)).toBe('held: D-325 holds it')
+    expect(standingLine(inRelease, facts, heldStanding, PLAIN_LORE)).toBe('release factory-0.47 · held: D-325 holds it')
   })
 
   it('a non-running card names its release and the first of hold, wait, open depends, lane and queue', () => {

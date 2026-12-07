@@ -2048,6 +2048,7 @@
     "tests/board/goal.test.ts",
     "tests/board/heal.test.ts",
     "tests/board/lane-head-blocker.test.ts",
+    "tests/board/live-held-cards.test.ts",
     "tests/board/live-session-time.test.ts",
     "tests/board/minors.test.ts",
     "tests/board/owner-wait-hint.test.ts",
