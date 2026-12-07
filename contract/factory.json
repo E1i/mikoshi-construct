@@ -3302,9 +3302,7 @@
       "Z7": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "close": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
@@ -3313,25 +3311,19 @@
             "notApplicable": "intake reads no liveness: it admits from the card text, the decisions in force and the bus card states"
           },
           "launch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "merge": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
           },
           "netwatch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "restart": {
             "notApplicable": "the node starts no session, so the factory reading holds no beat of its own to weigh"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           },
           "supervisor": {
             "witness": "Z7-review-live-on-one-stale-signal"
@@ -3343,9 +3335,7 @@
             "witness": "Z7-window-beside-sessions"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z7-liveness-from-two-signals"
           }
         },
         "text": "liveness is read from more than one signal"
