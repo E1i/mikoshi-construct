@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ParkedTask, Priority } from '../../../src/card/parking.js'
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { DependencyReadings, Settled } from '../../core/card-automaton.js'
-import type { SessionStopCode } from '../../core/card-hold.js'
+import type { HoldReads, SessionStopCode } from '../../core/card-hold.js'
 import type { EventRow } from '../../core/events-query.js'
 import type { LeaseOrder } from '../../core/lease.js'
 import type { MachineHold, MachineSessions } from '../../core/machine-sessions.js'
@@ -17,8 +17,8 @@ import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, isQueued, QUEUED_CARD, settledOf, unsatisfiedDependencies } from '../../core/card-automaton.js'
-import { bodyNotFoldedYet } from '../../core/card-bodies.js'
-import { cardHoldOf, outsideTouchesReason, pathsStillOutside, SESSION_STOP_CODES } from '../../core/card-hold.js'
+import { bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
+import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../../core/events-query.js'
@@ -104,6 +104,11 @@ function decidedOnTheCardSince(bus: BusRead, cardId: number, stop: number): bool
   return bus.where({ from: stop + 1 }).slice(DECISION_RECORDED, ['scope']).some(decided => Array.isArray(decided.fields.scope) && decided.fields.scope.includes(cardId))
 }
 
+export function holdsOfTheLaunch(db: DatabaseSync): HoldReads {
+  const reads = busCardReads(db)
+  return { ...reads, closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text) }
+}
+
 function questionStillOpen(db: DatabaseSync, bus: BusRead, cardId: number, stop: number): boolean {
   if (decidedOnTheCardSince(bus, cardId, stop))
     return false
@@ -120,7 +125,7 @@ export function heldSessionStop(db: DatabaseSync, cardId: number): HeldSessionSt
     return null
   const named = strings(latest.fields.paths)
   if (stopCode === OUTSIDE_TOUCHES) {
-    const uncovered = pathsStillOutside(db, cardId, latest.id, named)
+    const uncovered = pathsStillOutsideOn(holdsOfTheLaunch(db), cardId, latest.id, named)
     return uncovered.length === 0 ? null : { code: stopCode, stop: latest.id, paths: uncovered }
   }
   return questionStillOpen(db, bus, cardId, latest.id) ? { code: stopCode, stop: latest.id, paths: named } : null
@@ -412,7 +417,7 @@ function holdsOf(db: DatabaseSync, lives: ReadonlyMap<number, CardLife>, merged:
     const isStalled = life.lane !== null && stalled.has(life.cardId)
     if (!holding && !isStalled)
       continue
-    const cardHeld = cardHoldOf(db, life.cardId) !== null
+    const cardHeld = cardHoldOn(holdsOfTheLaunch(db), life.cardId) !== null
     const sessionless = !launchHolds && !beating.has(life.cardId)
     if (cardHeld && sessionless && openPrs.has(life.cardId))
       continue
@@ -547,7 +552,7 @@ function laneHold(life: CardLife, lanes: number, busy: readonly CardHolder[], he
 export interface HeldExit { cardId: number, startKey: string, session: string, exited: string }
 
 export function waitHeldAtTheExit(db: DatabaseSync, ts: string, actor: string, exit: HeldExit): boolean {
-  const hold = cardHoldOf(db, exit.cardId)
+  const hold = cardHoldOn(holdsOfTheLaunch(db), exit.cardId)
   if (hold === null)
     return false
   const detail = `${exit.exited}; ${hold}, so no session continues from it until the hold is released`
@@ -583,7 +588,7 @@ function queuedView(db: DatabaseSync, treeLive: TreeReader, nowMs: number, share
   const noLongerCandidates = cardSet(db, NO_LONGER_CANDIDATES)
   const falls = fallCounts(db)
   const queued = [...lives.values()]
-    .filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOf(db, life.cardId) === null)
+    .filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(holdsOfTheLaunch(db), life.cardId) === null)
   return { queued, unsatisfied: unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db)), holds: holdsOf(db, lives, merged, openPrs, beating, shared), prNumbers: openPrNumbers(db) }
 }
 
@@ -740,7 +745,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
   if ('stamp' in onOverlap)
     waitOnDroppedDependencies(db, open.filter(life => isQueued(life, settled)), onOverlap.stamp)
   for (const life of START_PICK.firstToStart(open.sort(startOrder(open)))) {
-    if (life.windowsToWork || (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT || cardHoldOf(db, life.cardId) !== null)
+    if (life.windowsToWork || (falls.get(life.cardId) ?? 0) >= FALLS_BEFORE_CUT || cardHoldOn(holdsOfTheLaunch(db), life.cardId) !== null)
       continue
     if (reviewDue(life, settled)) {
       if (!launching.has(life.cardId) && free > 0) {

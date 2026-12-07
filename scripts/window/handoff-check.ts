@@ -5,11 +5,11 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/db.js'
+import { defaultBusPath, readOnlyBusPortAt } from '../core/db.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
 import { HANDOFF_FIELDS } from '../core/handoff-fields.js'
 import { HANDOFF_WRITE_COMMAND, PNPM_FORM_LABEL } from '../core/owner-commands.js'
-import { parkedDependsOf, readOnlyBusPortAt } from '../intake/parking-reads.js'
+import { parkedDependsOf } from '../intake/parking-reads.js'
 
 export const PREFIX = '[handoff:check] '
 

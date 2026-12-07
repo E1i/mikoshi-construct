@@ -7,7 +7,6 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
-import { closedWaitIds } from '../scripts/core/card-readings.js'
 import { appendEvent, openBus } from '../scripts/core/db.js'
 import { cardIdsInEvents } from '../scripts/core/events-query.js'
 import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
@@ -150,7 +149,7 @@ describe('a recorded foreign id does not move the row of the factory', () => {
     recordForeign(db, FOREIGN_ROW)
     const pull = { state: 'open', head: { ref: `feat/card-${B_MAX}` }, base: { ref: 'main' }, body: `#${B_MAX} a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —` }
     const gitHub: GitHub = endpoint => answered(endpoint.includes('/issues?') ? [{ number: OWN_MAX_OUTSIDE }] : pull)
-    const recutter = new RoundLimitRecutter({ db, gitHub, post: () => answered({ number: OWN_NEXT + 1 }, 201), patch: () => answered({}), clock: () => NOW, cardStates: () => heldCards(db), closedWaits: () => closedWaitIds(db), planOfCard })
+    const recutter = new RoundLimitRecutter({ db, gitHub, post: () => answered({ number: OWN_NEXT + 1 }, 201), patch: () => answered({}), clock: () => NOW, cardStates: () => heldCards(db), closedWaits: () => cardReadsOfTheBus(db).closedWaitIds(), planOfCard })
 
     const outcome = recutter.recut({ cardId: B_MAX, pr: B_PR, head: 'b'.repeat(40), findings: [`${GOAL_FILE}:planLine prints the wrong count`] })
 
@@ -225,7 +224,7 @@ describe('a card number comes from the factory it is admitted into', () => {
     const gitHub: GitHub = endpoint => answered(endpoint.includes('/issues?') ? [{ number: B_PR }] : pull)
     const post: GitHubPut = () => answered({ number: B_PR + 1 }, 201)
     const patch: GitHubPut = () => answered({})
-    const recutter = new RoundLimitRecutter({ db: b, gitHub, post, patch, clock: () => NOW, cardStates: () => heldCards(b), closedWaits: () => closedWaitIds(b), planOfCard })
+    const recutter = new RoundLimitRecutter({ db: b, gitHub, post, patch, clock: () => NOW, cardStates: () => heldCards(b), closedWaits: () => cardReadsOfTheBus(b).closedWaitIds(), planOfCard })
 
     const outcome = recutter.recut({ cardId: B_MAX, pr: B_PR, head: 'b'.repeat(40), findings: [`${GOAL_FILE}:planLine prints the wrong count`] })
 

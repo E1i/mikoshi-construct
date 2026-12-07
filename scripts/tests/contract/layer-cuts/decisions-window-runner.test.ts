@@ -64,9 +64,9 @@ describe('add.ts and answer.ts take the window runner from their entry block', (
     expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
   })
 
-  it('the door carries only the window runners, the session variable and the answer source, and answer.ts takes ANSWER_SOURCE from the door', () => {
+  it('the door carries only the window runners, the session variable, the answer source and the owner answer reads, and answer.ts takes ANSWER_SOURCE from the door', () => {
     const exported = /export \{([^}]*)\}/.exec(readFileSync(path.join(REPO, DOOR), 'utf8'))![1]!.split(',').map(name => name.trim()).sort()
-    expect(exported).toEqual(['ANSWER_SOURCE', 'SESSION_VARIABLE', 'requestFromWindow', 'runRequest'])
+    expect(exported).toEqual(['ANSWER_SOURCE', 'SESSION_VARIABLE', 'ownerAnswerReads', 'requestFromWindow', 'runRequest'])
     const answerImports = repositoryReport().graph.imports.filter(({ from }) => from === ANSWER).map(({ to }) => to)
     expect(answerImports).toContain(DOOR)
     expect(answerImports).not.toContain(INBOX)

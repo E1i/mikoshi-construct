@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { HoldBus } from '../core/card-hold.js'
+import type { HoldBus, HoldReads } from '../core/card-hold.js'
 import type { EventRow } from '../core/events-query.js'
 import type { CiReading } from '../ports/ci-reading.js'
 import type { WatchCursor } from './watch-store.js'
@@ -639,7 +639,7 @@ function refusedHoldWrite(): never {
   throw new Error(HOLDS_READ_ONLY)
 }
 
-export function holdsReadBy(db: DatabaseSync): HoldBus {
+export function holdsReadBy(db: DatabaseSync): HoldReads & Pick<HoldBus, 'append' | 'appendTask'> {
   const reads = busCardReads(db)
   const { events, tasksOfCard, tasksOfQueue } = reads
   return { events, tasksOfCard, tasksOfQueue, closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text), append: refusedHoldWrite, appendTask: refusedHoldWrite }

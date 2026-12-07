@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { RequestContext } from '../../window/requests/context.js'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cardHoldOf, liftableHolds, releaseHoldAndQueueAgainOn, withdrawLaunchTasksOfHeldCardsOn } from '../../core/card-hold.js'
+import { cardHoldOn, liftableHoldsOn, releaseHoldAndQueueAgainOn, withdrawLaunchTasksOfHeldCardsOn } from '../../core/card-hold.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, MERGE_DONE } from '../../core/events.js'
 import { queueTask } from '../../core/queue.js'
@@ -19,6 +19,14 @@ const NAMED_BY_THE_FLAG = 2291
 
 const buses: DatabaseSync[] = []
 let sequence = 0
+
+function cardHoldOf(db: DatabaseSync, card: number): string | null {
+  return cardHoldOn(cardBusOfTheBus(db), card)
+}
+
+function liftableHolds(db: DatabaseSync): ReturnType<typeof liftableHoldsOn> {
+  return liftableHoldsOn(cardBusOfTheBus(db))
+}
 
 afterEach(() => {
   for (const db of buses.splice(0))

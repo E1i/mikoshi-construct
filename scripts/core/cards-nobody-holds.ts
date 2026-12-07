@@ -1,9 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { CardBus } from './card-reads.js'
-import { cardsAmong, cardsWithAState } from './card-readings.js'
-import { BY_CARD, EITHER_JOURNAL, lastPer } from './events-query.js'
-import { mergedCards } from './pr-readings.js'
-import { all as allTasks } from './tasks-query.js'
+import type { ByCard, CardBus, EitherJournal } from './card-reads.js'
+
+const BY_CARD: ByCard = 'card_id'
+const EITHER_JOURNAL: EitherJournal = 'either'
 
 export interface CardNobodyHolds {
   card: number
@@ -26,14 +24,4 @@ export function cardsNobodyHoldsOn(bus: NobodyHoldsBus, heldElsewhere: readonly 
     const last = lastOf.get(card)!
     return { card, state: cards.get(card)!.state!, pr: cards.get(card)!.pr, lastEvent: { id: last.id, type: last.type, ts: last.ts } }
   })
-}
-
-export function cardsNobodyHolds(db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string): CardNobodyHolds[] {
-  return cardsNobodyHoldsOn({
-    mergedCards: () => mergedCards(db),
-    allTasks: () => allTasks(db),
-    lastPer: (key, query) => lastPer(db, key, query),
-    cardsWithAState: () => cardsWithAState(db),
-    cardsAmong: cardIds => cardsAmong(db, cardIds),
-  }, heldElsewhere, ignoredActor)
 }

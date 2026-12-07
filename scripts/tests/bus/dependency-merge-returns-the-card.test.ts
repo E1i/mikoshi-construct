@@ -2,7 +2,6 @@ import type { Lease } from '../../core/lease.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, QUESTION_AGENT } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
@@ -13,7 +12,7 @@ import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { answerParts, cardTransitions, updateParts, waitLiftsTick } from '../../supervisor/composition.js'
+import { answerParts, cardReadsOfTheBus, cardTransitions, updateParts, waitLiftsTick } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
 import { eventsOf, liveBench, taskState } from './merge-bench.js'
@@ -68,7 +67,7 @@ function dependentCard(bench: MergeBench): DependentCard {
     bench,
     sources: new AnswerSources({ db: bench.db, clock: bench.clock.now }),
     answerLease: head => ({ taskKey: `answer:${CARD}:${head}`, queue: 'answer', cardId: CARD, pr: PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' }),
-    waitsOfTheCard: () => openOwnerWaits(bench.db).filter(wait => wait.card === CARD).map(wait => wait.text),
+    waitsOfTheCard: () => cardReadsOfTheBus(bench.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.text),
     answersOfTheCard: () => answerCandidates(bench.db, bench.clock.now().toISOString(), answerParts()).filter(task => task.cardId === CARD).map(task => task.head),
   }
 }

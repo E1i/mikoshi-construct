@@ -24,7 +24,7 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { admittedBodies, admittedBodyText, bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
-import { cardHoldOf, HOLD_RECHECK_MS, sessionStopOf } from '../../core/card-hold.js'
+import { cardHoldOn, HOLD_RECHECK_MS, sessionStopOf } from '../../core/card-hold.js'
 import { appendEvent, inTransaction, openOwnerWait } from '../../core/db.js'
 import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, MERGE_DONE, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_CLOSED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REDUCED, SESSION_STALLED, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED } from '../../core/events.js'
@@ -51,7 +51,7 @@ import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
 import { currentLane, laneOverlapRecorder, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
-import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
+import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, holdsOfTheLaunch, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
 import { cardEventReader, continuedAndRecorded, LaunchExecutor } from './launch-executor.js'
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
@@ -742,7 +742,7 @@ export class LaunchNode extends Node<LaunchStep> {
     if (bodyNotFoldedYet(BUS_CONTRACT, this.db, lease.cardId))
       return this.waitOn(lease, BODY_NOT_FOLDED, new Date(this.parts.clock().getTime() + TICK_MS).toISOString())
     const ownerSaid = ownerMovedSince(this.db, lease.cardId, 'launch')
-    if (!ownerSaid && cardHoldOf(this.db, lease.cardId) !== null)
+    if (!ownerSaid && cardHoldOn(holdsOfTheLaunch(this.db), lease.cardId) !== null)
       return this.waitOn(lease, CARD_HELD, new Date(this.parts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
     const held = ownerSaid ? null : heldSessionStop(this.db, lease.cardId)
     if (held !== null) {

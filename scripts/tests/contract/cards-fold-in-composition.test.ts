@@ -8,7 +8,7 @@ import { prFolds } from '../../core/pr-folds.js'
 import { reduce } from '../../core/reducer.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
-import { busCardFolds, busProjections, decisionFoldsOfTheBus } from '../../supervisor/composition.js'
+import { busCardFolds, busProjections, cardBusOfTheBus, decisionFoldsOfTheBus } from '../../supervisor/composition.js'
 
 const LINKED_CARD = 7101
 const STOPPED_CARD = 7102
@@ -41,7 +41,7 @@ describe('the card folds are sequenced by the composition, not written by the pr
   it('prFolds alone leaves the card unlinked on pr.observed', () => {
     db = openBus(':memory:')
     observed(db)
-    const alone = prFolds({ transitions: { prMerged: cardPrMerged }, fields: { isFullSha, prOf }, cardOfBranch: () => null, closed: () => {} })
+    const alone = prFolds({ transitions: { prMerged: cardPrMerged }, fields: { isFullSha, prOf }, cardOfBranch: () => null, links: cardBusOfTheBus, closed: () => {} })
     expect(reduce(db, 'rebuild', { folds: [alone], incremental: [] })).toEqual({ applied: 1, rejected: 0 })
     expect(db.prepare('SELECT card_id FROM prs WHERE pr = ?').get(PR)).toEqual({ card_id: LINKED_CARD })
     expect(cardOf(db, LINKED_CARD)).toBeUndefined()

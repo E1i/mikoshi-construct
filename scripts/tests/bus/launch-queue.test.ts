@@ -17,7 +17,7 @@ import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runIntake } from '../../../src/commands/intake/index.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { CARD_DECISIONS_HEADING } from '../../core/card-decisions.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
 import { leaseNext } from '../../core/lease.js'
@@ -26,7 +26,7 @@ import { FAILURES_TO_STOP } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { importJournal } from '../../intake/import.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
+import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { FENCED_SESSION } from '../../nodes/launch/fenced-session.js'
 import { currentLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
@@ -810,12 +810,12 @@ describe('the launch queue', () => {
       return file
     }
 
-    it('busCardBodies reads the body from a real bus file and returns null without one', () => {
+    it('the card body reader on a read-only bus port reads the body from a real bus file and returns null without one', () => {
       const root = tempRoot()
       const busPath = busWithBody(root)
-      expect(busCardBodies(busPath)(931)).toBe(BUS_TEXT)
-      expect(busCardBodies(busPath)(932)).toBeNull()
-      expect(busCardBodies(path.join(root, 'no-bus.db'))(931)).toBeNull()
+      expect(cardBodyReaderOf(readOnlyBusPortAt(busPath))(931)).toBe(BUS_TEXT)
+      expect(cardBodyReaderOf(readOnlyBusPortAt(busPath))(932)).toBeNull()
+      expect(cardBodyReaderOf(readOnlyBusPortAt(path.join(root, 'no-bus.db')))(931)).toBeNull()
       expect(existsSync(path.join(root, 'no-bus.db'))).toBe(false)
     })
 

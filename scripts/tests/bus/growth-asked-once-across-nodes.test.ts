@@ -10,7 +10,6 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TestCoverage } from '../../../src/card/covering-tests.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { closedWaitTextsOf } from '../../core/card-readings.js'
 import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
@@ -22,7 +21,7 @@ import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { derivedGrowthLine, growthAskedBefore, growthToAsk } from '../../policy/derived-files.js'
-import { cardAllowances, cardTransitions, derivedHolds, updateParts } from '../../supervisor/composition.js'
+import { cardAllowances, cardReadsOfTheBus, cardTransitions, derivedHolds, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
@@ -215,12 +214,12 @@ describe('the owner is asked about a derived growth once per card, row and value
     expect(launchedWaits(1, 3, askedAndClosed(asked, CARD + 1))).toEqual([expect.stringContaining(`${ROW} (1 → 3)`)])
 
     const updated = update(1, 3, askedAndClosed(asked))
-    expect(closedWaitTextsOf(updated.made.db, CARD)).toEqual([asked])
+    expect(cardReadsOfTheBus(updated.made.db).closedWaitTextsOf(CARD)).toEqual([asked])
     expect(updated.outcome).toMatchObject({ kind: 'updated', to: sha('m') })
     expect(waitTexts(updated.made)).toEqual([asked])
 
     const stillOpen = update(1, 3, made => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', text: asked, card: CARD, pr: PR }))
-    expect(closedWaitTextsOf(stillOpen.made.db, CARD)).toEqual([])
+    expect(cardReadsOfTheBus(stillOpen.made.db).closedWaitTextsOf(CARD)).toEqual([])
     expect(stillOpen.outcome).toMatchObject({ kind: 'denied', denial: { reason: 'not_behind' } })
     expect(waitTexts(stillOpen.made)).toEqual([asked])
   })
@@ -242,8 +241,8 @@ describe('the owner is asked about a derived growth once per card, row and value
 
     const anotherCard = `card #${CARD + 1}: ${derivedGrowthLine(growth(2, 3))}`
     const otherCardAsked = update(2, 3, askedAndClosed(anotherCard, CARD + 1))
-    expect(closedWaitTextsOf(otherCardAsked.made.db, CARD + 1)).toEqual([anotherCard])
-    expect(closedWaitTextsOf(otherCardAsked.made.db, CARD)).toEqual([])
+    expect(cardReadsOfTheBus(otherCardAsked.made.db).closedWaitTextsOf(CARD + 1)).toEqual([anotherCard])
+    expect(cardReadsOfTheBus(otherCardAsked.made.db).closedWaitTextsOf(CARD)).toEqual([])
     expect(otherCardAsked.outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
   })
 })

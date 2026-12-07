@@ -2,12 +2,12 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { RequestTools } from '../../window/window-requests.js'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cardHoldOf, liftableHolds } from '../../core/card-hold.js'
+import { cardHoldOn, liftableHoldsOn } from '../../core/card-hold.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, MERGE_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
-import { busProjections, openComposedBus, orderAndShardTermTicks, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, openComposedBus, orderAndShardTermTicks, windowRequestBus } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -16,6 +16,14 @@ const CARD = 2487
 const BLOCKER = 2494
 
 const buses: DatabaseSync[] = []
+
+function cardHoldOf(db: DatabaseSync, card: number): string | null {
+  return cardHoldOn(cardBusOfTheBus(db), card)
+}
+
+function liftableHolds(db: DatabaseSync): ReturnType<typeof liftableHoldsOn> {
+  return liftableHoldsOn(cardBusOfTheBus(db))
+}
 
 afterEach(() => {
   for (const db of buses.splice(0))

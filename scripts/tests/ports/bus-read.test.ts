@@ -4,12 +4,12 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { CARDS, staleLine } from '../../core/bus-readings.js'
-import { cardsNobodyHolds } from '../../core/cards-nobody-holds.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_STARTED, EVENT_PAYLOADS, SESSION_HEARTBEAT, SHARD_DECIDED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
 import { ANY, BusRead } from '../../ports/bus-read.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus } from '../../supervisor/composition.js'
 import { cardGauges, shardDecisions, windowGauges } from '../../window/board.js'
 
 const TS = '2026-11-09T08:00:00.000Z'
@@ -20,6 +20,10 @@ const PORT = path.join(import.meta.dirname, '..', '..', 'ports', 'bus-read.ts')
 const SQL_WRITE = /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b/
 const opened: DatabaseSync[] = []
 const roots: string[] = []
+
+function cardsNobodyHolds(db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string): ReturnType<typeof cardsNobodyHoldsOn> {
+  return cardsNobodyHoldsOn(cardBusOfTheBus(db), heldElsewhere, ignoredActor)
+}
 
 afterEach(() => {
   for (const db of opened.splice(0))

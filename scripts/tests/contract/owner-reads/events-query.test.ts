@@ -2,10 +2,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { Lease } from '../../../core/lease.js'
 import { DatabaseSync as Sqlite } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { bodyAdmittedAfter, bodyLineOf, cardBodyLanes, cardsAmong, cardsWithAState, heldCardOf, openCardWaits, openWaitsOfCard, ownerWaitOf, unclosedDecisionWaitWithText, waitClosedBefore, waitStatesAmong } from '../../../core/card-readings.js'
+import { waitClosedBefore } from '../../../core/bus-readings.js'
 import { appendEvent, openBus } from '../../../core/db.js'
 import { all, byId, countOf, EITHER_JOURNAL, eventLog, events, firstOfTypesOrNewHeadSince, lastTsPerActor, latest, latestOfCardWhere, latestTs, ofCard, ofPr, perCard, unanswered, unspentShardRows } from '../../../core/events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, REQUEST_DONE, REVIEW_RECORDED, SHARD_ISSUED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, WINDOW_REQUEST } from '../../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, OWNER_WAIT_CLOSED, PR_OBSERVED, QUESTION_AGENT, REQUEST_DONE, REVIEW_RECORDED, SHARD_ISSUED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, WINDOW_REQUEST } from '../../../core/events.js'
 import { TREE_CARRIER_QUEUE } from '../../../core/lease.js'
 import { NETWATCH } from '../../../core/observations.js'
 import { plans } from '../../../core/plan-readings.js'
@@ -15,7 +15,7 @@ import * as tasks from '../../../core/tasks-query.js'
 import { lastEventId } from '../../../core/watermark.js'
 import { answerSourceOf, cardSessionOf, carriedTreeOf, failedChecksOn, openPrOfCard, ownerHoldOf } from '../../../nodes/answer/answer-source.js'
 import { decisionRows, recordDecision } from '../../../policy/decisions/index.js'
-import { busProjections, cardBusOfTheBus, DECISION_EVENT_READS } from '../../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../../supervisor/composition.js'
 import { liveTaskOf } from '../../../window/requests/request.js'
 
 const TS = '2026-11-20T08:00:00.000Z'
@@ -225,16 +225,13 @@ describe('the card domain reads tasks and prs through their owners, not through 
 })
 
 describe('the decisions domain reads owner_waits and card_bodies through card', () => {
-  it('waitClosedBefore and bodyAdmittedAfter give what the inbox read by its own SQL', () => {
+  it('waitClosedBefore gives what the inbox read by its own SQL', () => {
     const db = bus()
     const event = append(db, { type: CARD_STOPPED, card: CARD, key: 'w0' })
     db.prepare('INSERT INTO owner_waits (id, need, text, state, opened_at, event_id) VALUES (\'Q1\', \'decision\', \'which?\', \'closed\', ?, ?)').run(TS, event)
     expect(waitClosedBefore(db, 'Q1', event + 1)).toBe(true)
     expect(waitClosedBefore(db, 'Q1', event)).toBe(false)
     expect(waitClosedBefore(db, 'Q2', event + 1)).toBe(false)
-    db.prepare('INSERT INTO card_bodies (card_id, admission_event_id, text, text_sha, touches, creates) VALUES (?, ?, \'body\', \'sha\', \'["scripts/core/**"]\', \'["a.ts (new)"]\')').run(CARD, event)
-    expect(bodyAdmittedAfter(db, CARD, event - 1)).toEqual({ admission_event_id: event, touches: ['scripts/core/**'], creates: ['a.ts (new)'] })
-    expect(bodyAdmittedAfter(db, CARD, event)).toBeNull()
   })
 })
 
@@ -381,8 +378,9 @@ describe('the decision and shard readings keep their order and their drops', () 
 
 const READING_TABLES = `
   CREATE TABLE tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, task_key TEXT NOT NULL UNIQUE, queue TEXT NOT NULL, card_id INTEGER NOT NULL, pr INTEGER, head TEXT, state TEXT NOT NULL, lease_gen INTEGER NOT NULL DEFAULT 0, lease_until TEXT, failures INTEGER NOT NULL DEFAULT 0, event_id INTEGER NOT NULL);
-  CREATE TABLE cards (card_id INTEGER PRIMARY KEY, state TEXT, pr INTEGER);
-  CREATE TABLE owner_waits (id TEXT PRIMARY KEY, card_id INTEGER, state TEXT NOT NULL, event_id INTEGER NOT NULL);
+  CREATE TABLE cards (card_id INTEGER PRIMARY KEY, state TEXT, pr INTEGER, event_id INTEGER);
+  CREATE TABLE owner_waits (id TEXT PRIMARY KEY, need TEXT, text TEXT, command TEXT, card_id INTEGER, pr INTEGER, state TEXT NOT NULL, answer TEXT, opened_at TEXT, event_id INTEGER NOT NULL);
+  CREATE TABLE card_bodies (card_id INTEGER PRIMARY KEY, card_line TEXT);
 `
 
 function readingTables(): DatabaseSync {
@@ -405,8 +403,8 @@ describe('the readings derive-queues takes from bus and card', () => {
     const db = readingTables()
     db.prepare(`INSERT INTO cards (card_id, state, pr) VALUES (?, 'closed', 7), (?, NULL, NULL)`).run(CARD, OTHER_CARD)
     db.prepare(`INSERT INTO owner_waits (id, card_id, state, event_id) VALUES ('Q1', ?, 'open', 5), ('Q2', ?, 'closed', 6), ('Q3', ?, 'open', 4), ('Q4', NULL, 'open', 8)`).run(CARD, CARD, OTHER_CARD)
-    expect(cardsAmong(db, [CARD, OTHER_CARD, 1])).toEqual(new Map([[CARD, { state: 'closed', pr: 7 }], [OTHER_CARD, { state: null, pr: null }]]))
-    expect(waitStatesAmong(db, ['Q1', 'Q2', 'Q9'])).toEqual(new Map([['Q1', 'open'], ['Q2', 'closed']]))
+    expect(cardReadsOfTheBus(db).cardsAmong([CARD, OTHER_CARD, 1])).toEqual(new Map([[CARD, { state: 'closed', pr: 7 }], [OTHER_CARD, { state: null, pr: null }]]))
+    expect(cardReadsOfTheBus(db).waitStatesAmong(['Q1', 'Q2', 'Q9'])).toEqual(new Map([['Q1', 'open'], ['Q2', 'closed']]))
   })
 })
 
@@ -440,7 +438,7 @@ describe('the readings report and tasks take from bus and card', () => {
     tick(db, REPORT_TS, 'first')
     tick(db, REPORT_TS, 'second')
     db.prepare(`INSERT INTO cards (card_id, state, pr, event_id) VALUES (7, 'closed', NULL, 1), (8, NULL, NULL, 2)`).run()
-    expect(cardsWithAState(db)).toEqual(new Map([[7, 'closed']]))
+    expect(cardReadsOfTheBus(db).cardsWithAState()).toEqual(new Map([[7, 'closed']]))
   })
 })
 
@@ -472,7 +470,7 @@ describe('the readings the window board takes from bus and card', () => {
     const db = bus()
     const event = append(db, { type: CARD_ADMITTED, card: CARD, key: 'b1' })
     db.prepare(`INSERT INTO card_bodies (card_id, admission_event_id, text, text_sha, lane, who, priority, depends) VALUES (?, ?, 't', 's', 'lane-1', 'shift', 'p0', '[1, 2]'), (?, ?, 't', 's', NULL, NULL, NULL, NULL)`).run(OTHER_CARD, event, CARD, event)
-    expect(cardBodyLanes(db)).toEqual([
+    expect(cardReadsOfTheBus(db).cardBodyLanes()).toEqual([
       { card_id: CARD, lane: null, who: null, priority: null, depends: [] },
       { card_id: OTHER_CARD, lane: 'lane-1', who: 'shift', priority: 'p0', depends: [1, 2] },
     ])
@@ -488,7 +486,7 @@ describe('the readings the window board takes from bus and card', () => {
       ('Q4', 'decision', 't', NULL, 'open', ?, ?),
       ('Q5', 'decision', 't', ?, 'open', ?, ?)`).run(CARD, LATER, ids[1]!, OTHER_CARD, TS, ids[0]!, CARD, TS, ids[2]!, TS, ids[3]!, CARD, TS, ids[3]!)
     append(db, { type: OWNER_WAIT_CLOSED, key: 'closed-Q5', payload: { id: 'Q5' } })
-    expect(openCardWaits(db)).toEqual([
+    expect(cardReadsOfTheBus(db).openCardWaits()).toEqual([
       { id: 'Q1', need: 'merge', card: OTHER_CARD, since: TS, event_id: ids[0] },
       { id: 'Q2', need: 'decision', card: CARD, since: LATER, event_id: ids[1] },
     ])
@@ -549,37 +547,20 @@ describe('the readings the window requests take from bus, card and plan', () => 
       ('Q2', 'decision', 't', ?, NULL, 'open', ?, ?),
       ('Q1', 'merge', 't', ?, ?, 'open', ?, ?),
       ('Q3', 'decision', 't', ?, NULL, 'closed', ?, ?)`).run(CARD, TS, ids[1]!, CARD, PR, TS, ids[0]!, CARD, TS, ids[2]!)
-    expect(ownerWaitOf(db, 'Q3')).toEqual({ id: 'Q3', state: 'closed', need: 'decision', card_id: CARD, pr: null })
-    expect(ownerWaitOf(db, 'Q9')).toBeNull()
-    expect(openWaitsOfCard(db, CARD).map(wait => wait.id)).toEqual(['Q1', 'Q2'])
-    expect(openWaitsOfCard(db, CARD)[0]).toEqual({ id: 'Q1', state: 'open', need: 'merge', card_id: CARD, pr: PR })
-    expect(openWaitsOfCard(db, OTHER_CARD)).toEqual([])
+    expect(cardReadsOfTheBus(db).ownerWaitOf('Q3')).toEqual({ id: 'Q3', state: 'closed', need: 'decision', card_id: CARD, pr: null })
+    expect(cardReadsOfTheBus(db).ownerWaitOf('Q9')).toBeNull()
+    expect(cardReadsOfTheBus(db).openWaitsOfCard(CARD).map(wait => wait.id)).toEqual(['Q1', 'Q2'])
+    expect(cardReadsOfTheBus(db).openWaitsOfCard(CARD)[0]).toEqual({ id: 'Q1', state: 'open', need: 'merge', card_id: CARD, pr: PR })
+    expect(cardReadsOfTheBus(db).openWaitsOfCard(OTHER_CARD)).toEqual([])
   })
 
-  it('card answers the open decision wait with the same text, and none that a row or an event closed', () => {
-    const db = bus()
-    const question = 'which "one"?'
-    append(db, { type: OWNER_WAIT_OPENED, key: 'q1', payload: { id: 'Q1', need: 'decision', text: question } })
-    append(db, { type: OWNER_WAIT_OPENED, key: 'q2', payload: { id: 'Q2', need: 'merge', text: question } })
-    expect(unclosedDecisionWaitWithText(db, question)).toBe('Q1')
-    expect(unclosedDecisionWaitWithText(db, 'another question')).toBeNull()
-    append(db, { type: OWNER_WAIT_CLOSED, key: 'c1', payload: { id: 'Q1' } })
-    expect(unclosedDecisionWaitWithText(db, question)).toBeNull()
-    const reopened = append(db, { type: OWNER_WAIT_OPENED, key: 'q3', payload: { id: 'Q3', need: 'decision', text: question } })
-    db.prepare(`INSERT INTO owner_waits (id, need, text, state, opened_at, event_id) VALUES ('Q3', 'decision', ?, 'closed', ?, ?)`).run(question, TS, reopened)
-    expect(unclosedDecisionWaitWithText(db, question)).toBeNull()
-  })
-
-  it('card answers the line, branch and lane of a body, and the state of a card it holds', () => {
+  it('card answers the line, branch and lane of a body', () => {
     const db = bus()
     const event = append(db, { type: WINDOW_REQUEST, key: 'b1' })
     db.prepare(`INSERT INTO card_bodies (card_id, admission_event_id, text, text_sha, card_line, branch, lane) VALUES (?, ?, 't', 's', '#7 x', 'feat/x', 'lane-1')`).run(CARD, event)
     db.prepare(`INSERT INTO cards (card_id, state, pr, event_id) VALUES (?, 'started', NULL, ?), (?, NULL, NULL, ?)`).run(CARD, event, OTHER_CARD, event)
-    expect(bodyLineOf(db, CARD)).toEqual({ card_line: '#7 x', branch: 'feat/x', lane: 'lane-1' })
-    expect(bodyLineOf(db, OTHER_CARD)).toBeNull()
-    expect(heldCardOf(db, CARD)).toEqual({ state: 'started' })
-    expect(heldCardOf(db, OTHER_CARD)).toEqual({ state: null })
-    expect(heldCardOf(db, 99)).toBeNull()
+    expect(cardReadsOfTheBus(db).bodyLineOf(CARD)).toEqual({ card_line: '#7 x', branch: 'feat/x', lane: 'lane-1' })
+    expect(cardReadsOfTheBus(db).bodyLineOf(OTHER_CARD)).toBeNull()
   })
 
   it('plan answers the cards the items of a plan link, once each and in order', () => {

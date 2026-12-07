@@ -9,12 +9,12 @@ import { realDeps } from '../../cli/task-start.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { busAdmittedBodies } from '../../core/card-bodies.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
 import { CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { busIntakePorts } from '../../intake/intake.js'
-import { busCardBodies, busParkedDepends } from '../../intake/parking-reads.js'
+import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { gitDepthSources } from '../../nodes/review/depth-sources.js'
@@ -168,10 +168,10 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     })
     unreadable(path.join(w.parking, '90.md'))
 
-    expect(busCardBodies(w.bus)(90)).toBe(TEXT)
+    expect(cardBodyReaderOf(readOnlyBusPortAt(w.bus))(90)).toBe(TEXT)
     expect(realAnswererTools(claudeClient, w.bus, cardBodiesAt(w.bus)).cardText(90)).toBe(TEXT)
-    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), busCardBodies(w.bus)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
-    expect(busParkedDepends(w.bus).get(90)).toEqual([])
+    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(readOnlyBusPortAt(w.bus))).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
+    expect(parkedDependsOf(readOnlyBusPortAt(w.bus)).get(90)).toEqual([])
     const db = openBus(w.bus)
     try {
       expect(db.prepare('SELECT COUNT(*) AS stops FROM events WHERE type = ? AND card_id = 90').get(CARD_STOPPED)).toEqual({ stops: 0 })

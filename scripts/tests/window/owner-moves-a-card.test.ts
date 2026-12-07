@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { cardHoldOf } from '../../core/card-hold.js'
+import { cardHoldOn } from '../../core/card-hold.js'
 import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, COMMAND_EXECUTED, TASK_REQUEUED, TASK_SUPERSEDED, WINDOW_REQUEST } from '../../core/events.js'
 import { recordChildEnded, recordChildStarted } from '../../core/handover.js'
@@ -23,7 +23,7 @@ import { storedByKey } from '../../core/stored.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
@@ -32,6 +32,10 @@ import { mergeBench } from '../bus/merge-bench.js'
 
 const CARD = 1828
 const BODYLESS_CARD = 1829
+
+function cardHoldOf(db: Parameters<typeof cardBusOfTheBus>[0], card: number): string | null {
+  return cardHoldOn(cardBusOfTheBus(db), card)
+}
 const SESSION_PID = 24039
 const SESSION = 's-1828'
 const ANSWER_PGID = 31907

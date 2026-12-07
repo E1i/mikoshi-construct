@@ -2,11 +2,11 @@ import type { CheckCatalog } from '../../ci/card-runs.js'
 import type { MergeBench } from './merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
+import { appendEvent, readOnlyBusPortAt } from '../../core/db.js'
 import { CARD_ADMITTED, SCOPE_WIDENED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { busCardBodies } from '../../intake/parking-reads.js'
+import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { busWidenedPaths, gitDepthSources } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
 import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
@@ -42,7 +42,7 @@ function widen(made: MergeBench): void {
 
 function touchFindings(made: MergeBench): string[] {
   const sources = {
-    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', busCardBodies(made.busPath), () => '', () => EMPTY, busWidenedPaths(made.busPath)),
+    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardBodyReaderOf(readOnlyBusPortAt(made.busPath)), () => '', () => EMPTY, busWidenedPaths(made.busPath)),
     base: () => 'base',
     predict: (task: string, base: string, head: string) => ({ prediction: { task, base, head, verdict: 'cheap' as const, rule: 'docs-only' as const, why: CHANGED }, files: CHANGED, added: [] }),
   }

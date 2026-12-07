@@ -1,9 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { existsSync } from 'node:fs'
 import { CLOSED_CARD, DROPPED_CARD } from '../core/card-automaton.js'
 import { CARD_BODIES, cardBodyText } from '../core/card-bodies.js'
-import { BUSY_TIMEOUT_MS } from '../core/db.js'
-import { openDatabase } from '../core/sqlite.js'
 
 export type CardBodyReader = (cardId: number) => string | null
 
@@ -19,31 +16,11 @@ const PARKED_DEPENDS = `
   ORDER BY body.card_id
 `
 
-function fromBus<T>(busPath: string, absent: T, read: (db: DatabaseSync) => T): T {
-  if (!existsSync(busPath))
-    return absent
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return read(db)
-  }
-  finally {
-    db.close()
-  }
-}
-
-export function readOnlyBusPortAt(busPath: string): BusPort {
-  return (absent, read) => fromBus(busPath, absent, read)
-}
-
 export function cardBodyReaderOf(bus: BusPort): CardBodyReader {
   return cardId => bus(null, db => cardBodyText(db, cardId))
 }
 
-export function busCardBodies(busPath: string): CardBodyReader {
-  return cardBodyReaderOf(readOnlyBusPortAt(busPath))
-}
-
-export function cardBodies(db: DatabaseSync): CardBody[] {
+function cardBodies(db: DatabaseSync): CardBody[] {
   return (db.prepare(EVERY_BODY).all() as { card_id: number, text: string }[]).map(row => ({ card: Number(row.card_id), text: row.text }))
 }
 
@@ -61,14 +38,10 @@ function dependsOf(column: string | null): number[] {
   }
 }
 
-export function parkedDepends(db: DatabaseSync): Map<number, number[]> {
+function parkedDepends(db: DatabaseSync): Map<number, number[]> {
   return new Map((db.prepare(PARKED_DEPENDS).all() as { card_id: number, depends: string | null }[]).map(row => [Number(row.card_id), dependsOf(row.depends)]))
 }
 
 export function parkedDependsOf(bus: BusPort): Map<number, number[]> {
   return bus(new Map(), parkedDepends)
-}
-
-export function busParkedDepends(busPath: string): Map<number, number[]> {
-  return parkedDependsOf(readOnlyBusPortAt(busPath))
 }

@@ -5,12 +5,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { currentLane, withReadOnlyBus } from '../../scripts/core/bus-readings.js'
-import { openOwnerWaits } from '../../scripts/core/card-readings.js'
 import { closeOwnerWait, openBus, openOwnerWait } from '../../scripts/core/db.js'
 import { reduce } from '../../scripts/core/reducer.js'
 import { busCardEvents } from '../../scripts/intake/bus-intake.js'
 import { layLanes } from '../../scripts/nodes/launch/lane-assign.js'
-import { busProjections } from '../../scripts/supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus } from '../../scripts/supervisor/composition.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
@@ -94,7 +93,7 @@ describe('the board reads the bus through the bus readers', () => {
       const [first, second] = openTwoWaits(db)
       closeOwnerWait(db, NOW.toISOString(), 'owner', first, 'the first path', 3)
       reduce(db, 'pending', busProjections())
-      const bus = withReadOnlyBus(openReadOnlyBus, file, openOwnerWaits)
+      const bus = withReadOnlyBus(openReadOnlyBus, file, db => cardReadsOfTheBus(db).openOwnerWaits())
       expect(bus.map(wait => wait.id)).toEqual([second])
       expect(factsOf(file).waits).toEqual(bus)
     })

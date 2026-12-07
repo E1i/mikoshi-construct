@@ -2,7 +2,6 @@ import type { FakeRun } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { describe, expect, it } from 'vitest'
 import { taskKey } from '../../core/identifiers.js'
-import { ownerInbox } from '../../core/inbox.js'
 import { assertHeld, completeTask, expireLeases, failTask, LEASE_MS, leaseNext, leaseQueued, StaleLease } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
@@ -13,7 +12,7 @@ import { prBodySha } from '../../ports/identifier-shapes.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
-import { eventCount, eventsOf, liveBench, spendReviewRounds, taskState } from './merge-bench.js'
+import { eventCount, eventsOf, liveBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
 
 const merge = (pr: number, head = sha('a'), body = cardBody(pr)): string => keyOf({ queue: 'merge', cardId: pr + 100, pr, head, prBody: prBodySha(body) })
 

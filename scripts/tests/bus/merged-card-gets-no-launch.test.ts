@@ -5,8 +5,7 @@ import type { MergeBench } from './merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { releaseHoldAndQueueAgain } from '../../core/card-hold.js'
-import { cardsWithAState, openOwnerWaits } from '../../core/card-readings.js'
+import { releaseHoldAndQueueAgainOn } from '../../core/card-hold.js'
 import { appendEvent, inTransaction } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CARD_TAKEOVER, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, REJECTED } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
@@ -16,7 +15,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { mergeOfTheCard } from '../../ports/gh.js'
-import { busProjections, cardTransitions, deadEndParts, openComposedBus, waitLiftsTick, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, deadEndParts, openComposedBus, waitLiftsTick, windowRequestBus } from '../../supervisor/composition.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { MERGES_ASKED_PER_STEP } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
@@ -28,6 +27,10 @@ const PR = 4337
 const BRANCH = `feat/card-${CARD}`
 const MERGE_COMMIT = sha('c')
 const ADMITTED_AT = '2026-11-30T08:00:00.000Z'
+
+function cardsWithAState(db: DatabaseSync): Map<number, string> {
+  return cardReadsOfTheBus(db).cardsWithAState()
+}
 const MERGED_AT = '2026-11-30T09:00:00.000Z'
 const BEFORE_ADMISSION = '2026-11-29T09:00:00.000Z'
 const ADMISSION = `admission-${CARD}`
@@ -118,7 +121,7 @@ function tick(db: DatabaseSync, gh: GhCaller, at: Date = LATER): string[] {
 }
 
 function stillOpen(db: DatabaseSync, id: string): boolean {
-  return openOwnerWaits(db).some(wait => wait.id === id)
+  return cardReadsOfTheBus(db).openOwnerWaits().some(wait => wait.id === id)
 }
 
 function mergesOfTheCard(db: DatabaseSync): unknown[] {
@@ -222,7 +225,7 @@ describe('a held card has no launch task, and the owner\'s launch goes first', (
     expect(taskState(bench.db, LAUNCH).state).toBe('withdrawn')
     expect(leaseLaunch(bench)).toBeNull()
 
-    const release = inTransaction(bench.db, () => releaseHoldAndQueueAgain(bench.db, bench.clock.now().toISOString(), CARD, { dedupeKey: `${CARD_RELEASED}:${CARD}:2`, reason: null, request: 2, after: 'request-2' }))
+    const release = inTransaction(bench.db, () => releaseHoldAndQueueAgainOn(cardBusOfTheBus(bench.db), bench.clock.now().toISOString(), CARD, { dedupeKey: `${CARD_RELEASED}:${CARD}:2`, reason: null, request: 2, after: 'request-2' }))
 
     expect(release.requeued).toEqual([LAUNCH])
     expect(launchStatesOfTheCard(bench.db)).toContain('queued')

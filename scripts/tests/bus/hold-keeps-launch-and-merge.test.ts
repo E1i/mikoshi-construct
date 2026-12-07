@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { cardBodyText } from '../../core/card-bodies.js'
-import { cardHoldOf, HOLD_RECHECK_MS } from '../../core/card-hold.js'
+import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
@@ -28,6 +28,10 @@ const TS = '2026-11-05T10:00:00.000Z'
 const LANES = 3
 const CARD = 7
 const PARENT = 6
+
+function cardHoldOf(db: Parameters<typeof cardBusOfTheBus>[0], card: number): string | null {
+  return cardHoldOn(cardBusOfTheBus(db), card)
+}
 const HEAD = 'b'.repeat(40)
 const MERGE_PUT = 'repos/{owner}/{repo}/pulls/970/merge'
 const HELD_CARD = 1070

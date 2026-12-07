@@ -69,7 +69,6 @@
   "coreFilesSrcMayImport": [
     "core/bus-path.js",
     "core/bus-readings.js",
-    "core/card-readings.js",
     "core/card-reads.js",
     "core/eddies.js",
     "core/events.js",
@@ -96,7 +95,6 @@
     "src/commands": [
       "core/bus-path.js",
       "core/bus-readings.js",
-      "core/card-readings.js",
       "core/card-reads.js",
       "core/eddies.js",
       "core/events.js",
@@ -111,7 +109,6 @@
     "src/commands/attach": [
       "core/bus-path.js",
       "core/bus-readings.js",
-      "core/card-readings.js",
       "core/card-reads.js",
       "core/eddies.js",
       "core/events.js",
@@ -127,7 +124,6 @@
     "src/commands/board": [
       "core/bus-path.js",
       "core/bus-readings.js",
-      "core/card-readings.js",
       "core/card-reads.js",
       "core/eddies.js",
       "core/events.js",
@@ -145,7 +141,6 @@
     "src/commands/doctor": [
       "core/bus-path.js",
       "core/bus-readings.js",
-      "core/card-readings.js",
       "core/card-reads.js",
       "core/eddies.js",
       "core/events.js",
@@ -163,7 +158,6 @@
     "src/commands/intake": [
       "core/bus-path.js",
       "core/bus-readings.js",
-      "core/card-readings.js",
       "core/card-reads.js",
       "core/eddies.js",
       "core/events.js",

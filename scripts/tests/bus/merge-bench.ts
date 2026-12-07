@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../core/events.js'
+import type { InboxLine } from '../../core/inbox.js'
 import type { Lease } from '../../core/lease.js'
 import type { OverlapDeclarations } from '../../core/order/overlap.js'
 import type { MergeOutcome } from '../../nodes/merge/merge-executor.js'
@@ -7,11 +8,11 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { TICK_MS } from '../../core/cadence.js'
-import { openOwnerWaits } from '../../core/card-readings.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { readDeclarations } from '../../core/declarations.js'
 import { CARD_VERIFIED, REVIEW_RECORDED, SHARD_USED } from '../../core/events.js'
 import { REVIEW_ROUNDS } from '../../core/identifiers.js'
+import { ownerInboxOn, runInboxOn } from '../../core/inbox.js'
 import { leaseNext } from '../../core/lease.js'
 import { overlapDeclarationsOf, overlaps } from '../../core/order/overlap.js'
 import { orderEventsFrom, PrOrderTick } from '../../core/order/turn.js'
@@ -19,7 +20,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { MAIN_FILES_CAP } from '../../ports/snapshot.js'
-import { busContract, busProjections, candidateRules, cardTransitions, requiredCheckAt } from '../../supervisor/composition.js'
+import { busContract, busProjections, candidateRules, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, INBOX_PR_READINGS, requiredCheckAt } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
@@ -64,7 +65,7 @@ export function benchOverlaps(pr: readonly string[], main: readonly string[]): b
 
 export function benchOrderTick(db: DatabaseSync, clock: Clock): PrOrderTick {
   const events = orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never))
-  return new PrOrderTick(busContract(), db, events, () => clock.now().toISOString(), () => BENCH_DECLARATIONS, '', () => openOwnerWaits(db))
+  return new PrOrderTick(busContract(), db, events, () => clock.now().toISOString(), () => BENCH_DECLARATIONS, '', () => cardReadsOfTheBus(db).openOwnerWaits())
 }
 
 export function mergeBench(intake: Intake = () => () => {}, liveNodes: LiveNodes = NO_NODES): MergeBench {
@@ -122,6 +123,14 @@ export function spendReviewRounds(bench: MergeBench, pr: number, head: string): 
     const reviewed = round === REVIEW_ROUNDS ? head : sha(String(round))
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: `worker:review:session-${round}`, cardId: pr + 100, pr, head: reviewed, dedupeKey: `${REVIEW_RECORDED}:round-${round}`, payload: { head: reviewed, verdict: 'changes', reviewer_session: `session-${round}`, findings: [] }, legacy: false })
   }
+}
+
+export function ownerInbox(db: DatabaseSync): InboxLine[] {
+  return ownerInboxOn(cardBusOfTheBus(db), cardId => INBOX_PR_READINGS.mergedAt(db, cardId))
+}
+
+export function runInbox(db: DatabaseSync, out: (line: string) => void): number {
+  return runInboxOn(cardBusOfTheBus(db), cardId => INBOX_PR_READINGS.mergedAt(db, cardId), out)
 }
 
 export function eventsOf(db: DatabaseSync, type: string): Record<string, unknown>[] {

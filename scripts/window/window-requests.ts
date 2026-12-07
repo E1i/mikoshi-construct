@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardReads } from '../core/card-reads.js'
+import type { CardBus, CardReads } from '../core/card-reads.js'
 import type { ClosedPr, Pull } from '../ports/snapshot.js'
 import type { DeliveredFacts, PullReading } from './delivered-close.js'
 import type { WindowRequestBus } from './requests/context.js'
@@ -44,6 +44,14 @@ const BY_HAND = 'by-hand'
 const HELP_FLAGS = ['--help', '-h']
 
 const ANSWERED_REQUEST = { prefix: `${WINDOW_REQUEST}:`, suffix: ':answered' }
+
+export type OwnerAnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'>
+
+export function ownerAnswerReads(db: DatabaseSync): OwnerAnswerReads {
+  const reads = busCardReads(db)
+  const cards = cardReadsOf(db, reads)
+  return { ownerWaitOf: cards.ownerWaitOf, openWaitsOfCard: cards.openWaitsOfCard, events: reads.events }
+}
 
 export function requestFromWindow(db: DatabaseSync, ts: string, session: string, request: RequestPayload): number {
   const dedupeKey = `${WINDOW_REQUEST}:${session}:${ts}:${randomUUID()}`

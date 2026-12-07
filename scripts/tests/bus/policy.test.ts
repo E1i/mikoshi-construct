@@ -4,11 +4,10 @@ import type { MergeBench } from './merge-bench.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { GENERATED_PATHS } from '../../core/generated-files.js'
-import { ownerInbox } from '../../core/inbox.js'
 import { recordDecision } from '../../policy/decisions/index.js'
 import { closePolicy, mergePolicy, MERGES_UNDER_A_SHARD, OWNER_MERGES_RULES } from '../../policy/policy.js'
 import { cardBody } from './github-fake.js'
-import { liveBench } from './merge-bench.js'
+import { liveBench, ownerInbox } from './merge-bench.js'
 
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
 const D77 = [

@@ -16,7 +16,7 @@ import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions } from '..
 import { appendEvent } from '../../core/db.js'
 import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_ISSUED, TASK_ENQUEUED, TASK_RELEASED, TASK_REQUEUED } from '../../core/events.js'
 import { REVIEW_ROUNDS, taskKey } from '../../core/identifiers.js'
-import { inboxText, ownerInbox } from '../../core/inbox.js'
+import { inboxText } from '../../core/inbox.js'
 import { completeTask, expireLeases, failTask, LEASE_MS, leaseNext } from '../../core/lease.js'
 import { answerCardBodyOf, appendedAndReduced, cardBodyShaOfCard, FAILURES_TO_STOP, identityOf, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MERGE_REFUSED, queueTask } from '../../core/queue.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
@@ -37,7 +37,7 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { sha } from './github-fake.js'
-import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { eventCount, eventsOf, mergeBench, ownerInbox, taskState } from './merge-bench.js'
 
 afterEach(() => {
   vi.restoreAllMocks()

@@ -4,14 +4,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { cardsWithAState } from '../../core/card-readings.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
 
 const TS = '2026-11-20T08:00:00.000Z'
 const LANES = 3
@@ -58,7 +57,7 @@ class Bench {
   }
 
   projected(): string | null {
-    return cardsWithAState(this.db).get(CARD) ?? null
+    return cardReadsOfTheBus(this.db).cardsWithAState().get(CARD) ?? null
   }
 
   candidates(): number[] {

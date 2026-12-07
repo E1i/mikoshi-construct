@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest'
 import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
-import { ownerInbox } from '../../core/inbox.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP } from '../../core/queue.js'
@@ -19,7 +18,7 @@ import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { DISK_FLOOR_BYTES, DISK_LOW, diskLowDetail, freeBytes } from '../../ports/disk.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { eventsOf, mergeBench, ownerInbox, taskState } from './merge-bench.js'
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 

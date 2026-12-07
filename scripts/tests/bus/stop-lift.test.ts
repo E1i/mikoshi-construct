@@ -9,10 +9,10 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { amendedText } from '../../../src/commands/intake/amend.js'
-import { closedWaitIds } from '../../core/card-readings.js'
+import { OPEN_OWNER_STOP_OF_CARD } from '../../core/bus-readings.js'
 import { appendEvent, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
-import { ANSWER_SOURCE, OPEN_OWNER_STOP_OF_CARD } from '../../core/inbox.js'
+import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { reduce } from '../../core/reducer.js'
@@ -20,7 +20,7 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { decisionOnAWait, OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestOf, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { sha } from './github-fake.js'
@@ -73,7 +73,7 @@ function stoppedRoom(question: string = RESERVED_QUESTION, underAShard = true, a
 
 function stopWithItsWait(made: MergeBench, question: string, generation: string): { stop: number, wait: string } {
   const ts = made.clock.now().toISOString()
-  const wait = openBusWait(made.db, closedWaitIds(made.db), ts, 'worker:answer:s1', { need: 'decision', text: `card #${CARD} asks: ${question}`, command: cardDecisionCommand(CARD), card: CARD })
+  const wait = openBusWait(made.db, cardReadsOfTheBus(made.db).closedWaitIds(), ts, 'worker:answer:s1', { need: 'decision', text: `card #${CARD} asks: ${question}`, command: cardDecisionCommand(CARD), card: CARD })
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:s1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:${generation}`, payload: { reason: QUESTION_OWNER, detail: question }, legacy: false })
   const stop = lastEventId(made)
   reduce(made.db, 'pending', busProjections())

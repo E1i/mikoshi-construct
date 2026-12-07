@@ -1,18 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { OwnerWaitRow } from '../core/card-readings.js'
+import type { OwnerWaitRow } from '../core/card-reads.js'
 import type { AskedOwnerMove } from '../core/owner-commands.js'
 import type { Invoker } from './channel.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { openWaitsOfCard, ownerWaitOf } from '../core/card-readings.js'
-import { OPEN_WAIT } from '../core/db.js'
-import { EITHER_JOURNAL, events } from '../core/events-query.js'
 import { CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveCommand, ownerMoveReasonOf } from '../core/owner-commands.js'
+import { OPEN_WAIT } from '../core/stored-event.js'
 import { withOwnerShellBus } from '../policy/decisions/add.js'
 import { downgradeWaitId } from '../supervisor/card-waits.js'
-import { ANSWER_SOURCE, requestFromWindow, SESSION_VARIABLE } from '../window/window-door.js'
+import { ANSWER_SOURCE, ownerAnswerReads, requestFromWindow, SESSION_VARIABLE } from '../window/window-door.js'
 import { asksForHelp, sayToOwnerChannel } from './channel.js'
 import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from './say.js'
 
@@ -59,10 +57,10 @@ function ownerStop(db: DatabaseSync, channel: string, now: Date, out: (line: str
 
 function openWaitNamed(db: DatabaseSync, target: Target): OwnerWaitRow | null {
   if ('id' in target) {
-    const wait = ownerWaitOf(db, target.id)
+    const wait = ownerAnswerReads(db).ownerWaitOf(target.id)
     return wait?.state === OPEN_WAIT ? wait : null
   }
-  const waits = openWaitsOfCard(db, target.card)
+  const waits = ownerAnswerReads(db).openWaitsOfCard(target.card)
   return waits.length === 1 ? waits[0]! : null
 }
 
@@ -78,8 +76,7 @@ function consentsToTheDowngrade(words: string): boolean {
 function allowancesAsked(db: DatabaseSync, wait: OwnerWaitRow): string[] {
   if (wait.card_id === null)
     return []
-  const asked = events(db, { types: [CARD_WAITING], card: wait.card_id, legacy: EITHER_JOURNAL })
-    .find(waiting => waiting.data?.reason === WITNESS_DOWNGRADE && downgradeWaitId(waiting.id) === wait.id)
+  const asked = ownerAnswerReads(db).events({ types: [CARD_WAITING], card: wait.card_id, legacy: 'either' }).find(waiting => waiting.data?.reason === WITNESS_DOWNGRADE && downgradeWaitId(waiting.id) === wait.id)
   const actions = asked?.data?.actions
   return Array.isArray(actions) ? actions.filter((action): action is string => typeof action === 'string') : []
 }
@@ -98,7 +95,7 @@ function askedMoveOfWait(db: DatabaseSync, target: Target): AskedOwnerMove | nul
   const id = openWaitNamed(db, target)?.id ?? null
   if (id === null)
     return null
-  const [opened] = events(db, { types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`], limit: 1 })
+  const [opened] = ownerAnswerReads(db).events({ types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${id}`], limit: 1 })
   const asked = opened?.data?.command
   return askedOwnerMoveOf(typeof asked === 'string' ? asked : null)
 }

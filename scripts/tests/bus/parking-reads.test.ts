@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { readOnlyBusAt } from '../../core/bus-readings.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
-import { busCardBodies, busParkedDepends, cardBodies, cardBodiesOf, cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
+import { cardBodiesOf, cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
 import { busProjections } from '../../supervisor/composition.js'
 
 const roots: string[] = []
@@ -48,20 +48,20 @@ describe('the parking reads over the bus projection card_bodies', () => {
     const bus = busWith([{ id: 5, depends: [] }, { id: 7, depends: [5] }, { id: 9, depends: [] }], [9])
     const db = openBus(bus)
     try {
-      expect(cardBodies(db).map(body => body.card)).toEqual([5, 7, 9])
+      expect(cardBodiesOf((_absent, read) => read(db)).map(body => body.card)).toEqual([5, 7, 9])
     }
     finally {
       db.close()
     }
-    expect(busCardBodies(bus)(7)).toBe(cardText(7, [5]))
-    expect([...busParkedDepends(bus)]).toEqual([[5, []], [7, [5]]])
+    expect(cardBodyReaderOf(readOnlyBusPortAt(bus))(7)).toBe(cardText(7, [5]))
+    expect([...parkedDependsOf(readOnlyBusPortAt(bus))]).toEqual([[5, []], [7, [5]]])
   })
 
   it('reads nothing and creates no file when there is no bus', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-parking-reads-'))
     roots.push(root)
-    expect(busCardBodies(path.join(root, 'bus.db'))(7)).toBeNull()
-    expect(busParkedDepends(path.join(root, 'bus.db')).size).toBe(0)
+    expect(cardBodyReaderOf(readOnlyBusPortAt(path.join(root, 'bus.db')))(7)).toBeNull()
+    expect(parkedDependsOf(readOnlyBusPortAt(path.join(root, 'bus.db'))).size).toBe(0)
   })
 
   it('the forms over the injected read-only bus port read the admitted bodies and the depends of the open cards', () => {
