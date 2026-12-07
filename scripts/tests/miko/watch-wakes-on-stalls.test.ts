@@ -5,13 +5,14 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, openBus, recordBoardBeat } from '../../core/db.js'
 import { EITHER_JOURNAL, events } from '../../core/events-query.js'
-import { BOARD_ALARM, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events.js'
+import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { RELEASES_IN_A_ROW } from '../../window/release-loop.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { BOARD_STALE, CATCHUP_LAG, caughtUpLine, deliverOnce, FACTORY_DOWN, FACTORY_DOWN_MS, FACTORY_START, productionDeps, selectOnce, tick, watchState } from '../../window/watch.js'
 import { LOOP_PROCESS } from '../../window/window-heartbeat.js'
+import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const OUTSIDE_TOUCHES = 'outside-touches'
@@ -291,11 +292,33 @@ describe('miko:watch wakes on a stalled session and on a release loop', () => {
       const woken = events(db, { types: [WINDOW_WOKEN], legacy: EITHER_JOURNAL })
       expect(woken).toHaveLength(1)
       expect(woken[0]?.data).toEqual({ through: 1, lines: 1, quiet: false })
+      expect(woken[0]?.card_id).toBeNull()
     }
     finally {
       db.close()
     }
     expect(selectOnce({ offset: 0, busId: 1 }, depsOf(bus))?.line ?? null).toBeNull()
+  })
+
+  it('a --once --card wake is written to the bus as window.woken against that card', async () => {
+    const card = aBus()
+    vi.stubEnv(MACHINE_DIR_VARIABLE, card.dir)
+    write(card, SESSION_STALLED, { task_key: TASK, queue: QUEUE, lease_gen: 1, reason: 'silent', session: 's1', since: FIRST_TS, life: 'live' })
+    const store = OnceStore.open(path.join(card.dir, ONCE_STORE), { file: path.join(card.dir, 'legacy.json'), text: undefined }, () => FROM_START)
+    try {
+      await deliverOnce(store, depsOf(card), CARD)
+    }
+    finally {
+      store.close()
+    }
+    const db = openBus(card.file)
+    try {
+      const woken = events(db, { types: [WINDOW_WOKEN], legacy: EITHER_JOURNAL })
+      expect(woken.map(row => [row.card_id, row.data])).toEqual([[CARD, { through: 1, lines: 1, quiet: false }]])
+    }
+    finally {
+      db.close()
+    }
   })
 
   it('three releases of one task with the same reason wake the watch once', () => {
@@ -515,11 +538,85 @@ describe('miko:watch --once with quiet on wakes the window only on what it has a
     expect(tick(loudState, loud, QUIET_NOW)).toHaveLength(2)
   })
 
+  it('with quiet on miko:watch --once delivers a signal without the stuck pull request and the stalled card beside it, and with quiet off records all three lines of the wake', async () => {
+    const stuckPr: StuckPr = { pr: 1901, cardId: FOREIGN, head: null, reason: 'red CI', priority: null }
+    const stall: CardActivity = { cardId: FOREIGN, lastEventId: 1, lastType: REVIEW_RECORDED, lastTs: LONG_AGO }
+    const signal = { kind: BOARD_STALE, subject: 'board timer', facts: LONG_AGO, line: `${BOARD_STALE}: the board timer is silent` }
+    const withSignal = (quiet: boolean): Fake => {
+      const fake = fakeDeps([], quiet, { stalls: [stall] })
+      let stuckReads = 0
+      const stuckAfterTheStart = (): StuckPr[] => stuckReads++ === 0 ? [] : [stuckPr]
+      return { ...fake, deps: { ...fake.deps, stuck: stuckAfterTheStart, signals: () => [signal] } }
+    }
+    const quiet = withSignal(true)
+    await quietOnce(quiet)
+    expect(quiet.emitted).toEqual([signal.line])
+    expect(quiet.wakes).toEqual([{ through: 0, lines: 1, quiet: true }])
+    const loud = withSignal(false)
+    await quietOnce(loud)
+    expect(loud.emitted).toHaveLength(1)
+    expect(loud.emitted[0]?.split('\n')).toHaveLength(3)
+    expect(loud.wakes).toEqual([{ through: 0, lines: 3, quiet: false }])
+  })
+
+  it('with quiet on a cursor more than the catch-up lag behind skips the noise of a foreign card and keeps the owner wait after it', () => {
+    const end = CATCHUP_LAG + 10
+    const bus = [...NOISE, event(end, OWNER_WAIT_OPENED, HELD)]
+    const quiet = selectOnce(FROM_START, fakeDeps(bus, true).deps)?.line?.split('\n')
+    expect(quiet).toEqual([caughtUpLine(0, end), expect.stringMatching(new RegExp(`^bus ${OWNER_WAIT_OPENED.replaceAll('.', '\\.')} card ${HELD} `))])
+    const loud = selectOnce(FROM_START, fakeDeps(bus, false).deps)?.line?.split('\n') ?? []
+    expect(loud.filter(line => line.startsWith(`bus ${PR_CLOSED} card ${FOREIGN} `))).toHaveLength(1)
+  })
+
   it('the streaming tick drops a foreign review under quiet and keeps an owner wait', () => {
     const { deps } = fakeDeps([], true)
     const state = watchState(deps)
     const later = fakeDeps([...NOISE, event(3, OWNER_WAIT_OPENED, FOREIGN)], true).deps
     expect(tick(state, later, QUIET_NOW)).toEqual([expect.stringMatching(new RegExp(`^bus ${OWNER_WAIT_OPENED.replaceAll('.', '\\.')} `))])
+  })
+})
+
+function quietMachine(): void {
+  const machine = aDir()
+  vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
+  writeFileSync(path.join(machine, MACHINE_LIMIT_FILE), JSON.stringify({ sessions: 3, quiet: true }))
+}
+
+function put(bus: Bus, type: string, actor: string, payload: Record<string, unknown>, pr: number | null = null): void {
+  bus.next += 1
+  const db = openBus(bus.file)
+  try {
+    appendEvent(db, { ts: LONG_AGO, type, actor, cardId: HELD, pr, head: null, dedupeKey: `${type}:${bus.next}`, payload: JSON.stringify(payload), legacy: false })
+  }
+  finally {
+    db.close()
+  }
+}
+
+function mergedUnderQuiet(started: Record<string, unknown>, held?: Record<string, unknown>): string | null | undefined {
+  quietMachine()
+  const bus = aBus()
+  put(bus, CARD_STARTED, `${STARTER_ACTOR}4242`, started)
+  if (held !== undefined)
+    put(bus, CARD_HELD, 'owner', held)
+  put(bus, MERGE_DONE, 'worker:merge:4243', { commit: 'c0ffee', rule: 'auto' }, 1902)
+  return selectOnce(FROM_START, depsOf(bus))?.line
+}
+
+const MERGED_HELD = new RegExp(`^bus ${MERGE_DONE.replaceAll('.', '\\.')} card ${HELD} `)
+const BY_A_SHIFT = { shift: 's1' }
+
+describe('the production watch under quiet reads from the bus which cards the window holds', () => {
+  it('a merge of a card a shift started stays asleep', () => {
+    expect(mergedUnderQuiet(BY_A_SHIFT)).toBeNull()
+  })
+
+  it('a merge of a card the window started wakes the window', () => {
+    expect(mergedUnderQuiet({})).toMatch(MERGED_HELD)
+  })
+
+  it('a merge of a card a shift started and the window took over wakes the window', () => {
+    expect(mergedUnderQuiet(BY_A_SHIFT, { reason: 'no route', takeover: true })).toMatch(MERGED_HELD)
   })
 })
 
