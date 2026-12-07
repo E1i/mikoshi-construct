@@ -295,7 +295,10 @@ describe('a card holds only the resources it touches', () => {
 
   it('an open pull request with a live session on its card holds only the files of its diff', () => {
     const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/b.ts']).openPr(1, ['scripts/b.ts']).beat(1).admit(2, ['scripts/a.ts']).admit(3, ['scripts/b.ts'])
+    const elsewhere = bench.laneOf(1).lane === 'lane-1' ? 'lane-2' : 'lane-1'
+    bench.moveTo(2, elsewhere).moveTo(3, elsewhere)
 
+    expect(bench.laneOf(2).lane).not.toBe(bench.laneOf(1).lane)
     expect(bench.candidates()).toContain(2)
     expect(bench.candidates()).not.toContain(3)
   })
@@ -313,6 +316,15 @@ describe('a card holds only the resources it touches', () => {
 
     expect(bench.laneOf(2).lane).toBe(bench.laneOf(1).lane)
     expect(bench.candidates()).toEqual([2])
+  })
+
+  it('a card with an open pull request and a live session holds its lane against a card that shares none of its files', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/c.ts']).admit(2, ['scripts/d.ts'])
+    bench.moveTo(2, bench.laneOf(1).lane).openPr(1, ['scripts/c.ts']).beat(1)
+
+    expect(bench.laneOf(2).lane).toBe(bench.laneOf(1).lane)
+    expect(bench.candidates()).not.toContain(2)
+    expect(lineOf(bench.boardLines(), 2)).toContain(`#1 at the head of ${bench.laneOf(1).lane}`)
   })
 })
 
