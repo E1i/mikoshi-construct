@@ -51,6 +51,7 @@ const WAIT_STATES_AND_THEIR_WITNESSES = [CARD_WAIT_STATES, LAW_CELLS_WITNESSES]
 export const NO_HEAD_OF_LINE = 1744
 export const RESTART_KEEPS_SESSION = 'Z1-restart-keeps-session'
 export const REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT = 'Z1-review-keeps-session-and-leaves-no-descendant'
+export const LEAVING_NODE_KEEPS_ITS_CHILDREN = 'Z1-leaving-node-keeps-its-children'
 export const SESSION_BEAT_BESIDE_STALE_WINDOW = 'Z7-session-beat-beside-stale-window'
 export const PULSE_BESIDE_CARD_SILENCE = 'Z7-pulse-beside-card-silence'
 export const WINDOW_BESIDE_SESSIONS = 'Z7-window-beside-sessions'
@@ -140,14 +141,14 @@ function beyondNodes(law: LawId): Record<SiteBeyondNodes, LawCell> {
 
 export const LAW_CELLS: LawCells = {
   Z1: {
-    answer: gap(LAW_CELLS_WITNESSES),
+    answer: { witness: LEAVING_NODE_KEEPS_ITS_CHILDREN },
     close: { notApplicable: STARTS_NO_SESSION },
-    launch: gap(LAW_CELLS_WITNESSES),
+    launch: { witness: LEAVING_NODE_KEEPS_ITS_CHILDREN },
     merge: { notApplicable: STARTS_NO_SESSION },
     restart: { notApplicable: STARTS_NO_SESSION },
     review: { witness: REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT },
     update: { notApplicable: STARTS_NO_SESSION },
-    witness: gap(LAW_CELLS_WITNESSES),
+    witness: { witness: LEAVING_NODE_KEEPS_ITS_CHILDREN },
     ...beyondNodes('Z1'),
   },
   Z2: {

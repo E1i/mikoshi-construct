@@ -2961,9 +2961,7 @@
       "Z1": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z1-leaving-node-keeps-its-children"
           },
           "close": {
             "notApplicable": "the node starts no session, so no child process of its own outlives it"
@@ -2972,9 +2970,7 @@
             "notApplicable": "intake starts no session and no child process"
           },
           "launch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z1-leaving-node-keeps-its-children"
           },
           "merge": {
             "notApplicable": "the node starts no session, so no child process of its own outlives it"
@@ -2998,9 +2994,7 @@
             "notApplicable": "miko:watch starts no session and no child process; it reads the bus and writes its own cursor"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z1-leaving-node-keeps-its-children"
           }
         },
         "text": "a process that leaves does not kill its children"
