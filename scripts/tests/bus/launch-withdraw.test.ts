@@ -10,11 +10,12 @@ import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, POLICY_DENIED, TASK_REQUEUED, TASK_WITHDRAWN } from '../../core/events.js'
 import { failTask, leaseNext, leaseQueued } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { appendedAndReduced, deriveQueues, FAILURES_TO_STOP, keyOf, QUEUE_ACTOR, QUEUED, queueTask, queueTaskWithin, replacingAdmission, STALE_ADMISSION, STOPPED, WITHDRAWN, withdrawTask } from '../../core/queue.js'
+import { appendedAndReduced, deriveQueues, FAILURES_TO_STOP, keyOf, LEASED, QUEUE_ACTOR, QUEUED, queueTask, queueTaskWithin, replacingAdmission, STALE_ADMISSION, STOPPED, WITHDRAWN, withdrawTask } from '../../core/queue.js'
+import { reduce } from '../../core/reducer.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { runWithdrawLegacy } from '../../nodes/launch/launch-root.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
 
@@ -145,6 +146,7 @@ describe('a re-admit withdraws the tasks of the earlier admit generation', () =>
     admit(db, SECOND_ADMISSION, { admission: 'admission-2' })
 
     deriveQueues(db, TS, [requeuing(old), requeuing(ghost)], anyRequeue)
+    expect(eventsOf(db, TASK_REQUEUED)).toEqual([])
     requeuedByHand(db, old, 'by-hand')
     requeuedByHand(db, ghost, 'by-hand')
 
@@ -178,6 +180,54 @@ describe('a re-admit withdraws the tasks of the earlier admit generation', () =>
     deriveQueues(db, TS, [], anyRequeue)
 
     expect(stateOf(db, task)).toBe(WITHDRAWN)
+    db.close()
+  })
+
+  it('a requeue folded before the re-admit stays valid when the events are reduced again', () => {
+    const db = openBus(busFile())
+    admit(db, FIRST_ADMISSION, { admission: 'admission-1' })
+    const task = launchOf('admission-1')
+    queueTask(db, TS, task)
+    withdrawTask(db, TS, task)
+    requeuedByHand(db, task, 'before')
+    admit(db, SECOND_ADMISSION, { admission: 'admission-2' })
+
+    reduce(db, 'rebuild', busProjections())
+
+    expect(stateOf(db, task)).toBe(QUEUED)
+    db.close()
+  })
+
+  it('a re-admit withdraws the leased and the stopped task of the earlier admit generation too', () => {
+    const db = openBus(busFile())
+    admit(db, FIRST_ADMISSION, { admission: 'admission-1' })
+    const leased = launchOf('admission-1')
+    queueTask(db, TS, leased)
+    leaseQueued(db, TS, keyOf(leased), 'worker:launch:test')
+    const halted = launchOf('admission-1:decision-3')
+    stopped(db, halted)
+    expect([stateOf(db, leased), stateOf(db, halted)]).toEqual([LEASED, STOPPED])
+    admit(db, SECOND_ADMISSION, { admission: 'admission-2' })
+
+    deriveQueues(db, TS, [], anyRequeue)
+
+    expect([stateOf(db, leased), stateOf(db, halted)]).toEqual([WITHDRAWN, WITHDRAWN])
+    expect(eventsOf(db, TASK_WITHDRAWN).map(payload => payload.reason)).toEqual([STALE_ADMISSION, STALE_ADMISSION])
+    db.close()
+  })
+
+  it('the re-admit sweep leaves alone a task with a pull request, even one whose key reads like the earlier admission', () => {
+    const db = openBus(busFile())
+    admit(db, FIRST_ADMISSION, { admission: '900' })
+    const ofAPullRequest: QueuedTask = { queue: 'launch', cardId: READMITTED_CARD, pr: 900 }
+    queueTask(db, TS, ofAPullRequest)
+    expect(keyOf(ofAPullRequest)).toBe(`launch:${READMITTED_CARD}:900:-`)
+    admit(db, SECOND_ADMISSION, { admission: 'admission-2' })
+
+    deriveQueues(db, TS, [], anyRequeue)
+
+    expect(stateOf(db, ofAPullRequest)).toBe(QUEUED)
+    expect(eventsOf(db, TASK_WITHDRAWN)).toEqual([])
     db.close()
   })
 })
