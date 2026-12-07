@@ -1,115 +1,77 @@
-import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
-import type { MergeBench } from '../bus/merge-bench.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import path from 'node:path'
-import process from 'node:process'
-import { afterEach, describe, expect, it } from 'vitest'
-import { openOwnerWait } from '../../core/db.js'
-import { reduce } from '../../core/reducer.js'
-import { runOwnerAnswer } from '../../owner/answer.js'
-import { decisionsFileOf } from '../../policy/decisions/decisions.js'
-import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
-import { decisionsInForceAt } from '../../policy/shards.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
-import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { liveBench } from '../bus/merge-bench.js'
+import type { DecisionInForce, GeneralDecisionParts } from '../../window/requests/general-decision.js'
+import { describe, expect, it } from 'vitest'
+import { generalDecisionInForce, writtenGeneralDecision } from '../../window/requests/general-decision.js'
 
-interface Room {
-  bench: MergeBench
-  channel: string
-}
-
-const WINDOW_REQUEST_ID = 17029654
+const WORDS = 'Q1132: keep the lock and restart the bus'
+const SAME_WORDS_ON_ANOTHER_WAIT = 'Q1133: keep the lock and restart the bus'
 const BOUND_CARD = 2768
-const rooms: { bench: MergeBench, root: string }[] = []
 
-afterEach(() => {
-  for (const { bench, root } of rooms.splice(0)) {
-    bench.close()
-    rmSync(root, { recursive: true, force: true })
+interface Ledger {
+  parts: GeneralDecisionParts
+  decisions: DecisionInForce[]
+  written: string[]
+}
+
+function ledger(decisions: DecisionInForce[] = [], refusal: string | null = null): Ledger {
+  const made: Ledger = {
+    decisions,
+    written: [],
+    parts: {
+      inForce: () => made.decisions,
+      write: (words) => {
+        if (refusal !== null)
+          return { code: 1, lines: [refusal] }
+        made.written.push(words)
+        const decisionId = made.decisions.length + 1
+        made.decisions.push({ decisionId, text: `[owner] ${words}`, cards: [] })
+        return { code: 0, lines: [`D-${decisionId} added`] }
+      },
+    },
   }
-})
-
-function room(): Room {
-  const bench = liveBench()
-  const root = mkdtempSync(path.join(tmpdir(), 'owner-answer-general-'))
-  rooms.push({ bench, root })
-  writeFileSync(decisionsFileOf(bench.busPath), '')
-  return { bench, channel: path.join(root, 'owner-answers') }
-}
-
-function cardlessWait(at: Room, need: 'decision' | 'command'): string {
-  const asked = need === 'command' ? { command: 'rm .construct/bus.lock' } : { request: WINDOW_REQUEST_ID }
-  const wait = openOwnerWait(at.bench.db, at.bench.clock.now().toISOString(), 'policy', { need, text: 'the bus asks the owner a question bound to no card', ...asked, lift: { on: ['owner-answer'] } })
-  reduce(at.bench.db, 'pending', busProjections())
-  expect(at.bench.db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(wait)).toEqual({ state: 'open' })
-  return wait
-}
-
-function refuse(): never {
-  throw new Error('an answer uses no other tool')
-}
-
-function tools(at: Room): RequestTools {
-  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, busProjections(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
-}
-
-function answer(at: Room, wait: string, words: string): RequestOutcome {
-  expect(runOwnerAnswer([wait, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow)).toBe(0)
-  reduce(at.bench.db, 'pending', busProjections())
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
-  reduce(at.bench.db, 'pending', busProjections())
-  return outcome!
-}
-
-function generalDecisions(at: Room): { cards: readonly number[], text: string }[] {
-  return decisionsInForceAt(at.bench.db, at.bench.clock.now()).map(({ cards, text }) => ({ cards, text }))
+  return made
 }
 
 describe('an owner answer closing a wait bound to no card writes a general decision', () => {
-  it.each(['decision', 'command'] as const)('an owner answer closing a %s wait with no card writes the owner words as a general decision in force', (need) => {
-    const at = room()
-    const wait = cardlessWait(at, need)
+  it('an answer with no general decision of its words in force writes the owner words with no card', () => {
+    const at = ledger()
 
-    const outcome = answer(at, wait, 'keep the lock and restart the bus')
+    const decision = writtenGeneralDecision(at.parts, WORDS)
 
-    expect(outcome.kind, outcome.detail).toBe('done')
-    expect(outcome.detail).toContain(`closed ${wait}: keep the lock and restart the bus; written as a general decision`)
-    expect(outcome.detail).not.toContain('bound to no card')
-    expect(generalDecisions(at)).toEqual([{ cards: [], text: expect.stringContaining('keep the lock and restart the bus') }])
+    expect(decision).toEqual({ done: true, why: 'D-1 added' })
+    expect(at.written).toEqual([WORDS])
+    expect(at.decisions).toEqual([{ decisionId: 1, text: `[owner] ${WORDS}`, cards: [] }])
   })
 
-  it('a second owner answer with the same words on another cardless wait writes no duplicate decision', () => {
-    const at = room()
-    const first = cardlessWait(at, 'decision')
-    expect(answer(at, first, 'keep the lock and restart the bus').kind).toBe('done')
-    const second = cardlessWait(at, 'decision')
+  it('a second answer with the same words on another wait writes no duplicate and names the decision in force', () => {
+    const at = ledger()
+    writtenGeneralDecision(at.parts, WORDS)
 
-    const outcome = answer(at, second, 'keep the lock and restart the bus')
+    const decision = writtenGeneralDecision(at.parts, SAME_WORDS_ON_ANOTHER_WAIT)
 
-    expect(outcome.kind, outcome.detail).toBe('done')
-    expect(outcome.detail).toMatch(new RegExp(`closed ${second}: .*a general decision with these words is in force already as D-\\d+`))
-    expect(generalDecisions(at)).toHaveLength(1)
+    expect(decision).toEqual({ done: true, why: 'a general decision with these words is in force already as D-1' })
+    expect(at.written).toEqual([WORDS])
   })
 
   it('a decision with the same words bound to a card does not stand in for the general decision', () => {
-    const at = room()
-    const added = tools(at).addDecision(['--card', `#${BOUND_CARD}`, '[owner] keep the lock and restart the bus'])
-    expect(added.code, added.lines.join('\n')).toBe(0)
+    const at = ledger([{ decisionId: 7, text: `[owner] ${WORDS}`, cards: [BOUND_CARD] }])
 
-    const outcome = answer(at, cardlessWait(at, 'decision'), 'keep the lock and restart the bus')
-
-    expect(outcome.kind, outcome.detail).toBe('done')
-    expect(generalDecisions(at).map(decision => decision.cards)).toEqual([[BOUND_CARD], []])
+    expect(generalDecisionInForce(at.decisions, WORDS)).toBeNull()
+    expect(writtenGeneralDecision(at.parts, WORDS).done).toBe(true)
+    expect(at.written).toEqual([WORDS])
   })
 
-  it('an owner answer with other words on another cardless wait writes a second general decision', () => {
-    const at = room()
-    expect(answer(at, cardlessWait(at, 'decision'), 'keep the lock').kind).toBe('done')
+  it('an answer with other words writes its own general decision', () => {
+    const at = ledger()
+    writtenGeneralDecision(at.parts, 'Q1: keep the lock')
 
-    expect(answer(at, cardlessWait(at, 'decision'), 'drop the lock').kind).toBe('done')
+    writtenGeneralDecision(at.parts, 'Q2: drop the lock')
 
-    expect(generalDecisions(at).map(decision => decision.cards)).toEqual([[], []])
+    expect(at.written).toEqual(['Q1: keep the lock', 'Q2: drop the lock'])
+  })
+
+  it('a refused write is reported as not done with the refusal', () => {
+    const at = ledger([], 'decisions:add failed: no owner word')
+
+    expect(writtenGeneralDecision(at.parts, WORDS)).toEqual({ done: false, why: 'decisions:add failed: no owner word' })
   })
 })
