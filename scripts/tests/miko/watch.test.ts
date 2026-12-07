@@ -10,8 +10,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, CARD_CLOSED, CARD_STOPPED, CARD_WAITING, GHOST_LINE, LADDER_APPROVAL, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WITNESS_RECORDED, WORKER_DOWN } from '../../core/events.js'
+import { events as busEventsOf, EITHER_JOURNAL } from '../../core/events-query.js'
+import { BOARD_ALARM, CARD_CLOSED, CARD_STOPPED, CARD_WAITING, GHOST_LINE, LADDER_APPROVAL, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../../core/events.js'
 import { recordGhostLine } from '../../core/journal.js'
+import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
 import { prClosed } from '../../core/observations.js'
 import { QUEUE_ACTOR } from '../../core/queue.js'
 import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
@@ -435,6 +437,37 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
       const fence = writeStop(bus, 3)
       await waitFor(() => watch.stdout().split('\n').length > 2, () => `the fence line after the relaunch-stop ${fence}`, DEADLINE_MS)
       expect(watch.stdout()).toBe(`bus ${STOP_EVENT} card - pr - ${payload}\nbus ${STOP_EVENT} card - pr - ${fence}\n`)
+    }
+    finally {
+      watch.child.kill()
+    }
+  }, 20_000)
+
+  it('each wake of the streaming watch is written to the bus as window.woken with the lines it delivered', async () => {
+    const file = journal()
+    const bus = path.join(path.dirname(file), 'bus.db')
+    openBus(bus).close()
+    const child = spawn(process.execPath, ['--import', 'tsx', WATCH], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, [WINDOW_VARIABLE]: WINDOW_MARK, CONSTRUCT_HANDOFF_DIR: path.dirname(file), CONSTRUCT_BUS_DB: bus, [MACHINE_DIR_VARIABLE]: path.dirname(file) },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    const watch = observe(child, WATCHING)
+    const wokenRows = (): Array<Record<string, unknown> | null> => {
+      const db = openBus(bus)
+      try {
+        return busEventsOf(db, { types: [WINDOW_WOKEN], legacy: EITHER_JOURNAL }).map(row => row.data)
+      }
+      finally {
+        db.close()
+      }
+    }
+    try {
+      await watch.watching()
+      writeStop(bus, 2)
+      await waitFor(() => watch.stdout().includes('\n'), () => 'the line for the relaunch-stop', DEADLINE_MS)
+      await waitFor(() => wokenRows().length > 0, () => `a ${WINDOW_WOKEN} event after the streaming wake (stderr so far: ${JSON.stringify(watch.stderr())})`, DEADLINE_MS)
+      expect(wokenRows()).toEqual([{ through: expect.any(Number), lines: 1, quiet: false }])
     }
     finally {
       watch.child.kill()
