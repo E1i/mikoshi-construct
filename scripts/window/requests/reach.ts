@@ -3,6 +3,7 @@ export { type AmendFlags, listFlagOf, runAmend } from '../../../src/commands/int
 export { correctionText } from '../../../src/commands/intake/check.js'
 export type { CardAdmissionsPort, CardEventPort } from '../../../src/commands/intake/index.js'
 export { parseTaken } from '../../../src/commands/intake/numbers.js'
+export { WEIGHTS_PATH } from '../../ci/weights-law.js'
 export { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
 export { appendCardEvent, bodyNotFoldedYet, cardBodyText, FACTORY_MODES, isFactoryMode, laid } from '../../core/card-bodies.js'
 export { answersWithdrawnByAClosedHoldOn, cardHoldOn, type HoldBus, holdLayersOn, holdThatStaysOn, ownerHoldGroundOn, queueAgainOn, type QueueTaskRow, withdrawQueuedTasksOfHeldCardOn } from '../../core/card-hold.js'

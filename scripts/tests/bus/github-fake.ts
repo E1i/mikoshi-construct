@@ -9,6 +9,7 @@ export const MAIN_1 = sha('1')
 export const MAIN_2 = sha('2')
 export const MAIN_3 = sha('3')
 export const MERGER = { login: 'the-owner', at: '2026-10-09T11:30:00Z' }
+const UNPATCHED_ADDITIONS = 4000
 
 export interface FakeMerger {
   login: string
@@ -44,6 +45,8 @@ export interface FakePull {
   files?: string[]
   renamedFrom?: Record<string, string>
   patches?: Record<string, string>
+  unpatched?: string[]
+  contents?: Record<string, string>
   runs?: FakeRun[]
 }
 
@@ -188,6 +191,10 @@ export class FakeGitHub {
     return previous === undefined ? {} : { previous_filename: previous }
   }
 
+  private patchOf(pull: FakePull, filename: string): { patch: string } | { additions: number } {
+    return pull.unpatched?.includes(filename) === true ? { additions: UNPATCHED_ADDITIONS } : { patch: pull.patches?.[filename] ?? `@@ -1 +1 @@ ${filename}` }
+  }
+
   private answer(endpoint: string): unknown {
     if (endpoint === `${REPO}/pulls?state=open&per_page=100`)
       return [...this.pulls.values()].filter(pull => pull.state === 'open').map(pull => ({ ...this.pullBody(pull), mergeable_state: undefined }))
@@ -197,8 +204,12 @@ export class FakeGitHub {
     const files = /^repos\/\{owner\}\/\{repo\}\/pulls\/(\d+)\/files\?per_page=100&page=(\d+)$/.exec(endpoint)
     if (files !== null) {
       const listed = this.pulls.get(Number(files[1]))!
-      return Number(files[2]) === 1 ? (listed.files ?? []).map(filename => ({ filename, status: 'modified', patch: listed.patches?.[filename] ?? `@@ -1 +1 @@ ${filename}`, ...this.previous(listed.renamedFrom, filename) })) : []
+      return Number(files[2]) === 1 ? (listed.files ?? []).map(filename => ({ filename, status: 'modified', ...this.patchOf(listed, filename), ...this.previous(listed.renamedFrom, filename) })) : []
     }
+    const content = /^repos\/\{owner\}\/\{repo\}\/contents\/(.+)\?ref=([0-9a-f]{40})$/.exec(endpoint)
+    const atHead = content === null ? undefined : [...this.pulls.values()].find(candidate => candidate.head === content[2])?.contents?.[content[1]!]
+    if (atHead !== undefined)
+      return { content: Buffer.from(atHead).toString('base64') }
     if (endpoint === `${REPO}/branches/main/protection`)
       return { required_status_checks: { strict: this.upToDateRequired, contexts: this.requiredContexts, checks: this.requiredChecks } }
     if (endpoint === `${REPO}/contents/architecture/owner-merges.md?ref=main`)
