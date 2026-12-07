@@ -1,8 +1,8 @@
 import type { Pty, PtyModule, PtySpawnOptions, ShellSocket } from '../../src/commands/board/pty.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME } from '../../src/commands/board/pty.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
 import { PLAIN_LORE } from '../../src/ui/lore.js'
 
 const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
@@ -257,6 +257,34 @@ describe('a shell no socket attaches to does not outlive its attach window', () 
     spawned[0].pty.exit()
     expect(clock.pending[0]!.cancelled).toBe(true)
     expect(shells.opened(SHELL_ID)).toBe(false)
+    expect(spawned[0].pty.killed).toBe(false)
+  })
+})
+
+describe('the production attach window', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('runs after its delay, and its cancel stops it from running', () => {
+    vi.useFakeTimers()
+    const ran: string[] = []
+    unrefTimeout(() => ran.push('kept'), ATTACH_WINDOW_MS)
+    const cancel = unrefTimeout(() => ran.push('cancelled'), ATTACH_WINDOW_MS)
+    cancel()
+    vi.advanceTimersByTime(ATTACH_WINDOW_MS - 1)
+    expect(ran).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(ran).toEqual(['kept'])
+  })
+
+  it('keeps an attached shell alive past the window with the default scheduler', async () => {
+    vi.useFakeTimers()
+    const { module, spawned } = spawning()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID)
+    await shells.open()
+    shells.attach(SHELL_ID, new FakeSocket())
+    vi.advanceTimersByTime(ATTACH_WINDOW_MS * 2)
     expect(spawned[0].pty.killed).toBe(false)
   })
 })
