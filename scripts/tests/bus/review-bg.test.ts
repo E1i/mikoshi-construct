@@ -1,3 +1,4 @@
+import type { ProcessRow } from '../../ports/process-table.js'
 import type { ProcessList } from '../../supervisor/bg.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -6,7 +7,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
-import { PREFIX as BG_PREFIX, processBeatsOn, psList, runBusBg, runningBus, runningInstance, startDetached } from '../../supervisor/bg.js'
+import { OsProcessTable, rowsOf } from '../../ports/process-table.js'
+import { PREFIX as BG_PREFIX, processBeatsOn, runBusBg, runningBus, runningInstance, startDetached } from '../../supervisor/bg.js'
 import { busProjections, REVIEW_INSTANCE_FILE, REVIEW_LOG, REVIEW_PREFIX, REVIEW_START_LOCK, REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -57,9 +59,22 @@ interface World {
 
 const WORKER_STUB = `echo "review worker output"\nprintf '%s\\n' "$*" > "$STUB_OUT/pnpm.argv"\necho $$ > "$STUB_OUT/pid"\nsleep 30`
 const SILENT_STUB = `echo "stub stderr before any pid" >&2\nsleep 30`
+const SLEEP_THAT_KEEPS_ITS_BIN_PATH = '/bin/sleep "$@"'
 const SHORT_SETTLE_MS = 300
 
-function world(pnpm = WORKER_STUB): World {
+function processTree(): readonly ProcessRow[] {
+  return rowsOf(new OsProcessTable().snapshot())
+}
+
+function workersIn(bin: string): ProcessList {
+  return () => {
+    const listed = processTree().filter(row => row.command.includes(bin))
+    const listedPids = new Set(listed.map(row => row.pid))
+    return listed.filter(row => !listedPids.has(row.ppid)).map(row => ({ pid: row.pid, args: row.command }))
+  }
+}
+
+function world(pnpm = WORKER_STUB, sleep?: string): World {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'bus-review-bg-')))
   roots.push(root)
   const bin = path.join(root, 'bin')
@@ -67,11 +82,14 @@ function world(pnpm = WORKER_STUB): World {
   mkdirSync(bin)
   mkdirSync(out)
   linkFromSystem(bin, 'ps')
-  linkFromSystem(bin, 'sleep')
+  if (sleep === undefined)
+    linkFromSystem(bin, 'sleep')
+  else
+    stub(bin, 'sleep', sleep)
   stub(bin, 'nohup', 'exec "$@"')
   stub(bin, 'pnpm', pnpm)
   const env = { PATH: bin, STUB_OUT: out }
-  return { busDir: path.join(root, 'bus'), out, env, processes: () => psList()().filter(candidate => candidate.args.includes(bin)) }
+  return { busDir: path.join(root, 'bus'), out, env, processes: workersIn(bin) }
 }
 
 const clean = (): string[] => []
@@ -146,6 +164,17 @@ describe('pnpm bus:review:bg', () => {
     const third = startDetached(reviewLaunch(clean), w.busDir, w.env, byHand)
     expect(third.exitCode).toBe(1)
     expect(third.stderr.join('\n')).toContain('pid 4343')
+  })
+
+  it('a forked child of the review worker is not read as a second worker', async () => {
+    const w = world(WORKER_STUB, SLEEP_THAT_KEEPS_ITS_BIN_PATH)
+    const first = startDetached(reviewLaunch(clean), w.busDir, w.env, w.processes)
+    expect(first.exitCode).toBe(0)
+    const pid = first.stdout[0]!
+    started.push(Number(pid))
+    await stubPid(w, pid)
+    await waitFor(() => processTree().some(row => row.ppid === Number(pid) && row.command.includes('sleep')), () => `the sleep child of ${pid}`, ARRIVAL_GUARD_MS)
+    expect(w.processes().map(candidate => candidate.pid)).toEqual([Number(pid)])
   })
 
   it('a review node that beats holds the start of a second one, and one gone silent does not', () => {
