@@ -1,6 +1,11 @@
+import type { HoldBus } from '../../../core/card-hold.js'
+import type { CardBusAppend, CardBusTask } from '../../../core/card-reads.js'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { withdrawLaunchTasksOfHeldCardsOn } from '../../../core/card-hold.js'
+import { CARD_HELD, TASK_WITHDRAWN } from '../../../core/events.js'
+import { BusFake } from '../../bus/bus-fake.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
@@ -91,6 +96,7 @@ describe('card-readings is off the bus, and its partners with it', () => {
   it('card-readings and its partners import no bus-owned file', () => {
     const owned = busOwnedPaths()
     expect(owned.length).toBeGreaterThan(0)
+    expect(PARTNERS.filter(file => file !== CARD_READINGS && !existsSync(path.join(ROOT, file)))).toEqual([])
     expect(PARTNERS.flatMap(file => importsInto(file, imported => ownedBy(owned, imported)).map(imported => `${file} -> ${imported}`))).toEqual([])
   })
 
@@ -109,5 +115,61 @@ describe('card-readings is off the bus, and its partners with it', () => {
     const reached = CORE_AND_OWNER_IMPORTERS.flatMap(file => importsInto(file, imported => imported === CARD_READINGS || ownedBy(owned, imported)).map(imported => `${file} -> ${imported}`))
     expect(CORE_AND_OWNER_IMPORTERS.every(file => existsSync(path.join(ROOT, file)))).toBe(true)
     expect(reached).toEqual([])
+  })
+})
+
+const TS = '2026-12-07T08:00:00.000Z'
+const OWNER_CARD = 2751
+const BUS_CARD = 2752
+const UNHELD_CARD = 2753
+const OWNER_GENERATION = 'owner-2026-12-07'
+const BUS_GENERATION = '0.47.0+abc1234'
+
+interface HeldBench {
+  bus: HoldBus
+  withdrawals: CardBusAppend[]
+}
+
+function launchTask(card: number, eventId: number): CardBusTask {
+  return { task_key: `launch:${card}`, queue: 'launch', card_id: card, pr: null, head: null, state: 'queued', lease_gen: 0, lease_until: null, failures: 0, event_id: eventId }
+}
+
+function heldBench(generations: ReadonlyMap<string, string>): HeldBench {
+  const fake = new BusFake()
+  for (const card of [OWNER_CARD, BUS_CARD])
+    fake.append({ ts: TS, type: CARD_HELD, actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `fixture:${CARD_HELD}:${card}`, payload: { reason: 'the owner reads it first' }, legacy: false })
+  const tasks = [launchTask(OWNER_CARD, 101), launchTask(BUS_CARD, 102), launchTask(UNHELD_CARD, 103)]
+  const withdrawals: CardBusAppend[] = []
+  const bus: HoldBus = {
+    events: query => fake.events(query),
+    closedWaitsOfCard: () => [],
+    pathsOutsideTheBody: () => [],
+    tasksOfCard: (cardId, filter) => tasks.filter(task => task.card_id === cardId && (filter.queue === undefined || task.queue === filter.queue) && (filter.state === undefined || task.state === filter.state)),
+    tasksOfQueue: queue => tasks.filter(task => task.queue === queue),
+    append: event => fake.append(event),
+    appendTask: (event) => {
+      withdrawals.push(event)
+      return fake.append(event)
+    },
+    generationOfKey: key => generations.get(key),
+  }
+  return { bus, withdrawals }
+}
+
+describe('card-hold reads the generation through the port: a hold withdraws a held bus launch and leaves an owner-generation launch queued', () => {
+  it('only the held card whose launch the bus generated is withdrawn', () => {
+    const { bus, withdrawals } = heldBench(new Map([[`launch:${OWNER_CARD}`, OWNER_GENERATION], [`launch:${BUS_CARD}`, BUS_GENERATION]]))
+    expect(withdrawLaunchTasksOfHeldCardsOn(bus, TS)).toEqual([`launch:${BUS_CARD}`])
+    expect(withdrawals.map(event => [event.type, event.cardId, event.payload])).toEqual([[TASK_WITHDRAWN, BUS_CARD, { task_key: `launch:${BUS_CARD}`, queue: 'launch', generation: BUS_GENERATION }]])
+  })
+
+  it('a held launch with no generation recorded is withdrawn like a bus launch', () => {
+    const { bus } = heldBench(new Map([[`launch:${OWNER_CARD}`, OWNER_GENERATION]]))
+    expect(withdrawLaunchTasksOfHeldCardsOn(bus, TS)).toEqual([`launch:${BUS_CARD}`])
+  })
+
+  it('a generation that carries the owner mark only further in is not an owner generation', () => {
+    const { bus } = heldBench(new Map([[`launch:${OWNER_CARD}`, `bus-${OWNER_GENERATION}`], [`launch:${BUS_CARD}`, BUS_GENERATION]]))
+    expect(withdrawLaunchTasksOfHeldCardsOn(bus, TS)).toEqual([`launch:${OWNER_CARD}`, `launch:${BUS_CARD}`])
   })
 })
