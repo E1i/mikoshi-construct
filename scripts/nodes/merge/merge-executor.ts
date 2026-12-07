@@ -9,6 +9,7 @@ import type { StatusPublisher } from '../../ports/github-status.js'
 import type { CommandResult, GitHub, GitHubPut } from '../../ports/github.js'
 import type { TechnicalReason } from '../review/record-verdict.js'
 import { Buffer } from 'node:buffer'
+import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { changedFiles, changedPaths, mainFilesSince, REFUSED_NOT_UP_TO_DATE } from '../../cli/check-catalog.js'
 import { loadCompositionModels } from '../../composition/files.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
@@ -331,6 +332,7 @@ export class MergeExecutor {
       const decisions = decisionsInForceAt(this.parts.db, this.parts.clock())
       const runShard = shardActive(this.parts.db, this.parts.run)
       const shard = runShard ? null : unspentShard(this.parts.db, lease.cardId, lease.pr, decisions)
+      const files = changedFiles(meter, lease.pr!)
       return {
         kind: 'ready',
         mergedCommit,
@@ -343,8 +345,9 @@ export class MergeExecutor {
           description: pull.body ?? '',
           headRef: pull.head?.ref ?? '',
           title: pull.title ?? '',
-          files: changedFiles(meter, lease.pr!),
+          files,
           patched: patchedFiles(meter, lease.pr!),
+          weightsAtHead: files.includes(WEIGHTS_PATH) ? contentAt(meter, WEIGHTS_PATH, lease.head!) : null,
           ownerMergesText: ownerMergesText(meter),
           shardActive: runShard || shard !== null,
           shardUnder: shard?.under ?? null,

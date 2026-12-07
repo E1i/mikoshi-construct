@@ -11,6 +11,7 @@ import process from 'node:process'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
 import { factoryMode } from '../../core/card-bodies.js'
@@ -603,6 +604,19 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       const [outcome] = made.requests().run()
       expect(outcome).toMatchObject({ kind: 'refused', request, detail: expect.stringContaining(`the merge policy under the live shard ws-1 leaves PR #${PR} to the bus`) as unknown })
       expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toEqual([])
+    })
+
+    it.each([
+      ['a valid test weights table is left to the bus', '{\n  "tests/card/closed.test.ts": 0.1\n}\n', 0],
+      ['a test weights table with an extra key opens the wait', '{\n  "tests/card/closed.test.ts": 0.1,\n  "version": 2\n}\n', 1],
+    ])('the window reads the weights table at the head as the bus does: %s', (_, table, waits) => {
+      const made = room()
+      made.bench.gitHub.open({ number: PR, head: HEAD, review: 'failure', files: [WEIGHTS_PATH], unpatched: [WEIGHTS_PATH], contents: { [WEIGHTS_PATH]: table } })
+      made.bench.tick()
+      withLiveShard(made)
+      ask(made, WAIT)
+      made.requests().run()
+      expect(eventsOf(made.bench.db, OWNER_WAIT_OPENED)).toHaveLength(waits)
     })
 
     it('a pull request the shard does not cover still opens the wait', () => {

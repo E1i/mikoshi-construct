@@ -1,11 +1,18 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { MergeFacts, PatchedFile } from './reach.js'
 import { Buffer } from 'node:buffer'
-import { activeWindowShards, cardIdOf, decisionsInForceAt, isOwnerWaitNeed, MAIN_BRANCH, mergePolicy, Meter, openOwnerWait, OWNER_MERGES, OWNER_WAIT_NEEDS, prOf, QUEUE_ACTOR } from './reach.js'
+import { activeWindowShards, cardIdOf, decisionsInForceAt, isOwnerWaitNeed, MAIN_BRANCH, mergePolicy, Meter, openOwnerWait, OWNER_MERGES, OWNER_WAIT_NEEDS, prOf, QUEUE_ACTOR, WEIGHTS_PATH } from './reach.js'
 import { text } from './request.js'
 
 const REPO = 'repos/{owner}/{repo}'
 const PULL_FILES_PAGE = 100
+
+function textAtHead(meter: Meter, file: string, head: string | undefined): string | null {
+  if (head === undefined)
+    return null
+  const read = meter.get(`${REPO}/contents/${file}?ref=${head}`) as { content?: string }
+  return typeof read.content === 'string' ? Buffer.from(read.content, 'base64').toString('utf8') : null
+}
 
 function patchedFilesOfPull(meter: Meter, pr: number): PatchedFile[] {
   const files: PatchedFile[] = []
@@ -19,18 +26,20 @@ function patchedFilesOfPull(meter: Meter, pr: number): PatchedFile[] {
 
 function mergeFactsUnder(context: RequestContext, windowShard: string, cardId: number, pr: number): MergeFacts {
   const meter = new Meter(context.gitHub, () => context.clock().getTime())
-  const pull = meter.get(`${REPO}/pulls/${pr}`) as { title?: string, body?: string | null, head?: { ref?: string } }
+  const pull = meter.get(`${REPO}/pulls/${pr}`) as { title?: string, body?: string | null, head?: { ref?: string, sha?: string } }
   const ownerMerges = meter.get(`${REPO}/contents/${OWNER_MERGES}?ref=${MAIN_BRANCH}`) as { content?: string }
   if (typeof ownerMerges.content !== 'string')
     throw new Error(`${OWNER_MERGES} on ${MAIN_BRANCH} came back with no content`)
   const patched = patchedFilesOfPull(meter, pr)
+  const files = patched.map(file => file.filename)
   return {
     cardId,
     description: pull.body ?? '',
     headRef: pull.head?.ref ?? '',
     title: pull.title ?? '',
-    files: patched.map(file => file.filename),
+    files,
     patched,
+    weightsAtHead: files.includes(WEIGHTS_PATH) ? textAtHead(meter, WEIGHTS_PATH, pull.head?.sha) : null,
     ownerMergesText: Buffer.from(ownerMerges.content, 'base64').toString('utf8'),
     shardActive: false,
     shardUnder: null,

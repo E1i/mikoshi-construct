@@ -5,6 +5,7 @@ import { readBodyCard } from '../../src/card/grammar.js'
 import { RISK_LEVELS, riskOf } from '../../src/card/risk.js'
 import { judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fields.js'
 import { isChangeWitness, ownerPathsOf } from '../../src/commands/intake/check.js'
+import { WEIGHTS_PATH } from '../ci/weights-law.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { mergeRecordOf, ofCard } from '../core/events-query.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
@@ -68,6 +69,7 @@ export interface MergeFacts {
   shardUnder: number | null
   windowShard: string | null
   decisions: readonly InForceDecision[]
+  weightsAtHead?: string | null
 }
 
 function delegatedByShard(facts: MergeFacts): number | null {
@@ -173,6 +175,7 @@ const COMMAND_NAMES: ReadonlySet<string> = new Set(['execFileSync', 'execFile', 
 const CALL_SITE = /(?<![\w$.])(?<callee>[\w$]+)\s*(?:\.\s*(?<member>[\w$]+)\s*)?\(/g
 const MODULE_BINDINGS: ReadonlySet<string> = new Set(['*', 'default'])
 const DATA_WITHOUT_COMMANDS = /^(?:contract|declarations)\/.+\.json$/
+const WEIGHTS_TABLE = /^\s*\{(?:\s*"[\w-]+(?:\/[\w-][\w.-]*)*\.test\.ts"\s*:\s*-?\d+(?:\.\d+)?\s*(?:,(?!\s*\})|(?=\})))*\}\s*$/
 
 type PatchSide = '-' | '+'
 
@@ -335,8 +338,9 @@ function newCommandCallIn(patch: string): CommandCall | undefined {
 }
 
 function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
+  const weightsTableOnly = facts.files.length === 1 && facts.files[0] === WEIGHTS_PATH && WEIGHTS_TABLE.test(facts.weightsAtHead ?? '')
   for (const { filename, patch, additions } of facts.patched) {
-    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename))
+    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || (weightsTableOnly && filename === WEIGHTS_PATH))
       continue
     if (patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
       return denied('unsandboxed_command', `GitHub gives no patch for ${filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
