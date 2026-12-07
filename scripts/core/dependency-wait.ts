@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { archivedInState } from './archive.js'
 
 export interface DependencyWaitNames {
   admitted: string
@@ -16,10 +17,17 @@ export interface DependencyWait {
   updateDue: string
   held: string
   unmergedDependenciesOf: (db: DatabaseSync, mergedCards: readonly number[], cardId: number) => number[]
+  unmergedDependenciesAmong: (db: DatabaseSync, everyMergedCard: readonly number[], cardId: number) => number[]
   updateDueOn: (db: DatabaseSync, mergedCards: readonly number[], head: { card: number, pr: number, head: string }) => boolean
 }
 
 export const MERGED_CARDS = 'merged_cards'
+
+const ARCHIVED_MERGED = 'merged'
+
+export function mergedWithTheArchive(db: DatabaseSync, mergedCards: readonly number[]): number[] {
+  return [...new Set([...mergedCards, ...archivedInState(db, ARCHIVED_MERGED)])]
+}
 
 export function mergedCardsBinding(mergedCards: readonly number[]): Record<typeof MERGED_CARDS, string> {
   return { [MERGED_CARDS]: JSON.stringify(mergedCards) }
@@ -79,12 +87,16 @@ export function dependencyWaitOf(names: DependencyWaitNames): DependencyWait {
   const updateDue = `(NOT ${unmerged} AND ${aDependencyMergedUnderTheHead(names, THE_PRS_ROW)})`
   const ofACard = unmergedDependenciesWhere(names, '?')
   const mergedUnderABoundHead = `SELECT ${aDependencyMergedUnderTheHead(names, BOUND_PARAMETERS)} AS merged`
-  const unmergedDependenciesOf = (db: DatabaseSync, mergedCards: readonly number[], cardId: number): number[] => (db.prepare(ofACard).all(mergedCardsBinding(mergedCards), cardId) as { card_id: number }[]).map(row => Number(row.card_id))
+  const unmergedDependenciesAmong = (db: DatabaseSync, everyMergedCard: readonly number[], cardId: number): number[] =>
+    (db.prepare(ofACard).all(mergedCardsBinding(everyMergedCard), cardId) as { card_id: number }[]).map(row => Number(row.card_id))
+  const unmergedDependenciesOf = (db: DatabaseSync, mergedCards: readonly number[], cardId: number): number[] =>
+    unmergedDependenciesAmong(db, mergedWithTheArchive(db, mergedCards), cardId)
   return {
     unmerged,
     updateDue,
     held: `(${unmerged} OR ${updateDue})`,
     unmergedDependenciesOf,
+    unmergedDependenciesAmong,
     updateDueOn: (db, mergedCards, head) => unmergedDependenciesOf(db, mergedCards, head.card).length === 0
       && (db.prepare(mergedUnderABoundHead).get({ card: head.card, pr: head.pr, head: head.head }) as { merged: number }).merged === 1,
   }

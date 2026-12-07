@@ -6,7 +6,7 @@ import type { Fold, StoredEvent } from './stored.js'
 import type { IncrementalProjection } from './watermark.js'
 import { BACKFILL_SOURCE, isFullSha, MAIN_BRANCH } from '../ports/identifier-shapes.js'
 import { appendEvent, inTransaction } from './db.js'
-import { dependencyWaitOf, mergedCardsBinding } from './dependency-wait.js'
+import { dependencyWaitOf, mergedCardsBinding, mergedWithTheArchive } from './dependency-wait.js'
 import { events } from './events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, declaredPart, INTAKE_EVENT, INTAKE_MOVE_EVENT, MERGE_DONE, POLICY_DENIED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE } from './events.js'
 import { A_CARD_DECISION_REOPENS, answerDecisionOfKey, cardDecisionKeyOf, decidedTaskDecisionOfKey, decisionSegment, generationOfKey, QUEUES, reviewInputOf, reviewInputOfKey, taskKey } from './identifiers.js'
@@ -152,9 +152,10 @@ const MERGE_SENT_TO_UPDATE_ON_A_HEAD = `SELECT max(id) AS id FROM events WHERE t
 function mergeCandidatesWhere(db: DatabaseSync, prs: readonly CandidatePr[], mergedCards: readonly number[], verdict: (verdict: string | null) => boolean, mergeable: readonly string[]): Candidate[] {
   const inFlight = reviewTasks(db).filter(task => LIVE_STATES.includes(task.state))
   const sentToUpdate = (pr: number, head: string): boolean => (db.prepare(MERGE_SENT_TO_UPDATE_ON_A_HEAD).get(pr, head) as { id: number | null }).id !== null
+  const everyMergedCard = mergedWithTheArchive(db, mergedCards)
   return inPrOrder(prs).flatMap((pr) => {
     const gated = pr.state === 'open' && pr.base === MAIN_BRANCH && pr.ci === 'green' && verdict(pr.verdict_on_head) && pr.mergeable !== null && mergeable.includes(pr.mergeable) && pr.draft === 0
-    if (!gated || pr.card_id === null || pr.head === null || unmergedDependenciesOf(db, mergedCards, pr.card_id).length > 0 || inFlight.some(task => onTheHead(task, pr)) || sentToUpdate(pr.pr, pr.head))
+    if (!gated || pr.card_id === null || pr.head === null || DEPENDENCY_WAIT.unmergedDependenciesAmong(db, everyMergedCard, pr.card_id).length > 0 || inFlight.some(task => onTheHead(task, pr)) || sentToUpdate(pr.pr, pr.head))
       return []
     return [withTheCardBody(db, { pr: pr.pr, card_id: pr.card_id, head: pr.head, body_sha: pr.body_sha })]
   })
@@ -340,7 +341,7 @@ export function aMergeCandidate(db: DatabaseSync, ts: string, rules: CandidateRu
 export function candidateRows(db: DatabaseSync, query: string, admits: Admits, mergedCards: readonly number[]): Candidate[] {
   const statement = db.prepare(query)
   statement.setAllowUnknownNamedParameters(true)
-  return (statement.all(mergedCardsBinding(mergedCards)) as unknown as Candidate[]).filter(admits)
+  return (statement.all(mergedCardsBinding(mergedWithTheArchive(db, mergedCards))) as unknown as Candidate[]).filter(admits)
 }
 
 export interface TaskRow {
