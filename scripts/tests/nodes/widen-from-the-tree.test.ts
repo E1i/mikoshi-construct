@@ -9,7 +9,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED, TOUCHES_FOLLOWED } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
@@ -241,6 +241,31 @@ describe('the answer node answers a refused generated twin itself', () => {
     expect(twin.files.get(FACTORY)).toBe('{"v":2}\n')
     expect(twin.commits()).toBe(1)
     expect(eventsOf(twin.run.made.db, CARD_ANSWERED).at(-1)).toMatchObject({ source: REGENERATED_TWIN, regenerated: [FACTORY] })
+  })
+
+  it('a context-warn stop naming a twin and a real outside path stops for the agent widening only the real path', async () => {
+    const twin = twinBench([], [TOUCHED, FOREIGN, FACTORY], { [FACTORY]: '{"v":1}\n' }, { [FACTORY]: '{"v":"hand"}\n' }, () => '{"v":2}\n', sha('b'), contextWarnAsking(`the touches do not cover ${FOREIGN} or ${FACTORY}; widen them`))
+
+    expect(await twinOutcome(twin)).toMatchObject({ kind: 'stopped', reason: QUESTION_AGENT })
+
+    const stops = stopsAfterTheFirst(twin.run.made)
+    expect(stops).toHaveLength(1)
+    expect(stops[0]).toMatchObject({ reason: QUESTION_AGENT, code: OUTSIDE_TOUCHES })
+    expect(stops[0]!.paths).toEqual([FOREIGN])
+    expect(stops[0]!.widen).toEqual([FOREIGN])
+    expect(twin.commits()).toBe(0)
+  })
+
+  it('a twin-only context-warn stop with no admitted scope to regenerate under is an owner stop, not an agent stop that loops', async () => {
+    const run = bench([TOUCHED, FACTORY], [contextWarnAsking(`the touches do not cover ${FACTORY}; widen them`)], { admitted: false })
+
+    expect(await run.executor.answer(leaseNext(run.made.db, pullRequests(run.made.db), run.made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1') as Lease)).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER })
+    run.made.tick()
+
+    const stops = stopsAfterTheFirst(run.made)
+    expect(stops).toHaveLength(1)
+    expect(stops[0]).toMatchObject({ reason: QUESTION_OWNER })
+    expect(stops[0]).not.toHaveProperty('widen')
   })
 })
 
