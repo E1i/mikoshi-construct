@@ -857,6 +857,7 @@
     "scripts/tests/contract/module-ownership-generated.test.ts",
     "scripts/tests/contract/modules-placed.test.ts",
     "scripts/tests/contract/one-writer-per-table.test.ts",
+    "scripts/tests/contract/overlaps-handoff-status.test.ts",
     "scripts/tests/contract/owner-commands-detector.test.ts",
     "scripts/tests/contract/owner-reads/board.test.ts",
     "scripts/tests/contract/owner-reads/bus-domain.test.ts",
