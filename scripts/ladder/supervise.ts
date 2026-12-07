@@ -5,6 +5,7 @@ import type { ClientAdapter } from '../ports/client/contract.js'
 import type { SpawnSessionParams } from '../ports/session.js'
 import type { StepExpect } from './expect-sample.js'
 import type { Expect } from './expect.js'
+import type { SessionEnding } from './ladder-fall.js'
 import type { MatrixLookup } from './matrix.js'
 import type { Sketch } from './sketch.js'
 import { spawn } from 'node:child_process'
@@ -77,13 +78,37 @@ export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnS
   }
 }
 
-function reportTextOf(reportPath: string): string {
+function stderrTextOf(stderrPath: string): string {
   try {
-    return readFileSync(reportPath, 'utf8')
+    return readFileSync(stderrPath, 'utf8')
   }
   catch {
     return ''
   }
+}
+
+function finalResultOf(client: ClientAdapter, reportPath: string): string {
+  try {
+    return client.reading({ session: '', cwd: '', stdoutPath: reportPath, stderrPath: null, exitCode: null }).failure ?? ''
+  }
+  catch {
+    return ''
+  }
+}
+
+export type FallSessionPaths = Pick<PreparedTask, 'reportPath' | 'stderrPath'>
+
+export function sessionEndingOf(client: ClientAdapter, task: FallSessionPaths): SessionEnding {
+  return { result: finalResultOf(client, task.reportPath), stderr: stderrTextOf(task.stderrPath) }
+}
+
+export type FallRecorder = (card: number, kind: FallKind, session: string) => void
+
+export function recordLadderStop(client: ClientAdapter, task: FallSessionPaths & { card: { id: number }, sessionId: string }, status: string, record: FallRecorder): boolean {
+  const fell = ladderStopIsCardFall(status, sessionEndingOf(client, task))
+  if (fell)
+    record(task.card.id, 'ladder-not-done', task.sessionId)
+  return fell
 }
 
 export const FALL_ACTOR_PREFIX = 'worker:ladder:'
@@ -259,8 +284,7 @@ async function launchTask(client: ClientAdapter, ctx: TaskContext, task: Prepare
     actual: ladder.actual,
   })
 
-  if (ladderStopIsCardFall(ladder.status, reportTextOf(task.reportPath)))
-    recordFall(task.card.id, 'ladder-not-done', task.sessionId)
+  recordLadderStop(client, task, ladder.status, recordFall)
 
   const line = `${ladder.status === NO_LADDER_RUN ? NO_LADDER_RUN : `ladder ${ladder.status}`}${carryFailure}`
   const ok = code === 0 && ladder.status === 'done'
