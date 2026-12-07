@@ -82,10 +82,21 @@ export interface OwnerShellsPlace {
   env: NodeJS.ProcessEnv
 }
 
+export const ATTACH_WINDOW_MS = 30_000
+
+export type Schedule = (run: () => void, ms: number) => () => void
+
+export const unrefTimeout: Schedule = (run, ms) => {
+  const timer = setTimeout(run, ms)
+  timer.unref()
+  return () => clearTimeout(timer)
+}
+
 export class OwnerShells implements ShellPort {
   private readonly shells = new Map<string, Pty>()
+  private readonly unattached = new Map<string, () => void>()
 
-  constructor(private readonly place: OwnerShellsPlace, private readonly load: PtyLoader = loadNodePty, private readonly newId: () => string = randomUUID) {}
+  constructor(private readonly place: OwnerShellsPlace, private readonly load: PtyLoader = loadNodePty, private readonly newId: () => string = randomUUID, private readonly schedule: Schedule = unrefTimeout) {}
 
   async open(): Promise<ShellOpening> {
     const pty = await this.load()
@@ -95,18 +106,22 @@ export class OwnerShells implements ShellPort {
     const id = this.newId()
     const opened = pty.spawn(shell.file, shell.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: this.place.folder, env: this.place.env })
     this.shells.set(id, opened)
-    opened.onExit(() => this.shells.delete(id))
+    this.unattached.set(id, this.schedule(() => this.forget(id), ATTACH_WINDOW_MS))
+    opened.onExit(() => this.drop(id))
     return { status: 'opened', id }
   }
 
   opened(id: string): boolean {
-    return this.shells.has(id)
+    return this.unattached.has(id)
   }
 
   attach(id: string, socket: ShellSocket): void {
     const shell = this.shells.get(id)
-    if (shell === undefined)
+    const expiry = this.unattached.get(id)
+    if (shell === undefined || expiry === undefined)
       return socket.close()
+    expiry()
+    this.unattached.delete(id)
     const output = shell.onData(data => socket.send(data))
     const exit = shell.onExit(() => socket.close())
     socket.on('message', data => this.input(shell, String(data)))
@@ -116,6 +131,18 @@ export class OwnerShells implements ShellPort {
       this.shells.delete(id)
       shell.kill()
     })
+  }
+
+  private drop(id: string): Pty | undefined {
+    this.unattached.get(id)?.()
+    this.unattached.delete(id)
+    const shell = this.shells.get(id)
+    this.shells.delete(id)
+    return shell
+  }
+
+  private forget(id: string): void {
+    this.drop(id)?.kill()
   }
 
   private input(shell: Pty, message: string): void {

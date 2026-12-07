@@ -2,7 +2,7 @@ import type { Pty, PtyModule, PtySpawnOptions, ShellSocket } from '../../src/com
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FIRST_SIZE, loadNodePty, NODE_PTY, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME } from '../../src/commands/board/pty.js'
+import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME } from '../../src/commands/board/pty.js'
 import { PLAIN_LORE } from '../../src/ui/lore.js'
 
 const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
@@ -201,5 +201,62 @@ describe('a socket attached to an opened shell carries its bytes both ways', () 
     const socket = new FakeSocket()
     shells.attach('missing', socket)
     expect(socket.closed).toBe(true)
+  })
+})
+
+function scheduler() {
+  const pending: { run: () => void, ms: number, cancelled: boolean }[] = []
+  const schedule = (run: () => void, ms: number) => {
+    const entry = { run, ms, cancelled: false }
+    pending.push(entry)
+    return () => {
+      entry.cancelled = true
+    }
+  }
+  const elapse = () => pending.filter(entry => !entry.cancelled).forEach(entry => entry.run())
+  return { pending, schedule, elapse }
+}
+
+describe('a shell no socket attaches to does not outlive its attach window', () => {
+  it('kills and forgets a shell whose socket never attaches within the window', async () => {
+    const { module, spawned } = spawning()
+    const clock = scheduler()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID, clock.schedule)
+    await shells.open()
+    expect(clock.pending.map(entry => entry.ms)).toEqual([ATTACH_WINDOW_MS])
+    clock.elapse()
+    expect(spawned[0].pty.killed).toBe(true)
+    expect(shells.opened(SHELL_ID)).toBe(false)
+    const late = new FakeSocket()
+    shells.attach(SHELL_ID, late)
+    expect(late.closed).toBe(true)
+  })
+
+  it('keeps an attached shell past the window and admits no second socket to it', async () => {
+    const { module, spawned } = spawning()
+    const clock = scheduler()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID, clock.schedule)
+    await shells.open()
+    const socket = new FakeSocket()
+    shells.attach(SHELL_ID, socket)
+    clock.elapse()
+    expect(spawned[0].pty.killed).toBe(false)
+    expect(shells.opened(SHELL_ID)).toBe(false)
+    const second = new FakeSocket()
+    shells.attach(SHELL_ID, second)
+    expect(second.closed).toBe(true)
+    spawned[0].pty.emit('$ ')
+    expect(socket.sent).toEqual(['$ '])
+  })
+
+  it('cancels the window of a shell that exits before a socket attaches', async () => {
+    const { module, spawned } = spawning()
+    const clock = scheduler()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID, clock.schedule)
+    await shells.open()
+    spawned[0].pty.exit()
+    expect(clock.pending[0]!.cancelled).toBe(true)
+    expect(shells.opened(SHELL_ID)).toBe(false)
+    expect(spawned[0].pty.killed).toBe(false)
   })
 })
