@@ -5517,9 +5517,7 @@
     "ci-reading": {},
     "generated-files": {},
     "git": {},
-    "handoff-status": {
-      "src/commands/doctor/factory.ts": 2
-    },
+    "handoff-status": {},
     "layers": {},
     "live-session": {
       "scripts/core/machine-sessions.ts": 1,

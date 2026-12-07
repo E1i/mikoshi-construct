@@ -54,7 +54,6 @@ const SITES_OF_THE_RECONNAISSANCE: Record<string, readonly string[]> = {
     'scripts/core/inbox.ts',
     'scripts/core/bus-path.ts',
   ],
-  'handoff-status': ['src/commands/doctor/factory.ts'],
 }
 
 let generatedFactory: FactoryWithLaws | undefined

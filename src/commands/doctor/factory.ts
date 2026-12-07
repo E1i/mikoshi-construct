@@ -3,6 +3,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { agentLabel, BUS_DIR, BUS_FILE, busPathOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, repoHome, repoIdOf } from '../../../scripts/core/bus-path.js'
 import { handoffDirOf } from '../../../scripts/core/handoff-dir.js'
+import { statusOf } from '../../../scripts/core/handoff-status.js'
 import { constructCommand, pnpmCommand } from '../../../scripts/core/owner-commands.js'
 import { inForceInProjection } from '../../../scripts/policy/decisions/decisions.js'
 import { namesQueueLive } from '../../../scripts/policy/live-decision.js'
@@ -50,7 +51,6 @@ const LOCAL_SETTINGS = '.claude/settings.local.json'
 const WIDENING_PERMISSIONS = ['allow', 'additionalDirectories', 'defaultMode'] as const
 const WINDOW_HANDOFF = 'miko.md'
 const HANDOFF_VARIABLE = 'CONSTRUCT_HANDOFF'
-const STATUS_LINE = /^STATUS:\s*(CONTINUE|OWNER|DONE|STOP)\b/
 const CONTINUE = 'CONTINUE'
 const PNPM_STORE_LINE = '.pnpm-store/'
 const PNPM_PIN = /^pnpm@(\d+\.\d+\.\d+)/
@@ -349,8 +349,7 @@ function windowHandoffOf(situation: FactorySituation, root: string): string {
 }
 
 function lastStatus(handoff: string): string | null {
-  const text = new FileReadings(path.dirname(handoff)).read(path.basename(handoff)) ?? ''
-  return text.split(/\r?\n/).flatMap(line => STATUS_LINE.exec(line)?.[1] ?? []).at(-1) ?? null
+  return statusOf(new FileReadings(path.dirname(handoff)).read(path.basename(handoff)) ?? '')
 }
 
 function writeContinueCommand(root: string, handoff: string): string {
