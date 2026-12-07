@@ -216,24 +216,17 @@ const doctor = withKnownFlags(defineCommand({
 }), ROOT_META)
 
 const CLEAR_SCREEN = '\u001B[2J\u001B[3J\u001B[H'
-const HIGHEST_PORT = 65535
-
 interface TerminalArgs { plain: boolean, johnny: boolean, json: boolean, every: string | undefined, prs: string | undefined, terminal: string }
 
 async function serveBoardTerminal(args: TerminalArgs, refuse: (message: string) => void): Promise<void> {
   const screen = ui(args)
-  const port = Number(args.terminal)
-  if (args.json || args.every !== undefined || args.prs !== undefined)
-    return refuse(screen.lore.boardTerminal.alone)
-  if (!(Number.isInteger(port) && port >= 0 && port <= HIGHEST_PORT))
-    return refuse(screen.lore.boardTerminal.portInvalid)
-  const failed = reported(screen, () => refuseWithoutOwnerIdentity(constructCommand('board', '--terminal'), invokerOf(process.env, null)))
-  if (failed !== 0) {
-    process.exitCode = failed
-    return
-  }
   try {
-    printBoardTerminal(screen, await startBoardTerminal(path.join(homedir(), OWNER_CHANNEL_HOME), port, inAWindowOrCardSession(env => invokerOf(env, null))))
+    const opening = await startBoardTerminal({ json: args.json, every: args.every, prs: args.prs, port: args.terminal }, process.env, path.join(homedir(), OWNER_CHANNEL_HOME), inAWindowOrCardSession(env => invokerOf(env, null)))
+    if (opening.status === 'started')
+      return printBoardTerminal(screen, opening.server)
+    if (opening.refusal === 'session')
+      refuseWithoutOwnerIdentity(constructCommand('board', '--terminal'), invokerOf(process.env, null))
+    refuse(opening.refusal === 'alone' ? screen.lore.boardTerminal.alone : screen.lore.boardTerminal.portInvalid)
   }
   catch (error) {
     flatlineFor(screen, error)

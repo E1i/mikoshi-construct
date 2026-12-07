@@ -2,7 +2,7 @@ import type { IncomingHttpHeaders, IncomingMessage, Server, ServerResponse } fro
 import type { AddressInfo } from 'node:net'
 import { Buffer } from 'node:buffer'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import path from 'node:path'
 
@@ -14,6 +14,7 @@ export const BEARER = 'Bearer '
 const TOKEN_BYTES = 32
 const OWNER_ONLY_FILE = 0o600
 const OWNER_ONLY_DIRECTORY = 0o700
+const HIGHEST_PORT = 65535
 
 export const TERMINAL_STATUS = { admitted: 200, unauthorized: 401, forbidden: 403, notFound: 404, methodNotAllowed: 405, noShell: 501 }
 
@@ -71,6 +72,7 @@ export function ownerTokenOf(ownerDirectory: string): string {
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST')
       throw error
   }
+  chmodSync(file, OWNER_ONLY_FILE)
   return readFileSync(file, 'utf8').trim()
 }
 
@@ -127,4 +129,31 @@ export async function startTerminalServer(options: TerminalServerOptions): Promi
     tokenFile: path.join(options.ownerDirectory, OWNER_TOKEN_FILE),
     close: () => new Promise<void>((resolve, reject) => server.close(error => error === undefined ? resolve() : reject(error))),
   }
+}
+
+export interface TerminalAsk {
+  json: boolean
+  every: string | undefined
+  prs: string | undefined
+  port: string
+}
+
+export type TerminalRefusal = 'alone' | 'port' | 'session'
+
+export type TerminalOpening = { status: 'refused', refusal: TerminalRefusal } | { status: 'started', server: TerminalServer }
+
+export function terminalRefusal(ask: TerminalAsk, env: NodeJS.ProcessEnv, inSession: SessionMarks): TerminalRefusal | null {
+  if (ask.json || ask.every !== undefined || ask.prs !== undefined)
+    return 'alone'
+  const port = Number(ask.port)
+  if (!(Number.isInteger(port) && port >= 0 && port <= HIGHEST_PORT))
+    return 'port'
+  return inSession(env) ? 'session' : null
+}
+
+export async function openOwnerTerminal(ask: TerminalAsk, env: NodeJS.ProcessEnv, options: Omit<TerminalServerOptions, 'port'>): Promise<TerminalOpening> {
+  const refusal = terminalRefusal(ask, env, options.inSession)
+  if (refusal !== null)
+    return { status: 'refused', refusal }
+  return { status: 'started', server: await startTerminalServer({ ...options, port: Number(ask.port) }) }
 }

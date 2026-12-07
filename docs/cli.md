@@ -2035,7 +2035,9 @@ on `127.0.0.1` only, and runs until you stop it with Ctrl-C. It refuses to start
 session, and refuses with `403` any request that carries a window or card session's marks (the headers
 `construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`). It admits a request only with
 `Authorization: Bearer <token>`, the token in `~/.construct-owner/board-terminal.token`, which the first
-start writes for you alone (mode `0600`) and every later start reads; any other request is answered
+start writes for you alone (mode `0600`) and every later start reads, setting a looser file back to
+`0600` (the directory `~/.construct-owner` keeps the mode it had); an empty token file admits nobody,
+and any other request is answered
 `401`. A shell is asked for only by an admitted `POST /shell`, so the server costs nothing until then and
 stays outside the board's own read and render loop. This build carries no terminal yet: `POST /shell`
 answers `501` with `{"shell":"absent"}` and starts nothing.

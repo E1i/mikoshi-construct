@@ -1,12 +1,12 @@
 import type { ShellOpening, ShellPort, TerminalServer } from '../../src/commands/board/server.js'
 import { Buffer } from 'node:buffer'
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { invokerOf } from '../../scripts/owner/channel.js'
-import { inAWindowOrCardSession, NO_SHELL, OWNER_TOKEN_FILE, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS } from '../../src/commands/board/server.js'
+import { admitsOwner, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_TOKEN_FILE, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, terminalRefusal } from '../../src/commands/board/server.js'
 
 const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 
@@ -133,5 +133,63 @@ describe('the board terminal server', () => {
     const server = await started(NO_SHELL)
     const reply = await send(server, 'POST', SHELL_PATH, asOwner(server))
     expect(reply).toEqual({ status: TERMINAL_STATUS.noShell, body: { shell: 'absent' } })
+  })
+
+  it('starts against an owner directory that already exists with a looser token file, sets the file back to 0600 and keeps its token', async () => {
+    const directory = ownerDirectory()
+    mkdirSync(directory, { recursive: true, mode: 0o755 })
+    const file = path.join(directory, OWNER_TOKEN_FILE)
+    writeFileSync(file, 'a'.repeat(64), { mode: 0o644 })
+    const server = await started(countingShell(), directory)
+    expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(statSync(directory).mode & 0o777).toBe(0o755)
+    expect((await send(server, 'POST', SHELL_PATH, { authorization: `Bearer ${'a'.repeat(64)}` })).status).toBe(TERMINAL_STATUS.admitted)
+  })
+
+  it('admits nobody on an empty token file, not even a bearer with nothing after it', async () => {
+    const directory = ownerDirectory()
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(path.join(directory, OWNER_TOKEN_FILE), '\n')
+    const shell = countingShell()
+    const server = await started(shell, directory)
+    expect((await send(server, 'POST', SHELL_PATH, { authorization: 'Bearer ' })).status).toBe(TERMINAL_STATUS.unauthorized)
+    expect((await send(server, 'POST', SHELL_PATH, { authorization: 'Bearer' })).status).toBe(TERMINAL_STATUS.unauthorized)
+    expect(shell.asked()).toBe(0)
+    expect(admitsOwner({ authorization: 'Bearer ' }, '')).toBe(false)
+    expect(admitsOwner({ authorization: 'Bearer x' }, 'x')).toBe(true)
+  })
+})
+
+describe('starting the board terminal', () => {
+  const ask = { json: false, every: undefined, prs: undefined, port: '0' }
+
+  it('refuses to start in a window or card session and starts no server', async () => {
+    for (const env of [{ CONSTRUCT_CARD: '2664' }, { MIKO_WINDOW: '1' }, { MIKO_WINDOW: 'tab' }, { MIKO_LOOP_PID: '4242' }]) {
+      const directory = ownerDirectory()
+      const opening = await openOwnerTerminal(ask, env, { ownerDirectory: directory, shell: NO_SHELL, inSession: IN_SESSION })
+      expect(opening, JSON.stringify(env)).toEqual({ status: 'refused', refusal: 'session' })
+      expect(existsSync(directory)).toBe(false)
+    }
+  })
+
+  it('starts in the owner shell, on the port asked for', async () => {
+    const opening = await openOwnerTerminal(ask, {}, { ownerDirectory: ownerDirectory(), shell: NO_SHELL, inSession: IN_SESSION })
+    expect(opening.status).toBe('started')
+    if (opening.status === 'started')
+      opened.push(opening.server)
+  })
+
+  it('refuses --json, --every and --prs beside --terminal, before anything else', () => {
+    expect(terminalRefusal({ ...ask, json: true }, {}, IN_SESSION)).toBe('alone')
+    expect(terminalRefusal({ ...ask, every: '5' }, {}, IN_SESSION)).toBe('alone')
+    expect(terminalRefusal({ ...ask, prs: 'prs.json' }, {}, IN_SESSION)).toBe('alone')
+    expect(terminalRefusal({ ...ask, prs: 'prs.json' }, { CONSTRUCT_CARD: '2664' }, IN_SESSION)).toBe('alone')
+  })
+
+  it('takes a whole port from 0 to 65535 and refuses any other', () => {
+    for (const port of ['-1', '65536', '1.5', 'x', '80a'])
+      expect(terminalRefusal({ ...ask, port }, {}, IN_SESSION), port).toBe('port')
+    for (const port of ['', '0', '1', '65535'])
+      expect(terminalRefusal({ ...ask, port }, {}, IN_SESSION), port).toBeNull()
   })
 })
