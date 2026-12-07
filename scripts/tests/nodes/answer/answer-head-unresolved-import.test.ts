@@ -78,6 +78,41 @@ describe('answer head imports resolve before the push', () => {
     expect(question).not.toContain('fixture.js')
   })
 
+  const realImport = 'import { real } from \'./real-gone.js\''
+  const fixtureLine = 'const after = `import \'./fixture.js\'`'
+
+  const readingStaysInStep = [
+    {
+      name: 'an escaped quote inside a string',
+      lines: ['const said = \'it\\\'s import { y } from "./fixture.js"\''],
+    },
+    {
+      name: 'an escaped backtick inside a template',
+      lines: ['const tick = `a \\` import \'./fixture.js\' \\` end`'],
+    },
+    {
+      name: 'a regex literal holding a backtick after punctuation',
+      lines: ['const quote = /`/', fixtureLine],
+    },
+    {
+      name: 'a regex literal holding quotes after a keyword',
+      lines: ['function quoted(x: string) {', '  return /`\'/.test(x)', '}', fixtureLine],
+    },
+    {
+      name: 'a placeholder followed by more template text holding an import-like line',
+      lines: ['const x = 1', `const shown = \`head \${x} tail`, 'import { y } from \'./fixture.js\'', '`'],
+    },
+  ]
+
+  for (const { name, lines } of readingStaysInStep) {
+    it(`${name} does not desynchronise the reading of the imports after it`, () => {
+      const tree = treeOf({ 'a/changed.ts': `${[...lines, realImport, 'export { real }'].join('\n')}\n` })
+      const question = unresolvedImportQuestion(tree, ['a/changed.ts'])
+      expect(question).toContain('a/real-gone.js')
+      expect(question).not.toContain('fixture.js')
+    })
+  }
+
   it('an extensionless import of a directory without an index file is named', () => {
     const tree = treeOf({
       'a/changed.ts': `import { bare } from './bare'\n`,
