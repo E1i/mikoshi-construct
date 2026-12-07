@@ -3128,10 +3128,7 @@
             "witness": "Z4-live-session-wait-lifted"
           },
           "close": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "intake": {
             "witness": "Z4-intake-wait-record"
@@ -3143,34 +3140,22 @@
             ]
           },
           "merge": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "netwatch": {
             "notApplicable": "netwatch opens no wait: a retry-after is a netwatch.skipped event carrying its until, and the clock lifts it"
           },
           "restart": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "review": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "supervisor": {
             "notApplicable": "StalledSessions opens no wait: it raises session.stalled, queues a dead session's task again or ends a review session"
           },
           "update": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           },
           "window": {
             "gap": [
@@ -3179,10 +3164,7 @@
             ]
           },
           "witness": {
-            "gap": [
-              1740,
-              1823
-            ]
+            "witness": "Z4-node-wait-recorded-and-lifted"
           }
         },
         "text": "every \"waits\" has a wait record and the one who lifts it"
@@ -3190,14 +3172,10 @@
       "Z5": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "close": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "intake": {
             "notApplicable": "intake launches nothing; it admits a card the launch node later starts"
@@ -3206,38 +3184,28 @@
             "witness": "Z5-every-launch-writes-its-event"
           },
           "merge": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "netwatch": {
             "notApplicable": "netwatch launches nothing"
           },
           "restart": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "review": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "supervisor": {
             "notApplicable": "StalledSessions launches nothing"
           },
           "update": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           },
           "window": {
             "notApplicable": "miko:watch launches nothing; a card the window starts is launched by the launch node, which writes the event"
           },
           "witness": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z5-every-launch-writes-its-event"
           }
         },
         "text": "every launch writes its own event"
@@ -4419,6 +4387,7 @@
           "scripts/ports/host-thermal.ts",
           "scripts/ports/host/macos-thermal.ts",
           "scripts/contract/contours.ts",
+          "scripts/ports/bus-process-flags.ts",
           "scripts/ports/bus-shapes.ts",
           "scripts/ports/card-grants.ts",
           "scripts/ports/ci-reading.ts",
@@ -6394,6 +6363,20 @@
       }
     },
     "modules": {
+      "scripts/ports/bus-process-flags.ts": {
+        "constants": [
+          "GENERATION_VARIABLE",
+          "INSTANCE_VARIABLE",
+          "LIVE_FLAG",
+          "SWITCH_FLAG",
+          "UNHANDED"
+        ],
+        "functions": {},
+        "language": "factory",
+        "reexports": [],
+        "technologyWords": [],
+        "types": {}
+      },
       "scripts/ports/bus-read.ts": {
         "constants": [
           "ANY",

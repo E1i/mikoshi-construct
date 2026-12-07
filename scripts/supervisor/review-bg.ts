@@ -9,9 +9,9 @@ import { openBus } from '../core/db.js'
 import { nodeProcess } from '../core/node.js'
 import { shadowReading } from '../core/report.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
-import { printBg, psList, startDetached, thisBus } from './bg.js'
+import { printBg, psList, thisBus } from './bg.js'
 import { busProjections, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch } from './composition.js'
-import { recordedWorker } from './recorded-worker.js'
+import { recordedWorker, recordingStart } from './recorded-worker.js'
 
 export function busShadowProblems(busPath: string): string[] {
   if (!existsSync(busPath))
@@ -34,7 +34,7 @@ export function startReviewWorker(launch: DetachedLaunch, busDir: string, env: N
     : undefined
   if (held !== undefined)
     return { stdout: [], stderr: [`${launch.prefix}${launch.script} is already running as pid ${held.pid} (${held.args}); nothing started`], exitCode: 1, alreadyRunning: held }
-  return startDetached(launch, busDir, env, processes)
+  return recordingStart()(launch, busDir, env, processes)
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -1,7 +1,8 @@
-import type { BusEvent } from '../core/db.js'
 import type { WindowShard } from '../policy/shards.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import type { GhCaller } from '../ports/gh.js'
 import type { BgResult, ProcessList, RunningProcess } from './bg.js'
+import type { SupervisorBus } from './composition.js'
 import type { BusWorker, FactoryMode } from './workers.js'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -12,7 +13,6 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus, remoteUrlOf, repoSlugOfUrl } from '../core/bus-path.js'
-import { appendEvent, openBus } from '../core/db.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
 import { ghostProtocolWord, MODE_FLAG, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
 import { consumeOwnerWord, ownerChannelOfBus, USED_WORD } from '../owner/channel.js'
@@ -22,7 +22,7 @@ import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { activeWindowShards, DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
 import { ghPort, readGhJson, recordedAccount } from '../ports/gh.js'
 import { installedPackage, instancesOf, printBg, provenOnBus, psList } from './bg.js'
-import { DECISION_EVENT_READS } from './composition.js'
+import { DECISION_EVENT_READS, SUPERVISOR_BUS } from './composition.js'
 import { startBus, SUPERVISOR_LAUNCH } from './supervisor.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
 
@@ -509,8 +509,8 @@ function systemLaunchctl(args: string[]): LaunchctlRun {
   return { status: run.status ?? 1, stderr: `${run.stderr ?? ''}${run.error?.message ?? ''}` }
 }
 
-function withBus<T>(busDb: string, read: (db: ReturnType<typeof openBus>) => T): T {
-  const db = openBus(busDb)
+function withBus<T>(busDb: string, read: (db: ReturnType<SupervisorBus['openBus']>) => T): T {
+  const db = SUPERVISOR_BUS.openBus(busDb)
   try {
     return read(db)
   }
@@ -541,7 +541,7 @@ async function main(): Promise<void> {
       channel: ownerChannelOfBus(os.homedir(), busDb),
       now: () => new Date(),
       uuid: randomUUID,
-      record: event => withBus(busDb, db => appendEvent(db, event)),
+      record: event => withBus(busDb, db => SUPERVISOR_BUS.appendEvent(db, event)),
       activeWindows: now => withBus(busDb, db => activeWindowShards(db, now)),
       addDecision: busDecisionsAdder(busDb, () => new Date()),
       decisionsText: busDecisionsText(busDb),

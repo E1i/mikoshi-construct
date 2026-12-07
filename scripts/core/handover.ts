@@ -3,16 +3,16 @@ import type { Handover } from './executor-holds.js'
 import type { HeldLease, HolderStart, Lease, LeaseOrder, PullHead } from './lease.js'
 import type { ChildEnd, ChildStart, InstanceOf, ProcessIdentity, WorkerIdentity } from './node.js'
 import type { StoredEvent } from './stored.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
 import { appendEvent } from './db.js'
 import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from './events.js'
 import { CARD_TREE_KINDS, INLINE_QUEUES } from './executor-holds.js'
 import { leaseNext, releaseHeld, sameStart } from './lease.js'
 import { payloadOf } from './stored.js'
 
+export { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
+
 export const RETIRED_UNSTARTED = 'retired_unstarted'
-export const INSTANCE_VARIABLE = 'BUS_INSTANCE'
-export const GENERATION_VARIABLE = 'BUS_GENERATION'
-export const UNHANDED = 'unhanded'
 
 type LeasedQueue = Parameters<typeof leaseNext>[3]
 
