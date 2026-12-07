@@ -12,13 +12,15 @@ import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { queueTask, supersedeTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
+import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { mergeDecidedPastRoundLimit, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { answerParts, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { DEAD_END } from '../../supervisor/dead-ends.js'
-import { runRequest, WindowRequests } from '../../window/window-requests.js'
+import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { sha } from '../bus/github-fake.js'
 import { mergeBench, spendReviewRounds } from '../bus/merge-bench.js'
 
@@ -50,6 +52,8 @@ afterEach(() => {
 })
 
 const ADMISSION = 'owner-answer-moves'
+const CARDLESS_REQUEST = 17029654
+const LOCK_WORDS = 'keep the lock and restart the bus'
 const CARD_LINE = `#${CARD} a-card [implement/construct/S/cheap/auto] · depends — · blocks —`
 
 function emptyRoom(): Room {
@@ -100,6 +104,17 @@ function mergeWait(at: Room): string {
   return wait
 }
 
+function cardlessWait(at: Room, need: 'decision' | 'command'): string {
+  const asked = need === 'command' ? { command: 'rm .construct/bus.lock' } : { request: CARDLESS_REQUEST }
+  const wait = openBusWait(at.bench.db, cardReadsOfTheBus(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'policy', { need, text: 'the bus asks the owner a question bound to no card', ...asked, lift: { on: ['owner-answer'] } })
+  reduce(at.bench.db, 'pending', busProjections())
+  return wait
+}
+
+function decisionsInForce(at: Room): { cards: readonly number[], text: string }[] {
+  return decisionsInForceAt(at.bench.db, at.bench.clock.now()).map(({ cards, text }) => ({ cards, text }))
+}
+
 function sessionRuns(at: Room): void {
   expect(supersedeTask(at.bench.db, at.bench.clock.now().toISOString(), { queue: 'launch', cardId: CARD, generation: ADMISSION })).toBe(true)
   appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:owner-answer-moves`, payload: { session: 'card-session', worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' }, legacy: false })
@@ -127,6 +142,13 @@ function lastRequest(at: Room): number {
 function ownerAnswers(at: Room, wait: string, answer: string): { kind: string, detail: string } {
   sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
   expect(runRequest(['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  reduce(at.bench.db, 'pending', busProjections())
+  return outcome!
+}
+
+function ownerAnswerCommand(at: Room, wait: string, answer: string): { kind: string, detail: string } {
+  expect(runOwnerAnswer([wait, answer], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow)).toBe(0)
   const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', busProjections())
   return outcome!
@@ -323,5 +345,30 @@ describe('an owner answer naming no node action raises no dead end where the car
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(eventIds(at, OWNER_WAIT_CLOSED)).toHaveLength(1)
     expect(eventIds(at, BOARD_ALARM), outcome.detail).toEqual([])
+  })
+})
+
+describe('an owner answer closing a wait bound to no card writes a general decision', () => {
+  it.each(['decision', 'command'] as const)('an owner answer closing a %s wait with no card writes the owner words as a general decision in force', (need) => {
+    const at = emptyRoom()
+    const wait = cardlessWait(at, need)
+
+    const outcome = ownerAnswerCommand(at, wait, LOCK_WORDS)
+
+    expect(outcome.kind, outcome.detail).toBe('done')
+    expect(outcome.detail).toContain(`closed ${wait}: ${LOCK_WORDS}; written as a general decision`)
+    expect(decisionsInForce(at)).toEqual([{ cards: [], text: expect.stringContaining(LOCK_WORDS) }])
+  })
+
+  it('a second owner answer with the same words on another cardless wait writes no duplicate decision', () => {
+    const at = emptyRoom()
+    expect(ownerAnswerCommand(at, cardlessWait(at, 'decision'), LOCK_WORDS).kind).toBe('done')
+    const second = cardlessWait(at, 'decision')
+
+    const outcome = ownerAnswerCommand(at, second, LOCK_WORDS)
+
+    expect(outcome.kind, outcome.detail).toBe('done')
+    expect(outcome.detail).toMatch(new RegExp(`closed ${second}: .*a general decision with these words is in force already as D-\\d+`))
+    expect(decisionsInForce(at)).toHaveLength(1)
   })
 })
