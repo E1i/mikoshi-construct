@@ -164,8 +164,8 @@ export class WaitLifts {
   }
 
   private holds(ts: string): string[] {
-    return liftableHoldsOn(this.parts.holds).flatMap((hold) => {
-      const answer = this.liftOf({ event: hold.event, id: `hold ${hold.event}`, card: hold.card, pr: null, lift: hold.lift })
+    return liftableHoldsOn(this.parts.holds, this.clock()).flatMap((hold) => {
+      const answer = hold.ended === undefined ? this.liftOf({ event: hold.event, id: `hold ${hold.event}`, card: hold.card, pr: null, lift: hold.lift ?? null }) : `lifted: its end time ${hold.ended} has passed`
       if (answer === null)
         return []
       const after = `lift-${hold.event}`

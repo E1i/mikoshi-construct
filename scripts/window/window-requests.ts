@@ -23,6 +23,7 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
 import { heldCardIn, RequestContext } from './requests/context.js'
+import { holdEndOf } from './requests/hold.js'
 import { dispatchRequest } from './requests/index.js'
 import { ANSWER_SOURCE, appendEvent, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, inTransaction, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openBus, openOwnerWait, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, storedByKey, WINDOW_REQUEST } from './requests/reach.js'
 import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, liveTaskOf, OWNER_ANSWER_USAGE, PLAN_OPS, REQUEST_KINDS, text } from './requests/request.js'
@@ -38,7 +39,7 @@ const PLAN_FLAGS = ['op', 'plan', 'title', 'goal', 'file', 'gate', 'card'] as co
 const DECISION_FLAGS: ReadonlyMap<string, string> = new Map([['--card', 'cards'], ['--supersedes', 'supersedes'], ['--until', 'until'], ['--from', 'from']])
 export const REQUEST_RULE = 'window_request'
 export const PREFIX = '[bus:request] '
-export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] | owner.wait.close --id Q<N> --answer <answer> [--from ${ANSWER_SOURCE}] | owner.wait.close --id Q<N> --from ${ANSWER_SOURCE} | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--until <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>" | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | ${DELIVERED_KIND} --card <N> --pr <merged PR that delivered it> --reason <text> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()}`
+export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] | owner.wait.close --id Q<N> --answer <answer> [--from ${ANSWER_SOURCE}] | owner.wait.close --id Q<N> --from ${ANSWER_SOURCE} | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--until <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>" | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] [--until <ISO time with its zone>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | ${DELIVERED_KIND} --card <N> --pr <merged PR that delivered it> --reason <text> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()}`
 
 const BY_HAND = 'by-hand'
 const HELP_FLAGS = ['--help', '-h']
@@ -268,9 +269,10 @@ export function requestOf(argv: readonly string[]): RequestPayload | null {
     const card = cardIdOf(flag(argv, '--card'))
     const reason = flag(argv, '--reason')
     const untilMerged = kind === 'hold' ? cardIdOf(flag(argv, '--until-merged')) : null
-    if (card === null || (kind === 'hold' && reason === undefined))
+    const until = kind === 'hold' ? flag(argv, '--until') : undefined
+    if (card === null || (kind === 'hold' && reason === undefined) || (until !== undefined && holdEndOf(until) === null))
       return null
-    return { kind, card, ...(reason === undefined ? {} : { reason }), ...(untilMerged === null ? {} : { untilMerged }) }
+    return { kind, card, ...(reason === undefined ? {} : { reason }), ...(untilMerged === null ? {} : { untilMerged }), ...(until === undefined ? {} : { until: holdEndOf(until)! }) }
   }
   if (kind === DELIVERED_KIND) {
     const [card, pr, reason] = [cardIdOf(flag(argv, '--card')), prOf(Number(flag(argv, '--pr'))), flag(argv, '--reason')]

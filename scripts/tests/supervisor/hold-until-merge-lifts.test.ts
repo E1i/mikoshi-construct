@@ -27,7 +27,7 @@ function cardHoldOf(db: DatabaseSync, card: number): string | null {
 }
 
 function liftableHolds(db: DatabaseSync): ReturnType<typeof liftableHoldsOn> {
-  return liftableHoldsOn(cardBusOfTheBus(db))
+  return liftableHoldsOn(cardBusOfTheBus(db), new Date(TS))
 }
 
 afterEach(() => {

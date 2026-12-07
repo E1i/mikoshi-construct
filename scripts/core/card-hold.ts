@@ -226,26 +226,49 @@ export function releaseHoldAndQueueAgainOn(bus: HoldBus, ts: string, cardId: num
 export interface LiftableHold {
   event: number
   card: number
-  lift: WaitLift
+  lift?: WaitLift
+  ended?: string
 }
 
-export function heldLiftOf(until: number | null): { lift?: WaitLift } {
-  return until === null ? {} : { lift: untilMergedLift(until) }
+const ISO_TIME_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/
+
+export function holdEndOf(value: unknown): string | null {
+  if (typeof value !== 'string' || !ISO_TIME_WITH_ZONE.test(value))
+    return null
+  const at = Date.parse(value)
+  return Number.isFinite(at) ? new Date(at).toISOString() : null
+}
+
+export type HeldLift = Partial<WaitLift> & { until?: string }
+
+export function heldLiftOf(untilMerged: number | null, until: string | null = null): { lift?: HeldLift } {
+  const lift: HeldLift = { ...(untilMerged === null ? {} : untilMergedLift(untilMerged)), ...(until === null ? {} : { until }) }
+  return Object.keys(lift).length === 0 ? {} : { lift }
 }
 
 function declaredCardMergedLift(lift: unknown): WaitLift | null {
-  return isWaitLift(lift) && lift.on.includes('card-merged') && typeof lift.card === 'number' ? lift : null
+  if (!isWaitLift(lift) || !lift.on.includes('card-merged') || typeof lift.card !== 'number')
+    return null
+  return { on: lift.on, card: lift.card }
 }
 
-export function liftableHoldsOn(bus: HoldReads): LiftableHold[] {
+function endPassed(lift: unknown, now: Date): string | null {
+  const end = typeof lift === 'object' && lift !== null ? holdEndOf((lift as HeldLift).until) : null
+  return end !== null && Date.parse(end) <= now.getTime() ? end : null
+}
+
+export function liftableHoldsOn(bus: HoldReads, now: Date): LiftableHold[] {
   const latest = new Map<number, { id: number, type: string, data: Record<string, unknown> | null }>()
   for (const row of bus.events({ types: HOLD_EVENTS })) {
     if (row.card_id !== null)
       latest.set(row.card_id, { id: row.id, type: row.type, data: row.data })
   }
   return [...latest].flatMap(([card, row]) => {
-    const lift = row.type === CARD_HELD && (row.data?.takeover ?? null) === null ? declaredCardMergedLift(row.data?.lift) : null
-    return lift === null ? [] : [{ event: row.id, card, lift }]
+    if (row.type !== CARD_HELD || (row.data?.takeover ?? null) !== null)
+      return []
+    const lift = declaredCardMergedLift(row.data?.lift)
+    const ended = endPassed(row.data?.lift, now)
+    return lift === null && ended === null ? [] : [{ event: row.id, card, ...(lift === null ? {} : { lift }), ...(ended === null ? {} : { ended }) }]
   })
 }
 
