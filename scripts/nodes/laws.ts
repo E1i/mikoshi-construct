@@ -98,7 +98,7 @@ const NETWATCH: Record<LawId, LawCell> = {
 
 const WINDOW: Record<LawId, LawCell> = {
   Z1: { notApplicable: 'miko:watch starts no session and no child process; it reads the bus and writes its own cursor' },
-  Z2: gap(LAW_CELLS_WITNESSES),
+  Z2: { witness: INFRASTRUCTURE_RETRIED },
   Z3: { notApplicable: 'the window is where these decisions are taken; the law is about the nodes that act on them' },
   Z4: gap(...WAIT_STATES_AND_THEIR_WITNESSES),
   Z5: { notApplicable: 'miko:watch launches nothing; a card the window starts is launched by the launch node, which writes the event' },
@@ -124,7 +124,7 @@ const INTAKE: Record<LawId, LawCell> = {
 
 const SUPERVISOR: Record<LawId, LawCell> = {
   Z1: { notApplicable: 'StalledSessions starts no process; a session it ends it ends by name, which Z7 judges, not a child left behind' },
-  Z2: gap(LAW_CELLS_WITNESSES),
+  Z2: { witness: INFRASTRUCTURE_RETRIED },
   Z3: { notApplicable: 'StalledSessions applies the stall lines it is built with and takes no decision a window decision governs' },
   Z4: { notApplicable: 'StalledSessions opens no wait: it raises session.stalled, queues a dead session\'s task again or ends a review session' },
   Z5: { notApplicable: 'StalledSessions launches nothing' },
@@ -157,9 +157,9 @@ export const LAW_CELLS: LawCells = {
     launch: { witness: INFRASTRUCTURE_RETRIED },
     merge: { notApplicable: 'the merge node merges only on a green CI and starts no session; an abandoned run reaches it as not green, and its rerun belongs to netwatch and the update node' },
     restart: { notApplicable: NO_INFRASTRUCTURE_TO_FAIL },
-    review: gap(LAW_CELLS_WITNESSES),
+    review: { witness: INFRASTRUCTURE_RETRIED },
     update: { witness: INFRASTRUCTURE_RETRIED },
-    witness: gap(LAW_CELLS_WITNESSES),
+    witness: { witness: INFRASTRUCTURE_RETRIED },
     ...beyondNodes('Z2'),
   },
   Z3: {
