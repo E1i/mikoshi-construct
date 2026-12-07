@@ -3418,9 +3418,7 @@
       "Z9": {
         "cells": {
           "answer": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z9-decision-lifts-stop-queues-answer"
           },
           "close": {
             "notApplicable": "the node continues no session of a card, so no stop of one decides a continuation here"
@@ -3429,9 +3427,7 @@
             "notApplicable": "intake lifts no stop and queues no answer; it admits and widens cards"
           },
           "launch": {
-            "gap": [
-              1823
-            ]
+            "witness": "Z9-decision-lifts-stop-queues-answer"
           },
           "merge": {
             "notApplicable": "the node continues no session of a card, so no stop of one decides a continuation here"
@@ -3461,7 +3457,7 @@
         "text": "a decision that lifts an awaited stop also queues its answer"
       }
     },
-    "lawsVersion": 5
+    "lawsVersion": 6
   },
   "modules": {
     "composition_imports": {
