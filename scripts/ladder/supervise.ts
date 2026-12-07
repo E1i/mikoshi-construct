@@ -17,13 +17,13 @@ import { CARD_FELL } from '../core/events.js'
 import { recordGhostLine, taskLine } from '../core/journal.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { processGit } from '../ports/git.js'
-import { hostFaultInText } from '../ports/host-fault.js'
 import { readResultFields } from '../ports/result.js'
 import { sessionEnv, spawnSession } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { writeAgreedText } from './agreed.js'
 import { tiedArgsSha256 } from './args-chain.js'
 import { runInstall } from './install.js'
+import { ladderStopIsCardFall } from './ladder-fall.js'
 import { carryLedgerLines, ladderRunMark, ledgerPathOf, NO_LADDER_RUN, readLadderOutcome, runSourceOf } from './ledger.js'
 import { lookupMatrixRow } from './matrix.js'
 import { approvalCarryEvent, regeneratedCheckFailedOutcome, regeneratedCheckFailures } from './regenerated.js'
@@ -75,14 +75,6 @@ export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnS
     stderrPath: task.stderrPath,
     env: sessionEnv(client, process.env, task.card.id),
   }
-}
-
-const LADDER_STOPS_THAT_ARE_NOT_FALLS = new Set(['done', 'base moved'])
-
-export function fallOfLadderStop(status: string, reportText: string): FallKind | null {
-  if (LADDER_STOPS_THAT_ARE_NOT_FALLS.has(status) || hostFaultInText(reportText) !== null)
-    return null
-  return 'ladder-not-done'
 }
 
 function reportTextOf(reportPath: string): string {
@@ -267,9 +259,8 @@ async function launchTask(client: ClientAdapter, ctx: TaskContext, task: Prepare
     actual: ladder.actual,
   })
 
-  const fall = fallOfLadderStop(ladder.status, reportTextOf(task.reportPath))
-  if (fall !== null)
-    recordFall(task.card.id, fall, task.sessionId)
+  if (ladderStopIsCardFall(ladder.status, reportTextOf(task.reportPath)))
+    recordFall(task.card.id, 'ladder-not-done', task.sessionId)
 
   const line = `${ladder.status === NO_LADDER_RUN ? NO_LADDER_RUN : `ladder ${ladder.status}`}${carryFailure}`
   const ok = code === 0 && ladder.status === 'done'

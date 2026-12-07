@@ -1430,6 +1430,7 @@
     "scripts/ladder/handoff.ts",
     "scripts/ladder/hash.ts",
     "scripts/ladder/install.ts",
+    "scripts/ladder/ladder-fall.ts",
     "scripts/ladder/ladder.ts",
     "scripts/ladder/launch.ts",
     "scripts/ladder/ledger.ts",

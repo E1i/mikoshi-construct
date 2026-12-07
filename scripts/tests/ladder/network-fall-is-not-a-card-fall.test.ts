@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fallOfLadderStop } from '../../ladder/supervise.js'
+import { ladderStopIsCardFall } from '../../ladder/ladder-fall.js'
 
 const UNREACHABLE_FETCH = [
   '{"type":"result","result":"git fetch origin main failed"}',
@@ -12,17 +12,17 @@ const PLAIN_REPORT = '{"type":"result","result":"tests stayed red after two roun
 
 describe('a ladder stop caused by the network is not a card fall', () => {
   it('a stop on an unreachable GitHub records no card fall', () => {
-    expect(fallOfLadderStop('stopped', UNREACHABLE_FETCH)).toBeNull()
-    expect(fallOfLadderStop('stopped', HUNG_UP_PUSH)).toBeNull()
-    expect(fallOfLadderStop('stopped', PLAIN_REPORT)).toBe('ladder-not-done')
+    expect(ladderStopIsCardFall('stopped', UNREACHABLE_FETCH)).toBe(false)
+    expect(ladderStopIsCardFall('stopped', HUNG_UP_PUSH)).toBe(false)
+    expect(ladderStopIsCardFall('stopped', PLAIN_REPORT)).toBe(true)
   })
 
   it('a stop with no report text still falls', () => {
-    expect(fallOfLadderStop('no ladder run', '')).toBe('ladder-not-done')
+    expect(ladderStopIsCardFall('no ladder run', '')).toBe(true)
   })
 
   it('done and base moved never fall, whatever the report says', () => {
-    expect(fallOfLadderStop('done', PLAIN_REPORT)).toBeNull()
-    expect(fallOfLadderStop('base moved', PLAIN_REPORT)).toBeNull()
+    expect(ladderStopIsCardFall('done', PLAIN_REPORT)).toBe(false)
+    expect(ladderStopIsCardFall('base moved', PLAIN_REPORT)).toBe(false)
   })
 })
