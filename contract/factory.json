@@ -6455,6 +6455,20 @@
           "SliceWhere": "interface SliceWhere { card?: number | typeof ANY; pr?: number | typeof ANY; from?: number; actor?: string; present?: readonly string[]; legacy?: boolean; limit?: number; }"
         }
       },
+      "scripts/ports/bus-shapes.ts": {
+        "constants": [
+          "BUSY_TIMEOUT_MS",
+          "DECISION_ARCHIVED",
+          "DECISION_IN_FORCE"
+        ],
+        "functions": {},
+        "language": "factory",
+        "reexports": [],
+        "technologyWords": [],
+        "types": {
+          "BusEvent": "interface BusEvent { ts: string | null; type: string; actor: string | null; cardId: number | null; pr: number | null; head: string | null; dedupeKey: string; payload: unknown; legacy: boolean; }"
+        }
+      },
       "scripts/ports/card-grants.ts": {
         "constants": [
           "CARD_GRANTS: readonly CardGrant[]",
@@ -6976,7 +6990,8 @@
           "cardIdOfDescription": "(description: string | null | undefined): number | null",
           "isFullSha": "(value: unknown): value is string",
           "positiveInteger": "(value: unknown): number | null",
-          "prBodySha": "(body: string | null | undefined): string"
+          "prBodySha": "(body: string | null | undefined): string",
+          "prOf": "(value: unknown): number | null"
         },
         "language": "factory",
         "reexports": [],
