@@ -44,3 +44,27 @@ describe('a held card stays in the LIVE view', () => {
     expect(heldLine(running, view, PLAIN_LORE)).toBe(`held: ${HOLD}`)
   })
 })
+
+describe('a card of an open release that is not live stays in the LIVE view', () => {
+  const QUEUED_IN_RELEASE = 2690
+  const STOPPED_IN_RELEASE = 2691
+  const MERGED_IN_RELEASE = 2692
+  const releaseCards = [card(QUEUED_IN_RELEASE, 'queued', 'queue'), card(STOPPED_IN_RELEASE, 'stopped', 'stopped'), card(MERGED_IN_RELEASE, 'merged', 'merged')]
+  const view: CardStanding = { releases: new Map(releaseCards.map(each => [each.id, RELEASE] as const)), held: new Map() }
+
+  it('a queue-stage card and a stopped card of the release are in LIVE', () => {
+    expect(inLiveView(card(QUEUED_IN_RELEASE, 'queued', 'queue'), view)).toBe(true)
+    expect(inLiveView(card(STOPPED_IN_RELEASE, 'stopped', 'stopped'), view)).toBe(true)
+  })
+
+  it('the same cards outside every release are not in LIVE', () => {
+    const none: CardStanding = { releases: new Map(), held: new Map() }
+    expect(inLiveView(card(QUEUED_IN_RELEASE, 'queued', 'queue'), none)).toBe(false)
+    expect(inLiveView(card(STOPPED_IN_RELEASE, 'stopped', 'stopped'), none)).toBe(false)
+  })
+
+  it('a merged card of the release has settled and leaves LIVE', () => {
+    expect(inLiveView(card(MERGED_IN_RELEASE, 'merged', 'merged'), view)).toBe(false)
+    expect(releaseCards.filter(each => inLiveView(each, view)).map(each => each.id)).toEqual([QUEUED_IN_RELEASE, STOPPED_IN_RELEASE])
+  })
+})
