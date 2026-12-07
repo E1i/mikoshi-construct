@@ -207,8 +207,17 @@ function openCardsOnly(projection: Projection, archived: ReadonlySet<number>, ar
   })))
 }
 
+function ofAnOpenCard(row: EventLog[number], archived: ReadonlySet<number>): boolean {
+  return row.card_id === null || !archived.has(Number(row.card_id))
+}
+
+function pullRequestsOpenCardsName(log: EventLog, archived: ReadonlySet<number>): ReadonlySet<number> {
+  return new Set(log.filter(row => row.card_id !== null && row.pr !== null && ofAnOpenCard(row, archived)).map(row => Number(row.pr)))
+}
+
 function openCardEvents(log: EventLog, archived: ReadonlySet<number>): EventLog {
-  return log.filter(row => row.card_id === null || !archived.has(Number(row.card_id)))
+  const read = pullRequestsOpenCardsName(log, archived)
+  return log.filter(row => ofAnOpenCard(row, archived) || (row.pr !== null && read.has(Number(row.pr))))
 }
 
 interface ReplayInput {
