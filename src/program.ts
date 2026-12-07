@@ -16,6 +16,7 @@ import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
 import { busReaderAt } from './commands/board/bus.js'
 import { BOARD_EXIT, boardJson, printBoard, printBoardTerminal, PRS_FROM_STDIN, rawSectionsAsked, readBoard, STALE_HOURS, startBoardTerminal } from './commands/board/index.js'
+import { inAWindowOrCardSession } from './commands/board/server.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
 import { DOCTOR_EXIT, doctorJson, factoryChecklist, factoryChecklistExit, factoryChecklistJson, printDoctor, printFactoryChecklist, runDoctor } from './commands/doctor/index.js'
@@ -217,27 +218,22 @@ const doctor = withKnownFlags(defineCommand({
 const CLEAR_SCREEN = '\u001B[2J\u001B[3J\u001B[H'
 const HIGHEST_PORT = 65535
 
-export function inAWindowOrCardSession(env: NodeJS.ProcessEnv): boolean {
-  const invoker = invokerOf(env, null)
-  return invoker.card !== null || invoker.window !== null
-}
-
 interface TerminalArgs { plain: boolean, johnny: boolean, json: boolean, every: string | undefined, prs: string | undefined, terminal: string }
 
 async function serveBoardTerminal(args: TerminalArgs, refuse: (message: string) => void): Promise<void> {
   const screen = ui(args)
   const port = Number(args.terminal)
   if (args.json || args.every !== undefined || args.prs !== undefined)
-    return refuse(screen.lore.boardTerminalAlone)
+    return refuse(screen.lore.boardTerminal.alone)
   if (!(Number.isInteger(port) && port >= 0 && port <= HIGHEST_PORT))
-    return refuse(screen.lore.boardTerminalPortInvalid)
+    return refuse(screen.lore.boardTerminal.portInvalid)
   const failed = reported(screen, () => refuseWithoutOwnerIdentity(constructCommand('board', '--terminal'), invokerOf(process.env, null)))
   if (failed !== 0) {
     process.exitCode = failed
     return
   }
   try {
-    printBoardTerminal(screen, await startBoardTerminal(path.join(homedir(), OWNER_CHANNEL_HOME), port, inAWindowOrCardSession))
+    printBoardTerminal(screen, await startBoardTerminal(path.join(homedir(), OWNER_CHANNEL_HOME), port, inAWindowOrCardSession(env => invokerOf(env, null))))
   }
   catch (error) {
     flatlineFor(screen, error)
@@ -258,7 +254,7 @@ const board = withKnownFlags(defineCommand({
     every: { type: 'string', description: 'Redraw every <seconds>' },
     json: { type: 'boolean', description: 'Machine-readable board (format user-board/1)', default: false },
     geek: { type: 'boolean', description: 'Show the raw ledger and pull request sections instead of Flow, Backlog and Services', default: false },
-    terminal: { type: 'string', description: 'Start the board terminal server on 127.0.0.1:<port> instead of drawing the board (0 lets the system choose); admits only the owner token in ~/.construct-owner, refuses window and card sessions, and starts no shell until one is asked for' },
+    terminal: { type: 'string', description: 'Serve the owner terminal on 127.0.0.1:<port> (0: any port) instead of the board' },
   },
   async run({ args }) {
     const console = ui(args, stderrWriter)

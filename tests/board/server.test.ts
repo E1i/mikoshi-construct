@@ -5,9 +5,10 @@ import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { startBoardTerminal } from '../../src/commands/board/index.js'
-import { OWNER_TOKEN_FILE, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS } from '../../src/commands/board/server.js'
-import { inAWindowOrCardSession } from '../../src/program.js'
+import { invokerOf } from '../../scripts/owner/channel.js'
+import { inAWindowOrCardSession, NO_SHELL, OWNER_TOKEN_FILE, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS } from '../../src/commands/board/server.js'
+
+const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 
 interface Reply { status: number, body: Record<string, unknown> }
 
@@ -32,7 +33,7 @@ function countingShell(): ShellPort & { asked: () => number } {
 }
 
 async function started(shell: ShellPort, directory = ownerDirectory()): Promise<TerminalServer> {
-  const server = await startTerminalServer({ ownerDirectory: directory, port: 0, shell, inSession: inAWindowOrCardSession })
+  const server = await startTerminalServer({ ownerDirectory: directory, port: 0, shell, inSession: IN_SESSION })
   opened.push(server)
   return server
 }
@@ -128,9 +129,8 @@ describe('the board terminal server', () => {
     expect(shell.asked()).toBe(1)
   })
 
-  it('the board wires a port that reports no shell until the pty lands', async () => {
-    const server = await startBoardTerminal(ownerDirectory(), 0, inAWindowOrCardSession)
-    opened.push(server)
+  it('the port the board wires reports no shell until the pty lands', async () => {
+    const server = await started(NO_SHELL)
     const reply = await send(server, 'POST', SHELL_PATH, asOwner(server))
     expect(reply).toEqual({ status: TERMINAL_STATUS.noShell, body: { shell: 'absent' } })
   })

@@ -205,8 +205,8 @@ export function startBoardTerminal(ownerDirectory: string, port: number, inSessi
 }
 
 export function printBoardTerminal(ui: Ui, server: TerminalServer): void {
-  ui.line(ui.lore.boardTerminalListening(server.url, server.tokenFile))
-  ui.line(ui.lore.boardTerminalNoShell)
+  ui.line(ui.lore.boardTerminal.listening(server.url, server.tokenFile))
+  ui.line(ui.lore.boardTerminal.noShell)
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {

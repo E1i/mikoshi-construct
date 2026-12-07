@@ -27,6 +27,18 @@ export const NO_SHELL: ShellPort = { open: () => ({ status: 'absent' }) }
 
 export type SessionMarks = (env: NodeJS.ProcessEnv) => boolean
 
+export interface SessionInvoker {
+  card: string | null
+  window: string | null
+}
+
+export function inAWindowOrCardSession(invokerOf: (env: NodeJS.ProcessEnv) => SessionInvoker): SessionMarks {
+  return (env) => {
+    const invoker = invokerOf(env)
+    return invoker.card !== null || invoker.window !== null
+  }
+}
+
 export interface TerminalServerOptions {
   ownerDirectory: string
   port: number
