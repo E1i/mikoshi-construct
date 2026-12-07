@@ -7,7 +7,8 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { invokerOf } from '../../scripts/owner/channel.js'
-import { admitsOwner, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_TOKEN_FILE, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, terminalRefusal } from '../../src/commands/board/server.js'
+import { boardPageFiles, xtermScriptFile } from '../../src/commands/board/index.js'
+import { admitsOwner, admitsOwnerSocket, BOARD_PAGE, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_TOKEN_FILE, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES } from '../../src/commands/board/server.js'
 
 const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 
@@ -43,10 +44,14 @@ function countingShell(): ShellPort & { asked: () => number, attached: () => str
   }
 }
 
-function upgrade(server: TerminalServer, route: string, headers: Record<string, string>): Promise<number | string> {
+function upgrade(server: TerminalServer, route: string, headers: Record<string, string>, protocols: string[] = []): Promise<number | string> {
   const url = new URL(route, server.url)
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(`ws://${url.host}${url.pathname}`, { headers })
+    const socket = new WebSocket(`ws://${url.host}${url.pathname}`, protocols, { headers })
+    socket.on('open', () => {
+      if (protocols.length > 0 && socket.protocol !== TERMINAL_PROTOCOL)
+        resolve(`chose ${socket.protocol}`)
+    })
     socket.on('unexpected-response', (_request, incoming) => {
       resolve(incoming.statusCode ?? 0)
       socket.terminate()
@@ -59,8 +64,8 @@ function upgrade(server: TerminalServer, route: string, headers: Record<string, 
   })
 }
 
-async function started(shell: ShellPort, directory = ownerDirectory()): Promise<TerminalServer> {
-  const server = await startTerminalServer({ ownerDirectory: directory, port: 0, shell, inSession: IN_SESSION })
+async function started(shell: ShellPort, directory = ownerDirectory(), page = boardPageFiles({ boardDirectory: directory, xtermScript: null })): Promise<TerminalServer> {
+  const server = await startTerminalServer({ ownerDirectory: directory, port: 0, shell, inSession: IN_SESSION, page })
   opened.push(server)
   return server
 }
@@ -76,6 +81,22 @@ function send(server: TerminalServer, method: string, route: string, headers: Re
       const chunks: Buffer[] = []
       incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
       incoming.on('end', () => resolve({ status: incoming.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown> }))
+      incoming.on('error', reject)
+    })
+    outgoing.on('error', reject)
+    outgoing.end()
+  })
+}
+
+interface RawReply { status: number, headers: Record<string, unknown>, body: string }
+
+function fetched(server: TerminalServer, method: string, route: string, headers: Record<string, string> = {}): Promise<RawReply> {
+  const url = new URL(route, server.url)
+  return new Promise((resolve, reject) => {
+    const outgoing = request({ host: url.hostname, port: url.port, path: `${url.pathname}${url.search}`, method, headers }, (incoming) => {
+      const chunks: Buffer[] = []
+      incoming.on('data', (chunk: Buffer) => chunks.push(chunk))
+      incoming.on('end', () => resolve({ status: incoming.statusCode ?? 0, headers: incoming.headers, body: Buffer.concat(chunks).toString('utf8') }))
       incoming.on('error', reject)
     })
     outgoing.on('error', reject)
@@ -191,6 +212,57 @@ describe('the board terminal server', () => {
     expect(await upgrade(server, route, asOwner(server))).toBe('attached shell-1')
     expect(shell.attached()).toEqual(['shell-1'])
     expect(await upgrade(await started(NO_SHELL), route, asOwner(server))).toBe(TERMINAL_STATUS.unauthorized)
+  })
+
+  it('admits a socket by the owner token carried as a subprotocol beside the terminal protocol, answers with the terminal protocol alone and never echoes the token', async () => {
+    const shell = countingShell()
+    const server = await started(shell)
+    await send(server, 'POST', SHELL_PATH, asOwner(server))
+    const route = `${SHELL_SOCKET_PREFIX}shell-1`
+    expect(await upgrade(server, route, {}, [TERMINAL_PROTOCOL, 'wrong'])).toBe(TERMINAL_STATUS.unauthorized)
+    expect(await upgrade(server, route, {}, [tokenOf(server)])).toBe(TERMINAL_STATUS.unauthorized)
+    expect(await upgrade(server, route, { 'construct-card': '2665' }, [TERMINAL_PROTOCOL, tokenOf(server)])).toBe(TERMINAL_STATUS.forbidden)
+    expect(shell.attached()).toEqual([])
+    expect(await upgrade(server, route, {}, [TERMINAL_PROTOCOL, tokenOf(server)])).toBe('attached shell-1')
+    expect(admitsOwner({ 'sec-websocket-protocol': `${TERMINAL_PROTOCOL}, ${tokenOf(server)}` }, tokenOf(server))).toBe(false)
+    expect(admitsOwnerSocket({ 'sec-websocket-protocol': `${TERMINAL_PROTOCOL}, ${tokenOf(server)}` }, tokenOf(server))).toBe(true)
+    expect(admitsOwnerSocket({ 'sec-websocket-protocol': `${TERMINAL_PROTOCOL}, ` }, '')).toBe(false)
+    const posted = await fetched(server, 'POST', SHELL_PATH, { 'sec-websocket-protocol': `${TERMINAL_PROTOCOL}, ${tokenOf(server)}` })
+    expect(posted.status).toBe(TERMINAL_STATUS.unauthorized)
+  })
+
+  it('serves the board page files and the xterm assets same-origin without the token, still refuses a session, and opens no CORS on any answer', async () => {
+    const directory = ownerDirectory()
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(path.join(directory, BOARD_PAGE), '<html>board</html>')
+    writeFileSync(path.join(directory, 'board-data.js'), 'window.BOARD = {}')
+    writeFileSync(path.join(directory, 'bus.db'), 'secret')
+    const shell = countingShell()
+    const server = await started(shell, directory, boardPageFiles({ boardDirectory: directory, xtermScript: xtermScriptFile() }))
+    expect(server.pageUrl).toBe(`${server.url}/${BOARD_PAGE}?${TOKEN_PARAMETER}=${tokenOf(server)}`)
+    const page = await fetched(server, 'GET', `/${BOARD_PAGE}?${TOKEN_PARAMETER}=x`)
+    expect(page).toMatchObject({ status: TERMINAL_STATUS.admitted, body: '<html>board</html>' })
+    expect(page.headers['content-type']).toBe('text/html; charset=utf-8')
+    expect((await fetched(server, 'GET', '/')).body).toBe('<html>board</html>')
+    expect((await fetched(server, 'GET', '/board-data.js')).headers['content-type']).toBe('text/javascript; charset=utf-8')
+    expect((await fetched(server, 'GET', XTERM_ROUTES.script)).body).toContain('Terminal')
+    expect((await fetched(server, 'GET', XTERM_ROUTES.style)).headers['content-type']).toBe('text/css; charset=utf-8')
+    for (const route of ['/bus.db', '/board-missing.js', '/board.css', '/%2e%2e/%2e%2e/etc/board.html', '/..%2fbus.db', '/board-..%2fbus.js', '/x/board.html', OWNER_TOKEN_FILE, `/${OWNER_TOKEN_FILE}`])
+      expect((await fetched(server, 'GET', route)).status, route).toBe(TERMINAL_STATUS.unauthorized)
+    expect((await fetched(server, 'POST', `/${BOARD_PAGE}`)).status).toBe(TERMINAL_STATUS.unauthorized)
+    expect((await fetched(server, 'GET', `/${BOARD_PAGE}`, { 'construct-card': '2665' })).status).toBe(TERMINAL_STATUS.forbidden)
+    const answers = [page, await fetched(server, 'OPTIONS', SHELL_PATH, { 'origin': 'https://elsewhere.example', 'access-control-request-method': 'POST' }), await fetched(server, 'POST', SHELL_PATH, asOwner(server, { origin: 'https://elsewhere.example' }))]
+    for (const reply of answers)
+      expect(Object.keys(reply.headers).filter(name => name.startsWith('access-control-'))).toEqual([])
+    expect(shell.asked()).toBe(1)
+  })
+
+  it('serves no xterm route when the package cannot be resolved', () => {
+    const page = boardPageFiles({ boardDirectory: ownerDirectory(), xtermScript: null })
+    expect(page(XTERM_ROUTES.script)).toBeNull()
+    expect(xtermScriptFile(() => {
+      throw new Error('absent')
+    })).toBeNull()
   })
 
   it('takes the shell id from the socket path alone', () => {

@@ -18,6 +18,7 @@ const SPAWN_CARRIERS = ['src/commands/intake/bash-syntax.ts', 'src/detect/git.ts
 const STATIC_IMPORT = 'import-statement'
 const DYNAMIC_IMPORT = 'dynamic-import'
 const OPTIONAL_PTY = { input: 'src/commands/board/pty.ts', path: 'node-pty' }
+const TERMINAL_PACKAGES = /node_modules\/.*(?:node-pty|@xterm)/
 const BUS_STORE_OPEN = /DatabaseSync\(([^)]*)\)/g
 const READ_ONLY_OPEN = /readOnly:\s*true/
 const BUILTIN_REACH = /getBuiltinModule\(/
@@ -97,6 +98,8 @@ describe('the product boundary of dist/cli.js', () => {
     const bundle = await buildProduct(scratchBesideDependencies())
     expect(Object.keys(bundle.inputs).some(input => input.startsWith('src/'))).toBe(true)
     expect(boundaryCrossings(bundle.inputs)).toEqual([])
+    expect(Object.keys(bundle.inputs).filter(input => TERMINAL_PACKAGES.test(input))).toEqual([])
+    expect(bundle.inputs[OPTIONAL_PTY.input]?.imports).toContainEqual({ path: OPTIONAL_PTY.path, kind: DYNAMIC_IMPORT, external: true })
     expect(bundle.inputs[BUS_STORE_READER]?.imports).toContainEqual(expect.objectContaining({ path: BUS_STORE_MODULE, kind: STATIC_IMPORT }))
     const cli = readFileSync(bundle.cli, 'utf8')
     expect(cli).not.toMatch(BUILTIN_REACH)

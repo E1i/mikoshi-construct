@@ -2,6 +2,7 @@ import type { Daemon, WindowGrants } from './daemon-catalog.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
+import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER } from '../../../src/commands/board/server.js'
 import { DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants } from './daemon-catalog.js'
 import { compact, escaped, minutesBetween } from './session-card.js'
 
@@ -123,28 +124,29 @@ export function mikoTerminal(folder: string, words: TerminalWords, startCommand:
 
 export const TERMINAL_ID = 'miko-terminal'
 export const TERMINAL_ADD = '+'
-export const XTERM_SCRIPT = '@xterm/xterm'
-export const XTERM_STYLE = '@xterm/xterm/css/xterm.css'
 const NO_SHELL_STATUS = 501
 export const RESIZE_PREFIX = '\\u0000resize:'
 
-export interface XtermAssets {
-  script: string | null
-  style: string | null
+export interface TerminalNames {
+  shell: string
+  protocol: string
+  tokenParameter: string
 }
 
-function resolvedOrNull(resolve: (specifier: string) => string, specifier: string): string | null {
-  try {
-    return resolve(specifier)
-  }
-  catch {
-    return null
-  }
-}
+export const TERMINAL_NAMES: TerminalNames = { shell: SHELL_PATH, protocol: TERMINAL_PROTOCOL, tokenParameter: TOKEN_PARAMETER }
 
 export const TERMINAL_SCRIPT = String.raw`;(() => {
   const names = window.BOARD_NAMES
-  const terminal = { xterm: null, tabs: [] }
+  const terminal = { xterm: null, tabs: [], token: null }
+  const served = names.terminal && /^https?:$/.test(location.protocol)
+  if (served) {
+    const query = new URLSearchParams(location.search)
+    terminal.token = query.get(names.terminal.tokenParameter)
+    query.delete(names.terminal.tokenParameter)
+    if (terminal.token !== null)
+      history.replaceState(history.state, '', location.pathname + (query.toString() === '' ? '' : '?' + query) + location.hash)
+  }
+  const endpoint = served && terminal.token ? { shell: location.origin + names.terminal.shell, socket: location.origin.replace(/^http/, 'ws') + names.terminal.shell + '/', protocols: [names.terminal.protocol, terminal.token], token: terminal.token } : null
   const blockOf = target => target.closest && target.closest('[data-terminal]')
   const why = (block, line) => {
     const plate = block.querySelector('[data-terminal-why]')
@@ -154,16 +156,12 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
   const loadXterm = () => {
     if (terminal.xterm !== null)
       return terminal.xterm
-    const assets = names.xterm || {}
+    const assets = names.xterm
     terminal.xterm = new Promise((resolve, reject) => {
-      if (!assets.script)
-        return reject(new Error('xterm'))
-      if (assets.style) {
-        const style = document.createElement('link')
-        style.rel = 'stylesheet'
-        style.href = assets.style
-        document.head.appendChild(style)
-      }
+      const style = document.createElement('link')
+      style.rel = 'stylesheet'
+      style.href = assets.style
+      document.head.appendChild(style)
       const script = document.createElement('script')
       script.src = assets.script
       script.onload = () => resolve(window.Terminal)
@@ -185,8 +183,8 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     tab.screen.remove()
     show(block, terminal.tabs[terminal.tabs.length - 1])
   }
-  const open = async (block, endpoint) => {
-    const opened = await fetch(endpoint.url + '/shell', { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token } })
+  const open = async (block) => {
+    const opened = await fetch(endpoint.shell, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token } })
     if (opened.status === ${NO_SHELL_STATUS})
       return why(block, block.dataset.needsPty)
     const { id } = await opened.json()
@@ -203,7 +201,7 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     }
     const shell = new Terminal({ cursorBlink: true })
     shell.open(screen)
-    const socket = new WebSocket(endpoint.url.replace(/^http/, 'ws') + '/shell/' + id)
+    const socket = new WebSocket(endpoint.socket + id, endpoint.protocols)
     const tab = { label, screen }
     socket.onmessage = event => shell.write(event.data)
     socket.onclose = () => close(block, tab)
@@ -220,15 +218,11 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     event.stopPropagation()
     if (!event.target.closest('[data-terminal-add]'))
       return
-    if (!names.terminal)
+    if (endpoint === null)
       return why(block, block.dataset.unreachable)
-    open(block, names.terminal).catch(() => why(block, block.dataset.unreachable))
+    open(block).catch(() => why(block, block.dataset.unreachable))
   }, true)
 })()`
-
-export function xtermAssets(resolve: (specifier: string) => string = specifier => import.meta.resolve(specifier)): XtermAssets {
-  return { script: resolvedOrNull(resolve, XTERM_SCRIPT), style: resolvedOrNull(resolve, XTERM_STYLE) }
-}
 
 export interface MikoBay {
   mode: MikoMode

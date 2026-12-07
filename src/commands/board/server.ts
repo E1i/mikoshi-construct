@@ -13,6 +13,10 @@ export const OWNER_TOKEN_FILE = 'board-terminal.token'
 export const SHELL_PATH = '/shell'
 export const SHELL_SOCKET_PREFIX = `${SHELL_PATH}/`
 export const BEARER = 'Bearer '
+export const TERMINAL_PROTOCOL = 'construct-terminal'
+export const TOKEN_PARAMETER = 'token'
+export const BOARD_PAGE = 'board.html'
+export const XTERM_ROUTES = { script: '/xterm/xterm.js', style: '/xterm/xterm.css' }
 
 const TOKEN_BYTES = 32
 const OWNER_ONLY_FILE = 0o600
@@ -49,15 +53,26 @@ export function inAWindowOrCardSession(invokerOf: (env: NodeJS.ProcessEnv) => Se
   }
 }
 
+export interface ServedFile {
+  type: string
+  body: string | Buffer
+}
+
+export type PageFiles = (pathname: string) => ServedFile | null
+
+export const NO_PAGE: PageFiles = () => null
+
 export interface TerminalServerOptions {
   ownerDirectory: string
   port: number
   shell: ShellPort
   inSession: SessionMarks
+  page?: PageFiles
 }
 
 export interface TerminalServer {
   url: string
+  pageUrl: string
   tokenFile: string
   close: () => Promise<void>
 }
@@ -96,6 +111,20 @@ export function admitsOwner(headers: IncomingHttpHeaders, token: string): boolea
   return authorization.startsWith(BEARER) && sameToken(authorization.slice(BEARER.length), token)
 }
 
+export function offeredProtocols(headers: IncomingHttpHeaders): string[] {
+  return (headerValue(headers, 'sec-websocket-protocol') ?? '').split(',').map(protocol => protocol.trim()).filter(protocol => protocol !== '')
+}
+
+export function admitsOwnerSocket(headers: IncomingHttpHeaders, token: string): boolean {
+  const offered = offeredProtocols(headers)
+  const carried = offered.includes(TERMINAL_PROTOCOL) && offered.some(protocol => protocol !== TERMINAL_PROTOCOL && sameToken(protocol, token))
+  return carried || admitsOwner(headers, token)
+}
+
+export function chosenProtocol(offered: ReadonlySet<string>): string | false {
+  return offered.has(TERMINAL_PROTOCOL) ? TERMINAL_PROTOCOL : false
+}
+
 function answer(response: ServerResponse, status: number, body: Record<string, unknown>): void {
   response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
   response.end(`${JSON.stringify(body)}\n`)
@@ -109,17 +138,35 @@ function shellAnswer(response: ServerResponse, opening: ShellOpening): void {
 
 export interface TerminalRefused { status: number, refused: string }
 
-export function callerRefusal(headers: IncomingHttpHeaders, token: string, inSession: SessionMarks): TerminalRefused | null {
+type Admits = (headers: IncomingHttpHeaders, token: string) => boolean
+
+const SESSION_REFUSAL: TerminalRefused = { status: TERMINAL_STATUS.forbidden, refused: 'session' }
+
+export function callerRefusal(headers: IncomingHttpHeaders, token: string, inSession: SessionMarks, admits: Admits = admitsOwner): TerminalRefused | null {
   if (inSession(environmentOfHeaders(headers)))
-    return { status: TERMINAL_STATUS.forbidden, refused: 'session' }
-  if (!admitsOwner(headers, token))
+    return SESSION_REFUSAL
+  if (!admits(headers, token))
     return { status: TERMINAL_STATUS.unauthorized, refused: 'token' }
   return null
 }
 
-export function terminalHandler(token: string, shell: ShellPort, inSession: SessionMarks): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
+export function pathnameOf(url: string | undefined): string {
+  return new URL(url ?? '/', `http://${TERMINAL_HOST}`).pathname
+}
+
+function serve(response: ServerResponse, file: ServedFile): void {
+  response.writeHead(TERMINAL_STATUS.admitted, { 'content-type': file.type, 'cache-control': 'no-store' })
+  response.end(file.body)
+}
+
+export function terminalHandler(token: string, shell: ShellPort, inSession: SessionMarks, page: PageFiles = NO_PAGE): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   return async (request, response) => {
     request.resume()
+    if (inSession(environmentOfHeaders(request.headers)))
+      return answer(response, SESSION_REFUSAL.status, { refused: SESSION_REFUSAL.refused })
+    const file = request.method === 'GET' ? page(pathnameOf(request.url)) : null
+    if (file !== null)
+      return serve(response, file)
     const refusal = callerRefusal(request.headers, token, inSession)
     if (refusal !== null)
       return answer(response, refusal.status, { refused: refusal.refused })
@@ -146,7 +193,7 @@ export function shellIdOf(url: string | undefined): string | null {
 export type SocketAdmission = TerminalRefused | { status: typeof TERMINAL_STATUS.admitted, id: string }
 
 export function socketAdmission(request: IncomingMessage, token: string, shell: ShellPort, inSession: SessionMarks): SocketAdmission {
-  const refusal = callerRefusal(request.headers, token, inSession)
+  const refusal = callerRefusal(request.headers, token, inSession, admitsOwnerSocket)
   if (refusal !== null)
     return refusal
   const id = shellIdOf(request.url)
@@ -182,13 +229,15 @@ function closing(server: Server, sockets: WebSocketServer): Promise<void> {
 
 export async function startTerminalServer(options: TerminalServerOptions): Promise<TerminalServer> {
   const token = ownerTokenOf(options.ownerDirectory)
-  const handler = terminalHandler(token, options.shell, options.inSession)
+  const handler = terminalHandler(token, options.shell, options.inSession, options.page)
   const server = createServer((request, response) => void handler(request, response))
-  const sockets = new WebSocketServer({ noServer: true })
+  const sockets = new WebSocketServer({ noServer: true, handleProtocols: chosenProtocol })
   server.on('upgrade', upgradeHandler(sockets, token, options.shell, options.inSession))
   const address = await listening(server, options.port)
+  const url = `http://${TERMINAL_HOST}:${address.port}`
   return {
-    url: `http://${TERMINAL_HOST}:${address.port}`,
+    url,
+    pageUrl: `${url}/${BOARD_PAGE}?${new URLSearchParams({ [TOKEN_PARAMETER]: token })}`,
     tokenFile: path.join(options.ownerDirectory, OWNER_TOKEN_FILE),
     close: () => closing(server, sockets),
   }

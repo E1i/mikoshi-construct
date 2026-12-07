@@ -2,8 +2,9 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
+import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
-import { mikoPanel, mikoTerminal, RESIZE_PREFIX, TERMINAL_ID, TERMINAL_SCRIPT, terminalBlock, xtermAssets } from '../../cli/board-page/miko-panel.js'
+import { mikoPanel, mikoTerminal, RESIZE_PREFIX, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock } from '../../cli/board-page/miko-panel.js'
 import { constructCommand } from '../../core/owner-commands.js'
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
@@ -12,7 +13,9 @@ const FOLDER = 'vedeti-memorial'
 const START = 'construct board --terminal 0'
 const TERMINAL = mikoTerminal(`/work/${FOLDER}`, PLAIN_LORE.boardTerminal, START)
 const NEEDS_PTY = PLAIN_LORE.boardTerminal.needsPty(PLAIN_LORE.boardTerminal.ptyInstall)
-const XTERM = { script: 'file:///pkg/node_modules/@xterm/xterm/lib/xterm.js', style: 'file:///pkg/node_modules/@xterm/xterm/css/xterm.css' }
+const ORIGIN = 'http://127.0.0.1:4100'
+const SERVED = { protocol: 'http:', origin: ORIGIN, pathname: '/board.html', search: `?${TOKEN_PARAMETER}=t`, hash: '#filter-live' }
+const ON_DISK = { protocol: 'file:', origin: 'null', pathname: '/Users/owner/.construct/bus/board.html', search: '', hash: '' }
 const ATTRIBUTE = /^\[data-([a-z-]+)\]$/
 const SHELL_OPENED = 200
 const NO_PTY = 501
@@ -114,7 +117,9 @@ class FakeSocket {
   }
 }
 
-function board(endpoint: { url: string, token: string } | null, status: number) {
+type PageLocation = typeof SERVED
+
+function board(location: PageLocation, status: number) {
   const listeners = new Map<string, { listener: Listener, capture: boolean }[]>()
   const head = new Element('head')
   const block = new Element('div', { terminal: '', folder: FOLDER, needsPty: NEEDS_PTY, unreachable: PLAIN_LORE.boardTerminal.unreachable(START) })
@@ -125,7 +130,7 @@ function board(endpoint: { url: string, token: string } | null, status: number) 
   const why = off.append(new Element('span', { terminalWhy: '' }))
   main.append(new Element('div', { terminalScreens: '' }))
   const fetched: { url: string, init: Record<string, unknown> }[] = []
-  const sockets: FakeSocket[] = []
+  const sockets: (FakeSocket & { protocols?: string[] })[] = []
   const written: string[] = []
   class Terminal {
     open(): void {}
@@ -145,12 +150,19 @@ function board(endpoint: { url: string, token: string } | null, status: number) 
     createElement: (tag: string) => new Element(tag),
     addEventListener: (type: string, listener: Listener, capture = false) => listeners.set(type, [...listeners.get(type) ?? [], { listener, capture }]),
   }
-  const names = { drill: 'drill', drillContent: 'drillContent', dialogPrefix: 'dialog-', backlog: 'backlog', viewKey: 'view', round: {}, xterm: XTERM, terminal: endpoint }
+  const names = { drill: 'drill', drillContent: 'drillContent', dialogPrefix: 'dialog-', backlog: 'backlog', viewKey: 'view', round: {}, xterm: XTERM_ROUTES, terminal: TERMINAL_NAMES }
+  const shown = { ...location }
+  const history = { state: null, replaceState: (_state: unknown, _title: string, url: string) => {
+    const next = new URL(url, `${ORIGIN}/`)
+    Object.assign(shown, { pathname: next.pathname, search: next.search, hash: next.hash })
+  } }
   const context: Record<string, unknown> = {
     BOARD_NAMES: names,
     document,
     localStorage: { getItem: () => null, setItem: () => {} },
-    location: { hash: '' },
+    location: shown,
+    history,
+    URLSearchParams,
     addEventListener: () => {},
     setTimeout: () => 0,
     Date,
@@ -160,7 +172,7 @@ function board(endpoint: { url: string, token: string } | null, status: number) 
       return { status, json: async () => ({ shell: 'opened', id: 'shell-1' }) }
     },
     WebSocket: class extends FakeSocket {
-      constructor(url: string) {
+      constructor(url: string, readonly protocols: string[]) {
         super(url)
         sockets.push(this)
       }
@@ -193,7 +205,7 @@ function board(endpoint: { url: string, token: string } | null, status: number) 
     scripts().forEach(script => script.onload?.())
     await new Promise(resolve => setImmediate(resolve))
   }
-  return { click, add, block, tabs, why, fetched, sockets, scripts, loaded, head, written, bubbled }
+  return { click, add, block, tabs, why, fetched, sockets, scripts, loaded, head, written, bubbled, shown }
 }
 
 describe('the Miko block draws the terminal as the mockup does', () => {
@@ -238,15 +250,17 @@ describe('the page loads no xterm script until a shell is opened', () => {
     expect(JSON.parse(`"${RESIZE_PREFIX}"`)).toBe('\u0000resize:')
   })
 
-  it('resolves the xterm assets by their package, and reads an absent package as none', () => {
-    expect(xtermAssets(specifier => `file:///pkg/node_modules/${specifier}`)).toEqual({ script: 'file:///pkg/node_modules/@xterm/xterm', style: 'file:///pkg/node_modules/@xterm/xterm/css/xterm.css' })
-    expect(xtermAssets(() => {
-      throw new Error('absent')
-    })).toEqual({ script: null, style: null })
+  it('names the same-origin shell, its subprotocol and the token parameter of the terminal server, and the xterm routes it serves', () => {
+    expect(TERMINAL_NAMES).toEqual({ shell: SHELL_PATH, protocol: TERMINAL_PROTOCOL, tokenParameter: TOKEN_PARAMETER })
+    expect(BOARD_PAGE).toContain('xterm: XTERM_ROUTES, terminal: TERMINAL_NAMES,')
   })
 
-  it('names the start line and loads nothing when no terminal server is known', async () => {
-    const page = board(null, SHELL_OPENED)
+  it('names the start line and loads nothing when the page is opened from disk, or served without the token', async () => {
+    const tokenless = board({ ...SERVED, search: '' }, SHELL_OPENED)
+    await tokenless.click(tokenless.add)
+    expect(tokenless.why.textContent).toBe(PLAIN_LORE.boardTerminal.unreachable(START))
+    expect(tokenless.fetched).toEqual([])
+    const page = board(ON_DISK, SHELL_OPENED)
     await page.click(page.add)
     expect(page.why.textContent).toBe(PLAIN_LORE.boardTerminal.unreachable(START))
     expect(page.fetched).toEqual([])
@@ -254,15 +268,15 @@ describe('the page loads no xterm script until a shell is opened', () => {
   })
 
   it('names the install line and loads nothing when the server has no node-pty', async () => {
-    const page = board({ url: 'http://127.0.0.1:4100', token: 't' }, NO_PTY)
+    const page = board(SERVED, NO_PTY)
     await page.click(page.add)
-    expect(page.fetched).toEqual([{ url: 'http://127.0.0.1:4100/shell', init: { method: 'POST', headers: { authorization: 'Bearer t' } } }])
+    expect(page.fetched).toEqual([{ url: `${ORIGIN}${SHELL_PATH}`, init: { method: 'POST', headers: { authorization: 'Bearer t' } } }])
     expect(page.why.textContent).toBe(NEEDS_PTY)
     expect(page.scripts()).toEqual([])
   })
 
   it('keeps a click inside the terminal from the board\'s own handlers, and lets every other click through', async () => {
-    const page = board(null, SHELL_OPENED)
+    const page = board(ON_DISK, SHELL_OPENED)
     await page.click(page.why)
     await page.click(page.add)
     expect(page.bubbled).toEqual([])
@@ -271,15 +285,20 @@ describe('the page loads no xterm script until a shell is opened', () => {
     expect(page.bubbled).toEqual([outside])
   })
 
-  it('loads xterm once a shell is opened, then adds a tab named by the folder before «+» and opens its socket', async () => {
-    const page = board({ url: 'http://127.0.0.1:4100', token: 't' }, SHELL_OPENED)
+  it('takes the token off the address it was opened at, and keeps the filter', () => {
+    const page = board(SERVED, SHELL_OPENED)
+    expect(page.shown).toMatchObject({ pathname: '/board.html', search: '', hash: '#filter-live' })
+  })
+
+  it('loads xterm from the server once a shell is opened, then adds a tab named by the folder before «+» and opens its socket with the token as a subprotocol', async () => {
+    const page = board(SERVED, SHELL_OPENED)
     await page.click(page.add)
-    expect(page.scripts().map(script => script.src)).toEqual([XTERM.script])
-    expect(page.head.children.filter(child => child.tagName === 'LINK').map(link => link.href)).toEqual([XTERM.style])
+    expect(page.scripts().map(script => script.src)).toEqual([XTERM_ROUTES.script])
+    expect(page.head.children.filter(child => child.tagName === 'LINK').map(link => link.href)).toEqual([XTERM_ROUTES.style])
     await page.loaded()
     expect(page.tabs.children.map(child => child.textContent)).toEqual([FOLDER, ''])
     expect(page.tabs.children[0]!.className).toBe('tab')
-    expect(page.sockets.map(socket => socket.url)).toEqual(['ws://127.0.0.1:4100/shell/shell-1'])
+    expect(page.sockets.map(socket => [socket.url, socket.protocols])).toEqual([['ws://127.0.0.1:4100/shell/shell-1', [TERMINAL_PROTOCOL, 't']]])
     expect(page.block.hasAttribute('data-terminal-live')).toBe(true)
     page.sockets[0]!.onmessage!({ data: 'hello' })
     expect(page.written).toEqual(['hello'])
