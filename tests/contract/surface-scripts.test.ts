@@ -133,3 +133,30 @@ describe('the scripts section of contract/surface.json declares what every packa
     expect(undeclaredScripts(recorded, head)).toEqual(['pnpm loose: the script is not declared'])
   })
 })
+
+const LEAF_SOURCE = `export const ON_FLAG = '--on'\n`
+const HUB_SOURCE = `export { ON_FLAG } from './leaf.js'\nexport { ON_FLAG as RENAMED_FLAG } from './leaf.js'\n`
+const DIRECT_ENTRY = `import { ON_FLAG } from './leaf.js'\nconsole.log(process.argv.includes(ON_FLAG))\n`
+const THROUGH_HUB_ENTRY = `import { ON_FLAG } from './hub.js'\nconsole.log(process.argv.includes(ON_FLAG))\n`
+const RENAMED_ENTRY = `import { RENAMED_FLAG } from './hub.js'\nconsole.log(process.argv.includes(RENAMED_FLAG))\n`
+
+function reExportTree(): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'construct-surface-reexport-'))
+  mkdirSync(path.join(root, 'scripts'))
+  const files = { 'leaf.ts': LEAF_SOURCE, 'hub.ts': HUB_SOURCE, 'direct.ts': DIRECT_ENTRY, 'through-hub.ts': THROUGH_HUB_ENTRY, 'renamed.ts': RENAMED_ENTRY }
+  for (const [name, source] of Object.entries(files))
+    writeFileSync(path.join(root, 'scripts', name), source)
+  const scripts = { 'direct': 'node --import tsx scripts/direct.ts', 'through-hub': 'node --import tsx scripts/through-hub.ts', 'renamed': 'node --import tsx scripts/renamed.ts', 'build': 'tsup' }
+  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts, scriptsOutsideTheHarness: {} }))
+  return root
+}
+
+describe('a constant imported through a named re-export resolves like a direct import', () => {
+  it('reads the flag the same through the leaf, a hub that re-exports it, and a renamed re-export', () => {
+    const read = scriptSurfaces(reExportTree())
+
+    expect(read.direct?.flags).toEqual(['on'])
+    expect(read['through-hub']?.flags).toEqual(read.direct?.flags)
+    expect(read.renamed?.flags).toEqual(read.direct?.flags)
+  })
+})

@@ -234,7 +234,41 @@ function relativeModuleFile(importer: string, specifier: string): string | undef
   return existsSync(file) ? file : undefined
 }
 
-function importedConstantsOf(source: ts.SourceFile): Constants {
+class ModuleConstants {
+  private readonly read = new Map<string, Constants>()
+
+  of(file: string, depth = CONSTANT_DEPTH): Constants {
+    const key = `${depth}:${file}`
+    const known = this.read.get(key)
+    if (known !== undefined)
+      return known
+    const source = sourceOf(file)
+    const constants = depth === 0 ? declaredConstantsOf(source) : new Map([...this.reExportedOf(source, depth), ...declaredConstantsOf(source)])
+    this.read.set(key, constants)
+    return constants
+  }
+
+  private reExportedOf(source: ts.SourceFile, depth: number): Constants {
+    const constants: Constants = new Map()
+    for (const statement of source.statements.filter(ts.isExportDeclaration)) {
+      const clause = statement.exportClause
+      if (clause == null || !ts.isNamedExports(clause) || statement.moduleSpecifier == null || !ts.isStringLiteral(statement.moduleSpecifier))
+        continue
+      const file = relativeModuleFile(source.fileName, statement.moduleSpecifier.text)
+      if (file === undefined)
+        continue
+      const exported = this.of(file, depth - 1)
+      for (const element of clause.elements) {
+        const initializer = exported.get((element.propertyName ?? element.name).text)
+        if (initializer != null)
+          constants.set(element.name.text, resolved(initializer, exported))
+      }
+    }
+    return constants
+  }
+}
+
+function importedConstantsOf(source: ts.SourceFile, modules: ModuleConstants): Constants {
   const constants: Constants = new Map()
   for (const statement of source.statements.filter(ts.isImportDeclaration)) {
     const bindings = statement.importClause?.namedBindings
@@ -243,7 +277,7 @@ function importedConstantsOf(source: ts.SourceFile): Constants {
     const file = relativeModuleFile(source.fileName, statement.moduleSpecifier.text)
     if (file === undefined)
       continue
-    const declared = declaredConstantsOf(sourceOf(file))
+    const declared = modules.of(file)
     for (const element of bindings.elements) {
       const initializer = declared.get((element.propertyName ?? element.name).text)
       if (initializer != null)
@@ -253,8 +287,8 @@ function importedConstantsOf(source: ts.SourceFile): Constants {
   return constants
 }
 
-function constantsOf(source: ts.SourceFile): Constants {
-  return new Map([...importedConstantsOf(source), ...declaredConstantsOf(source)])
+function constantsOf(source: ts.SourceFile, imported: Constants): Constants {
+  return new Map([...imported, ...declaredConstantsOf(source)])
 }
 
 function resolved(expression: ts.Expression, constants: Constants, depth = CONSTANT_DEPTH): ts.Expression {
@@ -323,10 +357,10 @@ function exitCodeOf(node: ts.Node, constants: Constants): number | undefined {
   return undefined
 }
 
-function readEntry(file: string, into: EntryReading): void {
+function readEntry(file: string, into: EntryReading, modules: ModuleConstants): void {
   const source = sourceOf(file)
-  const constants = constantsOf(source)
-  const imported = importedConstantsOf(source)
+  const imported = importedConstantsOf(source, modules)
+  const constants = constantsOf(source, imported)
   const visit = (node: ts.Node): void => {
     const literal = ts.isIdentifier(node) ? imported.get(node.text) : node
     const leading = literal != null && ts.isStringLiteralLike(literal) ? FLAG_AT_START.exec(literal.text)?.[1] : undefined
@@ -344,11 +378,11 @@ function readEntry(file: string, into: EntryReading): void {
   visit(source)
 }
 
-function scriptSurface(command: string, root: string): ScriptSurface {
+function scriptSurface(command: string, root: string, modules: ModuleConstants): ScriptSurface {
   const entries = [...new Set([...command.matchAll(TSX_ENTRY)].map(match => match[1]))]
   const reading: EntryReading = { flags: new Set(), exits: new Set(), refuses: false }
   for (const entry of entries)
-    readEntry(path.join(root, entry), reading)
+    readEntry(path.join(root, entry), reading, modules)
   return {
     entries,
     flags: [...reading.flags].sort(),
@@ -360,7 +394,8 @@ function scriptSurface(command: string, root: string): ScriptSurface {
 
 export function scriptSurfaces(root = REPO_ROOT): Record<string, ScriptSurface> {
   const registry = scriptRegistry(root)
-  return Object.fromEntries(scriptNames(registry).map(name => [name, scriptSurface(registry.scripts[name], root)]))
+  const modules = new ModuleConstants()
+  return Object.fromEntries(scriptNames(registry).map(name => [name, scriptSurface(registry.scripts[name], root, modules)]))
 }
 
 function undeclaredOfScript(name: string, script: ScriptSurface, declared: ScriptSurface | undefined): string[] {
