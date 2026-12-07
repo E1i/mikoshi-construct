@@ -43,8 +43,18 @@ export function observedDiff(payload: Record<string, unknown>): string[] | null 
   return diff.length === 0 || payload.pathsTruncated === true ? null : diff
 }
 
-export function withDiff<T extends Touching>(task: T | null, diff: string[] | null): T | null {
+function withDiff<T extends Touching>(task: T | null, diff: string[] | null): T | null {
   return task === null || diff === null ? task : { ...task, touches: diff }
+}
+
+export interface PullRequestHold<T extends Touching> {
+  task: T | null
+  holdsLane: boolean
+}
+
+export function pullRequestHold<T extends Touching>(task: T | null, openPr: boolean, diff: string[] | null, sessionless: boolean): PullRequestHold<T> {
+  const diffOnly = openPr && diff !== null
+  return { task: diffOnly ? withDiff(task, diff) : task, holdsLane: !diffOnly || !sessionless }
 }
 
 export function unclearField(task: Touching | null): string | null {

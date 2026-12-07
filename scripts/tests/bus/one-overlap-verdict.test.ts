@@ -204,6 +204,11 @@ class SchedulerBench {
     return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: truncated }, HEAD)
   }
 
+  observeAgain(id: number, diff: readonly string[], truncated = false): this {
+    const pr = id + 1000
+    return this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}:again`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: truncated }, HEAD)
+  }
+
   holdForOwner(id: number): this {
     return this.append(CARD_HELD, id, null, `${CARD_HELD}:${id}`, { request: 1, reason: 'held' }, null, OWNER)
   }
@@ -288,12 +293,38 @@ describe('a card holds only the resources it touches', () => {
     expect(lineOf(bench.boardLines(), 2)).toContain('overlap with open PR #1001 on scripts/a.ts')
   })
 
+  it('an open pull request with a live session on its card holds only the files of its diff', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/b.ts']).openPr(1, ['scripts/b.ts']).beat(1).admit(2, ['scripts/a.ts']).admit(3, ['scripts/b.ts'])
+    const elsewhere = bench.laneOf(1).lane === 'lane-1' ? 'lane-2' : 'lane-1'
+    bench.moveTo(2, elsewhere).moveTo(3, elsewhere)
+
+    expect(bench.laneOf(2).lane).not.toBe(bench.laneOf(1).lane)
+    expect(bench.candidates()).toContain(2)
+    expect(bench.candidates()).not.toContain(3)
+  })
+
+  it('a truncated observation after a full one holds all the touches of the card, not the earlier diff', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/b.ts']).openPr(1, ['scripts/b.ts']).observeAgain(1, ['scripts/b.ts'], true).admit(2, ['scripts/a.ts'])
+
+    expect(bench.candidates()).not.toContain(2)
+    expect(lineOf(bench.boardLines(), 2)).toContain('overlap with open PR #1001 on scripts/a.ts')
+  })
+
   it('a card behind a card with an open pull request in its lane starts when its touches meet none of that diff', () => {
     const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/c.ts']).admit(2, ['scripts/a.ts'])
     bench.moveTo(2, bench.laneOf(1).lane).openPr(1, ['scripts/c.ts'])
 
     expect(bench.laneOf(2).lane).toBe(bench.laneOf(1).lane)
     expect(bench.candidates()).toEqual([2])
+  })
+
+  it('a card with an open pull request and a live session holds its lane against a card that shares none of its files', () => {
+    const bench = new SchedulerBench().admit(1, ['scripts/a.ts', 'scripts/c.ts']).admit(2, ['scripts/d.ts'])
+    bench.moveTo(2, bench.laneOf(1).lane).openPr(1, ['scripts/c.ts']).beat(1)
+
+    expect(bench.laneOf(2).lane).toBe(bench.laneOf(1).lane)
+    expect(bench.candidates()).not.toContain(2)
+    expect(lineOf(bench.boardLines(), 2)).toContain(`#1 at the head of ${bench.laneOf(1).lane}`)
   })
 })
 
