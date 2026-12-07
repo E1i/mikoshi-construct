@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CONTEXT_LIMIT_KEY, contextLimitsOf, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf } from '../../core/eddies.js'
+import { CONTEXT_LIMIT_KEY, contextLimitsOf, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf, windowStartKeyOf } from '../../core/eddies.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
 const REPO_CONFIG_FILE = path.join(REPO, '.claude/eddies.json')
@@ -137,6 +137,21 @@ describe('the window rolls at its context line, not at the spend warn', () => {
     const result = promptHook(s, TAB_WINDOW_ENV)
     expect(result.stdout).toContain(`warn threshold ${TAB_WARN} (limit ${TAB_COMPACT_WINDOW}`)
     expect(result.stdout).toContain('no pnpm miko:exit')
+  })
+
+  it('a window does not roll before 100k past its start', () => {
+    const started = 60000
+    const limits = contextLimitsOf(repoConfig(), NO_CARD_LINE, LOOP_ENV, started)
+    expect(limits).toMatchObject({ contextWarn: started + WINDOW_LINE, contextWarnKey: windowStartKeyOf(started) })
+    expect(stopReasonOf(null, readingsAt(150000, limits.contextWarn))).toBeNull()
+    expect(stopReasonOf(null, readingsAt(160000, limits.contextWarn))).toBe('context')
+    expect(contextLimitsOf(repoConfig(), CARD_LINE, LOOP_ENV, started)).toMatchObject({ contextWarn: CARD_LINE.line, contextWarnKey: CARD_LINE.key })
+    expect(contextLimitsOf(repoConfig(), NO_CARD_LINE, TAB_ENV, started)).toMatchObject({ contextWarn: CONTEXT_WARN_OF_THE_LIMIT, contextWarnKey: CONTEXT_LIMIT_KEY })
+  })
+
+  it('a window with no start reading keeps the line at the working room alone', () => {
+    expect(windowLineOf(repoConfig(), LOOP_WINDOW, null)).toEqual({ line: WINDOW_LINE, key: WINDOW_CONTEXT_LINE })
+    expect(windowLineOf(repoConfig(), LOOP_WINDOW, 0)).toEqual({ line: WINDOW_LINE, key: windowStartKeyOf(0) })
   })
 
   it('miko:exit reads the window line as the context warn in the loop window and not in a tab window', () => {
