@@ -1861,20 +1861,38 @@ async function launchContinuesInTheDirtyTree(): Promise<void> {
     const text = dirtyCardText('auto')
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:z6`, payload: { card: `#${DIRTY_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'z6', text, textSha: textSha(text) }, legacy: false })
     made.tick()
-    const continuer = new RelaunchingStarter()
-    const starter: CardStarter = { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }
+    const freshTree = scratchDir('z6-launch-fresh-')
+    const trees = [worktree, freshTree]
+    let started = 0
+    const starter: CardStarter = { start: (card) => {
+      const tree = trees[Math.min(started, trees.length - 1)]!
+      started += 1
+      return { kind: 'started', card: { session: `s-${card.cardId}-${started}`, worktree: tree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }
+    }, stop: () => {} }
+    const handedTrees: { tree: string, work: string | null }[] = []
+    const continuer: SessionContinuer = { continueFrom: (card, from) => {
+      const file = path.join(from.worktree, 'scripts/a.ts')
+      handedTrees.push({ tree: from.worktree, work: existsSync(file) ? readFileSync(file, 'utf8') : null })
+      return { kind: 'started', card: { ...from, session: `s-${card.cardId}-c${handedTrees.length}` } }
+    } }
+    const askedAtLine: string[] = []
     const launchDir = scratchDir('z6-launch-dir-')
-    const handoff = [`current card: #${DIRTY_CARD}`, `queue: #${DIRTY_CARD}`, 'done: half', 'not done: the rest', 'delegation: none', 'next task: finish scripts/a.ts', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: the context line', 'continue when: now'].join('\n')
-    writeFileSync(path.join(launchDir, `report-${DIRTY_CARD}.md`), `${handoff}\n`)
-    const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer, clock: made.clock.now, session: 'node-z6', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: handoffWrittenSince(launchDir), reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z6-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer, clock: made.clock.now, session: 'node-z6', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: (card) => {
+      askedAtLine.push(card.worktree)
+      return card.worktree === worktree
+    }, handedOff: () => false, reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z6-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const controller = new AbortController()
     await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
     made.tick()
     launch.stopOverdue()
     const continued = eventsOf(made.db, CARD_CONTINUED)
-    if (continuer.continued !== 1 || continued.length !== 1 || continued[0]!.worktree !== worktree || eventsOf(made.db, CARD_STOPPED).length > 0)
-      throw new Error(`a session that left its tree dirty at the context line was not continued in that tree: ${JSON.stringify(continued)}`)
-    if (readFileSync(path.join(worktree, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
+    if (askedAtLine.length === 0 || askedAtLine.some(tree => tree !== worktree))
+      throw new Error(`the launch node did not ask whether the session in the dirty tree reached the context line: ${JSON.stringify(askedAtLine)}`)
+    if (started !== 1 || handedTrees.length !== 1 || continued.length !== 1 || eventsOf(made.db, CARD_STOPPED).length > 0)
+      throw new Error(`a session that reached the context line with no handoff was not continued from it: ${started} starts, ${handedTrees.length} continuations, ${JSON.stringify(continued)}`)
+    if (handedTrees[0]!.tree !== worktree || continued[0]!.worktree !== worktree || continued[0]!.from !== `s-${DIRTY_CARD}-1`)
+      throw new Error(`the continuation ran in a tree other than the one its session left dirty: ${JSON.stringify({ handed: handedTrees, continued })}`)
+    if (handedTrees[0]!.work !== HALF_DONE || readFileSync(path.join(worktree, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
       throw new Error('the continuation lost the uncommitted work of the card tree')
   }
   finally {
