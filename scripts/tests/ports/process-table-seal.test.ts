@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites, overlapsSection } from '../../contract/factory/overlaps.js'
-import { knownLivenessSites, LIVENESS_JUDGE, livenessSources } from '../../supervisor/liveness-sites.js'
+import { knownLivenessSites, LIVENESS_JUDGE, livenessSources, SESSION_LIVENESS } from '../../supervisor/liveness-sites.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const PORT = 'scripts/ports/process-table.ts'
@@ -20,7 +20,10 @@ const JUDGEMENT_EXCUSED_BY_KIND: Partial<Record<LivenessKind, RegExp>> = {
   'imported-judge': /import\s*\{[^}]*\b(?:alive|isAlive)\b[^}]*\}\s*from\s*['"][^'"]+['"]/g,
   'live-session': /\bprocess (?:alive|dead)\b/g,
 }
-const LIVE_SESSION_PLACES = ['scripts/ladder/watch-process.ts', 'scripts/nodes/answer/answerer.ts', 'scripts/ports/worktree.ts']
+const READS_THE_LEAF = /from\s+['"][./]*(?:ports\/)?session-liveness\.js['"]/
+const VERDICT_OF_THE_LEAF = /\bprocess (?:alive|dead)\b/g
+const WATCH_PROCESS = 'scripts/ladder/watch-process.ts'
+const LIVENESS_OWNERS = new Set([PORT, LIVENESS_JUDGE, SESSION_LIVENESS])
 const PROCESS_CONCEPTS = CONCEPTS.filter(concept => concept.id === 'process-table' || concept.id === 'pid-liveness')
 
 const PLANTED: readonly (readonly [string, string])[] = [
@@ -56,11 +59,12 @@ function recordedInTheKnownList(): Set<string> {
 }
 
 function withoutRecordedJudgement(file: string, text: string, known: readonly LivenessSite[]): string {
-  return known.filter(site => site.file === file).flatMap(site => JUDGEMENT_EXCUSED_BY_KIND[site.kind] ?? []).reduce((rest, excused) => rest.replace(excused, ''), text)
+  const rest = known.filter(site => site.file === file).flatMap(site => JUDGEMENT_EXCUSED_BY_KIND[site.kind] ?? []).reduce((left, excused) => left.replace(excused, ''), text)
+  return READS_THE_LEAF.test(rest) ? rest.replace(VERDICT_OF_THE_LEAF, '') : rest
 }
 
 function judgesByThePort(sources: ReadonlyMap<string, string>, known: readonly LivenessSite[]): string[] {
-  return [...sources].filter(([file, text]) => file !== PORT && file !== LIVENESS_JUDGE && PORT_IMPORT.test(text) && LIVENESS_JUDGEMENT.test(withoutRecordedJudgement(file, text, known))).map(([file]) => file).sort()
+  return [...sources].filter(([file, text]) => !LIVENESS_OWNERS.has(file) && PORT_IMPORT.test(text) && LIVENESS_JUDGEMENT.test(withoutRecordedJudgement(file, text, known))).map(([file]) => file).sort()
 }
 
 function portCallers(sources: ReadonlyMap<string, string>): string[] {
@@ -85,12 +89,21 @@ describe('the seal of the process table', () => {
     expect(Object.keys(overlapsSection(findSites(root, liveSession), liveSession)['live-session']!).sort()).toEqual(['scripts/core/machine-sessions.ts', 'scripts/ladder/watch-process.ts'])
   })
 
-  it('the live session detector sees the answerer, worktree and watch-process places', { timeout: SCAN_TIMEOUT }, () => {
+  it('the live session detector sees no place outside the leaf, and the known list records none', { timeout: SCAN_TIMEOUT }, () => {
     const liveSession = CONCEPTS.filter(concept => concept.id === 'live-session')
-    const seen = Object.keys(overlapsSection(findSites(REPO_ROOT, liveSession), liveSession)['live-session']!)
+    const seen = Object.keys(overlapsSection(findSites(REPO_ROOT, liveSession), liveSession)['live-session'] ?? {})
 
-    expect(LIVE_SESSION_PLACES.filter(place => !seen.includes(place))).toEqual([])
-    expect(knownLivenessSites(REPO_ROOT).filter(site => site.kind === 'live-session').map(site => site.file).sort()).toEqual([...seen].sort())
+    expect(seen).toEqual([])
+    expect(knownLivenessSites(REPO_ROOT).filter(site => site.kind === 'live-session')).toEqual([])
+  })
+
+  it('a session verdict label is excused only where the judgement comes from the leaf', () => {
+    const known = knownLivenessSites(REPO_ROOT)
+    const sources = livenessSources(REPO_ROOT)
+    const offTheLeaf = new Map([[WATCH_PROCESS, sources.get(WATCH_PROCESS)!.replaceAll(new RegExp(READS_THE_LEAF.source, 'g'), 'from \'../ports/elsewhere.js\'')]])
+
+    expect(judgesByThePort(new Map([[WATCH_PROCESS, sources.get(WATCH_PROCESS)!]]), known)).toEqual([])
+    expect(judgesByThePort(offTheLeaf, known)).toEqual([WATCH_PROCESS])
   })
 
   it('the port answers facts only and has no alive', () => {
@@ -126,7 +139,6 @@ describe('the seal of the process table', () => {
     const excused = [...new Set(known.filter(site => JUDGEMENT_EXCUSED_BY_KIND[site.kind] !== undefined).map(site => site.file))]
     const judgingWithoutTheirEntry = excused.filter(file => judgesByThePort(sources, known.filter(site => site.file !== file)).includes(file))
 
-    expect(judgingWithoutTheirEntry).toContain('scripts/ladder/watch-process.ts')
     expect(judgingWithoutTheirEntry).toContain('scripts/supervisor/bg.ts')
     expect(judgesByThePort(sources, known)).toEqual([])
   })

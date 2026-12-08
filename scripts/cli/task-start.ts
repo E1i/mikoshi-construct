@@ -11,11 +11,12 @@ import { defaultBusPath } from '../core/db.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { clientCwdsOf } from '../ports/process-table.js'
+import { liveSessionHolds } from '../ports/session-liveness.js'
 import { windowModeOf } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { flagValue, gitIn, refuse, runTaskStart, WINDOW_LIMIT_SLOTS } from '../ports/task-start.js'
 import { cardTree } from '../ports/worktree-home.js'
-import { liveSessionHolds, pnpmInstall } from '../ports/worktree.js'
+import { pnpmInstall } from '../ports/worktree.js'
 import { slotsOf } from '../supervisor/scheduler.js'
 
 export const TASK_START_FLAGS: TaskStartFlags = { card: '--card', adopt: '--adopt', withoutIntake: '--without-intake' }
