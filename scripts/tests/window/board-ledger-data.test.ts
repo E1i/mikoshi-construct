@@ -233,6 +233,25 @@ describe('the ledger the board reads', () => {
     expect(reading.days.map(day => day.cards)).toEqual([1])
   })
 
+  it('reads no card whose only end today is an unmerged pull request', () => {
+    const bus = new MemoryBus()
+    closedCard(bus, 34, 60, 30)
+    bus.add(at(50), CARD_STARTED, 35)
+    bus.add(at(15), PR_CLOSED, 35, { pr: 350, merged: false }, 350)
+    new DayLedger(bus.read).readingAt(NOW)
+    expect(new Set(bus.queries.flatMap(query => query.card ?? []))).toEqual(new Set([34]))
+  })
+
+  it('ends a card only at a closed pull request that merged, not at another event that carries merged', () => {
+    const bus = new MemoryBus()
+    bus.add(at(60), CARD_STARTED, 36)
+    bus.add(at(50), PR_OPENED, 36, { merged: true }, 360)
+    bus.add(at(40), PR_OBSERVED, null, { ci: 'success', merged: true }, 360)
+    bus.add(at(30), ANSWER_STEP, 36, { step: 'answer', seconds: 60, merged: true })
+    const row = cardOverheadRowOf(bus.read, 36, NOW)
+    expect([row?.endedAt, row?.totalMs, row?.answerMs]).toEqual([null, 60 * MINUTE_MS, 60_000])
+  })
+
   it('ends a card\'s run at its merged pull request, so a restart after it opens a new run', () => {
     const bus = new MemoryBus()
     bus.add(at(700), CARD_STARTED, 33)
