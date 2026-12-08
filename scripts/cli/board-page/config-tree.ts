@@ -4,8 +4,10 @@ import { statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_FLAGS, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineDir, machineLimits, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
+import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_FLAGS, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineDir, machineLimits, machineProcesses, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
 import { constructCommand } from '../../core/owner-commands.js'
+import { StoredProcessTable } from '../../ports/process-table.js'
+import { sessionLiveness } from '../../ports/session-liveness.js'
 import { REVIEW_MODEL_VARIABLE } from '../../ports/session.js'
 import { escaped } from './session-card.js'
 
@@ -84,26 +86,24 @@ function mtimeOf(file: string): number | null {
   }
 }
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  }
-  catch {
-    return false
-  }
-}
-
 export function reviewOverrideOf(env: NodeJS.ProcessEnv): ReviewOverride | null {
   const model = env[REVIEW_MODEL_VARIABLE]?.trim()
   return model === undefined || model === '' ? null : { variable: REVIEW_MODEL_VARIABLE, model }
+}
+
+export function liveBySupervisor(dir: string, cores: number, table: StoredProcessTable = new StoredProcessTable(machineProcesses(() => dir))): number | null {
+  const snapshot = table.snapshot()
+  if (!snapshot.readable)
+    return null
+  const recorded = new Set(snapshot.rows.map(row => row.pid))
+  return new MachineSessions(dir, sessionLiveness(pid => recorded.has(pid)), cores).live()
 }
 
 export function measuredNow(dir: string, env: NodeJS.ProcessEnv = process.env): () => ConfigNow {
   return () => {
     const cores = os.availableParallelism()
     const load = MEASURED_LOAD.read()
-    return { cores, live: new MachineSessions(dir, record => alive(record.pid), cores).live(), busy: null, load: load.busy, override: reviewOverrideOf(env) }
+    return { cores, live: liveBySupervisor(dir, cores), busy: null, load: load.busy, override: reviewOverrideOf(env) }
   }
 }
 

@@ -6397,7 +6397,6 @@
       "scripts/core/inbox.ts": 1
     },
     "pid-liveness": {
-      "scripts/cli/board-page/config-tree.ts": 1,
       "scripts/ladder/cleanup.ts": 1,
       "scripts/quality/lock.ts": 1,
       "scripts/scratch/run-root.ts": 1,

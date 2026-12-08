@@ -2624,6 +2624,7 @@
     "tests/ladder-witness-by-digest.test.ts",
     "tests/ladder-witness-match.test.ts",
     "tests/ledger-sketch-field.test.ts",
+    "tests/limit-flags.test.ts",
     "tests/limit.test.ts",
     "tests/lore-vocabulary.ts",
     "tests/manifest-ahead.test.ts",

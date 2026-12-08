@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LORE } from '../../../src/ui/lore.js'
-import { CONFIG_COMMAND, configCell, ConfigTreeReader, limitFileSources, machineConfig, reviewOverrideOf } from '../../cli/board-page/config-tree.js'
+import { CONFIG_COMMAND, configCell, ConfigTreeReader, limitFileSources, liveBySupervisor, machineConfig, reviewOverrideOf } from '../../cli/board-page/config-tree.js'
 import { daemonsCell, TERMINAL_SCRIPT } from '../../cli/board-page/miko-panel.js'
-import { MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
+import { MACHINE_LIMIT_FILE, MachineSessions } from '../../core/machine-sessions.js'
+import { StoredProcessTable } from '../../ports/process-table.js'
 
 const WORDS = LORE.boardConfigTree
 const NOW: ConfigNow = { cores: 16, live: 2, busy: 1, load: 4.5, override: null }
@@ -126,5 +127,29 @@ describe('the CONFIG reader', () => {
     expect(reader.read().values).toEqual({ sessions: 5 })
     utimesSync(file, 2000, 2000)
     expect(reader.read().values).toEqual({ sessions: 6 })
+  })
+})
+
+describe('the live count of the CONFIG tree', () => {
+  const at = new Date('2026-12-09T10:00:00.000Z')
+  const row = (pid: number) => ({ pid, ppid: 1, pgid: pid, lstart: 'Wed Dec  9 10:00:00 2026', args: 'node session.js' })
+  const table = (stored: unknown) => new StoredProcessTable({ read: () => stored, freshMs: 60_000 }, undefined, () => at.getTime())
+
+  function machineWithClaims(...pids: number[]): string {
+    const dir = mkdtempSync(path.join(tmpdir(), 'config-tree-live-'))
+    const sessions = new MachineSessions(dir, () => true, 16)
+    pids.forEach((pid, at) => sessions.started({ bus: 'b', role: 'launch', cardId: at + 1 }, { pid, pgid: pid }))
+    return dir
+  }
+
+  it('counts the claims whose process the supervisor recorded, and judges no pid itself', () => {
+    const dir = machineWithClaims(101, 202, 303)
+    expect(liveBySupervisor(dir, 16, table({ at: at.toISOString(), rows: [row(101), row(303), row(999)] }))).toBe(2)
+  })
+
+  it('reads no live count when the supervisor wrote no fresh process table', () => {
+    const dir = machineWithClaims(101)
+    expect(liveBySupervisor(dir, 16, table(null))).toBeNull()
+    expect(liveBySupervisor(dir, 16, table({ at: '2026-12-09T09:00:00.000Z', rows: [row(101)] }))).toBeNull()
   })
 })
