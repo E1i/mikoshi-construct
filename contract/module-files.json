@@ -1007,6 +1007,7 @@
     "scripts/tests/intake/creates-owner.test.ts",
     "scripts/tests/intake/refusal-admits-nothing.test.ts",
     "scripts/tests/intake/settles-touches-before-launch.test.ts",
+    "scripts/tests/ladder/fall-reads-the-result.test.ts",
     "scripts/tests/ladder/network-fall-is-not-a-card-fall.test.ts",
     "scripts/tests/lanes/lane-json.test.ts",
     "scripts/tests/miko/compact-start.test.ts",
