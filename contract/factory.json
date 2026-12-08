@@ -4916,6 +4916,67 @@
           ]
         }
       ],
+      "cost": [
+        {
+          "contract": [
+            "src/commands/cost/daemon.ts",
+            "src/commands/cost/runtime.ts"
+          ],
+          "id": "readings",
+          "owns": [
+            "src/commands/cost/daemon.ts",
+            "src/commands/cost/runtime.ts"
+          ]
+        },
+        {
+          "contract": [
+            "src/commands/cost/report.ts",
+            "src/commands/cost/index.ts"
+          ],
+          "id": "command",
+          "owns": [
+            "src/commands/cost/report.ts",
+            "src/commands/cost/index.ts"
+          ]
+        }
+      ],
+      "decisions": [
+        {
+          "contract": [
+            "scripts/owner/channel.ts",
+            "scripts/owner/say.ts"
+          ],
+          "id": "channel",
+          "owns": [
+            "scripts/owner/channel.ts",
+            "scripts/owner/say.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/inbox.ts",
+            "scripts/owner/inbox.ts"
+          ],
+          "id": "inbox",
+          "owns": [
+            "scripts/core/inbox.ts",
+            "scripts/owner/inbox.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/policy/decisions/**",
+            "scripts/policy/live-decision.ts",
+            "scripts/core/card-decisions.ts"
+          ],
+          "id": "decisions",
+          "owns": [
+            "scripts/policy/decisions/**",
+            "scripts/policy/live-decision.ts",
+            "scripts/core/card-decisions.ts"
+          ]
+        }
+      ],
       "events": [
         {
           "contract": [
@@ -5286,6 +5347,35 @@
           ]
         }
       ],
+      "release": [
+        {
+          "contract": [
+            "scripts/release-notes/**"
+          ],
+          "id": "notes",
+          "owns": [
+            "scripts/release-notes/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/docs/**"
+          ],
+          "id": "docs",
+          "owns": [
+            "scripts/docs/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/release/**"
+          ],
+          "id": "publish",
+          "owns": [
+            "scripts/release/**"
+          ]
+        }
+      ],
       "session": [
         {
           "contract": [
@@ -5394,6 +5484,39 @@
           "id": "continuation",
           "owns": [
             "scripts/nodes/launch/continuation.ts"
+          ]
+        }
+      ],
+      "ui": [
+        {
+          "contract": [
+            "src/ui/theme.ts",
+            "src/ui/signal.ts"
+          ],
+          "id": "style",
+          "owns": [
+            "src/ui/theme.ts",
+            "src/ui/signal.ts"
+          ]
+        },
+        {
+          "contract": [
+            "src/ui/expect-lore.ts",
+            "src/ui/lore.ts"
+          ],
+          "id": "words",
+          "owns": [
+            "src/ui/expect-lore.ts",
+            "src/ui/lore.ts"
+          ]
+        },
+        {
+          "contract": [
+            "src/ui/console.ts"
+          ],
+          "id": "console",
+          "owns": [
+            "src/ui/console.ts"
           ]
         }
       ],
