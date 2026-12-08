@@ -415,8 +415,39 @@ const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   events: EVENTS_PARTS,
 }
 
+const DECISIONS_PARTS: readonly DrawnPart[] = [
+  { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'inbox', owns: [...core('inbox.ts'), factory('owner/inbox.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'decisions', owns: [tree('policy/decisions'), factory('policy/live-decision.ts'), ...core('card-decisions.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const RELEASE_PARTS: readonly DrawnPart[] = [
+  { id: 'notes', owns: [tree('release-notes')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'docs', owns: [tree('docs')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'publish', owns: [tree('release')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const UI_PARTS: readonly DrawnPart[] = [
+  { id: 'style', owns: within('src/ui', 'theme.ts', 'signal.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'words', owns: within('src/ui', 'expect-lore.ts', 'lore.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'console', owns: within('src/ui', 'console.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const COST_PARTS: readonly DrawnPart[] = [
+  { id: 'readings', owns: within('src/commands/cost', 'daemon.ts', 'runtime.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'command', owns: within('src/commands/cost', 'report.ts', 'index.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  decisions: DECISIONS_PARTS,
+  release: RELEASE_PARTS,
+  ui: UI_PARTS,
+  cost: COST_PARTS,
+}
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   ...LEAF_A_PARTS,
+  ...LEAF_B_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
