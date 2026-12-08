@@ -27,6 +27,7 @@ import { BUS_VERSION } from '../../core/bus-version.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { BOARD_STALE_TICKS, defaultBusPath, HEARTBEATS, lastBoardBeat, openBoardBeatWriter, recordBoardBeat } from '../../core/db.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
+import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
 import { nodeProcess } from '../../core/node.js'
 import { witnessFieldsBackfillOf } from '../../intake/witness-fields-backfill.js'
 import { BOARD_THREAD, startBoardThread } from '../../supervisor/run.js'
@@ -467,6 +468,7 @@ describe('board.html', () => {
     const cores = 16
     vi.spyOn(os, 'loadavg').mockReturnValue([load, 0, 0])
     vi.spyOn(os, 'availableParallelism').mockReturnValue(cores)
+    vi.stubEnv(MACHINE_DIR_VARIABLE, mkdtempSync(path.join(tmpdir(), 'board-numbers-machine-')))
     const busPath = seededBus([
       { ts: minutesAgo(3), type: SESSION_HEARTBEAT, card: 861, payload: JSON.stringify({ step: 'launch', session: 's861', context: 182_345, spent: 1_412_000 }) },
     ])

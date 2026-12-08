@@ -4,6 +4,42 @@ import { EXPECT_LORE } from './expect-lore.js'
 
 const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over'
 
+export interface ConfigTreeWords {
+  title: string
+  noFile: string
+  changes: (count: number) => string
+  edit: string
+  keys: { sessions: string, workers: string, loadPerCore: string, reviewModel: string }
+  live: (count: number) => string
+  busy: (count: number) => string
+  loadNow: (load: string, cores: number) => string
+  fromCores: (cores: number, perSession: number) => string
+  fromConstant: (name: string) => string
+  noCap: string
+  clientModel: string
+  envOverride: (variable: string) => string
+  change: (who: string, at: string) => string
+  shift: (key: string, was: string | null, became: string) => string
+}
+
+const CONFIG_TREE_WORDS: ConfigTreeWords = {
+  title: 'CONFIG',
+  noFile: 'NO limit.json · DEFAULTS',
+  changes: count => `CHANGES · ${count}`,
+  edit: 'edit › terminal',
+  keys: { sessions: 'sessions', workers: 'workers', loadPerCore: 'load / core', reviewModel: 'review model' },
+  live: count => `${count} live now`,
+  busy: count => `${count} busy now`,
+  loadNow: (load, cores) => `load ${load} on ${cores} cores now`,
+  fromCores: (cores, perSession) => `default · ${cores} cores / ${perSession}`,
+  fromConstant: name => `default · ${name}`,
+  noCap: 'default · no cap',
+  clientModel: 'default · the client picks',
+  envOverride: variable => `${variable} overrides limit.json`,
+  change: (who, at) => `${who} · ${at}`,
+  shift: (key, was, became) => `${key} ${was ?? 'default'} → ${became}`,
+}
+
 export const BANNER = String.raw`
   ███╗   ███╗██╗██╗  ██╗ ██████╗ ███████╗██╗  ██╗██╗
   ████╗ ████║██║██║ ██╔╝██╔═══██╗██╔════╝██║  ██║██║
@@ -49,6 +85,11 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   ownerSaid: (file: string) => string
   limitQuietInvalid: (given: string | undefined) => string
   limitQuietWritten: (quiet: boolean, file: string) => string
+  limitInvalid: (flag: string, given: string) => string
+  limitWritten: (changes: readonly string[], file: string) => string
+  limitChange: (key: string, was: string | null, became: string) => string
+  limitNeedsBus: (command: string) => string
+  boardConfigTree: ConfigTreeWords
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => string
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => string
   initRefusedAttached: string
@@ -529,6 +570,11 @@ export const LORE: Lore = {
   ownerSaid: (file: string) => `WORD BURNED INTO THE OWNER CHANNEL // ${file}`,
   limitQuietInvalid: (given: string | undefined) => `BAD SIGNAL // --quiet takes on or off${given === undefined ? '' : `, not ${given}`}: ${constructCommand('limit')} --quiet on|off; nothing was written`,
   limitQuietWritten: (quiet: boolean, file: string) => `MACHINE LIMIT REWRITTEN // quiet ${quiet ? 'on' : 'off'} in ${file}`,
+  limitInvalid: (flag: string, given: string) => `BAD SIGNAL // --${flag} does not take ${given === '' ? 'an empty value' : given}: ${constructCommand('limit')} --${flag} <value>; nothing was written`,
+  limitWritten: (changes: readonly string[], file: string) => `MACHINE LIMIT REWRITTEN // ${changes.join(' · ')} in ${file}; the bus logged the change`,
+  limitChange: (key: string, was: string | null, became: string) => `${key} ${was ?? 'default'} → ${became}`,
+  limitNeedsBus: (command: string) => `NO BUS ON THE LINE // a limit change is logged on the bus, and this build has none wired: ${command}; nothing was written`,
+  boardConfigTree: CONFIG_TREE_WORDS,
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `RUN BURNED INTO THE BUS // one ladder.run event in ${detail}`, file: `RUN BURNED INTO THE LEDGER // one line in ${detail}; no bus is wired here`, present: `RUN ALREADY ON THE BUS // ${detail} holds this exact ladder.run; nothing new was written`, refused: `RUN REJECTED // ${detail}; a run record is one JSON object with only the fields step 4 of /implement names; nothing was written`, needsBus: `RUN HELD // a bus is wired at ${detail} and only the factory writes to it; run construct-intake run-record with the same record; nothing was written` })[outcome],
   unknownFlag: (flags: string[]) => `BREACH FAILED // UNKNOWN ICE: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not wired into this command; nothing was written`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `BREACH FAILED // WRONG CHROME: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written`,
@@ -936,6 +982,11 @@ export const PLAIN_LORE: Lore = {
   ownerSaid: (file: string) => `Said into the owner channel: ${file}`,
   limitQuietInvalid: (given: string | undefined) => `--quiet takes on or off${given === undefined ? '' : `, not ${given}`}: run ${constructCommand('limit')} --quiet on|off; nothing was written.`,
   limitQuietWritten: (quiet: boolean, file: string) => `Quiet is ${quiet ? 'on' : 'off'} in ${file}; the other machine limits there are unchanged.`,
+  limitInvalid: (flag: string, given: string) => `--${flag} does not take ${given === '' ? 'an empty value' : given}: run ${constructCommand('limit')} --${flag} <value>; nothing was written.`,
+  limitWritten: (changes: readonly string[], file: string) => `Wrote ${changes.join(', ')} to ${file}; each change is an event on the bus.`,
+  limitChange: (key: string, was: string | null, became: string) => `${key} ${was ?? 'default'} → ${became}`,
+  limitNeedsBus: (command: string) => `A limit change is recorded on the bus and this command has no bus wired; run ${command} instead. Nothing was written.`,
+  boardConfigTree: CONFIG_TREE_WORDS,
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `Run recorded as one ladder.run event in ${detail}.`, file: `Run recorded as one line in ${detail}; no bus is wired here.`, present: `Run already recorded: ${detail} holds this exact ladder.run event; nothing new was written.`, refused: `Run not recorded (${detail}): a run record is one JSON object with only the fields step 4 of /implement names; nothing was written.`, needsBus: `Run not recorded: a bus is wired at ${detail}, and the published CLI does not write to a bus; run construct-intake run-record with the same record. Nothing was written.` })[outcome],
   unknownFlag: (flags: string[]) => `Unknown ${flags.length === 1 ? 'flag' : 'flags'}: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not part of this command; nothing was written.`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `Refused: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written.`,

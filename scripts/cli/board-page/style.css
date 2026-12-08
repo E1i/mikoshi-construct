@@ -362,6 +362,14 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .daemons-chip { padding: 2px 8px; border: 1px solid #1f3a46; color: var(--daemon-on); font-size: 0.6875rem; letter-spacing: 0.14em; white-space: nowrap; }
 .none-chip { padding: 0 0.35rem; border: 1px dashed var(--off); color: var(--off); font: 700 0.6rem var(--font-display); letter-spacing: 0.12em; }
 .daemons-unread { color: var(--dim); font-size: 0.65rem; overflow-wrap: anywhere; }
+.miko-config .cfg { display: grid; grid-template-columns: 6.5rem auto minmax(0, 1fr) auto; align-items: center; gap: 0.45rem; }
+.cfg-k { color: var(--text); letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.65rem; }
+.cfg-v { padding: 0 0.3rem; border: 1px solid var(--line); color: var(--amber); font: 700 0.75rem var(--font-display); }
+.cfg[data-default] .cfg-v { border-style: dashed; border-color: var(--off); color: var(--dim); }
+.cfg-why { color: var(--dim); font-size: 0.65rem; overflow-wrap: anywhere; }
+.cfg-edit { visibility: hidden; color: var(--wire); font-size: 0.6rem; letter-spacing: 0.1em; white-space: nowrap; }
+.cfg:is(:hover, :focus-visible) .cfg-edit { visibility: visible; }
+.cfg:is(:hover, :focus-visible) .cfg-k { color: var(--amber); }
 .dtree .dsum { align-items: center; gap: 0.6rem; }
 .dsum .nm { color: var(--daemon-ink); font: 700 0.7rem var(--font-mono); letter-spacing: 0.1em; }
 .dsum[data-state="sleep"] .nm { color: var(--daemon-ink-off); }

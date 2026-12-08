@@ -1,0 +1,130 @@
+import type { ConfigNow, ConfigReading, ConfigSources, LimitChangeRow } from '../../cli/board-page/config-tree.js'
+import type { MachineLimits } from '../../core/machine-sessions.js'
+import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { LORE } from '../../../src/ui/lore.js'
+import { CONFIG_COMMAND, configCell, ConfigTreeReader, limitFileSources, machineConfig, reviewOverrideOf } from '../../cli/board-page/config-tree.js'
+import { daemonsCell, TERMINAL_SCRIPT } from '../../cli/board-page/miko-panel.js'
+import { MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
+
+const WORDS = LORE.boardConfigTree
+const NOW: ConfigNow = { cores: 16, live: 2, busy: 1, load: 4.5, override: null }
+const CHANGE: LimitChangeRow = { id: 7, at: '2026-12-09T10:04:00.000Z', who: 'owner', key: 'sessions', was: 2, became: 3 }
+
+function reading(limits: MachineLimits, changes: readonly LimitChangeRow[] = [], now: ConfigNow = NOW): ConfigReading {
+  return { ...limits, changes, now }
+}
+
+function rowOf(html: string, key: string): string {
+  return new RegExp(`<li class="cfg" data-config-key="${key}"[^>]*>.*?</li>`).exec(html)?.[0] ?? ''
+}
+
+describe('the CONFIG tree', () => {
+  it('renders the four rows with value and caption, each carrying its construct limit command', () => {
+    const html = configCell(reading({ present: true, values: { sessions: 3, workers: 4, loadPerCore: 1.5, reviewModel: 'claude-sonnet-5-5' } }), WORDS)
+    expect(html).toContain('<details open><summary class="daemons-head"><span class="head-d">CONFIG</span></summary>')
+    expect(rowOf(html, 'sessions')).toContain(`${CONFIG_COMMAND}="construct limit --sessions 3"`)
+    expect(rowOf(html, 'sessions')).toContain('<span class="cfg-k">sessions</span><b class="cfg-v">3</b><span class="cfg-why">2 live now</span><span class="cfg-edit">edit › terminal</span>')
+    expect(rowOf(html, 'workers')).toContain('<b class="cfg-v">4</b><span class="cfg-why">1 busy now</span>')
+    expect(rowOf(html, 'workers')).toContain('construct limit --workers 4')
+    expect(rowOf(html, 'loadPerCore')).toContain('<span class="cfg-k">load / core</span><b class="cfg-v">1.5</b><span class="cfg-why">load 4.5 on 16 cores now</span>')
+    expect(rowOf(html, 'loadPerCore')).toContain('construct limit --load-per-core 1.5')
+    expect(rowOf(html, 'reviewModel')).toContain('<span class="cfg-k">review model</span><b class="cfg-v">claude-sonnet-5-5</b>')
+    expect(rowOf(html, 'reviewModel')).toContain('construct limit --review-model claude-sonnet-5-5')
+    expect(html).not.toContain('data-default')
+    expect(html).not.toMatch(/<input|<button|class="step"/)
+  })
+
+  it('a branch CHANGES · N lists every change, newest first, with who and the time', () => {
+    const later: LimitChangeRow = { id: 9, at: '2026-12-09T11:30:00.000Z', who: 'miko', key: 'reviewModel', was: null, became: 'opus' }
+    const html = configCell(reading({ present: true, values: { sessions: 3 } }, [CHANGE, later]), WORDS)
+    expect(html).toContain('<li class="cfg-changes"><details><summary><span class="d">CHANGES · 2</span></summary>')
+    expect(html.indexOf('review model default → opus')).toBeLessThan(html.indexOf('sessions 2 → 3'))
+    expect(html).toContain('owner · 10:04')
+    expect(html).toContain('miko · 11:30')
+  })
+
+  it('without limit.json shows the dashed NO limit.json · DEFAULTS chip, every value the default and no CHANGES', () => {
+    const html = configCell(reading({ present: false, values: {} }, [CHANGE], { ...NOW, live: null, busy: null, load: null }), WORDS)
+    expect(html).toContain('<span class="none-chip cfg-nofile">NO limit.json · DEFAULTS</span>')
+    expect(html.match(/<li class="cfg" [^>]*data-default/g)).toHaveLength(4)
+    expect(rowOf(html, 'sessions')).toContain('<b class="cfg-v">4</b><span class="cfg-why">default · 16 cores / 4</span>')
+    expect(rowOf(html, 'loadPerCore')).toContain('<b class="cfg-v">1</b><span class="cfg-why">default · DEFAULT_LOAD_PER_CORE</span>')
+    expect(rowOf(html, 'workers')).toContain('default · no cap')
+    expect(rowOf(html, 'reviewModel')).toContain('default · the client picks')
+    expect(html).not.toContain('CHANGES')
+  })
+
+  it('shows CONSTRUCT_REVIEW_MODEL as an override over limit.json', () => {
+    const override = reviewOverrideOf({ CONSTRUCT_REVIEW_MODEL: 'claude-opus-5-5' })
+    expect(reviewOverrideOf({ CONSTRUCT_REVIEW_MODEL: ' ' })).toBeNull()
+    const html = configCell(reading({ present: true, values: { reviewModel: 'claude-sonnet-5-5' } }, [], { ...NOW, override }), WORDS)
+    expect(rowOf(html, 'reviewModel')).toContain('<b class="cfg-v">claude-opus-5-5</b><span class="cfg-why">CONSTRUCT_REVIEW_MODEL overrides limit.json</span>')
+  })
+
+  it('mounts under DAEMONS, and a click hands the row command to the terminal prompt without a newline', () => {
+    const config = configCell(reading({ present: false, values: {} }), WORDS)
+    const html = daemonsCell({ daemons: [], reader: 'r', loadedIn: 'l' }, LORE, config)
+    expect(html.indexOf('DAEMONS')).toBeLessThan(html.indexOf('CONFIG'))
+    expect(html).toContain(`</details>${config}</div>`)
+    expect(TERMINAL_SCRIPT).toContain(`tab.socket.send(row.getAttribute('${CONFIG_COMMAND}'))`)
+    expect(TERMINAL_SCRIPT).not.toMatch(/getAttribute\('data-config-command'\) \+/)
+  })
+})
+
+describe('the CONFIG reader', () => {
+  function counted(mtimes: (number | null)[], batches: LimitChangeRow[][]) {
+    const calls = { limits: 0, watermarks: [] as number[] }
+    const sources: ConfigSources = {
+      mtime: () => mtimes.shift() ?? null,
+      limits: () => {
+        calls.limits += 1
+        return { present: true, values: { sessions: calls.limits } }
+      },
+      changesAfter: (watermark) => {
+        calls.watermarks.push(watermark)
+        return batches.shift() ?? []
+      },
+      now: () => NOW,
+    }
+    return { calls, reader: new ConfigTreeReader(sources) }
+  }
+
+  it('reads limit.json once per mtime and CHANGES past the watermark only', () => {
+    const second: LimitChangeRow = { ...CHANGE, id: 12, was: 3, became: 4 }
+    const { calls, reader } = counted([100, 100, 200, null], [[CHANGE], [], [second]])
+    expect(reader.read().values).toEqual({ sessions: 1 })
+    expect(reader.read().values).toEqual({ sessions: 1 })
+    expect(calls.limits).toBe(1)
+    const third = reader.read()
+    expect(third.values).toEqual({ sessions: 2 })
+    expect(third.changes).toEqual([CHANGE, second])
+    expect(calls.watermarks).toEqual([0, 7, 7])
+    expect(reader.read()).toMatchObject({ present: false, values: {} })
+    expect(calls.limits).toBe(2)
+  })
+
+  it('keeps one reader per machine directory', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'config-tree-machine-'))
+    expect(machineConfig(dir)).toMatchObject({ present: false, values: {}, changes: [] })
+    writeFileSync(path.join(dir, MACHINE_LIMIT_FILE), JSON.stringify({ workers: 2 }))
+    expect(machineConfig(dir).values).toEqual({ workers: 2 })
+  })
+
+  it('reads the real file by its mtime', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'config-tree-'))
+    const reader = new ConfigTreeReader(limitFileSources(dir, () => [], () => NOW))
+    expect(reader.read()).toMatchObject({ present: false, values: {} })
+    const file = path.join(dir, MACHINE_LIMIT_FILE)
+    writeFileSync(file, JSON.stringify({ sessions: 5, quiet: true }))
+    utimesSync(file, 1000, 1000)
+    expect(reader.read()).toMatchObject({ present: true, values: { sessions: 5 } })
+    writeFileSync(file, JSON.stringify({ sessions: 6 }))
+    utimesSync(file, 1000, 1000)
+    expect(reader.read().values).toEqual({ sessions: 5 })
+    utimesSync(file, 2000, 2000)
+    expect(reader.read().values).toEqual({ sessions: 6 })
+  })
+})

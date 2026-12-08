@@ -1139,21 +1139,39 @@ when no words were given. On a refusal and on `2` nothing is written.
 ## construct limit
 
 The machine-wide limits every bus on this machine reads, kept in `limit.json` in the machine directory
-(`~/.construct/machine`, or the directory `CONSTRUCT_MACHINE_DIR` names). The one limit it writes so far is
-`quiet`: `--quiet on` writes `"quiet": true`, `--quiet off` writes `"quiet": false`, and every other
-field already in the file (`sessions`, `loadPerCore`, `workers`) is kept as it was. A file with no
-`quiet`, or no file at all, reads as `false`. The window's wake filter is what reads the flag.
+(`~/.construct/machine`, or the directory `CONSTRUCT_MACHINE_DIR` names). `--quiet on` writes
+`"quiet": true`, `--quiet off` writes `"quiet": false`; a file with no `quiet`, or no file at all, reads
+as `false`, and the window's wake filter is what reads the flag. Every write keeps the fields it was
+not given.
+
+`--sessions`, `--workers`, `--load-per-core` and `--review-model` write `sessions`, `workers`,
+`loadPerCore` and `reviewModel`, and each value that changes is a `machine.limit` event on the bus:
+who changed it (`owner` from this command, `miko` from `pnpm bus:request limit`), the key, the value it
+was and the value it became, and the time. The command hands these four to the bus it is wired to; with
+none wired it writes nothing and names `pnpm bus:request limit`, which takes the same flags. The review
+model lives in `limit.json`; `CONSTRUCT_REVIEW_MODEL`, when set and not empty, overrides it.
 
 ```bash
 construct limit --quiet on
+construct limit --sessions 3 --load-per-core 1.5 --review-model claude-sonnet-5-5
 ```
 
 | Option | Default | What it does |
 |---|---|---|
 | `--quiet <on\|off>` | — | Write `quiet` into `limit.json`: `true` for `on`, `false` for `off`. |
+| `--sessions <n>` | one per four cores | Live card sessions across every bus on this machine; a whole number above 0. |
+| `--workers <n>` | no cap | Bus workers; a whole number above 0. |
+| `--load-per-core <n>` | `1` (`DEFAULT_LOAD_PER_CORE`) | The load per core past which no session starts; a number above 0. |
+| `--review-model <model>` | the client's own | The model review sessions run on. |
 
-Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is missing or is
-neither `on` nor `off`, and nothing is written.
+The board shows the four under DAEMONS as the CONFIG tree: each value with how many are live or busy
+now, or where its default comes from; a default value dashed; and a `CHANGES · N` branch from the
+`machine.limit` events. With no `limit.json` it shows `NO limit.json · DEFAULTS`. A row edits nothing
+itself: a click puts `construct limit --<key> <value>` into the board terminal's prompt, unrun.
+
+Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is neither `on` nor
+`off`, a value is not one its key takes, or no bus is wired for the four bus-logged limits, and
+nothing is written.
 
 ## pnpm owner:answer
 

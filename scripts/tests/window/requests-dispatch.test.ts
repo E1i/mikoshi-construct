@@ -8,7 +8,7 @@ import { REQUEST_KINDS } from '../../window/window-requests.js'
 
 const REQUESTS_DIR = path.resolve(import.meta.dirname, '../../window/requests')
 const WINDOW_REQUESTS = path.resolve(import.meta.dirname, '../../window/window-requests.ts')
-const SHARED_FILES = ['context.ts', 'general-decision.ts', 'index.ts', 'owner-move.ts', 'reach.ts', 'request.ts']
+const SHARED_FILES = ['context.ts', 'general-decision.ts', 'index.ts', 'limit.ts', 'owner-move.ts', 'reach.ts', 'request.ts']
 const ASKED = 7
 const PAYLOAD = { kind: 'seeded' }
 

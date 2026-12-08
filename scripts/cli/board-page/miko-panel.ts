@@ -1,8 +1,11 @@
+import type { ConfigTreeWords } from '../../../src/ui/lore.js'
+import type { ConfigReading } from './config-tree.js'
 import type { Daemon, DaemonEntry, WindowGrants } from './daemon-catalog.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
+import { CONFIG_COMMAND, configCell, machineConfig } from './config-tree.js'
 import { boardServerDaemon, DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants, withBuiltIn } from './daemon-catalog.js'
 import { compact, escaped, minutesBetween } from './session-card.js'
 
@@ -77,6 +80,7 @@ export interface DaemonWords {
   boardDaemonPane: { mutations: (count: number) => string, count: (count: number) => string, noDescription: string }
   boardDaemonsUnread: (reader: string, loadedIn: string) => string
   boardTerminal: { daemon: string }
+  boardConfigTree: ConfigTreeWords
 }
 
 export interface DaemonsReading {
@@ -227,7 +231,7 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     const shell = new Terminal({ cursorBlink: true })
     shell.open(screen)
     const socket = new WebSocket(endpoint.socket + id, endpoint.protocols)
-    const tab = { label, screen }
+    const tab = { label, screen, shell, socket }
     socket.onmessage = event => shell.write(event.data)
     socket.onclose = () => close(block, tab)
     shell.onData(data => socket.send(data))
@@ -252,6 +256,17 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
       new MutationObserver(liven).observe(document.body, { childList: true, subtree: true })
   }
   document.addEventListener('click', (event) => {
+    const row = event.target.closest && event.target.closest('[${CONFIG_COMMAND}]')
+    if (!row)
+      return
+    const block = document.getElementById('${TERMINAL_ID}')
+    const tab = terminal.tabs.find(other => !other.screen.hidden)
+    if (!tab || tab.socket.readyState !== 1)
+      return block && why(block, row.getAttribute('${CONFIG_COMMAND}'))
+    tab.socket.send(row.getAttribute('${CONFIG_COMMAND}'))
+    tab.shell.focus()
+  })
+  document.addEventListener('click', (event) => {
     const block = blockOf(event.target)
     if (!block)
       return
@@ -272,6 +287,7 @@ export interface MikoBay {
   mode: MikoMode
   daemons: DaemonsReading
   lore: DaemonWords
+  config?: ConfigReading
 }
 
 export const ATTACH_RECORD = '.construct/attach.json'
@@ -297,8 +313,8 @@ export function mikoMode(root: string, exists: (file: string) => boolean, home: 
   return { hijacked: exists(path.join(root, ATTACH_RECORD)), path: homeShort(root, home) }
 }
 
-export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home), builtIn: readonly DaemonEntry[] = [boardServerDaemon(lore.boardTerminal.daemon)]): MikoBay {
-  return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(withBuiltIn(daemonCatalog(root, DISK_CATALOG, home), builtIn), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore }
+export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home), builtIn: readonly DaemonEntry[] = [boardServerDaemon(lore.boardTerminal.daemon)], config: () => ConfigReading = machineConfig): MikoBay {
+  return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(withBuiltIn(daemonCatalog(root, DISK_CATALOG, home), builtIn), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore, config: config() }
 }
 
 function runs(daemon: Daemon): boolean {
@@ -348,12 +364,12 @@ function daemonsHead(daemons: readonly Daemon[], lore: DaemonWords): string {
   return `<summary class="daemons-head"><span class="head-d">${escaped(lore.boardDaemonsHead.title)}</span><span class="daemons-chip">${escaped(lore.boardDaemonsHead.installed(daemons.length))}</span>${none}</summary>`
 }
 
-export function daemonsCell(reading: DaemonsReading, lore: DaemonWords): string {
+export function daemonsCell(reading: DaemonsReading, lore: DaemonWords, config = ''): string {
   const { daemons } = reading
   const body = daemons.length === 0
     ? `<div class="svc-line daemons-unread">${escaped(lore.boardDaemonsUnread(reading.reader, reading.loadedIn))}</div>`
     : `<ul class="daemon-rows" style="--_chars: ${longestName(daemons)}">${daemons.map(daemon => daemonRow(daemon, lore)).join('')}</ul>`
-  return `<div class="miko-daemons dtree bevel"><details open>${daemonsHead(daemons, lore)}${body}</details></div>`
+  return `<div class="miko-daemons dtree bevel"><details open>${daemonsHead(daemons, lore)}${body}</details>${config}</div>`
 }
 
 const KILOBYTE = 1_024
@@ -515,7 +531,7 @@ export function terminalBlock(terminal: MikoTerminal): string {
 export function mikoPanel<Window>(parts: MikoPanelParts<Window>): string {
   const { bay } = parts
   const mode = bay === undefined ? '' : ` data-mode="${bay.mode.hijacked ? 'hijack' : 'init'}"`
-  const daemons = bay === undefined ? '' : daemonsCell(bay.daemons, bay.lore)
+  const daemons = bay === undefined ? '' : daemonsCell(bay.daemons, bay.lore, bay.config === undefined ? '' : configCell(bay.config, bay.lore.boardConfigTree))
   const terminal = parts.terminal === undefined ? '' : terminalBlock(parts.terminal)
   return `<div class="svc bevel" data-role="window"${parts.opener}${mode} data-strip>${mikoTree(parts)}${daemons}${terminal}</div>`
 }

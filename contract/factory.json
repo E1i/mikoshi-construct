@@ -620,6 +620,15 @@
           "until"
         ]
       },
+      "machine.limit": {
+        "complete": true,
+        "keys": [
+          "became",
+          "key",
+          "was",
+          "who"
+        ]
+      },
       "main.advanced": {
         "complete": true,
         "keys": [
@@ -2797,9 +2806,12 @@
         "derived": false,
         "directory": true,
         "namedIn": [
+          "scripts/cli/board-page/config-tree.ts",
           "scripts/core/machine-sessions.ts",
           "scripts/nodes/merge/version-smoke.ts",
+          "scripts/ports/session.ts",
           "scripts/window/watch.ts",
+          "scripts/window/window-requests.ts",
           "src/commands/limit.ts",
           "src/program.ts"
         ],
@@ -6385,6 +6397,7 @@
       "scripts/core/inbox.ts": 1
     },
     "pid-liveness": {
+      "scripts/cli/board-page/config-tree.ts": 1,
       "scripts/ladder/cleanup.ts": 1,
       "scripts/quality/lock.ts": 1,
       "scripts/scratch/run-root.ts": 1,
@@ -7253,7 +7266,7 @@
         },
         "reexports": [],
         "types": {
-          "BusPorts": "interface BusPorts { cardEvents: CardEventPort; cardStates: CardStatesPort; cardHistory?: CardHistoryPort; cardAdmissions: CardAdmissionsPort; mutationJudged?: MutationJudgedPort; ladderRun?: LadderRunPort; decisions?: AdmitOptions['decisions']; cardWaits?: AdmitOptions['cardWaits']; }"
+          "BusPorts": "interface BusPorts { cardEvents: CardEventPort; cardStates: CardStatesPort; cardHistory?: CardHistoryPort; cardAdmissions: CardAdmissionsPort; mutationJudged?: MutationJudgedPort; ladderRun?: LadderRunPort; decisions?: AdmitOptions['decisions']; cardWaits?: AdmitOptions['cardWaits']; machineLimit?: MachineLimitPort; }"
         }
       },
       "src/ui/console.ts": {
@@ -7272,7 +7285,9 @@
         ],
         "functions": {},
         "reexports": [],
-        "types": {}
+        "types": {
+          "ConfigTreeWords": "interface ConfigTreeWords { title: string; noFile: string; changes: (count: number) => string; edit: string; keys: { sessions: string; workers: string; loadPerCore: string; reviewModel: string; }; live: (count: number) => string; busy: (count: number) => string; loadNow: (load: string, cores: number) => string; fromCores: (cores: number, perSession: number) => string; fromConstant: (name: string) => string; noCap: string; clientModel: string; envOverride: (variable: string) => string; change: (who: string, at: string) => string; shift: (key: string, was: string | null, became: string) => string; }"
+        }
       },
       "src/ui/signal.ts": {
         "constants": [
@@ -8140,7 +8155,8 @@
           "clientCommand": "(adapter: ClientAdapter): string",
           "clientInvocation": "(adapter: ClientAdapter, spec: SessionSpec): Invocation",
           "headlessInvocation": "(adapter: ClientAdapter, parts: Partial<SessionSpec> = {}): Invocation",
-          "reviewModelOf": "(env: NodeJS.ProcessEnv = process.env): string | undefined",
+          "limitFileReviewModel": "(env: NodeJS.ProcessEnv = process.env): StoredReviewModel",
+          "reviewModelOf": "(env: NodeJS.ProcessEnv = process.env, stored: StoredReviewModel = limitFileReviewModel(env)): string | undefined",
           "reviewSessionSpawner": "(adapter: ClientAdapter): SessionSpawner",
           "sessionEnv": "(adapter: ClientAdapter, base: NodeJS.ProcessEnv = process.env, card?: number, cardOverlay: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv",
           "sessionSpawner": "(adapter: ClientAdapter): SessionSpawner",
@@ -8170,7 +8186,8 @@
           "SessionAnswer": "type SessionAnswer = SessionRun | Error",
           "SessionRun": "interface SessionRun { code: number; stdout?: string; stderr?: string; }",
           "SessionSpawner": "type SessionSpawner = (params: SpawnSessionParams) => Promise<number>",
-          "SpawnSessionParams": "interface SpawnSessionParams { cwd: string; sessionId: string; prompt: string; stdoutPath: string; stderrPath: string; env?: NodeJS.ProcessEnv; addDirs?: string[]; model?: string; role?: Extract<Role, 'review' | 'ghost'>; started?: (pid: number) => void; }"
+          "SpawnSessionParams": "interface SpawnSessionParams { cwd: string; sessionId: string; prompt: string; stdoutPath: string; stderrPath: string; env?: NodeJS.ProcessEnv; addDirs?: string[]; model?: string; role?: Extract<Role, 'review' | 'ghost'>; started?: (pid: number) => void; }",
+          "StoredReviewModel": "type StoredReviewModel = () => string | null"
         }
       },
       "scripts/ports/shift-settings.ts": {

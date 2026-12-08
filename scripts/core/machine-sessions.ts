@@ -17,8 +17,8 @@ export const VITALS_FRESH_MS = 2 * 60_000
 export const MACHINE_PROCESSES_FILE = 'processes.json'
 export const PROCESSES_FRESH_MS = VITALS_FRESH_MS
 
-const CORES_PER_DEFAULT_SESSION = 4
-const DEFAULT_LOAD_PER_CORE = 1
+export const CORES_PER_DEFAULT_SESSION = 4
+export const DEFAULT_LOAD_PER_CORE = 1
 const CLAIM_PREFIX = 'claim-'
 const WAIT_PREFIX = 'wait-'
 const RECORD_SUFFIX = '.json'
@@ -97,11 +97,24 @@ function removeQuietly(file: string): void {
   catch {}
 }
 
-function defaultSessionLimit(cores: number): number {
+export function defaultSessionLimit(cores: number): number {
   return Math.max(1, Math.floor(cores / CORES_PER_DEFAULT_SESSION))
 }
 
-interface LimitFile { sessions?: unknown, loadPerCore?: unknown, workers?: unknown, quiet?: unknown }
+export const LIMIT_KEYS = ['sessions', 'workers', 'loadPerCore', 'reviewModel'] as const
+
+export type LimitKey = typeof LIMIT_KEYS[number]
+
+export const LIMIT_FLAGS: Readonly<Record<LimitKey, string>> = {
+  sessions: 'sessions',
+  workers: 'workers',
+  loadPerCore: 'load-per-core',
+  reviewModel: 'review-model',
+}
+
+export type LimitValues = Partial<Record<LimitKey, number | string>>
+
+export interface LimitFile { sessions?: unknown, loadPerCore?: unknown, workers?: unknown, quiet?: unknown, reviewModel?: unknown }
 
 function limitFileAt(dir: string): LimitFile {
   const stored = readJson<unknown>(path.join(dir, MACHINE_LIMIT_FILE))
@@ -126,6 +139,43 @@ function positive(value: unknown): value is number {
 
 function wholeCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0
+}
+
+function modelName(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '' && value.trim() === value
+}
+
+const LIMIT_VALUE_HOLDS: Readonly<Record<LimitKey, (value: unknown) => value is number | string>> = {
+  sessions: wholeCount,
+  workers: wholeCount,
+  loadPerCore: positive,
+  reviewModel: modelName,
+}
+
+export function holdsLimit(key: LimitKey, value: unknown): value is number | string {
+  return LIMIT_VALUE_HOLDS[key](value)
+}
+
+export interface MachineLimits {
+  present: boolean
+  values: LimitValues
+}
+
+export function machineLimits(dir: string): MachineLimits {
+  const file = readJson<unknown>(path.join(dir, MACHINE_LIMIT_FILE))
+  const stored = typeof file === 'object' && file !== null && !Array.isArray(file) ? file as Record<LimitKey, unknown> : null
+  if (stored === null)
+    return { present: false, values: {} }
+  return { present: true, values: Object.fromEntries(LIMIT_KEYS.flatMap(key => holdsLimit(key, stored[key]) ? [[key, stored[key]]] : [])) }
+}
+
+export function writeMachineLimits(dir: string, changes: LimitValues): void {
+  writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { ...limitFileAt(dir), ...changes })
+}
+
+export function machineReviewModel(dir: string): string | null {
+  const model = limitFileAt(dir).reviewModel
+  return modelName(model) ? model : null
 }
 
 export class MachineSessions {

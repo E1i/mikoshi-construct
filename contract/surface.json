@@ -301,10 +301,22 @@
         "johnny": {
           "type": "boolean"
         },
+        "load-per-core": {
+          "type": "string"
+        },
         "plain": {
           "type": "boolean"
         },
         "quiet": {
+          "type": "string"
+        },
+        "review-model": {
+          "type": "string"
+        },
+        "sessions": {
+          "type": "string"
+        },
+        "workers": {
           "type": "string"
         }
       }
