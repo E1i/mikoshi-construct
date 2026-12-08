@@ -15,7 +15,7 @@ import { invokerOf, OWNER_CHANNEL_HOME, ownerChannelOfBus, refuseWithoutOwnerIde
 import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
 import { busReaderAt } from './commands/board/bus.js'
-import { BOARD_BUS, BOARD_EXIT, boardJson, LIVENESS_BUS, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, serveLiveBoard, showLiveBoard, STALE_HOURS } from './commands/board/index.js'
+import { BOARD_BUS, BOARD_EXIT, boardJson, LIVENESS_BUS, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
 import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
@@ -221,10 +221,9 @@ const IN_A_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 async function serveBoard(args: { plain: boolean, johnny: boolean }): Promise<void> {
   const screen = ui(args)
   try {
-    const opening = await serveLiveBoard(process.env, path.join(homedir(), OWNER_CHANNEL_HOME), IN_A_SESSION)
+    const opening = await runLiveBoard(screen, process.env, path.join(homedir(), OWNER_CHANNEL_HOME), IN_A_SESSION)
     if (opening.status === 'refused')
       return refuseWithoutOwnerIdentity(constructCommand('board'), invokerOf(process.env, null))
-    showLiveBoard(screen, opening, process.env)
   }
   catch (error) {
     flatlineFor(screen, error)

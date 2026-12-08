@@ -4,12 +4,18 @@ import { chmodSync, existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { KEPT_BOARD_VARIABLE } from './opener.js'
 
 export const NODE_PTY = 'node-pty'
 export const TERMINAL_NAME = 'xterm-256color'
 export const FIRST_SIZE = { cols: 120, rows: 32 }
 export const RESIZE_MARK = '\u0000resize:'
 const POSIX_FALLBACK = '/bin/sh'
+
+export function shellEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { [KEPT_BOARD_VARIABLE]: _kept, ...owner } = env
+  return owner
+}
 const POWERSHELL = 'powershell.exe'
 const CMD = 'cmd.exe'
 const SIZE_SEPARATOR = ','
@@ -162,7 +168,7 @@ export class OwnerShells implements ShellPort {
       return { status: 'absent' }
     const shell = shellFor(this.place.platform, this.place.env)
     const id = this.newId()
-    const opened = pty.spawn(shell.file, shell.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: this.place.folder, env: this.place.env })
+    const opened = pty.spawn(shell.file, shell.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: this.place.folder, env: shellEnvironment(this.place.env) })
     this.shells.set(id, opened)
     const held: string[] = []
     this.early.set(id, { held, listening: opened.onData(data => held.push(data)) })

@@ -1,9 +1,9 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { boardJson, printBoard, printLiveBoard, readBoard, showLiveBoard } from '../../src/commands/board/index.js'
+import { boardJson, printBoard, printLiveBoard, readBoard, runLiveBoard, showLiveBoard } from '../../src/commands/board/index.js'
 import { BROWSER_OPENERS, browserFor, KEPT_BOARD_VARIABLE, openBrowser } from '../../src/commands/board/opener.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
@@ -76,6 +76,8 @@ describe('board minors of #444', () => {
   })
 })
 
+const PROGRAM_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/program.ts'), 'utf8')
+
 describe('construct board with no flag opens the live board in the browser', () => {
   const PAGE = 'http://127.0.0.1:4100/board.html?token=t'
   const server = { url: 'http://127.0.0.1:4100', pageUrl: PAGE, tokenFile: '/owner/board-terminal.token' }
@@ -140,5 +142,32 @@ describe('construct board with no flag opens the live board in the browser', () 
     expect(opened).toEqual([PAGE])
     expect(lines).toEqual([words.running(server.url), words.openPage(PAGE)])
     expect(browserFor({ [KEPT_BOARD_VARIABLE]: '1' }, PAGE, open)).toBe('kept')
+  })
+
+  it('the bare construct board serves and opens with the one real environment it was handed', async () => {
+    const served: NodeJS.ProcessEnv[] = []
+    const opened: string[] = []
+    const ui = createUi(resolveTheme({ plain: true }), () => {})
+    const serve = async (env: NodeJS.ProcessEnv) => {
+      served.push(env)
+      return { status: 'running' as const, server }
+    }
+    const open = (pageUrl: string) => {
+      opened.push(pageUrl)
+      return 'opened' as const
+    }
+    const owner = { HOME: '/home/owner' }
+    const outside = () => false
+    await runLiveBoard(ui, owner, '/owner', outside, serve, open)
+    expect(served).toEqual([owner])
+    expect(opened).toEqual([PAGE])
+    await runLiveBoard(ui, { [KEPT_BOARD_VARIABLE]: '1' }, '/owner', outside, serve, open)
+    expect(opened).toEqual([PAGE])
+    const refusing = async () => ({ status: 'refused' }) as Awaited<ReturnType<typeof runLiveBoard>>
+    const refused = await runLiveBoard(ui, owner, '/owner', outside, refusing, open)
+    expect(refused.status).toBe('refused')
+    expect(opened).toEqual([PAGE])
+    expect(PROGRAM_SOURCE).toMatch(/runLiveBoard\(screen, process\.env, /)
+    expect(PROGRAM_SOURCE).not.toMatch(/showLiveBoard\(/)
   })
 })

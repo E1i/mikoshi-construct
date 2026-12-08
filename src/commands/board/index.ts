@@ -251,6 +251,13 @@ export function showLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status
   printLiveBoard(ui, opening, browserFor(env, opening.server.pageUrl, open))
 }
 
+export async function runLiveBoard(ui: Ui, env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, serve: (env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks) => Promise<TerminalOpening> = serveLiveBoard, open: (pageUrl: string) => BrowserOpening = openBrowser): Promise<TerminalOpening> {
+  const opening = await serve(env, ownerDirectory, inSession)
+  if (opening.status !== 'refused')
+    showLiveBoard(ui, opening, env, open)
+  return opening
+}
+
 export function printBoard(ui: Ui, reading: BoardReading): number {
   if (reading.header !== undefined)
     ui.line(ui.lore.boardHeader(reading.header.version, reading.header.mode))
