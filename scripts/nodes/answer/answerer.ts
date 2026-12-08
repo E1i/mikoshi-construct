@@ -5,7 +5,7 @@ import type { Lease } from '../../core/lease.js'
 import type { MachineGate } from '../../core/machine-sessions.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { FailedJobLog } from '../../ports/ci-reading.js'
-import type { ClientAdapter, Denial, Invocation, ProcessCwds, SessionTool, Usage } from '../../ports/client/contract.js'
+import type { ClientAdapter, Denial, Invocation, SessionTool, Usage } from '../../ports/client/contract.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { UnselectedWitness } from '../../ports/witnesses.js'
 import type { FreshBaseGap } from '../launch/tree-pr.js'
@@ -14,7 +14,7 @@ import type { CardConcept, Importers } from './concept-scope.js'
 import type { AnswerRun } from './duties/index.js'
 import type { ProbeTree, StreamBlock } from './stream-edits.js'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -317,15 +317,6 @@ export function answerHandoffPath(worktree: string): string {
 
 export function roundGateOf(gate: ShiftGate, head: string | null): ShiftGate {
   return head === null ? gate : { ...gate, prepush: roundGate(gate.prepush, head) }
-}
-
-export function liveSessionIn(card: CardSession, cwds: () => ProcessCwds): string | null {
-  const read = cwds()
-  if (read.kind === 'unreadable')
-    return `the sessions running in the tree ${card.worktree} cannot be read (${read.why}), so the card counts as held`
-  const tree = existsSync(card.worktree) ? realpathSync(card.worktree) : card.worktree
-  const inside = read.cwds.find(cwd => cwd === tree || cwd.startsWith(`${tree}${path.sep}`))
-  return inside === undefined ? null : `a live session runs in ${inside}, inside the tree ${card.worktree}`
 }
 
 const ANSWER_READS_NO_OWN_SESSION = { ownSession: () => null }

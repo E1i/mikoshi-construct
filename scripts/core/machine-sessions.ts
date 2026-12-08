@@ -1,10 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { ProcessExists } from '../ports/session-liveness.js'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { sessionLiveness } from '../ports/session-liveness.js'
 
 export const MACHINE_DIR_VARIABLE = 'CONSTRUCT_MACHINE_DIR'
 export const MACHINE_LIMIT_FILE = 'limit.json'
@@ -71,12 +73,6 @@ export interface MachineVitals {
 export type MachineClaim = { kind: 'claimed' } | { kind: 'refused', hold: MachineHold }
 
 export type SessionLive = (record: MachineRecord) => boolean
-
-export type ProcessExists = (pid: number) => boolean
-
-export function sessionLiveness(exists: ProcessExists): SessionLive {
-  return record => exists(record.pgid ?? record.pid)
-}
 
 function readJson<T>(file: string): T | null {
   try {

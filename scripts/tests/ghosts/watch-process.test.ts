@@ -1,6 +1,7 @@
 import type { ProcessSnapshot } from '../../ports/process-table.js'
 import { describe, expect, it } from 'vitest'
-import { isSessionAlive, processField } from '../../ladder/watch-process.js'
+import { processField } from '../../ladder/watch-process.js'
+import { isSessionAlive } from '../../ports/session-liveness.js'
 import { claudeClient } from '../client/claude-client.js'
 
 function row(command: string) {
