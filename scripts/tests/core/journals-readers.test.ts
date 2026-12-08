@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { readBoard } from '../../../src/commands/board/index.js'
+import { BOARD_BUS, readBoard } from '../../../src/commands/board/index.js'
 import { costReport } from '../../../src/commands/cost/index.js'
 import { LEDGER_FILE, readLedger } from '../../../src/commands/cost/ledger.js'
 import { isolatedCostRoots } from '../../../tests/cost-roots.js'
@@ -57,26 +57,26 @@ describe('board and cost read their runs from the bus', () => {
 
   it('cost counts the ladder runs the bus holds, with no runs.jsonl in the repository', () => {
     vi.stubEnv(BUS_DB_VARIABLE, busWith([run('wf_one'), run('wf_two', { status: 'failed', cause: 'task' })]))
-    const report = costReport(scratch(), { ...isolatedCostRoots(), env: {} })
+    const report = costReport(scratch(), { ...isolatedCostRoots(), bus: BOARD_BUS, env: {} })
     expect(report.ledger).toMatchObject({ runs: 2, failures: 1 })
   })
 
   it('the bus wins over a runs.jsonl the repository still keeps', () => {
     const dir = scratch()
     writeRunsFile(dir, [run('wf_file')])
-    expect(readLedger(dir, busWith([run('wf_bus')])).entries.map(entry => entry.run)).toEqual(['wf_bus'])
+    expect(readLedger(dir, BOARD_BUS, busWith([run('wf_bus')])).entries.map(entry => entry.run)).toEqual(['wf_bus'])
   })
 
   it('a bus with no ladder run leaves the frozen runs.jsonl as the reading', () => {
     const dir = scratch()
     writeRunsFile(dir, [run('wf_file')])
-    const reading = readLedger(dir, busWith([]))
+    const reading = readLedger(dir, BOARD_BUS, busWith([]))
     expect(reading.origin).toEqual({ kind: 'file', file: LEDGER_FILE })
     expect(reading.entries.map(entry => entry.run)).toEqual(['wf_file'])
   })
 
   it('no bus and no runs.jsonl reads as absent', () => {
-    const reading = readLedger(scratch(), path.join(scratch(), 'no-bus.db'))
+    const reading = readLedger(scratch(), BOARD_BUS, path.join(scratch(), 'no-bus.db'))
     expect(reading.origin?.kind).toBe('absent')
     expect(board(scratch()).ledgerPresent).toBe(false)
   })
@@ -109,7 +109,7 @@ describe('the frozen runs.jsonl moves into the bus', () => {
     expect(runEventOf('[1]', 2)).toBeNull()
     const dir = scratch()
     writeRunsFile(dir, [])
-    const reading = readLedger(dir, busWith([run('wf_one'), JSON.stringify({ run: 'wf_half' })]))
+    const reading = readLedger(dir, BOARD_BUS, busWith([run('wf_one'), JSON.stringify({ run: 'wf_half' })]))
     expect(reading.malformed).toEqual([{ line: 2, reason: expect.stringContaining('missing or invalid') }])
   })
 })

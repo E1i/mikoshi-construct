@@ -15,7 +15,7 @@ import { invokerOf, OWNER_CHANNEL_HOME, ownerChannelOfBus, refuseWithoutOwnerIde
 import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
 import { busReaderAt } from './commands/board/bus.js'
-import { BOARD_EXIT, boardJson, printBoard, printLiveBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, serveLiveBoard, STALE_HOURS } from './commands/board/index.js'
+import { BOARD_BUS, BOARD_EXIT, boardJson, LIVENESS_BUS, printBoard, printLiveBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, serveLiveBoard, STALE_HOURS } from './commands/board/index.js'
 import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
@@ -196,7 +196,7 @@ const doctor = withKnownFlags(defineCommand({
     const console = ui(args, args.json ? stderrWriter : stdoutWriter)
     const failed = reported(console, () => {
       if (args.factory) {
-        const checklist = factoryChecklist(path.resolve(args.dir))
+        const checklist = factoryChecklist(path.resolve(args.dir), LIVENESS_BUS)
         if (args.json)
           process.stdout.write(`${JSON.stringify(factoryChecklistJson(checklist), null, 2)}\n`)
         process.exitCode = args.json ? factoryChecklistExit(checklist) : printFactoryChecklist(console, checklist)
@@ -320,7 +320,7 @@ const cost = withKnownFlags(defineCommand({
         process.stdout.write(args.json ? `${JSON.stringify({ schemaVersion: COST_EXPECT_JSON_SCHEMA_VERSION, line, head, sources, notes, steps }, null, 2)}\n` : `${expectLines(result, console.lore).join('\n')}\n`)
         return
       }
-      const report = costReport(path.resolve(args.dir))
+      const report = costReport(path.resolve(args.dir), { bus: BOARD_BUS })
       if (args.json) {
         process.stdout.write(`${JSON.stringify(costJson(report, args.last), null, 2)}\n`)
         process.exitCode = COST_EXIT[report.status]

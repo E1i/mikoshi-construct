@@ -11,6 +11,7 @@ import { labelledAgentTokens, labelledTranscripts } from '../src/commands/cost/s
 import { askDetach } from '../src/commands/detach/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+import { UNREAD_BUS } from './cost-roots.js'
 import { commandOf, CORE, evidenceDirectoryOf, REPO_ROOT, run, runWorkflow } from './daemon-workflow.js'
 import { useIsolatedHome } from './isolated-home.js'
 
@@ -473,7 +474,7 @@ describe('the daemon objects in the cost report', () => {
     mkdirSync(path.join(projects, projectKey(root)), { recursive: true })
     mkdirSync(path.join(root, '.construct', 'daemon', RUN, 'alpha'), { recursive: true })
 
-    const report = costReport(root, { projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
+    const report = costReport(root, { bus: UNREAD_BUS, projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
 
     expect('daemon' in report).toBe(false)
     expect('daemon' in costJson(report, false)).toBe(false)
@@ -487,7 +488,7 @@ describe('the daemon objects in the cost report', () => {
     mkdirSync(path.join(projects, projectKey(root)), { recursive: true })
     write(root, `.construct/daemon/${RUN}/alpha/evidence.json`, JSON.stringify({ object: 'alpha', verdict: 'holds', agent: label }))
 
-    const report = costReport(root, { projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
+    const report = costReport(root, { bus: UNREAD_BUS, projectsDir: projects, shiftRoot, busPath: path.join(shiftRoot, 'bus.db'), env: {}, version: '0' })
 
     expect(report.daemon).toEqual([{ run: RUN, object: 'alpha', verdict: 'holds', agent: label, tokens: null }])
   })

@@ -1,3 +1,4 @@
+import type { CostBus } from '../../../src/commands/cost/bus.js'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -6,6 +7,7 @@ import { sessionTokens } from '../../../src/commands/cost/cheap.js'
 import { readDaemonObjects } from '../../../src/commands/cost/daemon.js'
 import { costJson, costReport } from '../../../src/commands/cost/index.js'
 import { costSourceFor, projectKey, recordingSource } from '../../../src/commands/cost/source.js'
+import { UNREAD_BUS } from '../../../tests/cost-roots.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const REGISTRY = 'src/commands/cost/source.ts'
@@ -54,8 +56,8 @@ function daemonEvidence(cwd: string, object: string, agent: string | null): void
   writeFileSync(path.join(home, 'evidence.json'), JSON.stringify({ verdict: 'pass', agent }))
 }
 
-function emptyRoots(root: string): { shiftRoot: string, busPath: string } {
-  return { shiftRoot: path.join(root, 'shift'), busPath: path.join(root, 'bus.db') }
+function emptyRoots(root: string): { bus: CostBus, shiftRoot: string, busPath: string } {
+  return { bus: UNREAD_BUS, shiftRoot: path.join(root, 'shift'), busPath: path.join(root, 'bus.db') }
 }
 
 it('only the registry imports claude-code.js', () => {

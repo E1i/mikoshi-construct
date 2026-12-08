@@ -18,7 +18,7 @@ import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { goalOf } from '../../src/commands/board/goal.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
+import { BOARD_BUS, LIVENESS_BUS } from '../../src/commands/board/index.js'
 import { backlogLines, boardScreens, flowLines, waitHint, waitsLines } from '../../src/commands/board/screens.js'
 import { factoryLiveness, WINDOW_SILENT_MS } from '../../src/commands/liveness.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
@@ -125,10 +125,10 @@ function windowBeat(milliseconds: number): SeedEvent {
 describe('the board tells the truth and hints', () => {
   it('bus live reads the liveness function: stale heartbeat is offline', () => {
     const fresh = busWith([windowBeat(2 * MINUTE)])
-    expect(factoryLiveness(fresh, NOW.getTime(), BOARD_BUS.readOnly).state).toBe('live')
+    expect(factoryLiveness(fresh, NOW.getTime(), LIVENESS_BUS).state).toBe('live')
     expect(pageOf(fresh)).toContain('<span class="live" id="bus-live">bus live</span>')
     for (const silent of [busWith([windowBeat(WINDOW_SILENT_MS + MINUTE)]), busWith([])]) {
-      expect(factoryLiveness(silent, NOW.getTime(), BOARD_BUS.readOnly).state).toBe('offline')
+      expect(factoryLiveness(silent, NOW.getTime(), LIVENESS_BUS).state).toBe('offline')
       const html = pageOf(silent)
       expect(html).toContain('<span class="live" id="bus-live" data-stale>bus offline</span>')
       expect(html).not.toContain('bus live')

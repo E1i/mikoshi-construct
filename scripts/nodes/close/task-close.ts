@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Card } from '../../../src/card/grammar.js'
+import type { CostBus } from '../../../src/commands/cost/bus.js'
 import type { CheapForecast, CheapSession } from '../../../src/commands/cost/cheap.js'
 import type { SignalStyle } from '../../../src/ui/signal.js'
 import type { BusEvent } from '../../core/db.js'
@@ -15,12 +16,15 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { writtenBeforeHistoryEnds } from '../../../src/card/closed.js'
 import { parseCard, readBodyCard } from '../../../src/card/grammar.js'
+import { readOnlyBus } from '../../../src/commands/cost/bus.js'
 import { cheapClass, cheapForecastOf, claudeProjectsDir, defaultShiftRoot, projectKey, sessionTokens } from '../../../src/commands/cost/cheap.js'
 import { formatTokens } from '../../../src/commands/cost/expect.js'
 import { MUTATION_JUDGED_EVENT } from '../../../src/commands/mutate/journal.js'
 import { PLAIN_STYLE, renderSignal, terminalStyle } from '../../../src/ui/signal.js'
 import { isBackfill } from '../../core/backfill-source.js'
 import { ghostLines } from '../../core/bus-history.js'
+import { busCardReads } from '../../core/bus-readings.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus } from '../../core/db.js'
 import { ENTRY_EVENT, entryOf, startedEntryOf } from '../../core/entry.js'
 import { events } from '../../core/events-query.js'
@@ -37,6 +41,12 @@ import { closeWitnessDenial } from '../../policy/policy.js'
 import { claudeAdapterWith, SESSION_VARIABLE } from '../../ports/client/claude/adapter.js'
 import { execGh, readGhJson } from '../../ports/gh.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
+
+const CLOSE_COST_BUS: CostBus = {
+  readOnly: readOnlyBus,
+  busReads: busCardReads,
+  cardReads: db => cardReadsOf(db, busCardReads(db)),
+}
 
 export const PREFIX = '[task:close] '
 export const USAGE = `usage: ${pnpmCommand('task:close', '<id> (--pr <N> | --report <path>) --verification <word> [--override-report <reason>] [--shared-by D-<N>]')}`
@@ -631,7 +641,7 @@ function realDeps(client: Pick<ClientAdapter, 'ownSession'>): TaskCloseDeps {
     exists: existsSync,
     session: client.ownSession(process.env) ?? undefined,
     projectsDir: claudeProjectsDir(),
-    forecast: taskClass => cheapForecastOf(defaultShiftRoot(), taskClass, claudeProjectsDir(), defaultBusPath()),
+    forecast: taskClass => cheapForecastOf(defaultShiftRoot(), taskClass, claudeProjectsDir(), defaultBusPath(), CLOSE_COST_BUS),
     style: terminalStyle(process.stdout.isTTY, process.env.NO_COLOR),
     prBody: prBodyOf(gh),
     decisionsFile: defaultDecisionsFile(),

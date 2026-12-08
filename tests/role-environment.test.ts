@@ -14,6 +14,7 @@ import { shiftSettings } from '../scripts/ports/shift-settings.js'
 import { allowRule, cardTreeGitWrites, shippedDaemonCommands } from '../src/commands/attach/daemon-commands.js'
 import { excludedBrowserLabInTheConstruct, settledProjectSettings } from '../src/commands/attach/index.js'
 import { browserLabExcludedCommand, browserLabInstalledScript, GITHUB_API_DOMAIN, OWNER_CHANNEL_ENTRY, PROCESS_TABLE_COMMAND, RECORDED_BY_AN_EARLIER_ATTACH, ROLE_DOMAINS, SETTINGS_FILE, wroteLocally } from '../src/commands/attach/settings.js'
+import { LIVENESS_BUS } from '../src/commands/board/index.js'
 import { browserLabStep, cardFirstSteps, factoryChecklist, LAB_ROLES, readStep, roleSituations, windowFirstSteps } from '../src/commands/doctor/factory.js'
 import { FileReadings } from '../src/commands/doctor/readings.js'
 import { printFactoryChecklist } from '../src/commands/doctor/report.js'
@@ -90,7 +91,7 @@ function withoutTheEnvironment(dir: string): void {
 function checklistOf({ dir, home }: Consumer) {
   const bus = path.join(scratch('role-environment-bus-'), 'bus.db')
   openBus(bus).close()
-  return factoryChecklist(dir, { env: { CONSTRUCT_BUS_DB: bus, [HANDOFF_DIR_VARIABLE]: scratch('role-environment-handoff-') }, home, now: NOW })
+  return factoryChecklist(dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: bus, [HANDOFF_DIR_VARIABLE]: scratch('role-environment-handoff-') }, home, now: NOW })
 }
 
 function itemOf(consumer: Consumer, name: string) {

@@ -1,3 +1,4 @@
+import type { CostBus } from './bus.js'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
@@ -179,8 +180,8 @@ function isCheapCard(card: JournalCard | undefined): card is JournalCard & { kin
   return card?.contour === CHEAP_CONTOUR && typeof card.kind === 'string' && typeof card.size === 'string'
 }
 
-function readWindowTasks(busPath: string, notes: CheapNote[], onBus: Set<string>): CheapTask[] {
-  const history = readLegacyLines<WindowLine & IntakeLine>(busPath)
+function readWindowTasks(bus: CostBus, busPath: string, notes: CheapNote[], onBus: Set<string>): CheapTask[] {
+  const history = readLegacyLines<WindowLine & IntakeLine>(bus, busPath)
   const lines = history.filter(isPathLine)
   const admitted = intakeCards(history)
   const starts = new Map(lines.filter(line => line.card != null).map(line => [line.task, line]))
@@ -248,14 +249,14 @@ function withoutSharedSessions(tasks: CheapTask[], notes: CheapNote[]): CheapTas
   })
 }
 
-export function readCheapTasks(shiftRoot: string, busPath: string): CheapSample {
+export function readCheapTasks(shiftRoot: string, busPath: string, bus: CostBus): CheapSample {
   const notes: CheapNote[] = []
-  const bus = readBusTasks(busPath)
-  const busIds = new Set(bus.map(task => task.task))
+  const onBus = readBusTasks(bus, busPath)
+  const busIds = new Set(onBus.map(task => task.task))
   const shift = readShiftTasks(shiftRoot).filter(task => !busIds.has(task.task))
   const shiftIds = new Set(shift.map(task => task.task))
-  const window = readWindowTasks(busPath, notes, busIds).filter(task => !shiftIds.has(task.task))
-  return { tasks: withoutSharedSessions([...shift, ...bus, ...window], notes), notes }
+  const window = readWindowTasks(bus, busPath, notes, busIds).filter(task => !shiftIds.has(task.task))
+  return { tasks: withoutSharedSessions([...shift, ...onBus, ...window], notes), notes }
 }
 
 function subagentFiles(sessionDir: string): string[] {
@@ -290,12 +291,12 @@ export function cheapForecast(rows: CheapRow[], taskClass: string): CheapForecas
   return { kind: 'forecast', taskClass, n: rows.length, tokens: median(rows.map(row => row.tokens)), minutes: median(rows.map(row => row.minutes)) }
 }
 
-export function cheapForecastOf(shiftRoot: string, taskClass: string, projectsDir: string, busPath: string): CheapForecast {
-  return cheapForecast(cheapRows(readCheapTasks(shiftRoot, busPath).tasks, taskClass, projectsDir), taskClass)
+export function cheapForecastOf(shiftRoot: string, taskClass: string, projectsDir: string, busPath: string, bus: CostBus): CheapForecast {
+  return cheapForecast(cheapRows(readCheapTasks(shiftRoot, busPath, bus).tasks, taskClass, projectsDir), taskClass)
 }
 
-export function readCheapClasses(shiftRoot: string, projectsDir: string, busPath: string): CheapReading {
-  const { tasks, notes } = readCheapTasks(shiftRoot, busPath)
+export function readCheapClasses(shiftRoot: string, projectsDir: string, busPath: string, bus: CostBus): CheapReading {
+  const { tasks, notes } = readCheapTasks(shiftRoot, busPath, bus)
   const classes = [...new Set([...tasks, ...notes].map(entry => entry.taskClass))].sort().map(taskClass => ({
     forecast: cheapForecast(cheapRows(tasks, taskClass, projectsDir), taskClass),
     tasks: tasks.filter(task => task.taskClass === taskClass).length,

@@ -1,3 +1,4 @@
+import type { LivenessBus } from '../liveness.js'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -12,7 +13,6 @@ import { readManifest, recordedShas } from '../../manifest.js'
 import { MIKOSHI_PNPM, pinnedPnpm } from '../../presets/index.js'
 import { allowRule, cardTreeGitWrites, daemonProgram, shippedDaemonCommands } from '../attach/daemon-commands.js'
 import { browserLabInstalledScript, excludedCommandsWritten, GITHUB_API_DOMAIN, HOME_PREFIX, PROCESS_TABLE_COMMAND } from '../attach/settings.js'
-import { readOnlyBus } from '../cost/bus.js'
 import { factoryLiveness } from '../liveness.js'
 import { FileReadings } from './readings.js'
 
@@ -408,7 +408,7 @@ function namingItem(name: FactoryItemName, refused: string[], command: string): 
   return refused.length === 0 ? item(name, true, command) : { ...item(name, false, command), refused }
 }
 
-export function factoryChecklist(root: string, situation: FactorySituation = { env: process.env, home: homedir(), now: new Date() }): FactoryChecklist {
+export function factoryChecklist(root: string, liveness: LivenessBus, situation: FactorySituation = { env: process.env, home: homedir(), now: new Date() }): FactoryChecklist {
   const readings = new FileReadings(root)
   const bus = busPathOf(situation.env, situation.home, root, isOwnerCheckout(root))
   const live = liveQueues(bus, situation.now)
@@ -424,7 +424,7 @@ export function factoryChecklist(root: string, situation: FactorySituation = { e
     namingItem('role-environment', refusedFirstSteps(roles, handoff, root), SYNC_APPLY),
     namingItem('browser-lab-roles', rolesWithoutTheLab(roles), SYNC_APPLY),
     ghAccountItem(situation, root),
-    item('window-live', factoryLiveness(bus, situation.now.getTime(), readOnlyBus).state === 'live', OPEN_A_WINDOW),
+    item('window-live', factoryLiveness(bus, situation.now.getTime(), liveness).state === 'live', OPEN_A_WINDOW),
     item('window-continue', lastStatus(handoff) === CONTINUE, writeContinueCommand(root, handoff)),
     item('live-merge', live('merge'), SWITCH_TO_GHOST_PROTOCOL),
     item('live-update', live('update'), SWITCH_TO_GHOST_PROTOCOL),

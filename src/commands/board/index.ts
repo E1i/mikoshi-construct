@@ -1,8 +1,10 @@
 import type { BusCardReads, LastReduced, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
 import type { CardReads } from '../../../scripts/core/card-reads.js'
+import type { EventType } from '../../../scripts/core/events.js'
 import type { Ui } from '../../ui/console.js'
 import type { BusDb } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
+import type { LivenessBus } from '../liveness.js'
 import type { BoardBus, BusFacts, BusReader, BusReading, LastReducedRows } from './bus.js'
 import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts } from './goal.js'
@@ -15,7 +17,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { busDirOf, busPathOf } from '../../../scripts/core/bus-path.js'
-import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
+import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
 import { cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/nodes/restart/role-readings.js'
@@ -103,7 +105,22 @@ function cardReadsOn(db: BusDb): CardReads<OwnerWaitNeed> {
   return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
 }
 
-export const BOARD_BUS: BoardBus = {
+const NO_EVENTS_TABLE = /no such table: events/
+
+function newestAt(db: BusDb, type: EventType): string | null {
+  try {
+    return latestOfEachType(db, [type])[0]?.at ?? null
+  }
+  catch (error) {
+    if (NO_EVENTS_TABLE.test(String(error)))
+      return null
+    throw error
+  }
+}
+
+export const LIVENESS_BUS: LivenessBus = Object.assign(<T>(busPath: string, read: (db: BusDb) => T): T => readOnlyBus(busPath, read), { newestAt })
+
+export const BOARD_BUS: BoardBus & { readOnly: LivenessBus } = {
   eitherJournal: EITHER_JOURNAL,
   events: (db, query) => busCardReads(db).events(query),
   latest: (db, query) => busCardReads(db).latest(query),
@@ -116,7 +133,7 @@ export const BOARD_BUS: BoardBus = {
   busReads: busCardReads,
   cardReads: cardReadsOn,
   exists: existsSync,
-  readOnly: readOnlyBus,
+  readOnly: LIVENESS_BUS,
   inOrderMark: IN_ORDER_MARK,
   lastReducedCards: (db, read) => behindAsLine(readLastReduced(db, [CARDS], read)),
   lastReducedOwnerWaits: db => behindAsLine(readLastReduced(db, [OWNER_WAITS], () => cardReadsOn(db).openOwnerWaits())),
@@ -131,7 +148,7 @@ export function busFacts(db: BusDb, now: Date): BusFacts {
 
 export function readBoard(dir: string, options: BoardOptions): BoardReading {
   const now = options.now ?? new Date()
-  const ledger = readLedger(dir)
+  const ledger = readLedger(dir, BOARD_BUS)
   const prs = readPrs(options.prs, options.readStdin)
   const items = [...ladderItems(ledger.entries), ...(prs.status === 'read' ? prItems(prs.prs) : [])]
   const bus = options.bus?.(BOARD_BUS)
