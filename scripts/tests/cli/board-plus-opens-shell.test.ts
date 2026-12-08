@@ -10,10 +10,8 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { afterAll, describe, expect, it } from 'vitest'
-import { ownerBoardPage } from '../../../src/commands/board/index.js'
 import { executableSpawnHelpers, nodePtyLoader, OwnerShells, SPAWN_HELPER } from '../../../src/commands/board/pty.js'
-import { BEARER, BOARD_FILE, boardPageFiles, NO_SHELL, openOwnerTerminal, ownerTokenOf, servesLiveBoard, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../../src/commands/board/server.js'
-import { STALE_HOURS } from '../../../src/commands/board/view.js'
+import { BEARER, BOARD_FILE, boardDirectoryOf, boardPageFiles, NO_SHELL, openOwnerTerminal, ownerTokenOf, servesLiveBoard, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
 import { mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 import { constructCommand } from '../../core/owner-commands.js'
@@ -34,6 +32,7 @@ const CTRL_C = '\u0003'
 const SERVER_REASON = 'posix_spawnp failed.'
 const BUS_FILE = 'bus.db'
 const ESCAPES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': '\'' }
+const STALE_HOURS = 4
 const BARE = { json: false, every: undefined, prs: undefined, geek: false, all: false, stale: String(STALE_HOURS) }
 const START = constructCommand('board')
 const PROMPT = 'construct-ready$ '
@@ -355,7 +354,7 @@ describe('construct board with no flag serves the live board, and «+» on it op
     it('a click on plus in the live board answers with a shell prompt', async () => {
       const { root, board, owner } = freshRoot()
       writeFileSync(path.join(board, BOARD_FILE), boardHtml(root))
-      expect(servesLiveBoard(BARE, false)).toBe(true)
+      expect(servesLiveBoard(BARE, false, STALE_HOURS)).toBe(true)
       const shell = new OwnerShells({ folder: root, platform: process.platform, env: { PATH: process.env.PATH, HOME: root, SHELL: '/bin/sh', PS1: PROMPT, TERM: 'xterm-256color' } })
       const opening = await openOwnerTerminal({}, { ownerDirectory: owner, shell, inSession: () => false, page: boardPageFiles({ boardDirectory: board, xtermScript: xtermScriptFile() }) })
       if (opening.status !== 'started')
@@ -392,8 +391,9 @@ describe('construct board with no flag serves the live board, and «+» on it op
     expect(BOARD_SOURCE).toContain(`import { BOARD_FILE, boardDirectoryOf } from '../../src/commands/board/server.js'`)
     expect(BOARD_SOURCE).toContain('path.join(directory, BOARD_FILE)')
     expect(READER_SOURCE).not.toMatch(/busDirOf|'board\.html'/)
+    expect(READER_SOURCE).toContain('boardDirectory: boardDirectoryOf(busPathOf(')
     writeFileSync(path.join(path.dirname(busPath), BOARD_FILE), '<html>the board the bus wrote</html>')
-    const server = await startTerminalServer({ ownerDirectory: owner, port: 0, shell: NO_SHELL, inSession: () => false, page: ownerBoardPage({ CONSTRUCT_BUS_DB: busPath }, root) })
+    const server = await startTerminalServer({ ownerDirectory: owner, port: 0, shell: NO_SHELL, inSession: () => false, page: boardPageFiles({ boardDirectory: boardDirectoryOf(busPath), xtermScript: xtermScriptFile() }) })
     servers.push(server)
     expect(await answer(server, new URL(server.pageUrl).pathname + new URL(server.pageUrl).search)).toBe(TERMINAL_STATUS.admitted)
   })

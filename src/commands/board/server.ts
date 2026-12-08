@@ -8,7 +8,6 @@ import { createServer, STATUS_CODES } from 'node:http'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
-import { STALE_HOURS } from './view.js'
 
 export const TERMINAL_HOST = '127.0.0.1'
 export const OWNER_TOKEN_FILE = 'board-terminal.token'
@@ -324,8 +323,8 @@ export interface LiveBoardFlags {
   stale: string
 }
 
-export function servesLiveBoard(flags: LiveBoardFlags, inSession: boolean): boolean {
-  return !inSession && !flags.json && flags.every === undefined && flags.prs === undefined && !flags.geek && !flags.all && Number(flags.stale) === STALE_HOURS
+export function servesLiveBoard(flags: LiveBoardFlags, inSession: boolean, staleHours: number): boolean {
+  return !inSession && !flags.json && flags.every === undefined && flags.prs === undefined && !flags.geek && !flags.all && Number(flags.stale) === staleHours
 }
 
 export type TerminalRefusal = 'session'

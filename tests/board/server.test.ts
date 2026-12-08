@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { invokerOf } from '../../scripts/owner/channel.js'
 import { admitsOwner, admitsOwnerSocket, answersAsOwner, BOARD_FILE, boardPageFiles, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_PORT_FILE, OWNER_TOKEN_FILE, ownerTokenOf, PAGE_COOKIE, servesLiveBoard, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../src/commands/board/server.js'
-import { STALE_HOURS } from '../../src/commands/board/view.js'
 
 const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 
@@ -314,6 +313,7 @@ describe('the board terminal server', () => {
 })
 
 describe('starting the board terminal', () => {
+  const STALE_HOURS = 4
   const BARE = { json: false, every: undefined, prs: undefined, geek: false, all: false, stale: String(STALE_HOURS) }
 
   it('refuses to start in a window or card session and starts no server', async () => {
@@ -356,9 +356,9 @@ describe('starting the board terminal', () => {
   })
 
   it('serves the live board for a bare construct board outside a session, and draws the board for any flag or inside a session', () => {
-    expect(servesLiveBoard(BARE, false)).toBe(true)
-    expect(servesLiveBoard(BARE, true)).toBe(false)
+    expect(servesLiveBoard(BARE, false, STALE_HOURS)).toBe(true)
+    expect(servesLiveBoard(BARE, true, STALE_HOURS)).toBe(false)
     for (const flag of [{ json: true }, { every: '5' }, { prs: 'prs.json' }, { geek: true }, { all: true }, { stale: '2' }])
-      expect(servesLiveBoard({ ...BARE, ...flag }, false), JSON.stringify(flag)).toBe(false)
+      expect(servesLiveBoard({ ...BARE, ...flag }, false, STALE_HOURS), JSON.stringify(flag)).toBe(false)
   })
 })

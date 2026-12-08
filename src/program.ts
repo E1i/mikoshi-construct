@@ -253,7 +253,7 @@ const board = withKnownFlags(defineCommand({
       process.exitCode = FAILED_EXIT
     }
     const lore = console.lore
-    if (servesLiveBoard(args, IN_A_SESSION(process.env)))
+    if (servesLiveBoard(args, IN_A_SESSION(process.env), STALE_HOURS))
       return serveBoard(args)
     const staleHours = Number(args.stale)
     const everySeconds = args.every === undefined ? undefined : Number(args.every)
