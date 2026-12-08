@@ -476,6 +476,11 @@ const PR_PARTS: readonly DrawnPart[] = [
   { id: 'actions', owns: [...within(factory('nodes/review'), 'pr-close.ts', 'pr-reopen.ts', 'pr-rerun.ts', 'ci-rerun-runs.ts', 'record-verdict.ts', 'dry-run-record.ts'), factory('nodes/launch/tree-pr.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const INTAKE_PARTS: readonly DrawnPart[] = [
+  { id: 'command', owns: [`${INTAKE_COMMAND}${ANY_DEPTH}`], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'bus', owns: [tree('intake')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
@@ -483,6 +488,7 @@ export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   'rules': RULES_PARTS,
   'ports': PORTS_PARTS,
   'pr': PR_PARTS,
+  'intake': INTAKE_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
