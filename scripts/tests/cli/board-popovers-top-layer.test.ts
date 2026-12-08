@@ -1,6 +1,6 @@
 import type { MikoPanelParts } from '../../cli/board-page/miko-panel.js'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -24,6 +24,9 @@ const VIEWPORT = '1280x720'
 const SETTLE_MS = '3000'
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
+const PAGE_DIR = path.resolve(import.meta.dirname, '../../cli/board-page')
+const RENDERERS = [path.resolve(PAGE_DIR, '../board-page.ts'), ...readdirSync(PAGE_DIR).filter(name => /\.(?:ts|js)$/.test(name)).map(name => path.join(PAGE_DIR, name))]
+const PANE_BLOCK = /\n\.daemon-pane \{([^}]*)\}/.exec(STYLE)![1]!
 const PRESENCE = { model: null, core: null, status: null, handoffBytes: null, handoffTokens: null, shard: null, skills: [], crawlers: [] }
 const PANEL: MikoPanelParts = { windows: [], bars: () => ({ ctx: '', spent: '' }), presence: PRESENCE, now: NOW, words: { role: 'FIXER', name: 'MIKO', plainTitle: '', tree: LORE.boardMikoTree }, opener: '', hint: '', idle: null }
 const SKILL = 'browser-lab'
@@ -84,9 +87,14 @@ function daemonBay(root: string): MikoPanelParts['bay'] {
   return mikoBay(root, [SKILL], LORE, existsSync, '', { allow: new Set(commands.map(allowRule)), excluded: new Set(commands) })
 }
 
-function probedBoard(): string {
+function mkdtempRoot(): string {
   const root = mkdtempSync(path.join(tmpdir(), 'board-popovers-top-layer-'))
   roots.push(root)
+  return root
+}
+
+function probedBoard(): string {
+  const root = mkdtempRoot()
   const panel = mikoPanel({ ...PANEL, bay: daemonBay(root), terminal: mikoTerminal(root, PLAIN_LORE.boardTerminal, 'construct board --terminal 0') })
   const page = [
     '<!doctype html>',
@@ -159,30 +167,58 @@ class FakeSlot {
 
 type Fired = (event: Record<string, unknown>) => void
 
-function scriptedPage(bays: Record<string, Bay>, scroll = { x: 0, y: 0 }) {
-  const listeners = new Map<string, Fired[]>()
+interface Listening { listener: Fired, capture: boolean }
+
+function scriptedPage(bays: Record<string, Bay>, scroll = { x: 0, y: 0 }, viewport = { width: 1000, height: 600 }) {
+  const listeners = new Map<string, Listening[]>()
+  const windowListeners = new Map<string, Fired[]>()
   const slots = Object.entries(bays).map(([name, bay]) => new FakeSlot(name, bay, new FakePane(200, 120)))
   const elsewhere = { dataset: {}, closest: () => null }
   const document = {
     body: { dataset: { written: '2026-12-08T12:00:00.000Z', tickMs: '' } },
-    documentElement: { clientWidth: 1000, clientHeight: 600 },
+    documentElement: { clientWidth: viewport.width, clientHeight: viewport.height },
     getElementById: (id: string) => id === 'drill' ? { open: false, addEventListener: () => {} } : null,
     querySelector: () => null,
     querySelectorAll: (selector: string) => selector === '[data-daemon-slot]' ? slots : [],
-    addEventListener: (type: string, listener: Fired) => listeners.set(type, [...listeners.get(type) ?? [], listener]),
+    addEventListener: (type: string, listener: Fired, capture?: unknown) => listeners.set(type, [...listeners.get(type) ?? [], { listener, capture: capture === true }]),
   }
-  const context: Record<string, unknown> = { BOARD_NAMES: { drill: 'drill', backlog: 'backlog', viewKey: 'view', round: {} }, document, localStorage: { getItem: () => null, setItem: () => {} }, location: { hash: '' }, addEventListener: () => {}, setTimeout: () => 0, Date, scrollX: scroll.x, scrollY: scroll.y }
+  const onWindow = (type: string, listener: Fired): void => {
+    windowListeners.set(type, [...windowListeners.get(type) ?? [], listener])
+  }
+  const context: Record<string, unknown> = { BOARD_NAMES: { drill: 'drill', backlog: 'backlog', viewKey: 'view', round: {} }, document, localStorage: { getItem: () => null, setItem: () => {} }, location: { hash: '' }, addEventListener: onWindow, setTimeout: () => 0, Date, scrollX: scroll.x, scrollY: scroll.y }
   context.window = context
   vm.runInNewContext(SCRIPT, context)
-  const fire = (type: string, event: Record<string, unknown>): void => listeners.get(type)!.forEach(listener => listener(event))
+  const fire = (type: string, event: Record<string, unknown>): void => listeners.get(type)!.forEach(({ listener }) => listener(event))
+  const scrollInsidePanel = (): void => (listeners.get('scroll') ?? []).filter(({ capture }) => capture).forEach(({ listener }) => listener({}))
+  const resize = (): void => (windowListeners.get('resize') ?? []).forEach(listener => listener({}))
   const at = (name: string): FakeSlot => slots.find(slot => slot.dataset.daemonSlot === name)!
-  return { at, fire, elsewhere }
+  return { at, fire, scrollInsidePanel, resize, elsewhere }
 }
 
 describe('every board popover lives in the top layer', () => {
   it('the daemon hover card is a manual popover the page script raises into the top layer, and its style resets what the top layer gives a popover', () => {
     expect(STYLE).toMatch(/\.daemon-pane \{[^}]*margin: 0;[^}]*overflow: visible;[^}]*color: inherit;/)
     expect(STYLE).not.toContain('.svc:has(.daemon-slot[data-pop])')
+  })
+
+  it('the card is placed only by the top layer: no stacking order of its own and none lent by a row that holds an open card', () => {
+    expect(PANE_BLOCK).not.toContain('z-index')
+    expect(STYLE.split('\n').filter(line => line.includes('[data-pop]') && line.includes('z-index'))).toEqual([])
+  })
+
+  it('the card takes its block size from its content, between an inset at its start and none at its end', () => {
+    expect(PANE_BLOCK).toContain('inset-block: calc(100% + 6px) auto;')
+    expect(PANE_BLOCK).toContain('inset-inline: 0 auto;')
+    expect(PANE_BLOCK).not.toMatch(/(?:^|[\s;])(?:block-size|height):/)
+  })
+
+  it('every tooltip a board renderer writes is a popover, so a new hover card cannot open inside a panel', () => {
+    const tooltips = RENDERERS.flatMap(file => readFileSync(file, 'utf8').match(/<[a-z][^<>]*role="tooltip"[^<>]*>/g) ?? [])
+    expect(tooltips.length).toBeGreaterThan(0)
+    expect(tooltips.filter(tag => !tag.includes('popover='))).toEqual([])
+    const rendered = mikoPanel({ ...PANEL, bay: daemonBay(mkdtempRoot()) }).match(/<[a-z][^<>]*role="tooltip"[^<>]*>/g) ?? []
+    expect(rendered.length).toBeGreaterThan(0)
+    expect(rendered.filter(tag => !tag.includes('popover="manual"'))).toEqual([])
   })
 
   it('a hover raises the card into the top layer below its bay, and leaving closes it', () => {
@@ -218,6 +254,41 @@ describe('every board popover lives in the top layer', () => {
     expect(lab.pane.style.insetBlockStart).toBe('72px')
   })
 
+  it('a scroll inside a panel scroller, which does not bubble, places the open card again', () => {
+    const bay = { left: 100, top: 50, bottom: 106 }
+    const page = scriptedPage({ LAB: bay })
+    const lab = page.at('LAB')
+    page.fire('mouseover', { target: lab })
+    Object.assign(bay, { top: 20, bottom: 76 })
+    page.scrollInsidePanel()
+    expect(lab.pane.style.insetBlockStart).toBe('82px')
+  })
+
+  it('a resize places the open card again from where its bay is now', () => {
+    const bay = { left: 100, top: 50, bottom: 106 }
+    const page = scriptedPage({ LAB: bay })
+    const lab = page.at('LAB')
+    page.fire('mouseover', { target: lab })
+    Object.assign(bay, { left: 40, top: 30, bottom: 86 })
+    page.resize()
+    expect(lab.pane.style).toEqual({ insetBlockStart: '92px', insetInlineStart: '40px' })
+  })
+
+  it('a card whose bay starts left of the window, or that is wider than the window, starts at its left edge', () => {
+    const page = scriptedPage({ LEFT: { left: -30, top: 50, bottom: 106 } })
+    page.fire('mouseover', { target: page.at('LEFT') })
+    expect(page.at('LEFT').pane.style.insetInlineStart).toBe('0px')
+    const narrow = scriptedPage({ WIDE: { left: 20, top: 50, bottom: 106 } }, { x: 0, y: 0 }, { width: 150, height: 600 })
+    narrow.fire('mouseover', { target: narrow.at('WIDE') })
+    expect(narrow.at('WIDE').pane.style.insetInlineStart).toBe('0px')
+  })
+
+  it('a card that fits exactly between its bay and the bottom of the window opens below the bay', () => {
+    const page = scriptedPage({ EDGE: { left: 100, top: 418, bottom: 474 } })
+    page.fire('mouseover', { target: page.at('EDGE') })
+    expect(page.at('EDGE').pane.style.insetBlockStart).toBe('480px')
+  })
+
   it.runIf(LAB_RUNS)('the daemon hover card is fully visible and topmost at its centre', async () => {
     const probe = probedBoard()
     const run = await lab('page', pathToFileURL(probe).href, '--profile', path.join(path.dirname(probe), 'profile'), '--viewport', VIEWPORT, '--wait', `[data-daemon-slot="${DAEMON}"]`, '--prefix', PROBE_PREFIX, '--for', SETTLE_MS)
@@ -232,7 +303,7 @@ describe('every board popover lives in the top layer', () => {
     expect(pane.left).toBeGreaterThanOrEqual(0)
     expect(pane.top).toBeGreaterThanOrEqual(0)
     expect(pane.right).toBeLessThanOrEqual(viewport.width)
-    expect(pane.bottom).toBeLessThanOrEqual(viewport.height)
+    expect(pane.bottom).toBeLessThan(viewport.height)
     expect(reading.topmost).toBe(true)
   }, 2 * LAB_RUN_MS)
 })

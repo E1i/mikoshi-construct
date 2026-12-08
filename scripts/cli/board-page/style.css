@@ -400,14 +400,12 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   position: absolute;
   inset-block: calc(100% + 6px) auto;
   inset-inline: 0 auto;
-  z-index: 30;
   display: none;
   gap: 0.25rem;
   align-content: start;
   box-sizing: border-box;
   inline-size: max-content;
   max-inline-size: 16rem;
-  block-size: auto;
   margin: 0;
   padding: 8px 10px;
   overflow: visible;
@@ -427,7 +425,6 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .pane-mutations { margin: 0; padding: 0; list-style: none; color: var(--daemon-on); font-family: var(--font-mono); }
 .pane-mutations li::before { content: '↳ '; }
 .daemon-slot[data-pop] > .daemon-pane { display: grid; }
-.dtree summary:has(.daemon-slot[data-pop]) { position: relative; z-index: 40; }
 .why { display: block; color: var(--dim); font-size: 0.6rem; }
 .bus-panel {
   --_state: var(--ok);
