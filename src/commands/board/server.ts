@@ -17,7 +17,7 @@ export const SHELL_SOCKET_PREFIX = `${SHELL_PATH}/`
 export const BEARER = 'Bearer '
 export const TERMINAL_PROTOCOL = 'construct-terminal'
 export const TOKEN_PARAMETER = 'token'
-export const BOARD_PAGE = 'board.html'
+export const BOARD_FILE = 'board.html'
 export const XTERM_ROUTES = { script: '/xterm/xterm.js', style: '/xterm/xterm.css' }
 export const ALIVE_PATH = '/alive'
 export const OWNER_PORT_FILE = 'board-terminal.port'
@@ -218,8 +218,8 @@ export function terminalHandler(token: string, shell: ShellPort, inSession: Sess
     try {
       shellAnswer(response, await shell.open())
     }
-    catch {
-      answer(response, TERMINAL_STATUS.failed, { shell: 'failed' })
+    catch (error) {
+      answer(response, TERMINAL_STATUS.failed, { shell: 'failed', reason: (error as Error).message })
     }
   }
 }
@@ -272,7 +272,7 @@ function addressOf(ownerDirectory: string, port: number, token: string): ServerA
   const url = `http://${TERMINAL_HOST}:${port}`
   return {
     url,
-    pageUrl: `${url}/${BOARD_PAGE}?${new URLSearchParams({ [TOKEN_PARAMETER]: token })}`,
+    pageUrl: `${url}/${BOARD_FILE}?${new URLSearchParams({ [TOKEN_PARAMETER]: token })}`,
     tokenFile: path.join(ownerDirectory, OWNER_TOKEN_FILE),
   }
 }
@@ -351,6 +351,10 @@ const XTERM_PACKAGE = '@xterm/xterm'
 const XTERM_STYLE_FROM_SCRIPT = path.join('..', 'css', 'xterm.css')
 const SERVED_TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' }
 
+export function boardDirectoryOf(busPath: string): string {
+  return path.dirname(busPath)
+}
+
 export interface PageSources {
   boardDirectory: string
   xtermScript: string | null
@@ -375,7 +379,7 @@ export function boardPageFiles(sources: PageSources): PageFiles {
     const asset = Object.hasOwn(xterm, pathname) ? xterm[pathname]! : null
     if (asset !== null)
       return servedFrom(asset[0], asset[1])
-    const board = BOARD_PAGE_FILE.exec(pathname === '/' ? `/${BOARD_PAGE}` : pathname)
+    const board = BOARD_PAGE_FILE.exec(pathname === '/' ? `/${BOARD_FILE}` : pathname)
     return board === null ? null : servedFrom(path.join(sources.boardDirectory, board[1]!), board[2]!)
   }
 }

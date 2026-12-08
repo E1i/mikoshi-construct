@@ -1,5 +1,9 @@
 import type { ShellOpening, ShellPort } from './server.js'
 import { randomUUID } from 'node:crypto'
+import { chmodSync, existsSync, statSync } from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 
 export const NODE_PTY = 'node-pty'
 export const TERMINAL_NAME = 'xterm-256color'
@@ -9,6 +13,9 @@ const POSIX_FALLBACK = '/bin/sh'
 const POWERSHELL = 'powershell.exe'
 const CMD = 'cmd.exe'
 const SIZE_SEPARATOR = ','
+export const SPAWN_HELPER = 'spawn-helper'
+const EXECUTABLE_BITS = 0o111
+const PACKAGE_FROM_ENTRY = 2
 
 export interface ShellCommand {
   file: string
@@ -59,14 +66,65 @@ export function shellFor(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): She
   return (SHELL_ADAPTERS[platform] ?? posixShell)(env)
 }
 
-export const loadNodePty: PtyLoader = async () => {
+export type HelperCheck = () => HelperReadiness
+
+export function nodePtyLoader(importPty: () => Promise<unknown>, helpers: HelperCheck): PtyLoader {
+  return async () => {
+    let module: PtyModule
+    try {
+      module = await importPty() as PtyModule
+    }
+    catch {
+      return null
+    }
+    const readiness = helpers()
+    if (readiness.status === 'failed')
+      throw new Error(readiness.reason)
+    return module
+  }
+}
+
+export type HelperReadiness = { status: 'ready' } | { status: 'failed', reason: string }
+
+const HELPER_READY: HelperReadiness = { status: 'ready' }
+
+function nodePtyRoot(resolve: (specifier: string) => string = specifier => import.meta.resolve(specifier)): string | null {
   try {
-    return await import('node-pty') as PtyModule
+    let root = fileURLToPath(resolve(NODE_PTY))
+    for (let step = 0; step < PACKAGE_FROM_ENTRY; step++)
+      root = path.dirname(root)
+    return root
   }
   catch {
     return null
   }
 }
+
+function nativeDirectories(platform: NodeJS.Platform, arch: string): string[] {
+  return [path.join('build', 'Release'), path.join('build', 'Debug'), path.join('prebuilds', `${platform}-${arch}`)]
+}
+
+export function executableSpawnHelpers(root: string | null, platform: NodeJS.Platform, arch: string): HelperReadiness {
+  if (root === null)
+    return HELPER_READY
+  for (const directory of nativeDirectories(platform, arch)) {
+    const helper = path.join(root, directory, SPAWN_HELPER)
+    if (!existsSync(helper))
+      continue
+    const mode = statSync(helper).mode
+    if ((mode & EXECUTABLE_BITS) === EXECUTABLE_BITS)
+      continue
+    try {
+      chmodSync(helper, mode | EXECUTABLE_BITS)
+    }
+    catch (error) {
+      return { status: 'failed', reason: (error as Error).message }
+    }
+  }
+  return HELPER_READY
+}
+
+export const loadNodePty: PtyLoader = nodePtyLoader(async () => import('node-pty'), () => executableSpawnHelpers(nodePtyRoot(), process.platform, process.arch))
 
 export function resizeOf(message: string): { cols: number, rows: number } | null {
   if (!message.startsWith(RESIZE_MARK))

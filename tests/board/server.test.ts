@@ -7,7 +7,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { invokerOf } from '../../scripts/owner/channel.js'
-import { admitsOwner, admitsOwnerSocket, answersAsOwner, BOARD_PAGE, boardPageFiles, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_PORT_FILE, OWNER_TOKEN_FILE, ownerTokenOf, PAGE_COOKIE, servesLiveBoard, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../src/commands/board/server.js'
+import { admitsOwner, admitsOwnerSocket, answersAsOwner, BOARD_FILE, boardPageFiles, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_PORT_FILE, OWNER_TOKEN_FILE, ownerTokenOf, PAGE_COOKIE, servesLiveBoard, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../src/commands/board/server.js'
 import { STALE_HOURS } from '../../src/commands/board/view.js'
 
 const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
@@ -191,7 +191,7 @@ describe('the board terminal server', () => {
     expect(await NO_SHELL.open()).toEqual({ status: 'absent' })
     expect(await send(absent, 'POST', SHELL_PATH, asOwner(absent))).toEqual({ status: TERMINAL_STATUS.noShell, body: { shell: 'absent' } })
     const failing = await started({ ...NO_SHELL, open: async () => Promise.reject(new Error('no pty')) })
-    expect(await send(failing, 'POST', SHELL_PATH, asOwner(failing))).toEqual({ status: TERMINAL_STATUS.failed, body: { shell: 'failed' } })
+    expect(await send(failing, 'POST', SHELL_PATH, asOwner(failing))).toEqual({ status: TERMINAL_STATUS.failed, body: { shell: 'failed', reason: 'no pty' } })
   })
 
   it('shell socket upgrade', async () => {
@@ -234,19 +234,19 @@ describe('the board terminal server', () => {
   it('serves the board page files and the xterm assets same-origin only to the owner token, from the address once and then from its HttpOnly SameSite=Strict cookie, still refuses a session, and opens no CORS on any answer', async () => {
     const directory = ownerDirectory()
     mkdirSync(directory, { recursive: true })
-    writeFileSync(path.join(directory, BOARD_PAGE), '<html>board</html>')
+    writeFileSync(path.join(directory, BOARD_FILE), '<html>board</html>')
     writeFileSync(path.join(directory, 'board-data.js'), 'window.BOARD = {}')
     writeFileSync(path.join(directory, 'bus.db'), 'secret')
     const shell = countingShell()
     const server = await started(shell, directory, boardPageFiles({ boardDirectory: directory, xtermScript: xtermScriptFile() }))
     const token = tokenOf(server)
-    expect(server.pageUrl).toBe(`${server.url}/${BOARD_PAGE}?${TOKEN_PARAMETER}=${token}`)
-    for (const route of [`/${BOARD_PAGE}`, '/', '/board-data.js', XTERM_ROUTES.script, XTERM_ROUTES.style, `/${BOARD_PAGE}?${TOKEN_PARAMETER}=x`, `/${BOARD_PAGE}?${TOKEN_PARAMETER}=`])
+    expect(server.pageUrl).toBe(`${server.url}/${BOARD_FILE}?${TOKEN_PARAMETER}=${token}`)
+    for (const route of [`/${BOARD_FILE}`, '/', '/board-data.js', XTERM_ROUTES.script, XTERM_ROUTES.style, `/${BOARD_FILE}?${TOKEN_PARAMETER}=x`, `/${BOARD_FILE}?${TOKEN_PARAMETER}=`])
       expect((await fetched(server, 'GET', route)).status, route).toBe(TERMINAL_STATUS.unauthorized)
     for (const cookie of [`${PAGE_COOKIE}=x`, `${PAGE_COOKIE}=`, `other=${token}`])
       expect((await fetched(server, 'GET', '/board-data.js', { cookie })).status, cookie).toBe(TERMINAL_STATUS.unauthorized)
     expect((await fetched(server, 'GET', '/board-data.js', asOwner(server))).status).toBe(TERMINAL_STATUS.notFound)
-    const page = await fetched(server, 'GET', `/${BOARD_PAGE}?${TOKEN_PARAMETER}=${token}`)
+    const page = await fetched(server, 'GET', `/${BOARD_FILE}?${TOKEN_PARAMETER}=${token}`)
     expect(page).toMatchObject({ status: TERMINAL_STATUS.admitted, body: '<html>board</html>' })
     expect(page.headers['content-type']).toBe('text/html; charset=utf-8')
     expect(page.headers['set-cookie']).toEqual([`${PAGE_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/`])
@@ -259,15 +259,15 @@ describe('the board terminal server', () => {
     expect((await fetched(server, 'GET', XTERM_ROUTES.style, owner)).headers['content-type']).toBe('text/css; charset=utf-8')
     for (const route of ['/bus.db', '/board-missing.js', '/board.css', '/%2e%2e/%2e%2e/etc/board.html', '/..%2fbus.db', '/board-..%2fbus.js', '/x/board.html', OWNER_TOKEN_FILE, `/${OWNER_TOKEN_FILE}`])
       expect((await fetched(server, 'GET', route, owner)).status, route).toBe(TERMINAL_STATUS.unauthorized)
-    expect((await fetched(server, 'POST', `/${BOARD_PAGE}`, owner)).status).toBe(TERMINAL_STATUS.unauthorized)
+    expect((await fetched(server, 'POST', `/${BOARD_FILE}`, owner)).status).toBe(TERMINAL_STATUS.unauthorized)
     expect((await fetched(server, 'POST', SHELL_PATH, owner)).status).toBe(TERMINAL_STATUS.unauthorized)
-    expect((await fetched(server, 'GET', `/${BOARD_PAGE}`, { ...owner, 'construct-card': '2665' })).status).toBe(TERMINAL_STATUS.forbidden)
+    expect((await fetched(server, 'GET', `/${BOARD_FILE}`, { ...owner, 'construct-card': '2665' })).status).toBe(TERMINAL_STATUS.forbidden)
     for (const site of ['same-origin', 'none'])
       expect((await fetched(server, 'GET', '/board-data.js', { ...owner, 'sec-fetch-site': site })).status, site).toBe(TERMINAL_STATUS.admitted)
     for (const site of ['cross-site', 'same-site'])
       expect((await fetched(server, 'GET', '/board-data.js', { ...owner, 'sec-fetch-site': site })).status, site).toBe(TERMINAL_STATUS.unauthorized)
     for (const host of ['rebound.example', `rebound.example:${new URL(server.url).port}`, 'localhost', `127.0.0.1:${Number(new URL(server.url).port) + 1}`])
-      expect((await fetched(server, 'GET', `/${BOARD_PAGE}?${TOKEN_PARAMETER}=${token}`, { ...owner, host })).status, host).toBe(TERMINAL_STATUS.unauthorized)
+      expect((await fetched(server, 'GET', `/${BOARD_FILE}?${TOKEN_PARAMETER}=${token}`, { ...owner, host })).status, host).toBe(TERMINAL_STATUS.unauthorized)
     const answers = [page, await fetched(server, 'OPTIONS', SHELL_PATH, { 'origin': 'https://elsewhere.example', 'access-control-request-method': 'POST' }), await fetched(server, 'POST', SHELL_PATH, asOwner(server, { origin: 'https://elsewhere.example' }))]
     for (const reply of answers)
       expect(Object.keys(reply.headers).filter(name => name.startsWith('access-control-'))).toEqual([])

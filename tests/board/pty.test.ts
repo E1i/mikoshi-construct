@@ -2,7 +2,7 @@ import type { Pty, PtyModule, PtySpawnOptions, ShellSocket } from '../../src/com
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
+import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, nodePtyLoader, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
 import { PLAIN_LORE } from '../../src/ui/lore.js'
 
 const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
@@ -147,8 +147,11 @@ describe('the owner shells open a pty in the given folder', () => {
   })
 
   it('reads a missing node-pty as no module, not as a thrown start', async () => {
-    const loaded = await loadNodePty()
-    expect(loaded === null || typeof loaded.spawn === 'function').toBe(true)
+    const loaded = await nodePtyLoader(async () => {
+      throw new Error(`Cannot find package '${NODE_PTY}'`)
+    }, () => ({ status: 'ready' }))()
+    expect(loaded).toBeNull()
+    expect(typeof loadNodePty).toBe('function')
   })
 })
 

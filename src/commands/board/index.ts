@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { busDirOf, busPathOf } from '../../../scripts/core/bus-path.js'
+import { busPathOf } from '../../../scripts/core/bus-path.js'
 import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
 import { cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
@@ -31,7 +31,7 @@ import { ladderItems, prItems } from './items.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
 import { OwnerShells } from './pty.js'
 import { screenLines } from './screens.js'
-import { boardPageFiles, openOwnerTerminal, xtermScriptFile } from './server.js'
+import { boardDirectoryOf, boardPageFiles, openOwnerTerminal, xtermScriptFile } from './server.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
@@ -226,7 +226,7 @@ export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: N
 }
 
 export function ownerBoardPage(env: NodeJS.ProcessEnv, dir: string = process.cwd()): PageFiles {
-  return boardPageFiles({ boardDirectory: busDirOf(busPathOf(env, homedir(), dir)), xtermScript: xtermScriptFile() })
+  return boardPageFiles({ boardDirectory: boardDirectoryOf(busPathOf(env, homedir(), dir)), xtermScript: xtermScriptFile() })
 }
 
 export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page: PageFiles = ownerBoardPage(env), fetcher?: Fetcher): Promise<TerminalOpening> {

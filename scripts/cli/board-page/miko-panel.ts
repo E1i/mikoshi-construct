@@ -105,6 +105,8 @@ export interface TerminalWords {
   noneRunning: { before: string, after: string }
   needsPty: (install: string) => string
   unreachable: (command: string) => string
+  shellFailed: (reason: string) => string
+  xtermMissing: string
   openLive: string
   offline: (command: string) => string
   helpHead: string
@@ -128,6 +130,7 @@ export function mikoTerminal(folder: string, words: TerminalWords, startCommand:
 export const TERMINAL_ID = 'miko-terminal'
 export const TERMINAL_ADD = '+'
 const NO_SHELL_STATUS = 501
+export const REASON_MARK = '{reason}'
 export const RESIZE_PREFIX = '\\u0000resize:'
 
 export interface TerminalNames {
@@ -169,7 +172,7 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
       document.head.appendChild(style)
       const script = document.createElement('script')
       script.src = assets.script
-      script.onload = () => resolve(window.Terminal)
+      script.onload = () => window.Terminal ? resolve(window.Terminal) : reject(new Error(assets.script))
       script.onerror = reject
       document.head.appendChild(script)
     })
@@ -188,12 +191,29 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     tab.screen.remove()
     show(block, terminal.tabs[terminal.tabs.length - 1])
   }
+  const failed = (block, reason) => why(block, block.dataset.shellFailed.replace('${REASON_MARK}', reason))
   const open = async (block) => {
-    const opened = await fetch(endpoint.shell, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token } })
+    let opened
+    try {
+      opened = await fetch(endpoint.shell, { method: 'POST', headers: { authorization: 'Bearer ' + endpoint.token } })
+    }
+    catch {
+      return why(block, block.dataset.unreachable)
+    }
     if (opened.status === ${NO_SHELL_STATUS})
       return why(block, block.dataset.needsPty)
-    const { id } = await opened.json()
-    const Terminal = await loadXterm()
+    const answered = await opened.json().catch(() => null)
+    if (!opened.ok || answered === null || typeof answered.id !== 'string')
+      return failed(block, (answered && answered.reason) || String(opened.status))
+    const { id } = answered
+    let Terminal
+    try {
+      Terminal = await loadXterm()
+    }
+    catch {
+      terminal.xterm = null
+      return why(block, block.dataset.xtermMissing)
+    }
     const label = document.createElement('span')
     label.className = 'tab'
     label.textContent = block.dataset.folder
@@ -212,7 +232,6 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     socket.onclose = () => close(block, tab)
     shell.onData(data => socket.send(data))
     shell.onResize(size => socket.readyState === 1 && socket.send('${RESIZE_PREFIX}' + size.cols + ',' + size.rows))
-    label.addEventListener('click', () => show(block, tab))
     terminal.tabs.push(tab)
     show(block, tab)
   }
@@ -237,11 +256,15 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     if (!block)
       return
     event.stopPropagation()
+    const label = event.target.closest('.tab')
+    const chosen = label && terminal.tabs.find(tab => tab.label === label)
+    if (chosen)
+      return show(block, chosen)
     if (!event.target.closest('[data-terminal-add]'))
       return
     if (endpoint === null)
       return why(block, block.dataset.offline)
-    open(block).catch(() => why(block, block.dataset.unreachable))
+    open(block).catch(error => failed(block, error.message))
   }, true)
 })()`
 
@@ -482,7 +505,7 @@ function helpRows(words: TerminalWords): string {
 export function terminalBlock(terminal: MikoTerminal): string {
   const { words } = terminal
   const live = `${words.noneRunning.before} ${TERMINAL_ADD} ${words.noneRunning.after}`
-  const data = `data-folder="${escaped(terminal.folder)}" data-needs-pty="${escaped(words.needsPty(words.ptyInstall))}" data-unreachable="${escaped(words.unreachable(terminal.startCommand))}" data-offline="${escaped(words.offline(terminal.startCommand))}" data-live-why="${escaped(live)}" data-live-title="${escaped(words.newTerminal)}"`
+  const data = `data-folder="${escaped(terminal.folder)}" data-needs-pty="${escaped(words.needsPty(words.ptyInstall))}" data-unreachable="${escaped(words.unreachable(terminal.startCommand))}" data-shell-failed="${escaped(words.shellFailed(REASON_MARK))}" data-xterm-missing="${escaped(words.xtermMissing)}" data-offline="${escaped(words.offline(terminal.startCommand))}" data-live-why="${escaped(live)}" data-live-title="${escaped(words.newTerminal)}"`
   const bar = `<div class="tty-bar" data-terminal-tabs><span class="add" role="button" tabindex="0" title="${escaped(words.openLive)}" data-terminal-add data-live-add="${TERMINAL_ADD}">${escaped(words.openLive)}</span></div>`
   const off = `<div class="tty-off" data-terminal-off><span class="flatline-stamp">${escaped(words.noShell)}</span><span data-terminal-why>${escaped(words.offline(terminal.startCommand))}</span></div>`
   const help = `<div class="help"><span class="help-head">${escaped(words.helpHead)}</span><dl>${helpRows(words)}</dl></div>`

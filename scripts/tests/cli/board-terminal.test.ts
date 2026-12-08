@@ -4,7 +4,7 @@ import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
-import { mikoPanel, mikoTerminal, RESIZE_PREFIX, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
+import { mikoPanel, mikoTerminal, REASON_MARK, RESIZE_PREFIX, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 import { constructCommand } from '../../core/owner-commands.js'
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
@@ -123,7 +123,7 @@ type PageLocation = typeof SERVED
 function board(location: PageLocation, status: number) {
   const listeners = new Map<string, { listener: Listener, capture: boolean }[]>()
   const head = new Element('head')
-  const block = new Element('div', { terminal: '', folder: FOLDER, needsPty: NEEDS_PTY, unreachable: PLAIN_LORE.boardTerminal.unreachable(START), offline: OFFLINE })
+  const block = new Element('div', { terminal: '', folder: FOLDER, needsPty: NEEDS_PTY, unreachable: PLAIN_LORE.boardTerminal.unreachable(START), shellFailed: PLAIN_LORE.boardTerminal.shellFailed(REASON_MARK), xtermMissing: PLAIN_LORE.boardTerminal.xtermMissing, offline: OFFLINE })
   const main = block.append(new Element('div'))
   const tabs = main.append(new Element('div', { terminalTabs: '' }))
   const add = tabs.append(new Element('span', { terminalAdd: '' }))
@@ -170,7 +170,7 @@ function board(location: PageLocation, status: number) {
     Promise,
     fetch: async (url: string, init: Record<string, unknown>) => {
       fetched.push({ url, init })
-      return { status, json: async () => ({ shell: 'opened', id: 'shell-1' }) }
+      return { status, ok: status === SHELL_OPENED, json: async () => ({ shell: 'opened', id: 'shell-1' }) }
     },
     WebSocket: class extends FakeSocket {
       constructor(url: string, readonly protocols: string[]) {
