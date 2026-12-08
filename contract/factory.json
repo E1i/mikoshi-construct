@@ -5471,6 +5471,52 @@
           ]
         }
       ],
+      "pr": [
+        {
+          "contract": [
+            "scripts/core/merge-event.ts",
+            "scripts/core/pr-folds.ts",
+            "scripts/core/pr-readings.ts",
+            "scripts/core/pr-live-verdict.ts",
+            "scripts/core/cards-nobody-holds.ts",
+            "scripts/core/pr-status.ts",
+            "scripts/core/withdrawn-status.ts",
+            "scripts/nodes/answer/answer-source.ts"
+          ],
+          "id": "readings",
+          "owns": [
+            "scripts/core/merge-event.ts",
+            "scripts/core/pr-folds.ts",
+            "scripts/core/pr-readings.ts",
+            "scripts/core/pr-live-verdict.ts",
+            "scripts/core/cards-nobody-holds.ts",
+            "scripts/core/pr-status.ts",
+            "scripts/core/withdrawn-status.ts",
+            "scripts/nodes/answer/answer-source.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/review/pr-close.ts",
+            "scripts/nodes/review/pr-reopen.ts",
+            "scripts/nodes/review/pr-rerun.ts",
+            "scripts/nodes/review/ci-rerun-runs.ts",
+            "scripts/nodes/review/record-verdict.ts",
+            "scripts/nodes/review/dry-run-record.ts",
+            "scripts/nodes/launch/tree-pr.ts"
+          ],
+          "id": "actions",
+          "owns": [
+            "scripts/nodes/review/pr-close.ts",
+            "scripts/nodes/review/pr-reopen.ts",
+            "scripts/nodes/review/pr-rerun.ts",
+            "scripts/nodes/review/ci-rerun-runs.ts",
+            "scripts/nodes/review/record-verdict.ts",
+            "scripts/nodes/review/dry-run-record.ts",
+            "scripts/nodes/launch/tree-pr.ts"
+          ]
+        }
+      ],
       "release": [
         {
           "contract": [

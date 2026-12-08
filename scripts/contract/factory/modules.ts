@@ -471,12 +471,18 @@ const PORTS_PARTS: readonly DrawnPart[] = [
   { id: 'ports', owns: [...(MODULE_OWNS.ports ?? []), ...carving(...PORTS_ADAPTERS)], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const PR_PARTS: readonly DrawnPart[] = [
+  { id: 'readings', owns: [...core('merge-event.ts', 'pr-folds.ts', 'pr-readings.ts', 'pr-live-verdict.ts', 'cards-nobody-holds.ts', 'pr-status.ts', 'withdrawn-status.ts'), factory('nodes/answer/answer-source.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'actions', owns: [...within(factory('nodes/review'), 'pr-close.ts', 'pr-reopen.ts', 'pr-rerun.ts', 'ci-rerun-runs.ts', 'record-verdict.ts', 'dry-run-record.ts'), factory('nodes/launch/tree-pr.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
   ...BOARD_PLAN_PARTS,
   'rules': RULES_PARTS,
   'ports': PORTS_PARTS,
+  'pr': PR_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
