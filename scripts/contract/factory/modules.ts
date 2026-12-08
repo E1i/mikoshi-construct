@@ -503,7 +503,17 @@ const CLI_PARTS: readonly DrawnPart[] = [
   { id: 'commands', owns: (MODULE_OWNS.cli ?? []).filter(glob => !CLI_SHARED.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const CARD_SCOPE = within(factory('policy'), 'touch-scope.ts', 'derived-files.ts', 'placement-growth.ts')
+const CARD_GRAMMAR = within('src/card', 'grammar.ts', 'parking.ts', 'task-file.ts', 'risk.ts', 'complexity.ts', 'closed.ts', 'text-sha.ts', 'witness-fields.ts')
+
+const CARD_PARTS: readonly DrawnPart[] = [
+  { id: 'scope', owns: CARD_SCOPE, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'grammar', owns: CARD_GRAMMAR, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'records', owns: (MODULE_OWNS.card ?? []).filter(glob => !CARD_SCOPE.includes(glob) && !CARD_GRAMMAR.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  'card': CARD_PARTS,
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
   ...BOARD_PLAN_PARTS,
