@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readCheapTasks } from '../../../src/commands/cost/cheap.js'
+import { UNREAD_BUS } from '../../../tests/cost-roots.js'
 import { ENTRY_RESULT, entryEvent } from '../../core/entry.js'
 import { readHandoff } from '../../ladder/handoff.js'
 
@@ -32,8 +33,8 @@ describe('the readers of ghosts.jsonl read a journal that holds an entry line as
 
   it('gives construct cost the same window tasks', () => {
     const shiftRoot = path.join(mkdtempSync(path.join(tmpdir(), 'entry-shift-')), 'none')
-    const without = readCheapTasks(shiftRoot, path.join(journalDir([START, CLOSE]), 'ghosts.jsonl'))
-    const withEntry = readCheapTasks(shiftRoot, path.join(journalDir([START, ENTRY, CLOSE]), 'ghosts.jsonl'))
+    const without = readCheapTasks(shiftRoot, path.join(journalDir([START, CLOSE]), 'ghosts.jsonl'), UNREAD_BUS)
+    const withEntry = readCheapTasks(shiftRoot, path.join(journalDir([START, ENTRY, CLOSE]), 'ghosts.jsonl'), UNREAD_BUS)
     expect(withEntry).toEqual(without)
   })
 })
