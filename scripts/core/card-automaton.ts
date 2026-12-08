@@ -3,7 +3,7 @@ import type { BusContract, BusEventDraft, BusEventRow, BusProjection } from './b
 import type { Fold, StoredEvent } from './stored-event.js'
 import { isBackfill } from './backfill-source.js'
 import { payloadObjectOf } from './card-bodies.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DEFERRED, CARD_DROPPED, CARD_FELL, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, DROPPED_LANE, MERGE_DONE, PR_OPENED, QUESTION_OWNER, REVIEW_RECORDED, TERMINAL_LANES, WITNESS_RECORDED } from './events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DEFERRED, CARD_DROPPED, CARD_FELL, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, DECISION_RECORDED, DROPPED_LANE, MERGE_DONE, OPEN_QUESTION, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TERMINAL_LANES, WITNESS_RECORDED } from './events.js'
 import { reject } from './stored-event.js'
 
 export const QUEUED_CARD = 'queued'
@@ -32,7 +32,7 @@ export { DROPPED_LANE }
 
 type CardState = string | null
 
-const STOP_REASONS = new Set(['question.agent', QUESTION_OWNER, 'review', 'conflict', 'fault', 'ci'])
+const STOP_REASONS = new Set([QUESTION_AGENT, QUESTION_OWNER, 'review', 'conflict', 'fault', 'ci'])
 const LINKED_INTO_REVIEW = new Set<CardState>([null, QUEUED_CARD, RUNNING_CARD, FALLEN_CARD, DEFERRED_CARD])
 const OPENS_A_PULL_REQUEST = new Set<CardState>([null, QUEUED_CARD, RUNNING_CARD, DEFERRED_CARD])
 const REVIEWED = new Set<CardState>([IN_REVIEW_CARD, CHANGES_CARD, READY_CARD])
@@ -219,10 +219,11 @@ function cardReleased(db: DatabaseSync, cardId: number, eventId: number, prs: Ca
   moveCard(db, cardId, backInWork(db, cardId, prs), eventId)
 }
 
-function stoppedOnAnOwnerQuestion(bus: BusContract, db: DatabaseSync, cardId: number, before: number): boolean {
+function stoppedOnAQuestionTheDecisionAnswers(bus: BusContract, db: DatabaseSync, cardId: number, before: number, prs: CardPrReadings): boolean {
   if (stateOf(db, cardId) !== STOPPED_CARD)
     return false
-  return lastStopReason(bus, db, cardId, before) === QUESTION_OWNER
+  const stop = bus.latest(db, { types: [CARD_STOPPED], card: cardId, before })?.data
+  return stop?.reason === QUESTION_OWNER || (stop?.reason === QUESTION_AGENT && stop.code === OPEN_QUESTION && linkedPrState(db, cardId, prs) !== 'open')
 }
 
 function aWaitItDidNotNameStaysOpen(bus: BusContract, db: DatabaseSync, cardId: number, named: readonly string[]): boolean {
@@ -231,7 +232,7 @@ function aWaitItDidNotNameStaysOpen(bus: BusContract, db: DatabaseSync, cardId: 
 
 export function cardsAnswered(bus: BusContract, db: DatabaseSync, cards: readonly number[], named: readonly string[], eventId: number, prs: CardPrReadings): void {
   for (const cardId of cards) {
-    if (stoppedOnAnOwnerQuestion(bus, db, cardId, eventId) && !aWaitItDidNotNameStaysOpen(bus, db, cardId, named))
+    if (stoppedOnAQuestionTheDecisionAnswers(bus, db, cardId, eventId, prs) && !aWaitItDidNotNameStaysOpen(bus, db, cardId, named))
       cardReleased(db, cardId, eventId, prs)
   }
 }
@@ -433,12 +434,20 @@ export interface Settled {
   merged: ReadonlySet<number>
   latestStartOrClose: ReadonlyMap<number, number>
   requeued: ReadonlySet<number>
+  queuedBy: ReadonlyMap<number, number>
 }
 
 export function settledOf(settling: CardSettling): Settled {
   const movedLast = (cardId: number): number => Math.max(settling.latestMove.get(cardId) ?? 0, settling.latestStartOrClose.get(cardId) ?? 0)
-  const requeued = [...settling.projectedQueuedSince].filter(([cardId, since]) => since > movedLast(cardId) && !settling.answeredInASession.has(since)).map(([cardId]) => cardId)
-  return { merged: settling.merged, latestStartOrClose: settling.latestStartOrClose, requeued: new Set(requeued) }
+  const queuedBy = new Map([...settling.projectedQueuedSince].filter(([cardId, since]) => since > movedLast(cardId) && !settling.answeredInASession.has(since)))
+  return { merged: settling.merged, latestStartOrClose: settling.latestStartOrClose, requeued: new Set(queuedBy.keys()), queuedBy }
+}
+
+export function generationQueuedBy(bus: BusContract, db: DatabaseSync, generation: string, settled: Settled, cardId: number): string {
+  const since = settled.queuedBy.get(cardId)
+  const queuing = since === undefined ? null : bus.byId(db, since)
+  const decisionId = queuing?.type === DECISION_RECORDED ? queuing.data?.decision_id : undefined
+  return typeof decisionId === 'number' ? `${generation}:decision-${decisionId}` : generation
 }
 
 function admittedAndUntouched(life: QueuedLife, settled: Settled): boolean {

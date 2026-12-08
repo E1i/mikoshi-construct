@@ -230,6 +230,22 @@ describe('dependency policy in eslint.config.mjs', () => {
     expect(await violations('src/commands/board/pty.ts', 'import { main } from \'../../program.js\'\n\nexport const probe = main\n')).toEqual(['no-restricted-imports'])
   })
 
+  it('lets pty.ts alone load node-pty, by that one literal, and refuses every other import() there and import(\'node-pty\') anywhere else', async () => {
+    const pty = 'export async function probe() {\n  return await import(\'node-pty\')\n}\n'
+    expect(await violations('src/commands/board/pty.ts', pty)).toEqual([])
+    const others = [
+      'export async function probe() {\n  return await import(\'node:child_process\')\n}\n',
+      'export async function probe() {\n  return await import(\'node-pty/lib/index.js\')\n}\n',
+      'export async function probe() {\n  return await import(`node-pty`)\n}\n',
+      'export async function probe(specifier: string) {\n  return await import(specifier)\n}\n',
+      'const PTY = \'node-pty\'\n\nexport async function probe() {\n  return await import(PTY)\n}\n',
+    ]
+    for (const form of others)
+      expect(await violations('src/commands/board/pty.ts', form), form).toEqual(['no-restricted-syntax'])
+    for (const file of ['src/commands/board/index.ts', 'src/commands/board/server.ts', 'src/commands/board/pty/probe.ts', 'src/commands/pty.ts', 'src/commands/probe.ts', 'src/program.ts'])
+      expect(await violations(file, pty), file).toEqual(['no-restricted-syntax'])
+  })
+
   it('leaves every other source file under src forbidden to import node:child_process', async () => {
     const spawn = 'import { spawnSync } from \'node:child_process\'\n\nexport const probe = spawnSync\n'
     const exempt: string[] = []
@@ -237,7 +253,7 @@ describe('dependency policy in eslint.config.mjs', () => {
       if ((await violations(file, spawn)).length === 0)
         exempt.push(file)
     }
-    expect(exempt.sort()).toEqual(['src/commands/intake/bash-syntax.ts', 'src/detect/git.ts', 'src/detect/package-manager.ts'])
+    expect(exempt.sort()).toEqual(['src/commands/board/pty.ts', 'src/commands/intake/bash-syntax.ts', 'src/detect/git.ts', 'src/detect/package-manager.ts'])
   })
 
   it('reports every form of loading code the CLI did not ship', async () => {

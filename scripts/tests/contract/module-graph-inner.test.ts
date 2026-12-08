@@ -6,11 +6,12 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { carvedOut, graphOfSection, MODULE_GRAPH, modulesSection } from '../../contract/factory/modules.js'
 import { boundaryReport, innerViolationLine, innerViolations, violationLine } from '../../contract/module-graph/boundary.js'
 import { partCycleLine, partCycles } from '../../contract/module-graph/cycles.js'
-import { faultLine, ownershipFaults, sourceFiles } from '../../contract/module-graph/ownership.js'
+import { faultLine, ownerOf, ownershipFaults, sourceFiles } from '../../contract/module-graph/ownership.js'
 import { repositoryReport } from '../../contract/module-graph/report.js'
 import { repositoryRoot } from '../../core/built-entry.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
+const NODES_GROUP = ['node-answer', 'node-close', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness']
 const ROOT = 'composition root'
 const roots: string[] = []
 
@@ -145,10 +146,19 @@ describe('the inner structure of a module', () => {
 describe('the inner structure of this repository', () => {
   it('the tree has no intra-module violation and the root reaches modules only through their contracts', () => {
     const report = boundaryReport(REPO_ROOT)
-    expect(Object.keys(MODULE_GRAPH.parts ?? {}).sort()).toEqual(['ladder', 'node-launch', 'session', 'window'])
+    expect(Object.keys(MODULE_GRAPH.parts ?? {}).sort()).toEqual(['ladder', 'node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness', 'session', 'window'])
     expect(partFaultLines(MODULE_GRAPH, sourceFiles(REPO_ROOT))).toEqual([])
     expect(innerViolations(MODULE_GRAPH, report.graph).map(innerViolationLine)).toEqual([])
     expect(partCycles(MODULE_GRAPH, report.graph).map(partCycleLine)).toEqual([])
     expect(report.violations.filter(({ fromModule }) => fromModule === ROOT).map(violationLine)).toEqual([])
+  })
+
+  it('the nodes modules each declare at least two parts', () => {
+    const files = sourceFiles(REPO_ROOT)
+    const filesOf = (module: string): number => files.filter(file => ownerOf(MODULE_GRAPH, file)[0] === module).length
+    const partsOf = (module: string): number => MODULE_GRAPH.parts?.[module]?.length ?? 0
+
+    expect(NODES_GROUP.filter(module => filesOf(module) < 2)).toEqual([])
+    expect(NODES_GROUP.filter(module => partsOf(module) < 2)).toEqual([])
   })
 })

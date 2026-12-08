@@ -16,7 +16,7 @@ import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/park
 import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
-import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, isQueued, QUEUED_CARD, settledOf, unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, generationQueuedBy, isQueued, QUEUED_CARD, settledOf, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
@@ -36,7 +36,7 @@ import { ANY, BusRead } from '../../ports/bus-read.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
-import { holderOf, HoldRule, observedDiff, unclearField, withDiff } from './holders.js'
+import { holderOf, HoldRule, observedDiff, pullRequestHold, unclearField } from './holders.js'
 import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
@@ -268,7 +268,7 @@ function foldCardLives(db: DatabaseSync, lives: Map<number, CardLife>, after: nu
       if (row.pr !== null)
         life.closedUnmergedByPr.set(row.pr, closesUnmerged(row))
       if (row.type === PR_OBSERVED)
-        life.diff = observedDiff(objectOrEmpty(row.payload)) ?? life.diff
+        life.diff = observedDiff(objectOrEmpty(row.payload))
       continue
     }
     if (life !== undefined && row.type === TASK_REQUEUED) {
@@ -421,11 +421,11 @@ function holdsOf(db: DatabaseSync, lives: ReadonlyMap<number, CardLife>, merged:
     const sessionless = !launchHolds && !beating.has(life.cardId)
     if (cardHeld && sessionless && openPrs.has(life.cardId))
       continue
-    const pullRequestOnly = openPrs.has(life.cardId) && life.diff !== null && sessionless
-    const holder = holderOf(life, pullRequestOnly ? withDiff(life.task, life.diff) : life.task, waitingOnOwner.has(life.cardId) || cardHeld)
+    const { task, holdsLane } = pullRequestHold(life.task, openPrs.has(life.cardId), life.diff, sessionless)
+    const holder = holderOf(life, task, waitingOnOwner.has(life.cardId) || cardHeld)
     if (isStalled)
       holds.heldByStalls.set(life.lane!, [...(holds.heldByStalls.get(life.lane!) ?? []), holder])
-    else if (life.lane !== null && !pullRequestOnly)
+    else if (life.lane !== null && holdsLane)
       holds.busy.push(holder)
     if (launchHolds && !running && !openPrs.has(life.cardId))
       launches.push([life, holder])
@@ -779,7 +779,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
     }
     free -= 1
     busy.push(started)
-    chosen.push({ cardId: life.cardId, generation: life.generation, ...continuedTree(life, trees) })
+    chosen.push({ cardId: life.cardId, generation: generationQueuedBy(BUS_CONTRACT, db, life.generation, settled, life.cardId), ...continuedTree(life, trees) })
   }
   if ('skipped' in onOverlap)
     logSkips(db, onOverlap.skipped, verdict, lives, launching, startableStalls(db, now(), treeLive, shared, lanes, machine).filter(card => !chosen.some(each => each.cardId === card.cardId)), heldThisTick)

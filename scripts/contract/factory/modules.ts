@@ -95,7 +95,7 @@ const PORTS_ADAPTERS = within(factory('ports'), 'git.ts', 'disk.ts', 'prompt-sto
 const PORTS_CONTRACT = [
   ...PORTS_ADAPTERS,
   factory('contract/contours.ts'),
-  ...within(factory('ports'), 'card-grants.ts', 'ci-reading.ts', 'client/claude/adapter.ts', 'client/index.ts', 'diff.ts', 'gh.ts', 'github-status.ts', 'github.ts', 'identifier-shapes.ts', 'isolation.ts', 'main-merge.ts', 'meter.ts', 'process-table.ts', 'review-planner.ts', 'session.ts', 'snapshot.ts', 'tree-publish.ts', 'wide-vitest-guard.ts', 'worktree.ts'),
+  ...within(factory('ports'), 'bus-process-flags.ts', 'bus-shapes.ts', 'card-grants.ts', 'ci-reading.ts', 'client/claude/adapter.ts', 'client/index.ts', 'diff.ts', 'gh.ts', 'github-status.ts', 'github.ts', 'identifier-shapes.ts', 'isolation.ts', 'main-merge.ts', 'meter.ts', 'process-table.ts', 'review-planner.ts', 'session-liveness.ts', 'session.ts', 'snapshot.ts', 'tree-publish.ts', 'wide-vitest-guard.ts', 'worktree.ts'),
   ...core('bus-contract.ts', 'process-listing.ts'),
   factory('ci/required.ts'),
   'src/client-record.ts',
@@ -371,11 +371,30 @@ const SESSION_PARTS: readonly DrawnPart[] = [
   { id: 'continuation', owns: [CONTINUATION], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+function workerAbove(folder: string, workers: readonly string[], below: readonly string[] = []): readonly DrawnPart[] {
+  const entries = within(factory(folder), ...workers)
+  return [
+    { id: 'node', owns: [tree(folder), ...below, ...carving(...entries)], contract: OWNS_ARE_THE_CONTRACT },
+    { id: 'worker', owns: entries, contract: OWNS_ARE_THE_CONTRACT },
+  ]
+}
+
+export const NODE_MODULES_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  'node-answer': workerAbove('nodes/answer', ['answer-worker.ts'], [factory('ports/card-tree.ts')]),
+  'node-close': workerAbove('nodes/close', ['close-worker.ts']),
+  'node-merge': workerAbove('nodes/merge', ['merge-worker.ts']),
+  'node-restart': workerAbove('nodes/restart', ['restart-worker.ts']),
+  'node-review': workerAbove('nodes/review', ['review-worker.ts', 'review-planner-worker.ts']),
+  'node-update': workerAbove('nodes/update', ['update-worker.ts']),
+  'node-witness': workerAbove('nodes/witness', ['witness-worker.ts']),
+}
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
   'session': SESSION_PARTS,
+  ...NODE_MODULES_PARTS,
 }
 
 export const MODULE_PARTS: ModuleParts = partsOf(DRAWN_PARTS)

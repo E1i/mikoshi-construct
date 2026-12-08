@@ -10,12 +10,15 @@ import { productBuild } from '../tsup.config.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')
 const FACTORY_SOURCE = 'scripts/'
-const SHARED_WITH_THE_PRODUCT = ['scripts/owner/channel.ts', 'scripts/core/session-marks.ts', 'scripts/core/process-listing.ts', 'scripts/core/bus-path.ts', 'scripts/core/bus-readings.ts', 'scripts/core/card-reads.ts', 'scripts/core/events-query.ts', 'scripts/core/tasks-query.ts', 'scripts/nodes/restart/role-readings.ts', 'scripts/core/merge-event.ts', 'scripts/core/pr-readings.ts', 'scripts/core/plan-readings.ts', 'scripts/core/stored.ts', 'scripts/core/stored-event.ts', 'scripts/core/projection-types.ts', 'scripts/core/handoff-dir.ts', 'scripts/core/events.ts', 'scripts/core/factory-paths.ts', 'scripts/core/generated-files.ts', 'scripts/core/owner-commands.ts', 'scripts/policy/decisions/decisions.ts', 'scripts/policy/derived-files.ts', 'scripts/policy/live-decision.ts', 'scripts/policy/placement-growth.ts', 'scripts/policy/touch-scope.ts']
+const SHARED_WITH_THE_PRODUCT = ['scripts/owner/channel.ts', 'scripts/core/session-marks.ts', 'scripts/core/process-listing.ts', 'scripts/core/bus-path.ts', 'scripts/core/bus-readings.ts', 'scripts/core/card-reads.ts', 'scripts/core/events-query.ts', 'scripts/core/tasks-query.ts', 'scripts/nodes/restart/role-readings.ts', 'scripts/core/merge-event.ts', 'scripts/core/pr-readings.ts', 'scripts/core/plan-readings.ts', 'scripts/core/stored.ts', 'scripts/core/stored-event.ts', 'scripts/core/projection-types.ts', 'scripts/core/handoff-dir.ts', 'scripts/core/handoff-status.ts', 'scripts/core/events.ts', 'scripts/core/factory-paths.ts', 'scripts/core/generated-files.ts', 'scripts/core/owner-commands.ts', 'scripts/policy/decisions/decisions.ts', 'scripts/policy/derived-files.ts', 'scripts/policy/live-decision.ts', 'scripts/policy/placement-growth.ts', 'scripts/policy/touch-scope.ts']
 const BUS_STORE_MODULE = 'node:sqlite'
 const BUS_STORE_READER = 'src/commands/cost/bus.ts'
 const SPAWN_MODULE = 'node:child_process'
 const SPAWN_CARRIERS = ['src/commands/intake/bash-syntax.ts', 'src/detect/git.ts', 'src/detect/package-manager.ts']
 const STATIC_IMPORT = 'import-statement'
+const DYNAMIC_IMPORT = 'dynamic-import'
+const OPTIONAL_PTY = { input: 'src/commands/board/pty.ts', path: 'node-pty' }
+const TERMINAL_PACKAGES = /node_modules\/.*(?:node-pty|@xterm)/
 const BUS_STORE_OPEN = /DatabaseSync\(([^)]*)\)/g
 const READ_ONLY_OPEN = /readOnly:\s*true/
 const BUILTIN_REACH = /getBuiltinModule\(/
@@ -55,28 +58,37 @@ async function buildProduct(outDir: string): Promise<ProductBundle> {
   return { cli: path.join(outDir, 'cli.js'), inputs: metafile.inputs }
 }
 
+function isTheOptionalPty(input: string, found: BundleImport): boolean {
+  return input === OPTIONAL_PTY.input && found.kind === DYNAMIC_IMPORT && found.path === OPTIONAL_PTY.path
+}
+
 function boundaryCrossings(inputs: BundleInputs): string[] {
   return Object.entries(inputs).flatMap(([input, { imports }]) => [
     ...(input.startsWith(FACTORY_SOURCE) && !SHARED_WITH_THE_PRODUCT.includes(input) ? [`${input}: bus code in the product`] : []),
-    ...imports.filter(found => found.kind !== STATIC_IMPORT).map(found => `${input}: ${found.kind} of ${found.path}`),
+    ...imports.filter(found => found.kind !== STATIC_IMPORT && !isTheOptionalPty(input, found)).map(found => `${input}: ${found.kind} of ${found.path}`),
     ...imports.filter(found => found.path === BUS_STORE_MODULE && input !== BUS_STORE_READER).map(() => `${input}: ${BUS_STORE_MODULE} outside ${BUS_STORE_READER}`),
     ...imports.filter(found => found.path === SPAWN_MODULE && !SPAWN_CARRIERS.includes(input)).map(() => `${input}: ${SPAWN_MODULE} outside the spawn carriers`),
   ])
 }
 
 describe('the product boundary of dist/cli.js', () => {
-  it('names a dynamic import(), a require, child_process outside its carriers and node:sqlite outside its reader', () => {
+  it('names a dynamic import() other than the pty import of node-pty, a require, child_process outside its carriers and node:sqlite outside its reader', () => {
     expect(boundaryCrossings({
       'src/a.ts': { imports: [{ path: './b.js', kind: 'dynamic-import' }, { path: 'node:fs', kind: 'require-call', external: true }] },
       'src/b.ts': { imports: [{ path: SPAWN_MODULE, kind: STATIC_IMPORT, external: true }, { path: BUS_STORE_MODULE, kind: STATIC_IMPORT, external: true }] },
       [BUS_STORE_READER]: { imports: [{ path: BUS_STORE_MODULE, kind: STATIC_IMPORT, external: true }] },
       [SPAWN_CARRIERS[0]]: { imports: [{ path: SPAWN_MODULE, kind: STATIC_IMPORT, external: true }] },
+      [OPTIONAL_PTY.input]: { imports: [{ path: OPTIONAL_PTY.path, kind: DYNAMIC_IMPORT, external: true }, { path: 'node-pty/lib/index.js', kind: DYNAMIC_IMPORT, external: true }, { path: OPTIONAL_PTY.path, kind: 'require-call', external: true }] },
+      'src/c.ts': { imports: [{ path: OPTIONAL_PTY.path, kind: DYNAMIC_IMPORT, external: true }] },
       'scripts/core/db.ts': { imports: [] },
     })).toEqual([
       'src/a.ts: dynamic-import of ./b.js',
       'src/a.ts: require-call of node:fs',
       `src/b.ts: ${BUS_STORE_MODULE} outside ${BUS_STORE_READER}`,
       `src/b.ts: ${SPAWN_MODULE} outside the spawn carriers`,
+      `${OPTIONAL_PTY.input}: dynamic-import of node-pty/lib/index.js`,
+      `${OPTIONAL_PTY.input}: require-call of ${OPTIONAL_PTY.path}`,
+      `src/c.ts: dynamic-import of ${OPTIONAL_PTY.path}`,
       'scripts/core/db.ts: bus code in the product',
     ])
   })
@@ -86,6 +98,8 @@ describe('the product boundary of dist/cli.js', () => {
     const bundle = await buildProduct(scratchBesideDependencies())
     expect(Object.keys(bundle.inputs).some(input => input.startsWith('src/'))).toBe(true)
     expect(boundaryCrossings(bundle.inputs)).toEqual([])
+    expect(Object.keys(bundle.inputs).filter(input => TERMINAL_PACKAGES.test(input))).toEqual([])
+    expect(bundle.inputs[OPTIONAL_PTY.input]?.imports).toContainEqual({ path: OPTIONAL_PTY.path, kind: DYNAMIC_IMPORT, external: true })
     expect(bundle.inputs[BUS_STORE_READER]?.imports).toContainEqual(expect.objectContaining({ path: BUS_STORE_MODULE, kind: STATIC_IMPORT }))
     const cli = readFileSync(bundle.cli, 'utf8')
     expect(cli).not.toMatch(BUILTIN_REACH)

@@ -1,16 +1,55 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ChildStart, IdentityReader, ProcessIdentity, WorkerIdentity } from '../core/node.js'
 import type { ProcessRow, ProcessSnapshot, ProcessTable } from '../ports/process-table.js'
-import type { ProcessList, RunningProcess } from './bg.js'
+import type { ProcessList, RunningProcess, Starter, StartOptions } from './bg.js'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { openBus } from '../core/db.js'
 import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../core/events.js'
 import { machineProcesses, machineProcessesWriter } from '../core/machine-sessions.js'
-import { EXECUTOR_MODES, GENERATION_VARIABLE, matchingEvents, recordWorkerIdentity, UNHANDED } from '../core/node.js'
+import { EXECUTOR_MODES, GENERATION_VARIABLE, INSTANCE_VARIABLE, matchingEvents, recordWorkerIdentity, UNHANDED } from '../core/node.js'
 import { payloadOf } from '../core/stored.js'
 import { identityOf, lstartOf, OsProcessTable, rowOf, rowsOf, SampledProcessTable, spawnedIdentity, StoredProcessTable } from '../ports/process-table.js'
-import { alive, carriesMarker, processBeatsOn, provenOnBus, servesBus, withBuses } from './bg.js'
+import { alive, carriesMarker, provenOnBus, servesBus, spawnedActor, startDetached, thisBus, withBuses } from './bg.js'
+import { lastProcessBeats } from './heartbeat.js'
+import { beatsLive } from './liveness-sites.js'
+
+export function processBeatsOn(busPath: string | undefined, name: string, nowMs: number): boolean {
+  if (busPath === undefined || !existsSync(busPath))
+    return false
+  const db = openBus(busPath)
+  try {
+    const beat = lastProcessBeats(db).find(each => each.process === name)
+    return beat !== undefined && beatsLive(beat.ts, nowMs)
+  }
+  finally {
+    db.close()
+  }
+}
+
+export function recordSpawned(env: NodeJS.ProcessEnv, script: string, handed: NodeJS.ProcessEnv, pid: number, table: ProcessTable = new OsProcessTable()): boolean {
+  try {
+    const bus = thisBus(env)
+    const identity = bus === undefined || !existsSync(bus) ? null : identityOf(table.snapshot(), pid)
+    if (bus === undefined || identity === null)
+      return false
+    const db = openBus(bus)
+    try {
+      const instance = handed[INSTANCE_VARIABLE] ?? UNHANDED
+      return recordWorkerIdentity(db, new Date().toISOString(), { worker: spawnedActor(script, instance), pid, started: identity.lstart, instance, generation: handed[GENERATION_VARIABLE] ?? UNHANDED, pgid: identity.pgid, lstart: identity.lstart })
+    }
+    finally {
+      db.close()
+    }
+  }
+  catch {
+    return false
+  }
+}
+
+export function recordingStart(options: Omit<StartOptions, 'record'> = {}): Starter {
+  return (launch, busDir, env, processes) => startDetached(launch, busDir, env, processes, { ...options, record: recordSpawned })
+}
 
 export type PidAlive = (pid: number) => boolean
 

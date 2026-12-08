@@ -8,10 +8,13 @@ import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { PrsReading } from './prs.js'
-import type { SessionMarks, TerminalAsk, TerminalOpening, TerminalServer } from './server.js'
+import type { PageFiles, SessionMarks, ShellPort, TerminalAsk, TerminalOpening, TerminalServer } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
+import { busDirOf, busPathOf } from '../../../scripts/core/bus-path.js'
 import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
 import { cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
@@ -24,8 +27,9 @@ import { gateRunsLines, gateRunsOf } from './gate-runs.js'
 import { healAt, healLines } from './heal.js'
 import { ladderItems, prItems } from './items.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
+import { OwnerShells } from './pty.js'
 import { screenLines } from './screens.js'
-import { NO_SHELL, openOwnerTerminal } from './server.js'
+import { boardPageFiles, openOwnerTerminal, xtermScriptFile } from './server.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
@@ -200,13 +204,22 @@ function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
   }
 }
 
-export function startBoardTerminal(ask: TerminalAsk, env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks): Promise<TerminalOpening> {
-  return openOwnerTerminal(ask, env, { ownerDirectory, shell: NO_SHELL, inSession })
+export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): ShellPort {
+  return new OwnerShells({ folder, platform, env })
 }
 
-export function printBoardTerminal(ui: Ui, server: TerminalServer): void {
+export function ownerBoardPage(env: NodeJS.ProcessEnv, dir: string = process.cwd()): PageFiles {
+  return boardPageFiles({ boardDirectory: busDirOf(busPathOf(env, homedir(), dir)), xtermScript: xtermScriptFile() })
+}
+
+export function startBoardTerminal(ask: TerminalAsk, env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page: PageFiles = ownerBoardPage(env)): Promise<TerminalOpening> {
+  return openOwnerTerminal(ask, env, { ownerDirectory, shell, inSession, page })
+}
+
+export function printBoardTerminal(ui: Ui, server: TerminalServer, folder: string = process.cwd()): void {
   ui.line(ui.lore.boardTerminal.listening(server.url, server.tokenFile))
-  ui.line(ui.lore.boardTerminal.noShell)
+  ui.line(ui.lore.boardTerminal.openPage(server.pageUrl))
+  ui.line(ui.lore.boardTerminal.shellIn(folder, ui.lore.boardTerminal.ptyInstall))
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {

@@ -5,6 +5,8 @@ import type { ClientAdapter } from '../ports/client/contract.js'
 import type { SpawnSessionParams } from '../ports/session.js'
 import type { StepExpect } from './expect-sample.js'
 import type { Expect } from './expect.js'
+import type { LadderFallRecorder } from './ladder-fall.js'
+import type { RunMark, RunSource } from './ledger.js'
 import type { MatrixLookup } from './matrix.js'
 import type { Sketch } from './sketch.js'
 import { spawn } from 'node:child_process'
@@ -23,6 +25,7 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { writeAgreedText } from './agreed.js'
 import { tiedArgsSha256 } from './args-chain.js'
 import { runInstall } from './install.js'
+import { recordLadderStop } from './ladder-fall.js'
 import { carryLedgerLines, ladderRunMark, ledgerPathOf, NO_LADDER_RUN, readLadderOutcome, runSourceOf } from './ledger.js'
 import { lookupMatrixRow } from './matrix.js'
 import { approvalCarryEvent, regeneratedCheckFailedOutcome, regeneratedCheckFailures } from './regenerated.js'
@@ -76,8 +79,6 @@ export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnS
   }
 }
 
-const LADDER_STOPS_THAT_ARE_NOT_FALLS = new Set(['done', 'base moved'])
-
 export const FALL_ACTOR_PREFIX = 'worker:ladder:'
 
 export function fallEvent(card: number, kind: FallKind, ts: string = new Date().toISOString()) {
@@ -113,11 +114,11 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function sketchSha(task: PreparedTask): string | null {
+function sketchSha(task: Pick<PreparedTask, 'sketch'>): string | null {
   return task.sketch.kind === 'branch' ? task.sketch.sha : null
 }
 
-function approvalFields(task: PreparedTask): Pick<JournalEntry, 'agreedSha256' | 'approvedSha256' | 'approvedSketch' | 'rangeDiff'> {
+function approvalFields(task: Pick<PreparedTask, 'agreedSha256' | 'approvedSha256' | 'approvedSketch' | 'rangeDiff'>): Pick<JournalEntry, 'agreedSha256' | 'approvedSha256' | 'approvedSketch' | 'rangeDiff'> {
   return {
     agreedSha256: task.agreedSha256,
     approvedSha256: task.approvedSha256,
@@ -224,11 +225,34 @@ async function launchTask(client: ClientAdapter, ctx: TaskContext, task: Prepare
     return { id: task.id, line: `session failed: ${message}`, ok: false }
   }
 
+  return endLadderSession(client, ctx, task, { code, installCode, matrixRow, runs, runsMark }, {
+    close: (outcome, entry) => closeOut(ctx, task, start, outcome, entry),
+    recordFall,
+  })
+}
+
+export type EndedTask = Pick<PreparedTask, 'id' | 'worktree' | 'sessionId' | 'reportPath' | 'stderrPath' | 'card' | 'sketch' | 'agreedSha256' | 'approvedSha256' | 'approvedSketch' | 'rangeDiff' | 'expected'>
+
+export interface SessionEnd {
+  code: number
+  installCode: number
+  matrixRow: MatrixLookup | null
+  runs: RunSource
+  runsMark: RunMark
+}
+
+export interface LadderEndEffects {
+  close: (outcome: string, entry: JournalEntry) => Promise<void>
+  recordFall: LadderFallRecorder
+}
+
+export async function endLadderSession(client: ClientAdapter, ctx: Pick<TaskContext, 'repo' | 'baseSha'>, task: EndedTask, end: SessionEnd, effects: LadderEndEffects): Promise<TaskOutcome> {
+  const { code, installCode, matrixRow, runs, runsMark } = end
   const ladder = readLadderOutcome(runs, runsMark)
   const carryFailure = carryIntoMainLedger(runs.runsPath, ctx.repo)
   const resultFields = readResultFields(client, task.reportPath)
   const outcome = sessionOutcome(code, ladder.status, task.reportPath, task.sessionId)
-  await closeOut(ctx, task, start, outcome, {
+  await effects.close(outcome, {
     task: task.id,
     baseSha: ctx.baseSha,
     sketch: sketchSha(task),
@@ -251,8 +275,7 @@ async function launchTask(client: ClientAdapter, ctx: TaskContext, task: Prepare
     actual: ladder.actual,
   })
 
-  if (!LADDER_STOPS_THAT_ARE_NOT_FALLS.has(ladder.status))
-    recordFall(task.card.id, 'ladder-not-done', task.sessionId)
+  recordLadderStop(task, ladder.status, effects.recordFall)
 
   const line = `${ladder.status === NO_LADDER_RUN ? NO_LADDER_RUN : `ladder ${ladder.status}`}${carryFailure}`
   const ok = code === 0 && ladder.status === 'done'

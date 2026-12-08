@@ -237,9 +237,9 @@ interface Board {
   card: (session: string) => MiniElement | undefined
 }
 
-function board(first: Reading | null, stored: Record<string, unknown> = {}, reduced = false): Board {
+function board(first: Reading | null, stored: Record<string, unknown> = {}, reduced = false, render: (reading: Reading) => string = reading => servicesHtml(reading.sessions)): Board {
   const root = new MiniElement('body')
-  root.innerHTML = `<div id="slot-services">${first === null ? '' : servicesHtml(first.sessions)}</div><dialog id="drill"></dialog><div id="drill-content"></div>`
+  root.innerHTML = `<div id="slot-services">${first === null ? '' : render(first)}</div><dialog id="drill"></dialog><div id="drill-content"></div>`
   const timeouts: (() => void)[] = []
   const appended: MiniElement[] = []
   const clicks: ((event: { target: MiniElement }) => void)[] = []
@@ -272,7 +272,7 @@ function board(first: Reading | null, stored: Record<string, unknown> = {}, redu
     if (appended.length === loaded)
       timeouts.at(-1)!()
     const written = new Date(Date.parse(WRITTEN) + reading.minutes * MINUTE_MS).toISOString()
-    context.BOARD = { written, tickMs: TICK_MS, slots: { services: servicesHtml(reading.sessions) }, filters: [] }
+    context.BOARD = { written, tickMs: TICK_MS, slots: { services: render(reading) }, filters: [] }
     loaded = appended.length
     appended.at(-1)!.onload!()
   }
@@ -286,6 +286,23 @@ function reducedMotionBlock(): string {
 }
 
 describe('board ui v4', () => {
+  it('a live refresh leaves an open terminal as the shell drew it, and patches the block again once no shell runs', () => {
+    const served = `<div class="svc bevel" data-svc="miko">miko</div><div class="tty" id="miko-terminal" data-terminal><div class="tty-screens" data-terminal-screens></div></div>`
+    const page = board({ sessions: [], minutes: 0 }, {}, false, () => served)
+    const block = (): MiniElement => page.root.descendants().find(node => node.getAttribute('id') === 'miko-terminal')!
+    const screens = (): MiniElement => block().querySelector('[data-terminal-screens]')!
+    const shell = new MiniElement('div')
+    shell.setAttribute('class', 'xterm')
+    screens().appendChild(shell)
+    block().setAttribute('data-terminal-live', '')
+    page.deliver({ sessions: [], minutes: 1 })
+    expect(block().hasAttribute('data-terminal-live')).toBe(true)
+    expect(screens().childNodes).toEqual([shell])
+    block().removeAttribute('data-terminal-live')
+    page.deliver({ sessions: [], minutes: 2 })
+    expect(screens().childNodes).toEqual([])
+  })
+
   it('the ui-version pin fails on a changed board file with an unchanged version', () => {
     const pin = readUiVersionPin()
     const files = boardUiFiles()

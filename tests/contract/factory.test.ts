@@ -49,12 +49,10 @@ const SITES_OF_THE_RECONNAISSANCE: Record<string, readonly string[]> = {
     'scripts/scratch/run-root.ts',
     'scripts/supervisor/bg.ts',
   ],
-  'live-session': ['scripts/core/machine-sessions.ts'],
   'owner-decisions': [
     'scripts/core/inbox.ts',
     'scripts/core/bus-path.ts',
   ],
-  'handoff-status': ['src/commands/doctor/factory.ts'],
 }
 
 let generatedFactory: FactoryWithLaws | undefined
@@ -188,6 +186,7 @@ describe('contract/factory.json', () => {
     expect(overlaps['owner-commands']).toEqual({})
     expect(overlaps['window-requests']).toEqual({})
     expect(overlaps.layers).toEqual({})
+    expect(overlaps['live-session']).toEqual({})
   }, GENERATION_TIMEOUT)
 
   it('a change to any scripts module selects the freshness test in the per-layer CI run', () => {

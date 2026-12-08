@@ -1,6 +1,6 @@
 import type { Task, TasksFile } from '../core/tasks.js'
 import type { ProcessSnapshot } from '../ports/process-table.js'
-import type { SessionMarker } from './watch-process.js'
+import type { SessionMarker } from '../ports/session-liveness.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'

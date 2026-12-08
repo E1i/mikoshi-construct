@@ -318,6 +318,7 @@ const CARD_OWN_EVENTS: readonly string[] = [...OVERHEAD_EVENTS, PR_OPENED, CARD_
 const HEARTBEATS: readonly string[] = [SESSION_HEARTBEAT, WINDOW_HEARTBEAT]
 const CLIENT_UNREAD_GAUGE = 'unread'
 const STEP_SEPARATOR = ' '
+const SESSION_STEP = 'session'
 
 function waitMentionsOf(own: readonly LedgerEvent[]): string[] {
   const ids = own.filter(event => event.type === OWNER_WAIT_OPENED).flatMap(event => typeof event.data?.id === 'string' || typeof event.data?.id === 'number' ? [JSON.stringify(event.data.id)] : [])
@@ -426,7 +427,7 @@ export class InFlightOverheads {
   }
 }
 
-interface SessionTally {
+export interface SessionTally {
   session: string
   role: LedgerRole
   card: number | null
@@ -435,10 +436,23 @@ interface SessionTally {
   lastTs: string
 }
 
-function roleOfBeat(beat: LedgerEvent): LedgerRole | null {
+function stepOfBeat(beat: LedgerEvent): string | undefined {
+  return typeof beat.data?.step === 'string' ? beat.data.step.split(STEP_SEPARATOR, 1)[0] : undefined
+}
+
+function startedRoleOf(tallies: ReadonlyMap<string, SessionTally>, beat: LedgerEvent): CardRole | null {
+  const session = beat.data?.session
+  if (typeof session !== 'string' || session === '')
+    return null
+  return CARD_ROLES.find(role => tallies.has(`${role} ${session}`)) ?? null
+}
+
+function roleOfBeat(tallies: ReadonlyMap<string, SessionTally>, beat: LedgerEvent): LedgerRole | null {
   if (beat.type === WINDOW_HEARTBEAT)
     return WINDOW_ROLE
-  const step = typeof beat.data?.step === 'string' ? beat.data.step.split(STEP_SEPARATOR, 1)[0] : undefined
+  const step = stepOfBeat(beat)
+  if (step === SESSION_STEP)
+    return startedRoleOf(tallies, beat)
   return CARD_ROLES.find(role => role === step) ?? null
 }
 
@@ -465,9 +479,9 @@ function merged(was: SessionTally | undefined, next: SessionTally): SessionTally
   return was === undefined ? next : { ...next, card: next.card ?? was.card, model: next.model ?? was.model, spent: higher(was.spent, next.spent) }
 }
 
-function foldBeats(tallies: Map<string, SessionTally>, beats: readonly LedgerEvent[]): Map<string, SessionTally> {
+export function foldBeats(tallies: Map<string, SessionTally>, beats: readonly LedgerEvent[]): Map<string, SessionTally> {
   for (const beat of beats) {
-    const role = roleOfBeat(beat)
+    const role = roleOfBeat(tallies, beat)
     const session = role === null ? null : sessionOfBeat(beat, role)
     if (role === null || session === null)
       continue

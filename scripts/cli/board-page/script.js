@@ -385,7 +385,8 @@
         cursor = cursor.nextSibling
       else
         parent.insertBefore(match, cursor)
-      patchNode(match, incoming)
+      if (match.nodeType !== 1 || !match.hasAttribute('data-terminal-live'))
+        patchNode(match, incoming)
     })
     while (cursor !== null) {
       const after = cursor.nextSibling

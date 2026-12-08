@@ -1,68 +1,93 @@
-import type { SeedEvent } from '../../../tests/board/bus-fixture.js'
+import type { DatabaseSync } from 'node:sqlite'
 import type { Lease } from '../../core/lease.js'
 import type { NodeContext, NodeKind, NodeStep } from '../../core/node.js'
 import type { QueuedTask } from '../../core/queue.js'
 import type { AnswerParts } from '../../nodes/answer/answer-executor.js'
+import type { AnswerSource } from '../../nodes/answer/answer-source.js'
 import type { AnswerNodeParts } from '../../nodes/answer/answer-worker.js'
+import type { AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { CardStart, CardStarter, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
 import type { LawCell, LawCells, LawId, LawNode, LawSite } from '../../nodes/laws.js'
-import type { ReviewStart, SessionDescendants } from '../../nodes/review/reviewer.js'
+import type { Reviewer, ReviewStart, SessionDescendants } from '../../nodes/review/reviewer.js'
+import type { TimedShell, WitnessTrees } from '../../nodes/witness/witness-executor.js'
 import type { GitHub } from '../../ports/github.js'
 import type { InMemoryProcesses, ProcessRow } from '../../ports/process-table.js'
 import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/bg.js'
+import type { OverTime } from '../../supervisor/stalled-sessions.js'
 import type { BusWorker } from '../../supervisor/workers.js'
+import type { WatchDeps, BusEvent as WatchEvent } from '../../window/watch.js'
+import type { MergeBench } from '../bus/merge-bench.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { ABANDONED_TITLE } from '../../ci/required.js'
-import { printBoard } from '../../cli/board-page.js'
 import { NODE_DECLARATIONS } from '../../contract/factory/nodes.js'
 import { LAW_GAP_PREFIX, lawGapNumbers, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
+import { observeChain } from '../../core/chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_OPENED, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, TASK_RELEASED, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { ARTIFACT_KEPT, BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, DECISION_RECORDED, LANE_HELD, MERGE_DONE, NETWATCH_SKIPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_FAILED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
-import { completeTask, leaseNext, recordWorkerStarted } from '../../core/lease.js'
+import { completeTask, failTask, leaseNext, leaseQueued, recordWorkerStarted } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Node } from '../../core/node.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { keyOf, queueTask, queueTaskWithin } from '../../core/queue.js'
+import { FAILURES_TO_STOP, keyOf, LEASE_MS, NEEDS_UPDATE, queueTask, queueTaskWithin } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
+import { carriedTreeOf } from '../../nodes/answer/answer-source.js'
 import { AnswerNode } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
+import { gitTreeRemover } from '../../nodes/close/close-executor.js'
+import { CloseNode } from '../../nodes/close/close-worker.js'
 import { handoffBuilder, handoffWrittenSince, reportSince } from '../../nodes/launch/launch-root.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { ANSWER_STOP_SPENDS_NO_RESTART, CARD_WAIT_STATES, DIRECT_IMPORTER_WIDENED, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_CELLS_WITNESSES, LAW_NODES, LAW_SITES, lawIds, LAWS, LIVE_SESSION_WAIT_LIFTED, MERGE_OUTSIDE_TOUCHES_REFUSED, NO_HEAD_OF_LINE, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, SESSION_BEAT_BESIDE_STALE_WINDOW, sourceOf } from '../../nodes/laws.js'
+import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, DIRTY_TREE_HAS_A_WAY_BACK, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
+import { MergeNode } from '../../nodes/merge/merge-worker.js'
+import { RestartWorker } from '../../nodes/restart/restart-worker.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { dryRun } from '../../nodes/review/review-worker.js'
+import { dryRun, ReviewNode } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
+import { UNFIT } from '../../nodes/witness/witness-executor.js'
+import { WitnessNode } from '../../nodes/witness/witness-worker.js'
+import { recordDecision } from '../../policy/decisions/index.js'
+import { GREEN, WITNESS_REASON } from '../../policy/policy.js'
+import { activeDecisionsShard, DECISIONS_SCOPE, WINDOW_SHARD_HOURS } from '../../policy/shards.js'
+import { mainMergeInCardTree } from '../../ports/main-merge.js'
+import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
 import { answerParts, busProjections, cardTransitions, nodeSupply, reviewLaunch, updateParts } from '../../supervisor/composition.js'
+import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
+import { STALLED_AFTER_MS, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busLine, productionDeps, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
+import { detectClose } from '../bus/close-detection.js'
 import { ranTheGreenGate } from '../bus/gate-stream.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench, mergeBench } from '../bus/merge-bench.js'
+import { cardVerified, eventsOf, liveBench, mergeBench } from '../bus/merge-bench.js'
 import { benchNetWatch } from '../bus/net-watch-bench.js'
+import { detectReview } from '../bus/review-detection.js'
+import { detectUpdate } from '../bus/update-detection.js'
 import { claudeClient } from '../client/claude-client.js'
+import { waitFor } from '../wait-for.js'
 import { reachesSite } from './law-reach.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -70,7 +95,15 @@ const OWNER_LAWS = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5', 'Z6', 'Z7', 'Z8', 'Z9', 'Z10']
 
 interface Witness {
   law: LawId
-  run: (node: LawNode) => Promise<void>
+  run: (site: LawSite) => Promise<void>
+}
+
+function onNodes(run: (node: LawNode) => Promise<void>): (site: LawSite) => Promise<void> {
+  return async (site) => {
+    if (!(LAW_NODES as readonly LawSite[]).includes(site))
+      throw new Error(`no witness of this law is wired beyond the nodes, on ${site}`)
+    return run(site as LawNode)
+  }
 }
 
 type Witnesses = Readonly<Record<string, Witness>>
@@ -85,10 +118,6 @@ const SESSION_PID = 600
 const CLOSE_PID = 610
 const PROMISE_TURNS = 10_000
 const MINUTE = 60_000
-const BOARD_NOW = new Date('2026-11-09T15:40:00.000Z')
-const STALE_WINDOW_BEAT = '2026-11-07T14:39:00.000Z'
-const LIVE_HEADER = 'id="bus-live">bus live<'
-const SILENT_SESSION_MINUTES = 120
 const roots: string[] = []
 
 afterEach(() => {
@@ -208,40 +237,109 @@ async function restartKeepsSession(node: LawNode): Promise<void> {
     throw new Error(`the ${node} session did not finish its round: ${JSON.stringify(state)}`)
 }
 
-function boardReadsLive(node: LawNode, sessionBeat: string): boolean {
-  const root = mkdtempSync(path.join(tmpdir(), 'z7-session-'))
-  roots.push(root)
-  const events: SeedEvent[] = [
-    { ts: STALE_WINDOW_BEAT, type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'window' }) },
-    { ts: sessionBeat, type: SESSION_HEARTBEAT, card: 45, payload: JSON.stringify({ session: 's-45', step: node }) },
-  ]
-  const busPath = writeBus(path.join(root, 'bus.db'), { events })
-  const db = new DatabaseSync(busPath)
+const BEATING_CARD = 1838
+const BEATING_PR = 1738
+const LEASING_NODES = ['answer', 'launch', 'review', 'witness'] as const
+
+type LeasingNode = typeof LEASING_NODES[number]
+
+interface RunsOnce { run: (ctx: NodeContext) => Promise<void> }
+
+function untouched(part: string): never {
+  throw new Error(`the ${part} ran on a lease the witness only lets lapse`)
+}
+
+type NodeBench = ReturnType<typeof mergeBench>
+
+const LAPSING_NODES: Record<LeasingNode, (made: NodeBench, session: string) => RunsOnce & { readonly actor: string }> = {
+  answer: (made, session) => new AnswerNode({ silentMs: SILENT_MS, db: made.db, answerer: async () => untouched('answerer'), ownerMerges: () => '', cardText: () => null, clock: made.clock.now, session, mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: scratchDir('z7-answer-'), exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, liveSession: () => null }),
+  launch: (made, session) => new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: { start: () => untouched('starter'), stop: () => {} }, clock: made.clock.now, session, mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, reportOf: reportSince(scratchDir('z7-launch-dir-')), machine: new MachineSessions(scratchDir('z7-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) }),
+  review: (made, session) => new ReviewNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer: async () => untouched('reviewer'), plan: () => fullReview('a fixed plan'), clock: made.clock.now, session, mode: 'shadow', env: {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) }),
+  witness: (made, session) => new WitnessNode({ silentMs: SILENT_MS, db: made.db, clock: made.clock.now, session, mode: 'live', env: {}, shell: async () => untouched('witness shell'), trees: { baseOf: async () => untouched('witness tree'), withTree: async () => untouched('witness tree') } }),
+}
+
+function lapsingTask(node: LeasingNode): QueuedTask {
+  return node === 'review' || node === 'witness' ? { queue: node, cardId: BEATING_CARD, pr: BEATING_PR, head: sha('7') } : { queue: node, cardId: BEATING_CARD }
+}
+
+function leaseOf(db: DatabaseSync, ts: string, task: QueuedTask, actor: string): Lease {
+  const lease = leaseQueued(db, ts, keyOf(task), actor)
+  if (lease === null)
+    throw new Error(`the ${task.queue} task of #${task.cardId} was not leased`)
+  return lease
+}
+
+interface LapseOutcome { stopped: number, waits: number }
+
+async function lastLeaseLapses(node: LeasingNode, sessionBeats: boolean): Promise<LapseOutcome> {
+  const made = mergeBench()
   try {
-    db.exec('ALTER TABLE card_bodies ADD COLUMN admission_event_id INTEGER; ALTER TABLE card_bodies ADD COLUMN text_sha TEXT NOT NULL DEFAULT \'\'')
+    const ts = (): string => made.clock.now().toISOString()
+    const task = lapsingTask(node)
+    const actor = `worker:${node}:worker-1`
+    queueTask(made.db, ts(), task)
+    let earlier: Lease | null = null
+    for (let failure = 1; failure < FAILURES_TO_STOP; failure++) {
+      earlier = leaseOf(made.db, ts(), task, actor)
+      failTask(made.db, cardTransitions(), ts(), earlier, { reason: 'z7-earlier-round', withdraw: false }, SILENT_MS)
+      made.clock.advance(MINUTE)
+    }
+    leaseOf(made.db, ts(), task, actor)
+    made.clock.advance(LEASE_MS + MINUTE)
+    if (sessionBeats && earlier !== null)
+      recordHeartbeat(made.db, ts(), leaseHeartbeat(earlier, `z7-${node}-session`), () => ({ context: 1000 }))
+    made.clock.advance(MINUTE)
+    const controller = new AbortController()
+    await LAPSING_NODES[node](made, `${node}-node-1`).run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    return { stopped: eventsOf(made.db, CARD_STOPPED).length, waits: eventsOf(made.db, TASK_RELEASED).filter(release => typeof release.until === 'string').length }
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function lapsedLeaseHeldByItsBeat(node: LeasingNode): Promise<void> {
+  const beating = await lastLeaseLapses(node, true)
+  if (beating.stopped !== 0 || beating.waits !== 1)
+    throw new Error(`the ${node} node read a lapsed lease alone as a dead session and stopped a card whose session still beats: ${JSON.stringify(beating)}`)
+  const silent = await lastLeaseLapses(node, false)
+  if (silent.stopped !== 1)
+    throw new Error(`the ${node} node did not stop a card whose lease lapsed and whose session is silent too: ${JSON.stringify(silent)}`)
+}
+
+function netwatchBeatsBesideItsPulse(): void {
+  const db = openBus(path.join(scratchDir('z7-netwatch-'), 'bus.db'))
+  try {
+    const clock = new Clock()
+    const gitHub = new FakeGitHub()
+    let reachable = false
+    const client: GitHub = (endpoint) => {
+      if (!reachable)
+        throw new Error('GitHub cannot be reached')
+      return gitHub.client(endpoint)
+    }
+    const netWatch = benchNetWatch(db, client, clock.now, NETWATCH_SCRIPT)
+    const beat = (): string | undefined => lastProcessBeats(db).find(each => each.process === NETWATCH_SCRIPT)?.ts
+    netWatch.poll()
+    if (eventsOf(db, BUS_PULSE).length !== 0 || eventsOf(db, NETWATCH_SKIPPED).length !== 1 || beat() !== clock.now().toISOString())
+      throw new Error('a netwatch that cannot reach GitHub left its liveness to the missing pulse alone, with no beat of its own')
+    reachable = true
+    clock.advance(TICK_MS)
+    netWatch.poll()
+    if (eventsOf(db, BUS_PULSE).length !== 1 || beat() !== clock.now().toISOString())
+      throw new Error('a netwatch that reached GitHub did not beat beside its pulse')
   }
   finally {
     db.close()
   }
-  let html = ''
-  vi.stubEnv('BUS_RERUN', '')
-  try {
-    printBoard(busPath, BOARD_NOW, (text) => {
-      html += text
-    }, path.join(root, 'miko.md'), 'html')
-  }
-  finally {
-    vi.unstubAllEnvs()
-  }
-  return html.includes(LIVE_HEADER)
 }
 
-async function sessionBeatBesideStaleWindow(node: LawNode): Promise<void> {
-  const ago = (minutes: number): string => new Date(BOARD_NOW.getTime() - minutes * MINUTE).toISOString()
-  if (!boardReadsLive(node, ago(1)))
-    throw new Error(`a ${node} session beating a minute ago beside a stale window beat reads the factory down`)
-  if (boardReadsLive(node, ago(SILENT_SESSION_MINUTES)))
-    throw new Error(`a ${node} session silent for ${SILENT_SESSION_MINUTES} minutes beside a stale window beat reads the factory live`)
+async function livenessFromTwoSignals(site: LawSite): Promise<void> {
+  if (site === 'netwatch')
+    return netwatchBeatsBesideItsPulse()
+  if (!(LEASING_NODES as readonly LawSite[]).includes(site))
+    throw new Error(`no reading of liveness is wired on ${site}`)
+  await lapsedLeaseHeldByItsBeat(site as LeasingNode)
 }
 
 function scratchDir(prefix: string): string {
@@ -267,7 +365,7 @@ class RelaunchingStarter implements CardStarter, SessionContinuer {
   }
 }
 
-type AnswerNodeRun = AnswerNodeParts & Pick<AnswerParts, 'dirty' | 'liveSession' | 'prepare' | 'mergeMain' | 'changedInTheTree'>
+type AnswerNodeRun = AnswerNodeParts & Pick<AnswerParts, 'dirty' | 'liveSession' | 'prepare' | 'mergeMain' | 'changedInTheTree' | 'treeState' | 'ownTree'>
 
 async function runAnswerNode(parts: AnswerNodeRun): Promise<void> {
   const controller = new AbortController()
@@ -277,6 +375,10 @@ async function runAnswerNode(parts: AnswerNodeRun): Promise<void> {
 class UpdateNodeUnderWitness extends UpdateNode {
   handleUnderWitness(lease: Lease): void {
     this.handle(lease)
+  }
+
+  candidatesUnderWitness(): QueuedTask[] {
+    return this.candidates()
   }
 }
 
@@ -335,36 +437,50 @@ async function loadTimeoutIsPushed(): Promise<void> {
   }
 }
 
-function abandonedRunIsRerun(): void {
+const ABANDONED_PR = 1493
+
+interface AbandonedRunBench { db: DatabaseSync, gitHub: FakeGitHub, clock: Clock, client: GitHub, busTick: BusTick }
+
+function abandonedRunBench(): AbandonedRunBench {
   const db = openBus(path.join(scratchDir('z2-update-'), 'bus.db'))
+  const gitHub = new FakeGitHub()
+  const clock = new Clock()
+  const url = 'https://api.github.com/repos/{owner}/{repo}/check-runs/77/annotations'
+  const client: GitHub = (endpoint) => {
+    if (endpoint === 'repos/{owner}/{repo}/check-runs/77/annotations')
+      return { status: 200, headers: {}, body: [{ title: ABANDONED_TITLE }] }
+    const response = gitHub.client(endpoint)
+    if (!endpoint.includes('/check-runs'))
+      return response
+    const body = response.body as { check_runs: { name: string, conclusion: string | null }[] }
+    return { ...response, body: { check_runs: body.check_runs.map(check => check.name === 'required' && check.conclusion === 'failure' ? { ...check, id: 77, output: { annotations_count: 1, annotations_url: url } } : check) } }
+  }
+  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, client, clock.now), clock.now)
+  busTick.run()
+  clock.advance(TICK_MS)
+  gitHub.open({ number: ABANDONED_PR, required: 'failure', failed: [], runs: [{ id: 4343, run_attempt: 1, status: 'completed', conclusion: 'failure' }] })
+  busTick.run()
+  clock.advance(TICK_MS)
+  return { db, gitHub, clock, client, busTick }
+}
+
+function updateNodeOn({ db, gitHub, clock, client }: AbandonedRunBench): UpdateNodeUnderWitness {
+  return new UpdateNodeUnderWitness({ silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {}, session: 'update-node-1', mode: 'live', env: {} })
+}
+
+function abandonedRunIsRerun(): void {
+  const bench = abandonedRunBench()
+  const { db, gitHub, clock } = bench
   try {
-    const gitHub = new FakeGitHub()
-    const clock = new Clock()
-    const url = 'https://api.github.com/repos/{owner}/{repo}/check-runs/77/annotations'
-    const client: GitHub = (endpoint) => {
-      if (endpoint === 'repos/{owner}/{repo}/check-runs/77/annotations')
-        return { status: 200, headers: {}, body: [{ title: ABANDONED_TITLE }] }
-      const response = gitHub.client(endpoint)
-      if (!endpoint.includes('/check-runs'))
-        return response
-      const body = response.body as { check_runs: { name: string, conclusion: string | null }[] }
-      return { ...response, body: { check_runs: body.check_runs.map(check => check.name === 'required' && check.conclusion === 'failure' ? { ...check, id: 77, output: { annotations_count: 1, annotations_url: url } } : check) } }
-    }
-    const busTick = new BusTick(db, busProjections(), benchNetWatch(db, client, clock.now), clock.now)
-    busTick.run()
-    clock.advance(TICK_MS)
-    gitHub.open({ number: 1493, required: 'failure', failed: [], runs: [{ id: 4343, run_attempt: 1, status: 'completed', conclusion: 'failure' }] })
-    busTick.run()
-    clock.advance(TICK_MS)
     const ts = clock.now().toISOString()
-    if (answerCandidates(db, ts, answerParts()).some(task => task.pr === 1493))
+    if (answerCandidates(db, ts, answerParts()).some(task => task.pr === ABANDONED_PR))
       throw new Error('a required red only from abandoned jobs queued an answer')
-    for (const task of updateCandidates(db, ts, updateParts()).filter(each => each.pr === 1493))
+    for (const task of updateCandidates(db, ts, updateParts()).filter(each => each.pr === ABANDONED_PR))
       queueTaskWithin(db, ts, task)
     const lease = leaseNext(db, pullRequests(db), ts, 'update', 'worker:update:worker-1')
     if (lease === null)
       throw new Error('a required red only from abandoned jobs queued no rerun')
-    new UpdateNodeUnderWitness({ silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {}, session: 'update-node-1', mode: 'live', env: {} }).handleUnderWitness(lease)
+    updateNodeOn(bench).handleUnderWitness(lease)
     if (gitHub.reruns.join() !== '4343' || db.prepare('SELECT 1 FROM events WHERE type = ?').get(CI_RERUN_REQUESTED) === undefined)
       throw new Error('the abandoned run was not re-run')
   }
@@ -373,9 +489,63 @@ function abandonedRunIsRerun(): void {
   }
 }
 
+type LaunchedNode = RunsOnce & { readonly actor: string }
+
+function restartLaunched(made: NodeBench, session: string): LaunchedNode {
+  const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => true, clock: made.clock.now, session })
+  return { actor: worker.actor, run: async () => {
+    worker.step()
+    worker.step()
+  } }
+}
+
+const LIVE_REVIEWED_PR = 1739
+
+function afterALiveReview(made: NodeBench): void {
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:worker-1', cardId: LIVE_REVIEWED_PR + 100, pr: LIVE_REVIEWED_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:z5:${LIVE_REVIEWED_PR}`, payload: { head: sha('a'), verdict: 'pass', findings: [] }, legacy: false })
+}
+
+const LAUNCHED_NODES: Record<LawNode, (made: NodeBench, session: string) => LaunchedNode> = {
+  ...LAPSING_NODES,
+  close: (made, session) => new CloseNode({ silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session, parking: scratchDir('z5-close-parking-'), mode: 'shadow', env: {} }),
+  merge: (made, session) => {
+    afterALiveReview(made)
+    return new MergeNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, session, run: null, mode: 'shadow', env: {} })
+  },
+  restart: restartLaunched,
+  update: (made, session) => {
+    afterALiveReview(made)
+    return new UpdateNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session, mode: 'live', env: {} })
+  },
+}
+
+const RELAUNCHED_SESSIONS = ['z5-first-launch', 'z5-second-launch']
+
+async function eachNodeLaunchWritesItsOwnStart(node: LawNode): Promise<void> {
+  const made = mergeBench()
+  const quiet = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    const before = eventsOf(made.db, WORKER_STARTED).length
+    for (const [earlier, session] of RELAUNCHED_SESSIONS.entries()) {
+      const launched = LAUNCHED_NODES[node](made, session)
+      const controller = new AbortController()
+      await launched.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+      const starts = eventsOf(made.db, WORKER_STARTED)
+      const own = starts.filter(start => start.worker === launched.actor)
+      if (starts.length - before !== earlier + 1 || own.length !== 1)
+        throw new Error(`launch ${earlier + 1} of the ${node} node as ${launched.actor} wrote ${own.length} ${WORKER_STARTED} of its own, ${starts.length - before} in all`)
+    }
+  }
+  finally {
+    quiet.mockRestore()
+    made.close()
+  }
+}
+
 async function everyLaunchWritesItsEvent(node: LawNode): Promise<void> {
+  await eachNodeLaunchWritesItsOwnStart(node)
   if (node !== 'launch')
-    throw new Error(`no launch of the ${node} node is counted against its events`)
+    return
   return usageLimitWaitsForItsReset((made, starter) => {
     const starts = eventsOf(made.db, CARD_STARTED).length
     const continuations = eventsOf(made.db, CARD_CONTINUED).length
@@ -455,14 +625,173 @@ async function liveSessionWaitIsRecordedAndLifted(node: LawNode): Promise<void> 
   }
 }
 
-async function infrastructureFailureIsRetried(node: LawNode): Promise<void> {
-  if (node === 'launch')
-    return usageLimitWaitsForItsReset()
-  if (node === 'answer')
-    return loadTimeoutIsPushed()
-  if (node === 'update')
-    return abandonedRunIsRerun()
-  throw new Error(`no infrastructure retry is wired on ${node}`)
+const RETRIED_CARD = 1837
+const RETRIED_PR = 1737
+const RETRY_AFTER_MS = 60 * MINUTE
+
+function noOwnerQuestion(db: DatabaseSync, site: LawSite): void {
+  for (const type of [BOARD_ALARM, OWNER_WAIT_OPENED, CARD_STOPPED, SESSION_STALLED]) {
+    if (eventsOf(db, type).length > 0)
+      throw new Error(`an infrastructure failure in ${site} was raised as ${type}, not retried`)
+  }
+}
+
+function queuedAgain(db: DatabaseSync, queue: string, site: LawSite): void {
+  const states = (db.prepare('SELECT state FROM tasks WHERE queue = ?').all(queue) as { state: string }[]).map(row => row.state)
+  if (states.join() !== 'queued')
+    throw new Error(`the ${queue} task of ${site} is ${states.join() || 'gone'} after an infrastructure failure, not queued again`)
+}
+
+async function reviewFailureIsRetried(): Promise<void> {
+  const made = mergeBench()
+  try {
+    made.gitHub.open({ number: RETRIED_PR })
+    made.tick()
+    detectReview(made)
+    const sessions: number[] = []
+    const reviewed = (): number => sessions.length
+    const reviewer: Reviewer = async (lease) => {
+      sessions.push(lease.leaseGen)
+      if (sessions.length === 1)
+        throw new Error('the reviewer session ended on its usage limit')
+      return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}` }
+    }
+    const review = async (): Promise<void> => {
+      const controller = new AbortController()
+      await new ReviewNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: made.clock.now, session: 'review-node-1', mode: 'shadow', env: {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    }
+    await review()
+    if (reviewed() !== 1 || eventsOf(made.db, REVIEW_RECORDED).length > 0)
+      throw new Error(`a failed reviewer session was recorded as a verdict after ${reviewed()} sessions`)
+    noOwnerQuestion(made.db, 'review')
+    queuedAgain(made.db, 'review', 'review')
+    made.clock.advance(RETRY_AFTER_MS)
+    made.tick()
+    await review()
+    if (reviewed() !== 2 || eventsOf(made.db, REVIEW_RECORDED).length !== 1)
+      throw new Error('the review that failed on its usage limit was not run again')
+  }
+  finally {
+    made.close()
+  }
+}
+
+const LEFT_CARD = 1836
+const LEFT_PR = 1736
+
+interface WitnessedCard { db: DatabaseSync, trees: WitnessTrees }
+
+const WITNESSED_BODY = 'Write done.txt.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main'
+
+function witnessedText(touches: string[], body: string): string {
+  return parkingFileText({ card: `#${LEFT_CARD} witnessed [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: 'feat/witnessed', touches, continue: 'stop', who: 'shift', body })
+}
+
+interface WitnessedWorld { body?: string, amend?: (db: DatabaseSync) => void }
+
+async function onAWitnessedCard(run: (card: WitnessedCard) => Promise<void>, world: WitnessedWorld = {}): Promise<void> {
+  const root = scratchDir('witnessed-card-')
+  const repo = path.join(root, 'repo')
+  const git = (...args: string[]): string => execFileSync('git', ['-C', repo, '-c', 'user.name=bus', '-c', 'user.email=bus@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+  const commit = (file: string): string => {
+    writeFileSync(path.join(repo, file), `${file}\n`)
+    git('add', file)
+    git('commit', '-q', '-m', file)
+    return git('rev-parse', 'HEAD')
+  }
+  execFileSync('git', ['init', '-q', repo])
+  const base = commit('README.md')
+  const head = commit('done.txt')
+  const db = openBus(path.join(root, 'bus.db'))
+  try {
+    const text = witnessedText(['done.txt'], world.body ?? WITNESSED_BODY)
+    appendEvent(db, { ts: '2026-10-21T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: LEFT_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LEFT_CARD}`, payload: { card: `#${LEFT_CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+    world.amend?.(db)
+    appendEvent(db, { ts: '2026-10-21T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: LEFT_CARD, pr: LEFT_PR, head, dedupeKey: `${PR_OBSERVED}:${LEFT_PR}:${head}`, payload: { card_id: LEFT_CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
+    reduce(db, 'pending', busProjections())
+    const turns = new SetupTurns()
+    await run({ db, trees: { baseOf: async () => base, withTree: async (at, inTree) => withWorktreeAsync(repo, at, inTree, turns) } })
+  }
+  finally {
+    db.close()
+  }
+}
+
+async function witnessTimeoutIsRetried(): Promise<void> {
+  await onAWitnessedCard(async ({ db, trees }) => {
+    let now = Date.parse('2026-10-21T10:02:00.000Z')
+    let runs = 0
+    const shell: TimedShell = async (_command, cwd) => {
+      runs += 1
+      return runs === 1 ? { status: null, output: '', timedOut: true } : { status: existsSync(path.join(cwd, 'done.txt')) ? 0 : 1, output: '', timedOut: false }
+    }
+    const witness = async (): Promise<void> => {
+      const controller = new AbortController()
+      await new WitnessNode({ silentMs: SILENT_MS, db, clock: () => new Date(now), session: 'witness-1', mode: 'live', env: {}, shell, trees }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    }
+    await witness()
+    if (runs === 0 || eventsOf(db, WITNESS_RECORDED).length > 0)
+      throw new Error('a witness command that timed out under load was recorded as a verdict')
+    noOwnerQuestion(db, 'witness')
+    queuedAgain(db, 'witness', 'witness')
+    const timedOut = runs
+    now += RETRY_AFTER_MS
+    await witness()
+    if (runs === timedOut || eventsOf(db, WITNESS_RECORDED).length !== 1)
+      throw new Error('the witness that timed out under load was not run again')
+  })
+}
+
+type WatchMemoryDeps = Pick<WatchDeps, 'lastBusId' | 'deniedUpTo' | 'releasedUpTo' | 'windowPrs' | 'ownRequest' | 'stalls' | 'stuck' | 'wokenSignals'>
+
+function windowWakesOnARunNotOnOneFailure(): void {
+  const deps: WatchMemoryDeps = { lastBusId: () => 0, deniedUpTo: () => [], releasedUpTo: () => [], windowPrs: () => new Set(), ownRequest: () => false, stalls: () => [], stuck: () => [], wokenSignals: () => new Map() }
+  const state = watchState(deps as WatchDeps)
+  const denial = (id: number): WatchEvent => ({ id, type: POLICY_DENIED, cardId: RETRIED_CARD, pr: RETRIED_PR, head: sha('d'), payload: JSON.stringify({ command: 'record_witness', kind: 'technical', reason: 'witness_unrun' }) })
+  const release = (id: number): WatchEvent => ({ id, type: TASK_RELEASED, cardId: RETRIED_CARD, pr: null, head: null, payload: JSON.stringify({ queue: 'launch', task_key: `launch:${RETRIED_CARD}`, reason: 'usage-limit' }) })
+  const denials = [1, 2].map(id => wakesTheWindow(state, denial(id)))
+  if (denials.join() !== 'false,true')
+    throw new Error(`technical denials in a row woke the window as ${denials.join()}, not on the second`)
+  if (busLine(denial(2)).includes('owner'))
+    throw new Error(`a technical denial reads as the owner's: ${busLine(denial(2))}`)
+  const releases = [3, 4, 5].map(id => wakesTheWindow(state, release(id)))
+  if (releases.join() !== 'false,false,true')
+    throw new Error(`usage-limit releases in a row woke the window as ${releases.join()}, not on the third`)
+}
+
+function deadSilentSessionIsRequeued(): void {
+  const db = openBus(path.join(scratchDir('z2-supervisor-'), 'bus.db'))
+  try {
+    const leasedAt = Date.parse('2026-11-09T08:00:00.000Z')
+    const task: QueuedTask = { queue: 'launch', cardId: RETRIED_CARD, generation: 'g1' }
+    queueTask(db, new Date(leasedAt).toISOString(), task)
+    const lease = leaseQueued(db, new Date(leasedAt).toISOString(), keyOf(task), 'worker:launch:worker-1')
+    if (lease === null)
+      throw new Error('the launch task was not leased')
+    appendEvent(db, { ts: new Date(leasedAt + MINUTE).toISOString(), type: SESSION_HEARTBEAT, actor: 'worker:launch:worker-1', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${lease.taskKey}:1`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, session: 'z2-dead-session', context: 1000 }, legacy: false })
+    const unreadable: OverTime = { check: () => {
+      throw new Error('the round times are unreadable under load')
+    } }
+    const sweep = new StalledSessions(db, () => new Date(leasedAt + STALLED_AFTER_MS + 2 * MINUTE), { cards: cardTransitions(), trees: new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'the witness reads no card tree' } }), lifeOf: () => 'dead', stop: () => {}, spendOf: () => null, pulseOf: () => null, overTime: unreadable })
+    const lines = sweep.step()
+    if (!lines.some(line => line.endsWith('retried on the next sweep')))
+      throw new Error(`a failed reading of the round times was not left to the next sweep: ${lines.join('; ')}`)
+    if (eventsOf(db, CARD_SESSION_ENDED).length !== 1)
+      throw new Error('the dead silent session was not ended')
+    noOwnerQuestion(db, 'supervisor')
+    queuedAgain(db, 'launch', 'supervisor')
+  }
+  finally {
+    db.close()
+  }
+}
+
+async function infrastructureFailureIsRetried(site: LawSite): Promise<void> {
+  const retries: Partial<Record<LawSite, () => unknown>> = { launch: usageLimitWaitsForItsReset, answer: loadTimeoutIsPushed, update: abandonedRunIsRerun, review: reviewFailureIsRetried, witness: witnessTimeoutIsRetried, window: windowWakesOnARunNotOnOneFailure, supervisor: deadSilentSessionIsRequeued }
+  const retry = retries[site]
+  if (retry === undefined)
+    throw new Error(`no infrastructure retry is wired on ${site}`)
+  await retry()
 }
 
 const IMPORTED = 'scripts/a.ts'
@@ -747,6 +1076,112 @@ async function answerRoundWaitsForTheOwnersDecision(): Promise<void> {
   }
 }
 
+const DECIDED_CARD = 1834
+const DECIDED_PR = DECIDED_CARD - 100
+const DECISION_ON_THE_CARD = 813
+const DECIDED_QUESTION = 'may the retry back off?'
+
+function decidedCardBody(): string {
+  return `card: #${DECIDED_CARD} a-card [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${DECIDED_CARD}\ntouches: scripts/a.ts\ncontinue: auto\nwho: shift\n\nDo it.\n`
+}
+
+function decideOnTheCard(made: ReturnType<typeof mergeBench>): void {
+  recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: DECISION_ON_THE_CARD, text: 'the retry backs off twice, then stops', cards: [DECIDED_CARD] })
+  made.tick()
+  made.tick()
+}
+
+async function answerQueuedByTheDecision(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const trees = scratchDir('z9-answer-')
+    const ts = (): string => made.clock.now().toISOString()
+    const text = decidedCardBody()
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DECIDED_CARD}`, payload: { card: `#${DECIDED_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DECIDED_CARD}`, text, textSha: textSha(text) }, legacy: false })
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DECIDED_CARD}`, payload: { session: 'card-session-1', worktree: path.join(trees, `mc-${DECIDED_CARD}`), branch: `feat/card-${DECIDED_CARD}`, base: sha('1') }, legacy: false })
+    made.gitHub.open({ number: DECIDED_PR, head: sha('a'), review: 'success' })
+    made.tick()
+    appendEvent(made.db, { ts: ts(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: DECIDED_CARD, pr: DECIDED_PR, head: sha('a'), dedupeKey: `${CARD_STOPPED}:${DECIDED_CARD}`, payload: { reason: QUESTION_AGENT, detail: DECIDED_QUESTION }, legacy: false })
+    made.tick()
+    const sources: { task: string, source: AnswerSource }[] = []
+    const answerer = async (request: AnswerRequest): Promise<{ session: string, resumed: boolean, before: string, after: string, owner: null }> => {
+      sources.push({ task: request.lease.taskKey, source: request.source })
+      return { session: `answer-${sources.length}`, resumed: false, before: sha('a'), after: sha('a'), owner: null }
+    }
+    const round = async (): Promise<void> => {
+      await runAnswerNode({ silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {} })
+      made.tick()
+    }
+    await round()
+    await round()
+    const awaited = sources.length
+    if (awaited > 1)
+      throw new Error(`the answer node ran ${awaited} sessions on a question stop no decision lifted`)
+    decideOnTheCard(made)
+    await round()
+    await round()
+    const decided = sources.slice(awaited)
+    const tasks = [...new Set(decided.map(each => each.task))]
+    const onTheDecision = decided.every(({ source }) => source.kind === 'decision' && source.decisionId === DECISION_ON_THE_CARD)
+    if (tasks.length !== 1 || !tasks[0]!.endsWith(`:decision-${DECISION_ON_THE_CARD}`) || !onTheDecision)
+      throw new Error(`a decision bound to the card that lifts its question stop did not queue exactly one answer on it: ${JSON.stringify(tasks)}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function launchQueuedByTheDecision(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const worktree = scratchDir('z9-launch-')
+    const text = decidedCardBody()
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:admission-1`, payload: { card: `#${DECIDED_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1', text, textSha: textSha(text) }, legacy: false })
+    made.tick()
+    const starter = new RelaunchingStarter()
+    let started = 0
+    const first: CardStarter = { start: (card) => {
+      started += 1
+      return { kind: 'started', card: { session: `s-${card.cardId}`, worktree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }
+    }, stop: () => {} }
+    const launchDir = scratchDir('z9-launch-dir-')
+    const handoff = [`current card: #${DECIDED_CARD}`, `queue: #${DECIDED_CARD}`, 'done: x', 'not done: x', 'delegation: none', 'next task: x', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: the owner decides the back-off', 'continue when: decided'].join('\n')
+    writeFileSync(path.join(launchDir, `report-${DECIDED_CARD}.md`), `${handoff}\nquestion: ${DECIDED_QUESTION}\n`)
+    const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter: first, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: handoffWrittenSince(launchDir), reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z9-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const round = async (): Promise<number> => {
+      const controller = new AbortController()
+      await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+      made.tick()
+      launch.stopOverdue()
+      made.clock.advance(HOLD_RECHECK_MS)
+      made.tick()
+      return started + starter.started + starter.continued
+    }
+    await round()
+    const awaited = await round()
+    if (awaited !== 1 || eventsOf(made.db, CARD_STOPPED).length !== 1)
+      throw new Error(`a launch stopped on its question was launched again before a decision lifted it: ${awaited} sessions, ${eventsOf(made.db, CARD_STOPPED).length} stops`)
+    decideOnTheCard(made)
+    const decided = await round()
+    if (decided !== awaited + 1)
+      throw new Error(`a decision bound to the card that lifts its question stop launched ${decided - awaited} sessions, not one`)
+    const settled = await round()
+    if (settled !== decided)
+      throw new Error(`one decision bound to the card launched it ${settled - awaited} times`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function decisionLiftsStopAndQueuesItsAnswer(node: LawNode): Promise<void> {
+  if (node === 'answer')
+    return answerQueuedByTheDecision()
+  if (node === 'launch')
+    return launchQueuedByTheDecision()
+  throw new Error(`no decision lifting an awaited stop is wired on ${node}`)
+}
+
 const OUTSIDE_CARD = 1796
 const OUTSIDE_PR = OUTSIDE_CARD - 100
 
@@ -758,6 +1193,10 @@ function admittedTouching(made: ReturnType<typeof mergeBench>, touches: string, 
 async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
   if (node !== 'merge')
     throw new Error(`no merge scope check is wired on ${node}`)
+  await mergeHeldOutsideTouchesUntilTheAmend(() => {})
+}
+
+async function mergeHeldOutsideTouchesUntilTheAmend(whileHeld: (made: MergeBench) => void): Promise<void> {
   const made = liveBench()
   try {
     admittedTouching(made, 'scripts/a.ts', 'body-1')
@@ -766,6 +1205,7 @@ async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
     const refused = made.merge(made.lease()!)
     if (refused.kind !== 'denied' || refused.denial.kind !== 'technical' || refused.denial.reason !== HEAD_OUTSIDE_TOUCHES || !refused.denial.detail.includes('package.json') || refused.denial.detail.includes('scripts/tests/a.test.ts'))
       throw new Error(`a head with package.json outside the touches was not refused for it alone: ${JSON.stringify(refused)}`)
+    whileHeld(made)
     admittedTouching(made, 'scripts/a.ts, package.json', 'body-2')
     made.clock.advance(HOLD_RECHECK_MS)
     made.tick()
@@ -778,19 +1218,858 @@ async function mergeRefusesOutsideTouches(node: LawNode): Promise<void> {
   }
 }
 
+const CHILD_START_MS = 10_000
+const CARD_SESSION_PID = 4242
+
+class HeldChild {
+  started = 0
+  ended = false
+  private released = false
+  private readonly releases: (() => void)[] = []
+
+  async run(): Promise<void> {
+    this.started += 1
+    if (!this.released) {
+      await new Promise<void>((resolve) => {
+        this.releases.push(resolve)
+      })
+    }
+    this.ended = true
+  }
+
+  release(): void {
+    this.released = true
+    for (const release of this.releases.splice(0))
+      release()
+  }
+}
+
+interface LeaveContext { pause: () => Promise<void>, signal: AbortSignal }
+
+async function leavesWhileItsChildRuns(node: LawNode, child: HeldChild, run: (ctx: LeaveContext) => Promise<void>): Promise<void> {
+  const controller = new AbortController()
+  let left = false
+  const leaving = (async () => {
+    await run({ pause: async () => controller.abort(), signal: controller.signal })
+    left = true
+  })()
+  try {
+    await waitFor(() => left || (child.started === 1 && controller.signal.aborted), () => `the ${node} node leaving while its child runs`, CHILD_START_MS)
+    for (let turn = 0; turn < PROMISE_TURNS; turn++)
+      await Promise.resolve()
+    if (left || child.ended)
+      throw new Error(`the ${node} node ended before the child it started did`)
+  }
+  finally {
+    child.release()
+    await leaving
+  }
+}
+
+async function answerLeavesItsSessionRunning(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const trees = scratchDir('z1-answer-')
+    const worktree = path.join(trees, `mc-${LEFT_CARD}`)
+    mkdirSync(worktree, { recursive: true })
+    const text = `card: #${LEFT_CARD} a-left-card [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${LEFT_CARD}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
+    const ts = (): string => made.clock.now().toISOString()
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: LEFT_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LEFT_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${LEFT_CARD}` }, legacy: false })
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: LEFT_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${LEFT_CARD}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${LEFT_CARD}`, base: sha('1') }, legacy: false })
+    made.gitHub.open({ number: LEFT_PR, review: 'failure' })
+    appendEvent(made.db, { ts: ts(), type: REVIEW_RECORDED, actor: 'worker:review:worker-1', cardId: LEFT_CARD, pr: LEFT_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:${LEFT_CARD}:${sha('a')}`, payload: { head: sha('a'), verdict: 'changes', findings: [] }, legacy: false })
+    made.tick()
+    const session = new HeldChild()
+    const parts: AnswerNodeRun = { silentMs: SILENT_MS, db: made.db, answerer: async () => {
+      await session.run()
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null }
+    }, ownerMerges: () => '', cardText: () => text, clock: made.clock.now, session: 'answer-node-1', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: path.join(trees, 'worktrees'), exists: existsSync, branchOf: () => `feat/card-${LEFT_CARD}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in the bench' }) }
+    await leavesWhileItsChildRuns('answer', session, async ctx => new AnswerNode(parts).run(ctx))
+    if (eventsOf(made.db, CARD_ANSWERED).length !== 1)
+      throw new Error('the answer session that outlived its node\'s leave was not recorded as answered')
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function witnessLeavesItsRunRunning(): Promise<void> {
+  await onAWitnessedCard(async ({ db, trees }) => {
+    const run = new HeldChild()
+    const shell: TimedShell = async (_command, cwd) => {
+      await run.run()
+      return { status: existsSync(path.join(cwd, 'done.txt')) ? 0 : 1, output: '', timedOut: false }
+    }
+    const witness = new WitnessNode({ silentMs: SILENT_MS, db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session: 'witness-1', mode: 'live', env: {}, shell, trees })
+    await leavesWhileItsChildRuns('witness', run, async ctx => witness.run(ctx))
+    if (db.prepare('SELECT 1 FROM events WHERE type = ?').get(WITNESS_RECORDED) === undefined)
+      throw new Error('the witness run that outlived its node\'s leave was not recorded')
+  })
+}
+
+async function launchLeavesItsCardSessionRunning(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const text = `card: #${LEFT_CARD} a-left-card [implement/construct/S/cheap/auto] · depends — · blocks —\n\nLaunch it.\n`
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId: LEFT_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LEFT_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${LEFT_CARD}`, text, textSha: textSha(text) }, legacy: false })
+    made.tick()
+    const ended: string[] = []
+    let started = 0
+    const starter: CardStarter = {
+      start: (card) => {
+        started += 1
+        return { kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: CARD_SESSION_PID, pgid: CARD_SESSION_PID } }
+      },
+      stop: card => ended.push(`stop ${card.session}`),
+    }
+    const launchDir = scratchDir('z1-launch-dir-')
+    const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: (leader) => {
+      ended.push(`signal ${leader}`)
+    } }, pidAlive: () => true, handedOff: handoffWrittenSince(launchDir), reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z1-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const controller = new AbortController()
+    await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    if (started !== 1 || eventsOf(made.db, CARD_STARTED).length !== 1)
+      throw new Error(`the launch node started ${started} card sessions before it left, not one`)
+    if (ended.length > 0 || eventsOf(made.db, CARD_STOPPED).length > 0)
+      throw new Error(`the launch node ended the card session it started when it left: ${ended.join(', ')}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function leavingNodeKeepsItsChildren(node: LawNode): Promise<void> {
+  const leaves: Partial<Record<LawNode, () => Promise<void>>> = { answer: answerLeavesItsSessionRunning, launch: launchLeavesItsCardSessionRunning, witness: witnessLeavesItsRunRunning }
+  const leave = leaves[node]
+  if (leave === undefined)
+    throw new Error(`no leave of the ${node} node with a child still running is wired`)
+  await restartKeepsSession(node)
+  await leave()
+}
+
+const WINDOW_DECISION = 2837
+const WINDOW_DECISION_TEXT = 'the window decides this card under its merge+decisions shard'
+const WINDOW_AMENDS = 'worker:intake:window'
+
+function underTheWindowShard(db: DatabaseSync, now: Date): void {
+  const until = new Date(now.getTime() + WINDOW_SHARD_HOURS * 3_600_000).toISOString()
+  appendEvent(db, { ts: now.toISOString(), type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:ws-z3`, payload: { id: 'ws-z3', by: 'window', run: null, window: true, scope: DECISIONS_SCOPE, until }, legacy: false })
+  if (activeDecisionsShard(db, now) === null)
+    throw new Error('the window holds no merge+decisions shard to decide under')
+}
+
+const WINDOW_DECIDED_PR = 1738
+
+async function reviewReadsTheWindowDecision(): Promise<void> {
+  const made = mergeBench()
+  try {
+    made.gitHub.open({ number: WINDOW_DECIDED_PR })
+    made.tick()
+    detectReview(made)
+    underTheWindowShard(made.db, made.clock.now())
+    recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: WINDOW_DECISION, text: WINDOW_DECISION_TEXT, cards: [WINDOW_DECIDED_PR + 100] })
+    made.tick()
+    const read: number[] = []
+    const reviewer: Reviewer = async (lease, _plan, _card, _proven, decisions = []) => {
+      read.push(...decisions.map(decision => decision.decisionId))
+      return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}` }
+    }
+    const controller = new AbortController()
+    await new ReviewNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: made.clock.now, session: 'review-node-1', mode: 'shadow', env: {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    if (!read.includes(WINDOW_DECISION))
+      throw new Error(`the reviewer of #${WINDOW_DECIDED_PR} was not given the window's decision on its card: ${read.join(', ') || 'none'}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+function updateKeysOnTheWindowDecision(): void {
+  const bench = abandonedRunBench()
+  try {
+    const node = updateNodeOn(bench)
+    const updates = (): QueuedTask[] => node.candidatesUnderWitness().filter(task => task.pr === ABANDONED_PR)
+    const before = updates()
+    if (before.length === 0 || before.some(task => task.decision !== undefined))
+      throw new Error(`the update of #${ABANDONED_PR} has no candidate, or one keyed on a decision before any was taken`)
+    underTheWindowShard(bench.db, bench.clock.now())
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: WINDOW_DECISION, text: WINDOW_DECISION_TEXT, cards: [before[0]!.cardId] })
+    bench.busTick.run()
+    const after = updates()
+    if (after.length === 0 || after.some(task => task.decision !== WINDOW_DECISION))
+      throw new Error(`the update of #${ABANDONED_PR} is not keyed on the window's decision on its card: ${after.map(task => task.decision).join(', ')}`)
+  }
+  finally {
+    bench.db.close()
+  }
+}
+
+const LATER_FILE = 'scripts/later.ts'
+const LATER_BODY = `Write done.txt.\n\nWitnesses:\n- \`test -f ${LATER_FILE}\` exits 0; red on main`
+
+async function witnessVerdictOf(world: WitnessedWorld): Promise<string[]> {
+  const verdicts: string[] = []
+  await onAWitnessedCard(async ({ db, trees }) => {
+    const shell: TimedShell = async (_command, cwd) => ({ status: existsSync(path.join(cwd, LATER_FILE)) ? 0 : 1, output: '', timedOut: false })
+    const controller = new AbortController()
+    await new WitnessNode({ silentMs: SILENT_MS, db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session: 'witness-1', mode: 'live', env: {}, shell, trees }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    verdicts.push(...eventsOf(db, WITNESS_RECORDED).map(recorded => String(recorded.verdict)))
+  }, world)
+  return verdicts
+}
+
+function windowAmendsTheWitnessedCard(db: DatabaseSync): void {
+  underTheWindowShard(db, new Date('2026-10-21T10:00:30.000Z'))
+  const text = witnessedText(['done.txt', LATER_FILE], LATER_BODY)
+  appendEvent(db, { ts: '2026-10-21T10:00:30.000Z', type: CARD_ADMITTED, actor: WINDOW_AMENDS, cardId: LEFT_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${LEFT_CARD}:window-amend`, payload: { card: `#${LEFT_CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+}
+
+async function witnessJudgesTheWindowAmend(): Promise<void> {
+  const unamended = await witnessVerdictOf({ body: LATER_BODY })
+  if (unamended.join() !== UNFIT)
+    throw new Error(`a witness naming ${LATER_FILE} outside the touches was recorded ${unamended.join() || 'nothing'}, not ${UNFIT}`)
+  const amended = await witnessVerdictOf({ body: LATER_BODY, amend: windowAmendsTheWitnessedCard })
+  if (amended.length !== 1 || amended[0] === UNFIT)
+    throw new Error(`the witness did not judge the touches the window amended under its shard: ${amended.join() || 'nothing'}`)
+}
+
+const WINDOW_CLOSED_PR = 1739
+const WINDOW_CLOSED_CARD = WINDOW_CLOSED_PR + 100
+
+function closedCardText(body: string): string {
+  return `card: #${WINDOW_CLOSED_CARD} witnessed [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${WINDOW_CLOSED_CARD}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\n${body}\n`
+}
+
+function admitClosedCard(made: ReturnType<typeof mergeBench>, actor: string, key: string, text: string): void {
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor, cardId: WINDOW_CLOSED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${key}`, payload: { card: `#${WINDOW_CLOSED_CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+}
+
+async function closeStepOf(windowMovesTheWitness: boolean): Promise<string | undefined> {
+  const made = mergeBench()
+  const quiet = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    mergedWithAWitnessToClose(made)
+    if (windowMovesTheWitness) {
+      underTheWindowShard(made.db, made.clock.now())
+      admitClosedCard(made, WINDOW_AMENDS, `window-amend:${WINDOW_CLOSED_CARD}`, closedCardText('Close it. The window moved its witness to the law suite.'))
+    }
+    return await closeStep(made, 'close-z3')
+  }
+  finally {
+    quiet.mockRestore()
+    made.close()
+  }
+}
+
+const WITNESSED_CLOSE_TEXT = closedCardText('Close it.\n\nWitnesses:\n- `test -f done.txt` exits 0; red on main')
+const CLOSED_HEAD = sha('a')
+const CLOSED_WITNESS_BASE = sha('e')
+
+function mergedWithAWitnessToClose(made: MergeBench): void {
+  admitClosedCard(made, 'worker:intake:by-hand', `body:${WINDOW_CLOSED_CARD}`, WITNESSED_CLOSE_TEXT)
+  made.gitHub.open({ number: WINDOW_CLOSED_PR })
+  made.tick()
+  cardVerified(made.db, made.clock.now().toISOString(), WINDOW_CLOSED_CARD, WINDOW_CLOSED_PR, 'run')
+  made.gitHub.close(WINDOW_CLOSED_PR, true)
+  made.tick()
+  detectClose(made.db, made.clock.now)
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: WINDOW_CLOSED_CARD, pr: WINDOW_CLOSED_PR, head: CLOSED_HEAD, dedupeKey: `${MERGE_DONE}:${WINDOW_CLOSED_PR}`, payload: { commit: sha('f'), rule: 'auto', witnessBase: CLOSED_WITNESS_BASE }, legacy: false })
+}
+
+async function closeStep(made: MergeBench, session: string): Promise<string | undefined> {
+  const node = new CloseNode({ silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session, parking: scratchDir(`${session}-parking-`), mode: 'shadow', env: {} })
+  const controller = new AbortController()
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+  return node.getState().lastStep?.kind
+}
+
+async function closeTakesTheWindowAmend(): Promise<void> {
+  const unamended = await closeStepOf(false)
+  if (unamended !== 'denied')
+    throw new Error(`a card whose witness has no record closed as ${unamended ?? 'nothing'}, not denied`)
+  const amended = await closeStepOf(true)
+  if (amended !== 'closed')
+    throw new Error(`a card whose witness the window moved out under its shard closed as ${amended ?? 'nothing'}, not closed`)
+}
+
+const DROPPED_CARD_BY_THE_WINDOW = 1840
+const OPEN_CARD_BESIDE_IT = 1841
+
+function restartTakesTheWindowDrop(): void {
+  const made = mergeBench()
+  try {
+    const ts = (): string => made.clock.now().toISOString()
+    for (const card of [DROPPED_CARD_BY_THE_WINDOW, OPEN_CARD_BESIDE_IT])
+      appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${card}` }, legacy: false })
+    made.tick()
+    for (const card of [DROPPED_CARD_BY_THE_WINDOW, OPEN_CARD_BESIDE_IT])
+      observeChain(made.db, ts(), 'worker:chain:shift-1', { dir: `/shift/z3-${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('1'), pid: card, leader: null, boundary: true, state: 'running' })
+    underTheWindowShard(made.db, made.clock.now())
+    appendEvent(made.db, { ts: ts(), type: CARD_DROPPED, actor: 'worker:window:z3', cardId: DROPPED_CARD_BY_THE_WINDOW, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:z3-${DROPPED_CARD_BY_THE_WINDOW}`, payload: { request: 1, reason: 'the window dropped it under its shard' }, legacy: false })
+    made.tick()
+    const step = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z3' }).step()
+    const chains = step.kind === 'dead_chains' ? step.chains.map(chain => `${chain.cardId}:${chain.state}`).sort().join() : step.kind
+    if (chains !== `${DROPPED_CARD_BY_THE_WINDOW}:stopped,${OPEN_CARD_BESIDE_IT}:fault`)
+      throw new Error(`the restart node did not read the window's drop under its shard as an ended card: ${chains}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function windowDecisionUnderAShard(node: LawNode): Promise<void> {
+  const nodes: Partial<Record<LawNode, () => unknown>> = { close: closeTakesTheWindowAmend, restart: restartTakesTheWindowDrop, review: reviewReadsTheWindowDecision, update: updateKeysOnTheWindowDecision, witness: witnessJudgesTheWindowAmend }
+  const decided = nodes[node]
+  if (decided === undefined)
+    throw new Error(`no window decision under a shard is wired on ${node}`)
+  await decided()
+}
+
+function waitRecordOf(db: DatabaseSync, reason: string, node: LawNode): Record<string, unknown> {
+  const record = eventsOf(db, TASK_RELEASED).find(wait => wait.reason === reason)
+  if (record === undefined)
+    throw new Error(`the ${node} node waited on ${reason} and left no ${TASK_RELEASED} as its wait record`)
+  return record
+}
+
+const CI_NOT_READY = 'ci_not_ready'
+const CI_WAITING_PR = 1742
+
+async function reviewRound(made: MergeBench, reviewer: Reviewer, session: string): Promise<void> {
+  const controller = new AbortController()
+  await new ReviewNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: made.clock.now, session, mode: 'shadow', env: {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) }).run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+async function reviewWaitsForItsCi(): Promise<void> {
+  const made = mergeBench()
+  try {
+    made.gitHub.open({ number: CI_WAITING_PR })
+    made.tick()
+    detectReview(made)
+    made.tick()
+    made.gitHub.pulls.get(CI_WAITING_PR)!.required = 'pending'
+    const reviewed: number[] = []
+    const reviewer: Reviewer = async (lease) => {
+      reviewed.push(lease.pr!)
+      return { verdict: 'pass', findings: [], session: `reviewer-${lease.pr}` }
+    }
+    await reviewRound(made, reviewer, 'review-z4-1')
+    waitRecordOf(made.db, CI_NOT_READY, 'review')
+    if (reviewed.length !== 0)
+      throw new Error(`PR #${CI_WAITING_PR} was reviewed while its required check was pending`)
+    made.gitHub.pulls.get(CI_WAITING_PR)!.required = 'success'
+    made.clock.advance(TICK_MS)
+    made.tick()
+    await reviewRound(made, reviewer, 'review-z4-2')
+    if (reviewed.join() !== String(CI_WAITING_PR))
+      throw new Error(`the review of #${CI_WAITING_PR} was not lifted once its required check turned green: ${reviewed.join() || 'no review'}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+function mergeWaitsForTheAmend(): Promise<void> {
+  return mergeHeldOutsideTouchesUntilTheAmend((made) => {
+    if (typeof waitRecordOf(made.db, HEAD_OUTSIDE_TOUCHES, 'merge').until !== 'string')
+      throw new Error(`the merge held on ${HEAD_OUTSIDE_TOUCHES} recorded no until for its recheck`)
+  })
+}
+
+const BOUNDARY_CARD = 1843
+const BOUNDARY_LEADER = 4343
+
+function restartWaitsForTheBoundary(): void {
+  const made = mergeBench()
+  try {
+    const ts = (): string => made.clock.now().toISOString()
+    const dir = `/shift/z4-${BOUNDARY_CARD}`
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: BOUNDARY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${BOUNDARY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${BOUNDARY_CARD}` }, legacy: false })
+    made.tick()
+    const chainAt = (boundary: boolean): boolean => observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: BOUNDARY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary, state: 'running' })
+    chainAt(false)
+    queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: BOUNDARY_CARD, head: NEW_MAIN })
+    const signalled: number[] = []
+    const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z4' })
+    const waiting = worker.step()
+    if (waiting.kind !== 'waiting')
+      throw new Error(`a chain between its boundaries was not waited on: ${waiting.kind}`)
+    waitRecordOf(made.db, waiting.why, 'restart')
+    made.clock.advance(TICK_MS)
+    chainAt(true)
+    const handed = worker.step()
+    if (handed.kind !== 'handed' || signalled.join() !== String(BOUNDARY_LEADER))
+      throw new Error(`the restart wait was not lifted once the chain reached its boundary: ${handed.kind}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+const UNCOMPUTED_PR = 1745
+
+function updateWaitsForMergeability(): void {
+  const made = mergeBench()
+  try {
+    made.gitHub.open({ number: UNCOMPUTED_PR, review: 'success', mergeable_state: 'behind' })
+    made.tick()
+    const ts = made.clock.now().toISOString()
+    appendEvent(made.db, { ts, type: POLICY_DENIED, actor: 'policy', cardId: UNCOMPUTED_PR + 100, pr: UNCOMPUTED_PR, head: sha('a'), dedupeKey: `${POLICY_DENIED}:z4-update:${UNCOMPUTED_PR}`, payload: { command: 'merge', kind: 'technical', reason: NEEDS_UPDATE, detail: `#${UNCOMPUTED_PR} is behind main` }, legacy: false })
+    queueTask(made.db, ts, { queue: 'update', cardId: UNCOMPUTED_PR + 100, pr: UNCOMPUTED_PR, head: sha('a') })
+    made.gitHub.open({ number: UNCOMPUTED_PR, review: 'success', mergeable_state: 'unknown' })
+    const node = new UpdateNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'update-z4', mode: 'live', env: {} })
+    const leased = (): Lease => {
+      const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', node.actor)
+      if (lease === null)
+        throw new Error(`no update task of #${UNCOMPUTED_PR} is queued to lease`)
+      return lease
+    }
+    node.handleUnderWitness(leased())
+    waitRecordOf(made.db, 'not_mergeable', 'update')
+    made.gitHub.open({ number: UNCOMPUTED_PR, review: 'success', mergeable_state: 'behind' })
+    made.clock.advance(TICK_MS)
+    node.handleUnderWitness(leased())
+    if (eventsOf(made.db, UPDATE_DONE).length !== 1)
+      throw new Error(`the update of #${UNCOMPUTED_PR} was not lifted once GitHub computed its mergeability`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function closeWaitsForTheWitnessRecord(): Promise<void> {
+  const made = mergeBench()
+  const quiet = vi.spyOn(console, 'log').mockImplementation(() => {})
+  try {
+    mergedWithAWitnessToClose(made)
+    const held = await closeStep(made, 'close-z4-1')
+    if (held !== 'denied' || !eventsOf(made.db, POLICY_DENIED).some(denial => denial.command === 'close' && denial.reason === WITNESS_REASON))
+      throw new Error(`a merged card with no witness record closed as ${held ?? 'nothing'} and left no ${WITNESS_REASON} denial as its wait record`)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: WITNESS_RECORDED, actor: 'worker:witness:z4', cardId: WINDOW_CLOSED_CARD, pr: WINDOW_CLOSED_PR, head: CLOSED_HEAD, dedupeKey: `${WITNESS_RECORDED}:z4:${WINDOW_CLOSED_CARD}`, payload: { head: CLOSED_HEAD, base: CLOSED_WITNESS_BASE, cardBody: textSha(WITNESSED_CLOSE_TEXT).slice(0, 12), verdict: GREEN, detail: 'every card witness red on the base and green on the head' }, legacy: false })
+    made.clock.advance(TICK_MS)
+    made.tick()
+    const lifted = await closeStep(made, 'close-z4-2')
+    if (lifted !== 'closed')
+      throw new Error(`the close was not lifted by the witness record: ${lifted ?? 'nothing'}`)
+  }
+  finally {
+    quiet.mockRestore()
+    made.close()
+  }
+}
+
+async function witnessStopWaitsForTheWidening(): Promise<void> {
+  await onAWitnessedCard(async ({ db, trees }) => {
+    const shell: TimedShell = async (_command, cwd) => ({ status: existsSync(path.join(cwd, LATER_FILE)) ? 0 : 1, output: '', timedOut: false })
+    const witnessRound = async (session: string): Promise<void> => {
+      const controller = new AbortController()
+      await new WitnessNode({ silentMs: SILENT_MS, db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session, mode: 'live', env: {}, shell, trees }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    }
+    await witnessRound('witness-z4-1')
+    const stop = eventsOf(db, CARD_STOPPED).find(stopped => stopped.reason === QUESTION_AGENT)
+    if (stop === undefined || !Array.isArray(stop.paths))
+      throw new Error('a witness outside the touches left no stop naming the paths whose widening lifts it')
+    windowAmendsTheWitnessedCard(db)
+    reduce(db, 'pending', busProjections())
+    await witnessRound('witness-z4-2')
+    const verdicts = eventsOf(db, WITNESS_RECORDED).map(recorded => String(recorded.verdict))
+    if (verdicts.length !== 2 || verdicts[0] !== UNFIT || verdicts[1] === UNFIT)
+      throw new Error(`the witness stop was not lifted by the widening of the touches: ${verdicts.join() || 'nothing'}`)
+  }, { body: LATER_BODY })
+}
+
+const LANE_HOLDER_CARD = 1845
+const LANE_HOLDER_PR = LANE_HOLDER_CARD - 100
+const LANE_HELD_CARD = 1846
+const HELD_LANE = 'lane-a'
+
+function admitOnTheLane(made: MergeBench, cardId: number): void {
+  const text = `card: #${cardId} lane-card [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nStart it.\n`
+  appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:z4-launch:${cardId}`, payload: { lane: HELD_LANE, decision: 'auto', contour: 'cheap', depends: [], admission: `z4-launch-${cardId}`, text, textSha: textSha(text) }, legacy: false })
+}
+
+function latestLaneHold(made: MergeBench, lane?: unknown): Record<string, unknown> | undefined {
+  return eventsOf(made.db, LANE_HELD).filter(held => lane === undefined ? held.card === LANE_HELD_CARD : held.lane === lane).at(-1)
+}
+
+async function launchWaitsBehindAnOpenPullRequest(): Promise<void> {
+  const made = mergeBench()
+  try {
+    admitOnTheLane(made, LANE_HOLDER_CARD)
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: LANE_HOLDER_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${LANE_HOLDER_CARD}`, payload: { session: 'holder-session', worktree: `/trees/mc-${LANE_HOLDER_CARD}`, branch: `feat/card-${LANE_HOLDER_CARD}`, base: sha('1') }, legacy: false })
+    made.gitHub.open({ number: LANE_HOLDER_PR })
+    admitOnTheLane(made, LANE_HELD_CARD)
+    made.tick()
+    const started: number[] = []
+    const starter: CardStarter = { start: (card) => {
+      started.push(card.cardId)
+      return { kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4243, pgid: 4243 } }
+    }, stop: () => {} }
+    const round = async (): Promise<void> => {
+      const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-z4', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, reportOf: reportSince(scratchDir('z4-launch-dir-')), machine: new MachineSessions(scratchDir('z4-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+      const controller = new AbortController()
+      await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    }
+    await round()
+    const held = latestLaneHold(made)
+    if (started.includes(LANE_HELD_CARD) || held?.card !== LANE_HELD_CARD || held.hold !== 'open-pr' || !String(held.reason).includes(`#${LANE_HOLDER_PR}`))
+      throw new Error(`a card behind open PR #${LANE_HOLDER_PR} started or left no lane hold naming it: ${JSON.stringify(held ?? null)}`)
+    made.gitHub.close(LANE_HOLDER_PR, true)
+    made.clock.advance(TICK_MS)
+    made.tick()
+    await round()
+    if (!started.includes(LANE_HELD_CARD) || latestLaneHold(made, held.lane)?.hold === 'open-pr')
+      throw new Error(`the lane hold of #${LANE_HELD_CARD} was not lifted once PR #${LANE_HOLDER_PR} merged`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+const WAITING_CARD = 1847
+const FIRST_LIFT = 1848
+const SECOND_LIFT = 1849
+
+async function windowWokenByTheWaitAndItsLifter(site: LawSite): Promise<void> {
+  if (site !== 'window')
+    throw new Error(`no window wake is wired on ${site}`)
+  const made = mergeBench()
+  try {
+    const deps: WatchDeps = { ...productionDeps(scratchDir('z4-window-'), made.busPath, claudeClient), quiet: () => false }
+    const lineFrom = (from: number): string | null | undefined => selectOnce({ offset: 0, busId: from }, deps)?.line
+    const lastId = (): number => deps.lastBusId()
+    const ts = (): string => made.clock.now().toISOString()
+    const beforeWait = lastId()
+    appendEvent(made.db, { ts: ts(), type: CARD_WAITING, actor: 'policy', cardId: WAITING_CARD, pr: null, head: null, dedupeKey: `${CARD_WAITING}:z4-window`, payload: { reason: 'ladder-approval', detail: 'the ladder waits for the owner' }, legacy: false })
+    made.tick()
+    if (!lineFrom(beforeWait)?.startsWith(`bus ${CARD_WAITING} card ${WAITING_CARD}`))
+      throw new Error(`a card wait did not wake the window: ${lineFrom(beforeWait) ?? 'nothing'}`)
+    const beforeLift = lastId()
+    recordDecision(made.db, { ts: ts(), decisionId: FIRST_LIFT, text: 'take the ladder', cards: [WAITING_CARD] })
+    made.tick()
+    if (!lineFrom(beforeLift)?.startsWith(`bus ${DECISION_RECORDED}`))
+      throw new Error(`the decision that lifts the wait did not wake the window: ${lineFrom(beforeLift) ?? 'nothing'}`)
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: WAITING_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:z4-window`, payload: { session: 'lifted', worktree: `/trees/mc-${WAITING_CARD}`, branch: `feat/card-${WAITING_CARD}`, base: sha('1') }, legacy: false })
+    const afterStart = lastId()
+    recordDecision(made.db, { ts: ts(), decisionId: SECOND_LIFT, text: 'a later word on a started card', cards: [WAITING_CARD] })
+    made.tick()
+    if (lineFrom(afterStart))
+      throw new Error(`a decision on a card whose wait was already lifted woke the window: ${lineFrom(afterStart)}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function nodeWaitIsRecordedAndLifted(node: LawNode): Promise<void> {
+  const nodes: Partial<Record<LawNode, () => unknown>> = { close: closeWaitsForTheWitnessRecord, launch: launchWaitsBehindAnOpenPullRequest, merge: mergeWaitsForTheAmend, restart: restartWaitsForTheBoundary, review: reviewWaitsForItsCi, update: updateWaitsForMergeability, witness: witnessStopWaitsForTheWidening }
+  const waits = nodes[node]
+  if (waits === undefined)
+    throw new Error(`no wait of the ${node} node is wired to its record and the one who lifts it`)
+  await waits()
+}
+
+const DIRTY_CARD = 1862
+const DIRTY_PR = DIRTY_CARD - 100
+const HALF_DONE = 'export const halfDone = 1\n'
+
+function dirtyCardText(cardContinue: 'auto' | 'stop'): string {
+  return `card: #${DIRTY_CARD} a-dirty-card [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${DIRTY_CARD}\ntouches: scripts/a.ts\ncontinue: ${cardContinue}\nwho: shift\n\nDo it.\n`
+}
+
+async function answerReturnsTheDirtyTreeToTheNextAnswer(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const trees = scratchDir('z6-answer-')
+    const worktree = path.join(trees, `mc-${DIRTY_CARD}`)
+    mkdirSync(worktree, { recursive: true })
+    const text = dirtyCardText('stop')
+    const ts = (): string => made.clock.now().toISOString()
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DIRTY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DIRTY_CARD}` }, legacy: false })
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DIRTY_CARD}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${DIRTY_CARD}`, base: sha('1') }, legacy: false })
+    made.gitHub.open({ number: DIRTY_PR, head: sha('a'), review: 'failure' })
+    appendEvent(made.db, { ts: ts(), type: REVIEW_RECORDED, actor: 'worker:review:worker-1', cardId: DIRTY_CARD, pr: DIRTY_PR, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:${DIRTY_CARD}:${sha('a')}`, payload: { head: sha('a'), verdict: 'changes', findings: [] }, legacy: false })
+    made.tick()
+    const left = { path: worktree, head: sha('a'), localCommits: [], dirty: true }
+    const owners: string[] = []
+    const sessions: string[] = []
+    const answered = (): number => sessions.length
+    const parts: AnswerNodeRun = { silentMs: SILENT_MS, db: made.db, answerer: async () => {
+      sessions.push(`answer-${sessions.length + 1}`)
+      if (sessions.length === 1)
+        throw new Error('the answer session was killed with its work uncommitted')
+      return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null }
+    }, ownerMerges: () => '', cardText: () => text, clock: made.clock.now, session: 'answer-node-z6', mode: 'live', env: { [slotsVariable('answer')]: '1' }, trees: { home: trees, exists: existsSync, branchOf: () => `feat/card-${DIRTY_CARD}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in the bench' }), treeState: () => left, ownTree: (card, prHead) => {
+      owners.push(card.worktree)
+      return { kind: 'reset', head: prHead, dropped: [], dirty: true }
+    } }
+    await runAnswerNode(parts)
+    const failed = eventsOf(made.db, TASK_FAILED)
+    if (answered() !== 1 || JSON.stringify(failed.map(each => each.tree)) !== JSON.stringify([left]) || JSON.stringify(carriedTreeOf(made.db, DIRTY_CARD)) !== JSON.stringify(left))
+      throw new Error(`an answer session that died with a dirty tree did not return the tree with its task: ${JSON.stringify(failed)}`)
+    made.clock.advance(HOLD_RECHECK_MS)
+    made.tick()
+    await runAnswerNode(parts)
+    if (answered() !== 2 || owners.join() !== worktree || eventsOf(made.db, CARD_ANSWERED).length !== 1)
+      throw new Error(`the next answer did not own the returned dirty tree: ${answered()} sessions, owners ${owners.join()}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function closeKeepsTheDirtyTree(): Promise<void> {
+  const root = scratchDir('z6-close-')
+  const repo = path.join(root, 'repo')
+  const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-C', cwd, '-c', 'user.name=bus', '-c', 'user.email=bus@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+  execFileSync('git', ['init', '-q', '-b', 'main', repo])
+  writeFileSync(path.join(repo, 'README.md'), 'repo\n')
+  git(repo, 'add', '.')
+  git(repo, 'commit', '-q', '-m', 'init')
+  git(repo, 'worktree', 'add', '-q', '-b', `feat/card-${DIRTY_CARD}`, path.join(root, `mc-${DIRTY_CARD}`))
+  const worktree = realpathSync(path.join(root, `mc-${DIRTY_CARD}`))
+  writeFileSync(path.join(worktree, 'README.md'), HALF_DONE)
+  const made = mergeBench()
+  try {
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DIRTY_CARD}`, payload: { session: 's', worktree, branch: `feat/card-${DIRTY_CARD}`, base: 'f'.repeat(40), pid: 1, pgid: 1 }, legacy: false })
+    made.gitHub.open({ number: DIRTY_PR })
+    made.tick()
+    cardVerified(made.db, made.clock.now().toISOString(), DIRTY_CARD, DIRTY_PR)
+    made.gitHub.close(DIRTY_PR, true)
+    made.tick()
+    detectClose(made.db, made.clock.now)
+    const node = new CloseNode({ silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session: 'z6-close', parking: scratchDir('z6-close-parking-'), mode: 'shadow', env: {}, trees: gitTreeRemover(repo) })
+    const controller = new AbortController()
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+    const kept = eventsOf(made.db, ARTIFACT_KEPT)
+    if (node.getState().lastStep?.kind !== 'closed' || JSON.stringify(kept) !== JSON.stringify([{ path: worktree, by: 'worker:close:z6-close', dirty: 1 }]))
+      throw new Error(`close did not keep the dirty tree of a closed card with its record: ${JSON.stringify(kept)}`)
+    if (readFileSync(path.join(worktree, 'README.md'), 'utf8') !== HALF_DONE)
+      throw new Error('close lost the uncommitted work of the card tree')
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function launchContinuesInTheDirtyTree(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const worktree = scratchDir('z6-launch-')
+    mkdirSync(path.join(worktree, 'scripts'), { recursive: true })
+    writeFileSync(path.join(worktree, 'scripts/a.ts'), HALF_DONE)
+    const text = dirtyCardText('auto')
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:z6`, payload: { card: `#${DIRTY_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'z6', text, textSha: textSha(text) }, legacy: false })
+    made.tick()
+    const continuer = new RelaunchingStarter()
+    const starter: CardStarter = { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }
+    const launchDir = scratchDir('z6-launch-dir-')
+    const handoff = [`current card: #${DIRTY_CARD}`, `queue: #${DIRTY_CARD}`, 'done: half', 'not done: the rest', 'delegation: none', 'next task: finish scripts/a.ts', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: the context line', 'continue when: now'].join('\n')
+    writeFileSync(path.join(launchDir, `report-${DIRTY_CARD}.md`), `${handoff}\n`)
+    const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer, clock: made.clock.now, session: 'node-z6', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: handoffWrittenSince(launchDir), reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z6-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const controller = new AbortController()
+    await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    made.tick()
+    launch.stopOverdue()
+    const continued = eventsOf(made.db, CARD_CONTINUED)
+    if (continuer.continued !== 1 || continued.length !== 1 || continued[0]!.worktree !== worktree || eventsOf(made.db, CARD_STOPPED).length > 0)
+      throw new Error(`a session that left its tree dirty at the context line was not continued in that tree: ${JSON.stringify(continued)}`)
+    if (readFileSync(path.join(worktree, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
+      throw new Error('the continuation lost the uncommitted work of the card tree')
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function mergeHandsADirtyPullRequestToItsAnswer(): Promise<void> {
+  const made = liveBench()
+  try {
+    made.gitHub.open({ number: DIRTY_PR, head: sha('a'), review: 'success' })
+    made.tick()
+    made.gitHub.pulls.get(DIRTY_PR)!.mergeable_state = 'dirty'
+    const parked = made.merge(made.lease()!)
+    if (parked.kind !== 'denied' || !JSON.stringify(parked.denial).includes('"parkedUntil":"new_head"'))
+      throw new Error(`a pull request that does not merge clean was not parked until a new head: ${JSON.stringify(parked)}`)
+    made.tick()
+    if (made.lease() !== null)
+      throw new Error('the merge node leased the dirty head again')
+    made.gitHub.open({ number: DIRTY_PR, head: sha('b'), review: 'success' })
+    made.tick()
+    const merged = made.merge(made.lease()!)
+    if (merged.kind !== 'merged')
+      throw new Error(`the new head that resolved the dirty pull request did not merge: ${JSON.stringify(merged)}`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function restartHandsTheDirtyTreeToLaunch(): Promise<void> {
+  const made = mergeBench()
+  try {
+    const ts = (): string => made.clock.now().toISOString()
+    const dir = scratchDir('z6-restart-')
+    mkdirSync(path.join(dir, 'scripts'), { recursive: true })
+    writeFileSync(path.join(dir, 'scripts/a.ts'), HALF_DONE)
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DIRTY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DIRTY_CARD}` }, legacy: false })
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DIRTY_CARD}`, payload: { session: 'card-session-1', worktree: dir, branch: `feat/card-${DIRTY_CARD}`, base: OLD_MAIN }, legacy: false })
+    made.tick()
+    observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: DIRTY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary: true, state: 'running' })
+    queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: DIRTY_CARD, head: NEW_MAIN })
+    const signalled: number[] = []
+    const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z6' })
+    const handed = worker.step()
+    if (handed.kind !== 'handed' || !handed.cardStopped || signalled.join() !== String(BOUNDARY_LEADER))
+      throw new Error(`a chain stopped at its boundary with a dirty tree was not handed to launch: ${JSON.stringify(handed)}`)
+    const stopped = eventsOf(made.db, CARD_STOPPED)
+    if (stopped.length !== 1 || stopped[0]!.reason !== 'fault' || !String(stopped[0]!.detail).includes(dir))
+      throw new Error(`the restart did not stop the card with the tree it hands back: ${JSON.stringify(stopped)}`)
+    if (readFileSync(path.join(dir, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
+      throw new Error('the restart lost the uncommitted work of the card tree')
+  }
+  finally {
+    made.close()
+  }
+}
+
+const WRITING_TRANSCRIPT = `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write', input: { file_path: 'planted.txt' } }] } })}\n`
+
+async function reviewTakesNoPassFromADirtiedTree(): Promise<void> {
+  const dir = scratchDir('z6-review-')
+  const removed: string[] = []
+  const trees = new ReviewTrees('/repo', dir, {
+    git: (_cwd, args) => {
+      if (args[0] === 'worktree' && args[1] === 'add')
+        mkdirSync(args[3]!, { recursive: true })
+      if (args[0] === 'worktree' && args[1] === 'remove') {
+        removed.push(args.at(-1)!)
+        rmSync(args.at(-1)!, { recursive: true, force: true })
+      }
+    },
+    worktrees: () => [],
+    prepare: () => {},
+    state: tree => ({ head: sha('a'), status: readdirSync(tree).map(name => `?? ${name}`) }),
+  })
+  const descendants: SessionDescendants = { table: new InMemoryProcessTable({ rows: [] }), end: () => {}, pause: async () => {}, every: () => () => {}, sampleMs: 1, graceMs: 1 }
+  const start: ReviewStart = { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
+  const reviews: Awaited<ReturnType<Reviewer>>[] = []
+  const reviewer = claudeReviewer(claudeClient, trees, async (params) => {
+    writeFileSync(params.stdoutPath, WRITING_TRANSCRIPT)
+    writeFileSync(path.join(dir, params.sessionId, 'planted.txt'), HALF_DONE)
+    writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+    return 0
+  }, () => {}, MINUTE, () => null, start)
+  const recording: Reviewer = async (...args) => {
+    const review = await reviewer(...args)
+    reviews.push(review)
+    return review
+  }
+  const gitHub = new FakeGitHub()
+  gitHub.open({ number: REVIEW_PR })
+  await dryRun(gitHub.client, recording, () => fullReview('a law witness'), REVIEW_PR)
+  const review = reviews[0]
+  if (reviews.length !== 1 || review!.verdict !== 'changes' || JSON.stringify(review!.tree?.mutated) !== JSON.stringify(['planted.txt']))
+    throw new Error(`a review session that dirtied its tree kept its pass: ${JSON.stringify(reviews.map(each => ({ verdict: each.verdict, mutated: each.tree?.mutated })))}`)
+  if (removed.length !== 1 || existsSync(removed[0]!))
+    throw new Error(`the dirtied review tree was not removed: ${removed.join(', ') || 'no removal'}`)
+}
+
+function treeGit(cwd: string, args: string[]): string {
+  return execFileSync('git', ['-C', cwd, '-c', 'user.name=bus', '-c', 'user.email=bus@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+}
+
+function committedIn(tree: string, text: string, message: string): string {
+  mkdirSync(path.join(tree, 'scripts'), { recursive: true })
+  writeFileSync(path.join(tree, 'scripts/a.ts'), text)
+  treeGit(tree, ['add', '-A'])
+  treeGit(tree, ['commit', '-q', '-m', message])
+  return treeGit(tree, ['rev-parse', 'HEAD'])
+}
+
+async function updateGivesAConflictInsideTheTouchesToTheAnswer(): Promise<void> {
+  const root = scratchDir('z6-update-')
+  const origin = path.join(root, 'origin.git')
+  const seed = path.join(root, 'seed')
+  const tree = path.join(root, 'tree')
+  const branch = `feat/card-${DIRTY_CARD}`
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin])
+  execFileSync('git', ['clone', '-q', origin, seed], { stdio: 'ignore' })
+  treeGit(seed, ['checkout', '-q', '-b', 'main'])
+  committedIn(seed, 'base\n', 'base')
+  treeGit(seed, ['push', '-q', 'origin', 'main'])
+  execFileSync('git', ['clone', '-q', '-b', 'main', origin, tree], { stdio: 'ignore' })
+  treeGit(tree, ['checkout', '-q', '-b', branch])
+  const head = committedIn(tree, HALF_DONE, 'card work')
+  treeGit(tree, ['push', '-q', 'origin', branch])
+  committedIn(seed, 'main version\n', 'main moves')
+  treeGit(seed, ['push', '-q', 'origin', 'main'])
+  const made = liveBench()
+  try {
+    const text = dirtyCardText('auto')
+    appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DIRTY_CARD}`, payload: { text, textSha: textSha(text), lane: null, decision: 'owner', contour: 'cheap', depends: [] }, legacy: false })
+    made.gitHub.open({ number: DIRTY_PR, head, mergeable_state: 'dirty', review: 'success' })
+    made.tick()
+    detectUpdate(made)
+    const node = new UpdateNodeUnderWitness({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, session: 'update-z6', mode: 'live', env: {}, mergeMain: mainMergeInCardTree(treeGit, () => tree) })
+    const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', node.actor)
+    if (lease === null)
+      throw new Error(`no update task of the dirty pull request #${DIRTY_PR} was queued`)
+    node.handleUnderWitness(lease)
+    if (treeGit(tree, ['rev-parse', 'HEAD']) !== head || treeGit(tree, ['status', '--porcelain']) !== '' || treeGit(origin, ['rev-parse', `refs/heads/${branch}`]) !== head)
+      throw new Error('the update left the card tree off its head or dirty after a conflict inside the touches')
+    if (readFileSync(path.join(tree, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
+      throw new Error('the update lost the card\'s own side of the conflict')
+    if (!answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).some(task => task.cardId === DIRTY_CARD) || eventsOf(made.db, OWNER_WAIT_OPENED).length > 0)
+      throw new Error('a conflict inside the touches of the card did not go to its answer')
+  }
+  finally {
+    made.close()
+  }
+}
+
+async function witnessRemovesTheTreesItsCommandsDirtied(): Promise<void> {
+  await onAWitnessedCard(async ({ db, trees }) => {
+    const cwds: string[] = []
+    const shell: TimedShell = async (_command, cwd) => {
+      cwds.push(cwd)
+      writeFileSync(path.join(cwd, 'planted.txt'), HALF_DONE)
+      return { status: existsSync(path.join(cwd, 'done.txt')) ? 0 : 1, output: '', timedOut: false }
+    }
+    const controller = new AbortController()
+    await new WitnessNode({ silentMs: SILENT_MS, db, clock: () => new Date('2026-10-21T10:02:00.000Z'), session: 'witness-z6', mode: 'live', env: {}, shell, trees }).run({ pause: async () => controller.abort(), signal: controller.signal })
+    if (cwds.length === 0 || eventsOf(db, WITNESS_RECORDED).length !== 1)
+      throw new Error(`the witness run in trees its commands dirtied was not recorded: ${cwds.length} runs`)
+    const left = cwds.filter(cwd => existsSync(cwd))
+    if (left.length > 0)
+      throw new Error(`the witness left the trees its commands dirtied: ${left.join(', ')}`)
+  })
+}
+
+async function dirtyTreeHasAWayBack(node: LawNode): Promise<void> {
+  const nodes: Record<LawNode, () => Promise<void>> = { answer: answerReturnsTheDirtyTreeToTheNextAnswer, close: closeKeepsTheDirtyTree, launch: launchContinuesInTheDirtyTree, merge: mergeHandsADirtyPullRequestToItsAnswer, restart: restartHandsTheDirtyTreeToLaunch, review: reviewTakesNoPassFromADirtiedTree, update: updateGivesAConflictInsideTheTouchesToTheAnswer, witness: witnessRemovesTheTreesItsCommandsDirtied }
+  await nodes[node]()
+}
+
 const WITNESSES: Witnesses = {
-  [RESTART_KEEPS_SESSION]: { law: 'Z1', run: restartKeepsSession },
-  [REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT]: { law: 'Z1', run: reviewKeepsSessionAndLeavesNoDescendant },
+  [RESTART_KEEPS_SESSION]: { law: 'Z1', run: onNodes(restartKeepsSession) },
+  [REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT]: { law: 'Z1', run: onNodes(reviewKeepsSessionAndLeavesNoDescendant) },
+  [LEAVING_NODE_KEEPS_ITS_CHILDREN]: { law: 'Z1', run: onNodes(leavingNodeKeepsItsChildren) },
   [INFRASTRUCTURE_RETRIED]: { law: 'Z2', run: infrastructureFailureIsRetried },
-  [DIRECT_IMPORTER_WIDENED]: { law: 'Z3', run: directImporterWidened },
-  [LIVE_SESSION_WAIT_LIFTED]: { law: 'Z4', run: liveSessionWaitIsRecordedAndLifted },
-  [EVERY_LAUNCH_WRITES_ITS_EVENT]: { law: 'Z5', run: everyLaunchWritesItsEvent },
-  [LAUNCH_BODY_FROM_LATEST_ADMISSION]: { law: 'Z3', run: launchBodyFromLatestAdmission },
-  [MERGE_OUTSIDE_TOUCHES_REFUSED]: { law: 'Z3', run: mergeRefusesOutsideTouches },
-  [SESSION_BEAT_BESIDE_STALE_WINDOW]: { law: 'Z7', run: sessionBeatBesideStaleWindow },
-  [LAUNCH_STOP_SPENDS_NO_CONTINUATION]: { law: 'Z8', run: launchStopSpendsNoContinuation },
-  [ANSWER_STOP_SPENDS_NO_RESTART]: { law: 'Z8', run: answerStopSpendsNoRestart },
-  [OWNER_LAUNCH_PAST_CONDITIONS]: { law: 'Z10', run: ownerLaunchPastConditions },
+  [DIRECT_IMPORTER_WIDENED]: { law: 'Z3', run: onNodes(directImporterWidened) },
+  [LIVE_SESSION_WAIT_LIFTED]: { law: 'Z4', run: onNodes(liveSessionWaitIsRecordedAndLifted) },
+  [NODE_WAIT_RECORDED_AND_LIFTED]: { law: 'Z4', run: onNodes(nodeWaitIsRecordedAndLifted) },
+  [WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER]: { law: 'Z4', run: windowWokenByTheWaitAndItsLifter },
+  [EVERY_LAUNCH_WRITES_ITS_EVENT]: { law: 'Z5', run: onNodes(everyLaunchWritesItsEvent) },
+  [LAUNCH_BODY_FROM_LATEST_ADMISSION]: { law: 'Z3', run: onNodes(launchBodyFromLatestAdmission) },
+  [MERGE_OUTSIDE_TOUCHES_REFUSED]: { law: 'Z3', run: onNodes(mergeRefusesOutsideTouches) },
+  [WINDOW_DECISION_UNDER_A_SHARD]: { law: 'Z3', run: onNodes(windowDecisionUnderAShard) },
+  [LIVENESS_FROM_TWO_SIGNALS]: { law: 'Z7', run: livenessFromTwoSignals },
+  [LAUNCH_STOP_SPENDS_NO_CONTINUATION]: { law: 'Z8', run: onNodes(launchStopSpendsNoContinuation) },
+  [ANSWER_STOP_SPENDS_NO_RESTART]: { law: 'Z8', run: onNodes(answerStopSpendsNoRestart) },
+  [OWNER_LAUNCH_PAST_CONDITIONS]: { law: 'Z10', run: onNodes(ownerLaunchPastConditions) },
+  [DECISION_LIFTS_STOP_QUEUES_ANSWER]: { law: 'Z9', run: onNodes(decisionLiftsStopAndQueuesItsAnswer) },
+  [DIRTY_TREE_HAS_A_WAY_BACK]: { law: 'Z6', run: onNodes(dirtyTreeHasAWayBack) },
 }
 
 function cellKinds(cell: LawCell): string[] {
@@ -824,7 +2103,7 @@ function failureOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function lawOutcome(law: LawId, node: LawNode, witnesses: Witnesses, reaches: Reaches = reachesSite): Promise<string | null> {
+async function lawOutcome(law: LawId, node: LawSite, witnesses: Witnesses, reaches: Reaches = reachesSite): Promise<string | null> {
   const ofTheLaw = Object.entries(witnesses).filter(([, witness]) => witness.law === law)
   if (ofTheLaw.length === 0)
     return `no witness of ${law} runs on ${node}`
@@ -899,18 +2178,21 @@ describe('the laws of a node', () => {
   })
 
   const laneWaitLaw: LawId = 'Z4'
-  it(`${laneWaitLaw} x launch names the cards that give a card behind an open pull request a wait record and a start`, () => {
-    expect(LAW_CELLS[laneWaitLaw].launch).toEqual({ gap: [CARD_WAIT_STATES, NO_HEAD_OF_LINE] })
-    expect([CARD_WAIT_STATES, NO_HEAD_OF_LINE]).toEqual([1740, 1744])
-    expect(gapRows().filter(({ law, node }) => law === laneWaitLaw && node === 'launch')).toHaveLength(1)
+  it(`${laneWaitLaw} x answer and intake are witnessed by their own wait records`, () => {
     expect(LAW_CELLS[laneWaitLaw].answer).toEqual({ witness: LIVE_SESSION_WAIT_LIFTED })
-  })
-
-  it(`${laneWaitLaw} x intake is witnessed by the wait record of every wait intake leaves, and window names only open cards`, () => {
     expect(LAW_CELLS[laneWaitLaw].intake).toEqual({ witness: INTAKE_WAIT_RECORD })
     expect(gapRows().filter(({ law, node }) => law === laneWaitLaw && node === 'intake')).toEqual([])
-    expect(LAW_CELLS[laneWaitLaw].window).toEqual({ gap: [CARD_WAIT_STATES, LAW_CELLS_WITNESSES] })
   })
+
+  it('law Z4 holds in launch and window', async () => {
+    expect(LAW_CELLS.Z4.launch).toEqual({ witness: NODE_WAIT_RECORDED_AND_LIFTED })
+    expect(LAW_CELLS.Z4.window).toEqual({ witness: WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER })
+    expect(await lawOutcome('Z4', 'launch', WITNESSES)).toBeNull()
+    expect(await lawOutcome('Z4', 'window', WITNESSES)).toBeNull()
+    await expect(WITNESSES[WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER]!.run('launch')).rejects.toThrow('no window wake is wired on launch')
+    expect(gapRows().filter(({ law }) => law === 'Z4')).toEqual([])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z4:`))).toEqual([])
+  }, 120_000)
 
   it('an infrastructure retry and a direct importer widening are witnessed through the node module itself', async () => {
     for (const node of ['answer', 'launch', 'update'] as const) {
@@ -922,33 +2204,108 @@ describe('the laws of a node', () => {
     expect(Object.keys(recordedLawGaps()).filter(key => ['Z2:answer', 'Z2:launch', 'Z2:update', 'Z3:answer'].some(cell => key === `${LAW_GAP_PREFIX}${cell}`))).toEqual([])
   })
 
+  const retryLaw: LawId = 'Z2'
+  it(`${retryLaw} holds in review, supervisor, window and witness`, async () => {
+    for (const site of ['review', 'supervisor', 'window', 'witness'] as const) {
+      expect(LAW_CELLS.Z2[site], site).toEqual({ witness: INFRASTRUCTURE_RETRIED })
+      expect(await lawOutcome('Z2', site, WITNESSES), site).toBeNull()
+    }
+    expect(await lawOutcome('Z2', 'close', WITNESSES)).toContain('no infrastructure retry is wired on close')
+    expect(gapRows().filter(({ law }) => law === 'Z2')).toEqual([])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z2:`))).toEqual([])
+  })
+
   const sessionLaw: LawId = 'Z1'
   it(`${sessionLaw} x review: no descendant of a finished review session is alive when its tree is removed`, async () => {
     expect(LAW_CELLS.Z1.review).toEqual({ witness: REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT })
     expect(recordedLawGaps()[`${LAW_GAP_PREFIX}Z1:review`]).toBeUndefined()
     expect(await lawOutcome('Z1', 'review', WITNESSES)).toBeNull()
-    expect(await lawOutcome('Z1', 'answer', WITNESSES)).not.toBeNull()
   })
 
-  const stallLaw: LawId = 'Z7'
-  it(`${stallLaw} x review names the card that ends the single-signal review stall kill`, async () => {
-    expect(LAW_CELLS.Z7.review).toEqual({ gap: [LAW_CELLS_WITNESSES] })
-    expect(LAW_CELLS_WITNESSES).toBe(1823)
-    expect(gapRows().filter(({ law, node }) => law === 'Z7' && node === 'review')).toHaveLength(1)
-    expect(recordedLawGaps()[`${LAW_GAP_PREFIX}Z7:review`]).toBe(1)
-    expect(await lawOutcome('Z7', 'review', WITNESSES)).toBe(`${SESSION_BEAT_BESIDE_STALE_WINDOW}: passes without calling ${sourceOf('review')}`)
+  it('law Z1 holds in answer, launch and witness', async () => {
+    for (const node of ['answer', 'launch', 'witness'] as const) {
+      expect(LAW_CELLS.Z1[node], node).toEqual({ witness: LEAVING_NODE_KEEPS_ITS_CHILDREN })
+      expect(await lawOutcome('Z1', node, WITNESSES), node).toBeNull()
+    }
+    expect(await lawOutcome('Z1', 'close', { [LEAVING_NODE_KEEPS_ITS_CHILDREN]: WITNESSES[LEAVING_NODE_KEEPS_ITS_CHILDREN]! })).toContain('no leave of the close node')
+    expect(gapRows().filter(({ law }) => law === 'Z1')).toEqual([])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z1:`))).toEqual([])
+  })
+
+  it('law Z7 holds in answer, launch, netwatch, review and witness', async () => {
+    for (const site of ['answer', 'launch', 'netwatch', 'review', 'witness'] as const) {
+      expect(LAW_CELLS.Z7[site], site).toEqual({ witness: LIVENESS_FROM_TWO_SIGNALS })
+      expect(await lawOutcome('Z7', site, WITNESSES), site).toBeNull()
+    }
+    await expect(WITNESSES[LIVENESS_FROM_TWO_SIGNALS]!.run('close')).rejects.toThrow('no reading of liveness is wired on close')
+    expect(gapRows().filter(({ law }) => law === 'Z7')).toEqual([])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z7:`))).toEqual([])
+  }, 120_000)
+
+  it('law Z3 holds in close, restart, review, update and witness', async () => {
+    for (const node of ['close', 'restart', 'review', 'update', 'witness'] as const) {
+      expect(LAW_CELLS.Z3[node], node).toEqual({ witness: WINDOW_DECISION_UNDER_A_SHARD })
+      expect(await lawOutcome('Z3', node, WITNESSES), node).toBeNull()
+    }
+    await expect(WITNESSES[WINDOW_DECISION_UNDER_A_SHARD]!.run('answer')).rejects.toThrow('no window decision under a shard is wired on answer')
+    expect(gapRows().filter(({ law }) => law === 'Z3')).toEqual([])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z3:`))).toEqual([])
+  }, 120_000)
+
+  it(`${laneWaitLaw} holds in close, merge, restart, review, update and witness`, async () => {
+    for (const node of ['close', 'merge', 'restart', 'review', 'update', 'witness'] as const) {
+      expect(LAW_CELLS.Z4[node], node).toEqual({ witness: NODE_WAIT_RECORDED_AND_LIFTED })
+      expect(await lawOutcome('Z4', node, WITNESSES), node).toBeNull()
+    }
+    await expect(WITNESSES[NODE_WAIT_RECORDED_AND_LIFTED]!.run('answer')).rejects.toThrow('no wait of the answer node is wired to its record and the one who lifts it')
+  }, 120_000)
+
+  it('law Z5 holds in every node', async () => {
+    for (const node of LAW_NODES) {
+      expect(LAW_CELLS.Z5[node], node).toEqual({ witness: EVERY_LAUNCH_WRITES_ITS_EVENT })
+      expect(await lawOutcome('Z5', node, WITNESSES), node).toBeNull()
+    }
+    await expect(WITNESSES[EVERY_LAUNCH_WRITES_ITS_EVENT]!.run('netwatch')).rejects.toThrow('no witness of this law is wired beyond the nodes, on netwatch')
+    expect(gapRows().filter(({ law }) => law === 'Z5')).toEqual([])
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z5:`))).toEqual([])
+  }, 120_000)
+
+  it('law Z6 holds in answer, close, launch and merge', async () => {
+    for (const node of ['answer', 'close', 'launch', 'merge'] as const) {
+      expect(LAW_CELLS.Z6[node], node).toEqual({ witness: DIRTY_TREE_HAS_A_WAY_BACK })
+      expect(await lawOutcome('Z6', node, WITNESSES), node).toBeNull()
+    }
+    await expect(WITNESSES[DIRTY_TREE_HAS_A_WAY_BACK]!.run('netwatch')).rejects.toThrow('no witness of this law is wired beyond the nodes, on netwatch')
+    for (const node of ['answer', 'close', 'launch', 'merge'])
+      expect(Object.keys(recordedLawGaps())).not.toContain(`${LAW_GAP_PREFIX}Z6:${node}`)
+  }, 120_000)
+
+  it('law Z6 holds in restart, review, update and witness', async () => {
+    for (const node of ['restart', 'review', 'update', 'witness'] as const) {
+      expect(LAW_CELLS.Z6[node], node).toEqual({ witness: DIRTY_TREE_HAS_A_WAY_BACK })
+      expect(await lawOutcome('Z6', node, WITNESSES), node).toBeNull()
+    }
+    expect(gapRows()).toEqual([])
+    expect(Object.keys(recordedLawGaps())).toEqual([])
+  }, 120_000)
+
+  it('law Z9 holds in answer and launch', async () => {
+    expect(LAW_CELLS.Z9.answer).toEqual({ witness: DECISION_LIFTS_STOP_QUEUES_ANSWER })
+    expect(LAW_CELLS.Z9.launch).toEqual({ witness: DECISION_LIFTS_STOP_QUEUES_ANSWER })
+    expect(await lawOutcome('Z9', 'answer', WITNESSES)).toBeNull()
+    expect(await lawOutcome('Z9', 'launch', WITNESSES)).toBeNull()
+    expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z9:`))).toEqual([])
   })
 
   it('a new gap row is a ratchet break', () => {
     const recorded = recordedLawGaps()
     const added = { ...LAW_CELLS, Z1: { ...LAW_CELLS.Z1, close: { gap: [1777] } } }
-    const struck = { ...LAW_CELLS, Z2: { ...LAW_CELLS.Z2, review: { witness: 'Z2-review' } } }
 
     expect(recorded).toEqual(lawGapNumbers())
     expect(Object.keys(recorded)).toHaveLength(gapRows().length)
     expect(ratchetBreaks(recorded, lawGapNumbers())).toEqual([])
     expect(ratchetBreaks(recorded, lawGapNumbers(added))).toEqual([expect.stringContaining(`${LAW_GAP_PREFIX}Z1:close grew from 0 to 1`)])
-    expect(ratchetBreaks(recorded, lawGapNumbers(struck))).toEqual([expect.stringContaining(`${LAW_GAP_PREFIX}Z2:review went down from 1 to 0`)])
+    expect(ratchetBreaks(lawGapNumbers(added), lawGapNumbers())).toEqual([expect.stringContaining(`${LAW_GAP_PREFIX}Z1:close went down from 1 to 0`)])
   })
 
   describe('each law over each node', () => {
@@ -966,6 +2323,15 @@ describe('the laws of a node', () => {
         if ('gap' in cell) {
           it(gapTitle(law, node, cell.gap), async () => {
             expect(await lawOutcome(law, node, WITNESSES), `${law} × ${node} passes: strike its gap row in scripts/nodes/laws.ts and lower contract/ratchet.json in this pull request`).not.toBeNull()
+          })
+        }
+      }
+      for (const site of LAW_SITES.filter(each => !(LAW_NODES as readonly LawSite[]).includes(each))) {
+        const cell = LAW_CELLS[law][site]
+        if ('witness' in cell && Object.hasOwn(WITNESSES, cell.witness)) {
+          it(`${law} × ${site}`, async () => {
+            expect(WITNESSES[cell.witness]!.law, `${cell.witness} is not a witness of ${law}`).toBe(law)
+            expect(await reachesSite(site, async () => WITNESSES[cell.witness]!.run(site)), `${cell.witness} does not call ${sourceOf(site)}`).toBe(true)
           })
         }
       }
