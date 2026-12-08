@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { allowRule, declaredCommands, frontmatterFields } from '../../../src/commands/attach/daemon-commands.js'
 import { PROJECT_SETTINGS_FILE, SETTINGS_FILE } from '../../../src/commands/attach/settings.js'
 import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
-import { ADAPTER_MANIFEST, adapterMutations, ADAPTERS_DIR, DAEMON_READER, daemonCatalog, daemonOf, installedDaemons, LOADED_SOURCE, manifestFields, windowGrants } from '../../cli/board-page/daemon-catalog.js'
+import { ADAPTER_MANIFEST, adapterMutations, ADAPTERS_DIR, BOARD_SERVER_DAEMON, BOARD_SERVER_SKILL, boardServerDaemon, DAEMON_READER, daemonCatalog, daemonOf, installedDaemons, LOADED_SOURCE, manifestFields, windowGrants, withBuiltIn } from '../../cli/board-page/daemon-catalog.js'
 import { ATTACH_RECORD, daemonsCell, homeShort, mikoBay, mikoMode, mikoPanel } from '../../cli/board-page/miko-panel.js'
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
@@ -54,8 +54,10 @@ function grantingAll(catalog: readonly DaemonEntry[]): WindowGrants {
   return { allow: new Set(commands.map(allowRule)), excluded: new Set(commands) }
 }
 
+const NO_BUILT_IN: readonly DaemonEntry[] = []
+
 function bayOf(root: string, loaded: readonly string[]): MikoBay {
-  return mikoBay(root, loaded, LORE, existsSync, '', grantingAll(daemonCatalog(root, undefined, '')))
+  return mikoBay(root, loaded, LORE, existsSync, '', grantingAll(daemonCatalog(root, undefined, '')), NO_BUILT_IN)
 }
 
 function panelOf(root: string, loaded: readonly string[] = ['mcp-devkit', 'intake']): string {
@@ -163,7 +165,7 @@ function pixels(rule: string, property: string): number {
 describe('the DAEMONS cell as the design draws it', () => {
   it('matches the Daemons7 design', () => {
     const home = path.dirname(REPOSITORY_ROOT)
-    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [], LORE, () => false, home, grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, home))) })
+    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [], LORE, () => false, home, grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, home)), NO_BUILT_IN) })
     const tree = html.indexOf('<div class="mtree miko-tree">')
     const daemons = html.indexOf('<div class="miko-daemons dtree bevel">')
     expect([tree >= 0, daemons > tree]).toEqual([true, true])
@@ -312,7 +314,7 @@ describe('a daemon the window cannot run', () => {
   }
 
   function panelIn(root: string, home: string): string {
-    return mikoPanel({ ...PANEL, bay: mikoBay(root, ['browser-lab', 'mcp-devkit'], LORE, existsSync, home) })
+    return mikoPanel({ ...PANEL, bay: mikoBay(root, ['browser-lab', 'mcp-devkit'], LORE, existsSync, home, windowGrants(root, home), NO_BUILT_IN) })
   }
 
   it('a daemon whose command the window settings miss shows as not installed', () => {
@@ -359,6 +361,16 @@ describe('the daemon catalog reader', () => {
     expect(catalog.map(entry => [entry.daemon, entry.skill, entry.sketch])).toEqual([['BROWSER_LAB', 'browser-lab', 'hex-iris']])
     expect(catalog[0]!.mutations).toEqual(adapterMutations(REPOSITORY_ROOT))
     expect(mikoPanel({ ...PANEL, bay: bayOf(REPOSITORY_ROOT, []) })).toContain('<span class="daemons-chip">INSTALLED · 1</span>')
+  })
+
+  it('the bay shows the live board server the factory keeps up beside the catalog, once, as a daemon that needs no granted command', () => {
+    const html = mikoPanel({ ...PANEL, bay: mikoBay(REPOSITORY_ROOT, [BOARD_SERVER_SKILL], LORE, () => false, '', grantingAll(daemonCatalog(REPOSITORY_ROOT, undefined, ''))) })
+    expect(html).toContain('<span class="daemons-chip">INSTALLED · 2</span>')
+    expect(slotOf(html, BOARD_SERVER_DAEMON)).toContain('data-state="loaded"')
+    expect(paneOf(html, BOARD_SERVER_DAEMON)).toContain(`<span class="pane-description">${LORE.boardTerminal.daemon}</span>`)
+    const declared = { ...boardServerDaemon('declared by a skill'), skill: 'own-board' }
+    expect(withBuiltIn([declared], [boardServerDaemon(LORE.boardTerminal.daemon)])).toEqual([declared])
+    expect(withBuiltIn([], [boardServerDaemon(LORE.boardTerminal.daemon)]).map(entry => [entry.daemon, entry.skill, entry.commands])).toEqual([[BOARD_SERVER_DAEMON, BOARD_SERVER_SKILL, []]])
   })
 
   it('the real repository renders BROWSER_LAB as the design draws it: an SD card in a recessed bay, a LED beside it, a popover of its own', () => {

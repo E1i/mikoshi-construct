@@ -9,14 +9,15 @@ import type { BoardBus, BusFacts, BusReader, BusReading, LastReducedRows } from 
 import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
+import type { BrowserOpening } from './opener.js'
 import type { PrsReading } from './prs.js'
-import type { PageFiles, SessionMarks, ShellPort, TerminalAsk, TerminalOpening, TerminalServer } from './server.js'
+import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { busDirOf, busPathOf } from '../../../scripts/core/bus-path.js'
+import { busPathOf } from '../../../scripts/core/bus-path.js'
 import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
 import { cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
@@ -28,10 +29,11 @@ import { drainLines, drainsAt } from './drain.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
 import { healAt, healLines } from './heal.js'
 import { ladderItems, prItems } from './items.js'
+import { browserFor, openBrowser } from './opener.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
 import { OwnerShells } from './pty.js'
 import { screenLines } from './screens.js'
-import { boardPageFiles, openOwnerTerminal, xtermScriptFile } from './server.js'
+import { boardDirectoryOf, boardPageFiles, openOwnerTerminal, xtermScriptFile } from './server.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
@@ -226,17 +228,34 @@ export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: N
 }
 
 export function ownerBoardPage(env: NodeJS.ProcessEnv, dir: string = process.cwd()): PageFiles {
-  return boardPageFiles({ boardDirectory: busDirOf(busPathOf(env, homedir(), dir)), xtermScript: xtermScriptFile() })
+  return boardPageFiles({ boardDirectory: boardDirectoryOf(busPathOf(env, homedir(), dir)), xtermScript: xtermScriptFile() })
 }
 
-export function startBoardTerminal(ask: TerminalAsk, env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page: PageFiles = ownerBoardPage(env)): Promise<TerminalOpening> {
-  return openOwnerTerminal(ask, env, { ownerDirectory, shell, inSession, page })
+export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page: PageFiles = ownerBoardPage(env), fetcher?: Fetcher): Promise<TerminalOpening> {
+  return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page }, fetcher)
 }
 
-export function printBoardTerminal(ui: Ui, server: TerminalServer, folder: string = process.cwd()): void {
-  ui.line(ui.lore.boardTerminal.listening(server.url, server.tokenFile))
-  ui.line(ui.lore.boardTerminal.openPage(server.pageUrl))
-  ui.line(ui.lore.boardTerminal.shellIn(folder, ui.lore.boardTerminal.ptyInstall))
+export function printLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, browser: BrowserOpening, folder: string = process.cwd()): void {
+  const words = ui.lore.boardTerminal
+  ui.line(opening.status === 'started' ? words.listening(opening.server.url, opening.server.tokenFile) : words.running(opening.server.url))
+  if (browser === 'opened')
+    ui.line(words.opened)
+  else if (browser === 'no-opener')
+    ui.line(words.noOpener(process.platform))
+  ui.line(words.openPage(opening.server.pageUrl))
+  if (opening.status === 'started')
+    ui.line(words.shellIn(folder, words.ptyInstall))
+}
+
+export function showLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, env: NodeJS.ProcessEnv, open: (pageUrl: string) => BrowserOpening = openBrowser): void {
+  printLiveBoard(ui, opening, browserFor(env, opening.server.pageUrl, open))
+}
+
+export async function runLiveBoard(ui: Ui, env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, serve: (env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks) => Promise<TerminalOpening> = serveLiveBoard, open: (pageUrl: string) => BrowserOpening = openBrowser): Promise<TerminalOpening> {
+  const opening = await serve(env, ownerDirectory, inSession)
+  if (opening.status !== 'refused')
+    showLiveBoard(ui, opening, env, open)
+  return opening
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {

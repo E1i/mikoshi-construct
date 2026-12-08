@@ -2294,9 +2294,11 @@
           "src/commands/board/index.ts",
           "src/commands/board/server.ts"
         ],
-        "owner": "scripts/window/board.ts",
+        "owner": "scripts/cli/board-page.ts",
         "source": "owner",
-        "writers": []
+        "writers": [
+          "scripts/cli/board-page.ts"
+        ]
       },
       "~/.construct/browser-lab/bin/browser-lab.mjs": {
         "derived": false,
@@ -6678,6 +6680,14 @@
           "OverheadSplit": "interface OverheadSplit { workMs: number; gatesMs: number; reviewMs: number; answerMs: number; waitMs: number; ciMs: number; pipelineMs: number; totalMs: number; }"
         }
       },
+      "src/commands/board/opener.ts": {
+        "constants": [
+          "KEPT_BOARD_VARIABLE"
+        ],
+        "functions": {},
+        "reexports": [],
+        "types": {}
+      },
       "src/commands/board/screens.ts": {
         "constants": [
           "QUEUE_STAGE: CardStage"
@@ -6711,12 +6721,15 @@
       },
       "src/commands/board/server.ts": {
         "constants": [
+          "BOARD_FILE",
           "SHELL_PATH",
           "TERMINAL_PROTOCOL",
           "TOKEN_PARAMETER",
           "XTERM_ROUTES"
         ],
-        "functions": {},
+        "functions": {
+          "boardDirectoryOf": "(busPath: string): string"
+        },
         "reexports": [],
         "types": {}
       },

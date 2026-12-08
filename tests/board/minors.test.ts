@@ -1,8 +1,10 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { boardJson, printBoard, readBoard } from '../../src/commands/board/index.js'
+import { boardJson, printBoard, printLiveBoard, readBoard, runLiveBoard, showLiveBoard } from '../../src/commands/board/index.js'
+import { BROWSER_OPENERS, browserFor, KEPT_BOARD_VARIABLE, openBrowser } from '../../src/commands/board/opener.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
@@ -71,5 +73,101 @@ describe('board minors of #444', () => {
   it('exports from items and table only what another module imports', async () => {
     expect(Object.keys(await import('../../src/commands/board/items.js')).sort()).toEqual(['NO_NEXT', 'ladderItems', 'prItems'])
     expect(Object.keys(await import('../../src/commands/board/table.js')).sort()).toEqual(['formatAge', 'tableLines'])
+  })
+})
+
+const PROGRAM_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/program.ts'), 'utf8')
+
+describe('construct board with no flag opens the live board in the browser', () => {
+  const PAGE = 'http://127.0.0.1:4100/board.html?token=t'
+  const server = { url: 'http://127.0.0.1:4100', pageUrl: PAGE, tokenFile: '/owner/board-terminal.token' }
+
+  function printed(status: 'started' | 'running', browser: 'opened' | 'no-opener' | 'not-loopback' | 'kept'): string[] {
+    const lines: string[] = []
+    const ui = createUi(resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
+    const opening = status === 'started' ? { status, server: { ...server, close: async () => {} } } : { status, server }
+    printLiveBoard(ui, opening as Parameters<typeof printLiveBoard>[1], browser, '/repo')
+    return lines
+  }
+
+  it('a started server prints where it listens, that the browser opens, the address and where a shell opens', () => {
+    const words = createUi(resolveTheme({ plain: true }), () => {}).lore.boardTerminal
+    expect(printed('started', 'opened')).toEqual([words.listening(server.url, server.tokenFile), words.opened, words.openPage(PAGE), words.shellIn('/repo', words.ptyInstall)])
+  })
+
+  it('a server that already runs says so and prints no shell line', () => {
+    const words = createUi(resolveTheme({ plain: true }), () => {}).lore.boardTerminal
+    expect(printed('running', 'opened')).toEqual([words.running(server.url), words.opened, words.openPage(PAGE)])
+    expect(printed('running', 'no-opener')).toEqual([words.running(server.url), words.noOpener(process.platform), words.openPage(PAGE)])
+  })
+
+  it('opens only the 127.0.0.1 address, through the named opener of the platform, with no shell and nothing else', () => {
+    const calls: Array<{ program: string, args: string[], shell: boolean }> = []
+    const spawner = (program: string, args: string[], options: { shell: false }) => {
+      calls.push({ program, args, shell: options.shell })
+      return { unref: () => {}, once: () => {} }
+    }
+    expect(BROWSER_OPENERS).toEqual({ darwin: 'open', linux: 'xdg-open' })
+    expect(openBrowser(PAGE, 'darwin', spawner)).toBe('opened')
+    expect(openBrowser(PAGE, 'linux', spawner)).toBe('opened')
+    expect(openBrowser(PAGE, 'win32', spawner)).toBe('no-opener')
+    expect(openBrowser('http://evil.example/board.html?token=t', 'darwin', spawner)).toBe('not-loopback')
+    expect(openBrowser('http://127.0.0.1.evil.example:80/', 'darwin', spawner)).toBe('not-loopback')
+    expect(openBrowser('http://127.0.0.1:80@evil.example/', 'darwin', spawner)).toBe('not-loopback')
+    expect(calls).toEqual([{ program: 'open', args: [PAGE], shell: false }, { program: 'xdg-open', args: [PAGE], shell: false }])
+  })
+
+  it('keeps an error listener on the opener, so a missing opener program does not kill the board server', () => {
+    const listeners: Array<{ event: string, listener: () => void }> = []
+    const spawner = () => ({ unref: () => {}, once: (event: 'error', listener: () => void) => listeners.push({ event, listener }) })
+    expect(openBrowser(PAGE, 'linux', spawner)).toBe('opened')
+    expect(listeners.map(entry => entry.event)).toEqual(['error'])
+    expect(() => listeners[0]!.listener()).not.toThrow()
+  })
+
+  it('a bare construct board opens its tokened page, and a board the factory keeps opens none', () => {
+    const opened: string[] = []
+    const open = (pageUrl: string) => {
+      opened.push(pageUrl)
+      return 'opened' as const
+    }
+    const lines: string[] = []
+    const ui = createUi(resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
+    const words = ui.lore.boardTerminal
+    showLiveBoard(ui, { status: 'running', server }, {}, open)
+    expect(opened).toEqual([PAGE])
+    expect(lines).toContain(words.opened)
+    lines.length = 0
+    showLiveBoard(ui, { status: 'running', server }, { [KEPT_BOARD_VARIABLE]: '1' }, open)
+    expect(opened).toEqual([PAGE])
+    expect(lines).toEqual([words.running(server.url), words.openPage(PAGE)])
+    expect(browserFor({ [KEPT_BOARD_VARIABLE]: '1' }, PAGE, open)).toBe('kept')
+  })
+
+  it('the bare construct board serves and opens with the one real environment it was handed', async () => {
+    const served: NodeJS.ProcessEnv[] = []
+    const opened: string[] = []
+    const ui = createUi(resolveTheme({ plain: true }), () => {})
+    const serve = async (env: NodeJS.ProcessEnv) => {
+      served.push(env)
+      return { status: 'running' as const, server }
+    }
+    const open = (pageUrl: string) => {
+      opened.push(pageUrl)
+      return 'opened' as const
+    }
+    const owner = { HOME: '/home/owner' }
+    const outside = () => false
+    await runLiveBoard(ui, owner, '/owner', outside, serve, open)
+    expect(served).toEqual([owner])
+    expect(opened).toEqual([PAGE])
+    await runLiveBoard(ui, { [KEPT_BOARD_VARIABLE]: '1' }, '/owner', outside, serve, open)
+    expect(opened).toEqual([PAGE])
+    const refusing = async () => ({ status: 'refused' }) as Awaited<ReturnType<typeof runLiveBoard>>
+    const refused = await runLiveBoard(ui, owner, '/owner', outside, refusing, open)
+    expect(refused.status).toBe('refused')
+    expect(opened).toEqual([PAGE])
+    expect(PROGRAM_SOURCE).toMatch(/runLiveBoard\(screen, process\.env, /)
+    expect(PROGRAM_SOURCE).not.toMatch(/showLiveBoard\(/)
   })
 })

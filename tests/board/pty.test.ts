@@ -2,7 +2,8 @@ import type { Pty, PtyModule, PtySpawnOptions, ShellSocket } from '../../src/com
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
+import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
+import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, nodePtyLoader, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
 import { PLAIN_LORE } from '../../src/ui/lore.js'
 
 const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
@@ -44,6 +45,10 @@ class FakePty implements Pty {
 
   kill(): void {
     this.killed = true
+  }
+
+  get dataListeners(): number {
+    return this.data.length
   }
 
   emit(data: string): void {
@@ -121,6 +126,16 @@ describe('the owner shells open a pty in the given folder', () => {
     expect(shells.opened('another')).toBe(false)
   })
 
+  it('hands the shell no factory-kept mark, so a construct board typed in it opens the browser', async () => {
+    const env = { SHELL: '/bin/bash', HOME: '/home/owner', [KEPT_BOARD_VARIABLE]: '1' }
+    const { module, spawned } = spawning()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env }, async () => module, () => SHELL_ID)
+    await shells.open()
+    expect(spawned[0].options.env).toEqual({ SHELL: '/bin/bash', HOME: '/home/owner' })
+    expect(KEPT_BOARD_VARIABLE in spawned[0].options.env).toBe(false)
+    expect(env[KEPT_BOARD_VARIABLE]).toBe('1')
+  })
+
   it('imports node-pty only on open, never when the port is built or wired', async () => {
     let loads = 0
     const { module } = spawning()
@@ -147,8 +162,11 @@ describe('the owner shells open a pty in the given folder', () => {
   })
 
   it('reads a missing node-pty as no module, not as a thrown start', async () => {
-    const loaded = await loadNodePty()
-    expect(loaded === null || typeof loaded.spawn === 'function').toBe(true)
+    const loaded = await nodePtyLoader(async () => {
+      throw new Error(`Cannot find package '${NODE_PTY}'`)
+    }, () => ({ status: 'ready' }))()
+    expect(loaded).toBeNull()
+    expect(typeof loadNodePty).toBe('function')
   })
 })
 
@@ -168,6 +186,46 @@ describe('a socket attached to an opened shell carries its bytes both ways', () 
     socket.fire('message', 'ls\r')
     expect(socket.sent).toEqual(['$ '])
     expect(pty.written).toEqual(['ls\r'])
+  })
+
+  it('hands the socket the prompt the shell printed before it attached, once and in order', async () => {
+    const { module, spawned } = spawning()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID)
+    await shells.open()
+    const pty = spawned[0].pty
+    pty.emit('motd\r\n')
+    pty.emit('$ ')
+    const socket = new FakeSocket()
+    shells.attach(SHELL_ID, socket)
+    pty.emit('ls\r\n')
+    expect(socket.sent).toEqual(['motd\r\n', '$ ', 'ls\r\n'])
+  })
+
+  it('stops holding early output once a socket attaches: the shell keeps one data listener', async () => {
+    const { module, spawned } = spawning()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID)
+    await shells.open()
+    const pty = spawned[0].pty
+    expect(pty.dataListeners).toBe(1)
+    shells.attach(SHELL_ID, new FakeSocket())
+    expect(pty.dataListeners).toBe(1)
+  })
+
+  it('holds no early output for a shell whose socket never attaches', async () => {
+    const { module, spawned } = spawning()
+    let expire = (): void => {}
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID, (run) => {
+      expire = run
+      return () => {}
+    })
+    await shells.open()
+    const pty = spawned[0].pty
+    expire()
+    pty.emit('$ ')
+    const socket = new FakeSocket()
+    shells.attach(SHELL_ID, socket)
+    expect(socket.sent).toEqual([])
+    expect(socket.closed).toBe(true)
   })
 
   it('resizes on the resize mark and writes nothing for it', async () => {

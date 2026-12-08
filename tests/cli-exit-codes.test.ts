@@ -146,7 +146,7 @@ describe.concurrent('every command exits with the code it exits with today, as a
 
   it('board: shown 0, an unreadable --prs 0', async () => {
     const w = world()
-    expect(await run(w, 'board')).toBe(0)
+    expect(await run(w, 'board', '--all')).toBe(0)
     expect(await run(w, 'board', '--json')).toBe(0)
     expect(await run(w, 'board', '--prs', path.join(w.dir, 'missing.json'))).toBe(0)
     expect(await run(w, 'board', '--every', '0')).toBe(1)

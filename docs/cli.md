@@ -1986,7 +1986,10 @@ the screen, so none of them is silently dropped.
 | `--every <seconds>` | | Redraw every `<seconds>`, re-reading each source; refused with `--json` and with `--prs -`. |
 | `--geek` | `false` | The raw sections of the earlier board in place of the screen. |
 | `--json` | `false` | The raw board as a JSON object (`user-board/1`); it does not read the bus. |
-| `--terminal <port>` | not started | Start the board terminal server on `127.0.0.1:<port>` instead of drawing the board (see below); `0` or no value lets the system choose, and the line it prints names the port taken; refused with `--json`, `--every` and `--prs`. |
+
+With no flag at all, outside a window or card session, `construct board` draws nothing in the terminal: it
+serves the live board and its owner terminal (see [The live board](#the-live-board)). Any flag above, or a
+run inside a window or card session, draws the board as described here.
 
 ```bash
 gh pr list --state all --limit 100 --json number,title,state,createdAt,closedAt,mergedAt,statusCheckRollup | npx mikoshi-construct board --prs -
@@ -2028,19 +2031,33 @@ carries only live cards — those not merged, dropped or closed — and the card
 hours. History is not on it: `pnpm board --all` writes `board-history.html` beside `bus.db` on demand,
 every card included, and prints its path.
 
-### The terminal server
+### The live board
 
-`construct board --terminal <port>` starts a local server for the owner's shell and draws no board. It listens
-on `127.0.0.1` only, and runs until you stop it with Ctrl-C. It refuses to start in a window or card
-session, and refuses with `403` any request that carries a window or card session's marks (the headers
-`construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`). It admits a request only with
-`Authorization: Bearer <token>`, the token in `~/.construct-owner/board-terminal.token`, which the first
-start writes for you alone (mode `0600`) and every later start reads, setting a looser file back to
-`0600` (the directory `~/.construct-owner` keeps the mode it had); an empty token file admits nobody,
-and any other request is answered
-`401`. A shell is asked for only by an admitted `POST /shell`, so the server costs nothing until then and
-stays outside the board's own read and render loop. This build carries no terminal yet: `POST /shell`
-answers `501` with `{"shell":"absent"}` and starts nothing.
+`construct board` with no flag serves the live board — the `board.html` beside `bus.db` and its
+`board-*.js` files — and the owner terminal from one local server on `127.0.0.1`, on a port the system
+chooses, prints the address and opens it in your browser (`open` on macOS, `xdg-open` on Linux; on another
+system open it yourself): `http://127.0.0.1:<port>/board.html?token=<token>`. The address
+carries the token, so keep it to yourself; the page reads it once and takes it out of the address bar. When
+a live board already answers to your token on the port recorded in
+`~/.construct-owner/board-terminal.port`, it opens that board and starts no second server;
+otherwise the server runs until you stop it with Ctrl-C. The factory's keep-alive runs the same command as a
+daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of a failed
+exit, and a minute after an exit 0, which means a live board already answers, so it takes over once that board stops; the daemon never opens a browser, and its output goes nowhere, so its address and token are written to no log.
+
+The server refuses with `403` any request that carries a window or card session's marks (the headers
+`construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`), and does not start in a window
+or card session at all. It admits a request only with `Authorization: Bearer <token>`, the token in
+`~/.construct-owner/board-terminal.token`, which the first start writes for you alone (mode `0600`) and
+every later start reads, setting a looser file back to `0600` (the directory `~/.construct-owner` keeps the
+mode it had); an empty token file admits nobody, and any other request is answered `401`. The page, its
+`board-*.js` files and the xterm assets are served only same-origin (`Host` exactly `127.0.0.1:<port>`) and
+only with the token in the address or the cookie that address sets.
+
+`board.html` on disk never carries the token, so a window or card session that reads it learns nothing it
+could use. Opened from disk, its terminal shows **open the live board** in place of `«+»`, and a click on it
+names `construct board`. On the live page `«+»` opens a terminal tab: an admitted `POST /shell` opens your
+default shell in the folder the server was started in, through `node-pty`; without `node-pty` the request
+is answered `501` and the page names the install line.
 
 ## construct graph
 
