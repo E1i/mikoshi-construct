@@ -10,13 +10,14 @@ import { waitsLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
 import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OWNER_WAIT_OPENED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
+import { prClosed } from '../../core/observations.js'
 import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
-import { launchCandidates, reportedWindowQuestions } from '../../nodes/launch/launch-candidates.js'
+import { holdReason, launchCandidates, reportedWindowQuestions, startHold } from '../../nodes/launch/launch-candidates.js'
 import { LaunchNode } from '../../nodes/launch/launch-worker.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
@@ -28,6 +29,8 @@ const MINUTE_MS = 60_000
 const LANES = 3
 const MACHINE_CORES = 16
 const SHARED = 'src/shared.ts'
+const HEAD = 'c'.repeat(40)
+const PR_OFFSET = 1000
 const CARD = 1853
 const WINDOW_QUESTION = 'may the touches widen to the direct importer?'
 const DECISION = 'D-441'
@@ -56,8 +59,8 @@ class Bench {
   readonly root = scratch('stopped-holds-')
   readonly db: DatabaseSync = openBus(path.join(this.root, 'bus.db'))
 
-  admit(id: number): this {
-    const text = cardText(id, SHARED)
+  admit(id: number, touches = SHARED): this {
+    const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
     layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
@@ -80,8 +83,32 @@ class Bench {
     return this.reduced()
   }
 
+  openPr(id: number, diff: readonly string[]): this {
+    appendEvent(this.db, { ts: TS, type: PR_OBSERVED, actor: 'policy', cardId: id, pr: id + PR_OFFSET, head: HEAD, dedupeKey: `${PR_OBSERVED}:${id + PR_OFFSET}`, payload: { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, paths: diff, pathsTruncated: false }, legacy: false })
+    return this.reduced()
+  }
+
+  closeUnmerged(id: number): this {
+    appendEvent(this.db, prClosed(TS, { pr: id + PR_OFFSET, cardId: id, merged: false, commit: null, mergedBy: null, mergedAt: null }))
+    return this.reduced()
+  }
+
+  queueLaunch(id: number): this {
+    queueTask(this.db, TS, { queue: 'launch', cardId: id, generation: `relaunch-${id}` })
+    return this.reduced()
+  }
+
+  holdOf(id: number): string | null {
+    const hold = startHold(this.db, id, LANES, this.machine(), Date.parse(TS), [])
+    return hold === null ? null : holdReason(hold)
+  }
+
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)).map(candidate => candidate.cardId)
+    return launchCandidates(this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+  }
+
+  private machine(): MachineSessions {
+    return new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES)
   }
 
   linesAfter(minutes: number): string[] {
@@ -141,6 +168,15 @@ describe('a card stopped on a question with no live session', () => {
     const bench = new Bench().admit(1).start(1).stopOnAQuestion(1).admit(2).start(2)
 
     expect(bench.linesAfter(20).join('\n')).not.toContain('overlaps #1')
+  })
+})
+
+describe('a pull request closed unmerged no longer narrows its card to that diff', () => {
+  it('a card relaunched after its pull request closed unmerged holds all its touches, not the stale diff', () => {
+    const bench = new Bench().admit(1, 'scripts/a.ts, scripts/b.ts').start(1).openPr(1, ['scripts/b.ts']).closeUnmerged(1).queueLaunch(1).admit(2, 'scripts/a.ts')
+
+    expect(bench.candidates()).not.toContain(2)
+    expect(bench.queueLaunch(2).holdOf(2)).toBe('overlap with the session of #1 on scripts/a.ts')
   })
 })
 
