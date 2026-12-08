@@ -152,6 +152,7 @@ export const unrefTimeout: Schedule = (run, ms) => {
 export class OwnerShells implements ShellPort {
   private readonly shells = new Map<string, Pty>()
   private readonly unattached = new Map<string, () => void>()
+  private readonly early = new Map<string, { held: string[], listening: { dispose: () => void } }>()
 
   constructor(private readonly place: OwnerShellsPlace, private readonly load: PtyLoader = loadNodePty, private readonly newId: () => string = randomUUID, private readonly schedule: Schedule = unrefTimeout) {}
 
@@ -163,6 +164,8 @@ export class OwnerShells implements ShellPort {
     const id = this.newId()
     const opened = pty.spawn(shell.file, shell.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: this.place.folder, env: this.place.env })
     this.shells.set(id, opened)
+    const held: string[] = []
+    this.early.set(id, { held, listening: opened.onData(data => held.push(data)) })
     this.unattached.set(id, this.schedule(() => this.forget(id), ATTACH_WINDOW_MS))
     opened.onExit(() => this.drop(id))
     return { status: 'opened', id }
@@ -179,6 +182,7 @@ export class OwnerShells implements ShellPort {
       return socket.close()
     expiry()
     this.unattached.delete(id)
+    this.release(id).forEach(data => socket.send(data))
     const output = shell.onData(data => socket.send(data))
     const exit = shell.onExit(() => socket.close())
     socket.on('message', data => this.input(shell, String(data)))
@@ -190,7 +194,15 @@ export class OwnerShells implements ShellPort {
     })
   }
 
+  private release(id: string): string[] {
+    const early = this.early.get(id)
+    this.early.delete(id)
+    early?.listening.dispose()
+    return early?.held ?? []
+  }
+
   private drop(id: string): Pty | undefined {
+    this.release(id)
     this.unattached.get(id)?.()
     this.unattached.delete(id)
     const shell = this.shells.get(id)

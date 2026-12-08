@@ -173,6 +173,36 @@ describe('a socket attached to an opened shell carries its bytes both ways', () 
     expect(pty.written).toEqual(['ls\r'])
   })
 
+  it('hands the socket the prompt the shell printed before it attached, once and in order', async () => {
+    const { module, spawned } = spawning()
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID)
+    await shells.open()
+    const pty = spawned[0].pty
+    pty.emit('motd\r\n')
+    pty.emit('$ ')
+    const socket = new FakeSocket()
+    shells.attach(SHELL_ID, socket)
+    pty.emit('ls\r\n')
+    expect(socket.sent).toEqual(['motd\r\n', '$ ', 'ls\r\n'])
+  })
+
+  it('holds no early output for a shell whose socket never attaches', async () => {
+    const { module, spawned } = spawning()
+    let expire = (): void => {}
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID, (run) => {
+      expire = run
+      return () => {}
+    })
+    await shells.open()
+    const pty = spawned[0].pty
+    expire()
+    pty.emit('$ ')
+    const socket = new FakeSocket()
+    shells.attach(SHELL_ID, socket)
+    expect(socket.sent).toEqual([])
+    expect(socket.closed).toBe(true)
+  })
+
   it('resizes on the resize mark and writes nothing for it', async () => {
     const { socket, pty } = await attached()
     socket.fire('message', `${RESIZE_MARK}100,40`)
