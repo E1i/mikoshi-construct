@@ -1,3 +1,5 @@
+import type { BusDb } from '../src/commands/cost/bus.js'
+import type { LivenessBus } from '../src/commands/liveness.js'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -5,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { projectKey } from '../src/client-record.js'
+import { LIVENESS_BUS } from '../src/commands/board/index.js'
 import { openReadOnlyBus, readOnlyBus } from '../src/commands/cost/bus.js'
 import { clientTranscriptReader, factoryLiveness, WINDOW_SILENT_MS } from '../src/commands/liveness.js'
 
@@ -31,26 +34,39 @@ describe('the factory is live while its newest window.heartbeat is fresh', () =>
     const file = busFile()
     beat(file, 'old', WINDOW_SILENT_MS * 3)
     const newest = beat(file, 'new', 60_000)
-    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'live', lastBeat: newest })
+    expect(factoryLiveness(file, NOW, LIVENESS_BUS)).toEqual({ state: 'live', lastBeat: newest })
   })
 
   it('a window.heartbeat older than the silence reads offline', () => {
     const file = busFile()
     const stale = beat(file, 'tab-1', WINDOW_SILENT_MS + 1)
-    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'offline', lastBeat: stale })
+    expect(factoryLiveness(file, NOW, LIVENESS_BUS)).toEqual({ state: 'offline', lastBeat: stale })
   })
 
   it('a bus with no window.heartbeat reads offline', () => {
     const file = busFile()
     openBus(file).close()
-    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'offline', lastBeat: null })
+    expect(factoryLiveness(file, NOW, LIVENESS_BUS)).toEqual({ state: 'offline', lastBeat: null })
+  })
+
+  it('reads the newest window.heartbeat through the bus port it is handed', () => {
+    const file = busFile()
+    writeFileSync(file, '')
+    const asked: string[] = []
+    const beatAt = new Date(NOW - 1_000).toISOString()
+    const port: LivenessBus = Object.assign(<T>(_: string, read: (db: BusDb) => T): T => read({} as BusDb), { newestAt: (_: BusDb, type: string) => {
+      asked.push(type)
+      return beatAt
+    } })
+    expect(factoryLiveness(file, NOW, port)).toEqual({ state: 'live', lastBeat: beatAt })
+    expect(asked).toEqual([WINDOW_HEARTBEAT])
   })
 
   it('an absent bus, or the empty bus attach leaves, reads offline', () => {
     const file = busFile()
-    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'offline', lastBeat: null })
+    expect(factoryLiveness(file, NOW, LIVENESS_BUS)).toEqual({ state: 'offline', lastBeat: null })
     writeFileSync(file, '')
-    expect(factoryLiveness(file, NOW, readOnlyBus)).toEqual({ state: 'offline', lastBeat: null })
+    expect(factoryLiveness(file, NOW, LIVENESS_BUS)).toEqual({ state: 'offline', lastBeat: null })
   })
 })
 

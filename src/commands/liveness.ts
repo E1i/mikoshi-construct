@@ -1,8 +1,8 @@
-import type { ReadOnlyBus } from '../../scripts/core/bus-readings.js'
+import type { DatabaseSync } from 'node:sqlite'
+import type { EventType } from '../../scripts/core/events.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { latestOfEachType } from '../../scripts/core/bus-readings.js'
 import { WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
 import { claudeProjectsDirUnder, projectKey } from '../client-record.js'
 
@@ -15,19 +15,18 @@ export interface FactoryLiveness {
   lastBeat: string | null
 }
 
-const EVENTS_TABLE = `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'`
-
-function newestWindowBeat(busFile: string, readOnly: ReadOnlyBus): string | null {
-  if (!existsSync(busFile))
-    return null
-  return readOnly(busFile, (db) => {
-    if (db.prepare(EVENTS_TABLE).get() === undefined)
-      return null
-    return latestOfEachType(db, [WINDOW_HEARTBEAT])[0]?.at ?? null
-  })
+export interface LivenessBus {
+  <T>(busPath: string, read: (db: DatabaseSync) => T): T
+  newestAt: (db: DatabaseSync, type: EventType) => string | null
 }
 
-export function factoryLiveness(busFile: string, nowMs: number, readOnly: ReadOnlyBus): FactoryLiveness {
+function newestWindowBeat(busFile: string, readOnly: LivenessBus): string | null {
+  if (!existsSync(busFile))
+    return null
+  return readOnly(busFile, db => readOnly.newestAt(db, WINDOW_HEARTBEAT))
+}
+
+export function factoryLiveness(busFile: string, nowMs: number, readOnly: LivenessBus): FactoryLiveness {
   const lastBeat = newestWindowBeat(busFile, readOnly)
   const fresh = lastBeat !== null && nowMs - Date.parse(lastBeat) <= WINDOW_SILENT_MS
   return { state: fresh ? 'live' : 'offline', lastBeat }

@@ -6,7 +6,7 @@ import { COST_EXIT, COST_JSON_SCHEMA_VERSION, costJson, costReport, printCost, p
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
-import { isolatedCostRoots } from './cost-roots.js'
+import { isolatedCostRoots, UNREAD_BUS } from './cost-roots.js'
 import { IN_UNIVERSE } from './lore-vocabulary.js'
 
 function line(model: string, usage: Record<string, number>): string {
@@ -102,7 +102,7 @@ describe('construct cost', () => {
     const projectsDir = projectsRoot()
     const shiftRoot = path.join(projectsDir, 'no-shift')
     const busPath = path.join(projectsDir, 'no-bus', 'bus.db')
-    const report = costReport(workspace(), { projectsDir, shiftRoot, busPath, env: CURSOR_ENV })
+    const report = costReport(workspace(), { bus: UNREAD_BUS, projectsDir, shiftRoot, busPath, env: CURSOR_ENV })
     expect(report).toEqual({ status: 'unsupported', runtime: 'cursor', version: VERSION, turns: { status: 'not recorded' }, cheap: { shiftRoot, bus: busPath, projectsDir, classes: [] } })
     expect(costJson(report, false)).toEqual({ schemaVersion: COST_JSON_SCHEMA_VERSION, status: 'unsupported', runtime: 'cursor', version: VERSION, turns: { status: 'not recorded' } })
     const { exit, text } = printed(report)
@@ -117,7 +117,7 @@ describe('construct cost', () => {
     const projects = path.join(projectsRoot(), 'never-written')
     const shiftRoot = path.join(projects, 'no-shift')
     const busPath = path.join(projects, 'no-bus', 'bus.db')
-    const report = costReport(workspace(), { projectsDir: projects, shiftRoot, busPath, env: CLAUDE_CODE_ENV })
+    const report = costReport(workspace(), { bus: UNREAD_BUS, projectsDir: projects, shiftRoot, busPath, env: CLAUDE_CODE_ENV })
     expect(report).toEqual({ status: 'unsupported', runtime: 'claude-code', version: VERSION, turns: { status: 'not recorded' }, cheap: { shiftRoot, bus: busPath, projectsDir: projects, classes: [] } })
   })
 
@@ -172,7 +172,7 @@ describe('the run ledger', () => {
     const cwd = workspace()
     writeLedger(cwd, [JSON.stringify(ledgerEntry()), 'not json', JSON.stringify({ run: 'wf_two', at: '2026-09-17T11:00:00.000Z' })])
 
-    const reading = readLedger(cwd)
+    const reading = readLedger(cwd, UNREAD_BUS)
     expect(reading.entries).toEqual([{
       run: 'wf_abc',
       at: '2026-09-17T10:00:00.000Z',
@@ -201,7 +201,7 @@ describe('the run ledger', () => {
     })
     writeLedger(cwd, [JSON.stringify(ledgerEntry()), JSON.stringify(fromTheFuture)])
 
-    const reading = readLedger(cwd)
+    const reading = readLedger(cwd, UNREAD_BUS)
     expect(reading.malformed).toEqual([])
     expect(reading.entries.map(entry => entry.status)).toEqual(['done', 'a status this version does not know'])
     expect(reading.entries[1].attempts[0].outcome).toBe('an outcome this version does not know')
@@ -218,7 +218,7 @@ describe('the run ledger', () => {
     })
     writeLedger(cwd, [JSON.stringify(ledgerEntry()), JSON.stringify(degraded)])
 
-    const reading = readLedger(cwd)
+    const reading = readLedger(cwd, UNREAD_BUS)
     expect(reading.malformed).toEqual([])
     expect(reading.entries.map(entry => entry.status)).toEqual(['done', 'design incomplete'])
     expect(reading.entries[1].attempts).toEqual(degraded.attempts)
@@ -242,7 +242,7 @@ describe('the run ledger', () => {
     mkdirSync(path.join(cwd, '.construct'), { recursive: true })
     writeFileSync(path.join(cwd, '.construct/runs.jsonl'), `${JSON.stringify(entry)}\n`)
 
-    expect(readLedger(cwd).malformed).toEqual([{ line: 1, reason: 'missing or invalid: attempts[0].reason' }])
+    expect(readLedger(cwd, UNREAD_BUS).malformed).toEqual([{ line: 1, reason: 'missing or invalid: attempts[0].reason' }])
   })
 
   it('never reads a token count of unknown as zero', () => {

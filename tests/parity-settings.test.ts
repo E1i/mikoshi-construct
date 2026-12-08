@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { roleEnvironment } from '../src/commands/attach/index.js'
-import { readOnlyBus } from '../src/commands/cost/bus.js'
+import { LIVENESS_BUS } from '../src/commands/board/index.js'
 import { printDoctor, runDoctor } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
 import { factoryLiveness } from '../src/commands/liveness.js'
@@ -102,7 +102,7 @@ describe('init carries the settings layer the factory runs on', () => {
     expect(rows).toHaveLength(1)
     expect(rows[0]!.actor).toBe('worker:window:tab-1')
     expect(JSON.parse(rows[0]!.payload)).toEqual({ session: 'tab-1', mode: 'tab', root: dir, context: 1120, spent: 225 })
-    expect(factoryLiveness(bus, now, readOnlyBus).state).toBe('live')
+    expect(factoryLiveness(bus, now, LIVENESS_BUS).state).toBe('live')
   })
 
   it('a fresh init lets the window edit and write its own repo', async () => {
