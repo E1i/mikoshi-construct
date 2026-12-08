@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
-import { appendExitLine, exitLineOf, GAUGES_UNREAD, LOADED_CORE_VARIABLE, NO_TRANSCRIPT, projectRoot, realExitReadings, sessionGauges, UNKNOWN, UNREAD } from '../../window/eddies-measure.js'
+import { appendExitLine, contextOfCounters, exitLineOf, GAUGES_UNREAD, LOADED_CORE_VARIABLE, NO_TRANSCRIPT, projectRoot, realExitReadings, sessionGauges, UNKNOWN, UNREAD } from '../../window/eddies-measure.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const SESSION = 'session-972'
@@ -61,6 +61,22 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
       coreLoaded: UNKNOWN,
       coreOnMain: UNKNOWN,
     })
+  })
+
+  it('in the loop window puts the line at the first measured context plus the working room', () => {
+    const dir = scratch({ ...LIMITS, windowContextLine: 100000 })
+    transcript(dir, [
+      usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 100, cacheWrite: 59900, cacheRead: 0 }),
+      usageLine('2026-10-15T00:01:00.000Z', 'r2', { input: 10, cacheWrite: 200, cacheRead: 149790 }),
+    ])
+    const readings = () => realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION, MIKO_WINDOW: '1' }, dir, dir, path.join(dir, 'bus.db'))
+    expect(readings()).toMatchObject({ context: 150000, contextWarn: 160000, contextWarnSource: '.claude/eddies.json start 60000 + windowContextLine' })
+    expect(realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION, MIKO_WINDOW: '1', CONSTRUCT_CARD: '2767' }, dir, dir, path.join(dir, 'bus.db'))).toMatchObject({ contextWarn: LIMITS.contextLimit * LIMITS.warnRatio })
+  })
+
+  it('counts the context of a usage reading as input plus cache write plus cache read, and no reading as none', () => {
+    expect(contextOfCounters({ input: 1, cache_write: 20, cache_read: 300 })).toBe(321)
+    expect(contextOfCounters(null)).toBeNull()
   })
 
   it('takes the loaded core from the loop variable and the core on main from the version line under the title of window-core.md', () => {

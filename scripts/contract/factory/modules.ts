@@ -496,7 +496,24 @@ const PROJECT_PARTS: readonly DrawnPart[] = [
   { id: 'scripts', owns: PROJECT_OWNS.filter(glob => !isProduct(glob)), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const CLI_SHARED = ['src/failure.ts', 'src/known-flags.ts', 'src/ui/prompts.ts']
+
+const CLI_PARTS: readonly DrawnPart[] = [
+  { id: 'shared', owns: CLI_SHARED, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'commands', owns: (MODULE_OWNS.cli ?? []).filter(glob => !CLI_SHARED.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const CARD_SCOPE = within(factory('policy'), 'touch-scope.ts', 'derived-files.ts', 'placement-growth.ts')
+const CARD_GRAMMAR = within('src/card', 'grammar.ts', 'parking.ts', 'task-file.ts', 'risk.ts', 'complexity.ts', 'closed.ts', 'text-sha.ts', 'witness-fields.ts')
+
+const CARD_PARTS: readonly DrawnPart[] = [
+  { id: 'scope', owns: CARD_SCOPE, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'grammar', owns: CARD_GRAMMAR, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'records', owns: (MODULE_OWNS.card ?? []).filter(glob => !CARD_SCOPE.includes(glob) && !CARD_GRAMMAR.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  'card': CARD_PARTS,
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
   ...BOARD_PLAN_PARTS,
@@ -506,6 +523,7 @@ export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   'intake': INTAKE_PARTS,
   'quality': QUALITY_PARTS,
   'project': PROJECT_PARTS,
+  'cli': CLI_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,

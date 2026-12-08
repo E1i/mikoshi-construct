@@ -221,14 +221,16 @@ function cardLineOf(config) {
   return config[CARD_LINE] === undefined ? null : { limit: config[CARD_LINE], limitName: CARD_LINE, absolute: true }
 }
 
-function contextThresholdOf(root, config, caller) {
+function contextThresholdOf(root, config, caller, parent, contextOf) {
   const { isCardSession, isTabWindowIn, underTheLoop, worktreeHomesOf } = tabWindow
   const inCardSession = isCardSession(process.env)
   const cardLine = inCardSession ? cardLineOf(config) : null
   if (cardLine != null)
     return cardLine
-  if (!inCardSession && underTheLoop(process.env) && config[WINDOW_LINE] !== undefined)
-    return { limit: config[WINDOW_LINE], limitName: WINDOW_LINE, atLine: true }
+  if (!inCardSession && underTheLoop(process.env) && config[WINDOW_LINE] !== undefined) {
+    const start = parent.first == null ? 0 : contextOf(parent.first)
+    return { limit: start + config[WINDOW_LINE], limitName: start === 0 ? WINDOW_LINE : `start ${start} + ${WINDOW_LINE}`, atLine: true }
+  }
   const point = caller.session_id != null && isTabWindowIn(process.env, root, worktreeHomesOf(process.env)) ? compactionPointOf(root) : null
   return point == null ? { limit: config.contextLimit, limitName: 'contextLimit' } : { ...point, compacts: true }
 }
@@ -239,7 +241,7 @@ function sessionGauges({ addTokens, agentTranscriptsUnder, CONTEXT_BASIS, contex
   const spend = addTokens({ ...parent.tokens }, others)
   const recipient = `${caller.session_id}.${caller.agent_id ?? WINDOW}`
   return [
-    { level: 'session-context', key: recipient, name: 'context', value: contextOf(parent.last), ...contextThresholdOf(root, config, caller), tokens: parent.last, basis: CONTEXT_BASIS, action: SESSION_ACTION },
+    { level: 'session-context', key: recipient, name: 'context', value: contextOf(parent.last), ...contextThresholdOf(root, config, caller, parent, contextOf), tokens: parent.last, basis: CONTEXT_BASIS, action: SESSION_ACTION },
     { level: 'session-spend', key: recipient, name: 'spent', value: spentOf(spend), limitName: 'sessionSpend', limit: config.sessionSpend, tokens: spend, basis: SPEND_BASIS, action: SESSION_ACTION },
   ]
 }

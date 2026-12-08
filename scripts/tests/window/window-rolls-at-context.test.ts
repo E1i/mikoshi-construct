@@ -1,10 +1,11 @@
 import type { StopReadings } from '../../core/eddies.js'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CONTEXT_LIMIT_KEY, contextLimitsOf, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf } from '../../core/eddies.js'
+import { CONTEXT_LIMIT_KEY, contextLimitsOf, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE, windowLineOf, windowStartKeyOf } from '../../core/eddies.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
 const REPO_CONFIG_FILE = path.join(REPO, '.claude/eddies.json')
@@ -40,7 +41,12 @@ function readingsAt(context: number, contextWarn: StopReadings['contextWarn']): 
   return { context, contextWarn, budgetWarned: UNKNOWN, spent: SPEND_BELOW_WARN, spendWarn: SPEND_WARN, coreLoaded: UNKNOWN, coreOnMain: UNKNOWN }
 }
 
-function windowAtContext(config: string, context: number): { root: string, transcript: string } {
+function responseLine(requestId: string, context: number): string {
+  const usage = { input_tokens: context, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 16 }
+  return `${JSON.stringify({ type: 'assistant', requestId, message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'x' }], usage } })}\n`
+}
+
+function windowAtContext(config: string, context: number, started: number | null = null): { root: string, transcript: string } {
   const base = mkdtempSync(path.join(tmpdir(), 'construct-window-line-'))
   scratches.push(base)
   const root = path.join(base, 'repo')
@@ -48,8 +54,8 @@ function windowAtContext(config: string, context: number): { root: string, trans
   writeFileSync(path.join(root, '.claude/eddies.json'), config)
   const transcript = path.join(base, 'projects', `${SESSION}.jsonl`)
   mkdirSync(path.dirname(transcript), { recursive: true })
-  const usage = { input_tokens: context, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 16 }
-  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'go' } })}\n${JSON.stringify({ type: 'assistant', requestId: 'req_1', message: { role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'x' }], usage } })}\n`)
+  const startLine = started === null ? '' : responseLine('req_0', started)
+  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: 'go' } })}\n${startLine}${responseLine('req_1', context)}`)
   return { root, transcript }
 }
 
@@ -98,18 +104,33 @@ describe('the window rolls at its context line, not at the spend warn', () => {
     expect(windowLineOf({ ...LIMITS, windowContextLine: 0 }, LOOP_WINDOW)).toBeNull()
   })
 
-  it('the Eddies hook warns the window at 100k context under the repository config with one budget-warn line, the line miko:exit reads as a context stop', () => {
-    const s = windowAtContext(readFileSync(REPO_CONFIG_FILE, 'utf8'), WINDOW_LINE)
+  it('the Eddies hook warns the window at 100k context past its start under the repository config with one budget-warn line, the line miko:exit reads as a context stop', () => {
+    const started = 20000
+    const line = started + WINDOW_LINE
+    const s = windowAtContext(readFileSync(REPO_CONFIG_FILE, 'utf8'), line, started)
     const result = promptHook(s, {})
 
     expect(result.status).toBe(0)
-    expect(result.stdout).toContain(`warn threshold ${WINDOW_LINE} (limit ${WINDOW_LINE}, ${WINDOW_CONTEXT_LINE} in .claude/eddies.json)`)
+    expect(result.stdout).toContain(`warn threshold ${line} (limit ${line}, ${windowStartKeyOf(started)} in .claude/eddies.json)`)
     expect(result.stdout).toContain('pnpm miko:exit')
-    expect(journalOf(s.root)).toEqual([expect.objectContaining({ event: 'budget-warn', level: 'session-context', session_id: SESSION, spent: WINDOW_LINE, limit: WINDOW_LINE })])
+    expect(journalOf(s.root)).toEqual([expect.objectContaining({ event: 'budget-warn', level: 'session-context', session_id: SESSION, spent: line, limit: line })])
   })
 
-  it('the Eddies hook stays quiet in the window just below the window line', () => {
-    const s = windowAtContext(readFileSync(REPO_CONFIG_FILE, 'utf8'), WINDOW_LINE - 1)
+  it('the Eddies hook stays quiet in the window just below 100k past its start', () => {
+    const s = windowAtContext(readFileSync(REPO_CONFIG_FILE, 'utf8'), 20000 + WINDOW_LINE - 1, 20000)
+    expect(promptHook(s, {})).toMatchObject({ status: 0, stdout: '' })
+    expect(journalOf(s.root)).toEqual([])
+  })
+
+  it('the Eddies hook reads a state file saved before it kept the start again from the start of the transcript', () => {
+    const started = 20000
+    const context = started + WINDOW_LINE - 10000
+    const s = windowAtContext(readFileSync(REPO_CONFIG_FILE, 'utf8'), context, started)
+    const tokensAt = (input: number) => ({ input, cacheWrite: 0, cacheRead: 0 })
+    const stateFile = path.join(s.root, '.construct', 'eddies.d', `${createHash('sha256').update(s.transcript).digest('hex').slice(0, 32)}.json`)
+    mkdirSync(path.dirname(stateFile), { recursive: true })
+    writeFileSync(stateFile, JSON.stringify({ offset: statSync(s.transcript).size, lastRead: 0, requests: [['req_0', started, 0, 0], ['req_1', context, 0, 0]], anonymous: tokensAt(0), last: tokensAt(context) }))
+
     expect(promptHook(s, {})).toMatchObject({ status: 0, stdout: '' })
     expect(journalOf(s.root)).toEqual([])
   })
@@ -137,6 +158,21 @@ describe('the window rolls at its context line, not at the spend warn', () => {
     const result = promptHook(s, TAB_WINDOW_ENV)
     expect(result.stdout).toContain(`warn threshold ${TAB_WARN} (limit ${TAB_COMPACT_WINDOW}`)
     expect(result.stdout).toContain('no pnpm miko:exit')
+  })
+
+  it('a window does not roll before 100k past its start', () => {
+    const started = 60000
+    const limits = contextLimitsOf(repoConfig(), NO_CARD_LINE, LOOP_ENV, started)
+    expect(limits).toMatchObject({ contextWarn: started + WINDOW_LINE, contextWarnKey: windowStartKeyOf(started) })
+    expect(stopReasonOf(null, readingsAt(150000, limits.contextWarn))).toBeNull()
+    expect(stopReasonOf(null, readingsAt(160000, limits.contextWarn))).toBe('context')
+    expect(contextLimitsOf(repoConfig(), CARD_LINE, LOOP_ENV, started)).toMatchObject({ contextWarn: CARD_LINE.line, contextWarnKey: CARD_LINE.key })
+    expect(contextLimitsOf(repoConfig(), NO_CARD_LINE, TAB_ENV, started)).toMatchObject({ contextWarn: CONTEXT_WARN_OF_THE_LIMIT, contextWarnKey: CONTEXT_LIMIT_KEY })
+  })
+
+  it('a window with no start reading keeps the line at the working room alone', () => {
+    expect(windowLineOf(repoConfig(), LOOP_WINDOW, null)).toEqual({ line: WINDOW_LINE, key: WINDOW_CONTEXT_LINE })
+    expect(windowLineOf(repoConfig(), LOOP_WINDOW, 0)).toEqual({ line: WINDOW_LINE, key: windowStartKeyOf(0) })
   })
 
   it('miko:exit reads the window line as the context warn in the loop window and not in a tab window', () => {
