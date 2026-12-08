@@ -445,9 +445,25 @@ const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   cost: COST_PARTS,
 }
 
+const BOARD_PARTS: readonly DrawnPart[] = [
+  { id: 'command', owns: [productTree('commands/board')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'page', owns: [factory('cli/board-page.ts'), tree('cli/board-page'), factory('cli/board-warnings.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PLAN_PARTS: readonly DrawnPart[] = [
+  { id: 'order', owns: [tree('core/order')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'plan', owns: [...within(factory('window'), 'plan-export.ts', 'plan-folds.ts'), factory('core/plan-readings.ts'), factory('cli/card-chain.ts'), 'src/card/slice-depends.ts'], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const BOARD_PLAN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  board: BOARD_PARTS,
+  plan: PLAN_PARTS,
+}
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
+  ...BOARD_PLAN_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,

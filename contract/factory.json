@@ -4916,6 +4916,30 @@
           ]
         }
       ],
+      "board": [
+        {
+          "contract": [
+            "src/commands/board/**"
+          ],
+          "id": "command",
+          "owns": [
+            "src/commands/board/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/cli/board-page.ts",
+            "scripts/cli/board-page/**",
+            "scripts/cli/board-warnings.ts"
+          ],
+          "id": "page",
+          "owns": [
+            "scripts/cli/board-page.ts",
+            "scripts/cli/board-page/**",
+            "scripts/cli/board-warnings.ts"
+          ]
+        }
+      ],
       "cost": [
         {
           "contract": [
@@ -5344,6 +5368,34 @@
           "id": "worker",
           "owns": [
             "scripts/nodes/witness/witness-worker.ts"
+          ]
+        }
+      ],
+      "plan": [
+        {
+          "contract": [
+            "scripts/core/order/**"
+          ],
+          "id": "order",
+          "owns": [
+            "scripts/core/order/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/window/plan-export.ts",
+            "scripts/window/plan-folds.ts",
+            "scripts/core/plan-readings.ts",
+            "scripts/cli/card-chain.ts",
+            "src/card/slice-depends.ts"
+          ],
+          "id": "plan",
+          "owns": [
+            "scripts/window/plan-export.ts",
+            "scripts/window/plan-folds.ts",
+            "scripts/core/plan-readings.ts",
+            "scripts/cli/card-chain.ts",
+            "src/card/slice-depends.ts"
           ]
         }
       ],
