@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { recordLadderStop, sessionEndingOf } from '../../ladder/ladder-fall.js'
-import { claudeClient } from '../client/claude-client.js'
 
 const UNREACHABLE_FETCH = 'git fetch origin main failed: fatal: unable to access \'https://github.com/owner/repo.git/\': Could not resolve host: github.com'
 
@@ -26,14 +25,14 @@ function sessionFiles(report: string, stderr: string): { reportPath: string, std
 
 function falls(files: { reportPath: string, stderrPath: string }, status: string): number[] {
   const recorded: number[] = []
-  recordLadderStop(claudeClient, { ...files, card: { id: 7 }, sessionId: 's' }, status, card => recorded.push(card))
+  recordLadderStop({ ...files, card: { id: 7 }, sessionId: 's' }, status, card => recorded.push(card))
   return recorded
 }
 
 describe('a ladder stop caused by the network is not a card fall', () => {
   it('a stop on an unreachable GitHub records no card fall', () => {
     const inResult = sessionFiles(completedStream(UNREACHABLE_FETCH), '')
-    expect(sessionEndingOf(claudeClient, inResult).result).toBe(UNREACHABLE_FETCH)
+    expect(sessionEndingOf(inResult).result).toBe(UNREACHABLE_FETCH)
     expect(falls(inResult, 'stopped')).toEqual([])
     expect(falls(sessionFiles(completedStream(PLAIN_RESULT), HUNG_UP_PUSH), 'stopped')).toEqual([])
     expect(falls(sessionFiles(completedStream(PLAIN_RESULT), ''), 'stopped')).toEqual([7])

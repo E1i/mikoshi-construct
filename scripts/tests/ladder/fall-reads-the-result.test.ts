@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { recordLadderStop, sessionEndingOf } from '../../ladder/ladder-fall.js'
-import { claudeClient } from '../client/claude-client.js'
+import { resultTextIn } from '../../ports/client/claude/adapter.js'
 
 interface Fall {
   card: number
@@ -44,7 +44,7 @@ function sessionFiles(report: string | null, stderr: string | null): { reportPat
 
 function judge(files: { reportPath: string, stderrPath: string }, status = 'stopped'): { fell: boolean, falls: Fall[] } {
   const falls: Fall[] = []
-  const fell = recordLadderStop(claudeClient, { ...files, card: { id: CARD }, sessionId: SESSION }, status, (card, kind, session) => falls.push({ card, kind, session }))
+  const fell = recordLadderStop({ ...files, card: { id: CARD }, sessionId: SESSION }, status, (card, kind, session) => falls.push({ card, kind, session }))
   return { fell, falls }
 }
 
@@ -53,19 +53,19 @@ const RECORDED_FALL: Fall[] = [{ card: CARD, kind: 'ladder-not-done', session: S
 describe('the ladder fall reads the final result and stderr, never the whole stream', () => {
   it('a host fault named only inside a tool output of the session does not suppress the card fall', () => {
     const files = sessionFiles(streamOf([TOOL_OUTPUT_NAMING_HOST_FAULTS, PLAIN_COMPLETION]), '')
-    expect(sessionEndingOf(claudeClient, files)).toEqual({ result: PLAIN_COMPLETION.result, stderr: '' })
+    expect(sessionEndingOf(files)).toEqual({ result: PLAIN_COMPLETION.result, stderr: '' })
     expect(judge(files)).toEqual({ fell: true, falls: RECORDED_FALL })
   })
 
   it('a completed result naming a host fault skips recordFall', () => {
     const files = sessionFiles(streamOf([TOOL_OUTPUT_NAMING_HOST_FAULTS, COMPLETED_RESULT_NAMING_A_HOST_FAULT]), '')
-    expect(sessionEndingOf(claudeClient, files).result).toBe(COMPLETED_RESULT_NAMING_A_HOST_FAULT.result)
+    expect(sessionEndingOf(files).result).toBe(COMPLETED_RESULT_NAMING_A_HOST_FAULT.result)
     expect(judge(files)).toEqual({ fell: false, falls: [] })
   })
 
   it('a host fault in the final result skips recordFall', () => {
     const files = sessionFiles(streamOf([TOOL_OUTPUT_NAMING_HOST_FAULTS, NETWORK_FAILED_RESULT]), '')
-    expect(sessionEndingOf(claudeClient, files).result).toBe(NETWORK_FAILED_RESULT.result)
+    expect(sessionEndingOf(files).result).toBe(NETWORK_FAILED_RESULT.result)
     expect(judge(files)).toEqual({ fell: false, falls: [] })
   })
 
@@ -76,12 +76,34 @@ describe('the ladder fall reads the final result and stderr, never the whole str
 
   it('an unreadable report records the fall', () => {
     const files = sessionFiles(null, null)
-    expect(sessionEndingOf(claudeClient, files)).toEqual({ result: '', stderr: '' })
+    expect(sessionEndingOf(files)).toEqual({ result: '', stderr: '' })
     expect(judge(files)).toEqual({ fell: true, falls: RECORDED_FALL })
   })
 
   it('a ladder that finished records no fall, whatever the session said', () => {
     const files = sessionFiles(streamOf([PLAIN_COMPLETION]), '')
     expect(judge(files, 'done')).toEqual({ fell: false, falls: [] })
+  })
+
+  it('the last of several results decides, not the first', () => {
+    const faultThenPlain = sessionFiles(streamOf([NETWORK_FAILED_RESULT, TOOL_OUTPUT_NAMING_HOST_FAULTS, PLAIN_COMPLETION]), '')
+    expect(sessionEndingOf(faultThenPlain).result).toBe(PLAIN_COMPLETION.result)
+    expect(judge(faultThenPlain)).toEqual({ fell: true, falls: RECORDED_FALL })
+    const plainThenFault = sessionFiles(streamOf([PLAIN_COMPLETION, COMPLETED_RESULT_NAMING_A_HOST_FAULT]), '')
+    expect(judge(plainThenFault)).toEqual({ fell: false, falls: [] })
+  })
+})
+
+describe('the claude adapter hands the ladder the final result text', () => {
+  it('reads the text of the last result line, whatever is_error says', () => {
+    expect(resultTextIn(sessionFiles(streamOf([TOOL_OUTPUT_NAMING_HOST_FAULTS, PLAIN_COMPLETION]), '').reportPath)).toBe(PLAIN_COMPLETION.result)
+    expect(resultTextIn(sessionFiles(streamOf([NETWORK_FAILED_RESULT]), '').reportPath)).toBe(NETWORK_FAILED_RESULT.result)
+    expect(resultTextIn(sessionFiles(streamOf([PLAIN_COMPLETION, COMPLETED_RESULT_NAMING_A_HOST_FAULT]), '').reportPath)).toBe(COMPLETED_RESULT_NAMING_A_HOST_FAULT.result)
+  })
+
+  it('gives null for a stream with no result line and for a missing file', () => {
+    const files = sessionFiles(streamOf([TOOL_OUTPUT_NAMING_HOST_FAULTS]), '')
+    expect(resultTextIn(files.reportPath)).toBeNull()
+    expect(resultTextIn(path.join(path.dirname(files.reportPath), 'absent.jsonl'))).toBeNull()
   })
 })

@@ -6526,6 +6526,7 @@
           "parseSessionJournal": "(text: string, worktree: string): CommandJournal",
           "promptTokens": "(prompt: string): number",
           "rawUsageIn": "(stdoutPath: string): unknown | null",
+          "resultTextIn": "(stdoutPath: string): string | null",
           "spendBasis": "(): string",
           "startContextOf": "(transcript: string, marker: string): StartContext",
           "startContextOver": "(prompt: string, line: number | null, overhead = 0): number | null",
