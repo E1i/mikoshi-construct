@@ -488,6 +488,14 @@ const INTAKE_PARTS: readonly DrawnPart[] = [
   { id: 'bus', owns: [tree('intake')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const isProduct = (glob: string): boolean => glob.startsWith('src/')
+const PROJECT_OWNS = MODULE_OWNS.project ?? []
+
+const PROJECT_PARTS: readonly DrawnPart[] = [
+  { id: 'product', owns: PROJECT_OWNS.filter(isProduct), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'scripts', owns: PROJECT_OWNS.filter(glob => !isProduct(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
@@ -497,6 +505,7 @@ export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   'pr': PR_PARTS,
   'intake': INTAKE_PARTS,
   'quality': QUALITY_PARTS,
+  'project': PROJECT_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
