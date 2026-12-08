@@ -5399,6 +5399,78 @@
           ]
         }
       ],
+      "ports": [
+        {
+          "contract": [
+            "scripts/ports/git.ts",
+            "scripts/ports/disk.ts",
+            "scripts/ports/prompt-store.ts",
+            "scripts/ports/client/contract.ts",
+            "scripts/ports/client/role-policy.ts",
+            "scripts/ports/client/codex/adapter.ts",
+            "scripts/ports/host-fault.ts",
+            "scripts/ports/host-thermal.ts",
+            "scripts/ports/host/macos-thermal.ts"
+          ],
+          "id": "adapters",
+          "owns": [
+            "scripts/ports/git.ts",
+            "scripts/ports/disk.ts",
+            "scripts/ports/prompt-store.ts",
+            "scripts/ports/client/contract.ts",
+            "scripts/ports/client/role-policy.ts",
+            "scripts/ports/client/codex/adapter.ts",
+            "scripts/ports/host-fault.ts",
+            "scripts/ports/host-thermal.ts",
+            "scripts/ports/host/macos-thermal.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/ports/**",
+            "scripts/core/gh-callers.ts",
+            "scripts/core/gh-callers.known.json",
+            "scripts/core/bus-contract.ts",
+            "scripts/core/process-listing.ts",
+            "scripts/ci/required.ts",
+            "scripts/contract/contours.ts",
+            "src/client-record.ts",
+            "src/commands/ci/state.ts",
+            "src/commands/intake/command-word.ts",
+            "!scripts/ports/git.ts",
+            "!scripts/ports/disk.ts",
+            "!scripts/ports/prompt-store.ts",
+            "!scripts/ports/client/contract.ts",
+            "!scripts/ports/client/role-policy.ts",
+            "!scripts/ports/client/codex/adapter.ts",
+            "!scripts/ports/host-fault.ts",
+            "!scripts/ports/host-thermal.ts",
+            "!scripts/ports/host/macos-thermal.ts"
+          ],
+          "id": "ports",
+          "owns": [
+            "scripts/ports/**",
+            "scripts/core/gh-callers.ts",
+            "scripts/core/gh-callers.known.json",
+            "scripts/core/bus-contract.ts",
+            "scripts/core/process-listing.ts",
+            "scripts/ci/required.ts",
+            "scripts/contract/contours.ts",
+            "src/client-record.ts",
+            "src/commands/ci/state.ts",
+            "src/commands/intake/command-word.ts",
+            "!scripts/ports/git.ts",
+            "!scripts/ports/disk.ts",
+            "!scripts/ports/prompt-store.ts",
+            "!scripts/ports/client/contract.ts",
+            "!scripts/ports/client/role-policy.ts",
+            "!scripts/ports/client/codex/adapter.ts",
+            "!scripts/ports/host-fault.ts",
+            "!scripts/ports/host-thermal.ts",
+            "!scripts/ports/host/macos-thermal.ts"
+          ]
+        }
+      ],
       "release": [
         {
           "contract": [
