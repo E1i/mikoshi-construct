@@ -2035,13 +2035,14 @@ every card included, and prints its path.
 
 `construct board` with no flag serves the live board — the `board.html` beside `bus.db` and its
 `board-*.js` files — and the owner terminal from one local server on `127.0.0.1`, on a port the system
-chooses, and prints the address to open: `http://127.0.0.1:<port>/board.html?token=<token>`. The address
+chooses, prints the address and opens it in your browser (`open` on macOS, `xdg-open` on Linux; on another
+system open it yourself): `http://127.0.0.1:<port>/board.html?token=<token>`. The address
 carries the token, so keep it to yourself; the page reads it once and takes it out of the address bar. When
 a live board already answers to your token on the port recorded in
-`~/.construct-owner/board-terminal.port`, it prints that board's address and starts no second server;
+`~/.construct-owner/board-terminal.port`, it opens that board and starts no second server;
 otherwise the server runs until you stop it with Ctrl-C. The factory's keep-alive runs the same command as a
-daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of an exit;
-the daemon's output goes nowhere, so its address and token are written to no log.
+daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of a failed
+exit (an exit 0 means a live board already answers, so it is not started again); the daemon's output goes nowhere, so its address and token are written to no log.
 
 The server refuses with `403` any request that carries a window or card session's marks (the headers
 `construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`), and does not start in a window

@@ -354,15 +354,28 @@ export class BoardServerKeeper implements KeptDaemon {
     if (this.stopped || this.running !== ended)
       return
     this.running = null
+    if (code === 0) {
+      this.say(`${START_PREFIX}the live board server exited with code 0: a live board already answers, so it is not started again until the next start`)
+      return
+    }
     this.say(`${START_PREFIX}the live board server exited (${code === null ? 'by a signal' : `code ${code}`}); it is started again in ${RAISED_WITHIN_S} s`)
     await this.wait(BOARD_SERVER_RAISED_MS)
     this.raise()
   }
 }
 
-export function spawnBoardServer(repository: string, env: NodeJS.ProcessEnv): KeptProcess {
+export const BOARD_SERVER_STDIO = 'ignore'
+
+export interface ServerChild {
+  once: (event: 'exit' | 'error', listener: (code: number | null) => void) => unknown
+  kill: () => unknown
+}
+
+export type ServerSpawner = (program: string, args: string[], options: { cwd: string, env: NodeJS.ProcessEnv, stdio: typeof BOARD_SERVER_STDIO }) => ServerChild
+
+export function spawnBoardServer(repository: string, env: NodeJS.ProcessEnv, spawnChild: ServerSpawner = spawn): KeptProcess {
   const [program, ...args] = BOARD_SERVER_PROGRAM
-  const child = spawn(program, args, { cwd: repository, env, stdio: 'ignore' })
+  const child = spawnChild(program, args, { cwd: repository, env, stdio: BOARD_SERVER_STDIO })
   return {
     once: (_event, listener) => {
       child.once('exit', listener)

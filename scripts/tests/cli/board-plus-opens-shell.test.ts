@@ -30,7 +30,7 @@ const EXECUTABLE = 0o111
 const SPAWN_HELPER_FILE = 'spawn-helper'
 const NOT_EXECUTABLE = 0o644
 const SHELL_ANSWER_MS = 10_000
-const CTRL_C = '\u0003'
+const LONG_RUNNING = process.platform === 'darwin' ? 'caffeinate -d' : 'sleep 30'
 const SERVER_REASON = 'posix_spawnp failed.'
 const BUS_FILE = 'bus.db'
 const ESCAPES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': '\'' }
@@ -358,7 +358,7 @@ describe('construct board with no flag serves the live board, and «+» on it op
   })
 
   describe.runIf(LAB_RUNS)('in a real Chrome of the browser lab', () => {
-    it('a click on plus in the live board answers with a shell prompt', async () => {
+    async function inTheLiveBoard(drive: (page: LabPage, rows: () => Promise<string>, root: string) => Promise<void>): Promise<void> {
       const { root, board, owner } = freshRoot()
       writeFileSync(path.join(board, BOARD_FILE), boardHtml(root))
       expect(servesLiveBoard(BARE, false, STALE_HOURS)).toBe(true)
@@ -379,16 +379,34 @@ describe('construct board with no flag serves the live board, and «+» on it op
         await add.click()
         const rows = (): Promise<string> => page.evaluate(() => document.querySelector('.xterm-rows')?.textContent ?? '')
         await expect.poll(rows, { timeout: ANSWER_MS }).toContain(PROMPT.trim())
-        expect(await page.locator('[data-terminal-tabs] .tab').allTextContents()).toEqual([path.basename(root)])
         await page.locator('.xterm-helper-textarea').focus()
-        await page.keyboard.type(ASKED)
-        await page.keyboard.press('Enter')
-        await expect.poll(async () => (await rows()).split(ASKED).at(-1) ?? '', { timeout: ANSWER_MS }).toContain(ANSWERED)
+        await drive(page, rows, root)
         expect(errors).toEqual([])
       }
       finally {
         await browser.close()
       }
+    }
+
+    it('a click on plus in the live board answers with a shell prompt', async () => {
+      await inTheLiveBoard(async (page, rows, root) => {
+        expect(await page.locator('[data-terminal-tabs] .tab').allTextContents()).toEqual([path.basename(root)])
+        await page.keyboard.type(ASKED)
+        await page.keyboard.press('Enter')
+        await expect.poll(async () => (await rows()).split(ASKED).at(-1) ?? '', { timeout: ANSWER_MS }).toContain(ANSWERED)
+      })
+    }, LAB_RUN_MS)
+
+    it('ctrl-c typed into a running command reaches the shell', async () => {
+      await inTheLiveBoard(async (page, rows) => {
+        await page.keyboard.type(LONG_RUNNING)
+        await page.keyboard.press('Enter')
+        await expect.poll(rows, { timeout: ANSWER_MS }).toContain(LONG_RUNNING)
+        await page.keyboard.press('Control+C')
+        await page.keyboard.type(ASKED)
+        await page.keyboard.press('Enter')
+        await expect.poll(async () => (await rows()).split(ASKED).at(-1) ?? '', { timeout: ANSWER_MS }).toContain(ANSWERED)
+      })
     }, LAB_RUN_MS)
   })
 
@@ -458,19 +476,6 @@ describe('construct board with no flag serves the live board, and «+» on it op
       const refused = await fetch(`${server.url}${SHELL_PATH}`, { method: 'POST', headers: { authorization: `${BEARER}${ownerTokenOf(path.dirname(server.tokenFile))}` } })
       expect(refused.status).toBe(TERMINAL_STATUS.failed)
       expect(await refused.json()).toEqual({ shell: 'failed', reason: cause })
-    }, SHELL_ANSWER_MS * 3)
-
-    it('ctrl-c typed into a running command reaches the shell', async () => {
-      const copy = copiedNodePty()
-      for (const helper of helpersOf(copy))
-        chmodSync(helper, statSync(helper).mode | EXECUTABLE)
-      const { root } = freshRoot()
-      const screen = await liveShell(shellsOver(root, async () => ptyOf(copy)))
-      screen.type('sleep 30\r')
-      await expect.poll(() => screen.text, { timeout: SHELL_ANSWER_MS }).toContain('sleep 30')
-      screen.type(CTRL_C)
-      screen.type(`${ASKED}\r`)
-      await expect.poll(() => screen.text.split(ASKED).at(-1) ?? '', { timeout: SHELL_ANSWER_MS }).toContain(ANSWERED)
     }, SHELL_ANSWER_MS * 3)
   })
 })

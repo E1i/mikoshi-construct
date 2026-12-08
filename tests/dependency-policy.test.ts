@@ -230,6 +230,20 @@ describe('dependency policy in eslint.config.mjs', () => {
     expect(await violations('src/commands/board/pty.ts', 'import { main } from \'../../program.js\'\n\nexport const probe = main\n')).toEqual(['no-restricted-imports'])
   })
 
+  it('lets the browser opener of the live board spawn and refuses every code-loading form there', async () => {
+    const spawn = 'import { spawn } from \'node:child_process\'\n\nexport const probe = spawn\n'
+    expect(await violations('src/commands/board/opener.ts', spawn)).toEqual([])
+    expect(await violations('src/commands/board/opener/probe.ts', spawn)).toEqual(['no-restricted-syntax'])
+    const forms = [
+      'import { createRequire } from \'node:module\'\n\nexport const probe = createRequire\n',
+      'export async function probe(specifier: string) {\n  return await import(specifier)\n}\n',
+      'export function probe(specifier: string) {\n  return require(specifier)\n}\n',
+      'export function probe(specifier: string) {\n  return require.resolve(specifier)\n}\n',
+    ]
+    for (const form of forms)
+      expect(await violations('src/commands/board/opener.ts', form), form).toContain('no-restricted-syntax')
+  })
+
   it('lets pty.ts alone load node-pty, by that one literal, and refuses every other import() there and import(\'node-pty\') anywhere else', async () => {
     const pty = 'export async function probe() {\n  return await import(\'node-pty\')\n}\n'
     expect(await violations('src/commands/board/pty.ts', pty)).toEqual([])
@@ -253,7 +267,7 @@ describe('dependency policy in eslint.config.mjs', () => {
       if ((await violations(file, spawn)).length === 0)
         exempt.push(file)
     }
-    expect(exempt.sort()).toEqual(['src/commands/board/pty.ts', 'src/commands/intake/bash-syntax.ts', 'src/detect/git.ts', 'src/detect/package-manager.ts'])
+    expect(exempt.sort()).toEqual(['src/commands/board/opener.ts', 'src/commands/board/pty.ts', 'src/commands/intake/bash-syntax.ts', 'src/detect/git.ts', 'src/detect/package-manager.ts'])
   })
 
   it('reports every form of loading code the CLI did not ship', async () => {

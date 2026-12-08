@@ -15,7 +15,7 @@ import { startDetached } from '../../supervisor/bg.js'
 import { reviewLaunch } from '../../supervisor/composition.js'
 import { renderAgent } from '../../supervisor/launchd/install.js'
 import { startTable } from '../../supervisor/recorded-worker.js'
-import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, RAISED_WITHIN_S, restartRefusal, SANDBOX_SIGNAL, START_BIN, START_PREFIX, startAndHold, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
+import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, RAISED_WITHIN_S, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, START_BIN, START_PREFIX, startAndHold, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
 import { startBus, SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { FACTORY_START_WORD, FACTORY_STARTER_FLAG, mikoRoute } from '../../window/miko.js'
@@ -391,16 +391,42 @@ describe('the keep-alive keeps the live board server up as a daemon', () => {
   it('stops the server with the hold and raises nothing after it, and an exit reported twice raises one server', async () => {
     const board = keptBoard()
     board.keeper.start()
-    board.spawned[0]!.exit(0)
-    board.spawned[0]!.exit(0)
+    board.spawned[0]!.exit(1)
+    board.spawned[0]!.exit(1)
     await board.settle()
     expect(board.spawned).toHaveLength(2)
     board.keeper.stop()
     expect(board.spawned[1]!.killed).toBe(true)
-    board.spawned[1]!.exit(0)
+    board.spawned[1]!.exit(1)
     await board.settle()
     expect(board.spawned).toHaveLength(2)
     expect(board.waits).toHaveLength(1)
+  })
+
+  it('a server that exits 0 because a live board already answers is not started again', async () => {
+    const board = keptBoard()
+    board.keeper.start()
+    board.spawned[0]!.exit(0)
+    await board.settle()
+    await board.settle()
+    expect(board.spawned).toHaveLength(1)
+    expect(board.waits).toEqual([])
+    expect(board.said).toEqual([`${START_PREFIX}the live board server exited with code 0: a live board already answers, so it is not started again until the next start`])
+  })
+
+  it('spawns the server with its output sent nowhere, and reports a spawn error as an exit by a signal', () => {
+    const calls: Array<{ program: string, args: string[], stdio: string }> = []
+    const listeners = new Map<string, (code: number | null) => void>()
+    const kept = spawnBoardServer('/repo', {}, (program, args, options) => {
+      calls.push({ program, args, stdio: options.stdio })
+      return { once: (event, listener) => listeners.set(event, listener), kill: () => {} }
+    })
+    expect(calls).toEqual([{ program: '/usr/bin/env', args: ['construct', 'board'], stdio: 'ignore' }])
+    const exits: Array<number | null> = []
+    kept.once('exit', code => exits.push(code))
+    listeners.get('error')!(7)
+    listeners.get('exit')!(3)
+    expect(exits).toEqual([null, 3])
   })
 
   it('holds the daemon only while the started factory is held, and starts none when the start failed', async () => {

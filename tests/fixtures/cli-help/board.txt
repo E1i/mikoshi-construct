@@ -1,4 +1,4 @@
-With no flag, outside a window or card session, serves the live board and the owner terminal on 127.0.0.1 and prints its address. With a flag: where each task stands, from the ladder runs in .construct/runs.jsonl and the pull request list that gh pr list wrote and --prs hands over; the CLI runs no gh and writes no file. Rows that wait for you are red; a row older than 4 hours is stale (--stale); a run finished or a pull request merged more than 12 hours ago is hidden unless --all (construct board v<version>)
+With no flag, outside a window or card session, serves the live board and the owner terminal on 127.0.0.1, prints its address and opens it in the browser. With a flag: where each task stands, from the ladder runs in .construct/runs.jsonl and the pull request list that gh pr list wrote and --prs hands over; the CLI runs no gh and writes no file. Rows that wait for you are red; a row older than 4 hours is stale (--stale); a run finished or a pull request merged more than 12 hours ago is hidden unless --all (construct board v<version>)
 
 USAGE construct board [OPTIONS] 
 

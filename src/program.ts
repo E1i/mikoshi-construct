@@ -16,6 +16,7 @@ import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
 import { busReaderAt } from './commands/board/bus.js'
 import { BOARD_BUS, BOARD_EXIT, boardJson, LIVENESS_BUS, printBoard, printLiveBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, serveLiveBoard, STALE_HOURS } from './commands/board/index.js'
+import { openBrowser } from './commands/board/opener.js'
 import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
@@ -224,7 +225,7 @@ async function serveBoard(args: { plain: boolean, johnny: boolean }): Promise<vo
     const opening = await serveLiveBoard(process.env, path.join(homedir(), OWNER_CHANNEL_HOME), IN_A_SESSION)
     if (opening.status === 'refused')
       return refuseWithoutOwnerIdentity(constructCommand('board'), invokerOf(process.env, null))
-    printLiveBoard(screen, opening)
+    printLiveBoard(screen, opening, openBrowser(opening.server.pageUrl))
   }
   catch (error) {
     flatlineFor(screen, error)
@@ -235,7 +236,7 @@ async function serveBoard(args: { plain: boolean, johnny: boolean }): Promise<vo
 const board = withKnownFlags(defineCommand({
   meta: {
     name: 'board',
-    description: 'With no flag, outside a window or card session, serves the live board and the owner terminal on 127.0.0.1 and prints its address. With a flag: where each task stands, from the ladder runs in .construct/runs.jsonl and the pull request list that gh pr list wrote and --prs hands over; the CLI runs no gh and writes no file. Rows that wait for you are red; a row older than 4 hours is stale (--stale); a run finished or a pull request merged more than 12 hours ago is hidden unless --all',
+    description: 'With no flag, outside a window or card session, serves the live board and the owner terminal on 127.0.0.1, prints its address and opens it in the browser. With a flag: where each task stands, from the ladder runs in .construct/runs.jsonl and the pull request list that gh pr list wrote and --prs hands over; the CLI runs no gh and writes no file. Rows that wait for you are red; a row older than 4 hours is stale (--stale); a run finished or a pull request merged more than 12 hours ago is hidden unless --all',
   },
   args: {
     ...commonArgs,

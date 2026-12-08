@@ -9,6 +9,7 @@ import type { BoardBus, BusFacts, BusReader, BusReading, LastReducedRows } from 
 import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
+import type { BrowserOpening } from './opener.js'
 import type { PrsReading } from './prs.js'
 import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
@@ -233,9 +234,13 @@ export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, i
   return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page }, fetcher)
 }
 
-export function printLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, folder: string = process.cwd()): void {
+export function printLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, browser: BrowserOpening, folder: string = process.cwd()): void {
   const words = ui.lore.boardTerminal
   ui.line(opening.status === 'started' ? words.listening(opening.server.url, opening.server.tokenFile) : words.running(opening.server.url))
+  if (browser === 'opened')
+    ui.line(words.opened)
+  else if (browser === 'no-opener')
+    ui.line(words.noOpener(process.platform))
   ui.line(words.openPage(opening.server.pageUrl))
   if (opening.status === 'started')
     ui.line(words.shellIn(folder, words.ptyInstall))
