@@ -8,6 +8,8 @@ export { beatsLive, SILENT_MS } from '../core/cadence.js'
 export const KNOWN_LIVENESS_SITES = FACTORY_RUNTIME.knownLivenessSites
 export const LIVENESS_JUDGE = FACTORY_RUNTIME.livenessJudge
 export const LIVENESS_RULE = FACTORY_NAMED.livenessSites
+export const SESSION_LIVENESS = 'scripts/ports/session-liveness.ts'
+const LIVENESS_OWNERS = new Set([LIVENESS_JUDGE, LIVENESS_RULE, SESSION_LIVENESS])
 
 const SCANNED_ROOTS = [FACTORY_ROOT, 'src']
 const UNSCANNED = `${FACTORY_FOLDERS.tests[0]}/`
@@ -31,7 +33,7 @@ const PATTERNS: Record<LivenessKind, RegExp> = {
 export const { sorted: sortedLivenessSites, unrecorded: unrecordedLivenessSites, stale: staleLivenessSites } = knownSiteRatchet<LivenessSite>(site => `${site.file} ${site.kind}`)
 
 export function livenessSites(sources: ReadonlyMap<string, string>): LivenessSite[] {
-  return sortedLivenessSites([...sources].filter(([file]) => file !== LIVENESS_JUDGE && file !== LIVENESS_RULE).flatMap(([file, text]) =>
+  return sortedLivenessSites([...sources].filter(([file]) => !LIVENESS_OWNERS.has(file)).flatMap(([file, text]) =>
     (Object.keys(PATTERNS) as LivenessKind[]).filter(kind => PATTERNS[kind].test(text)).map(kind => ({ file, kind }))))
 }
 
