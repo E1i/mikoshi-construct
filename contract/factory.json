@@ -4989,6 +4989,52 @@
           ]
         }
       ],
+      "node-answer": [
+        {
+          "contract": [
+            "scripts/nodes/answer/**",
+            "scripts/ports/card-tree.ts",
+            "!scripts/nodes/answer/answer-worker.ts"
+          ],
+          "id": "node",
+          "owns": [
+            "scripts/nodes/answer/**",
+            "scripts/ports/card-tree.ts",
+            "!scripts/nodes/answer/answer-worker.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/answer/answer-worker.ts"
+          ],
+          "id": "worker",
+          "owns": [
+            "scripts/nodes/answer/answer-worker.ts"
+          ]
+        }
+      ],
+      "node-close": [
+        {
+          "contract": [
+            "scripts/nodes/close/**",
+            "!scripts/nodes/close/close-worker.ts"
+          ],
+          "id": "node",
+          "owns": [
+            "scripts/nodes/close/**",
+            "!scripts/nodes/close/close-worker.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/close/close-worker.ts"
+          ],
+          "id": "worker",
+          "owns": [
+            "scripts/nodes/close/close-worker.ts"
+          ]
+        }
+      ],
       "node-launch": [
         {
           "contract": [
@@ -5025,6 +5071,120 @@
           "owns": [
             "scripts/nodes/launch/launch-root.ts",
             "scripts/nodes/launch/tree-pr-cli.ts"
+          ]
+        }
+      ],
+      "node-merge": [
+        {
+          "contract": [
+            "scripts/nodes/merge/**",
+            "!scripts/nodes/merge/merge-worker.ts"
+          ],
+          "id": "node",
+          "owns": [
+            "scripts/nodes/merge/**",
+            "!scripts/nodes/merge/merge-worker.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/merge/merge-worker.ts"
+          ],
+          "id": "worker",
+          "owns": [
+            "scripts/nodes/merge/merge-worker.ts"
+          ]
+        }
+      ],
+      "node-restart": [
+        {
+          "contract": [
+            "scripts/nodes/restart/**",
+            "!scripts/nodes/restart/restart-worker.ts"
+          ],
+          "id": "node",
+          "owns": [
+            "scripts/nodes/restart/**",
+            "!scripts/nodes/restart/restart-worker.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/restart/restart-worker.ts"
+          ],
+          "id": "worker",
+          "owns": [
+            "scripts/nodes/restart/restart-worker.ts"
+          ]
+        }
+      ],
+      "node-review": [
+        {
+          "contract": [
+            "scripts/nodes/review/**",
+            "!scripts/nodes/review/review-worker.ts",
+            "!scripts/nodes/review/review-planner-worker.ts"
+          ],
+          "id": "node",
+          "owns": [
+            "scripts/nodes/review/**",
+            "!scripts/nodes/review/review-worker.ts",
+            "!scripts/nodes/review/review-planner-worker.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/review/review-worker.ts",
+            "scripts/nodes/review/review-planner-worker.ts"
+          ],
+          "id": "worker",
+          "owns": [
+            "scripts/nodes/review/review-worker.ts",
+            "scripts/nodes/review/review-planner-worker.ts"
+          ]
+        }
+      ],
+      "node-update": [
+        {
+          "contract": [
+            "scripts/nodes/update/**",
+            "!scripts/nodes/update/update-worker.ts"
+          ],
+          "id": "node",
+          "owns": [
+            "scripts/nodes/update/**",
+            "!scripts/nodes/update/update-worker.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/update/update-worker.ts"
+          ],
+          "id": "worker",
+          "owns": [
+            "scripts/nodes/update/update-worker.ts"
+          ]
+        }
+      ],
+      "node-witness": [
+        {
+          "contract": [
+            "scripts/nodes/witness/**",
+            "!scripts/nodes/witness/witness-worker.ts"
+          ],
+          "id": "node",
+          "owns": [
+            "scripts/nodes/witness/**",
+            "!scripts/nodes/witness/witness-worker.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/witness/witness-worker.ts"
+          ],
+          "id": "worker",
+          "owns": [
+            "scripts/nodes/witness/witness-worker.ts"
           ]
         }
       ],
