@@ -1,4 +1,4 @@
-import { ANSWER_STEP, CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
 
 export interface OverheadEvent {
   type: string
@@ -105,7 +105,8 @@ export interface OverheadWarning {
 
 export const SESSION_OPENS: readonly string[] = [CARD_STARTED, CARD_CONTINUED]
 export const SESSION_ENDS: readonly string[] = [CARD_SESSION_ENDED]
-export const CARD_ENDS: readonly string[] = [MERGE_DONE, CARD_CLOSED, CARD_DROPPED]
+const CARD_END_MARKS: readonly string[] = [MERGE_DONE, CARD_CLOSED, CARD_DROPPED]
+export const CARD_ENDS: readonly string[] = [...CARD_END_MARKS, PR_CLOSED]
 export const WAIT_CLOSES: readonly string[] = [OWNER_WAIT_CLOSED]
 export const CI_READINGS: readonly string[] = [PR_OBSERVED]
 export const OVERHEAD_EVENTS: readonly string[] = [...SESSION_OPENS, ...SESSION_ENDS, ANSWER_STEP, GATE_RUN, REVIEW_RECORDED, OWNER_WAIT_OPENED, ...CARD_ENDS]
@@ -127,6 +128,12 @@ function positive(value: unknown): number {
 
 function secondsOf(event: OverheadEvent): number {
   return positive(event.data?.seconds) * SECOND_MS
+}
+
+const MERGED_FLAGS: readonly unknown[] = [true, 1]
+
+function endsCard(event: OverheadEvent): boolean {
+  return CARD_END_MARKS.includes(event.type) || (event.type === PR_CLOSED && MERGED_FLAGS.includes(event.data?.merged))
 }
 
 function timeOf(event: OverheadEvent): number {
@@ -168,7 +175,7 @@ function tallyFrom(events: readonly OverheadEvent[], startMs: number): Tally {
     const at = timeOf(event)
     if (Number.isNaN(at) || at < startMs)
       continue
-    if (CARD_ENDS.includes(event.type)) {
+    if (endsCard(event)) {
       tally.end = event
       return tally
     }
@@ -221,7 +228,7 @@ function latestRun(events: readonly OverheadEvent[]): readonly OverheadEvent[] {
   let runFrom = 0
   let ended = false
   events.forEach((event, index) => {
-    if (CARD_ENDS.includes(event.type)) {
+    if (endsCard(event)) {
       ended = true
     }
     else if (event.type === CARD_STARTED && ended) {
@@ -552,7 +559,7 @@ export class DayLedger {
   }
 
   private closedOn(dayStart: string, nowMs: number): (CardOverheadRow & { endedAt: string })[] {
-    const cards = [...new Set(this.read({ types: CARD_ENDS, from: dayStart, withCard: true }).flatMap(row => row.card_id ?? []))].sort((a, b) => a - b)
+    const cards = [...new Set(this.read({ types: CARD_ENDS, from: dayStart, withCard: true }).filter(endsCard).flatMap(row => row.card_id ?? []))].sort((a, b) => a - b)
     return cards.flatMap((card) => {
       const row = cardOverheadRowOf(this.read, card, nowMs)
       return row !== null && row.endedAt !== null && row.endedAt >= dayStart ? [{ ...row, endedAt: row.endedAt }] : []

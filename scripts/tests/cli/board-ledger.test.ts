@@ -1,9 +1,12 @@
 import type { LedgerFacts } from '../../cli/board-page/ledger.js'
+import type { LedgerEvent, LedgerQuery } from '../../window/card-overhead.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
 import { ledgerSection } from '../../cli/board-page/ledger.js'
+import { CARD_STARTED, MERGE_DONE, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { DayLedger } from '../../window/card-overhead.js'
 
 type Ledger = NonNullable<NonNullable<LedgerFacts['overhead']>['ledger']>
 type LedgerCard = Ledger['cards'][number]
@@ -95,9 +98,34 @@ describe('the ledger under BUS', () => {
     expect(drill).toContain('<div class="rolerow"><b>answer</b><span>× 2</span>')
   })
 
-  it('a day with no closed card renders no section', () => {
-    const empty = { day: '2026-12-05', through: 1, cards: [], eddies: [{ role: 'window', sessions: 1, unread: 0, spent: 5 }] }
-    expect(ledgerSection(factsOf(empty))).toBe('')
+  it('a board projection on a bus with cost events renders the ledger section on an owner day with no closed card', () => {
+    const now = Date.parse('2026-12-08T17:20:00.000Z')
+    const rows: LedgerEvent[] = [
+      { id: 1, ts: '2026-12-08T15:00:00.000Z', type: CARD_STARTED, card_id: 2860, pr: null, data: {} },
+      { id: 2, ts: '2026-12-08T16:30:00.000Z', type: MERGE_DONE, card_id: 2860, pr: 2340, data: {} },
+      { id: 3, ts: '2026-12-08T17:10:00.000Z', type: WINDOW_HEARTBEAT, card_id: null, pr: null, data: { session: 'w', spent: 5_000, model: 'opus' } },
+    ]
+    const read = (query: LedgerQuery): LedgerEvent[] => {
+      const found = rows.filter(row => query.types.includes(row.type)
+        && (query.card === undefined || row.card_id === query.card)
+        && (query.since === undefined || row.id > query.since)
+        && (query.before === undefined || row.id < query.before)
+        && (query.from === undefined || row.ts >= query.from)
+        && (query.withCard !== true || row.card_id !== null))
+      const ordered = query.newestFirst === true ? [...found].reverse() : found
+      return query.limit === undefined ? ordered : ordered.slice(0, query.limit)
+    }
+    const { ledger } = new DayLedger(read).readingAt(now)
+    expect(ledger.cards).toEqual([])
+    const html = ledgerSection(factsOf(ledger))
+    expect(html).toMatch(/^<section class="oh bevel lg" role="region" aria-label="ledger">/)
+    expect(html).toContain(`<span class="m">today · <b>0</b> cards closed · <b>1</b> sessions · plan vs fact</span>`)
+    expect(html).toContain('<span style="--_k:var(--hijack)">WINDOW 5k</span>')
+    expect(html).not.toContain('NaN')
+    expect(html).not.toContain('Infinity')
+  })
+
+  it('no ledger reading renders no section', () => {
     expect(ledgerSection(factsOf(undefined))).toBe('')
   })
 
