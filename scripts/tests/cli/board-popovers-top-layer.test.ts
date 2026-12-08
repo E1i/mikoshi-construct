@@ -1,24 +1,22 @@
+import type { MikoPanelParts } from '../../cli/board-page/miko-panel.js'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { afterAll, describe, expect, it } from 'vitest'
-import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { boardProjection, DISK_FILES } from '../../cli/board-page.js'
-import { TERMINAL_ID } from '../../cli/board-page/miko-panel.js'
-import { BOARD_FILE } from '../../window/board.js'
+import { allowRule } from '../../../src/commands/attach/daemon-commands.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { daemonCatalog } from '../../cli/board-page/daemon-catalog.js'
+import { mikoBay, mikoPanel, mikoTerminal, TERMINAL_ID } from '../../cli/board-page/miko-panel.js'
 
 const LAB = path.resolve(import.meta.dirname, '../../construct/browser-lab.mjs')
 const LAB_CACHE = path.join(homedir(), '.construct', 'browser-lab', 'npm-cache')
 const LAB_RUNS = process.env.BROWSER_LAB === '1' || (existsSync(LAB_CACHE) && process.env.SANDBOX_RUNTIME === undefined)
 const LAB_RUN_MS = 90_000
-const NOW = new Date()
-const TICK_MS = 10_000
-const CARD = 5300
+const NOW = '2026-12-08T12:00:00.000Z'
 const DAEMON = 'BROWSER_LAB'
 const PROBE_PREFIX = 'POPOVER-PROBE:'
 const PROBE_FILE = 'popover-probe.html'
@@ -26,6 +24,10 @@ const VIEWPORT = '1280x720'
 const SETTLE_MS = '3000'
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
+const PRESENCE = { model: null, core: null, status: null, handoffBytes: null, handoffTokens: null, shard: null, skills: [], crawlers: [] }
+const PANEL: MikoPanelParts = { windows: [], bars: () => ({ ctx: '', spent: '' }), presence: PRESENCE, now: NOW, words: { role: 'FIXER', name: 'MIKO', plainTitle: '', tree: LORE.boardMikoTree }, opener: '', hint: '', idle: null }
+const SKILL = 'browser-lab'
+const PAGE_NAMES = { drill: 'drill', drillContent: 'drill-content', backlogScroll: 'backlog-scroll', viewKey: 'board-popovers-probe', round: {} }
 const roots: string[] = []
 
 afterAll(() => {
@@ -75,27 +77,29 @@ function hoverProbe(): string {
 })()</script>`
 }
 
+function daemonBay(root: string): MikoPanelParts['bay'] {
+  mkdirSync(path.join(root, '.claude/skills', SKILL), { recursive: true })
+  writeFileSync(path.join(root, '.claude/skills', SKILL, 'SKILL.md'), `---\nname: ${SKILL}\ndaemon: ${DAEMON}\ndaemon-sketch: hex-iris\n---\n`)
+  const commands = daemonCatalog(root, undefined, '').flatMap(entry => entry.commands)
+  return mikoBay(root, [SKILL], LORE, existsSync, '', { allow: new Set(commands.map(allowRule)), excluded: new Set(commands) })
+}
+
 function probedBoard(): string {
   const root = mkdtempSync(path.join(tmpdir(), 'board-popovers-top-layer-'))
   roots.push(root)
-  const busPath = path.join(root, 'bus.db')
-  const text = [`card: #${CARD} popovers [implement/construct/S/cheap/auto] · depends — · blocks —`, `branch: feat/${CARD}`, `touches: scripts/${CARD}/**`, 'who: shift'].join('\n')
-  writeBus(busPath, { cards: [{ id: CARD, state: 'queued', lane: 'lane-1', line: `#${CARD} popovers`, since: new Date(NOW.getTime() - 60_000).toISOString(), text }] })
-  const db = new DatabaseSync(busPath)
-  db.exec('ALTER TABLE card_bodies ADD COLUMN admission_event_id INTEGER; ALTER TABLE card_bodies ADD COLUMN text_sha TEXT NOT NULL DEFAULT \'\'')
-  db.close()
-  const handoff = path.join(root, 'miko.md')
-  writeFileSync(handoff, 'Nothing in hand.\n')
-  const read = new DatabaseSync(busPath, { readOnly: true })
-  try {
-    boardProjection(read, busPath, TICK_MS, DISK_FILES, handoff).project(NOW)
-  }
-  finally {
-    read.close()
-  }
-  const board = path.join(root, BOARD_FILE)
-  const probe = path.join(path.dirname(board), PROBE_FILE)
-  writeFileSync(probe, readFileSync(board, 'utf8').replace('</body>', `${hoverProbe()}</body>`))
+  const panel = mikoPanel({ ...PANEL, bay: daemonBay(root), terminal: mikoTerminal(root, PLAIN_LORE.boardTerminal, 'construct board --terminal 0') })
+  const page = [
+    '<!doctype html>',
+    `<html lang="en"><head><meta charset="utf-8"><style>${STYLE}</style></head>`,
+    `<body data-written="${NOW}" data-tick-ms="">`,
+    `<section class="panel bevel" id="slot-services"><div class="svc-wrap" data-svc-wrap><div class="svc-grid"></div></div>\n${panel}\n</section>`,
+    `<dialog class="drill bevel" id="${PAGE_NAMES.drill}"><div class="drill-wrap" id="${PAGE_NAMES.drillContent}"></div></dialog>`,
+    `<script>window.BOARD_NAMES = ${JSON.stringify(PAGE_NAMES)};\n${SCRIPT}</script>`,
+    hoverProbe(),
+    '</body></html>',
+  ].join('\n')
+  const probe = path.join(root, PROBE_FILE)
+  writeFileSync(probe, page)
   return probe
 }
 
@@ -111,20 +115,9 @@ class FakePane {
   readonly style: Record<string, string> = {}
   readonly dataset = {}
   constructor(readonly offsetWidth: number, readonly offsetHeight: number) {}
-  matches(selector: string): boolean {
-    return selector === ':popover-open' && this.open
-  }
-
-  showPopover(): void {
-    if (this.open)
-      throw new Error('already open')
-    this.open = true
-  }
-
-  hidePopover(): void {
-    if (!this.open)
-      throw new Error('already hidden')
-    this.open = false
+  togglePopover(force: boolean): boolean {
+    this.open = force
+    return this.open
   }
 
   closest(): null {

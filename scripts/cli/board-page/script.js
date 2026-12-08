@@ -45,44 +45,25 @@
       return
     const id = hash ? hash.slice(1) : ''
     const onTheBoard = boardFilters === null ? Boolean(id) && (written === '' || Boolean(document.getElementById(id))) : boardFilters.includes(id)
-    if (onTheBoard)
-      backlog.setAttribute(names.filterAttribute, hash.slice(1))
-    else
-      backlog.removeAttribute(names.filterAttribute)
+    backlog[onTheBoard ? 'setAttribute' : 'removeAttribute'](names.filterAttribute, hash.slice(1))
   }
   showFilter(location.hash || view.filter)
   const daemon = { popped: null, by: null, touch: false, wasOpen: false }
   const daemonSlotOf = node => (node && node.closest && node.closest('[data-daemon-slot]')) || null
   const PANE_GAP_PX = 6
-  const placePane = (slot, pane) => {
-    const bay = slot.getBoundingClientRect()
-    const [wide, high] = [document.documentElement.clientWidth, document.documentElement.clientHeight]
-    const [width, height] = [pane.offsetWidth, pane.offsetHeight]
-    const fitsBelow = bay.bottom + PANE_GAP_PX + height <= high
-    const top = fitsBelow ? bay.bottom + PANE_GAP_PX : Math.max(0, bay.top - PANE_GAP_PX - height)
-    const left = Math.max(0, Math.min(bay.left, wide - width))
-    pane.style.insetBlockStart = `${top + scrollY}px`
-    pane.style.insetInlineStart = `${left + scrollX}px`
-  }
   const floatPane = (slot, popped) => {
     const pane = slot.querySelector && slot.querySelector('[data-daemon-pane]')
-    if (!pane || typeof pane.showPopover !== 'function')
+    if (!pane || typeof pane.togglePopover !== 'function' || !pane.togglePopover(popped))
       return
-    const open = pane.matches(':popover-open')
-    if (popped && !open)
-      pane.showPopover()
-    if (popped)
-      placePane(slot, pane)
-    else if (open)
-      pane.hidePopover()
+    const [bay, wide, high] = [slot.getBoundingClientRect(), document.documentElement.clientWidth, document.documentElement.clientHeight]
+    const top = bay.bottom + PANE_GAP_PX + pane.offsetHeight <= high ? bay.bottom + PANE_GAP_PX : Math.max(0, bay.top - PANE_GAP_PX - pane.offsetHeight)
+    pane.style.insetBlockStart = `${top + scrollY}px`
+    pane.style.insetInlineStart = `${Math.max(0, Math.min(bay.left, wide - pane.offsetWidth)) + scrollX}px`
   }
   const showDaemon = () => {
     document.querySelectorAll('[data-daemon-slot]').forEach((slot) => {
       const popped = slot.dataset.daemonSlot === daemon.popped
-      if (popped)
-        slot.setAttribute('data-pop', '')
-      else
-        slot.removeAttribute('data-pop')
+      slot[popped ? 'setAttribute' : 'removeAttribute']('data-pop', '')
       floatPane(slot, popped)
     })
   }
@@ -91,12 +72,8 @@
     daemon.by = slot ? by : null
     showDaemon()
   }
-  const followDaemon = () => {
-    if (daemon.popped !== null)
-      showDaemon()
-  }
-  document.addEventListener('scroll', followDaemon, true)
-  addEventListener('resize', followDaemon)
+  document.addEventListener('scroll', showDaemon, true)
+  addEventListener('resize', showDaemon)
   document.addEventListener('mouseover', (event) => {
     const slot = daemonSlotOf(event.target)
     if (slot)
@@ -135,12 +112,8 @@
       if (!task)
         return
       const button = group.querySelector && group.querySelector('[data-fold]')
-      if (view.folds[task])
-        group.removeAttribute('data-collapsed')
-      else
-        group.setAttribute('data-collapsed', '')
-      if (button)
-        button.setAttribute('aria-expanded', view.folds[task] ? 'true' : 'false')
+      group[view.folds[task] ? 'removeAttribute' : 'setAttribute']('data-collapsed', '')
+      button?.setAttribute('aria-expanded', view.folds[task] ? 'true' : 'false')
     })
     document.querySelectorAll('details[data-tree]').forEach((node) => {
       if (Object.hasOwn(view.trees, node.dataset.tree))
@@ -320,12 +293,10 @@
     showFilter(view.filter)
     save()
   })
-  if (scroller) {
-    scroller.addEventListener('scroll', () => {
-      view.scroll = scroller.scrollTop
-      save()
-    })
-  }
+  scroller?.addEventListener('scroll', () => {
+    view.scroll = scroller.scrollTop
+    save()
+  })
   let restored = false
   const restore = () => {
     restored = true
@@ -349,9 +320,7 @@
       live.setAttribute('data-stale', '')
       live.textContent = names.offlineReading
     }
-    const pulse = document.getElementById(names.pulse)
-    if (pulse)
-      pulse.setAttribute('data-stale', '')
+    document.getElementById(names.pulse)?.setAttribute('data-stale', '')
   }
   const readable = board => board !== null && typeof board === 'object' && typeof board.written === 'string' && board.slots !== null && typeof board.slots === 'object' && Array.isArray(board.filters)
   const slotReadings = () => {
@@ -779,8 +748,7 @@
     update()
   else
     schedule()
-  if (frame)
-    frame(countdown)
+  frame?.(countdown)
   const round = names.round
   const channels = hex => [1, 3, 5].map(from => Number.parseInt(hex.slice(from, from + 2), 16))
   const mixed = (from, to, share) => {
