@@ -280,7 +280,7 @@ function chips(split: OverheadSplit, eddies: readonly LedgerEddies[]): string {
 
 export function ledgerSection(facts: LedgerFacts): string {
   const ledger = facts.overhead?.ledger
-  if (ledger === undefined || ledger.cards.length === 0)
+  if (ledger === undefined)
     return ''
   const split = summedSplit(ledger.cards)
   const sessions = sum(ledger.eddies.map(row => row.sessions))
