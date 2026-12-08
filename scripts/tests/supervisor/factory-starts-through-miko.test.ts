@@ -1,5 +1,6 @@
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList } from '../../supervisor/bg.js'
+import type { KeptDaemon, KeptProcess } from '../../supervisor/start.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -14,7 +15,7 @@ import { startDetached } from '../../supervisor/bg.js'
 import { reviewLaunch } from '../../supervisor/composition.js'
 import { renderAgent } from '../../supervisor/launchd/install.js'
 import { startTable } from '../../supervisor/recorded-worker.js'
-import { BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, START_BIN, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
+import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, RAISED_WITHIN_S, restartRefusal, SANDBOX_SIGNAL, START_BIN, START_PREFIX, startAndHold, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
 import { startBus, SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { FACTORY_START_WORD, FACTORY_STARTER_FLAG, mikoRoute } from '../../window/miko.js'
@@ -332,5 +333,84 @@ describe('miko start inside a sandbox leaves the start to the keep-alive', () =>
     expect(left.exitCode).toBe(0)
     expect(left.stdout.join('\n')).toContain(`the start is left to the keep-alive ${plist}`)
     expect(calls.spawned).toEqual([])
+  })
+})
+
+class FakeServer implements KeptProcess {
+  killed = false
+  private ended: ((code: number | null) => void) | null = null
+
+  once(_event: 'exit', listener: (code: number | null) => void): void {
+    this.ended = listener
+  }
+
+  kill(): void {
+    this.killed = true
+  }
+
+  exit(code: number | null): void {
+    this.ended?.(code)
+  }
+}
+
+function keptBoard(): { keeper: BoardServerKeeper, spawned: FakeServer[], waits: number[], said: string[], settle: () => Promise<void> } {
+  const spawned: FakeServer[] = []
+  const waits: number[] = []
+  const said: string[] = []
+  const keeper = new BoardServerKeeper(() => {
+    const server = new FakeServer()
+    spawned.push(server)
+    return server
+  }, async (ms) => {
+    waits.push(ms)
+  }, line => said.push(line))
+  return { keeper, spawned, waits, said, settle: () => new Promise(resolve => setImmediate(resolve)) }
+}
+
+describe('the keep-alive keeps the live board server up as a daemon', () => {
+  it('runs construct board with no flag and no terminal of its own, so the tokened address it prints goes nowhere', () => {
+    expect(BOARD_SERVER_PROGRAM).toEqual(['/usr/bin/env', 'construct', 'board'])
+    expect(BOARD_SERVER_RAISED_MS).toBe(RAISED_WITHIN_S * 1000)
+  })
+
+  it('starts the server, and starts it again after the keep-alive interval each time it exits', async () => {
+    const board = keptBoard()
+    board.keeper.start()
+    expect(board.spawned).toHaveLength(1)
+    board.spawned[0]!.exit(1)
+    await board.settle()
+    expect(board.waits).toEqual([BOARD_SERVER_RAISED_MS])
+    expect(board.spawned).toHaveLength(2)
+    expect(board.said).toEqual([`${START_PREFIX}the live board server exited (code 1); it is started again in ${RAISED_WITHIN_S} s`])
+    board.spawned[1]!.exit(null)
+    await board.settle()
+    expect(board.spawned).toHaveLength(3)
+    expect(board.said[1]).toContain('exited (by a signal)')
+  })
+
+  it('stops the server with the hold and raises nothing after it, and an exit reported twice raises one server', async () => {
+    const board = keptBoard()
+    board.keeper.start()
+    board.spawned[0]!.exit(0)
+    board.spawned[0]!.exit(0)
+    await board.settle()
+    expect(board.spawned).toHaveLength(2)
+    board.keeper.stop()
+    expect(board.spawned[1]!.killed).toBe(true)
+    board.spawned[1]!.exit(0)
+    await board.settle()
+    expect(board.spawned).toHaveLength(2)
+    expect(board.waits).toHaveLength(1)
+  })
+
+  it('holds the daemon only while the started factory is held, and starts none when the start failed', async () => {
+    const busDir = freshBusDir()
+    const events: string[] = []
+    const daemon: KeptDaemon = { start: () => events.push('start'), stop: () => events.push('stop') }
+    const hold = { busDb: path.join(busDir, 'bus.db'), processes: () => [], wait: async () => {}, say: () => {} }
+    await startAndHold(async () => ({ stdout: [], stderr: [], exitCode: 0 }), hold, () => {}, daemon)
+    expect(events).toEqual(['start', 'stop'])
+    await startAndHold(async () => ({ stdout: [], stderr: ['refused'], exitCode: 1 }), hold, () => {}, daemon)
+    expect(events).toEqual(['start', 'stop'])
   })
 })

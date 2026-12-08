@@ -354,7 +354,7 @@ function mikoStrip(page: BoardPage, { facts } = page): string {
   const words = { role: LORE.boardWindowRole, name: LORE.boardWindowName, plainTitle: WINDOW_PLAIN_TITLE, tree: LORE.boardMikoTree }
   const handoff = page.handoff.text
   const presence = { model: modelLabel(page.windowGauges?.model), core: facts.window?.core ?? null, status: handoff === null ? null : statusLineOf(handoff)?.status ?? null, handoffBytes: handoff === null ? null : new TextEncoder().encode(handoff).length, handoffTokens: page.handoff.tokens ?? null, shard: facts.window?.shard ?? null, skills: facts.window?.skills ?? [], crawlers: facts.window?.crawlers ?? [] }
-  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board', '--terminal', '0')) })
+  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })
 }
 
 function liveAttribute(facts: BusFacts): string {

@@ -7,7 +7,8 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { invokerOf } from '../../scripts/owner/channel.js'
-import { admitsOwner, admitsOwnerSocket, BOARD_PAGE, boardPageFiles, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_TOKEN_FILE, PAGE_COOKIE, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../src/commands/board/server.js'
+import { admitsOwner, admitsOwnerSocket, answersAsOwner, BOARD_PAGE, boardPageFiles, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_PORT_FILE, OWNER_TOKEN_FILE, ownerTokenOf, PAGE_COOKIE, servesLiveBoard, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../src/commands/board/server.js'
+import { STALE_HOURS } from '../../src/commands/board/view.js'
 
 const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 
@@ -313,35 +314,51 @@ describe('the board terminal server', () => {
 })
 
 describe('starting the board terminal', () => {
-  const ask = { json: false, every: undefined, prs: undefined, port: '0' }
+  const BARE = { json: false, every: undefined, prs: undefined, geek: false, all: false, stale: String(STALE_HOURS) }
 
   it('refuses to start in a window or card session and starts no server', async () => {
     for (const env of [{ CONSTRUCT_CARD: '2664' }, { MIKO_WINDOW: '1' }, { MIKO_WINDOW: 'tab' }, { MIKO_LOOP_PID: '4242' }]) {
       const directory = ownerDirectory()
-      const opening = await openOwnerTerminal(ask, env, { ownerDirectory: directory, shell: NO_SHELL, inSession: IN_SESSION })
+      const opening = await openOwnerTerminal(env, { ownerDirectory: directory, shell: NO_SHELL, inSession: IN_SESSION })
       expect(opening, JSON.stringify(env)).toEqual({ status: 'refused', refusal: 'session' })
       expect(existsSync(directory)).toBe(false)
+      expect(terminalRefusal(env, IN_SESSION)).toBe('session')
     }
+    expect(terminalRefusal({}, IN_SESSION)).toBeNull()
   })
 
-  it('starts in the owner shell, on the port asked for', async () => {
-    const opening = await openOwnerTerminal(ask, {}, { ownerDirectory: ownerDirectory(), shell: NO_SHELL, inSession: IN_SESSION })
+  it('starts in the owner shell on a port the system chooses, and records that port beside the token, owner-only', async () => {
+    const directory = ownerDirectory()
+    const opening = await openOwnerTerminal({}, { ownerDirectory: directory, shell: NO_SHELL, inSession: IN_SESSION })
     expect(opening.status).toBe('started')
-    if (opening.status === 'started')
-      opened.push(opening.server)
+    if (opening.status !== 'started')
+      return
+    opened.push(opening.server)
+    const portFile = path.join(directory, OWNER_PORT_FILE)
+    expect(`${TERMINAL_HOST}:${readFileSync(portFile, 'utf8').trim()}`).toBe(new URL(opening.server.url).host)
+    expect(statSync(portFile).mode & 0o777).toBe(0o600)
+    expect(await answersAsOwner(opening.server.url, ownerTokenOf(directory))).toBe(true)
+    expect(await answersAsOwner(opening.server.url, 'another token')).toBe(false)
   })
 
-  it('refuses --json, --every and --prs beside --terminal, before anything else', () => {
-    expect(terminalRefusal({ ...ask, json: true }, {}, IN_SESSION)).toBe('alone')
-    expect(terminalRefusal({ ...ask, every: '5' }, {}, IN_SESSION)).toBe('alone')
-    expect(terminalRefusal({ ...ask, prs: 'prs.json' }, {}, IN_SESSION)).toBe('alone')
-    expect(terminalRefusal({ ...ask, prs: 'prs.json' }, { CONSTRUCT_CARD: '2664' }, IN_SESSION)).toBe('alone')
+  it('hands back the server that already answers to the owner token instead of starting a second one, and starts anew when the recorded port is dead', async () => {
+    const directory = ownerDirectory()
+    const first = await openOwnerTerminal({}, { ownerDirectory: directory, shell: NO_SHELL, inSession: IN_SESSION })
+    if (first.status !== 'started')
+      throw new Error(first.status)
+    const again = await openOwnerTerminal({}, { ownerDirectory: directory, shell: NO_SHELL, inSession: IN_SESSION })
+    expect(again).toEqual({ status: 'running', server: { url: first.server.url, pageUrl: first.server.pageUrl, tokenFile: first.server.tokenFile } })
+    await first.server.close()
+    const after = await openOwnerTerminal({}, { ownerDirectory: directory, shell: NO_SHELL, inSession: IN_SESSION })
+    expect(after.status).toBe('started')
+    if (after.status === 'started')
+      opened.push(after.server)
   })
 
-  it('takes a whole port from 0 to 65535 and refuses any other', () => {
-    for (const port of ['-1', '65536', '1.5', 'x', '80a'])
-      expect(terminalRefusal({ ...ask, port }, {}, IN_SESSION), port).toBe('port')
-    for (const port of ['', '0', '1', '65535'])
-      expect(terminalRefusal({ ...ask, port }, {}, IN_SESSION), port).toBeNull()
+  it('serves the live board for a bare construct board outside a session, and draws the board for any flag or inside a session', () => {
+    expect(servesLiveBoard(BARE, false)).toBe(true)
+    expect(servesLiveBoard(BARE, true)).toBe(false)
+    for (const flag of [{ json: true }, { every: '5' }, { prs: 'prs.json' }, { geek: true }, { all: true }, { stale: '2' }])
+      expect(servesLiveBoard({ ...BARE, ...flag }, false), JSON.stringify(flag)).toBe(false)
   })
 })

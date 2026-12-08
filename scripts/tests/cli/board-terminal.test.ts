@@ -10,7 +10,8 @@ import { constructCommand } from '../../core/owner-commands.js'
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const BOARD_PAGE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page.ts'), 'utf8')
 const FOLDER = 'vedeti-memorial'
-const START = 'construct board --terminal 0'
+const START = 'construct board'
+const OFFLINE = PLAIN_LORE.boardTerminal.offline(START)
 const TERMINAL = mikoTerminal(`/work/${FOLDER}`, PLAIN_LORE.boardTerminal, START)
 const NEEDS_PTY = PLAIN_LORE.boardTerminal.needsPty(PLAIN_LORE.boardTerminal.ptyInstall)
 const ORIGIN = 'http://127.0.0.1:4100'
@@ -122,7 +123,7 @@ type PageLocation = typeof SERVED
 function board(location: PageLocation, status: number) {
   const listeners = new Map<string, { listener: Listener, capture: boolean }[]>()
   const head = new Element('head')
-  const block = new Element('div', { terminal: '', folder: FOLDER, needsPty: NEEDS_PTY, unreachable: PLAIN_LORE.boardTerminal.unreachable(START) })
+  const block = new Element('div', { terminal: '', folder: FOLDER, needsPty: NEEDS_PTY, unreachable: PLAIN_LORE.boardTerminal.unreachable(START), offline: OFFLINE })
   const main = block.append(new Element('div'))
   const tabs = main.append(new Element('div', { terminalTabs: '' }))
   const add = tabs.append(new Element('span', { terminalAdd: '' }))
@@ -211,11 +212,12 @@ function board(location: PageLocation, status: number) {
 describe('the Miko block draws the terminal as the mockup does', () => {
   const html = terminalBlock(TERMINAL)
 
-  it('keeps only «+» in the tab strip and the dim NO SHELL plate with its line when no terminal runs', () => {
+  it('keeps only "open the live board" in the tab strip of the file, «+» for the live page, and the dim NO SHELL plate with the offline line', () => {
     expect(html).toMatch(/^<div class="tty2 tty bevel" id="miko-terminal" data-terminal /)
-    expect(html).toContain('<div class="tty-main"><div class="tty-bar" data-terminal-tabs><span class="add" role="button" tabindex="0" title="new terminal" data-terminal-add>+</span></div>')
+    expect(html).toContain('<div class="tty-main"><div class="tty-bar" data-terminal-tabs><span class="add" role="button" tabindex="0" title="open the live board" data-terminal-add data-live-add="+">open the live board</span></div>')
     expect(html).not.toContain('class="tab"')
-    expect(html).toContain('<div class="tty-off" data-terminal-off><span class="flatline-stamp">NO SHELL</span><span data-terminal-why>no terminal is running · hit <b>+</b> to launch a new terminal</span></div>')
+    expect(html).toContain(`<div class="tty-off" data-terminal-off><span class="flatline-stamp">NO SHELL</span><span data-terminal-why>${OFFLINE}</span></div>`)
+    expect(html).toContain('data-live-why="no terminal is running · hit + to launch a new terminal" data-live-title="new terminal"')
   })
 
   it('names the folder a new tab takes, the node-pty install line and the server start line', () => {
@@ -224,6 +226,7 @@ describe('the Miko block draws the terminal as the mockup does', () => {
     expect(html).toContain(`data-folder="${FOLDER}"`)
     expect(html).toContain(`data-needs-pty="the terminal needs node-pty · install it: ${PLAIN_LORE.boardTerminal.ptyInstall}"`)
     expect(html).toContain(`data-unreachable="the terminal server is not reachable · start it with ${START}"`)
+    expect(html).toContain(`data-offline="${OFFLINE}"`)
   })
 
   it('carries a HELP of construct say examples only, and no button of its own beside «+»', () => {
@@ -259,11 +262,11 @@ describe('the page loads no xterm script until a shell is opened', () => {
   it('names the start line and loads nothing when the page is opened from disk, or served without the token', async () => {
     const tokenless = board({ ...SERVED, search: '' }, SHELL_OPENED)
     await tokenless.click(tokenless.add)
-    expect(tokenless.why.textContent).toBe(PLAIN_LORE.boardTerminal.unreachable(START))
+    expect(tokenless.why.textContent).toBe(OFFLINE)
     expect(tokenless.fetched).toEqual([])
     const page = board(ON_DISK, SHELL_OPENED)
     await page.click(page.add)
-    expect(page.why.textContent).toBe(PLAIN_LORE.boardTerminal.unreachable(START))
+    expect(page.why.textContent).toBe(OFFLINE)
     expect(page.fetched).toEqual([])
     expect(page.scripts()).toEqual([])
   })

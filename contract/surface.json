@@ -90,9 +90,6 @@
         },
         "stale": {
           "type": "string"
-        },
-        "terminal": {
-          "type": "string"
         }
       }
     },
@@ -1744,8 +1741,7 @@
         "html",
         "json",
         "live",
-        "plan",
-        "terminal"
+        "plan"
       ],
       "json": true,
       "unknownFlag": "not read"

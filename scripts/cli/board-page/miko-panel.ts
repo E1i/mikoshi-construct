@@ -1,9 +1,9 @@
-import type { Daemon, WindowGrants } from './daemon-catalog.js'
+import type { Daemon, DaemonEntry, WindowGrants } from './daemon-catalog.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
-import { DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants } from './daemon-catalog.js'
+import { boardServerDaemon, DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants, withBuiltIn } from './daemon-catalog.js'
 import { compact, escaped, minutesBetween } from './session-card.js'
 
 export interface MikoWords {
@@ -76,6 +76,7 @@ export interface DaemonWords {
   boardDaemonState: (loaded: boolean) => string
   boardDaemonPane: { mutations: (count: number) => string, count: (count: number) => string, noDescription: string }
   boardDaemonsUnread: (reader: string, loadedIn: string) => string
+  boardTerminal: { daemon: string }
 }
 
 export interface DaemonsReading {
@@ -104,6 +105,8 @@ export interface TerminalWords {
   noneRunning: { before: string, after: string }
   needsPty: (install: string) => string
   unreachable: (command: string) => string
+  openLive: string
+  offline: (command: string) => string
   helpHead: string
   help: readonly { term: string, line: string, note?: string }[]
 }
@@ -213,6 +216,22 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     terminal.tabs.push(tab)
     show(block, tab)
   }
+  const liven = () => {
+    document.querySelectorAll('[data-terminal]:not([data-terminal-served])').forEach((block) => {
+      block.setAttribute('data-terminal-served', '')
+      const add = block.querySelector('[data-terminal-add]')
+      if (add) {
+        add.textContent = add.dataset.liveAdd
+        add.title = block.dataset.liveTitle
+      }
+      why(block, block.dataset.liveWhy)
+    })
+  }
+  if (endpoint !== null) {
+    liven()
+    if (typeof MutationObserver === 'function')
+      new MutationObserver(liven).observe(document.body, { childList: true, subtree: true })
+  }
   document.addEventListener('click', (event) => {
     const block = blockOf(event.target)
     if (!block)
@@ -221,7 +240,7 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     if (!event.target.closest('[data-terminal-add]'))
       return
     if (endpoint === null)
-      return why(block, block.dataset.unreachable)
+      return why(block, block.dataset.offline)
     open(block).catch(() => why(block, block.dataset.unreachable))
   }, true)
 })()`
@@ -255,8 +274,8 @@ export function mikoMode(root: string, exists: (file: string) => boolean, home: 
   return { hijacked: exists(path.join(root, ATTACH_RECORD)), path: homeShort(root, home) }
 }
 
-export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home)): MikoBay {
-  return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(daemonCatalog(root, DISK_CATALOG, home), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore }
+export function mikoBay(root: string, loadedSkills: readonly string[], lore: DaemonWords, exists: (file: string) => boolean = existsSync, home: string = homedir(), grants: WindowGrants = windowGrants(root, home), builtIn: readonly DaemonEntry[] = [boardServerDaemon(lore.boardTerminal.daemon)]): MikoBay {
+  return { mode: mikoMode(root, exists, home), daemons: { daemons: installedDaemons(withBuiltIn(daemonCatalog(root, DISK_CATALOG, home), builtIn), loadedSkills, grants), reader: DAEMON_READER, loadedIn: LOADED_SOURCE }, lore }
 }
 
 function runs(daemon: Daemon): boolean {
@@ -462,9 +481,10 @@ function helpRows(words: TerminalWords): string {
 
 export function terminalBlock(terminal: MikoTerminal): string {
   const { words } = terminal
-  const data = `data-folder="${escaped(terminal.folder)}" data-needs-pty="${escaped(words.needsPty(words.ptyInstall))}" data-unreachable="${escaped(words.unreachable(terminal.startCommand))}"`
-  const bar = `<div class="tty-bar" data-terminal-tabs><span class="add" role="button" tabindex="0" title="${escaped(words.newTerminal)}" data-terminal-add>${TERMINAL_ADD}</span></div>`
-  const off = `<div class="tty-off" data-terminal-off><span class="flatline-stamp">${escaped(words.noShell)}</span><span data-terminal-why>${escaped(words.noneRunning.before)} <b>${TERMINAL_ADD}</b> ${escaped(words.noneRunning.after)}</span></div>`
+  const live = `${words.noneRunning.before} ${TERMINAL_ADD} ${words.noneRunning.after}`
+  const data = `data-folder="${escaped(terminal.folder)}" data-needs-pty="${escaped(words.needsPty(words.ptyInstall))}" data-unreachable="${escaped(words.unreachable(terminal.startCommand))}" data-offline="${escaped(words.offline(terminal.startCommand))}" data-live-why="${escaped(live)}" data-live-title="${escaped(words.newTerminal)}"`
+  const bar = `<div class="tty-bar" data-terminal-tabs><span class="add" role="button" tabindex="0" title="${escaped(words.openLive)}" data-terminal-add data-live-add="${TERMINAL_ADD}">${escaped(words.openLive)}</span></div>`
+  const off = `<div class="tty-off" data-terminal-off><span class="flatline-stamp">${escaped(words.noShell)}</span><span data-terminal-why>${escaped(words.offline(terminal.startCommand))}</span></div>`
   const help = `<div class="help"><span class="help-head">${escaped(words.helpHead)}</span><dl>${helpRows(words)}</dl></div>`
   return `<div class="tty2 tty bevel" id="${TERMINAL_ID}" data-terminal ${data}><div class="tty-main">${bar}${off}<div class="tty-screens" data-terminal-screens></div></div>${help}</div>`
 }

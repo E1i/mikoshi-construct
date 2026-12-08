@@ -4,7 +4,7 @@ import type { GhCaller } from '../ports/gh.js'
 import type { BgResult, ProcessList, RunningProcess } from './bg.js'
 import type { SupervisorBus } from './composition.js'
 import type { BusWorker, FactoryMode } from './workers.js'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -303,20 +303,96 @@ export async function holdWhileSupervised(parts: HoldParts): Promise<BgResult> {
   }
 }
 
-export async function startAndHold(start: () => Promise<BgResult>, hold: HoldParts, print: (result: BgResult) => void = printBg): Promise<void> {
-  const started = await start()
-  print(started)
-  if (started.exitCode === 0)
-    print(await holdWhileSupervised(hold))
+export const BOARD_SERVER_PROGRAM = ['/usr/bin/env', 'construct', 'board'] as const
+export const BOARD_SERVER_RAISED_MS = RAISED_WITHIN_S * 1000
+
+export interface KeptProcess {
+  once: (event: 'exit', listener: (code: number | null) => void) => unknown
+  kill: () => unknown
 }
 
-export async function raiseByKeepAlive(busDir: string, start: () => Promise<BgResult>, hold: HoldParts, booted: BootTime = bootTime, print: (result: BgResult) => void = printBg): Promise<void> {
+export interface KeptDaemon {
+  start: () => void
+  stop: () => void
+}
+
+export const NO_DAEMON: KeptDaemon = { start: () => {}, stop: () => {} }
+
+export class BoardServerKeeper implements KeptDaemon {
+  private stopped = false
+  private running: KeptProcess | null = null
+
+  constructor(private readonly spawnServer: () => KeptProcess, private readonly wait: (ms: number) => Promise<void>, private readonly say: (line: string) => void) {}
+
+  start(): void {
+    this.stopped = false
+    this.raise()
+  }
+
+  stop(): void {
+    this.stopped = true
+    this.running?.kill()
+    this.running = null
+  }
+
+  private raise(): void {
+    if (this.stopped)
+      return
+    const running = this.spawnServer()
+    this.running = running
+    running.once('exit', code => void (async () => {
+      try {
+        await this.again(running, code)
+      }
+      catch (error) {
+        this.say(`${START_PREFIX}the live board server was not restarted: ${messageOf(error)}`)
+      }
+    })())
+  }
+
+  private async again(ended: KeptProcess, code: number | null): Promise<void> {
+    if (this.stopped || this.running !== ended)
+      return
+    this.running = null
+    this.say(`${START_PREFIX}the live board server exited (${code === null ? 'by a signal' : `code ${code}`}); it is started again in ${RAISED_WITHIN_S} s`)
+    await this.wait(BOARD_SERVER_RAISED_MS)
+    this.raise()
+  }
+}
+
+export function spawnBoardServer(repository: string, env: NodeJS.ProcessEnv): KeptProcess {
+  const [program, ...args] = BOARD_SERVER_PROGRAM
+  const child = spawn(program, args, { cwd: repository, env, stdio: 'ignore' })
+  return {
+    once: (_event, listener) => {
+      child.once('exit', listener)
+      child.once('error', () => listener(null))
+    },
+    kill: () => child.kill(),
+  }
+}
+
+export async function startAndHold(start: () => Promise<BgResult>, hold: HoldParts, print: (result: BgResult) => void = printBg, daemon: KeptDaemon = NO_DAEMON): Promise<void> {
+  const started = await start()
+  print(started)
+  if (started.exitCode !== 0)
+    return
+  daemon.start()
+  try {
+    print(await holdWhileSupervised(hold))
+  }
+  finally {
+    daemon.stop()
+  }
+}
+
+export async function raiseByKeepAlive(busDir: string, start: () => Promise<BgResult>, hold: HoldParts, booted: BootTime = bootTime, print: (result: BgResult) => void = printBg, daemon: KeptDaemon = NO_DAEMON): Promise<void> {
   const refusal = restartRefusal(busDir, booted)
   if (refusal !== null) {
     print(refusal)
     return
   }
-  await startAndHold(start, hold, print)
+  await startAndHold(start, hold, print, daemon)
 }
 
 export type StartCommand
@@ -564,9 +640,12 @@ async function main(): Promise<void> {
     printBg(await startThroughMiko(busDir, new Date(), async () => leftToKeepAlive(realpathSync(process.cwd()), os.homedir(), process.env) ?? start()))
     return
   }
-  await raiseByKeepAlive(busDir, start, { busDb, processes: psList(), wait: async (ms) => {
+  const wait = async (ms: number): Promise<void> => {
     await sleep(ms)
-  }, say: line => console.log(line) })
+  }
+  const say = (line: string): void => console.log(line)
+  const repository = realpathSync(process.cwd())
+  await raiseByKeepAlive(busDir, start, { busDb, processes: psList(), wait, say }, bootTime, printBg, new BoardServerKeeper(() => spawnBoardServer(repository, process.env), wait, say))
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))

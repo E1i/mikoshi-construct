@@ -8,7 +8,7 @@ import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { PrsReading } from './prs.js'
-import type { PageFiles, SessionMarks, ShellPort, TerminalAsk, TerminalOpening, TerminalServer } from './server.js'
+import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -212,14 +212,16 @@ export function ownerBoardPage(env: NodeJS.ProcessEnv, dir: string = process.cwd
   return boardPageFiles({ boardDirectory: busDirOf(busPathOf(env, homedir(), dir)), xtermScript: xtermScriptFile() })
 }
 
-export function startBoardTerminal(ask: TerminalAsk, env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page: PageFiles = ownerBoardPage(env)): Promise<TerminalOpening> {
-  return openOwnerTerminal(ask, env, { ownerDirectory, shell, inSession, page })
+export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page: PageFiles = ownerBoardPage(env), fetcher?: Fetcher): Promise<TerminalOpening> {
+  return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page }, fetcher)
 }
 
-export function printBoardTerminal(ui: Ui, server: TerminalServer, folder: string = process.cwd()): void {
-  ui.line(ui.lore.boardTerminal.listening(server.url, server.tokenFile))
-  ui.line(ui.lore.boardTerminal.openPage(server.pageUrl))
-  ui.line(ui.lore.boardTerminal.shellIn(folder, ui.lore.boardTerminal.ptyInstall))
+export function printLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, folder: string = process.cwd()): void {
+  const words = ui.lore.boardTerminal
+  ui.line(opening.status === 'started' ? words.listening(opening.server.url, opening.server.tokenFile) : words.running(opening.server.url))
+  ui.line(words.openPage(opening.server.pageUrl))
+  if (opening.status === 'started')
+    ui.line(words.shellIn(folder, words.ptyInstall))
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {
