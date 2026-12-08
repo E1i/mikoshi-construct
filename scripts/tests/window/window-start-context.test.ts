@@ -1,9 +1,9 @@
-import type { StartReads } from '../../window/start-context.js'
+import type { StartReads } from '../../window/window-start-set.js'
 import { spawnSync } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CORE_FILE, HANDOFF_SOURCE, HOOK_TAIL_SOURCE, isUnscopedRule, WINDOW_START_BOUND, windowStartContext } from '../../window/start-context.js'
+import { CORE_FILE, HANDOFF_SOURCE, HOOK_TAIL_SOURCE, isUnscopedRule, WINDOW_START_BOUND, windowStartContext } from '../../window/window-start-set.js'
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
 const ENTRY_FILE = 'CLAUDE.md'

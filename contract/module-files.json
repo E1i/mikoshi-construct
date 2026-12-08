@@ -3171,7 +3171,6 @@
     "scripts/window/requests/tree-cut.ts",
     "scripts/window/role-bus.ts",
     "scripts/window/role-end.ts",
-    "scripts/window/start-context.ts",
     "scripts/window/tab.ts",
     "scripts/window/takeover-push-release.ts",
     "scripts/window/turn-watch.ts",
@@ -3187,6 +3186,7 @@
     "scripts/window/window-request-tools.ts",
     "scripts/window/window-requests.ts",
     "scripts/window/window-session-end.ts",
+    "scripts/window/window-start-set.ts",
     "scripts/window/window-subagents.ts",
     "scripts/window/window.ts",
     "src/commands/board/goal.ts"
