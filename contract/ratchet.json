@@ -1,21 +1,5 @@
 {
   "gate:bus": 630,
-  "law-gaps:Z4:close": 1,
-  "law-gaps:Z4:launch": 1,
-  "law-gaps:Z4:merge": 1,
-  "law-gaps:Z4:restart": 1,
-  "law-gaps:Z4:review": 1,
-  "law-gaps:Z4:update": 1,
-  "law-gaps:Z4:window": 1,
-  "law-gaps:Z4:witness": 1,
-  "law-gaps:Z6:answer": 1,
-  "law-gaps:Z6:close": 1,
-  "law-gaps:Z6:launch": 1,
-  "law-gaps:Z6:merge": 1,
-  "law-gaps:Z6:restart": 1,
-  "law-gaps:Z6:review": 1,
-  "law-gaps:Z6:update": 1,
-  "law-gaps:Z6:witness": 1,
   "lines-scope:non-test-code-in-scripts-and-src": 1,
   "lines:scripts/cli/board-page.ts": 1187,
   "lines:scripts/construct/browser-lab.mjs": 809,
@@ -34,5 +18,6 @@
   "overlaps:pid-liveness": 4,
   "overlaps:process-table": 0,
   "overlaps:window-requests": 0,
+  "parts-undeclared": 27,
   "threshold": 800
 }
