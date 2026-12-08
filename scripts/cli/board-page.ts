@@ -1178,7 +1178,9 @@ export function startBoardTimer(busPath: string, periodMs: number = BOARD_PERIOD
   })
   worker.on('exit', code => ended(cause ?? `exit code ${code}`))
   const directory = boardDirectoryOf(busPath)
-  return { file: path.join(directory, BOARD_FILE), dataFile: path.join(directory, BOARD_DATA_FILE), stop: async () => void await worker.terminate() }
+  const file = path.join(directory, BOARD_FILE)
+  const dataFile = path.join(directory, BOARD_DATA_FILE)
+  return { file, dataFile, stop: async () => void await worker.terminate() }
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename)

@@ -48,7 +48,7 @@
   { "path": "~/.construct/handoff/miko-watch-stalls.json", "names": ["miko-watch-stalls.json"] },
   { "path": "~/.construct/handoff", "names": [".construct/handoff", "CONSTRUCT_HANDOFF_DIR"], "owner": "scripts/core/handoff-dir.ts" },
   { "path": "~/.construct/board-data.js", "names": ["board-data.js"] },
-  { "path": "~/.construct/board.html", "names": ["board.html"], "owner": "scripts/window/board.ts" },
+  { "path": "~/.construct/board.html", "names": ["board.html"], "owner": "scripts/cli/board-page.ts" },
   { "path": "~/.construct/backups", "names": [".construct/backups"] },
   { "path": "~/.construct/bus.snapshot.db", "names": ["bus.snapshot.db"] },
   { "path": "~/.construct/bus.archive.db", "names": ["bus.archive.db"] },

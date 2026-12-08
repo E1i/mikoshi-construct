@@ -2294,9 +2294,11 @@
           "src/commands/board/index.ts",
           "src/commands/board/server.ts"
         ],
-        "owner": "scripts/window/board.ts",
+        "owner": "scripts/cli/board-page.ts",
         "source": "owner",
-        "writers": []
+        "writers": [
+          "scripts/cli/board-page.ts"
+        ]
       },
       "~/.construct/browser-lab/bin/browser-lab.mjs": {
         "derived": false,

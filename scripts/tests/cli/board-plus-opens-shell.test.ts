@@ -23,6 +23,8 @@ const ANSWER_MS = 20_000
 const BOARD_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page.ts'), 'utf8')
 const READER_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../../src/commands/board/index.ts'), 'utf8')
 const LAB_SCRIPT = path.resolve(import.meta.dirname, '../../construct/browser-lab.mjs')
+const PTY_BINARY = 'pty.node'
+const NATIVE_PARTS = [path.join('build', 'Release'), path.join('build', 'Debug'), path.join('prebuilds', `${process.platform}-${process.arch}`)]
 const PTY_RUNS = process.env.SANDBOX_RUNTIME === undefined && resolvesNodePty()
 const EXECUTABLE = 0o111
 const SPAWN_HELPER_FILE = 'spawn-helper'
@@ -93,13 +95,18 @@ interface LabBrowser { newPage: () => Promise<LabPage>, close: () => Promise<voi
 interface LabChromium { launch: (options: { headless: boolean }) => Promise<LabBrowser> }
 interface BrowserLab { PLAYWRIGHT_CORE: string, npxEnvironment: () => NodeJS.ProcessEnv }
 
-function resolvesNodePty(): boolean {
+function installedNodePty(): string | null {
   try {
-    return createRequire(import.meta.url).resolve('node-pty') !== ''
+    return path.dirname(path.dirname(createRequire(import.meta.url).resolve('node-pty')))
   }
   catch {
-    return false
+    return null
   }
+}
+
+function resolvesNodePty(): boolean {
+  const installed = installedNodePty()
+  return installed !== null && NATIVE_PARTS.some(part => existsSync(path.join(installed, part, PTY_BINARY)))
 }
 
 async function labChromium(): Promise<LabChromium> {
@@ -113,9 +120,9 @@ async function labChromium(): Promise<LabChromium> {
 }
 
 function copiedNodePty(): string {
-  const installed = path.dirname(path.dirname(createRequire(import.meta.url).resolve('node-pty')))
+  const installed = installedNodePty()!
   const copy = path.join(freshRoot().root, 'node-pty')
-  for (const part of ['package.json', 'lib', 'build', path.join('prebuilds', `${process.platform}-${process.arch}`)]) {
+  for (const part of ['package.json', 'lib', 'build', ...NATIVE_PARTS.filter(part => part.startsWith('prebuilds'))]) {
     if (existsSync(path.join(installed, part)))
       cpSync(path.join(installed, part), path.join(copy, part), { recursive: true, dereference: true })
   }
