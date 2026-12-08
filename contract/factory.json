@@ -5539,6 +5539,110 @@
           ]
         }
       ],
+      "project": [
+        {
+          "contract": [
+            "src/commands/attach/record.ts",
+            "src/commands/attach/settings.ts",
+            "src/commands/attach/daemon-commands.ts",
+            "src/commands/attach/beside.ts",
+            "src/commands/attach/original.ts",
+            "src/commands/detach/index-reader.ts",
+            "src/detect/**",
+            "src/manifest.ts",
+            "src/materialize/**",
+            "src/presets/**",
+            "src/record-ahead.ts",
+            "src/sync/**",
+            "src/version.ts"
+          ],
+          "id": "product",
+          "owns": [
+            "src/commands/attach/record.ts",
+            "src/commands/attach/settings.ts",
+            "src/commands/attach/daemon-commands.ts",
+            "src/commands/attach/beside.ts",
+            "src/commands/attach/original.ts",
+            "src/commands/detach/index-reader.ts",
+            "src/detect/**",
+            "src/manifest.ts",
+            "src/materialize/**",
+            "src/presets/**",
+            "src/record-ahead.ts",
+            "src/sync/**",
+            "src/version.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/composition/**",
+            "scripts/harness-command/**",
+            "scripts/attach/**",
+            "scripts/ports/serve-record.ts",
+            "scripts/ports/shift-settings.ts",
+            "scripts/ports/prepare-tree.ts"
+          ],
+          "id": "scripts",
+          "owns": [
+            "scripts/composition/**",
+            "scripts/harness-command/**",
+            "scripts/attach/**",
+            "scripts/ports/serve-record.ts",
+            "scripts/ports/shift-settings.ts",
+            "scripts/ports/prepare-tree.ts"
+          ]
+        }
+      ],
+      "quality": [
+        {
+          "contract": [
+            "src/commands/mutate/apply.ts",
+            "src/commands/mutate/journal.ts",
+            "src/commands/mutate/judge.ts",
+            "src/commands/mutate/lines.ts",
+            "src/commands/mutate/record.ts",
+            "src/commands/test-runner.ts",
+            "src/card/covering-tests.ts"
+          ],
+          "id": "product",
+          "owns": [
+            "src/commands/mutate/apply.ts",
+            "src/commands/mutate/journal.ts",
+            "src/commands/mutate/judge.ts",
+            "src/commands/mutate/lines.ts",
+            "src/commands/mutate/record.ts",
+            "src/commands/test-runner.ts",
+            "src/card/covering-tests.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/layer-map.ts",
+            "scripts/core/machine-sessions.ts",
+            "scripts/core/layer-map.json",
+            "scripts/core/verification.ts",
+            "scripts/cli/check-catalog.ts",
+            "scripts/cli/check-matrix.ts",
+            "scripts/ci/**",
+            "scripts/quality/**",
+            "scripts/privacy/**",
+            "scripts/ports/witnesses.ts"
+          ],
+          "id": "checks",
+          "owns": [
+            "scripts/core/layer-map.ts",
+            "scripts/core/machine-sessions.ts",
+            "scripts/core/layer-map.json",
+            "scripts/core/verification.ts",
+            "scripts/cli/check-catalog.ts",
+            "scripts/cli/check-matrix.ts",
+            "scripts/ci/**",
+            "scripts/quality/**",
+            "scripts/privacy/**",
+            "scripts/ports/witnesses.ts"
+          ]
+        }
+      ],
       "release": [
         {
           "contract": [
