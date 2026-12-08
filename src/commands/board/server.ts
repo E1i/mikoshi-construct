@@ -155,6 +155,13 @@ export function pathnameOf(url: string | undefined): string {
   return new URL(url ?? '/', `http://${TERMINAL_HOST}`).pathname
 }
 
+const PAGE_FETCH_SITES = new Set(['same-origin', 'none'])
+
+export function sameOriginPageRequest(headers: IncomingHttpHeaders, localPort: number | undefined): boolean {
+  const site = headerValue(headers, 'sec-fetch-site')
+  return headerValue(headers, 'host') === `${TERMINAL_HOST}:${localPort}` && (site === undefined || PAGE_FETCH_SITES.has(site))
+}
+
 function serve(response: ServerResponse, file: ServedFile): void {
   response.writeHead(TERMINAL_STATUS.admitted, { 'content-type': file.type, 'cache-control': 'no-store' })
   response.end(file.body)
@@ -165,7 +172,7 @@ export function terminalHandler(token: string, shell: ShellPort, inSession: Sess
     request.resume()
     if (inSession(environmentOfHeaders(request.headers)))
       return answer(response, SESSION_REFUSAL.status, { refused: SESSION_REFUSAL.refused })
-    const file = request.method === 'GET' ? page(pathnameOf(request.url)) : null
+    const file = request.method === 'GET' && sameOriginPageRequest(request.headers, request.socket.localPort) ? page(pathnameOf(request.url)) : null
     if (file !== null)
       return serve(response, file)
     const refusal = callerRefusal(request.headers, token, inSession)

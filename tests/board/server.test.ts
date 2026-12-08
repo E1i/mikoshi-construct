@@ -250,6 +250,12 @@ describe('the board terminal server', () => {
       expect((await fetched(server, 'GET', route)).status, route).toBe(TERMINAL_STATUS.unauthorized)
     expect((await fetched(server, 'POST', `/${BOARD_PAGE}`)).status).toBe(TERMINAL_STATUS.unauthorized)
     expect((await fetched(server, 'GET', `/${BOARD_PAGE}`, { 'construct-card': '2665' })).status).toBe(TERMINAL_STATUS.forbidden)
+    for (const site of ['same-origin', 'none'])
+      expect((await fetched(server, 'GET', '/board-data.js', { 'sec-fetch-site': site })).status, site).toBe(TERMINAL_STATUS.admitted)
+    for (const site of ['cross-site', 'same-site'])
+      expect((await fetched(server, 'GET', '/board-data.js', { 'sec-fetch-site': site })).status, site).toBe(TERMINAL_STATUS.unauthorized)
+    for (const host of ['rebound.example', `rebound.example:${new URL(server.url).port}`, 'localhost', `127.0.0.1:${Number(new URL(server.url).port) + 1}`])
+      expect((await fetched(server, 'GET', `/${BOARD_PAGE}`, { host })).status, host).toBe(TERMINAL_STATUS.unauthorized)
     const answers = [page, await fetched(server, 'OPTIONS', SHELL_PATH, { 'origin': 'https://elsewhere.example', 'access-control-request-method': 'POST' }), await fetched(server, 'POST', SHELL_PATH, asOwner(server, { origin: 'https://elsewhere.example' }))]
     for (const reply of answers)
       expect(Object.keys(reply.headers).filter(name => name.startsWith('access-control-'))).toEqual([])
