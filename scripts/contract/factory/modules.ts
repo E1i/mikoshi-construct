@@ -496,6 +496,13 @@ const PROJECT_PARTS: readonly DrawnPart[] = [
   { id: 'scripts', owns: PROJECT_OWNS.filter(glob => !isProduct(glob)), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const CLI_SHARED = ['src/failure.ts', 'src/known-flags.ts', 'src/ui/prompts.ts']
+
+const CLI_PARTS: readonly DrawnPart[] = [
+  { id: 'shared', owns: CLI_SHARED, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'commands', owns: (MODULE_OWNS.cli ?? []).filter(glob => !CLI_SHARED.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
@@ -506,6 +513,7 @@ export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   'intake': INTAKE_PARTS,
   'quality': QUALITY_PARTS,
   'project': PROJECT_PARTS,
+  'cli': CLI_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
