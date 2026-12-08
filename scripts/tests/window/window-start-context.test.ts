@@ -45,6 +45,9 @@ describe('the start context of a window is the core rules plus the handoff', () 
     expect(start.bound).toBe(30000)
     expect(start.tokens).toBeLessThanOrEqual(WINDOW_START_BOUND)
     expect(start.within).toBe(true)
+    const coreLaw = core.replace(/\s+/g, ' ')
+    expect(coreLaw).toContain('The start reads only the handoff; cards on demand, by `pnpm board --json --live`')
+    expect(coreLaw).not.toContain('The start reading of the cards')
   })
 
   it('an import line of a memory file is loaded with it, once, relative to the importing file', () => {
