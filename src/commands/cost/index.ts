@@ -1,4 +1,5 @@
 import type { Lore } from '../../ui/lore.js'
+import type { CostBus } from './bus.js'
 import type { DaemonCostReport } from './daemon.js'
 import type { ExpectResult } from './expect.js'
 import type { CostSource } from './source.js'
@@ -17,6 +18,7 @@ import { claudeProjectsDir, costSourceFor, recordingSource } from './source.js'
 import { readStepCache, recordRunSteps } from './step-cache.js'
 import { readTurnJournal } from './turns.js'
 
+export type { CostBus } from './bus.js'
 export { cheapClass, cheapForecast, cheapForecastOf, cheapRows, defaultShiftRoot, readCheapClasses, readCheapTasks, sessionTokens, SHIFT_JOURNAL_FILE } from './cheap.js'
 export type { CheapClassReading, CheapForecast, CheapNote, CheapReading, CheapRow, CheapSample, CheapSession, CheapTask } from './cheap.js'
 export { EFFORTS, expectFor, expectLines, expectRefusal, formatContour, formatRoleExpect, formatStepExpect, formatTokens, knownSteps, readLedgerEntries, stepExpects, stepsOfRepository } from './expect.js'
@@ -41,15 +43,24 @@ export function recordedSteps(cwd: string, runs: string[], source: CostSource | 
   return source != null && source.readable() ? recordRunSteps(cwd, runs, run => source.steps(run)) : readStepCache(cwd)
 }
 
-export function costReport(cwd: string, options: { projectsDir?: string, shiftRoot?: string, busPath?: string, env?: NodeJS.ProcessEnv, version?: string } = {}): DaemonCostReport {
+export interface CostReportOptions {
+  bus: CostBus
+  projectsDir?: string
+  shiftRoot?: string
+  busPath?: string
+  env?: NodeJS.ProcessEnv
+  version?: string
+}
+
+export function costReport(cwd: string, options: CostReportOptions): DaemonCostReport {
   const version = options.version ?? VERSION
   const runtime = resolveRuntime(cwd, options.env ?? process.env)
-  const reading = readLedger(cwd)
+  const reading = readLedger(cwd, options.bus)
   const ledger = summarizeLedger(reading)
   const reported = hasLedgerFindings(ledger)
   const turns = readTurnJournal(cwd)
   const projectsDir = options.projectsDir ?? claudeProjectsDir()
-  const cheap = readCheapClasses(options.shiftRoot ?? defaultShiftRoot(), projectsDir, options.busPath ?? defaultBusPath())
+  const cheap = readCheapClasses(options.shiftRoot ?? defaultShiftRoot(), projectsDir, options.busPath ?? defaultBusPath(), options.bus)
   const source = costSourceFor(runtime, projectsDir)
   if (source == null || !source.readable())
     return { status: 'unsupported', runtime, version, turns, cheap, ...(reported ? { ledger: withoutTokenTotals(ledger) } : {}) }

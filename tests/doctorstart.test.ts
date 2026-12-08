@@ -11,6 +11,7 @@ import { statusOf } from '../scripts/core/handoff-status.js'
 import { sessionHandoffOf } from '../scripts/window/handoff-write.js'
 import { HANDOFF_VARIABLE, OWNER_COMMANDS, PACKAGE_COMMANDS } from '../scripts/window/loop.js'
 import { browserLabExcludedCommand, PROCESS_TABLE_COMMAND } from '../src/commands/attach/settings.js'
+import { LIVENESS_BUS } from '../src/commands/board/index.js'
 import { SYNC_APPLY } from '../src/commands/doctor/factory.js'
 import { DOCTOR_EXIT, factoryChecklist, printFactoryChecklist } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
@@ -63,7 +64,7 @@ function localSettings(factory: Factory, settings: string): void {
 }
 
 function check(factory: Factory): FactoryChecklist {
-  return factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs }, home: factory.home, now: NOW })
+  return factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs }, home: factory.home, now: NOW })
 }
 
 function red(checklist: FactoryChecklist): Partial<Record<FactoryItemName, string | null>> {
@@ -152,7 +153,7 @@ describe('doctor --factory checks that the factory can start without the owner',
       mkdirSync(path.dirname(file), { recursive: true })
       const at = (text: string): FactoryChecklist => {
         writeFileSync(file, text)
-        return factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus, ...env }, home: factory.home, now: NOW })
+        return factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus, ...env }, home: factory.home, now: NOW })
       }
       for (const text of ['STATUS: CONTINUE\n', 'STATUS: OWNER\nSTATUS: CONTINUE\n', 'STATUS: CONTINUE\nSTATUS: OWNER\n', 'STATUS: CONTINUE\nSTATUS: LATER\n', ' STATUS: CONTINUE\n', 'STATUS:CONTINUE\n', 'STATUS: CONTINUED\n', 'no status\n'])
         expect(red(at(text))['window-continue'] === undefined, JSON.stringify({ env, text })).toBe(statusOf(text) === 'CONTINUE')
@@ -163,7 +164,7 @@ describe('doctor --factory checks that the factory can start without the owner',
     const owned = sessionHandoffOf({}, factory.home, factory.dir)!
     mkdirSync(path.dirname(owned), { recursive: true })
     writeFileSync(owned, 'STATUS: OWNER\n')
-    expect(red(factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus }, home: factory.home, now: NOW }))['window-continue']).toBe(`${OWNER_COMMANDS.write} ${owned} <draft ending STATUS: CONTINUE>`)
+    expect(red(factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus }, home: factory.home, now: NOW }))['window-continue']).toBe(`${OWNER_COMMANDS.write} ${owned} <draft ending STATUS: CONTINUE>`)
   })
 
   it('every new item names in both lores what would make it go', () => {

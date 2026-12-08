@@ -5722,7 +5722,7 @@
       },
       "src/commands/board/index.ts": {
         "constants": [
-          "BOARD_BUS: BoardBus",
+          "BOARD_BUS: BoardBus & { readOnly: LivenessBus; }",
           "BOARD_EXIT"
         ],
         "functions": {
@@ -5829,11 +5829,21 @@
           "RunIdentity": "interface RunIdentity { repository: string; runId: string; }"
         }
       },
+      "src/commands/cost/bus.ts": {
+        "constants": [],
+        "functions": {
+          "readOnlyBus": "(busPath, read)"
+        },
+        "reexports": [],
+        "types": {
+          "CostBus": "interface CostBus { readOnly: ReadOnlyBus; busReads: (db: BusDb) => CostEventReads; cardReads: (db: BusDb) => CostCardReads; }"
+        }
+      },
       "src/commands/cost/cheap.ts": {
         "constants": [],
         "functions": {
           "cheapClass": "(card: { kind: string; size: string; }): string",
-          "cheapForecastOf": "(shiftRoot: string, taskClass: string, projectsDir: string, busPath: string): CheapForecast",
+          "cheapForecastOf": "(shiftRoot: string, taskClass: string, projectsDir: string, busPath: string, bus: CostBus): CheapForecast",
           "defaultShiftRoot": "(): string",
           "sessionTokens": "(projectsDir: string, session: CheapSession): number | null"
         },
@@ -6091,7 +6101,7 @@
           "actionName": "(action: TimedAction): string",
           "clientTranscriptReader": "(worktree, session)",
           "clockOf": "(stamp: string): string",
-          "factoryLiveness": "(busFile: string, nowMs: number, readOnly: ReadOnlyBus): FactoryLiveness",
+          "factoryLiveness": "(busFile: string, nowMs: number, readOnly: LivenessBus): FactoryLiveness",
           "longGaps": "(reading: TranscriptReading, now: Date, live: boolean, gapMs = LONG_GAP_MS): TranscriptGap[]",
           "minutesBetween": "(from: string, to: string): number",
           "nowLine": "(reading: TranscriptReading, now: Date): string",
