@@ -5537,6 +5537,56 @@
           ]
         }
       ],
+      "quality": [
+        {
+          "contract": [
+            "src/commands/mutate/apply.ts",
+            "src/commands/mutate/journal.ts",
+            "src/commands/mutate/judge.ts",
+            "src/commands/mutate/lines.ts",
+            "src/commands/mutate/record.ts",
+            "src/commands/test-runner.ts",
+            "src/card/covering-tests.ts"
+          ],
+          "id": "product",
+          "owns": [
+            "src/commands/mutate/apply.ts",
+            "src/commands/mutate/journal.ts",
+            "src/commands/mutate/judge.ts",
+            "src/commands/mutate/lines.ts",
+            "src/commands/mutate/record.ts",
+            "src/commands/test-runner.ts",
+            "src/card/covering-tests.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/layer-map.ts",
+            "scripts/core/machine-sessions.ts",
+            "scripts/core/layer-map.json",
+            "scripts/core/verification.ts",
+            "scripts/cli/check-catalog.ts",
+            "scripts/cli/check-matrix.ts",
+            "scripts/ci/**",
+            "scripts/quality/**",
+            "scripts/privacy/**",
+            "scripts/ports/witnesses.ts"
+          ],
+          "id": "checks",
+          "owns": [
+            "scripts/core/layer-map.ts",
+            "scripts/core/machine-sessions.ts",
+            "scripts/core/layer-map.json",
+            "scripts/core/verification.ts",
+            "scripts/cli/check-catalog.ts",
+            "scripts/cli/check-matrix.ts",
+            "scripts/ci/**",
+            "scripts/quality/**",
+            "scripts/privacy/**",
+            "scripts/ports/witnesses.ts"
+          ]
+        }
+      ],
       "release": [
         {
           "contract": [
