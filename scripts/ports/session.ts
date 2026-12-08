@@ -3,10 +3,10 @@ import { spawn } from 'node:child_process'
 import { closeSync, openSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import { BUS_DB_VARIABLE } from '../core/bus-path.js'
-import { machineDir, machineReviewModel } from '../core/machine-sessions.js'
 import { CARD_VARIABLE, WINDOW_VARIABLE } from '../core/session-marks.js'
 import { CLIENT_ENV_PREFIXES, compactWindowOverlay } from './client/claude/adapter.js'
 import { HOST_FAILURES, HostFaultPersists } from './host-fault.js'
+import { machineDirOf, storedReviewModel } from './machine-limit-file.js'
 
 export { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../core/session-marks.js'
 export type { WindowMode } from '../core/session-marks.js'
@@ -46,7 +46,7 @@ export const REVIEW_MODEL_VARIABLE = 'CONSTRUCT_REVIEW_MODEL'
 export type StoredReviewModel = () => string | null
 
 export function limitFileReviewModel(env: NodeJS.ProcessEnv = process.env): StoredReviewModel {
-  return () => machineReviewModel(machineDir(env))
+  return () => storedReviewModel(machineDirOf(env))
 }
 
 export function reviewModelOf(env: NodeJS.ProcessEnv = process.env, stored: StoredReviewModel = limitFileReviewModel(env)): string | undefined {

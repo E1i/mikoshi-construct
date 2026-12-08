@@ -2,6 +2,7 @@ import type { ArgsDef, CommandDef, CommandMeta } from 'citty'
 import type { BoardReading } from './commands/board/index.js'
 import type { AdmitOptions } from './commands/intake/admit.js'
 import type { CardAdmissionsPort, CardEventPort, CardHistoryPort, CardStatesPort } from './commands/intake/index.js'
+import type { MachineLimitPort } from './commands/limit.js'
 import type { MutationJudgedPort } from './commands/mutate/journal.js'
 import type { LadderRunPort } from './commands/run-record.js'
 import { homedir } from 'node:os'
@@ -26,7 +27,7 @@ import { printAdmit, runAdmit } from './commands/intake/admit.js'
 import { listFlagOf, runAmend } from './commands/intake/amend.js'
 import { defaultParking, INTAKE_EXIT, printIntake, readStdinToEnd, runIntake } from './commands/intake/index.js'
 import { printMove, runMove } from './commands/intake/move.js'
-import { LIMIT_EXIT, printLimit, runLimit } from './commands/limit.js'
+import { MACHINE_LIMIT_ARGS, runLimitCommand } from './commands/limit.js'
 import { applyExit, applyJson, applyMutation, judgeExit, judgeJson, printApply, printJudge, REPORT_FORMATS, runJudge } from './commands/mutate/index.js'
 import { printRunRecord, runRecord } from './commands/run-record.js'
 import { printDetectReport, SOULKILL_EXIT, soulkillJson } from './commands/soulkill.js'
@@ -391,62 +392,19 @@ const say = withKnownFlags(defineCommand({
   },
 }), ROOT_META)
 
-export const MACHINE_LIMIT_FLAGS = { sessions: 'sessions', workers: 'workers', loadPerCore: 'load-per-core', reviewModel: 'review-model' } as const
-
-export type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS
-
-export type MachineLimitGiven = Partial<Record<MachineLimitKey, string>>
-
-export type MachineLimitResult
-  = | { kind: 'written', file: string, changes: readonly { key: MachineLimitKey, was: number | string | null, became: number | string }[] }
-    | { kind: 'invalid', key: MachineLimitKey, given: string }
-    | { kind: 'empty' }
-
-export type MachineLimitPort = (given: MachineLimitGiven) => MachineLimitResult
-
-const MACHINE_LIMIT_KEYS = Object.keys(MACHINE_LIMIT_FLAGS) as MachineLimitKey[]
-
-export function machineLimitGiven(args: Readonly<Record<string, unknown>>): MachineLimitGiven {
-  return Object.fromEntries(MACHINE_LIMIT_KEYS.flatMap((key) => {
-    const value = args[MACHINE_LIMIT_FLAGS[key]]
-    return value === undefined ? [] : [[key, String(value)]]
-  }))
-}
-
-export function printMachineLimit(console: ReturnType<typeof ui>, result: MachineLimitResult | null): number {
-  if (result === null) {
-    console.flatline(console.lore.limitNeedsBus(`${BUS_REQUEST_COMMAND} limit`))
-    return LIMIT_EXIT.refused
-  }
-  if (result.kind === 'empty')
-    return LIMIT_EXIT.written
-  if (result.kind === 'invalid') {
-    console.flatline(console.lore.limitInvalid(MACHINE_LIMIT_FLAGS[result.key], result.given))
-    return LIMIT_EXIT.refused
-  }
-  console.ok(console.lore.limitWritten(result.changes.map(change => console.lore.limitChange(MACHINE_LIMIT_FLAGS[change.key], change.was === null ? null : String(change.was), String(change.became))), result.file))
-  return LIMIT_EXIT.written
-}
-
 function limitCommand(machineLimit: MachineLimitPort | undefined) {
   return withKnownFlags(defineCommand({
     meta: { name: 'limit', description: 'Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory: --quiet on|off, and --sessions, --workers, --load-per-core and --review-model, each change an event on the bus' },
     args: {
-      'plain': commonArgs.plain,
-      'johnny': commonArgs.johnny,
-      'quiet': { type: 'string', description: 'on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off' },
-      'sessions': { type: 'string', description: 'live card sessions across every bus on this machine; the default is one per four cores' },
-      'workers': { type: 'string', description: 'bus workers; with none written there is no cap' },
-      'load-per-core': { type: 'string', description: 'the load per core past which no session starts; the default is 1' },
-      'review-model': { type: 'string', description: 'the model review sessions run on; CONSTRUCT_REVIEW_MODEL, when set, overrides it' },
+      plain: commonArgs.plain,
+      johnny: commonArgs.johnny,
+      quiet: { type: 'string', description: 'on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off' },
+      ...MACHINE_LIMIT_ARGS,
     },
     run({ args }) {
       const console = ui(args)
-      const given = machineLimitGiven(args)
       const failed = reported(console, () => {
-        const limitsGiven = Object.keys(given).length > 0
-        const quietExit = args.quiet !== undefined || !limitsGiven ? printLimit(console, runLimit({ quiet: args.quiet, env: process.env, home: homedir() })) : LIMIT_EXIT.written
-        process.exitCode = quietExit !== LIMIT_EXIT.written || !limitsGiven ? quietExit : printMachineLimit(console, machineLimit === undefined ? null : machineLimit(given))
+        process.exitCode = runLimitCommand(console, args, { machineLimit, busRequest: `${BUS_REQUEST_COMMAND} limit`, env: process.env, home: homedir() })
       })
       if (failed !== 0)
         process.exitCode = failed

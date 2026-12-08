@@ -2806,12 +2806,9 @@
         "derived": false,
         "directory": true,
         "namedIn": [
-          "scripts/cli/board-page/config-tree.ts",
           "scripts/core/machine-sessions.ts",
-          "scripts/nodes/merge/version-smoke.ts",
+          "scripts/ports/machine-limit-file.ts",
           "scripts/ports/session.ts",
-          "scripts/window/watch.ts",
-          "scripts/window/window-requests.ts",
           "src/commands/limit.ts",
           "src/program.ts"
         ],
@@ -4395,6 +4392,7 @@
           "scripts/ports/github.ts",
           "scripts/ports/identifier-shapes.ts",
           "scripts/ports/isolation.ts",
+          "scripts/ports/machine-limit-file.ts",
           "scripts/ports/main-merge.ts",
           "scripts/ports/meter.ts",
           "scripts/ports/process-table.ts",
@@ -4830,6 +4828,7 @@
         "contract": [
           "src/ui/console.ts",
           "src/ui/expect-lore.ts",
+          "src/ui/limit-lore.ts",
           "src/ui/lore.ts",
           "src/ui/signal.ts",
           "src/ui/theme.ts"
@@ -6070,11 +6069,13 @@
         {
           "contract": [
             "src/ui/expect-lore.ts",
+            "src/ui/limit-lore.ts",
             "src/ui/lore.ts"
           ],
           "id": "words",
           "owns": [
             "src/ui/expect-lore.ts",
+            "src/ui/limit-lore.ts",
             "src/ui/lore.ts"
           ]
         },
@@ -7276,6 +7277,14 @@
         "reexports": [],
         "types": {}
       },
+      "src/ui/limit-lore.ts": {
+        "constants": [],
+        "functions": {},
+        "reexports": [],
+        "types": {
+          "ConfigTreeWords": "interface ConfigTreeWords { title: string; noFile: string; changes: (count: number) => string; edit: string; keys: { sessions: string; workers: string; loadPerCore: string; reviewModel: string; }; live: (count: number) => string; busy: (count: number) => string; loadNow: (load: string, cores: number) => string; fromCores: (cores: number, perSession: number) => string; fromConstant: (name: string) => string; noCap: string; clientModel: string; envOverride: (variable: string) => string; change: (who: string, at: string) => string; shift: (key: string, was: string | null, became: string) => string; }"
+        }
+      },
       "src/ui/lore.ts": {
         "constants": [
           "BANNER",
@@ -7284,9 +7293,7 @@
         ],
         "functions": {},
         "reexports": [],
-        "types": {
-          "ConfigTreeWords": "interface ConfigTreeWords { title: string; noFile: string; changes: (count: number) => string; edit: string; keys: { sessions: string; workers: string; loadPerCore: string; reviewModel: string; }; live: (count: number) => string; busy: (count: number) => string; loadNow: (load: string, cores: number) => string; fromCores: (cores: number, perSession: number) => string; fromConstant: (name: string) => string; noCap: string; clientModel: string; envOverride: (variable: string) => string; change: (who: string, at: string) => string; shift: (key: string, was: string | null, became: string) => string; }"
-        }
+        "types": {}
       },
       "src/ui/signal.ts": {
         "constants": [
@@ -7928,6 +7935,22 @@
           "SettingsLayer": "type SettingsLayer = Record<string, unknown> | null",
           "SettingsPaths": "interface SettingsPaths { managed: string | null; local: string; project: string; user: string; }"
         }
+      },
+      "scripts/ports/machine-limit-file.ts": {
+        "constants": [
+          "LIMIT_FILE_NAME",
+          "MACHINE_DIR_NAME_VARIABLE"
+        ],
+        "functions": {
+          "isModelName": "(value: unknown): value is string",
+          "limitFileOf": "(dir: string): Record<string, unknown>",
+          "machineDirOf": "(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string",
+          "storedReviewModel": "(dir: string): string | null"
+        },
+        "language": "factory",
+        "reexports": [],
+        "technologyWords": [],
+        "types": {}
       },
       "scripts/ports/main-merge.ts": {
         "constants": [],

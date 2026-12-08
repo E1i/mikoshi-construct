@@ -1234,7 +1234,6 @@
     "scripts/tests/ports/process-table.test.ts",
     "scripts/tests/ports/release-run.test.ts",
     "scripts/tests/ports/result.test.ts",
-    "scripts/tests/ports/review-model-limit.test.ts",
     "scripts/tests/ports/review-planner-closed-argv.test.ts",
     "scripts/tests/ports/session.test.ts",
     "scripts/tests/ports/shapes-home.test.ts",
@@ -1989,6 +1988,7 @@
     "scripts/ports/host/macos-thermal.ts",
     "scripts/ports/identifier-shapes.ts",
     "scripts/ports/isolation.ts",
+    "scripts/ports/machine-limit-file.ts",
     "scripts/ports/main-merge.ts",
     "scripts/ports/meter.ts",
     "scripts/ports/netwatch.ts",
@@ -3119,6 +3119,7 @@
   "ui": [
     "src/ui/console.ts",
     "src/ui/expect-lore.ts",
+    "src/ui/limit-lore.ts",
     "src/ui/lore.ts",
     "src/ui/signal.ts",
     "src/ui/theme.ts"

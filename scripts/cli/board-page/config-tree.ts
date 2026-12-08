@@ -1,4 +1,4 @@
-import type { ConfigTreeWords } from '../../../src/ui/lore.js'
+import type { ConfigTreeWords } from '../../../src/ui/limit-lore.js'
 import type { LimitKey, LimitValues, MachineLimits } from '../../core/machine-sessions.js'
 import { statSync } from 'node:fs'
 import os from 'node:os'

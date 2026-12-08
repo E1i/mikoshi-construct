@@ -6,10 +6,11 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { isModelName, LIMIT_FILE_NAME, MACHINE_DIR_NAME_VARIABLE, machineDirOf } from '../ports/machine-limit-file.js'
 import { sessionLiveness } from '../ports/session-liveness.js'
 
-export const MACHINE_DIR_VARIABLE = 'CONSTRUCT_MACHINE_DIR'
-export const MACHINE_LIMIT_FILE = 'limit.json'
+export const MACHINE_DIR_VARIABLE = MACHINE_DIR_NAME_VARIABLE
+export const MACHINE_LIMIT_FILE = LIMIT_FILE_NAME
 export const MACHINE_SMOKE_FILE = 'smoke.json'
 export const MACHINE_POLL_MS = 30_000
 export const MACHINE_VITALS_FILE = 'vitals.json'
@@ -141,15 +142,11 @@ function wholeCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0
 }
 
-function modelName(value: unknown): value is string {
-  return typeof value === 'string' && value.trim() !== '' && value.trim() === value
-}
-
 const LIMIT_VALUE_HOLDS: Readonly<Record<LimitKey, (value: unknown) => value is number | string>> = {
   sessions: wholeCount,
   workers: wholeCount,
   loadPerCore: positive,
-  reviewModel: modelName,
+  reviewModel: isModelName,
 }
 
 export function holdsLimit(key: LimitKey, value: unknown): value is number | string {
@@ -171,11 +168,6 @@ export function machineLimits(dir: string): MachineLimits {
 
 export function writeMachineLimits(dir: string, changes: LimitValues): void {
   writeAtomically(path.join(dir, MACHINE_LIMIT_FILE), { ...limitFileAt(dir), ...changes })
-}
-
-export function machineReviewModel(dir: string): string | null {
-  const model = limitFileAt(dir).reviewModel
-  return modelName(model) ? model : null
 }
 
 export class MachineSessions {
@@ -335,7 +327,7 @@ export class MachineSessions {
 }
 
 export function machineDir(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string {
-  return env[MACHINE_DIR_VARIABLE] ?? path.join(home, '.construct', 'machine')
+  return machineDirOf(env, home)
 }
 
 export function machineFileOf(dir: string, name: string): unknown {

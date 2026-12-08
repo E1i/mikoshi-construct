@@ -95,7 +95,7 @@ const PORTS_ADAPTERS = within(factory('ports'), 'git.ts', 'disk.ts', 'prompt-sto
 const PORTS_CONTRACT = [
   ...PORTS_ADAPTERS,
   factory('contract/contours.ts'),
-  ...within(factory('ports'), 'bus-process-flags.ts', 'bus-shapes.ts', 'card-grants.ts', 'ci-reading.ts', 'client/claude/adapter.ts', 'client/index.ts', 'diff.ts', 'gh.ts', 'github-status.ts', 'github.ts', 'identifier-shapes.ts', 'isolation.ts', 'main-merge.ts', 'meter.ts', 'process-table.ts', 'review-planner.ts', 'session-liveness.ts', 'session.ts', 'snapshot.ts', 'tree-publish.ts', 'wide-vitest-guard.ts', 'worktree.ts'),
+  ...within(factory('ports'), 'bus-process-flags.ts', 'bus-shapes.ts', 'card-grants.ts', 'ci-reading.ts', 'client/claude/adapter.ts', 'client/index.ts', 'diff.ts', 'gh.ts', 'github-status.ts', 'github.ts', 'identifier-shapes.ts', 'isolation.ts', 'machine-limit-file.ts', 'main-merge.ts', 'meter.ts', 'process-table.ts', 'review-planner.ts', 'session-liveness.ts', 'session.ts', 'snapshot.ts', 'tree-publish.ts', 'wide-vitest-guard.ts', 'worktree.ts'),
   ...core('bus-contract.ts', 'process-listing.ts'),
   factory('ci/required.ts'),
   'src/client-record.ts',
@@ -105,7 +105,7 @@ const PORTS_CONTRACT = [
 
 const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'loop.ts', 'tab.ts', 'takeover-push-release.ts', 'watch.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
 
-const UI_CONTRACT = within('src/ui', 'console.ts', 'expect-lore.ts', 'lore.ts', 'signal.ts', 'theme.ts')
+const UI_CONTRACT = within('src/ui', 'console.ts', 'expect-lore.ts', 'limit-lore.ts', 'lore.ts', 'signal.ts', 'theme.ts')
 
 export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 
@@ -429,7 +429,7 @@ const RELEASE_PARTS: readonly DrawnPart[] = [
 
 const UI_PARTS: readonly DrawnPart[] = [
   { id: 'style', owns: within('src/ui', 'theme.ts', 'signal.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'words', owns: within('src/ui', 'expect-lore.ts', 'lore.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'words', owns: within('src/ui', 'expect-lore.ts', 'limit-lore.ts', 'lore.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'console', owns: within('src/ui', 'console.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 

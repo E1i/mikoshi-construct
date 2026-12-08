@@ -61,3 +61,61 @@ export function printLimit(ui: Ui, result: LimitResult): number {
   ui.ok(ui.lore.limitQuietWritten(result.quiet, result.file))
   return LIMIT_EXIT.written
 }
+
+export const MACHINE_LIMIT_FLAGS = { sessions: 'sessions', workers: 'workers', loadPerCore: 'load-per-core', reviewModel: 'review-model' } as const
+
+export type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS
+
+export type MachineLimitGiven = Partial<Record<MachineLimitKey, string>>
+
+export type MachineLimitResult
+  = | { kind: 'written', file: string, changes: readonly { key: MachineLimitKey, was: number | string | null, became: number | string }[] }
+    | { kind: 'invalid', key: MachineLimitKey, given: string }
+    | { kind: 'empty' }
+
+export type MachineLimitPort = (given: MachineLimitGiven) => MachineLimitResult
+
+export const MACHINE_LIMIT_ARGS = {
+  'sessions': { type: 'string', description: 'live card sessions across every bus on this machine; the default is one per four cores' },
+  'workers': { type: 'string', description: 'bus workers; with none written there is no cap' },
+  'load-per-core': { type: 'string', description: 'the load per core past which no session starts; the default is 1' },
+  'review-model': { type: 'string', description: 'the model review sessions run on; CONSTRUCT_REVIEW_MODEL, when set, overrides it' },
+} as const
+
+const MACHINE_LIMIT_KEYS = Object.keys(MACHINE_LIMIT_FLAGS) as MachineLimitKey[]
+
+export function machineLimitGiven(args: Readonly<Record<string, unknown>>): MachineLimitGiven {
+  return Object.fromEntries(MACHINE_LIMIT_KEYS.flatMap((key) => {
+    const value = args[MACHINE_LIMIT_FLAGS[key]]
+    return value === undefined ? [] : [[key, String(value)]]
+  }))
+}
+
+export function printMachineLimit(ui: Ui, result: MachineLimitResult | null, busRequest: string): number {
+  if (result === null) {
+    ui.flatline(ui.lore.limitNeedsBus(busRequest))
+    return LIMIT_EXIT.refused
+  }
+  if (result.kind === 'empty')
+    return LIMIT_EXIT.written
+  if (result.kind === 'invalid') {
+    ui.flatline(ui.lore.limitInvalid(MACHINE_LIMIT_FLAGS[result.key], result.given))
+    return LIMIT_EXIT.refused
+  }
+  ui.ok(ui.lore.limitWritten(result.changes.map(change => ui.lore.limitChange(MACHINE_LIMIT_FLAGS[change.key], change.was === null ? null : String(change.was), String(change.became))), result.file))
+  return LIMIT_EXIT.written
+}
+
+export interface LimitCommandParts extends LimitPlace {
+  machineLimit: MachineLimitPort | undefined
+  busRequest: string
+}
+
+export function runLimitCommand(ui: Ui, args: Readonly<Record<string, unknown>> & { quiet?: string }, parts: LimitCommandParts): number {
+  const given = machineLimitGiven(args)
+  const limitsGiven = Object.keys(given).length > 0
+  const quietExit = args.quiet !== undefined || !limitsGiven ? printLimit(ui, runLimit({ quiet: args.quiet, env: parts.env, home: parts.home })) : LIMIT_EXIT.written
+  if (quietExit !== LIMIT_EXIT.written || !limitsGiven)
+    return quietExit
+  return printMachineLimit(ui, parts.machineLimit === undefined ? null : parts.machineLimit(given), parts.busRequest)
+}

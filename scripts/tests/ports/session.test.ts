@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
-import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
-import { headlessInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
+import { headlessInvocation, PREPARE_ENV_KEYS, REVIEW_MODEL_VARIABLE, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config', '--session-id']
@@ -44,6 +44,33 @@ describe('the review model of CONSTRUCT_REVIEW_MODEL', () => {
     const empty = mkdtempSync(path.join(tmpdir(), 'review-model-none-'))
     expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ [MACHINE_DIR_VARIABLE]: empty }))).not.toContain('--model')
     expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ CONSTRUCT_REVIEW_MODEL: ' ', [MACHINE_DIR_VARIABLE]: empty }))).not.toContain('--model')
+  })
+})
+
+function machineWith(limits: object): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'review-model-'))
+  writeFileSync(path.join(dir, MACHINE_LIMIT_FILE), JSON.stringify(limits))
+  return dir
+}
+
+describe('the review model of limit.json', () => {
+  it('is read from limit.json in the machine directory when CONSTRUCT_REVIEW_MODEL is not set', () => {
+    const dir = machineWith({ sessions: 3, reviewModel: 'claude-sonnet-5-5' })
+    expect(reviewModelOf({ [MACHINE_DIR_VARIABLE]: dir })).toBe('claude-sonnet-5-5')
+    expect(reviewModelOf({ [MACHINE_DIR_VARIABLE]: dir, [REVIEW_MODEL_VARIABLE]: '' })).toBe('claude-sonnet-5-5')
+    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ [MACHINE_DIR_VARIABLE]: dir }))).toContain('claude-sonnet-5-5')
+  })
+
+  it('lets CONSTRUCT_REVIEW_MODEL override limit.json only when set', () => {
+    const dir = machineWith({ reviewModel: 'claude-sonnet-5-5' })
+    expect(reviewModelOf({ [MACHINE_DIR_VARIABLE]: dir, [REVIEW_MODEL_VARIABLE]: 'claude-opus-5-5' })).toBe('claude-opus-5-5')
+  })
+
+  it('a missing file, a missing key or a value that is not a model name reads as no model', () => {
+    expect(reviewModelOf({ [MACHINE_DIR_VARIABLE]: machineWith({ sessions: 2 }) })).toBeUndefined()
+    expect(reviewModelOf({ [MACHINE_DIR_VARIABLE]: machineWith({ reviewModel: 7 }) })).toBeUndefined()
+    expect(reviewModelOf({ [MACHINE_DIR_VARIABLE]: machineWith({ reviewModel: ' ' }) })).toBeUndefined()
+    expect(reviewModelOf({ [MACHINE_DIR_VARIABLE]: mkdtempSync(path.join(tmpdir(), 'review-model-absent-')) })).toBeUndefined()
   })
 })
 

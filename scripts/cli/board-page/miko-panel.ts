@@ -1,4 +1,4 @@
-import type { ConfigTreeWords } from '../../../src/ui/lore.js'
+import type { ConfigTreeWords } from '../../../src/ui/limit-lore.js'
 import type { ConfigReading } from './config-tree.js'
 import type { Daemon, DaemonEntry, WindowGrants } from './daemon-catalog.js'
 import { existsSync } from 'node:fs'
