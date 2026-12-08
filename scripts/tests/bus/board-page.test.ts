@@ -26,7 +26,7 @@ import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page
 import { BUS_VERSION } from '../../core/bus-version.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { BOARD_STALE_TICKS, defaultBusPath, HEARTBEATS, lastBoardBeat, openBoardBeatWriter, recordBoardBeat } from '../../core/db.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, PR_CLOSED, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
 import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
 import { nodeProcess } from '../../core/node.js'
 import { witnessFieldsBackfillOf } from '../../intake/witness-fields-backfill.js'
@@ -528,6 +528,23 @@ describe('board.html', () => {
     expect(html).toContain('<section class="oh bevel lg" role="region" aria-label="ledger">')
     expect(html.indexOf('class="bus-panel')).toBeLessThan(html.indexOf('class="oh bevel lg"'))
     expect(html).toContain('<details data-tree="ledger-900" open>')
+  })
+
+  it('the LEDGER stays under BUS with 0 cards closed on an owner day no card has ended yet', () => {
+    const html = pageText(seededBus([
+      { ts: minutesAgo(3), type: WINDOW_HEARTBEAT, card: null, payload: JSON.stringify({ session: 'w', spent: 5_000, model: 'opus' }) },
+    ]))
+    expect(html).toContain('<section class="oh bevel lg" role="region" aria-label="ledger">')
+    expect(html).toContain('today · <b>0</b> cards closed')
+  })
+
+  it('a card whose pull request the owner merged today draws its LEDGER row', () => {
+    const html = pageText(seededBus([
+      { ts: minutesAgo(30), type: CARD_STARTED, card: 901, payload: '{}' },
+      { ts: minutesAgo(5), type: PR_CLOSED, card: 901, payload: JSON.stringify({ pr: 9010, merged: true }) },
+    ]))
+    expect(html).toContain('today · <b>1</b> cards closed')
+    expect(html).toContain('<details data-tree="ledger-901" open>')
   })
 
   it('an eddies tile has no bar while the bus holds no context or spent for it', () => {
