@@ -833,5 +833,10 @@
     "target": ".claude/skills/daemon/SKILL.md",
     "sha256": "20c2974a8c6d2866094d8413c999314ba9217ead9c7fce0c8128ecdfba6b83bd",
     "date": "2026-11-23"
+  },
+  {
+    "target": "scripts/construct/browser-lab.mjs",
+    "sha256": "22b6e399cafa312d5e7f39938683a49c61cffa77c2ea7e8889ef27f5be8cc1ec",
+    "date": "2026-12-08"
   }
 ]
