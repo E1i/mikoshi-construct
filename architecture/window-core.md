@@ -49,8 +49,8 @@ The window's first line to the person, while it reads the handoff, names where t
 
 ## Procedures
 
-Read only the lines a pointer names (Read with offset and limit), never the whole of window.md. The start reading of
-the cards is `pnpm board --json --live`, never the whole `pnpm board --json`.
+Read only the lines a pointer names (Read with offset and limit), never the whole of window.md. The start reads only
+the handoff; cards on demand, by `pnpm board --json --live`, never the whole `pnpm board --json`.
 
 - тупик карты — сначала навык window-recipes
 - Before a question about the state of work, or while any Ghost is running, read [window.md § Status and the board, lines 5–35](window.md#status-and-the-board).

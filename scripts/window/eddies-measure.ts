@@ -136,15 +136,19 @@ export function sessionGauges(home: string, root: string, session: string): Sess
   }
 }
 
+export function contextOfCounters(counters: Counters | null): number | null {
+  return counters === null ? null : counters.input + counters.cache_write + counters.cache_read
+}
+
 function cardLineOf(config: Record<string, unknown>, env: NodeJS.ProcessEnv) {
   return env[CARD_VARIABLE] ? cardLineOfConfig(config, env[CARD_SIZE_VARIABLE]) : null
 }
 
-function limitsOf(root: string, env: NodeJS.ProcessEnv): { contextWarn: Reading<number>, contextWarnSource: Reading<string>, spendWarn: Reading<number> } {
+function limitsOf(root: string, env: NodeJS.ProcessEnv, windowStart: number | null = null): { contextWarn: Reading<number>, contextWarnSource: Reading<string>, spendWarn: Reading<number> } {
   const config = eddiesConfigIn(root)
   if (config === null)
     return { contextWarn: UNKNOWN, contextWarnSource: UNKNOWN, spendWarn: UNKNOWN }
-  const { contextWarn, contextWarnKey, spendWarn } = contextLimitsOf(config, cardLineOf(config, env), env)
+  const { contextWarn, contextWarnKey, spendWarn } = contextLimitsOf(config, cardLineOf(config, env), env, windowStart)
   return { contextWarn, contextWarnSource: contextWarnKey === UNKNOWN ? UNKNOWN : `${EDDIES_CONFIG_FILE} ${contextWarnKey}`, spendWarn }
 }
 
@@ -197,6 +201,7 @@ export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env:
     budgetWarned,
     spent: attempt(() => measuredSpent(root, transcript)),
     ...limits,
+    ...limitsOf(root, env, contextOfCounters(counters.start)),
     cards: bus === UNKNOWN ? UNKNOWN : bus.cards,
     busEvents: bus === UNKNOWN ? UNKNOWN : bus.busEvents,
   }
