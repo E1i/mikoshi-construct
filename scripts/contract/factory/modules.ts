@@ -371,11 +371,30 @@ const SESSION_PARTS: readonly DrawnPart[] = [
   { id: 'continuation', owns: [CONTINUATION], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+function workerAbove(folder: string, workers: readonly string[], below: readonly string[] = []): readonly DrawnPart[] {
+  const entries = within(factory(folder), ...workers)
+  return [
+    { id: 'node', owns: [tree(folder), ...below, ...carving(...entries)], contract: OWNS_ARE_THE_CONTRACT },
+    { id: 'worker', owns: entries, contract: OWNS_ARE_THE_CONTRACT },
+  ]
+}
+
+export const NODE_MODULES_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  'node-answer': workerAbove('nodes/answer', ['answer-worker.ts'], [factory('ports/card-tree.ts')]),
+  'node-close': workerAbove('nodes/close', ['close-worker.ts']),
+  'node-merge': workerAbove('nodes/merge', ['merge-worker.ts']),
+  'node-restart': workerAbove('nodes/restart', ['restart-worker.ts']),
+  'node-review': workerAbove('nodes/review', ['review-worker.ts', 'review-planner-worker.ts']),
+  'node-update': workerAbove('nodes/update', ['update-worker.ts']),
+  'node-witness': workerAbove('nodes/witness', ['witness-worker.ts']),
+}
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
   'session': SESSION_PARTS,
+  ...NODE_MODULES_PARTS,
 }
 
 export const MODULE_PARTS: ModuleParts = partsOf(DRAWN_PARTS)

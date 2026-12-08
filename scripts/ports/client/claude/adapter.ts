@@ -783,3 +783,8 @@ function readingOf(place: SessionPlace): SessionReading {
 export function rawUsageIn(stdoutPath: string): unknown | null {
   return resultLineOf(rawEntriesOf(textOf(stdoutPath) ?? ''))?.usage ?? null
 }
+
+export function resultTextIn(stdoutPath: string): string | null {
+  const text = resultLineOf(rawEntriesOf(textOf(stdoutPath) ?? ''))?.result
+  return typeof text === 'string' ? text : null
+}
