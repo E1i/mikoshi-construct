@@ -25,6 +25,8 @@ const TOOL_OUTPUT_NAMING_HOST_FAULTS = {
 
 const PLAIN_COMPLETION = { type: 'result', subtype: 'success', is_error: false, result: 'tests stayed red after two rounds', num_turns: 4 }
 
+const COMPLETED_RESULT_NAMING_A_HOST_FAULT = { type: 'result', subtype: 'success', is_error: false, result: 'git push failed: Could not resolve host: github.com', num_turns: 6 }
+
 const NETWORK_FAILED_RESULT = { type: 'result', subtype: 'success', is_error: true, result: 'API Error: Connection refused while reaching the model', num_turns: 2 }
 
 function sessionFiles(report: string | null, stderr: string | null): { reportPath: string, stderrPath: string } {
@@ -51,8 +53,14 @@ const RECORDED_FALL: Fall[] = [{ card: CARD, kind: 'ladder-not-done', session: S
 describe('the ladder fall reads the final result and stderr, never the whole stream', () => {
   it('a host fault named only inside a tool output of the session does not suppress the card fall', () => {
     const files = sessionFiles(streamOf([TOOL_OUTPUT_NAMING_HOST_FAULTS, PLAIN_COMPLETION]), '')
-    expect(sessionEndingOf(claudeClient, files)).toEqual({ result: '', stderr: '' })
+    expect(sessionEndingOf(claudeClient, files)).toEqual({ result: PLAIN_COMPLETION.result, stderr: '' })
     expect(judge(files)).toEqual({ fell: true, falls: RECORDED_FALL })
+  })
+
+  it('a completed result naming a host fault skips recordFall', () => {
+    const files = sessionFiles(streamOf([TOOL_OUTPUT_NAMING_HOST_FAULTS, COMPLETED_RESULT_NAMING_A_HOST_FAULT]), '')
+    expect(sessionEndingOf(claudeClient, files).result).toBe(COMPLETED_RESULT_NAMING_A_HOST_FAULT.result)
+    expect(judge(files)).toEqual({ fell: false, falls: [] })
   })
 
   it('a host fault in the final result skips recordFall', () => {

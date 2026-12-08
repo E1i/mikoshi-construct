@@ -1,6 +1,7 @@
 import type { ClientAdapter } from '../ports/client/contract.js'
 import { readFileSync } from 'node:fs'
 import { hostFaultInText } from '../ports/host-fault.js'
+import { streamReading } from '../ports/session.js'
 
 const LADDER_STOPS_THAT_ARE_NOT_FALLS = new Set(['done', 'base moved'])
 
@@ -22,9 +23,28 @@ function stderrTextOf(stderrPath: string): string {
   }
 }
 
+function resultEntryOf(line: string): { type?: unknown, result?: unknown } | null {
+  try {
+    const entry: unknown = JSON.parse(line)
+    return entry !== null && typeof entry === 'object' ? entry as { type?: unknown, result?: unknown } : null
+  }
+  catch {
+    return null
+  }
+}
+
+function resultEntryTextOf(reportPath: string): string {
+  const entries = readFileSync(reportPath, 'utf8').split('\n').map(resultEntryOf)
+  const result = entries.filter(entry => entry?.type === 'result').at(-1)
+  return typeof result?.result === 'string' ? result.result : ''
+}
+
 function finalResultOf(client: ClientAdapter, reportPath: string): string {
   try {
-    return client.reading({ session: '', cwd: '', stdoutPath: reportPath, stderrPath: null, exitCode: null }).failure ?? ''
+    const reading = streamReading(client, reportPath)
+    if (reading.end === 'missing')
+      return ''
+    return [...new Set([reading.failure ?? '', resultEntryTextOf(reportPath)])].filter(text => text !== '').join('\n')
   }
   catch {
     return ''
