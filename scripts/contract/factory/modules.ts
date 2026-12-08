@@ -512,7 +512,15 @@ const CARD_PARTS: readonly DrawnPart[] = [
   { id: 'records', owns: (MODULE_OWNS.card ?? []).filter(glob => !CARD_SCOPE.includes(glob) && !CARD_GRAMMAR.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const BUS_PRIMITIVES = core('sqlite.ts', 'bus-version.ts', 'tasks-query.ts', 'task-must-wait.ts', 'executor-holds.ts', 'identifiers.ts', 'stored.ts', 'projection-types.ts', 'entry.ts')
+
+const BUS_PARTS: readonly DrawnPart[] = [
+  { id: 'primitives', owns: BUS_PRIMITIVES, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'bus', owns: (MODULE_OWNS.bus ?? []).filter(glob => !BUS_PRIMITIVES.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  'bus': BUS_PARTS,
   'card': CARD_PARTS,
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
