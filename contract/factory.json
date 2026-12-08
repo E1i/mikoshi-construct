@@ -4896,6 +4896,46 @@
       }
     },
     "parts": {
+      "atlas": [
+        {
+          "contract": [
+            "src/atlas/**"
+          ],
+          "id": "product",
+          "owns": [
+            "src/atlas/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/atlas/**"
+          ],
+          "id": "scripts",
+          "owns": [
+            "scripts/atlas/**"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "contract": [
+            "scripts/core/stored-event.ts"
+          ],
+          "id": "stored-event",
+          "owns": [
+            "scripts/core/stored-event.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/events.ts"
+          ],
+          "id": "catalog",
+          "owns": [
+            "scripts/core/events.ts"
+          ]
+        }
+      ],
       "ladder": [
         {
           "contract": [
@@ -4986,6 +5026,64 @@
             "!scripts/ladder/watch-ledger.ts",
             "!scripts/ladder/ledger.ts",
             "!scripts/ladder/sketch.ts"
+          ]
+        }
+      ],
+      "layout": [
+        {
+          "contract": [
+            "scripts/core/built-entry.ts",
+            "scripts/core/generated-files.ts",
+            "scripts/core/factory-paths.ts",
+            "scripts/core/factory-paths-tail.ts",
+            "scripts/core/bus-path.ts",
+            "scripts/core/handoff-dir.ts",
+            "scripts/core/known-sites.ts",
+            "scripts/core/session-marks.ts",
+            "scripts/core/errors.ts"
+          ],
+          "id": "paths",
+          "owns": [
+            "scripts/core/built-entry.ts",
+            "scripts/core/generated-files.ts",
+            "scripts/core/factory-paths.ts",
+            "scripts/core/factory-paths-tail.ts",
+            "scripts/core/bus-path.ts",
+            "scripts/core/handoff-dir.ts",
+            "scripts/core/known-sites.ts",
+            "scripts/core/session-marks.ts",
+            "scripts/core/errors.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/declarations.ts",
+            "scripts/core/declared-events.ts"
+          ],
+          "id": "declarations",
+          "owns": [
+            "scripts/core/declarations.ts",
+            "scripts/core/declared-events.ts"
+          ]
+        }
+      ],
+      "model": [
+        {
+          "contract": [
+            "src/model/**"
+          ],
+          "id": "product",
+          "owns": [
+            "src/model/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/model/**"
+          ],
+          "id": "scripts",
+          "owns": [
+            "scripts/model/**"
           ]
         }
       ],

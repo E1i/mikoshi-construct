@@ -389,7 +389,34 @@ export const NODE_MODULES_PARTS: Readonly<Record<string, readonly DrawnPart[]>> 
   'node-witness': workerAbove('nodes/witness', ['witness-worker.ts']),
 }
 
+const productTree = (entry: string): string => `src/${entry}${ANY_DEPTH}`
+
+function productBelowScripts(folder: string): readonly DrawnPart[] {
+  return [
+    { id: 'product', owns: [productTree(folder)], contract: OWNS_ARE_THE_CONTRACT },
+    { id: 'scripts', owns: [tree(folder)], contract: OWNS_ARE_THE_CONTRACT },
+  ]
+}
+
+const LAYOUT_PARTS: readonly DrawnPart[] = [
+  { id: 'paths', owns: core('built-entry.ts', 'generated-files.ts', 'factory-paths.ts', 'factory-paths-tail.ts', 'bus-path.ts', 'handoff-dir.ts', 'known-sites.ts', 'session-marks.ts', 'errors.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'declarations', owns: core('declarations.ts', 'declared-events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const EVENTS_PARTS: readonly DrawnPart[] = [
+  { id: 'stored-event', owns: core('stored-event.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'catalog', owns: core('events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  atlas: productBelowScripts('atlas'),
+  layout: LAYOUT_PARTS,
+  model: productBelowScripts('model'),
+  events: EVENTS_PARTS,
+}
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  ...LEAF_A_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
