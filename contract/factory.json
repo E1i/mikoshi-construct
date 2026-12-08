@@ -5428,6 +5428,51 @@
           ]
         }
       ],
+      "rules": [
+        {
+          "contract": [
+            "scripts/policy/morse/**",
+            "scripts/morse/**"
+          ],
+          "id": "morse",
+          "owns": [
+            "scripts/policy/morse/**",
+            "scripts/morse/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/policy/shard.ts",
+            "scripts/policy/shards.ts"
+          ],
+          "id": "shards",
+          "owns": [
+            "scripts/policy/shard.ts",
+            "scripts/policy/shards.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/policy/policy.ts",
+            "scripts/policy/repeat-finding.ts",
+            "scripts/policy/round-limit-decision.ts",
+            "scripts/policy/version-branch.ts",
+            "scripts/policy/widening.ts",
+            "scripts/policy/shredder/**",
+            "scripts/core/push-policy.ts"
+          ],
+          "id": "policy",
+          "owns": [
+            "scripts/policy/policy.ts",
+            "scripts/policy/repeat-finding.ts",
+            "scripts/policy/round-limit-decision.ts",
+            "scripts/policy/version-branch.ts",
+            "scripts/policy/widening.ts",
+            "scripts/policy/shredder/**",
+            "scripts/core/push-policy.ts"
+          ]
+        }
+      ],
       "session": [
         {
           "contract": [
