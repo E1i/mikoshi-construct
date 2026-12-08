@@ -45,6 +45,12 @@ describe('the touch scope of a card is decided in scripts/policy/touch-scope.ts,
     expect(FOLLOWING_TABLE.map(row => row.kind)).not.toContain('the factory manifest')
     expect(FACTORY_MANIFEST.some(listed => followsTouches(path.relative(REPOSITORY, TOUCH_SCOPE), { ...NO_REACH, touches: [listed] }))).toBe(false)
   })
+
+  it('a concept file of the factory contract follows a touch of a factory source, like contract/factory.json, and no other touch', () => {
+    const source = GENERATED_FILES.factory.followSources![0]!
+    expect(followsTouches('contract/factory/laws.json', { ...NO_REACH, touches: [source] })).toBe(true)
+    expect(followsTouches('contract/factory/laws.json', { ...NO_REACH, touches: ['README.md'] })).toBe(false)
+  })
 })
 
 const TWIN = 'contract/factory.json'

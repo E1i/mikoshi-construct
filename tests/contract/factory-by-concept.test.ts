@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { bumpVerdict } from '../../scripts/contract/bump.js'
 import { assembleConcepts, BUCKET_MARK, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, conceptGate, generatorOf, isListOfLikeRecords, NESTED_SUFFIX, recordedConcepts, RECORDS_SUFFIX, renderAssembled, ROOT_CONCEPT, sectionOf, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
 import { GENERATED_FILES } from '../../scripts/core/generated-files.js'
 
@@ -116,6 +117,26 @@ describe('the factory contract, file by concept', () => {
     expect(stale.red).toBe(true)
     expect(stale.lines.join('\n')).toContain(`${CONCEPT_FOLDER}/extra.json is no concept`)
     expect(conceptGate(FACTORY_TEXT, {}).red).toBe(true)
+  })
+
+  it('contract:bump exits 1 on stale concept files when every other gate of it is green', () => {
+    const green = { red: false, lines: [] }
+    const gates = { lines: [], declared: 'patch' as const, required: 'patch' as const, factory: green, reportContract: green }
+
+    expect(bumpVerdict({ ...gates, concepts: conceptGate(FACTORY_TEXT, RECORDED) }).exit).toBe(0)
+    const stale = bumpVerdict({ ...gates, concepts: conceptGate(FACTORY_TEXT, { ...RECORDED, 'extra.json': '{}\n' }) })
+    expect(stale.exit).toBe(1)
+    expect(stale.report).toContain(`${CONCEPT_FOLDER}/extra.json is no concept`)
+  })
+
+  it('a nested key of an oversized section that holds a dot or a tilde stays inside its parent file and round-trips', () => {
+    const contract = { bus: { 'busVersion': 4, 'a.b': { lifts: ['answer'] }, 'c~d': { lifts: ['owner'] }, 'plain': { lifts: ['bus'] }, 'notes': 'x'.repeat(CONCEPT_FILE_LIMIT) } }
+    const files = conceptFiles(contract)
+
+    expect(Object.keys(files)).toContain('bus.plain.json')
+    expect(Object.keys(files).filter(file => file.includes('a.b') || file.includes('c~d'))).toEqual([])
+    expect(JSON.parse(files['bus.json']!)).toEqual({ 'busVersion': 4, 'a.b': { lifts: ['answer'] }, 'c~d': { lifts: ['owner'] }, 'notes': contract.bus.notes })
+    expect(assembleConcepts(files)).toEqual(contract)
   })
 
   it('every concept file follows the generator of its section in scripts/contract/factory/', () => {

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { GENERATED_FILES } from '../../core/generated-files.js'
+import { FACTORY_CONCEPT_FOLDER, GENERATED_FILES } from '../../core/generated-files.js'
 
 type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject
 interface JsonObject { [key: string]: JsonValue }
@@ -14,7 +14,7 @@ export interface ConceptLine {
 export type ConceptFiles = Readonly<Record<string, string>>
 
 export const CONCEPT_FILE_LIMIT = 20 * 1024
-export const CONCEPT_FOLDER = path.posix.join(path.posix.dirname(GENERATED_FILES.factory.path), path.posix.basename(GENERATED_FILES.factory.path, '.json'))
+export const CONCEPT_FOLDER = FACTORY_CONCEPT_FOLDER
 export const ROOT_CONCEPT = 'index'
 export const NESTED_SUFFIX = '.json'
 export const RECORDS_SUFFIX = '.jsonl'

@@ -14,7 +14,7 @@ import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { RATCHET_RECORD } from '../../contract/ratchet.js'
 import { GENERATED_FILES as REEXPORTED } from '../../core/factory-paths.js'
-import { APPEND_ONLY_LOGS, commandLine, GENERATED_FILES, GENERATED_PATHS, isRebuiltOnUpdate, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_ON_UPDATE, SHARED_APPEND_PATHS } from '../../core/generated-files.js'
+import { APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, isRebuiltOnUpdate, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_ON_UPDATE, SHARED_APPEND_PATHS } from '../../core/generated-files.js'
 import { readLayerMap, recordsOf } from '../../core/layer-map.js'
 import { orderDeclarationsAt } from '../../core/order/overlap.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
@@ -141,7 +141,7 @@ describe('the one list of generated files', () => {
   })
 
   it('the rebuild of the factory contract writes the command surface as well, and nothing else', () => {
-    expect(pathsRebuiltBy(GENERATED_FILES.factory.rebuild).sort()).toEqual([FACTORY, GENERATED_FILES.surface.path])
+    expect(pathsRebuiltBy(GENERATED_FILES.factory.rebuild).sort()).toEqual([FACTORY, `${FACTORY_CONCEPT_FOLDER}/`, GENERATED_FILES.surface.path].sort())
     expect(pathsRebuiltBy(RATCHET_FILE.rebuild)).toEqual([RATCHET_RECORD])
   })
 
@@ -160,6 +160,15 @@ describe('the one list of generated files', () => {
       expect(rebuildsOf([log])).toEqual([])
     }
     expect(isRebuiltOnUpdate(GENERATED_FILES.factory.path)).toBe(true)
+  })
+
+  it('every file in the concept folder of the factory contract is rebuilt by contract:update, and a file beside the folder is not', () => {
+    expect(FACTORY_CONCEPT_FOLDER).toBe('contract/factory')
+    expect(isRebuiltOnUpdate(`${FACTORY_CONCEPT_FOLDER}/laws.json`)).toBe(true)
+    expect(rebuildsOf([`${FACTORY_CONCEPT_FOLDER}/bus.events.jsonl`])).toEqual([GENERATED_FILES.factory.rebuild])
+    expect(isRebuiltOnUpdate(`${FACTORY_CONCEPT_FOLDER}.md`)).toBe(false)
+    expect(pathCovers(`${FACTORY_CONCEPT_FOLDER}/`, `${FACTORY_CONCEPT_FOLDER}/card.json`)).toBe(true)
+    expect(pathCovers(FACTORY, `${FACTORY}x`)).toBe(false)
   })
 
   it('two cards sharing only a generated file do not overlap', () => {

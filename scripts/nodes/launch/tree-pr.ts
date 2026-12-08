@@ -16,7 +16,7 @@ import { admittedReachOf, COMPANION_TABLE, FOLLOWING_REASON, PACKAGE_MANIFEST, p
 import { readShiftGate } from '../../../src/manifest.js'
 import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
 import { parseCompositionModel } from '../../composition/model.js'
-import { commandLine, GENERATED_FILES, pathsRebuiltBy } from '../../core/generated-files.js'
+import { commandLine, GENERATED_FILES, pathCovers, pathsRebuiltBy } from '../../core/generated-files.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { growthToAsk } from '../../policy/derived-files.js'
 import { classify, MorseRefusal } from '../../policy/morse/rules.js'
@@ -488,7 +488,7 @@ function hasChanges(git: TreePrPorts['git'], worktree: string): boolean {
 function takeTwinsFromMain(git: TreePrPorts['git'], worktree: string, rebuild: TwinRebuild | undefined): void {
   if (rebuild === undefined)
     return
-  const twins = conflictedFiles(git, worktree).filter(file => FACTORY_TWIN_PATHS.includes(file))
+  const twins = conflictedFiles(git, worktree).filter(file => FACTORY_TWIN_PATHS.some(twin => pathCovers(twin, file)))
   if (twins.length > 0)
     git(worktree, ['checkout', MERGE_HEAD, '--', ...twins])
 }

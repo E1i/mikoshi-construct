@@ -158,6 +158,20 @@ export const REBUILD_COMMANDS: readonly (readonly string[])[] = [
   RATCHET_FILE.rebuild,
 ]
 
+export const FACTORY_CONCEPT_FOLDER = path.posix.join(path.posix.dirname(GENERATED_FILES.factory.path), path.posix.basename(GENERATED_FILES.factory.path, DECLARATION_SUFFIX))
+
+export const REBUILT_FOLDERS: readonly { path: string, rebuild: readonly string[] }[] = [
+  { path: `${FACTORY_CONCEPT_FOLDER}/`, rebuild: GENERATED_FILES.factory.rebuild },
+]
+
+const REBUILT_PATHSPECS = [...REBUILT_ON_UPDATE, ...REBUILT_FOLDERS]
+
+export const REBUILT_FOLDER_PATHS: readonly string[] = REBUILT_FOLDERS.map(row => row.path)
+
+export function pathCovers(spec: string, file: string): boolean {
+  return spec.endsWith('/') ? file.startsWith(spec) : file === spec
+}
+
 export const APPEND_ONLY_LOGS: readonly string[] = ['scripts/ci/sandbox-failing.jsonl']
 
 export const SHARED_APPEND_PATHS: readonly string[] = [...REBUILT_ON_UPDATE.map(row => row.path), ...APPEND_ONLY_LOGS]
@@ -173,14 +187,14 @@ export function commandLine(args: readonly string[]): string {
 }
 
 export function isRebuiltOnUpdate(file: string): boolean {
-  return REBUILT_ON_UPDATE.some(row => row.path === file)
+  return REBUILT_PATHSPECS.some(row => pathCovers(row.path, file))
 }
 
 export function pathsRebuiltBy(rebuild: readonly string[]): string[] {
-  return REBUILT_ON_UPDATE.filter(row => commandLine(row.rebuild) === commandLine(rebuild)).map(row => row.path)
+  return REBUILT_PATHSPECS.filter(row => commandLine(row.rebuild) === commandLine(rebuild)).map(row => row.path)
 }
 
 export function rebuildsOf(files: readonly string[]): (readonly string[])[] {
-  const selected = REBUILT_ON_UPDATE.filter(row => files.includes(row.path)).map(row => row.rebuild)
+  const selected = REBUILT_PATHSPECS.filter(row => files.some(file => pathCovers(row.path, file))).map(row => row.rebuild)
   return [...new Map(selected.map(rebuild => [commandLine(rebuild), rebuild])).values()]
 }

@@ -1,5 +1,6 @@
 import type { DerivedReading, DerivedRegistry, DerivedVerdict } from './derived-files.js'
 import { FACTORY_FOLDERS, FACTORY_NAMED, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
+import { FACTORY_CONCEPT_FOLDER } from '../core/generated-files.js'
 import { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, isDerived, judgeDerived, removesEntriesOnly, unallowedGrowth } from './derived-files.js'
 
 export type { DerivedReading, GrownDerived, RefusedDerived } from './derived-files.js'
@@ -368,6 +369,7 @@ export const FOLLOWING_TABLE: readonly FollowingRow[] = [
   { kind: 'the card\'s changeset', follows: (file, reach) => CHANGESET_FILE.test(file) && reach.added.has(file) },
   { kind: 'the command surface', follows: generatedFrom(GENERATED_FILES.surface.path, GENERATED_FILES.surface.followSources) },
   { kind: 'the factory contract', follows: generatedFrom(GENERATED_FILES.factory.path, GENERATED_FILES.factory.followSources) },
+  { kind: 'a concept file of the factory contract', follows: (file, reach) => file.startsWith(`${FACTORY_CONCEPT_FOLDER}/`) && reachesAny(reach.touches, GENERATED_FILES.factory.followSources) },
   { kind: 'the add population', follows: generatedFrom(GENERATED_FILES.addPopulation.path, GENERATED_FILES.addPopulation.followSources) },
   { kind: 'the self-hosting drift list', follows: generatedFrom(GENERATED_FILES.selfHostingDrift.path, GENERATED_FILES.selfHostingDrift.followSources) },
   { kind: 'a root self-hosting copy', follows: (file, reach) => reach.touches.some((touch) => {

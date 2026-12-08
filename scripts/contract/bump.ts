@@ -193,14 +193,34 @@ function run(root: string): number {
   const factory = factoryGate(tag, recordAt(root, tag, FACTORY_FILE), JSON.parse(factoryText) as unknown)
   const concepts = conceptGate(factoryText, recordedConcepts(root))
   const reportContract = reportGate(tag, base.reading, head)
+  const verdict = bumpVerdict({ lines, declared, required, factory, concepts, reportContract })
+  if (verdict.exit !== 0) {
+    console.error(verdict.report)
+    return verdict.exit
+  }
+  console.warn(verdict.report)
+  return 0
+}
+
+export interface Gate {
+  red: boolean
+  lines: string[]
+}
+
+export interface BumpGates {
+  lines: string[]
+  declared: BumpLevel
+  required: BumpLevel
+  factory: Gate
+  concepts: Gate
+  reportContract: Gate
+}
+
+export function bumpVerdict(gates: BumpGates): { exit: number, report: string } {
+  const { lines, declared, required, factory, concepts, reportContract } = gates
   const weaker = isWeaker(declared, required)
   const report = [...lines, ...(weaker ? [`declared ${declared} is weaker than required ${required}: add a changeset of level ${required} for mikoshi-construct`] : []), ...factory.lines, ...concepts.lines, ...reportContract.lines].join('\n')
-  if (weaker || factory.red || concepts.red || reportContract.red) {
-    console.error(report)
-    return 1
-  }
-  console.warn(report)
-  return 0
+  return { exit: weaker || factory.red || concepts.red || reportContract.red ? 1 : 0, report }
 }
 
 function main(): number {
