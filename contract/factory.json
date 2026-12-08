@@ -4940,6 +4940,82 @@
           ]
         }
       ],
+      "bus": [
+        {
+          "contract": [
+            "scripts/core/sqlite.ts",
+            "scripts/core/bus-version.ts",
+            "scripts/core/tasks-query.ts",
+            "scripts/core/task-must-wait.ts",
+            "scripts/core/executor-holds.ts",
+            "scripts/core/identifiers.ts",
+            "scripts/core/stored.ts",
+            "scripts/core/projection-types.ts",
+            "scripts/core/entry.ts"
+          ],
+          "id": "primitives",
+          "owns": [
+            "scripts/core/sqlite.ts",
+            "scripts/core/bus-version.ts",
+            "scripts/core/tasks-query.ts",
+            "scripts/core/task-must-wait.ts",
+            "scripts/core/executor-holds.ts",
+            "scripts/core/identifiers.ts",
+            "scripts/core/stored.ts",
+            "scripts/core/projection-types.ts",
+            "scripts/core/entry.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/db.ts",
+            "scripts/core/queue.ts",
+            "scripts/core/dependency-wait.ts",
+            "scripts/core/lease.ts",
+            "scripts/core/handover.ts",
+            "scripts/core/node.ts",
+            "scripts/core/bus-readings.ts",
+            "scripts/core/reducer.ts",
+            "scripts/core/every.ts",
+            "scripts/core/watermark.ts",
+            "scripts/core/events-query.ts",
+            "scripts/core/observations.ts",
+            "scripts/core/projection-writes.ts",
+            "scripts/core/projection-writes.known.json",
+            "scripts/core/rejection.ts",
+            "scripts/core/bus-adapter.ts",
+            "scripts/core/legacy-history.ts",
+            "scripts/core/bus-history.ts",
+            "scripts/core/archive.ts",
+            "scripts/ports/bus-read.ts",
+            "scripts/ports/worktree-home.ts"
+          ],
+          "id": "bus",
+          "owns": [
+            "scripts/core/db.ts",
+            "scripts/core/queue.ts",
+            "scripts/core/dependency-wait.ts",
+            "scripts/core/lease.ts",
+            "scripts/core/handover.ts",
+            "scripts/core/node.ts",
+            "scripts/core/bus-readings.ts",
+            "scripts/core/reducer.ts",
+            "scripts/core/every.ts",
+            "scripts/core/watermark.ts",
+            "scripts/core/events-query.ts",
+            "scripts/core/observations.ts",
+            "scripts/core/projection-writes.ts",
+            "scripts/core/projection-writes.known.json",
+            "scripts/core/rejection.ts",
+            "scripts/core/bus-adapter.ts",
+            "scripts/core/legacy-history.ts",
+            "scripts/core/bus-history.ts",
+            "scripts/core/archive.ts",
+            "scripts/ports/bus-read.ts",
+            "scripts/ports/worktree-home.ts"
+          ]
+        }
+      ],
       "card": [
         {
           "contract": [
