@@ -35,6 +35,8 @@ const SECOND_PARENT = 'HEAD^2'
 const GATED_MODULE = 'bus'
 const GATE_TREES = [...SOURCE_TREES, 'tests']
 const TEST_FILE = /\.test\.m?ts$/
+const ONE_FILE = 1
+const LEAST_PARTS = 2
 
 export type SpecReader = (tree: string) => ModuleGraphSpec
 
@@ -54,6 +56,8 @@ export interface MoveSources extends BaseSources {
 export const LAW_GAP_PREFIX = 'law-gaps:'
 
 export const GATE_PREFIX = 'gate:'
+
+export const PARTS_UNDECLARED_KEY = 'parts-undeclared'
 
 export const RATCHET_RECORD = 'contract/ratchet.json'
 
@@ -79,6 +83,19 @@ export function bigFileNumbers(root: string, threshold: number): RatchetNumbers 
 
 export function lawGapNumbers(cells: LawCells = LAW_CELLS): RatchetNumbers {
   return Object.fromEntries(gapRows(cells).map(({ law, node }) => [`${LAW_GAP_PREFIX}${law}:${node}`, 1]))
+}
+
+function filesPerModule(root: string, spec: ModuleGraphSpec): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const holder of sourceFiles(root, SOURCE_TREES.filter(tree => existsSync(path.join(root, tree)))).flatMap(file => ownerOf(spec, file)))
+    counts.set(holder, (counts.get(holder) ?? 0) + 1)
+  return counts
+}
+
+export function partsUndeclaredNumbers(root: string, spec: ModuleGraphSpec = MODULE_GRAPH): RatchetNumbers {
+  const files = filesPerModule(root, spec)
+  const undeclared = Object.keys(spec.modules).filter(module => (files.get(module) ?? 0) > ONE_FILE && (spec.parts?.[module]?.length ?? 0) < LEAST_PARTS)
+  return { [PARTS_UNDECLARED_KEY]: undeclared.length }
 }
 
 function importersOf(root: string, files: readonly string[], code: readonly string[]): Map<string, string[]> {
@@ -149,7 +166,7 @@ export function gateNumbers(root: string, spec: ModuleGraphSpec = MODULE_GRAPH, 
 }
 
 export function generateNumbers(root: string, threshold: number): RatchetNumbers {
-  return { [THRESHOLD_KEY]: threshold, [LINE_SCOPE_KEY]: 1, ...overlapNumbers(overlapsSection(findSites(root))), ...bigFileNumbers(root, threshold), ...lawGapNumbers(), ...boundaryNumbers(boundaryReport(root).violations), ...gateNumbers(root) }
+  return { [THRESHOLD_KEY]: threshold, [LINE_SCOPE_KEY]: 1, ...overlapNumbers(overlapsSection(findSites(root))), ...bigFileNumbers(root, threshold), ...lawGapNumbers(), ...partsUndeclaredNumbers(root), ...boundaryNumbers(boundaryReport(root).violations), ...gateNumbers(root) }
 }
 
 function beyondMoved(moved: number, growth: number): string {
