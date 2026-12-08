@@ -5,7 +5,6 @@ import type { ClientAdapter } from '../ports/client/contract.js'
 import type { SpawnSessionParams } from '../ports/session.js'
 import type { StepExpect } from './expect-sample.js'
 import type { Expect } from './expect.js'
-import type { SessionEnding } from './ladder-fall.js'
 import type { MatrixLookup } from './matrix.js'
 import type { Sketch } from './sketch.js'
 import { spawn } from 'node:child_process'
@@ -24,7 +23,7 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { writeAgreedText } from './agreed.js'
 import { tiedArgsSha256 } from './args-chain.js'
 import { runInstall } from './install.js'
-import { ladderStopIsCardFall } from './ladder-fall.js'
+import { recordLadderStop } from './ladder-fall.js'
 import { carryLedgerLines, ladderRunMark, ledgerPathOf, NO_LADDER_RUN, readLadderOutcome, runSourceOf } from './ledger.js'
 import { lookupMatrixRow } from './matrix.js'
 import { approvalCarryEvent, regeneratedCheckFailedOutcome, regeneratedCheckFailures } from './regenerated.js'
@@ -76,39 +75,6 @@ export function sessionParams(client: ClientAdapter, task: PreparedTask): SpawnS
     stderrPath: task.stderrPath,
     env: sessionEnv(client, process.env, task.card.id),
   }
-}
-
-function stderrTextOf(stderrPath: string): string {
-  try {
-    return readFileSync(stderrPath, 'utf8')
-  }
-  catch {
-    return ''
-  }
-}
-
-function finalResultOf(client: ClientAdapter, reportPath: string): string {
-  try {
-    return client.reading({ session: '', cwd: '', stdoutPath: reportPath, stderrPath: null, exitCode: null }).failure ?? ''
-  }
-  catch {
-    return ''
-  }
-}
-
-export type FallSessionPaths = Pick<PreparedTask, 'reportPath' | 'stderrPath'>
-
-export function sessionEndingOf(client: ClientAdapter, task: FallSessionPaths): SessionEnding {
-  return { result: finalResultOf(client, task.reportPath), stderr: stderrTextOf(task.stderrPath) }
-}
-
-export type FallRecorder = (card: number, kind: FallKind, session: string) => void
-
-export function recordLadderStop(client: ClientAdapter, task: FallSessionPaths & { card: { id: number }, sessionId: string }, status: string, record: FallRecorder): boolean {
-  const fell = ladderStopIsCardFall(status, sessionEndingOf(client, task))
-  if (fell)
-    record(task.card.id, 'ladder-not-done', task.sessionId)
-  return fell
 }
 
 export const FALL_ACTOR_PREFIX = 'worker:ladder:'

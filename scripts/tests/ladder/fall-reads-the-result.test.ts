@@ -1,14 +1,13 @@
-import type { FallKind } from '../../ladder/supervise.js'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { recordLadderStop, sessionEndingOf } from '../../ladder/supervise.js'
+import { recordLadderStop, sessionEndingOf } from '../../ladder/ladder-fall.js'
 import { claudeClient } from '../client/claude-client.js'
 
 interface Fall {
   card: number
-  kind: FallKind
+  kind: 'ladder-not-done'
   session: string
 }
 
