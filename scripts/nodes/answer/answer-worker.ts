@@ -39,6 +39,7 @@ import { loadedCodeSha } from '../../ports/git.js'
 import { realIsolationReader } from '../../ports/isolation.js'
 import { clientCwdsOf } from '../../ports/process-table.js'
 import { promptsDirOf } from '../../ports/prompt-store.js'
+import { liveSessionIn } from '../../ports/session-liveness.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { launchDirOf, restoreReport, savedReportOf, treeHoldsACommit, treePrOfThisBuild, treePrPublisher } from '../../ports/tree-publish.js'
@@ -47,7 +48,7 @@ import { stampLogOutput } from '../../supervisor/stamp.js'
 import { answerCandidates } from './answer-candidates.js'
 import { AnswerExecutor } from './answer-executor.js'
 import { answerSourceOf } from './answer-source.js'
-import { claudeAnswerer, liveSessionIn, PREFIX, realAnswererTools } from './answerer.js'
+import { claudeAnswerer, PREFIX, realAnswererTools } from './answerer.js'
 
 const ANSWERS_DIR = path.join(defaultBusDir(), 'answers')
 

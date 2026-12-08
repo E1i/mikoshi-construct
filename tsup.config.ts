@@ -31,6 +31,7 @@ const ROOT_FILES_ONLY = '!*/**'
 const NESTED_FILES_ONLY = '!*'
 const PACK_IGNORE = '.npmignore'
 const BUILT_MODULE = '.js'
+export const LOADED_ONLY_AT_RUNTIME = ['node-pty']
 
 function packageScripts(): Record<string, string> {
   return (JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }).scripts
@@ -164,6 +165,7 @@ export function checkoutBuild(outDir: string = OUT_DIR): Options {
 export const productBuild = {
   ...shared,
   entry: ['src/cli.ts'],
+  external: LOADED_ONLY_AT_RUNTIME,
   clean: [ROOT_FILES_ONLY],
 } satisfies Options
 

@@ -1851,9 +1851,9 @@
     "live-session": {
       "axis": "architecture",
       "lore": null,
-      "owner": "scripts/supervisor/liveness-judge.ts",
+      "owner": "scripts/ports/session-liveness.ts",
       "ownerExists": true,
-      "ownerExport": "LivenessJudge",
+      "ownerExport": "liveSessionIn",
       "status": "proposed",
       "title": "whether a client session is alive in a tree"
     },
@@ -2290,7 +2290,9 @@
         "directory": false,
         "namedIn": [
           "scripts/cli/board-page.ts",
-          "scripts/window/board.ts"
+          "scripts/window/board.ts",
+          "src/commands/board/index.ts",
+          "src/commands/board/server.ts"
         ],
         "owner": "scripts/window/board.ts",
         "source": "owner",
@@ -2436,6 +2438,7 @@
           "scripts/window/window-subagents.ts",
           "scripts/window/window.ts",
           "src/commands/attach/beside.ts",
+          "src/commands/board/index.ts",
           "src/commands/cost/index.ts",
           "src/commands/cost/ledger.ts",
           "src/commands/doctor/factory.ts",
@@ -4352,6 +4355,7 @@
         "concepts": [
           "ci-reading",
           "git",
+          "live-session",
           "process-table"
         ],
         "contract": [
@@ -4381,6 +4385,7 @@
           "scripts/ports/meter.ts",
           "scripts/ports/process-table.ts",
           "scripts/ports/review-planner.ts",
+          "scripts/ports/session-liveness.ts",
           "scripts/ports/session.ts",
           "scripts/ports/snapshot.ts",
           "scripts/ports/tree-publish.ts",
@@ -4709,7 +4714,6 @@
       "session": {
         "concepts": [
           "handoff-status",
-          "live-session",
           "pid-liveness"
         ],
         "contract": [
@@ -5396,9 +5400,7 @@
     "nodesVersion": 7
   },
   "overlaps": {
-    "answer-duties": {
-      "scripts/nodes/answer/answerer.ts": 1
-    },
+    "answer-duties": {},
     "bus-read": {
       "scripts/core/bus-readings.ts": 3,
       "scripts/core/card-automaton.ts": 3,
@@ -5439,12 +5441,7 @@
     "git": {},
     "handoff-status": {},
     "layers": {},
-    "live-session": {
-      "scripts/core/machine-sessions.ts": 1,
-      "scripts/ladder/watch-process.ts": 1,
-      "scripts/nodes/answer/answerer.ts": 1,
-      "scripts/ports/worktree.ts": 1
-    },
+    "live-session": {},
     "owner-commands": {},
     "owner-decisions": {
       "scripts/core/bus-path.ts": 1,
@@ -5775,6 +5772,17 @@
           "inLiveView",
           "isLive"
         ],
+        "types": {}
+      },
+      "src/commands/board/server.ts": {
+        "constants": [
+          "SHELL_PATH",
+          "TERMINAL_PROTOCOL",
+          "TOKEN_PARAMETER",
+          "XTERM_ROUTES"
+        ],
+        "functions": {},
+        "reexports": [],
         "types": {}
       },
       "src/commands/ci/state.ts": {
@@ -7142,6 +7150,24 @@
         "technologyWords": [],
         "types": {}
       },
+      "scripts/ports/session-liveness.ts": {
+        "constants": [],
+        "functions": {
+          "isSessionAlive": "(client: SessionMarker, sessionId: string, rows: readonly ProcessRow[]): boolean",
+          "liveSessionHolds": "(tree: string, cwds: () => ProcessCwds): boolean",
+          "liveSessionIn": "<Card extends SessionTree>(card: Card, cwds: () => ProcessCwds): string | null",
+          "sessionLiveness": "(exists: ProcessExists): <Session extends SessionGroup>(session: Session) => boolean"
+        },
+        "language": "factory",
+        "reexports": [],
+        "technologyWords": [],
+        "types": {
+          "ProcessExists": "type ProcessExists = (pid: number) => boolean",
+          "SessionGroup": "interface SessionGroup { pid: number; pgid?: number; }",
+          "SessionMarker": "type SessionMarker = Pick<ClientProcesses, 'sessionMarker'>",
+          "SessionTree": "interface SessionTree { worktree: string; }"
+        }
+      },
       "scripts/ports/session.ts": {
         "constants": [
           "CARD_SIZE_VARIABLE",
@@ -7386,7 +7412,6 @@
           "gitIn": "(cwd: string, args: string[]): string",
           "gitInAsync": "(cwd, args)",
           "lastLine": "(output: string): string",
-          "liveSessionHolds": "(tree: string, cwds: () => ProcessCwds): boolean",
           "parkTree": "(git: GitRun, repo: string, tree: string, capacity: number): string | null",
           "pnpmInstall": "(cwd: string, args: string[]): void",
           "realShell": "(command: string, cwd: string): ShellResult",

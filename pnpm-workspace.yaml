@@ -18,6 +18,7 @@ overrides:
 
 allowBuilds:
   esbuild: true
+  node-pty: false
 
 auditConfig:
   ignoreGhsas:

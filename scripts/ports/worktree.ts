@@ -1,4 +1,3 @@
-import type { ProcessCwds } from './client/contract.js'
 import type { GitRunner } from './git.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -130,14 +129,6 @@ export function freeTreeHome(tree: string): string {
 
 function realOrAsWritten(where: string): string {
   return existsSync(where) ? realpathSync(where) : where
-}
-
-export function liveSessionHolds(tree: string, cwds: () => ProcessCwds): boolean {
-  const read = cwds()
-  if (read.kind === 'unreadable')
-    return true
-  const real = realOrAsWritten(tree)
-  return read.cwds.some(cwd => cwd === real || cwd.startsWith(`${real}${path.sep}`))
 }
 
 function freeTreesIn(git: GitRun, repo: string, home: string): string[] {
