@@ -29,6 +29,7 @@ import { drainLines, drainsAt } from './drain.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
 import { healAt, healLines } from './heal.js'
 import { ladderItems, prItems } from './items.js'
+import { browserFor, openBrowser } from './opener.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
 import { OwnerShells } from './pty.js'
 import { screenLines } from './screens.js'
@@ -244,6 +245,10 @@ export function printLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { statu
   ui.line(words.openPage(opening.server.pageUrl))
   if (opening.status === 'started')
     ui.line(words.shellIn(folder, words.ptyInstall))
+}
+
+export function showLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, env: NodeJS.ProcessEnv, open: (pageUrl: string) => BrowserOpening = openBrowser): void {
+  printLiveBoard(ui, opening, browserFor(env, opening.server.pageUrl, open))
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {

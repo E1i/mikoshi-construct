@@ -12,6 +12,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
 import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus, remoteUrlOf, repoSlugOfUrl } from '../core/bus-path.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
 import { ghostProtocolWord, MODE_FLAG, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
@@ -305,6 +306,7 @@ export async function holdWhileSupervised(parts: HoldParts): Promise<BgResult> {
 
 export const BOARD_SERVER_PROGRAM = ['/usr/bin/env', 'construct', 'board'] as const
 export const BOARD_SERVER_RAISED_MS = RAISED_WITHIN_S * 1000
+export const BOARD_SERVER_RECHECK_MS = 60_000
 
 export interface KeptProcess {
   once: (event: 'exit', listener: (code: number | null) => void) => unknown
@@ -355,7 +357,9 @@ export class BoardServerKeeper implements KeptDaemon {
       return
     this.running = null
     if (code === 0) {
-      this.say(`${START_PREFIX}the live board server exited with code 0: a live board already answers, so it is not started again until the next start`)
+      this.say(`${START_PREFIX}the live board server exited with code 0: a live board already answers at /alive; it is started again in ${BOARD_SERVER_RECHECK_MS / 1000} s, and exits 0 again while that board answers`)
+      await this.wait(BOARD_SERVER_RECHECK_MS)
+      this.raise()
       return
     }
     this.say(`${START_PREFIX}the live board server exited (${code === null ? 'by a signal' : `code ${code}`}); it is started again in ${RAISED_WITHIN_S} s`)
@@ -375,7 +379,7 @@ export type ServerSpawner = (program: string, args: string[], options: { cwd: st
 
 export function spawnBoardServer(repository: string, env: NodeJS.ProcessEnv, spawnChild: ServerSpawner = spawn): KeptProcess {
   const [program, ...args] = BOARD_SERVER_PROGRAM
-  const child = spawnChild(program, args, { cwd: repository, env, stdio: BOARD_SERVER_STDIO })
+  const child = spawnChild(program, args, { cwd: repository, env: { ...env, [KEPT_BOARD_VARIABLE]: '1' }, stdio: BOARD_SERVER_STDIO })
   return {
     once: (_event, listener) => {
       child.once('exit', listener)

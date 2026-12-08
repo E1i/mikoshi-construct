@@ -2042,7 +2042,7 @@ a live board already answers to your token on the port recorded in
 `~/.construct-owner/board-terminal.port`, it opens that board and starts no second server;
 otherwise the server runs until you stop it with Ctrl-C. The factory's keep-alive runs the same command as a
 daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of a failed
-exit (an exit 0 means a live board already answers, so it is not started again); the daemon's output goes nowhere, so its address and token are written to no log.
+exit, and a minute after an exit 0, which means a live board already answers, so it takes over once that board stops; the daemon never opens a browser, and its output goes nowhere, so its address and token are written to no log.
 
 The server refuses with `403` any request that carries a window or card session's marks (the headers
 `construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`), and does not start in a window

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { KEPT_BOARD_VARIABLE } from '../../../src/commands/board/opener.js'
 import { agentLabel, BUS_DB_VARIABLE, LAUNCH_AGENTS } from '../../core/bus-path.js'
 import { openBus } from '../../core/db.js'
 import { machineProcesses, machineProcessesWriter } from '../../core/machine-sessions.js'
@@ -15,7 +16,7 @@ import { startDetached } from '../../supervisor/bg.js'
 import { reviewLaunch } from '../../supervisor/composition.js'
 import { renderAgent } from '../../supervisor/launchd/install.js'
 import { startTable } from '../../supervisor/recorded-worker.js'
-import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, RAISED_WITHIN_S, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, START_BIN, START_PREFIX, startAndHold, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
+import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, RAISED_WITHIN_S, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, START_BIN, START_PREFIX, startAndHold, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
 import { startBus, SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { FACTORY_START_WORD, FACTORY_STARTER_FLAG, mikoRoute } from '../../window/miko.js'
@@ -403,25 +404,29 @@ describe('the keep-alive keeps the live board server up as a daemon', () => {
     expect(board.waits).toHaveLength(1)
   })
 
-  it('a server that exits 0 because a live board already answers is not started again', async () => {
+  it('a server that exits 0 because a live board already answers is started again after the longer recheck, so it takes over once that board stops', async () => {
     const board = keptBoard()
     board.keeper.start()
     board.spawned[0]!.exit(0)
     await board.settle()
+    expect(board.waits).toEqual([BOARD_SERVER_RECHECK_MS])
+    expect(BOARD_SERVER_RECHECK_MS).toBeGreaterThan(BOARD_SERVER_RAISED_MS)
+    expect(board.spawned).toHaveLength(2)
+    expect(board.said).toEqual([`${START_PREFIX}the live board server exited with code 0: a live board already answers at /alive; it is started again in ${BOARD_SERVER_RECHECK_MS / 1000} s, and exits 0 again while that board answers`])
+    board.keeper.stop()
+    board.spawned[1]!.exit(0)
     await board.settle()
-    expect(board.spawned).toHaveLength(1)
-    expect(board.waits).toEqual([])
-    expect(board.said).toEqual([`${START_PREFIX}the live board server exited with code 0: a live board already answers, so it is not started again until the next start`])
+    expect(board.spawned).toHaveLength(2)
   })
 
-  it('spawns the server with its output sent nowhere, and reports a spawn error as an exit by a signal', () => {
-    const calls: Array<{ program: string, args: string[], stdio: string }> = []
+  it('spawns the server marked as kept, so it opens no browser, with its output sent nowhere, and reports a spawn error as an exit by a signal', () => {
+    const calls: Array<{ program: string, args: string[], stdio: string, kept: string | undefined, home: string | undefined }> = []
     const listeners = new Map<string, (code: number | null) => void>()
-    const kept = spawnBoardServer('/repo', {}, (program, args, options) => {
-      calls.push({ program, args, stdio: options.stdio })
+    const kept = spawnBoardServer('/repo', { HOME: '/home/owner' }, (program, args, options) => {
+      calls.push({ program, args, stdio: options.stdio, kept: options.env[KEPT_BOARD_VARIABLE], home: options.env.HOME })
       return { once: (event, listener) => listeners.set(event, listener), kill: () => {} }
     })
-    expect(calls).toEqual([{ program: '/usr/bin/env', args: ['construct', 'board'], stdio: 'ignore' }])
+    expect(calls).toEqual([{ program: '/usr/bin/env', args: ['construct', 'board'], stdio: 'ignore', kept: '1', home: '/home/owner' }])
     const exits: Array<number | null> = []
     kept.once('exit', code => exits.push(code))
     listeners.get('error')!(7)

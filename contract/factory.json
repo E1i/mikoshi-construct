@@ -6604,6 +6604,14 @@
           "OverheadSplit": "interface OverheadSplit { workMs: number; gatesMs: number; reviewMs: number; answerMs: number; waitMs: number; ciMs: number; pipelineMs: number; totalMs: number; }"
         }
       },
+      "src/commands/board/opener.ts": {
+        "constants": [
+          "KEPT_BOARD_VARIABLE"
+        ],
+        "functions": {},
+        "reexports": [],
+        "types": {}
+      },
       "src/commands/board/screens.ts": {
         "constants": [
           "QUEUE_STAGE: CardStage"
