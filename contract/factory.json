@@ -4896,6 +4896,131 @@
       }
     },
     "parts": {
+      "atlas": [
+        {
+          "contract": [
+            "src/atlas/**"
+          ],
+          "id": "product",
+          "owns": [
+            "src/atlas/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/atlas/**"
+          ],
+          "id": "scripts",
+          "owns": [
+            "scripts/atlas/**"
+          ]
+        }
+      ],
+      "board": [
+        {
+          "contract": [
+            "src/commands/board/**"
+          ],
+          "id": "command",
+          "owns": [
+            "src/commands/board/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/cli/board-page.ts",
+            "scripts/cli/board-page/**",
+            "scripts/cli/board-warnings.ts"
+          ],
+          "id": "page",
+          "owns": [
+            "scripts/cli/board-page.ts",
+            "scripts/cli/board-page/**",
+            "scripts/cli/board-warnings.ts"
+          ]
+        }
+      ],
+      "cost": [
+        {
+          "contract": [
+            "src/commands/cost/daemon.ts",
+            "src/commands/cost/runtime.ts"
+          ],
+          "id": "readings",
+          "owns": [
+            "src/commands/cost/daemon.ts",
+            "src/commands/cost/runtime.ts"
+          ]
+        },
+        {
+          "contract": [
+            "src/commands/cost/report.ts",
+            "src/commands/cost/index.ts"
+          ],
+          "id": "command",
+          "owns": [
+            "src/commands/cost/report.ts",
+            "src/commands/cost/index.ts"
+          ]
+        }
+      ],
+      "decisions": [
+        {
+          "contract": [
+            "scripts/owner/channel.ts",
+            "scripts/owner/say.ts"
+          ],
+          "id": "channel",
+          "owns": [
+            "scripts/owner/channel.ts",
+            "scripts/owner/say.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/inbox.ts",
+            "scripts/owner/inbox.ts"
+          ],
+          "id": "inbox",
+          "owns": [
+            "scripts/core/inbox.ts",
+            "scripts/owner/inbox.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/policy/decisions/**",
+            "scripts/policy/live-decision.ts",
+            "scripts/core/card-decisions.ts"
+          ],
+          "id": "decisions",
+          "owns": [
+            "scripts/policy/decisions/**",
+            "scripts/policy/live-decision.ts",
+            "scripts/core/card-decisions.ts"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "contract": [
+            "scripts/core/stored-event.ts"
+          ],
+          "id": "stored-event",
+          "owns": [
+            "scripts/core/stored-event.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/events.ts"
+          ],
+          "id": "catalog",
+          "owns": [
+            "scripts/core/events.ts"
+          ]
+        }
+      ],
       "ladder": [
         {
           "contract": [
@@ -4986,6 +5111,64 @@
             "!scripts/ladder/watch-ledger.ts",
             "!scripts/ladder/ledger.ts",
             "!scripts/ladder/sketch.ts"
+          ]
+        }
+      ],
+      "layout": [
+        {
+          "contract": [
+            "scripts/core/built-entry.ts",
+            "scripts/core/generated-files.ts",
+            "scripts/core/factory-paths.ts",
+            "scripts/core/factory-paths-tail.ts",
+            "scripts/core/bus-path.ts",
+            "scripts/core/handoff-dir.ts",
+            "scripts/core/known-sites.ts",
+            "scripts/core/session-marks.ts",
+            "scripts/core/errors.ts"
+          ],
+          "id": "paths",
+          "owns": [
+            "scripts/core/built-entry.ts",
+            "scripts/core/generated-files.ts",
+            "scripts/core/factory-paths.ts",
+            "scripts/core/factory-paths-tail.ts",
+            "scripts/core/bus-path.ts",
+            "scripts/core/handoff-dir.ts",
+            "scripts/core/known-sites.ts",
+            "scripts/core/session-marks.ts",
+            "scripts/core/errors.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/declarations.ts",
+            "scripts/core/declared-events.ts"
+          ],
+          "id": "declarations",
+          "owns": [
+            "scripts/core/declarations.ts",
+            "scripts/core/declared-events.ts"
+          ]
+        }
+      ],
+      "model": [
+        {
+          "contract": [
+            "src/model/**"
+          ],
+          "id": "product",
+          "owns": [
+            "src/model/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/model/**"
+          ],
+          "id": "scripts",
+          "owns": [
+            "scripts/model/**"
           ]
         }
       ],
@@ -5188,6 +5371,226 @@
           ]
         }
       ],
+      "plan": [
+        {
+          "contract": [
+            "scripts/core/order/**"
+          ],
+          "id": "order",
+          "owns": [
+            "scripts/core/order/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/window/plan-export.ts",
+            "scripts/window/plan-folds.ts",
+            "scripts/core/plan-readings.ts",
+            "scripts/cli/card-chain.ts",
+            "src/card/slice-depends.ts"
+          ],
+          "id": "plan",
+          "owns": [
+            "scripts/window/plan-export.ts",
+            "scripts/window/plan-folds.ts",
+            "scripts/core/plan-readings.ts",
+            "scripts/cli/card-chain.ts",
+            "src/card/slice-depends.ts"
+          ]
+        }
+      ],
+      "ports": [
+        {
+          "contract": [
+            "scripts/ports/git.ts",
+            "scripts/ports/disk.ts",
+            "scripts/ports/prompt-store.ts",
+            "scripts/ports/client/contract.ts",
+            "scripts/ports/client/role-policy.ts",
+            "scripts/ports/client/codex/adapter.ts",
+            "scripts/ports/host-fault.ts",
+            "scripts/ports/host-thermal.ts",
+            "scripts/ports/host/macos-thermal.ts"
+          ],
+          "id": "adapters",
+          "owns": [
+            "scripts/ports/git.ts",
+            "scripts/ports/disk.ts",
+            "scripts/ports/prompt-store.ts",
+            "scripts/ports/client/contract.ts",
+            "scripts/ports/client/role-policy.ts",
+            "scripts/ports/client/codex/adapter.ts",
+            "scripts/ports/host-fault.ts",
+            "scripts/ports/host-thermal.ts",
+            "scripts/ports/host/macos-thermal.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/ports/**",
+            "scripts/core/gh-callers.ts",
+            "scripts/core/gh-callers.known.json",
+            "scripts/core/bus-contract.ts",
+            "scripts/core/process-listing.ts",
+            "scripts/ci/required.ts",
+            "scripts/contract/contours.ts",
+            "src/client-record.ts",
+            "src/commands/ci/state.ts",
+            "src/commands/intake/command-word.ts",
+            "!scripts/ports/git.ts",
+            "!scripts/ports/disk.ts",
+            "!scripts/ports/prompt-store.ts",
+            "!scripts/ports/client/contract.ts",
+            "!scripts/ports/client/role-policy.ts",
+            "!scripts/ports/client/codex/adapter.ts",
+            "!scripts/ports/host-fault.ts",
+            "!scripts/ports/host-thermal.ts",
+            "!scripts/ports/host/macos-thermal.ts"
+          ],
+          "id": "ports",
+          "owns": [
+            "scripts/ports/**",
+            "scripts/core/gh-callers.ts",
+            "scripts/core/gh-callers.known.json",
+            "scripts/core/bus-contract.ts",
+            "scripts/core/process-listing.ts",
+            "scripts/ci/required.ts",
+            "scripts/contract/contours.ts",
+            "src/client-record.ts",
+            "src/commands/ci/state.ts",
+            "src/commands/intake/command-word.ts",
+            "!scripts/ports/git.ts",
+            "!scripts/ports/disk.ts",
+            "!scripts/ports/prompt-store.ts",
+            "!scripts/ports/client/contract.ts",
+            "!scripts/ports/client/role-policy.ts",
+            "!scripts/ports/client/codex/adapter.ts",
+            "!scripts/ports/host-fault.ts",
+            "!scripts/ports/host-thermal.ts",
+            "!scripts/ports/host/macos-thermal.ts"
+          ]
+        }
+      ],
+      "pr": [
+        {
+          "contract": [
+            "scripts/core/merge-event.ts",
+            "scripts/core/pr-folds.ts",
+            "scripts/core/pr-readings.ts",
+            "scripts/core/pr-live-verdict.ts",
+            "scripts/core/cards-nobody-holds.ts",
+            "scripts/core/pr-status.ts",
+            "scripts/core/withdrawn-status.ts",
+            "scripts/nodes/answer/answer-source.ts"
+          ],
+          "id": "readings",
+          "owns": [
+            "scripts/core/merge-event.ts",
+            "scripts/core/pr-folds.ts",
+            "scripts/core/pr-readings.ts",
+            "scripts/core/pr-live-verdict.ts",
+            "scripts/core/cards-nobody-holds.ts",
+            "scripts/core/pr-status.ts",
+            "scripts/core/withdrawn-status.ts",
+            "scripts/nodes/answer/answer-source.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/nodes/review/pr-close.ts",
+            "scripts/nodes/review/pr-reopen.ts",
+            "scripts/nodes/review/pr-rerun.ts",
+            "scripts/nodes/review/ci-rerun-runs.ts",
+            "scripts/nodes/review/record-verdict.ts",
+            "scripts/nodes/review/dry-run-record.ts",
+            "scripts/nodes/launch/tree-pr.ts"
+          ],
+          "id": "actions",
+          "owns": [
+            "scripts/nodes/review/pr-close.ts",
+            "scripts/nodes/review/pr-reopen.ts",
+            "scripts/nodes/review/pr-rerun.ts",
+            "scripts/nodes/review/ci-rerun-runs.ts",
+            "scripts/nodes/review/record-verdict.ts",
+            "scripts/nodes/review/dry-run-record.ts",
+            "scripts/nodes/launch/tree-pr.ts"
+          ]
+        }
+      ],
+      "release": [
+        {
+          "contract": [
+            "scripts/release-notes/**"
+          ],
+          "id": "notes",
+          "owns": [
+            "scripts/release-notes/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/docs/**"
+          ],
+          "id": "docs",
+          "owns": [
+            "scripts/docs/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/release/**"
+          ],
+          "id": "publish",
+          "owns": [
+            "scripts/release/**"
+          ]
+        }
+      ],
+      "rules": [
+        {
+          "contract": [
+            "scripts/policy/morse/**",
+            "scripts/morse/**"
+          ],
+          "id": "morse",
+          "owns": [
+            "scripts/policy/morse/**",
+            "scripts/morse/**"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/policy/shard.ts",
+            "scripts/policy/shards.ts"
+          ],
+          "id": "shards",
+          "owns": [
+            "scripts/policy/shard.ts",
+            "scripts/policy/shards.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/policy/policy.ts",
+            "scripts/policy/repeat-finding.ts",
+            "scripts/policy/round-limit-decision.ts",
+            "scripts/policy/version-branch.ts",
+            "scripts/policy/widening.ts",
+            "scripts/policy/shredder/**",
+            "scripts/core/push-policy.ts"
+          ],
+          "id": "policy",
+          "owns": [
+            "scripts/policy/policy.ts",
+            "scripts/policy/repeat-finding.ts",
+            "scripts/policy/round-limit-decision.ts",
+            "scripts/policy/version-branch.ts",
+            "scripts/policy/widening.ts",
+            "scripts/policy/shredder/**",
+            "scripts/core/push-policy.ts"
+          ]
+        }
+      ],
       "session": [
         {
           "contract": [
@@ -5296,6 +5699,39 @@
           "id": "continuation",
           "owns": [
             "scripts/nodes/launch/continuation.ts"
+          ]
+        }
+      ],
+      "ui": [
+        {
+          "contract": [
+            "src/ui/theme.ts",
+            "src/ui/signal.ts"
+          ],
+          "id": "style",
+          "owns": [
+            "src/ui/theme.ts",
+            "src/ui/signal.ts"
+          ]
+        },
+        {
+          "contract": [
+            "src/ui/expect-lore.ts",
+            "src/ui/lore.ts"
+          ],
+          "id": "words",
+          "owns": [
+            "src/ui/expect-lore.ts",
+            "src/ui/lore.ts"
+          ]
+        },
+        {
+          "contract": [
+            "src/ui/console.ts"
+          ],
+          "id": "console",
+          "owns": [
+            "src/ui/console.ts"
           ]
         }
       ],

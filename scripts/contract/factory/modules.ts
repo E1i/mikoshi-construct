@@ -389,7 +389,100 @@ export const NODE_MODULES_PARTS: Readonly<Record<string, readonly DrawnPart[]>> 
   'node-witness': workerAbove('nodes/witness', ['witness-worker.ts']),
 }
 
+const productTree = (entry: string): string => `src/${entry}${ANY_DEPTH}`
+
+function productBelowScripts(folder: string): readonly DrawnPart[] {
+  return [
+    { id: 'product', owns: [productTree(folder)], contract: OWNS_ARE_THE_CONTRACT },
+    { id: 'scripts', owns: [tree(folder)], contract: OWNS_ARE_THE_CONTRACT },
+  ]
+}
+
+const LAYOUT_PARTS: readonly DrawnPart[] = [
+  { id: 'paths', owns: core('built-entry.ts', 'generated-files.ts', 'factory-paths.ts', 'factory-paths-tail.ts', 'bus-path.ts', 'handoff-dir.ts', 'known-sites.ts', 'session-marks.ts', 'errors.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'declarations', owns: core('declarations.ts', 'declared-events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const EVENTS_PARTS: readonly DrawnPart[] = [
+  { id: 'stored-event', owns: core('stored-event.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'catalog', owns: core('events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  atlas: productBelowScripts('atlas'),
+  layout: LAYOUT_PARTS,
+  model: productBelowScripts('model'),
+  events: EVENTS_PARTS,
+}
+
+const DECISIONS_PARTS: readonly DrawnPart[] = [
+  { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'inbox', owns: [...core('inbox.ts'), factory('owner/inbox.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'decisions', owns: [tree('policy/decisions'), factory('policy/live-decision.ts'), ...core('card-decisions.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const RELEASE_PARTS: readonly DrawnPart[] = [
+  { id: 'notes', owns: [tree('release-notes')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'docs', owns: [tree('docs')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'publish', owns: [tree('release')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const UI_PARTS: readonly DrawnPart[] = [
+  { id: 'style', owns: within('src/ui', 'theme.ts', 'signal.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'words', owns: within('src/ui', 'expect-lore.ts', 'lore.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'console', owns: within('src/ui', 'console.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const COST_PARTS: readonly DrawnPart[] = [
+  { id: 'readings', owns: within('src/commands/cost', 'daemon.ts', 'runtime.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'command', owns: within('src/commands/cost', 'report.ts', 'index.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  decisions: DECISIONS_PARTS,
+  release: RELEASE_PARTS,
+  ui: UI_PARTS,
+  cost: COST_PARTS,
+}
+
+const BOARD_PARTS: readonly DrawnPart[] = [
+  { id: 'command', owns: [productTree('commands/board')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'page', owns: [factory('cli/board-page.ts'), tree('cli/board-page'), factory('cli/board-warnings.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PLAN_PARTS: readonly DrawnPart[] = [
+  { id: 'order', owns: [tree('core/order')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'plan', owns: [...within(factory('window'), 'plan-export.ts', 'plan-folds.ts'), factory('core/plan-readings.ts'), factory('cli/card-chain.ts'), 'src/card/slice-depends.ts'], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const BOARD_PLAN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  board: BOARD_PARTS,
+  plan: PLAN_PARTS,
+}
+
+const RULES_PARTS: readonly DrawnPart[] = [
+  { id: 'morse', owns: [tree('policy/morse'), tree('morse')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'shards', owns: within(factory('policy'), 'shard.ts', 'shards.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'policy', owns: [...within(factory('policy'), 'policy.ts', 'repeat-finding.ts', 'round-limit-decision.ts', 'version-branch.ts', 'widening.ts'), tree('policy/shredder'), ...core('push-policy.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PORTS_PARTS: readonly DrawnPart[] = [
+  { id: 'adapters', owns: PORTS_ADAPTERS, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'ports', owns: [...(MODULE_OWNS.ports ?? []), ...carving(...PORTS_ADAPTERS)], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PR_PARTS: readonly DrawnPart[] = [
+  { id: 'readings', owns: [...core('merge-event.ts', 'pr-folds.ts', 'pr-readings.ts', 'pr-live-verdict.ts', 'cards-nobody-holds.ts', 'pr-status.ts', 'withdrawn-status.ts'), factory('nodes/answer/answer-source.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'actions', owns: [...within(factory('nodes/review'), 'pr-close.ts', 'pr-reopen.ts', 'pr-rerun.ts', 'ci-rerun-runs.ts', 'record-verdict.ts', 'dry-run-record.ts'), factory('nodes/launch/tree-pr.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  ...LEAF_A_PARTS,
+  ...LEAF_B_PARTS,
+  ...BOARD_PLAN_PARTS,
+  'rules': RULES_PARTS,
+  'ports': PORTS_PARTS,
+  'pr': PR_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
