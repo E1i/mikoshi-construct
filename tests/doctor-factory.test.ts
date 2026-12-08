@@ -8,6 +8,7 @@ import { agentLabel, BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE, LAUNCH_AGENTS } from 
 import { appendEvent, openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
+import { LIVENESS_BUS } from '../src/commands/board/index.js'
 import { DOCTOR_EXIT, DOCTOR_JSON_SCHEMA_VERSION, FACTORY_ITEMS, factoryChecklist, factoryChecklistExit, factoryChecklistJson, printFactoryChecklist } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
 import { WINDOW_SILENT_MS } from '../src/commands/liveness.js'
@@ -76,7 +77,7 @@ async function readyFactory(): Promise<Factory> {
 }
 
 function check(factory: Factory): FactoryChecklist {
-  return factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs }, home: factory.home, now: NOW })
+  return factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs }, home: factory.home, now: NOW })
 }
 
 function red(checklist: FactoryChecklist): Partial<Record<FactoryItemName, string | null>> {
@@ -256,7 +257,7 @@ describe('doctor --factory says goes or does not go for every item of PARITY and
     }
     const config = scratch('construct-doctor-factory-gh-')
     writeFileSync(path.join(config, 'hosts.yml'), hosts)
-    return factoryChecklist(factory.dir, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs, GH_CONFIG_DIR: config }, home: factory.home, now: NOW })
+    return factoryChecklist(factory.dir, LIVENESS_BUS, { env: { CONSTRUCT_BUS_DB: factory.bus, [HANDOFF_DIR_VARIABLE]: factory.handoffs, GH_CONFIG_DIR: config }, home: factory.home, now: NOW })
   }
 
   function hostsYml(active: string): string {

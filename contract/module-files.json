@@ -824,6 +824,7 @@
     "scripts/tests/contract/bus-edges/card-readings-off-window.test.ts",
     "scripts/tests/contract/bus-edges/card-reads-injected-at-the-roots.test.ts",
     "scripts/tests/contract/bus-edges/contract-off-bus.test.ts",
+    "scripts/tests/contract/bus-edges/cost-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/supervisor-roots-off-db.test.ts",
     "scripts/tests/contract/bus-edges/version-smoke-on-fake.test.ts",
     "scripts/tests/contract/bus-gate-only-falls.test.ts",

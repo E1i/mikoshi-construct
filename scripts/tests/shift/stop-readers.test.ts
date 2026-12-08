@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { closedTasks, mergedTasks } from '../../../src/card/closed.js'
 import { readCheapTasks } from '../../../src/commands/cost/cheap.js'
+import { UNREAD_BUS } from '../../../tests/cost-roots.js'
 import { readHandoff } from '../../ladder/handoff.js'
 
 const CARD = { id: 7, name: 'n', kind: 'implement', milestone: 'ghosts', size: 'S', contour: 'cheap', decision: 'owner', depends: [], blocks: [], line: 'l' }
@@ -30,8 +31,8 @@ describe('the readers of ghosts.jsonl read a journal that holds stop and autopil
 
   it('gives construct cost the same window tasks', () => {
     const none = path.join(mkdtempSync(path.join(tmpdir(), 'stop-shift-')), 'none')
-    const without = readCheapTasks(none, path.join(journalDir([START, CLOSE]), 'ghosts.jsonl'))
-    const withStops = readCheapTasks(none, path.join(journalDir([AUTOPILOT, START, STOP, CLOSE]), 'ghosts.jsonl'))
+    const without = readCheapTasks(none, path.join(journalDir([START, CLOSE]), 'ghosts.jsonl'), UNREAD_BUS)
+    const withStops = readCheapTasks(none, path.join(journalDir([AUTOPILOT, START, STOP, CLOSE]), 'ghosts.jsonl'), UNREAD_BUS)
     expect(withStops).toEqual(without)
   })
 

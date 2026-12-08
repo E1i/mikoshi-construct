@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { BOARD_BUS } from '../../../src/commands/board/index.js'
 import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { cardChain } from '../../cli/card-chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
@@ -105,13 +106,13 @@ describe('a card with a merged pull request has ended, for all four readers', ()
 
     expect(board(bench).progress.stalled).toBe(false)
     expect(board(bench).blocked).toEqual([])
-    expect(readBusTasks(bench.busPath).map(task => [task.task, task.minutes])).toEqual([[String(CARD), MINUTES_TO_MERGE]])
+    expect(readBusTasks(BOARD_BUS, bench.busPath).map(task => [task.task, task.minutes])).toEqual([[String(CARD), MINUTES_TO_MERGE]])
   })
 
   it('cost counts a card from a merge whose pr.closed names no card', () => {
     const bench = mergedThroughThePr()
 
-    expect(readBusTasks(bench.busPath).map(task => [task.task, task.minutes])).toEqual([[String(CARD), MINUTES_TO_MERGE]])
+    expect(readBusTasks(BOARD_BUS, bench.busPath).map(task => [task.task, task.minutes])).toEqual([[String(CARD), MINUTES_TO_MERGE]])
   })
 
   it('the chain proves a card from a merge whose pr.closed names no card', () => {
@@ -131,7 +132,7 @@ describe('a card with a merged pull request has ended, for all four readers', ()
     observedPr(bench, 'chore/no-card')
     merge(bench, null)
 
-    expect(readBusTasks(bench.busPath)).toEqual([])
+    expect(readBusTasks(BOARD_BUS, bench.busPath)).toEqual([])
     expect(chainOf(bench)?.proof).toBeNull()
     expect(mergesLinkedOnlyThroughThePr(bench.busPath)).toEqual([])
     expect(board(bench).progress.stalled).toBe(true)

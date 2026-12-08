@@ -1,11 +1,11 @@
+import type { CostBus } from './bus.js'
 import type { WorkflowRun } from './usage.js'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { busPathOf } from '../../../scripts/core/bus-path.js'
-import { busCardReads, withReadOnlyBus } from '../../../scripts/core/bus-readings.js'
-import { ladderRunPayloads, openReadOnlyBus } from './bus.js'
+import { ladderRunPayloads } from './bus.js'
 
 export const LEDGER_FILE = '.construct/runs.jsonl'
 
@@ -224,19 +224,19 @@ function ledgerBusOf(root: string): string | null {
   }
 }
 
-function busLines(busPath: string | null): string[] {
+function busLines(bus: CostBus, busPath: string | null): string[] {
   if (busPath === null || !existsSync(busPath))
     return []
   try {
-    return withReadOnlyBus(openReadOnlyBus, busPath, db => ladderRunPayloads(busCardReads(db)))
+    return bus.readOnly(busPath, db => ladderRunPayloads(bus.busReads(db)))
   }
   catch {
     return []
   }
 }
 
-export function readLedger(root: string, busPath: string | null = ledgerBusOf(root)): LedgerReading {
-  const fromBus = busLines(busPath)
+export function readLedger(root: string, bus: CostBus, busPath: string | null = ledgerBusOf(root)): LedgerReading {
+  const fromBus = busLines(bus, busPath)
   if (busPath !== null && fromBus.length > 0)
     return readLines(fromBus, { kind: 'bus', file: busPath })
   const file = path.join(root, LEDGER_FILE)
