@@ -10,7 +10,7 @@ starts from `pnpm board`, never from the session's memory of them. With no flag 
 release progress, what waits for the owner, the cards by stage, the live backlog by lane and the services — sized for a
 window's context; `pnpm board --json` prints the bus as JSON for a script, a megabyte with every card the bus ever held,
 and `pnpm board --json --live` prints the same object with only the live cards (`isLive` in `src/commands/board/screens.ts`:
-a card with a body, not closed, in a flow stage and a live state), which is the window's start reading of the cards; `pnpm board --html`
+a card with a body, not closed, in a flow stage and a live state), which is the window's reading of the cards on demand, never before its first action; `pnpm board --html`
 prints the HTML page, megabytes long, for a browser and never for a window's reading.
 
 While any Ghost is running, the coordinating window keeps `pnpm board --every 180` running in the background, which
