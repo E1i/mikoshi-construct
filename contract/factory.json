@@ -2290,7 +2290,9 @@
         "directory": false,
         "namedIn": [
           "scripts/cli/board-page.ts",
-          "scripts/window/board.ts"
+          "scripts/window/board.ts",
+          "src/commands/board/index.ts",
+          "src/commands/board/server.ts"
         ],
         "owner": "scripts/window/board.ts",
         "source": "owner",
@@ -2436,6 +2438,7 @@
           "scripts/window/window-subagents.ts",
           "scripts/window/window.ts",
           "src/commands/attach/beside.ts",
+          "src/commands/board/index.ts",
           "src/commands/cost/index.ts",
           "src/commands/cost/ledger.ts",
           "src/commands/doctor/factory.ts",
@@ -5775,6 +5778,17 @@
           "inLiveView",
           "isLive"
         ],
+        "types": {}
+      },
+      "src/commands/board/server.ts": {
+        "constants": [
+          "SHELL_PATH",
+          "TERMINAL_PROTOCOL",
+          "TOKEN_PARAMETER",
+          "XTERM_ROUTES"
+        ],
+        "functions": {},
+        "reexports": [],
         "types": {}
       },
       "src/commands/ci/state.ts": {
