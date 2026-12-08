@@ -398,8 +398,8 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .daemon-pane {
   --_tag: var(--led-on);
   position: absolute;
-  inset-block-start: calc(100% + 6px);
-  inset-inline-start: 0;
+  inset-block: calc(100% + 6px) auto;
+  inset-inline: 0 auto;
   z-index: 30;
   display: none;
   gap: 0.25rem;
@@ -407,7 +407,11 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   box-sizing: border-box;
   inline-size: max-content;
   max-inline-size: 16rem;
+  block-size: auto;
+  margin: 0;
   padding: 8px 10px;
+  overflow: visible;
+  color: inherit;
   background: var(--_surface);
   border: 1px solid var(--daemon-on);
   box-shadow: 0 6px 18px rgb(0 0 0 / 60%);
@@ -423,7 +427,6 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .pane-mutations { margin: 0; padding: 0; list-style: none; color: var(--daemon-on); font-family: var(--font-mono); }
 .pane-mutations li::before { content: '↳ '; }
 .daemon-slot[data-pop] > .daemon-pane { display: grid; }
-.svc:has(.daemon-slot[data-pop]) { z-index: 5; }
 .dtree summary:has(.daemon-slot[data-pop]) { position: relative; z-index: 40; }
 .why { display: block; color: var(--dim); font-size: 0.6rem; }
 .bus-panel {

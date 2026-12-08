@@ -53,12 +53,37 @@
   showFilter(location.hash || view.filter)
   const daemon = { popped: null, by: null, touch: false, wasOpen: false }
   const daemonSlotOf = node => (node && node.closest && node.closest('[data-daemon-slot]')) || null
+  const PANE_GAP_PX = 6
+  const placePane = (slot, pane) => {
+    const bay = slot.getBoundingClientRect()
+    const [wide, high] = [document.documentElement.clientWidth, document.documentElement.clientHeight]
+    const [width, height] = [pane.offsetWidth, pane.offsetHeight]
+    const fitsBelow = bay.bottom + PANE_GAP_PX + height <= high
+    const top = fitsBelow ? bay.bottom + PANE_GAP_PX : Math.max(0, bay.top - PANE_GAP_PX - height)
+    const left = Math.max(0, Math.min(bay.left, wide - width))
+    pane.style.insetBlockStart = `${top + scrollY}px`
+    pane.style.insetInlineStart = `${left + scrollX}px`
+  }
+  const floatPane = (slot, popped) => {
+    const pane = slot.querySelector && slot.querySelector('[data-daemon-pane]')
+    if (!pane || typeof pane.showPopover !== 'function')
+      return
+    const open = pane.matches(':popover-open')
+    if (popped && !open)
+      pane.showPopover()
+    if (popped)
+      placePane(slot, pane)
+    else if (open)
+      pane.hidePopover()
+  }
   const showDaemon = () => {
     document.querySelectorAll('[data-daemon-slot]').forEach((slot) => {
-      if (slot.dataset.daemonSlot === daemon.popped)
+      const popped = slot.dataset.daemonSlot === daemon.popped
+      if (popped)
         slot.setAttribute('data-pop', '')
       else
         slot.removeAttribute('data-pop')
+      floatPane(slot, popped)
     })
   }
   const popDaemon = (slot, by) => {
@@ -66,6 +91,12 @@
     daemon.by = slot ? by : null
     showDaemon()
   }
+  const followDaemon = () => {
+    if (daemon.popped !== null)
+      showDaemon()
+  }
+  document.addEventListener('scroll', followDaemon, true)
+  addEventListener('resize', followDaemon)
   document.addEventListener('mouseover', (event) => {
     const slot = daemonSlotOf(event.target)
     if (slot)
