@@ -162,8 +162,31 @@ export function sameOriginPageRequest(headers: IncomingHttpHeaders, localPort: n
   return headerValue(headers, 'host') === `${TERMINAL_HOST}:${localPort}` && (site === undefined || PAGE_FETCH_SITES.has(site))
 }
 
-function serve(response: ServerResponse, file: ServedFile): void {
-  response.writeHead(TERMINAL_STATUS.admitted, { 'content-type': file.type, 'cache-control': 'no-store' })
+export const PAGE_COOKIE = 'construct-board-terminal'
+
+export function cookieOf(headers: IncomingHttpHeaders, name: string): string | null {
+  const pairs = (headerValue(headers, 'cookie') ?? '').split(';').map(pair => pair.trim().split('='))
+  const found = pairs.find(([key]) => key === name)
+  return found === undefined ? null : found.slice(1).join('=')
+}
+
+export type PageAdmission = 'refused' | 'cookie' | 'address'
+
+export function pageAdmission(request: Pick<IncomingMessage, 'headers' | 'url'>, localPort: number | undefined, token: string): PageAdmission {
+  if (!sameOriginPageRequest(request.headers, localPort))
+    return 'refused'
+  if (sameToken(cookieOf(request.headers, PAGE_COOKIE) ?? '', token))
+    return 'cookie'
+  const offered = new URL(request.url ?? '/', `http://${TERMINAL_HOST}`).searchParams.get(TOKEN_PARAMETER)
+  return sameToken(offered ?? '', token) ? 'address' : 'refused'
+}
+
+function pageCookie(token: string): string {
+  return `${PAGE_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/`
+}
+
+function serve(response: ServerResponse, file: ServedFile, cookie: string | null): void {
+  response.writeHead(TERMINAL_STATUS.admitted, { 'content-type': file.type, 'cache-control': 'no-store', ...(cookie === null ? {} : { 'set-cookie': cookie }) })
   response.end(file.body)
 }
 
@@ -172,9 +195,10 @@ export function terminalHandler(token: string, shell: ShellPort, inSession: Sess
     request.resume()
     if (inSession(environmentOfHeaders(request.headers)))
       return answer(response, SESSION_REFUSAL.status, { refused: SESSION_REFUSAL.refused })
-    const file = request.method === 'GET' && sameOriginPageRequest(request.headers, request.socket.localPort) ? page(pathnameOf(request.url)) : null
+    const admission = request.method === 'GET' ? pageAdmission(request, request.socket.localPort, token) : 'refused'
+    const file = admission === 'refused' ? null : page(pathnameOf(request.url))
     if (file !== null)
-      return serve(response, file)
+      return serve(response, file, admission === 'address' ? pageCookie(token) : null)
     const refusal = callerRefusal(request.headers, token, inSession)
     if (refusal !== null)
       return answer(response, refusal.status, { refused: refusal.refused })
