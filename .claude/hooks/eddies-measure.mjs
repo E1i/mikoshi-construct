@@ -54,7 +54,7 @@ function responseOf(line) {
 }
 
 function freshState() {
-  return { offset: 0, lastRead: 0, requests: new Map(), anonymous: emptyTokens(), last: null }
+  return { offset: 0, lastRead: 0, requests: new Map(), anonymous: emptyTokens(), first: null, last: null }
 }
 
 function stateFileOf(root, transcript) {
@@ -68,11 +68,14 @@ export function hasBeenRead(root, transcript) {
 function loadState(file) {
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'))
+    if (!Object.hasOwn(saved, 'first'))
+      return freshState()
     return {
       offset: count(saved.offset),
       lastRead: count(saved.lastRead),
       requests: new Map(saved.requests.map(([request, input, cacheWrite, cacheRead]) => [request, { input, cacheWrite, cacheRead }])),
       anonymous: saved.anonymous,
+      first: saved.first,
       last: saved.last,
     }
   }
@@ -85,7 +88,7 @@ function saveState(file, state) {
   mkdirSync(path.dirname(file), { recursive: true })
   const requests = [...state.requests].map(([request, tokens]) => [request, tokens.input, tokens.cacheWrite, tokens.cacheRead])
   const temporary = `${file}.${process.pid}.tmp`
-  writeFileSync(temporary, JSON.stringify({ offset: state.offset, lastRead: state.lastRead, requests, anonymous: state.anonymous, last: state.last }))
+  writeFileSync(temporary, JSON.stringify({ offset: state.offset, lastRead: state.lastRead, requests, anonymous: state.anonymous, first: state.first, last: state.last }))
   renameSync(temporary, file)
 }
 
@@ -121,6 +124,7 @@ export function readTranscript(root, transcript) {
       addTokens(state.anonymous, response.tokens)
     else
       state.requests.set(response.request, response.tokens)
+    state.first ??= response.tokens
     state.last = response.tokens
   }
   state.offset = from + read
@@ -129,7 +133,7 @@ export function readTranscript(root, transcript) {
   const tokens = { ...state.anonymous }
   for (const requestTokens of state.requests.values())
     addTokens(tokens, requestTokens)
-  return { tokens, last: state.last ?? emptyTokens() }
+  return { tokens, first: state.first, last: state.last ?? emptyTokens() }
 }
 
 export function sumTranscripts(root, files) {
