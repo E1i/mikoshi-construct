@@ -445,9 +445,44 @@ const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   cost: COST_PARTS,
 }
 
+const BOARD_PARTS: readonly DrawnPart[] = [
+  { id: 'command', owns: [productTree('commands/board')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'page', owns: [factory('cli/board-page.ts'), tree('cli/board-page'), factory('cli/board-warnings.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PLAN_PARTS: readonly DrawnPart[] = [
+  { id: 'order', owns: [tree('core/order')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'plan', owns: [...within(factory('window'), 'plan-export.ts', 'plan-folds.ts'), factory('core/plan-readings.ts'), factory('cli/card-chain.ts'), 'src/card/slice-depends.ts'], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const BOARD_PLAN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  board: BOARD_PARTS,
+  plan: PLAN_PARTS,
+}
+
+const RULES_PARTS: readonly DrawnPart[] = [
+  { id: 'morse', owns: [tree('policy/morse'), tree('morse')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'shards', owns: within(factory('policy'), 'shard.ts', 'shards.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'policy', owns: [...within(factory('policy'), 'policy.ts', 'repeat-finding.ts', 'round-limit-decision.ts', 'version-branch.ts', 'widening.ts'), tree('policy/shredder'), ...core('push-policy.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PORTS_PARTS: readonly DrawnPart[] = [
+  { id: 'adapters', owns: PORTS_ADAPTERS, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'ports', owns: [...(MODULE_OWNS.ports ?? []), ...carving(...PORTS_ADAPTERS)], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PR_PARTS: readonly DrawnPart[] = [
+  { id: 'readings', owns: [...core('merge-event.ts', 'pr-folds.ts', 'pr-readings.ts', 'pr-live-verdict.ts', 'cards-nobody-holds.ts', 'pr-status.ts', 'withdrawn-status.ts'), factory('nodes/answer/answer-source.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'actions', owns: [...within(factory('nodes/review'), 'pr-close.ts', 'pr-reopen.ts', 'pr-rerun.ts', 'ci-rerun-runs.ts', 'record-verdict.ts', 'dry-run-record.ts'), factory('nodes/launch/tree-pr.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   ...LEAF_A_PARTS,
   ...LEAF_B_PARTS,
+  ...BOARD_PLAN_PARTS,
+  'rules': RULES_PARTS,
+  'ports': PORTS_PARTS,
+  'pr': PR_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
