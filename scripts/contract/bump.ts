@@ -1,9 +1,8 @@
 import type { BumpLevel } from './declared.js'
-import type { ConceptFiles } from './factory/by-concept.js'
 import type { ChangeLevel, SurfaceReading } from './semantic-diff.js'
 import type { Surface } from './surface.js'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -14,7 +13,7 @@ import { pnpmCommand } from '../core/owner-commands.js'
 import { processGit } from '../ports/git.js'
 import { BUMP_LEVELS, declaredLevel, headVersion } from './declared.js'
 import { factoryVerdicts } from './factory-bump.js'
-import { CONCEPT_FOLDER, conceptFiles, staleConceptFiles } from './factory/by-concept.js'
+import { conceptGate, recordedConcepts } from './factory/by-concept.js'
 import { cliArgs, cliEnv, failureLine, tagCli } from './json-samples.js'
 import { isUnbaselined, requiredChange, SECTIONS, unbaselined } from './semantic-diff.js'
 import { reportContractRefusals, SURFACE_VERSION, tagSurfaceReading } from './surface.js'
@@ -64,20 +63,6 @@ export function factoryGate(baseRef: string, base: unknown, head: unknown): { re
     red: verdicts.some(verdict => verdict.red),
     lines: [`[contract:bump] ${FACTORY_FILE} sections against ${baseRef}:`, ...verdicts.map(verdict => `  ${verdict.red ? 'red' : 'ok'} ${verdict.line}`)],
   }
-}
-
-export function recordedConcepts(root: string): ConceptFiles {
-  const folder = path.join(root, CONCEPT_FOLDER)
-  if (!existsSync(folder))
-    return {}
-  return Object.fromEntries(readdirSync(folder).sort().map(file => [file, readFileSync(path.join(folder, file), 'utf8')]))
-}
-
-export function conceptGate(factoryText: string, recorded: ConceptFiles): { red: boolean, lines: string[] } {
-  const stale = staleConceptFiles(conceptFiles(JSON.parse(factoryText) as object), recorded)
-  if (stale.length === 0)
-    return { red: false, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ holds ${FACTORY_FILE} concept by concept`] }
-  return { red: true, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ is stale against ${FACTORY_FILE}: run pnpm ${GENERATED_FILES.factory.rebuild.join(' ')}`, ...stale.map(line => `  red ${line}`)] }
 }
 
 export function reportGate(baseRef: string, base: SurfaceReading, head: SurfaceReading): { red: boolean, lines: string[] } {

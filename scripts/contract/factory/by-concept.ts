@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { GENERATED_FILES } from '../../core/generated-files.js'
 
@@ -198,4 +199,18 @@ export function staleConceptFiles(expected: ConceptFiles, recorded: ConceptFiles
   const changed = Object.keys(expected).filter(file => file in recorded && recorded[file] !== expected[file]).map(file => `${CONCEPT_FOLDER}/${file} differs from ${GENERATED_FILES.factory.path}`)
   const extra = Object.keys(recorded).filter(file => !(file in expected)).map(file => `${CONCEPT_FOLDER}/${file} is no concept of ${GENERATED_FILES.factory.path}`)
   return [...missing, ...changed, ...extra].sort()
+}
+
+export function recordedConcepts(root: string): ConceptFiles {
+  const folder = path.join(root, CONCEPT_FOLDER)
+  if (!existsSync(folder))
+    return {}
+  return Object.fromEntries(readdirSync(folder).sort().map(file => [file, readFileSync(path.join(folder, file), 'utf8')]))
+}
+
+export function conceptGate(factoryText: string, recorded: ConceptFiles): { red: boolean, lines: string[] } {
+  const stale = staleConceptFiles(conceptFiles(JSON.parse(factoryText) as object), recorded)
+  if (stale.length === 0)
+    return { red: false, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ holds ${GENERATED_FILES.factory.path} concept by concept`] }
+  return { red: true, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ is stale against ${GENERATED_FILES.factory.path}: run pnpm ${GENERATED_FILES.factory.rebuild.join(' ')}`, ...stale.map(line => `  red ${line}`)] }
 }

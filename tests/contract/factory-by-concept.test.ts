@@ -2,8 +2,7 @@ import { Buffer } from 'node:buffer'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { conceptGate, recordedConcepts } from '../../scripts/contract/bump.js'
-import { assembleConcepts, BUCKET_MARK, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, generatorOf, isListOfLikeRecords, NESTED_SUFFIX, RECORDS_SUFFIX, renderAssembled, ROOT_CONCEPT, sectionOf, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
+import { assembleConcepts, BUCKET_MARK, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, conceptGate, generatorOf, isListOfLikeRecords, NESTED_SUFFIX, recordedConcepts, RECORDS_SUFFIX, renderAssembled, ROOT_CONCEPT, sectionOf, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
 import { GENERATED_FILES } from '../../scripts/core/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
