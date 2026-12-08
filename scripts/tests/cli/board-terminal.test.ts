@@ -4,7 +4,7 @@ import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
-import { mikoPanel, mikoTerminal, RESIZE_PREFIX, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock } from '../../cli/board-page/miko-panel.js'
+import { mikoPanel, mikoTerminal, RESIZE_PREFIX, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 import { constructCommand } from '../../core/owner-commands.js'
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
@@ -252,7 +252,8 @@ describe('the page loads no xterm script until a shell is opened', () => {
 
   it('names the same-origin shell, its subprotocol and the token parameter of the terminal server, and the xterm routes it serves', () => {
     expect(TERMINAL_NAMES).toEqual({ shell: SHELL_PATH, protocol: TERMINAL_PROTOCOL, tokenParameter: TOKEN_PARAMETER })
-    expect(BOARD_PAGE).toContain('xterm: XTERM_ROUTES, terminal: TERMINAL_NAMES,')
+    expect(BOARD_PAGE).toContain('xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES,')
+    expect(XTERM_ASSETS).toBe(XTERM_ROUTES)
   })
 
   it('names the start line and loads nothing when the page is opened from disk, or served without the token', async () => {

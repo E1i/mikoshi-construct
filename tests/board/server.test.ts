@@ -7,8 +7,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { invokerOf } from '../../scripts/owner/channel.js'
-import { boardPageFiles, xtermScriptFile } from '../../src/commands/board/index.js'
-import { admitsOwner, admitsOwnerSocket, BOARD_PAGE, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_TOKEN_FILE, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES } from '../../src/commands/board/server.js'
+import { admitsOwner, admitsOwnerSocket, BOARD_PAGE, boardPageFiles, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_TOKEN_FILE, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../src/commands/board/server.js'
 
 const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 

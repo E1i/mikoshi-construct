@@ -8,13 +8,12 @@ import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { PrsReading } from './prs.js'
-import type { PageFiles, ServedFile, SessionMarks, ShellPort, TerminalAsk, TerminalOpening, TerminalServer } from './server.js'
+import type { PageFiles, SessionMarks, ShellPort, TerminalAsk, TerminalOpening, TerminalServer } from './server.js'
 import type { BoardView } from './view.js'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { busDirOf, busPathOf } from '../../../scripts/core/bus-path.js'
 import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
 import { cardReadsOf } from '../../../scripts/core/card-reads.js'
@@ -30,7 +29,7 @@ import { ladderItems, prItems } from './items.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
 import { OwnerShells } from './pty.js'
 import { screenLines } from './screens.js'
-import { BOARD_PAGE, openOwnerTerminal, XTERM_ROUTES } from './server.js'
+import { boardPageFiles, openOwnerTerminal, xtermScriptFile } from './server.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
@@ -207,40 +206,6 @@ function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
 
 export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): ShellPort {
   return new OwnerShells({ folder, platform, env })
-}
-
-const BOARD_PAGE_FILE = /^\/(board(?:-[\w.-]+)?\.(html|js))$/
-const XTERM_PACKAGE = '@xterm/xterm'
-const XTERM_STYLE_FROM_SCRIPT = path.join('..', 'css', 'xterm.css')
-const SERVED_TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' }
-
-export interface PageSources {
-  boardDirectory: string
-  xtermScript: string | null
-}
-
-export function xtermScriptFile(resolve: (specifier: string) => string = specifier => import.meta.resolve(specifier)): string | null {
-  try {
-    return fileURLToPath(resolve(XTERM_PACKAGE))
-  }
-  catch {
-    return null
-  }
-}
-
-function servedFrom(file: string, type: string): ServedFile | null {
-  return existsSync(file) ? { type: SERVED_TYPES[type]!, body: readFileSync(file) } : null
-}
-
-export function boardPageFiles(sources: PageSources): PageFiles {
-  const xterm = sources.xtermScript === null ? {} : { [XTERM_ROUTES.script]: [sources.xtermScript, 'js'], [XTERM_ROUTES.style]: [path.resolve(path.dirname(sources.xtermScript), XTERM_STYLE_FROM_SCRIPT), 'css'] }
-  return (pathname) => {
-    const asset = Object.hasOwn(xterm, pathname) ? xterm[pathname]! : null
-    if (asset !== null)
-      return servedFrom(asset[0], asset[1])
-    const board = BOARD_PAGE_FILE.exec(pathname === '/' ? `/${BOARD_PAGE}` : pathname)
-    return board === null ? null : servedFrom(path.join(sources.boardDirectory, board[1]!), board[2]!)
-  }
 }
 
 export function ownerBoardPage(env: NodeJS.ProcessEnv, dir: string = process.cwd()): PageFiles {

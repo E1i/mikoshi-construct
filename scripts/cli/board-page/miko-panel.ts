@@ -2,7 +2,7 @@ import type { Daemon, WindowGrants } from './daemon-catalog.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER } from '../../../src/commands/board/server.js'
+import { SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
 import { DAEMON_READER, daemonCatalog, DISK_CATALOG, installedDaemons, LOADED_SOURCE, windowGrants } from './daemon-catalog.js'
 import { compact, escaped, minutesBetween } from './session-card.js'
 
@@ -134,6 +134,8 @@ export interface TerminalNames {
 }
 
 export const TERMINAL_NAMES: TerminalNames = { shell: SHELL_PATH, protocol: TERMINAL_PROTOCOL, tokenParameter: TOKEN_PARAMETER }
+
+export const XTERM_ASSETS = XTERM_ROUTES
 
 export const TERMINAL_SCRIPT = String.raw`;(() => {
   const names = window.BOARD_NAMES
