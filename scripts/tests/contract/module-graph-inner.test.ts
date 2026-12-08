@@ -16,6 +16,7 @@ const LEAF_A_GROUP = ['atlas', 'layout', 'model', 'events']
 const SINGLE_FILE_MODULE = 'command-registry'
 const LEAF_B_GROUP = ['decisions', 'release', 'ui', SINGLE_FILE_MODULE, 'cost']
 const BOARD_PLAN_GROUP = ['board', 'plan']
+const RULES_MODULE = 'rules'
 const ROOT = 'composition root'
 const roots: string[] = []
 
@@ -150,7 +151,7 @@ describe('the inner structure of a module', () => {
 describe('the inner structure of this repository', () => {
   it('the tree has no intra-module violation and the root reaches modules only through their contracts', () => {
     const report = boundaryReport(REPO_ROOT)
-    expect(Object.keys(MODULE_GRAPH.parts ?? {}).sort()).toEqual(['atlas', 'board', 'cost', 'decisions', 'events', 'ladder', 'layout', 'model', 'node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness', 'plan', 'release', 'session', 'ui', 'window'])
+    expect(Object.keys(MODULE_GRAPH.parts ?? {}).sort()).toEqual(['atlas', 'board', 'cost', 'decisions', 'events', 'ladder', 'layout', 'model', 'node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness', 'plan', 'release', 'rules', 'session', 'ui', 'window'])
     expect(partFaultLines(MODULE_GRAPH, sourceFiles(REPO_ROOT))).toEqual([])
     expect(innerViolations(MODULE_GRAPH, report.graph).map(innerViolationLine)).toEqual([])
     expect(partCycles(MODULE_GRAPH, report.graph).map(partCycleLine)).toEqual([])
@@ -178,5 +179,10 @@ describe('the inner structure of this repository', () => {
   it('board and plan each declare at least two parts', () => {
     expect(BOARD_PLAN_GROUP.filter(module => filesOf(module) < 2)).toEqual([])
     expect(BOARD_PLAN_GROUP.filter(module => partsOf(module) < 2)).toEqual([])
+  })
+
+  it('rules declares at least two parts', () => {
+    expect(filesOf(RULES_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(RULES_MODULE)).toBeGreaterThanOrEqual(2)
   })
 })

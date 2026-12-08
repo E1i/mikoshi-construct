@@ -17,6 +17,6 @@
   "overlaps:pid-liveness": 4,
   "overlaps:process-table": 0,
   "overlaps:window-requests": 0,
-  "parts-undeclared": 10,
+  "parts-undeclared": 9,
   "threshold": 800
 }
