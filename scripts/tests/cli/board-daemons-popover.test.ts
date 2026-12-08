@@ -120,6 +120,6 @@ describe('the DAEMONS popover in the page', () => {
   it('the popover floats over the tree from its bay and never resizes it, and every bay is one size', () => {
     expect(/\.sd-mini \{[^}]*\}/.exec(STYLE)![0]).toContain('position: relative;')
     expect(STYLE).toContain('inline-size: 84px; block-size: 56px;')
-    expect(STYLE).toContain('.dtree summary:has(.daemon-slot[data-pop]) { position: relative; z-index: 40; }')
+    expect(STYLE).not.toContain('.dtree summary:has(.daemon-slot[data-pop])')
   })
 })

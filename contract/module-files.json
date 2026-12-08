@@ -739,6 +739,7 @@
     "scripts/tests/cli/board-page-fetches-changes.test.ts",
     "scripts/tests/cli/board-page-static.test.ts",
     "scripts/tests/cli/board-patch-and-motion.test.ts",
+    "scripts/tests/cli/board-popovers-top-layer.test.ts",
     "scripts/tests/cli/board-projects-only-for-a-viewer.test.ts",
     "scripts/tests/cli/board-projects-only-what-changed.test.ts",
     "scripts/tests/cli/board-sessionless-tiles.test.ts",
