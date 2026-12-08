@@ -8,6 +8,7 @@
     "contract/bus-adapter-suite.json",
     "contract/surface.json",
     "contract/factory.json",
+    "contract/factory/",
     "contract/target-closed.spec.json"
   ],
   "exclude": [],

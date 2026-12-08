@@ -1,0 +1,234 @@
+{
+  "declared": {
+    "answer": {
+      "on": [
+        "reducer.reduced",
+        "pr.observed",
+        "pr.closed",
+        "pr.opened",
+        "review.recorded",
+        "card.stopped",
+        "card.answered",
+        "card.started",
+        "card.admitted",
+        "decision.recorded",
+        "merge.done"
+      ],
+      "understands": {
+        "bus": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "card": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    },
+    "close": {
+      "on": [
+        "reducer.reduced",
+        "pr.closed",
+        "pr.opened",
+        "card.verified",
+        "witness.recorded"
+      ],
+      "understands": {
+        "bus": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "card": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    },
+    "launch": {
+      "on": [
+        "card.admitted",
+        "card.started",
+        "card.closed",
+        "card.stopped",
+        "pr.closed",
+        "pr.observed",
+        "pr.opened",
+        "merge",
+        "path",
+        "task.enqueued",
+        "task.requeued",
+        "task.completed",
+        "task.failed",
+        "task.superseded",
+        "task.released",
+        "task.expired",
+        "merge.done",
+        "ghost.row",
+        "reducer.reduced"
+      ],
+      "understands": {
+        "bus": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "card": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    },
+    "merge": {
+      "on": [
+        "reducer.reduced",
+        "pr.observed",
+        "pr.closed",
+        "pr.opened",
+        "pr.groups",
+        "card.admitted",
+        "merge.done",
+        "review.recorded",
+        "decision.recorded"
+      ],
+      "understands": {
+        "bus": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "card": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    },
+    "review": {
+      "on": [
+        "reducer.reduced",
+        "pr.observed",
+        "pr.closed",
+        "pr.opened",
+        "review.recorded",
+        "card.admitted",
+        "task.enqueued",
+        "task.requeued",
+        "task.superseded",
+        "task.completed",
+        "task.failed",
+        "task.released",
+        "task.expired"
+      ],
+      "understands": {
+        "bus": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "card": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    },
+    "update": {
+      "on": [
+        "reducer.reduced",
+        "pr.observed",
+        "pr.opened",
+        "pr.groups",
+        "card.admitted",
+        "policy.denied",
+        "card.stopped"
+      ],
+      "understands": {
+        "bus": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "card": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    },
+    "witness": {
+      "on": [
+        "reducer.reduced",
+        "pr.observed",
+        "pr.opened",
+        "card.admitted"
+      ],
+      "understands": {
+        "bus": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "card": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      }
+    }
+  },
+  "nodesVersion": 7
+}

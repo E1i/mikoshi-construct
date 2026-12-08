@@ -1,0 +1,429 @@
+{
+  "ladder": [
+    {
+      "contract": [
+        "src/commands/cost/bus.ts",
+        "src/commands/cost/cheap.ts",
+        "src/commands/cost/claude-code.ts",
+        "src/commands/cost/expect.ts",
+        "src/commands/cost/ledger.ts",
+        "src/commands/cost/sample.ts",
+        "src/commands/cost/source.ts",
+        "src/commands/cost/step-cache.ts",
+        "src/commands/cost/steps.ts",
+        "src/commands/cost/turns.ts",
+        "src/commands/cost/usage.ts",
+        "src/commands/run-record.ts"
+      ],
+      "id": "readings",
+      "owns": [
+        "src/commands/cost/bus.ts",
+        "src/commands/cost/cheap.ts",
+        "src/commands/cost/claude-code.ts",
+        "src/commands/cost/expect.ts",
+        "src/commands/cost/ledger.ts",
+        "src/commands/cost/sample.ts",
+        "src/commands/cost/source.ts",
+        "src/commands/cost/step-cache.ts",
+        "src/commands/cost/steps.ts",
+        "src/commands/cost/turns.ts",
+        "src/commands/cost/usage.ts",
+        "src/commands/run-record.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/ladder/role-sample.ts",
+        "scripts/ladder/expect-sample.ts",
+        "scripts/ladder/expect.ts",
+        "scripts/ladder/watch-ledger.ts",
+        "scripts/ladder/ledger.ts",
+        "scripts/ladder/sketch.ts"
+      ],
+      "id": "records",
+      "owns": [
+        "scripts/ladder/role-sample.ts",
+        "scripts/ladder/expect-sample.ts",
+        "scripts/ladder/expect.ts",
+        "scripts/ladder/watch-ledger.ts",
+        "scripts/ladder/ledger.ts",
+        "scripts/ladder/sketch.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/core/journal.ts"
+      ],
+      "id": "journal",
+      "owns": [
+        "scripts/core/journal.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/update/review-carry.ts"
+      ],
+      "id": "review-carry",
+      "owns": [
+        "scripts/nodes/update/review-carry.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/ladder/**",
+        "scripts/done/**",
+        "!scripts/ladder/role-sample.ts",
+        "!scripts/ladder/expect-sample.ts",
+        "!scripts/ladder/expect.ts",
+        "!scripts/ladder/watch-ledger.ts",
+        "!scripts/ladder/ledger.ts",
+        "!scripts/ladder/sketch.ts"
+      ],
+      "id": "ladder",
+      "owns": [
+        "scripts/ladder/**",
+        "scripts/done/**",
+        "!scripts/ladder/role-sample.ts",
+        "!scripts/ladder/expect-sample.ts",
+        "!scripts/ladder/expect.ts",
+        "!scripts/ladder/watch-ledger.ts",
+        "!scripts/ladder/ledger.ts",
+        "!scripts/ladder/sketch.ts"
+      ]
+    }
+  ],
+  "node-answer": [
+    {
+      "contract": [
+        "scripts/nodes/answer/**",
+        "scripts/ports/card-tree.ts",
+        "!scripts/nodes/answer/answer-worker.ts"
+      ],
+      "id": "node",
+      "owns": [
+        "scripts/nodes/answer/**",
+        "scripts/ports/card-tree.ts",
+        "!scripts/nodes/answer/answer-worker.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/answer/answer-worker.ts"
+      ],
+      "id": "worker",
+      "owns": [
+        "scripts/nodes/answer/answer-worker.ts"
+      ]
+    }
+  ],
+  "node-close": [
+    {
+      "contract": [
+        "scripts/nodes/close/**",
+        "!scripts/nodes/close/close-worker.ts"
+      ],
+      "id": "node",
+      "owns": [
+        "scripts/nodes/close/**",
+        "!scripts/nodes/close/close-worker.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/close/close-worker.ts"
+      ],
+      "id": "worker",
+      "owns": [
+        "scripts/nodes/close/close-worker.ts"
+      ]
+    }
+  ],
+  "node-launch": [
+    {
+      "contract": [
+        "scripts/nodes/launch/launch-executor.ts",
+        "scripts/nodes/launch/launch-starter.ts",
+        "scripts/nodes/launch/launch-withdraw.ts",
+        "scripts/nodes/launch/launch-worker.ts",
+        "scripts/nodes/launch/prompt.ts",
+        "scripts/nodes/launch/report-collect.ts",
+        "scripts/nodes/launch/session-journal.ts"
+      ],
+      "id": "node",
+      "owns": [
+        "scripts/nodes/launch/**",
+        "!scripts/nodes/launch/launch-root.ts",
+        "!scripts/nodes/launch/tree-pr-cli.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/ladder/ladder-starter.ts"
+      ],
+      "id": "ladder-starter",
+      "owns": [
+        "scripts/ladder/ladder-starter.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/launch/launch-root.ts",
+        "scripts/nodes/launch/tree-pr-cli.ts"
+      ],
+      "id": "root",
+      "owns": [
+        "scripts/nodes/launch/launch-root.ts",
+        "scripts/nodes/launch/tree-pr-cli.ts"
+      ]
+    }
+  ],
+  "node-merge": [
+    {
+      "contract": [
+        "scripts/nodes/merge/**",
+        "!scripts/nodes/merge/merge-worker.ts"
+      ],
+      "id": "node",
+      "owns": [
+        "scripts/nodes/merge/**",
+        "!scripts/nodes/merge/merge-worker.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/merge/merge-worker.ts"
+      ],
+      "id": "worker",
+      "owns": [
+        "scripts/nodes/merge/merge-worker.ts"
+      ]
+    }
+  ],
+  "node-restart": [
+    {
+      "contract": [
+        "scripts/nodes/restart/**",
+        "!scripts/nodes/restart/restart-worker.ts"
+      ],
+      "id": "node",
+      "owns": [
+        "scripts/nodes/restart/**",
+        "!scripts/nodes/restart/restart-worker.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/restart/restart-worker.ts"
+      ],
+      "id": "worker",
+      "owns": [
+        "scripts/nodes/restart/restart-worker.ts"
+      ]
+    }
+  ],
+  "node-review": [
+    {
+      "contract": [
+        "scripts/nodes/review/**",
+        "!scripts/nodes/review/review-worker.ts",
+        "!scripts/nodes/review/review-planner-worker.ts"
+      ],
+      "id": "node",
+      "owns": [
+        "scripts/nodes/review/**",
+        "!scripts/nodes/review/review-worker.ts",
+        "!scripts/nodes/review/review-planner-worker.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/review/review-worker.ts",
+        "scripts/nodes/review/review-planner-worker.ts"
+      ],
+      "id": "worker",
+      "owns": [
+        "scripts/nodes/review/review-worker.ts",
+        "scripts/nodes/review/review-planner-worker.ts"
+      ]
+    }
+  ],
+  "node-update": [
+    {
+      "contract": [
+        "scripts/nodes/update/**",
+        "!scripts/nodes/update/update-worker.ts"
+      ],
+      "id": "node",
+      "owns": [
+        "scripts/nodes/update/**",
+        "!scripts/nodes/update/update-worker.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/update/update-worker.ts"
+      ],
+      "id": "worker",
+      "owns": [
+        "scripts/nodes/update/update-worker.ts"
+      ]
+    }
+  ],
+  "node-witness": [
+    {
+      "contract": [
+        "scripts/nodes/witness/**",
+        "!scripts/nodes/witness/witness-worker.ts"
+      ],
+      "id": "node",
+      "owns": [
+        "scripts/nodes/witness/**",
+        "!scripts/nodes/witness/witness-worker.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/witness/witness-worker.ts"
+      ],
+      "id": "worker",
+      "owns": [
+        "scripts/nodes/witness/witness-worker.ts"
+      ]
+    }
+  ],
+  "session": [
+    {
+      "contract": [
+        "scripts/core/eddies.ts",
+        "scripts/core/tasks.ts",
+        "scripts/core/handoff-fields.ts",
+        "scripts/core/handoff-status.ts",
+        "scripts/core/chain.ts",
+        "scripts/core/places.ts",
+        "scripts/core/report.ts",
+        "scripts/core/import-closure.ts",
+        "scripts/core/cadence.ts",
+        "scripts/core/window-live.ts",
+        "scripts/intake/witness-fields-backfill.ts",
+        "scripts/window/eddies-measure.ts",
+        "scripts/nodes/restart/chain-process.ts",
+        "scripts/ports/result.ts",
+        "scripts/cli/slot.ts",
+        "src/commands/liveness.ts",
+        "scripts/supervisor/bg.ts",
+        "scripts/supervisor/expected-time.ts",
+        "scripts/supervisor/heartbeat.ts",
+        "scripts/supervisor/liveness-sites.ts",
+        "scripts/supervisor/readmission.ts",
+        "scripts/supervisor/scheduler.ts",
+        "scripts/supervisor/stamp.ts",
+        "scripts/supervisor/workers.ts",
+        "scripts/supervisor/bus-heal.ts",
+        "scripts/supervisor/bus-snapshot.ts",
+        "scripts/supervisor/dead-ends.ts",
+        "scripts/supervisor/derive-queues.ts",
+        "scripts/supervisor/executor-lease.ts",
+        "scripts/supervisor/gate-run-spool.ts",
+        "scripts/supervisor/generation-handover.ts",
+        "scripts/supervisor/liveness-judge.ts",
+        "scripts/supervisor/package-generation.ts",
+        "scripts/supervisor/recorded-worker.ts",
+        "scripts/supervisor/reducer-loop.ts",
+        "scripts/supervisor/release-waits.ts",
+        "scripts/supervisor/session-view.ts",
+        "scripts/supervisor/shard-term.ts",
+        "scripts/supervisor/signal-sent.ts",
+        "scripts/supervisor/stalled-sessions.ts",
+        "scripts/supervisor/wait-lifts.ts",
+        "scripts/supervisor/**"
+      ],
+      "id": "session",
+      "owns": [
+        "scripts/core/eddies.ts",
+        "scripts/core/tasks.ts",
+        "scripts/core/handoff-fields.ts",
+        "scripts/core/handoff-status.ts",
+        "scripts/core/chain.ts",
+        "scripts/core/places.ts",
+        "scripts/core/report.ts",
+        "scripts/core/import-closure.ts",
+        "scripts/core/cadence.ts",
+        "scripts/core/window-live.ts",
+        "scripts/intake/witness-fields-backfill.ts",
+        "scripts/window/eddies-measure.ts",
+        "scripts/nodes/restart/chain-process.ts",
+        "scripts/ports/result.ts",
+        "scripts/cli/slot.ts",
+        "src/commands/liveness.ts",
+        "scripts/supervisor/bg.ts",
+        "scripts/supervisor/expected-time.ts",
+        "scripts/supervisor/heartbeat.ts",
+        "scripts/supervisor/liveness-sites.ts",
+        "scripts/supervisor/readmission.ts",
+        "scripts/supervisor/scheduler.ts",
+        "scripts/supervisor/stamp.ts",
+        "scripts/supervisor/workers.ts",
+        "scripts/supervisor/bus-heal.ts",
+        "scripts/supervisor/bus-snapshot.ts",
+        "scripts/supervisor/dead-ends.ts",
+        "scripts/supervisor/derive-queues.ts",
+        "scripts/supervisor/executor-lease.ts",
+        "scripts/supervisor/gate-run-spool.ts",
+        "scripts/supervisor/generation-handover.ts",
+        "scripts/supervisor/liveness-judge.ts",
+        "scripts/supervisor/package-generation.ts",
+        "scripts/supervisor/recorded-worker.ts",
+        "scripts/supervisor/reducer-loop.ts",
+        "scripts/supervisor/release-waits.ts",
+        "scripts/supervisor/session-view.ts",
+        "scripts/supervisor/shard-term.ts",
+        "scripts/supervisor/signal-sent.ts",
+        "scripts/supervisor/stalled-sessions.ts",
+        "scripts/supervisor/wait-lifts.ts",
+        "scripts/supervisor/**"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/window/handoff-check.ts"
+      ],
+      "id": "handoff-check",
+      "owns": [
+        "scripts/window/handoff-check.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/nodes/launch/continuation.ts"
+      ],
+      "id": "continuation",
+      "owns": [
+        "scripts/nodes/launch/continuation.ts"
+      ]
+    }
+  ],
+  "window": [
+    {
+      "contract": [
+        "src/commands/board/goal.ts"
+      ],
+      "id": "goal",
+      "owns": [
+        "src/commands/board/goal.ts"
+      ]
+    },
+    {
+      "contract": [
+        "scripts/window/**",
+        "scripts/conveyor/**",
+        "scripts/supervisor/window-subagent-tick.ts"
+      ],
+      "id": "window",
+      "owns": [
+        "scripts/window/**",
+        "scripts/conveyor/**",
+        "scripts/supervisor/window-subagent-tick.ts"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,149 @@
+{
+  "card_bodies": [
+    "admission_event_id",
+    "branch",
+    "card_id",
+    "card_line",
+    "contour",
+    "creates",
+    "decision",
+    "depends",
+    "lane",
+    "priority",
+    "text",
+    "text_sha",
+    "touches",
+    "who"
+  ],
+  "card_releases": [
+    "card_id",
+    "event_id",
+    "release"
+  ],
+  "cards": [
+    "card_id",
+    "event_id",
+    "pr",
+    "state"
+  ],
+  "chains": [
+    "boundary",
+    "card_id",
+    "dir",
+    "event_id",
+    "leader",
+    "parking",
+    "pid",
+    "sha",
+    "state"
+  ],
+  "decisions": [
+    "decision_id",
+    "event_id",
+    "scope",
+    "source",
+    "state",
+    "supersedes",
+    "text",
+    "until"
+  ],
+  "events": [
+    "actor",
+    "card_id",
+    "dedupe_key",
+    "head",
+    "id",
+    "legacy",
+    "payload",
+    "pr",
+    "ts",
+    "type"
+  ],
+  "heartbeats": [
+    "payload",
+    "process",
+    "ts",
+    "type"
+  ],
+  "mains": [
+    "event_id",
+    "sha",
+    "touches_mechanics"
+  ],
+  "node_cursors": [
+    "event_id",
+    "kind"
+  ],
+  "owner_waits": [
+    "answer",
+    "card_id",
+    "command",
+    "event_id",
+    "id",
+    "need",
+    "opened_at",
+    "pr",
+    "state",
+    "text"
+  ],
+  "plan_items": [
+    "cards",
+    "event_id",
+    "item_id",
+    "plan_id",
+    "title"
+  ],
+  "plans": [
+    "event_id",
+    "gate",
+    "goal",
+    "plan_file",
+    "plan_id",
+    "state",
+    "title"
+  ],
+  "projection_watermarks": [
+    "projection",
+    "through_event_id"
+  ],
+  "prs": [
+    "auto_merge",
+    "base",
+    "body_sha",
+    "card_id",
+    "ci",
+    "draft",
+    "event_id",
+    "head",
+    "mergeable",
+    "pr",
+    "state",
+    "verdict_on_head"
+  ],
+  "roles": [
+    "event_id",
+    "failures",
+    "handoff",
+    "lease_gen",
+    "lease_until",
+    "pid",
+    "raises",
+    "reason",
+    "role",
+    "state",
+    "status"
+  ],
+  "tasks": [
+    "card_id",
+    "event_id",
+    "failures",
+    "head",
+    "id",
+    "lease_gen",
+    "lease_until",
+    "pr",
+    "queue",
+    "state",
+    "task_key"
+  ]
+}

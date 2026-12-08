@@ -1,0 +1,4 @@
+{"key":"src/ui/console.ts","value":{"constants":[],"functions":{"createUi":"(theme: Theme, write: Writer = stdoutWriter): Ui"},"reexports":[],"types":{}}}
+{"key":"src/ui/lore.ts","value":{"constants":["BANNER","LORE: Lore","PLAIN_LORE: Lore"],"functions":{},"reexports":[],"types":{}}}
+{"key":"src/ui/signal.ts","value":{"constants":["PLAIN_STYLE","SIGNAL_FIELDS"],"functions":{"renderSignal":"(title: string, signal: Signal, style: SignalStyle, tone?: Tone): string[]","terminalStyle":"(isTTY: boolean | undefined, noColor: string | undefined): SignalStyle"},"reexports":[],"types":{"Signal":"type Signal = Record<SignalField, string>","SignalStyle":"interface SignalStyle { ascii: boolean; paint: Paint; }"}}}
+{"key":"src/ui/theme.ts","value":{"constants":[],"functions":{"resolveTheme":"(options: { plain?: boolean; johnny?: boolean; }): Theme"},"reexports":[],"types":{}}}

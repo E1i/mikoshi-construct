@@ -1,0 +1,1 @@
+{"key":"ui","value":{"concepts":[],"contract":["src/ui/console.ts","src/ui/expect-lore.ts","src/ui/lore.ts","src/ui/signal.ts","src/ui/theme.ts"],"may_use":["layout","command-registry"],"owns":["src/ui/**","!src/ui/prompts.ts"],"status":"decided"}}

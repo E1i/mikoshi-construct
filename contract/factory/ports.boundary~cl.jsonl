@@ -1,0 +1,1 @@
+{"key":"src/client-record.ts","value":{"constants":["CLIENT_ROLES"],"functions":{"clientIdFor":"(record: ClientRecord | undefined, role: ClientRole): string | null","clientModelOf":"(record: ClientRecord | undefined): string"},"reexports":[],"types":{}}}

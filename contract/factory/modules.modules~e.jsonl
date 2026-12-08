@@ -1,0 +1,1 @@
+{"key":"events","value":{"concepts":[],"contract":["scripts/core/events.ts","scripts/core/stored-event.ts"],"may_use":["layout","command-registry","ui","ports"],"owns":["scripts/core/events.ts","scripts/core/stored-event.ts"],"status":"decided"}}
