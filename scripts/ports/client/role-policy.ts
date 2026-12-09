@@ -1,5 +1,4 @@
 import type { Role, SessionPolicy, SessionTool } from './contract.js'
-import { shellWord } from '../tree-publish.js'
 
 export const SANDBOX_EXCLUDED_COMMANDS: readonly string[] = ['codex exec *']
 
@@ -10,7 +9,7 @@ const SECOND_CLIENT_READ_ONLY_IN = ['codex', 'exec', '--json', '-s', 'read-only'
 const BARE_WORD = /^[\w./=:@-]+$/
 
 export function commandLineWord(word: string): string {
-  return BARE_WORD.test(word) ? word : shellWord(word)
+  return BARE_WORD.test(word) ? word : `'${word.replaceAll('\'', `'\\''`)}'`
 }
 
 const ROLE_COMMANDS: Readonly<Partial<Record<Role, (tree: string) => readonly string[]>>> = {
