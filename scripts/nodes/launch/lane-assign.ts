@@ -28,7 +28,7 @@ import { processGit } from '../../ports/git.js'
 import { mayPrecede, outsideThePlan, releaseAfter } from './holders.js'
 import { cardLives, dependencyReadings, droppedCards, freeMachineSlots, holdReason, holdsOfTheLaunch, laneHeadHolds, startableCards } from './launch-candidates.js'
 import { taskConflicts } from './overlap.js'
-import { releaseScopeOf } from './release-scope.js'
+import { launchReads, releaseScopeOf } from './release-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 
 export const DEFAULT_LANE_COUNT = DEFAULT_LANES
@@ -409,7 +409,7 @@ function liveRows(db: DatabaseSync): AdmittedRow[] {
     .map(row => ({ card_id: row.card_id!, admission: row.id, state: states.get(row.card_id!) ?? null }))
     .sort((a, b) => a.card_id - b.card_id)
     .filter(row => row.state === null || !ENDED_STATES.includes(row.state))
-    .filter(row => !notStarted(row) || inScope({ cardId: row.card_id }))
+    .filter(row => launchReads(inScope, { cardId: row.card_id, started: !notStarted(row) }))
 }
 
 function deferredRow(db: DatabaseSync, row: AdmittedRow): boolean {

@@ -8,6 +8,14 @@ export interface ScopedCard {
 
 export type InReleaseScope = (card: ScopedCard) => boolean
 
+export interface LaunchRow extends ScopedCard {
+  started: boolean
+}
+
+export function launchReads(inScope: InReleaseScope, row: LaunchRow): boolean {
+  return row.started || inScope(row)
+}
+
 export function scopeAround(planned: readonly number[], dependsOf: (cardId: number) => readonly number[]): InReleaseScope {
   if (planned.length === 0)
     return () => true
