@@ -88,7 +88,7 @@ describe('the daemons cell', () => {
     expect(slotOf(html, 'BROWSER_LAB')).toContain('<g class="sd-sketch" data-sketch="hex-iris"><path class="sd-eye"')
     expect(slotOf(html, 'MCP_DEVKIT')).toContain('<g class="sd-sketch" data-sketch="adapter-chip"><rect')
     expect(slotOf(html, 'MCP_DEVKIT')).toContain('<span class="sd-name">MCP_DEVKIT</span>')
-    expect(html).not.toContain('intake')
+    expect(html.slice(0, html.indexOf('data-config-tree'))).not.toMatch(/intake/i)
   })
 
   it('the frame, the sketch and the LED take the loaded colours, and a sleeping card rides 22 px out of its slot', () => {

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
+import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
 import { headlessInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 
@@ -39,9 +40,10 @@ describe('the review model of CONSTRUCT_REVIEW_MODEL', () => {
     expect(argv).toEqual(['--add-dir', '/reviews', '--model', 'claude-sonnet-5-5', ...HEADLESS_FLAGS, 'sess-1', 'review it'])
   })
 
-  it('with CONSTRUCT_REVIEW_MODEL unset or empty, argv holds no --model', () => {
-    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({}))).not.toContain('--model')
-    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ CONSTRUCT_REVIEW_MODEL: ' ' }))).not.toContain('--model')
+  it('with CONSTRUCT_REVIEW_MODEL unset or empty and no model in limit.json, argv holds no --model', () => {
+    const empty = mkdtempSync(path.join(tmpdir(), 'review-model-none-'))
+    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ [MACHINE_DIR_VARIABLE]: empty }))).not.toContain('--model')
+    expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ CONSTRUCT_REVIEW_MODEL: ' ', [MACHINE_DIR_VARIABLE]: empty }))).not.toContain('--model')
   })
 })
 

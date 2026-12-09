@@ -1,6 +1,8 @@
 import type { ExpectLore } from './expect-lore.js'
+import type { LimitLore } from './limit-lore.js'
 import { constructCommand, pnpmCommand } from '../../scripts/core/owner-commands.js'
 import { EXPECT_LORE } from './expect-lore.js'
+import { LIMIT_LORE, PLAIN_LIMIT_LORE } from './limit-lore.js'
 
 const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over'
 
@@ -18,7 +20,7 @@ export interface Notice {
   next: string
 }
 
-export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
+export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore {
   expectNoneRaisedBy: (short: number, label: string) => string
   expectRoleForecast: (role: string, tokens: string, minutes: string, band: string, n: number) => string
   expectRoleMinutes: (minutes: string) => string
@@ -47,8 +49,6 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'> {
   unknownFlag: (flags: string[]) => string
   sayNeedsWords: string
   ownerSaid: (file: string) => string
-  limitQuietInvalid: (given: string | undefined) => string
-  limitQuietWritten: (quiet: boolean, file: string) => string
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => string
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => string
   initRefusedAttached: string
@@ -527,8 +527,7 @@ export const LORE: Lore = {
   needsTerminal: 'No terminal for the interactive flow; pass --yes (and --preset) to run non-interactively.',
   sayNeedsWords: `DEAD AIR // the owner channel takes words: ${constructCommand('say')} "<your words>"; nothing was written`,
   ownerSaid: (file: string) => `WORD BURNED INTO THE OWNER CHANNEL // ${file}`,
-  limitQuietInvalid: (given: string | undefined) => `BAD SIGNAL // --quiet takes on or off${given === undefined ? '' : `, not ${given}`}: ${constructCommand('limit')} --quiet on|off; nothing was written`,
-  limitQuietWritten: (quiet: boolean, file: string) => `MACHINE LIMIT REWRITTEN // quiet ${quiet ? 'on' : 'off'} in ${file}`,
+  ...LIMIT_LORE,
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `RUN BURNED INTO THE BUS // one ladder.run event in ${detail}`, file: `RUN BURNED INTO THE LEDGER // one line in ${detail}; no bus is wired here`, present: `RUN ALREADY ON THE BUS // ${detail} holds this exact ladder.run; nothing new was written`, refused: `RUN REJECTED // ${detail}; a run record is one JSON object with only the fields step 4 of /implement names; nothing was written`, needsBus: `RUN HELD // a bus is wired at ${detail} and only the factory writes to it; run construct-intake run-record with the same record; nothing was written` })[outcome],
   unknownFlag: (flags: string[]) => `BREACH FAILED // UNKNOWN ICE: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not wired into this command; nothing was written`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `BREACH FAILED // WRONG CHROME: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written`,
@@ -934,8 +933,7 @@ export const PLAIN_LORE: Lore = {
   needsTerminal: 'No terminal for the interactive flow; pass --yes (and --preset) to run non-interactively.',
   sayNeedsWords: `No words given: run ${constructCommand('say')} "<your words>"; nothing was written.`,
   ownerSaid: (file: string) => `Said into the owner channel: ${file}`,
-  limitQuietInvalid: (given: string | undefined) => `--quiet takes on or off${given === undefined ? '' : `, not ${given}`}: run ${constructCommand('limit')} --quiet on|off; nothing was written.`,
-  limitQuietWritten: (quiet: boolean, file: string) => `Quiet is ${quiet ? 'on' : 'off'} in ${file}; the other machine limits there are unchanged.`,
+  ...PLAIN_LIMIT_LORE,
   runRecorded: (outcome: 'bus' | 'file' | 'present' | 'refused' | 'needsBus', detail: string) => ({ bus: `Run recorded as one ladder.run event in ${detail}.`, file: `Run recorded as one line in ${detail}; no bus is wired here.`, present: `Run already recorded: ${detail} holds this exact ladder.run event; nothing new was written.`, refused: `Run not recorded (${detail}): a run record is one JSON object with only the fields step 4 of /implement names; nothing was written.`, needsBus: `Run not recorded: a bus is wired at ${detail}, and the published CLI does not write to a bus; run construct-intake run-record with the same record. Nothing was written.` })[outcome],
   unknownFlag: (flags: string[]) => `Unknown ${flags.length === 1 ? 'flag' : 'flags'}: ${flags.join(', ')} ${flags.length === 1 ? 'is' : 'are'} not part of this command; nothing was written.`,
   initRefusedForeignStack: (preset: string, stack: string, manifests: string[]) => `Refused: --preset ${preset} is a ${stack} preset, and this directory has ${manifests.join(', ')} and no package.json; nothing was written.`,

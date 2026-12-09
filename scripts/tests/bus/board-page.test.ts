@@ -26,7 +26,8 @@ import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page
 import { BUS_VERSION } from '../../core/bus-version.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { BOARD_STALE_TICKS, defaultBusPath, HEARTBEATS, lastBoardBeat, openBoardBeatWriter, recordBoardBeat } from '../../core/db.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, PR_CLOSED, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MACHINE_LIMIT_CHANGED, MERGE_DONE, PR_CLOSED, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
 import { nodeProcess } from '../../core/node.js'
 import { witnessFieldsBackfillOf } from '../../intake/witness-fields-backfill.js'
 import { BOARD_THREAD, startBoardThread } from '../../supervisor/run.js'
@@ -467,6 +468,7 @@ describe('board.html', () => {
     const cores = 16
     vi.spyOn(os, 'loadavg').mockReturnValue([load, 0, 0])
     vi.spyOn(os, 'availableParallelism').mockReturnValue(cores)
+    vi.stubEnv(MACHINE_DIR_VARIABLE, mkdtempSync(path.join(tmpdir(), 'board-numbers-machine-')))
     const busPath = seededBus([
       { ts: minutesAgo(3), type: SESSION_HEARTBEAT, card: 861, payload: JSON.stringify({ step: 'launch', session: 's861', context: 182_345, spent: 1_412_000 }) },
     ])
@@ -483,6 +485,19 @@ describe('board.html', () => {
       const tolerance = token.endsWith('M') ? 50_000 : token.endsWith('k') ? 500 : 0
       expect([...allowed, ...counts].some(value => Math.abs(value - reading) <= tolerance), token).toBe(true)
     }
+  })
+
+  it('the CONFIG tree under DAEMONS counts CHANGES from the machine.limit events of the bus', () => {
+    const machine = mkdtempSync(path.join(tmpdir(), 'board-config-machine-'))
+    writeFileSync(path.join(machine, MACHINE_LIMIT_FILE), JSON.stringify({ sessions: 3 }))
+    vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
+    const html = pageText(seededBus([
+      { ts: minutesAgo(4), type: MACHINE_LIMIT_CHANGED, card: null, payload: JSON.stringify({ who: 'owner', key: 'sessions', was: 2, became: 3 }) },
+      { ts: minutesAgo(2), type: MACHINE_LIMIT_CHANGED, card: null, payload: JSON.stringify({ who: 'miko', key: 'reviewModel', was: null, became: 'opus' }) },
+    ]))
+    expect(html).toContain('<span class="d">CHANGES · 2</span>')
+    expect(html).toContain('sessions 2 → 3')
+    expect(html).toContain('review model default → opus')
   })
 
   it('the header carries the version from package.json and the banner from lore', () => {

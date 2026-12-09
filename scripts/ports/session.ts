@@ -6,6 +6,7 @@ import { BUS_DB_VARIABLE } from '../core/bus-path.js'
 import { CARD_VARIABLE, WINDOW_VARIABLE } from '../core/session-marks.js'
 import { CLIENT_ENV_PREFIXES, compactWindowOverlay } from './client/claude/adapter.js'
 import { HOST_FAILURES, HostFaultPersists } from './host-fault.js'
+import { machineDirOf, storedReviewModel } from './machine-limit-file.js'
 
 export { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf } from '../core/session-marks.js'
 export type { WindowMode } from '../core/session-marks.js'
@@ -42,9 +43,15 @@ export function streamReading(adapter: ClientAdapter, stdoutPath: string): Sessi
 
 export const REVIEW_MODEL_VARIABLE = 'CONSTRUCT_REVIEW_MODEL'
 
-export function reviewModelOf(env: NodeJS.ProcessEnv = process.env): string | undefined {
+export type StoredReviewModel = () => string | null
+
+export function limitFileReviewModel(env: NodeJS.ProcessEnv = process.env): StoredReviewModel {
+  return () => storedReviewModel(machineDirOf(env))
+}
+
+export function reviewModelOf(env: NodeJS.ProcessEnv = process.env, stored: StoredReviewModel = limitFileReviewModel(env)): string | undefined {
   const model = env[REVIEW_MODEL_VARIABLE]?.trim()
-  return model === undefined || model === '' ? undefined : model
+  return model === undefined || model === '' ? stored() ?? undefined : model
 }
 
 export const CARD_SIZE_VARIABLE = 'CONSTRUCT_CARD_SIZE'

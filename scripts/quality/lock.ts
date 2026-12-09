@@ -240,6 +240,11 @@ function liveRuns(deps: BudgetDeps): SessionRecord[] {
   return runs
 }
 
+export function grantedWorkers(reads: readonly string[], isLive: (pid: number) => boolean): number {
+  const runs = reads.flatMap(dir => namesIn(path.join(dir, SESSIONS_DIR)).map(name => readSession(path.join(dir, SESSIONS_DIR, name))))
+  return runs.reduce((sum, run) => run !== null && isLive(run.pid) ? sum + (run.workers ?? 0) : sum, 0)
+}
+
 function largestGrantByTree(runs: readonly SessionRecord[], fair: number): Map<string, number> {
   const grants = new Map<string, number>()
   for (const run of runs)

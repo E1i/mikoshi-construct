@@ -3,6 +3,7 @@ import type { CardBus, CardReads } from '../core/card-reads.js'
 import type { ClosedPr, Pull } from '../ports/snapshot.js'
 import type { DeliveredFacts, PullReading } from './delivered-close.js'
 import type { WindowRequestBus } from './requests/context.js'
+import type { LimitEvent } from './requests/limit.js'
 import type { GitHub, StoredEvent } from './requests/reach.js'
 import type { RequestOutcome, RequestPayload, RequestTools } from './requests/request.js'
 import type { SessionOwner } from './window-heartbeat.js'
@@ -16,6 +17,7 @@ import { holdEndOf } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { EITHER_JOURNAL, events, unanswered } from '../core/events-query.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED } from '../core/events.js'
+import { machineDir } from '../core/machine-sessions.js'
 import { WINDOW_ACTOR } from '../core/node.js'
 import { prClosed, reopeningOf } from '../core/observations.js'
 import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
@@ -25,6 +27,7 @@ import { closedPrOf } from '../ports/snapshot.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
 import { heldCardIn, RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
+import { applyLimit, LIMIT_REQUEST, LIMIT_USAGE, limitEventKey, limitGivenOf } from './requests/limit.js'
 import { ANSWER_SOURCE, appendEvent, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, inTransaction, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openBus, openOwnerWait, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, storedByKey, WINDOW_REQUEST } from './requests/reach.js'
 import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, liveTaskOf, OWNER_ANSWER_USAGE, PLAN_OPS, REQUEST_KINDS, text } from './requests/request.js'
 
@@ -39,7 +42,7 @@ const PLAN_FLAGS = ['op', 'plan', 'title', 'goal', 'file', 'gate', 'card'] as co
 const DECISION_FLAGS: ReadonlyMap<string, string> = new Map([['--card', 'cards'], ['--supersedes', 'supersedes'], ['--until', 'until'], ['--from', 'from']])
 export const REQUEST_RULE = 'window_request'
 export const PREFIX = '[bus:request] '
-export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] | owner.wait.close --id Q<N> --answer <answer> [--from ${ANSWER_SOURCE}] | owner.wait.close --id Q<N> --from ${ANSWER_SOURCE} | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--until <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>" | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] [--until <ISO time with its zone>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | ${DELIVERED_KIND} --card <N> --pr <merged PR that delivered it> --reason <text> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()}`
+export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] | owner.wait.close --id Q<N> --answer <answer> [--from ${ANSWER_SOURCE}] | owner.wait.close --id Q<N> --from ${ANSWER_SOURCE} | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--until <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>" | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] [--until <ISO time with its zone>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | ${DELIVERED_KIND} --card <N> --pr <merged PR that delivered it> --reason <text> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()} | ${LIMIT_USAGE}`
 
 const BY_HAND = 'by-hand'
 const HELP_FLAGS = ['--help', '-h']
@@ -300,7 +303,22 @@ function printUsage(out: (line: string) => void): void {
   out(`${PREFIX}${OWNER_ANSWER_USAGE}`)
 }
 
+function runLimitRequest(argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void): number {
+  const record = (event: LimitEvent): void => {
+    appendEvent(db, { ts: event.ts, type: event.type, actor: `${WINDOW_ACTOR}${session}`, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false })
+  }
+  const applied = applyLimit(limitGivenOf(argv), { dir: machineDir(), who: 'miko', now, record })
+  if (applied.kind !== 'written') {
+    printUsage(out)
+    return 2
+  }
+  out(`${PREFIX}${LIMIT_REQUEST} written to ${applied.file}: ${applied.changes.map(change => `${change.key} ${String(change.was ?? '-')} -> ${String(change.became)}`).join(', ')}`)
+  return 0
+}
+
 export function runRequest(argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void): number {
+  if (argv[0] === LIMIT_REQUEST)
+    return runLimitRequest(argv.slice(1), db, now, session, out)
   const request = requestOf(argv)
   if (request === null) {
     printUsage(out)

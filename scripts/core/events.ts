@@ -51,6 +51,7 @@ export const LANE_ASSIGNED = 'lane.assigned'
 export const LANE_HELD = 'lane.held'
 export const LANE_OVERLAP = 'lane.overlap'
 export const LEASES_DRAINING = 'leases.draining'
+export const MACHINE_LIMIT_CHANGED = 'machine.limit'
 export const MAIN_ADVANCED = 'main.advanced'
 export const MERGE_DONE = 'merge.done'
 export const NETWATCH_SKIPPED = 'netwatch.skipped'
@@ -222,6 +223,7 @@ export const EVENT_PAYLOADS = {
   [LANE_HELD]: ['card', 'hold', 'lane', 'reason'],
   [LANE_OVERLAP]: ['generation', 'lane'],
   [LEASES_DRAINING]: ['from', 'node', 'sha', 'until'],
+  [MACHINE_LIMIT_CHANGED]: ['became', 'key', 'was', 'who'],
   [MAIN_ADVANCED]: ['ci', 'paths', 'pathsTruncated', 'sha', 'touches_mechanics'],
   [MERGE_DONE]: ['commit', 'lease_gen', 'rule', 'task_key', 'witnessBase'],
   [NETWATCH_SKIPPED]: ['calls', 'cause', 'detail', 'reason', 'until'],

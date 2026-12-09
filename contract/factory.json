@@ -620,6 +620,15 @@
           "until"
         ]
       },
+      "machine.limit": {
+        "complete": true,
+        "keys": [
+          "became",
+          "key",
+          "was",
+          "who"
+        ]
+      },
       "main.advanced": {
         "complete": true,
         "keys": [
@@ -2798,10 +2807,9 @@
         "directory": true,
         "namedIn": [
           "scripts/core/machine-sessions.ts",
-          "scripts/nodes/merge/version-smoke.ts",
-          "scripts/window/watch.ts",
-          "src/commands/limit.ts",
-          "src/program.ts"
+          "scripts/ports/machine-limit-file.ts",
+          "scripts/ports/session.ts",
+          "src/commands/limit.ts"
         ],
         "owner": "scripts/core/machine-sessions.ts",
         "source": "owner",
@@ -2904,6 +2912,7 @@
         "derived": false,
         "directory": true,
         "namedIn": [
+          "scripts/cli/board-page/config-tree.ts",
           "scripts/quality/lock.ts"
         ],
         "owner": "scripts/quality/lock.ts",
@@ -4383,6 +4392,7 @@
           "scripts/ports/github.ts",
           "scripts/ports/identifier-shapes.ts",
           "scripts/ports/isolation.ts",
+          "scripts/ports/machine-limit-file.ts",
           "scripts/ports/main-merge.ts",
           "scripts/ports/meter.ts",
           "scripts/ports/process-table.ts",
@@ -4818,6 +4828,7 @@
         "contract": [
           "src/ui/console.ts",
           "src/ui/expect-lore.ts",
+          "src/ui/limit-lore.ts",
           "src/ui/lore.ts",
           "src/ui/signal.ts",
           "src/ui/theme.ts"
@@ -4839,6 +4850,7 @@
         "contract": [
           "scripts/window/board.ts",
           "scripts/window/loop.ts",
+          "scripts/window/requests/limit.ts",
           "scripts/window/tab.ts",
           "scripts/window/takeover-push-release.ts",
           "scripts/window/watch.ts",
@@ -6058,11 +6070,13 @@
         {
           "contract": [
             "src/ui/expect-lore.ts",
+            "src/ui/limit-lore.ts",
             "src/ui/lore.ts"
           ],
           "id": "words",
           "owns": [
             "src/ui/expect-lore.ts",
+            "src/ui/limit-lore.ts",
             "src/ui/lore.ts"
           ]
         },
@@ -7039,7 +7053,9 @@
         ],
         "functions": {},
         "reexports": [],
-        "types": {}
+        "types": {
+          "MachineLimitPort": "type MachineLimitPort = (given: MachineLimitGiven) => MachineLimitResult"
+        }
       },
       "src/commands/liveness.ts": {
         "constants": [
@@ -7253,7 +7269,7 @@
         },
         "reexports": [],
         "types": {
-          "BusPorts": "interface BusPorts { cardEvents: CardEventPort; cardStates: CardStatesPort; cardHistory?: CardHistoryPort; cardAdmissions: CardAdmissionsPort; mutationJudged?: MutationJudgedPort; ladderRun?: LadderRunPort; decisions?: AdmitOptions['decisions']; cardWaits?: AdmitOptions['cardWaits']; }"
+          "BusPorts": "interface BusPorts { cardEvents: CardEventPort; cardStates: CardStatesPort; cardHistory?: CardHistoryPort; cardAdmissions: CardAdmissionsPort; mutationJudged?: MutationJudgedPort; ladderRun?: LadderRunPort; decisions?: AdmitOptions['decisions']; cardWaits?: AdmitOptions['cardWaits']; machineLimit?: MachineLimitPort; }"
         }
       },
       "src/ui/console.ts": {
@@ -7263,6 +7279,18 @@
         },
         "reexports": [],
         "types": {}
+      },
+      "src/ui/limit-lore.ts": {
+        "constants": [
+          "LIMIT_WRITER_COMMAND",
+          "MACHINE_LIMIT_FLAGS"
+        ],
+        "functions": {},
+        "reexports": [],
+        "types": {
+          "ConfigTreeWords": "interface ConfigTreeWords { title: string; noFile: string; changes: (count: number) => string; edit: string; keys: { sessions: string; workers: string; loadPerCore: string; reviewModel: string; }; live: (count: number) => string; busy: (count: number) => string; loadNow: (load: string, cores: number) => string; fromCores: (cores: number, perSession: number) => string; fromConstant: (name: string) => string; noCap: string; clientModel: string; envOverride: (variable: string) => string; change: (who: string, at: string) => string; shift: (key: string, was: string | null, became: string) => string; }",
+          "MachineLimitKey": "type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS"
+        }
       },
       "src/ui/lore.ts": {
         "constants": [
@@ -7915,6 +7943,22 @@
           "SettingsPaths": "interface SettingsPaths { managed: string | null; local: string; project: string; user: string; }"
         }
       },
+      "scripts/ports/machine-limit-file.ts": {
+        "constants": [
+          "LIMIT_FILE_NAME",
+          "MACHINE_DIR_NAME_VARIABLE"
+        ],
+        "functions": {
+          "isModelName": "(value: unknown): value is string",
+          "limitFileOf": "(dir: string): Record<string, unknown>",
+          "machineDirOf": "(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string",
+          "storedReviewModel": "(dir: string): string | null"
+        },
+        "language": "factory",
+        "reexports": [],
+        "technologyWords": [],
+        "types": {}
+      },
       "scripts/ports/main-merge.ts": {
         "constants": [],
         "functions": {
@@ -8140,7 +8184,8 @@
           "clientCommand": "(adapter: ClientAdapter): string",
           "clientInvocation": "(adapter: ClientAdapter, spec: SessionSpec): Invocation",
           "headlessInvocation": "(adapter: ClientAdapter, parts: Partial<SessionSpec> = {}): Invocation",
-          "reviewModelOf": "(env: NodeJS.ProcessEnv = process.env): string | undefined",
+          "limitFileReviewModel": "(env: NodeJS.ProcessEnv = process.env): StoredReviewModel",
+          "reviewModelOf": "(env: NodeJS.ProcessEnv = process.env, stored: StoredReviewModel = limitFileReviewModel(env)): string | undefined",
           "reviewSessionSpawner": "(adapter: ClientAdapter): SessionSpawner",
           "sessionEnv": "(adapter: ClientAdapter, base: NodeJS.ProcessEnv = process.env, card?: number, cardOverlay: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv",
           "sessionSpawner": "(adapter: ClientAdapter): SessionSpawner",
@@ -8170,7 +8215,8 @@
           "SessionAnswer": "type SessionAnswer = SessionRun | Error",
           "SessionRun": "interface SessionRun { code: number; stdout?: string; stderr?: string; }",
           "SessionSpawner": "type SessionSpawner = (params: SpawnSessionParams) => Promise<number>",
-          "SpawnSessionParams": "interface SpawnSessionParams { cwd: string; sessionId: string; prompt: string; stdoutPath: string; stderrPath: string; env?: NodeJS.ProcessEnv; addDirs?: string[]; model?: string; role?: Extract<Role, 'review' | 'ghost'>; started?: (pid: number) => void; }"
+          "SpawnSessionParams": "interface SpawnSessionParams { cwd: string; sessionId: string; prompt: string; stdoutPath: string; stderrPath: string; env?: NodeJS.ProcessEnv; addDirs?: string[]; model?: string; role?: Extract<Role, 'review' | 'ghost'>; started?: (pid: number) => void; }",
+          "StoredReviewModel": "type StoredReviewModel = () => string | null"
         }
       },
       "scripts/ports/shift-settings.ts": {

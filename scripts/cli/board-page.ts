@@ -9,6 +9,7 @@ import type { LayerMap } from '../core/layer-map.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessRecordOnHead, WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
+import type { ConfigReading } from './board-page/config-tree.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
 import type { DialogPart, Viewing } from './board-page/sections.js'
 import type { AgentWords, EddiesLimits, EventSlices, Gauges, SessionView } from './board-page/session-card.js'
@@ -55,6 +56,7 @@ import { FRESH_MS, windowGauges } from '../window/board.js'
 import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { busFresh, busPanel, pulseAgeMs } from './board-page/bus-panel.js'
+import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
@@ -118,6 +120,7 @@ export interface BoardPage {
   sessions?: ReadonlyMap<string, SessionView>
   snapshot?: BoardSnapshot | null
   held?: ReadonlyMap<number, string>
+  config?: ConfigReading
 }
 
 const NO_LIMITS: EddiesLimits = { contextLimit: null, cardContextLine: null, sessionSpend: null, agentSpend: null, warnRatio: null, modelWindows: new Map() }
@@ -268,11 +271,6 @@ function cardDetails(db: DatabaseSync, facts: BusFacts, kept: (card: number) => 
   }))
 }
 
-function projectedWindowGauges(db: DatabaseSync): Gauges | null {
-  const row = windowGauges(db)
-  return row === null ? null : { context: positive(row.context), spent: positive(row.spent), model: row.model }
-}
-
 function cardLineOf(limits: EddiesLimits, task: string, facts: Pick<BusFacts, 'cards'>): Pick<EddiesLimits, 'contextLimit' | 'warnRatio'> {
   const size = cardSizeIn(facts.cards.find(card => card.id === Number(CARD_TASK.exec(task)?.[1]))?.line ?? null)
   const line = (size === null ? undefined : limits.cardLineBySize?.get(size)) ?? limits.cardContextLine
@@ -355,7 +353,7 @@ function mikoStrip(page: BoardPage, { facts } = page): string {
   const words = { role: LORE.boardWindowRole, name: LORE.boardWindowName, plainTitle: WINDOW_PLAIN_TITLE, tree: LORE.boardMikoTree }
   const handoff = page.handoff.text
   const presence = { model: modelLabel(page.windowGauges?.model), core: facts.window?.core ?? null, status: handoff === null ? null : statusLineOf(handoff)?.status ?? null, handoffBytes: handoff === null ? null : new TextEncoder().encode(handoff).length, handoffTokens: page.handoff.tokens ?? null, shard: facts.window?.shard ?? null, skills: facts.window?.skills ?? [], crawlers: facts.window?.crawlers ?? [] }
-  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })
+  return mikoPanel({ windows, bars: service => gaugeBars(service, page), presence, now: facts.at, words, opener: `${opener(HANDOFF_DIALOG)} role="button"`, hint: OPEN_HINT, idle: facts.services.length === 0 ? PLAIN_LORE.boardNoServices : null, bay: mikoBay(process.cwd(), presence.skills, LORE, undefined, undefined, undefined, undefined, () => page.config ?? machineConfig()), terminal: mikoTerminal(process.cwd(), PLAIN_LORE.boardTerminal, constructCommand('board')) })
 }
 
 function liveAttribute(facts: BusFacts): string {
@@ -983,7 +981,8 @@ function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: 
   const all = BUS_CONTRACT.withArchivedCards(overheadBusFacts(db, now), db)
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
   const liveness = factoryLiveness(busPath, now.getTime(), BOARD_BUS.readOnly).state
-  const sources: GaugeSources = { windowGauges: projectedWindowGauges(db) }
+  const gauges = windowGauges(db)
+  const sources: GaugeSources = { windowGauges: gauges === null ? null : { context: positive(gauges.context), spent: positive(gauges.spent), model: gauges.model } }
   const limits = readEddiesLimits(eddiesFile)
   return {
     version: currentVersion(),
@@ -1007,6 +1006,7 @@ function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: 
       }),
     ],
     details: cardDetails(db, facts, kept),
+    config: machineConfig(undefined, busLimitChanges((from, type, fields) => new BusRead(db).where({ from }).slice(type, fields))),
     sessions: sessionViewsOf(db, facts),
     decisions: currentDecisions(db),
     handoff: tokens.counted(readHandoff(handoffFile)),

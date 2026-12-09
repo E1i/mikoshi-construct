@@ -2,6 +2,7 @@ import type { ArgsDef, CommandDef, CommandMeta } from 'citty'
 import type { BoardReading } from './commands/board/index.js'
 import type { AdmitOptions } from './commands/intake/admit.js'
 import type { CardAdmissionsPort, CardEventPort, CardHistoryPort, CardStatesPort } from './commands/intake/index.js'
+import type { MachineLimitPort } from './commands/limit.js'
 import type { MutationJudgedPort } from './commands/mutate/journal.js'
 import type { LadderRunPort } from './commands/run-record.js'
 import { homedir } from 'node:os'
@@ -26,7 +27,7 @@ import { printAdmit, runAdmit } from './commands/intake/admit.js'
 import { listFlagOf, runAmend } from './commands/intake/amend.js'
 import { defaultParking, INTAKE_EXIT, printIntake, readStdinToEnd, runIntake } from './commands/intake/index.js'
 import { printMove, runMove } from './commands/intake/move.js'
-import { printLimit, runLimit } from './commands/limit.js'
+import { MACHINE_LIMIT_ARGS, runLimitCommand } from './commands/limit.js'
 import { applyExit, applyJson, applyMutation, judgeExit, judgeJson, printApply, printJudge, REPORT_FORMATS, runJudge } from './commands/mutate/index.js'
 import { printRunRecord, runRecord } from './commands/run-record.js'
 import { printDetectReport, SOULKILL_EXIT, soulkillJson } from './commands/soulkill.js'
@@ -36,6 +37,7 @@ import { FAILED_EXIT, flatlineFor, reported } from './failure.js'
 import { typedSpellings, unknownFlags } from './known-flags.js'
 import { AI_TARGETS, DEFAULT_REVIEW_MODEL, PRESET_IDS, REVIEW_PROVIDERS } from './presets/index.js'
 import { createUi, stderrWriter, stdoutWriter } from './ui/console.js'
+import { LIMIT_WRITER_COMMAND } from './ui/limit-lore.js'
 import { LORE, PLAIN_LORE } from './ui/lore.js'
 
 import { createClackPrompter } from './ui/prompts.js'
@@ -391,22 +393,25 @@ const say = withKnownFlags(defineCommand({
   },
 }), ROOT_META)
 
-const limit = withKnownFlags(defineCommand({
-  meta: { name: 'limit', description: 'Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory; --quiet on|off is the one limit it writes so far' },
-  args: {
-    plain: commonArgs.plain,
-    johnny: commonArgs.johnny,
-    quiet: { type: 'string', description: 'on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off' },
-  },
-  run({ args }) {
-    const console = ui(args)
-    const failed = reported(console, () => {
-      process.exitCode = printLimit(console, runLimit({ quiet: args.quiet, env: process.env, home: homedir() }))
-    })
-    if (failed !== 0)
-      process.exitCode = failed
-  },
-}), ROOT_META)
+function limitCommand(machineLimit: MachineLimitPort | undefined) {
+  return withKnownFlags(defineCommand({
+    meta: { name: 'limit', description: 'Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory: --quiet on|off, and --sessions, --workers, --load-per-core and --review-model, each change an event on the bus' },
+    args: {
+      plain: commonArgs.plain,
+      johnny: commonArgs.johnny,
+      quiet: { type: 'string', description: 'on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off' },
+      ...MACHINE_LIMIT_ARGS,
+    },
+    run({ args }) {
+      const console = ui(args)
+      const failed = reported(console, () => {
+        process.exitCode = runLimitCommand(console, args, { machineLimit, busRequest: LIMIT_WRITER_COMMAND, env: process.env, home: homedir() })
+      })
+      if (failed !== 0)
+        process.exitCode = failed
+    },
+  }), ROOT_META)
+}
 
 const RUN_RECORD_FROM_STDIN = '-'
 
@@ -613,6 +618,7 @@ export interface BusPorts {
   ladderRun?: LadderRunPort
   decisions?: AdmitOptions['decisions']
   cardWaits?: AdmitOptions['cardWaits']
+  machineLimit?: MachineLimitPort
 }
 
 export function createMain(bus?: Partial<BusPorts>) {
@@ -638,7 +644,7 @@ export function createMain(bus?: Partial<BusPorts>) {
       intake,
       mutate,
       say,
-      limit,
+      'limit': limitCommand(bus?.machineLimit),
       'run-record': runRecordCommand(bus?.ladderRun),
     },
   })
