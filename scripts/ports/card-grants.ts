@@ -16,7 +16,7 @@ export const GRANT_SCRATCH_DIRECTORY = `/tmp/claude-${SANDBOX_UID}/codex-live-ho
 
 export const GRANT_SCRATCH_SPELLINGS = [GRANT_SCRATCH_DIRECTORY, `/private${GRANT_SCRATCH_DIRECTORY}`] as const
 
-const scratchFileRules = GRANT_SCRATCH_SPELLINGS.flatMap(scratch => [`Write(/${scratch}/**)`, `Edit(/${scratch}/**)`])
+const scratchFileRules = GRANT_SCRATCH_SPELLINGS.map(scratch => `Edit(/${scratch}/**)`)
 
 export const CARD_GRANTS: readonly CardGrant[] = [
   {

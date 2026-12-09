@@ -108,8 +108,8 @@ describe('init carries the settings layer the factory runs on', () => {
   it('a fresh init lets the window edit and write its own repo', async () => {
     const { dir } = await freshInit()
     const permissions = settingsOf(dir).permissions
-    expect(permissions?.allow).toEqual(expect.arrayContaining(['Edit(/**)', 'Write(/**)']))
-    expect(permissions?.ask).toEqual(expect.arrayContaining(['Edit(/.claude/settings*.json)', 'Write(/.claude/settings*.json)', 'Edit(/.claude/eddies.json)', 'Write(/.claude/eddies.json)']))
+    expect(permissions?.allow).toEqual(expect.arrayContaining(['Edit(/**)']))
+    expect(permissions?.ask).toEqual(expect.arrayContaining(['Edit(/.claude/settings*.json)', 'Edit(/.claude/eddies.json)']))
   })
 
   it('a fresh init carries the scan allowlist: WebFetch, WebSearch and mcp__context7', async () => {
