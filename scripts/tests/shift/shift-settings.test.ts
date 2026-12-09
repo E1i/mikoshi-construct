@@ -256,7 +256,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
     holdSettings('settings.json', [entry])
     const [grant] = CARD_GRANTS
     const built = shiftSettings(tree, GATE, [], home, grant!.card)
-    expect({ excluded: built.sandbox.excludedCommands, domains: built.sandbox.network.allowedDomains, allow: built.permissions.allow.slice(-grant!.allow.length), deny: built.permissions.deny?.length, filesystem: built.sandbox.filesystem }).toEqual({ excluded: [entry, ...grant!.excludedCommands, PS], domains: [...grant!.domains], allow: [...grant!.allow], deny: 3, filesystem: { allowWrite: [path.join(home, '.codex')], denyWrite: [packagesOf(tree), path.join(tree, 'scripts', 'construct', 'browser-lab.mjs'), path.join(home, '.construct', 'browser-lab')] } })
+    expect({ excluded: built.sandbox.excludedCommands, domains: built.sandbox.network.allowedDomains, allow: built.permissions.allow.slice(-grant!.allow.length), deny: built.permissions.deny?.length, filesystem: built.sandbox.filesystem }).toEqual({ excluded: [entry, ...UNSANDBOXED], domains: [...grant!.domains], allow: [...grant!.allow], deny: 3, filesystem: { allowWrite: [path.join(home, '.codex')], denyWrite: [packagesOf(tree), path.join(tree, 'scripts', 'construct', 'browser-lab.mjs'), path.join(home, '.construct', 'browser-lab')] } })
   })
 })
 
@@ -310,14 +310,14 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     expect(shiftSettings(forced, GATE, [], home, null)).toStrictEqual(plainOf(forced))
   })
 
-  it('card #2156 runs codex exec outside the sandbox by D-765, as every other card now does by the role policy, and no card excludes anything beyond that and the process-table line', () => {
+  it('card #2156 runs codex exec outside the sandbox by the role policy like every other card, and no grant row carries an excluded command of its own', () => {
     const granted = shiftSettings(path.join(scratch, String(GRANTED)), GATE, [], home)
     const others = [GRANTED - 1, GRANTED + 1, null].map(card => shiftSettings(path.join(scratch, String(GRANTED)), GATE, [], home, card))
-    expect(granted.sandbox.excludedCommands).toEqual(['codex exec *', PS])
-    expect(JSON.parse(settingsFlag(granted).at(-1)!).sandbox.excludedCommands).toEqual(['codex exec *', PS])
+    expect(granted.sandbox.excludedCommands).toEqual(UNSANDBOXED)
+    expect(JSON.parse(settingsFlag(granted).at(-1)!).sandbox.excludedCommands).toEqual(UNSANDBOXED)
     expect(granted.sandbox).toMatchObject({ allowUnsandboxedCommands: false })
     expect(others.map(built => built.sandbox.excludedCommands)).toEqual([UNSANDBOXED, UNSANDBOXED, UNSANDBOXED])
-    expect(CARD_GRANTS.filter(grant => grant.excludedCommands.length > 0).map(grant => ({ card: grant.card, excluded: grant.excludedCommands }))).toEqual([{ card: GRANTED, excluded: ['codex exec *'] }])
+    expect(CARD_GRANTS.filter(grant => grant.excludedCommands.length > 0).map(grant => ({ card: grant.card, excluded: grant.excludedCommands }))).toEqual([])
   })
 
   it('a granted exclusion and an installed daemon both reach excludedCommands', () => {

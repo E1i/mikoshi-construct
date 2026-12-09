@@ -81,9 +81,9 @@ describe('the invocation of a card session', () => {
     }
   })
 
-  it('a client-default card session gains a settings flag holding only the two keys', () => {
+  it('a client-default card session gains a settings flag holding the two keys and the role policy\'s sandbox exclusions', () => {
     const invocation = clientInvocation(claudeClient, specOf({ role: 'review', policy: CLIENT_DEFAULT }))
-    expect(settingsOf(invocation)).toEqual({ autoMemoryEnabled: false, claudeMdExcludes: [USER_INSTRUCTIONS] })
+    expect(settingsOf(invocation)).toEqual({ autoMemoryEnabled: false, claudeMdExcludes: [USER_INSTRUCTIONS], sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } })
     expect(invocation.args).not.toContain('--setting-sources')
   })
 

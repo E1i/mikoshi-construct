@@ -7,7 +7,7 @@ import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { claudeAdapterWith } from '../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
-import { launchPolicy, SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
+import { answerPolicy, launchPolicy, SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { AdapterRoleSession, OUTSIDE_SANDBOX, sandboxHostsOf, secondClientStep, SMOKE_ROLES, smokePlan } from '../../release/consumer-smoke.js'
 
@@ -17,6 +17,10 @@ interface SessionSandbox {
 }
 
 const SANDBOXED_ROLES: ReadonlySet<SmokeRole> = new Set(['launch', 'answer'])
+
+const CARD_ROLES = ['launch', 'answer', 'review'] as const
+
+type CardRole = typeof CARD_ROLES[number]
 
 const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
 
@@ -73,11 +77,15 @@ describe('codex runs outside the sandbox in every role, by one list the sessions
     expect(SANDBOX_EXCLUDED_COMMANDS.some(pattern => excludedBy(pattern, command)), command).toBe(true)
   })
 
-  it('every role\'s session settings list the second client among the sandbox\'s excluded commands', () => {
-    const sandboxes = sessionSandboxes()
-    expect([...sandboxes.keys()].sort()).toEqual([...SMOKE_ROLES].sort())
-    for (const [role, sandbox] of sandboxes)
-      expect(sandbox.excludedCommands, role).toEqual(expect.arrayContaining([...SANDBOX_EXCLUDED_COMMANDS]))
+  it('the session settings the product builds for launch, answer and review list the second client among the sandbox\'s excluded commands', () => {
+    const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
+    const productPolicy: Record<CardRole, SessionPolicy> = { launch: launchPolicy(['pnpm run quality']), answer: answerPolicy(['pnpm run quality'], []), review: CLIENT_DEFAULT }
+    for (const role of CARD_ROLES) {
+      const invocation = claude.invocation({ kind: 'start', role, session: 'session-1', cwd: treeOf(role), prompt: 'p', addDirs: [], pick: { model: null }, policy: productPolicy[role] })
+      if ('kind' in invocation)
+        throw new Error(invocation.reason)
+      expect(sandboxOf(invocation.args).excludedCommands, role).toEqual(expect.arrayContaining([...SANDBOX_EXCLUDED_COMMANDS]))
+    }
   })
 
   it('no role\'s session settings grant a host of the second client, since a command outside the sandbox takes none', () => {

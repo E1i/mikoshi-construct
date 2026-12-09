@@ -16,6 +16,7 @@ import { claudeAnswerer, ownerQuestionPath, realAnswererTools } from '../../node
 import { cardCommand, launchArgv, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
 import { WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
+import { SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
 import { clientInvocation, reviewSessionSpawner, sessionEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { claudeClient } from './claude-client.js'
@@ -43,6 +44,7 @@ const CARD_FLAGS = ['--permission-mode', 'dontAsk']
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config']
 const CARD_TOOLS = ['--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands']
 const USER_INSTRUCTIONS_OFF = { autoMemoryEnabled: false, claudeMdExcludes: [path.join(homedir(), '.claude', 'CLAUDE.md')] }
+const CLIENT_DEFAULT_CARD_SETTINGS = { ...USER_INSTRUCTIONS_OFF, sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } }
 const CARD_LINE = `#${CARD} a-card [implement/construct/S/ladder/auto] · depends — · blocks —`
 
 interface Spot {
@@ -135,7 +137,7 @@ function starterPorts(spot: Spot, spawned: DetachedSpawn[]): StarterPorts {
 async function review(spot: Spot): Promise<Spawned> {
   const code = await reviewSessionSpawner(claudeClient)({ cwd: spot.root, sessionId: SESSION, prompt: PROMPT, stdoutPath: path.join(spot.root, 'out'), stderrPath: path.join(spot.root, 'err'), addDirs: [ADD_DIR], model: MODEL })
   expect(code).toBe(0)
-  return { specs: startedSpecs(), args: ['--settings', JSON.stringify(USER_INSTRUCTIONS_OFF), '--add-dir', ADD_DIR, '--model', MODEL, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--session-id', SESSION, PROMPT], stdin: '' }
+  return { specs: startedSpecs(), args: ['--settings', JSON.stringify(CLIENT_DEFAULT_CARD_SETTINGS), '--add-dir', ADD_DIR, '--model', MODEL, ...CARD_TOOLS, ...HEADLESS_FLAGS, '--session-id', SESSION, PROMPT], stdin: '' }
 }
 
 function answerOf(kind: 'start' | 'resume'): (spot: Spot) => Promise<Spawned> {

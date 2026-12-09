@@ -37,7 +37,7 @@ import {
   smokeSessionPaths,
   smokeStatus,
   STATUS_DESCRIPTION_LIMIT,
-  withSandboxReach,
+  withSandboxHosts,
 } from '../../release/consumer-smoke.js'
 import { SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 
@@ -301,7 +301,7 @@ describe('the smoke posts its verdict as a commit status', () => {
     const outside = plan.filter(step => OUTSIDE_SANDBOX.has(step.capability))
     const settingsOf = (invocation: Invocation): { sandbox: { network: { allowedDomains: string[] } } } => JSON.parse(invocation.args[invocation.args.indexOf('--settings') + 1]!) as { sandbox: { network: { allowedDomains: string[] } } }
 
-    const domains = settingsOf(withSandboxReach({ command: 'client-bin', args: [], env: {}, stdin: null }, sandboxHostsOf(plan))).sandbox.network.allowedDomains
+    const domains = settingsOf(withSandboxHosts({ command: 'client-bin', args: [], env: {}, stdin: null }, sandboxHostsOf(plan))).sandbox.network.allowedDomains
     const outsideHosts = [...new Set(outside.flatMap(step => step.hosts))]
 
     expect([...new Set(outside.map(step => step.capability))]).toEqual(['browser-lab', 'codex-exec'])
@@ -310,6 +310,13 @@ describe('the smoke posts its verdict as a commit status', () => {
     expect(domains).toEqual(['api.github.com', 'github.com'])
     expect(sessionPrompt(outside)).toContain(NO_DOMAINS_LINE)
     expect(NO_DOMAINS_LINE).toContain('allowed_domains')
+  })
+
+  it('drops an allowed domain the product passed that is not a host name, and keeps the hosts that are', () => {
+    const passed = { sandbox: { network: { allowedDomains: ['kept.example', 42, null] } } }
+    const reached = withSandboxHosts({ command: 'client-bin', args: ['--settings', JSON.stringify(passed)], env: {}, stdin: null }, ['api.github.com'])
+    const settings = JSON.parse(reached.args[reached.args.indexOf('--settings') + 1]!) as { sandbox: { network: { allowedDomains: unknown[] } } }
+    expect(settings.sandbox.network.allowedDomains).toEqual(['kept.example', 'api.github.com'])
   })
 
   it('posts the status to the repository of the checkout and marks a failed post failure', () => {
