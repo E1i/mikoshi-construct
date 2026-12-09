@@ -2,16 +2,13 @@
   "permissions": {
     "allow": [
       "Edit(/**)",
-      "Write(/**)",
       "WebFetch",
       "WebSearch",
       "mcp__context7"
     ],
     "ask": [
       "Edit(/.claude/settings*.json)",
-      "Write(/.claude/settings*.json)",
-      "Edit(/.claude/eddies.json)",
-      "Write(/.claude/eddies.json)"
+      "Edit(/.claude/eddies.json)"
     ]
   },
   "hooks": {

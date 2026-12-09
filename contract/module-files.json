@@ -2655,6 +2655,7 @@
     "tests/mutate-judge.test.ts",
     "tests/mutate-lines.test.ts",
     "tests/mutate-world.ts",
+    "tests/no-write-permission-rule.test.ts",
     "tests/open-questions-file.test.ts",
     "tests/ownerrule.test.ts",
     "tests/p7creates.test.ts",

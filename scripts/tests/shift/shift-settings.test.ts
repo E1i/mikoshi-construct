@@ -287,7 +287,7 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     return { sandbox: guardedSandbox(tree), permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`], deny: [packagesEdit(tree)] }, env: SESSION_BASH_CAP, hooks: WIDE_VITEST_HOOKS }
   }
 
-  it('card #2156 gets codex, mkdir and git init of its fixed scratch directory, Write and Edit inside it, the Codex API and sign-in hosts and ~/.codex by D-705, and nothing else', () => {
+  it('card #2156 gets codex, mkdir and git init of its fixed scratch directory, Edit inside it, the Codex API and sign-in hosts and ~/.codex by D-705, and nothing else', () => {
     const tree = path.join(scratch, 'worktrees', String(GRANTED))
     const uid = userInfo().uid
     const probe = `/tmp/claude-${uid}/codex-live-hooks`
@@ -295,7 +295,7 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     expect(GRANT_SCRATCH_DIRECTORY).toBe(probe)
     expect(shiftSettings(tree, GATE, [], home)).toStrictEqual({
       sandbox: { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: CODEX_HOSTS }, excludedCommands: ['codex exec *', PS], filesystem: { allowWrite: [path.join(home, '.codex')], denyWrite: [packagesOf(tree)] } },
-      permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`, 'Bash(codex *)', `Bash(mkdir -p ${probe})`, `Bash(mkdir ${probe})`, `Bash(git init ${probe})`, `Write(/${probe}/**)`, `Edit(/${probe}/**)`, `Write(/${resolved}/**)`, `Edit(/${resolved}/**)`], deny: [packagesEdit(tree)] },
+      permissions: { allow: ['Bash(pnpm run quality)', `Edit(/${tree}/**)`, 'Bash(codex *)', `Bash(mkdir -p ${probe})`, `Bash(mkdir ${probe})`, `Bash(git init ${probe})`, `Edit(/${probe}/**)`, `Edit(/${resolved}/**)`], deny: [packagesEdit(tree)] },
       env: SESSION_BASH_CAP,
       hooks: WIDE_VITEST_HOOKS,
     })
