@@ -156,7 +156,7 @@ const CAPABILITY_HOSTS: Record<SmokeCapability, (setting: SmokeSetting) => reado
   'pull-request': setting => apiHostsOf(setting.remote),
 }
 
-export const OUTSIDE_SANDBOX: ReadonlySet<SmokeCapability> = new Set(['browser-lab'])
+export const OUTSIDE_SANDBOX: ReadonlySet<SmokeCapability> = new Set(['browser-lab', 'codex-exec'])
 
 export function sandboxHostsOf(steps: readonly SmokeStep[]): string[] {
   return [...new Set(steps.filter(step => !OUTSIDE_SANDBOX.has(step.capability)).flatMap(step => step.hosts))].sort()
