@@ -1174,7 +1174,6 @@
     "scripts/tests/nodes/launch-root.test.ts",
     "scripts/tests/nodes/launch/launch-idle-cpu.test.ts",
     "scripts/tests/nodes/launch/launch-sees-only-the-open-release.test.ts",
-    "scripts/tests/nodes/launch/owner-merge-stall-waits-for-green-ci.test.ts",
     "scripts/tests/nodes/launch/p0-starts-first.test.ts",
     "scripts/tests/nodes/launch/release-scope.test.ts",
     "scripts/tests/nodes/law-reach.ts",
