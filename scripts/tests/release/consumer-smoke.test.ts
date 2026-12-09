@@ -1,7 +1,7 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { Invocation, Refusal, SessionSpec } from '../../ports/client/contract.js'
 import type { ConsumerSmokeOptions, ConsumerSmokeParts, RoleSession, SmokeRole, SmokeRun, SmokeSetting, SmokeStep, StepRecord } from '../../release/consumer-smoke.js'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -20,16 +20,23 @@ import {
   defaultSmokeRecord,
   headlessArgs,
   MACHINE_SMOKE_PARTS,
+  NO_DOMAINS_LINE,
+  OUTSIDE_SANDBOX,
   postSmokeStatus,
+  recordSmokeTrust,
   recordsOfTranscript,
   runSmoke,
+  sandboxHostsOf,
+  sessionPrompt,
   SMOKE_ROLES,
   smokeAndPost,
   smokePlan,
   smokeRootBeside,
   smokeRootsOf,
+  smokeSessionPaths,
   smokeStatus,
   STATUS_DESCRIPTION_LIMIT,
+  withSandboxHosts,
 } from '../../release/consumer-smoke.js'
 import { SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 
@@ -245,24 +252,75 @@ describe('the smoke posts its verdict as a commit status', () => {
     expect(gh.calls[0]!.args).toContain('state=success')
   })
 
-  it('the consumer smoke makes its consumer folder beside the bus worktrees, not in the temp directory', () => {
+  it('keeps the consumer and role trees at fixed paths under the smoke directory', () => {
     const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'consumer-smoke-bus-')), 'bus.db')
+    const configDir = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-client-'))
     vi.stubEnv(BUS_DB_VARIABLE, busPath)
+    vi.stubEnv('CLAUDE_CONFIG_DIR', configDir)
     try {
       const first = MACHINE_SMOKE_PARTS.root()
+      writeFileSync(path.join(first, 'left-by-the-last-run'), '')
       const second = MACHINE_SMOKE_PARTS.root()
 
-      expect(path.dirname(first)).toBe(path.join(busDirOf(busPath), 'smoke'))
+      expect(first).toBe(path.join(busDirOf(busPath), 'smoke', 'consumer-smoke'))
       expect(path.dirname(first)).toBe(smokeRootsOf(busPath))
-      expect(path.basename(first)).toMatch(/^consumer-smoke-/)
-      expect(second).not.toBe(first)
-      expect(existsSync(first) && existsSync(second)).toBe(true)
-      expect(path.dirname(first)).not.toBe(tmpdir())
-      expect(path.dirname(smokeRootBeside(busPath))).toBe(path.join(path.dirname(busPath), 'bus', 'smoke'))
+      expect(second).toBe(first)
+      expect(readdirSync(second)).toEqual([])
+      expect(smokeSessionPaths(first)).toEqual([path.join(first, 'consumer'), ...SMOKE_ROLES.map(role => path.join(first, 'trees', role))])
+      expect(smokeRootBeside(busPath)).toBe(first)
     }
     finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it('records the trust dialog only for missing fixed smoke paths and touches no other key', () => {
+    const configFile = path.join(mkdtempSync(path.join(tmpdir(), 'consumer-smoke-trust-')), '.claude.json')
+    const [trusted, kept, fresh] = smokeSessionPaths('/smoke/consumer-smoke')
+    const before = { numStartups: 7, projects: { [trusted!]: { hasTrustDialogAccepted: true, allowedTools: ['x'] }, [kept!]: { allowedTools: ['y'] }, '/elsewhere': { hasTrustDialogAccepted: false } } }
+    writeFileSync(configFile, JSON.stringify(before))
+
+    const written = recordSmokeTrust([trusted!, kept!, fresh!], configFile)
+
+    expect(written).toEqual([kept, fresh])
+    const after = JSON.parse(readFileSync(configFile, 'utf8')) as typeof before & { projects: Record<string, unknown> }
+    expect(after.numStartups).toBe(7)
+    expect(after.projects[trusted!]).toEqual(before.projects[trusted!])
+    expect(after.projects[kept!]).toEqual({ allowedTools: ['y'], hasTrustDialogAccepted: true })
+    expect(after.projects[fresh!]).toEqual({ hasTrustDialogAccepted: true })
+    expect(after.projects['/elsewhere']).toEqual({ hasTrustDialogAccepted: false })
+    expect(readdirSync(path.dirname(configFile))).toEqual(['.claude.json'])
+    const unchanged = readFileSync(configFile, 'utf8')
+    expect(recordSmokeTrust([trusted!, kept!, fresh!], configFile)).toEqual([])
+    expect(readFileSync(configFile, 'utf8')).toBe(unchanged)
+  })
+
+  it('never passes allowed domains to a command outside the sandbox', () => {
+    const plan = smokePlan(SETTING)
+    const outside = plan.filter(step => OUTSIDE_SANDBOX.has(step.capability))
+    const settingsOf = (invocation: Invocation): { sandbox: { network: { allowedDomains: string[] } } } => JSON.parse(invocation.args[invocation.args.indexOf('--settings') + 1]!) as { sandbox: { network: { allowedDomains: string[] } } }
+
+    const domains = settingsOf(withSandboxHosts({ command: 'client-bin', args: [], env: {}, stdin: null }, sandboxHostsOf(plan))).sandbox.network.allowedDomains
+
+    expect(outside.map(step => step.capability)).toContain('browser-lab')
+    expect(outside.flatMap(step => step.hosts)).toEqual(['example.com'])
+    expect(domains).not.toContain('example.com')
+    expect(domains).toEqual(expect.arrayContaining(['api.github.com', 'api.openai.com', 'github.com']))
+    expect(sessionPrompt(outside)).toContain(NO_DOMAINS_LINE)
+    expect(NO_DOMAINS_LINE).toContain('allowed_domains')
+  })
+
+  it('posts the status to the repository of the checkout and marks a failed post failure', () => {
+    const refused = new InMemoryGh(args => args.includes('state=success') ? { status: 1, stdout: '', stderr: 'HTTP 422: Validation Failed' } : '{}')
+
+    expect(() => postSmokeStatus('owner/product', HEAD, { state: 'success', context: SMOKE_STATUS_CONTEXT, description: 'ok' }, refused.port({ attempts: 1 }))).toThrow(/HTTP 422/)
+    expect(refused.calls.map(call => call.args[3])).toEqual([`repos/owner/product/statuses/${HEAD}`, `repos/owner/product/statuses/${HEAD}`])
+    expect(refused.calls[1]!.args).toContain('state=failure')
+    expect(refused.calls[1]!.args.find(arg => arg.startsWith('description='))).toContain('HTTP 422')
+
+    const placeholder = new InMemoryGh(() => '{}')
+    expect(() => postSmokeStatus('{owner}/{repo}', HEAD, { state: 'success', context: SMOKE_STATUS_CONTEXT, description: 'ok' }, placeholder.port())).toThrow(/explicit owner\/name/)
+    expect(placeholder.calls).toEqual([])
   })
 
   it('the consumer smoke removes its consumer folder after a run that throws', () => {

@@ -3,7 +3,7 @@ import type { ClientAdapter, Invocation, Refusal, SessionPolicy, SessionSpec } f
 import type { GhPort } from '../ports/gh.js'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -11,10 +11,11 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
-import { claudeAdapterWith, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
+import { claudeAdapterWith, clientConfigFile, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
 import { answerPolicy, launchPolicy } from '../ports/client/role-policy.js'
 import { PROCESS_GH_PORT } from '../ports/gh.js'
+import { withAccountToken } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { shellWord } from '../ports/tree-publish.js'
 import { SMOKE_STATUS_CONTEXT } from './version-pr-guard.js'
@@ -58,6 +59,8 @@ const NEVER_RAN = 'the session never ran this command'
 const SECOND_CLIENT_HOSTS = ['api.openai.com', 'auth.openai.com', 'chatgpt.com', 'ab.chatgpt.com']
 
 const SCP_REMOTE = /^[^@/]+@([^:/]+):/
+
+export const NO_DOMAINS_LINE = 'Pass no allowed_domains and no dangerouslyDisableSandbox to any call: the session settings already allow each host a sandboxed command needs, and a command that runs outside the sandbox takes no allowed_domains.'
 
 export interface SmokeSetting {
   head: string
@@ -153,8 +156,10 @@ const CAPABILITY_HOSTS: Record<SmokeCapability, (setting: SmokeSetting) => reado
   'pull-request': setting => apiHostsOf(setting.remote),
 }
 
+export const OUTSIDE_SANDBOX: ReadonlySet<SmokeCapability> = new Set(['browser-lab'])
+
 export function sandboxHostsOf(steps: readonly SmokeStep[]): string[] {
-  return [...new Set(steps.flatMap(step => step.hosts))].sort()
+  return [...new Set(steps.filter(step => !OUTSIDE_SANDBOX.has(step.capability)).flatMap(step => step.hosts))].sort()
 }
 
 function capabilitiesOf(role: SmokeRole): SmokeCapability[] {
@@ -330,6 +335,7 @@ export function recordsOfTranscript(steps: SmokeStep[], transcript: string, sess
 export function sessionPrompt(steps: SmokeStep[]): string {
   return [
     'Run each command below with the Bash tool, exactly as written, one call per command, in this order, even when an earlier one fails. Do nothing else.',
+    NO_DOMAINS_LINE,
     ...steps.map((step, index) => `${index + 1}. ${step.command}`),
   ].join('\n')
 }
@@ -389,10 +395,6 @@ export function withSandboxHosts(invocation: Invocation, hosts: readonly string[
 
 export type SessionSpawn = (invocation: Invocation, args: string[], cwd: string) => SpawnSyncReturns<string>
 
-function spawnInvocation(invocation: Invocation, args: string[], cwd: string): SpawnSyncReturns<string> {
-  return spawnSync(invocation.command, args, { cwd, env: { ...process.env, ...invocation.env }, input: invocation.stdin ?? undefined, encoding: 'utf8', maxBuffer: TRANSCRIPT_BUFFER, timeout: SESSION_TIMEOUT_MS })
-}
-
 function endOf(ran: SpawnSyncReturns<string>): SessionEnd {
   return { status: ran.status, signal: ran.signal, error: ran.error === undefined ? null : ran.error.message, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' }
 }
@@ -444,10 +446,22 @@ export function secondClientStep(adapter: ClientAdapter, treeOf: (role: SmokeRol
   }
 }
 
-export function postSmokeStatus(repo: string, head: string, status: SmokeStatus, port: GhPort = PROCESS_GH_PORT): void {
+const EXPLICIT_REPOSITORY = /^[\w.-]+\/[\w.-]+$/
+
+function postOnce(repo: string, head: string, status: SmokeStatus, port: GhPort): string | null {
   const posted = port.call(['api', '--method', 'POST', `repos/${repo}/statuses/${head}`, '-f', `state=${status.state}`, '-f', `context=${status.context}`, '-f', `description=${status.description.slice(0, STATUS_DESCRIPTION_LIMIT)}`])
-  if (posted.kind === 'failed')
-    throw new Error(`the consumer smoke status was not posted on ${head}: ${posted.reason}`)
+  return posted.kind === 'failed' ? posted.reason : null
+}
+
+export function postSmokeStatus(repo: string, head: string, status: SmokeStatus, port: GhPort = PROCESS_GH_PORT): void {
+  if (!EXPLICIT_REPOSITORY.test(repo))
+    throw new Error(`the consumer smoke posts only to an explicit owner/name repository, not ${repo}`)
+  const reason = postOnce(repo, head, status, port)
+  if (reason === null)
+    return
+  if (status.state !== 'failure')
+    postOnce(repo, head, { state: 'failure', context: status.context, description: `the ${status.state} status was not posted: ${reason}` }, port)
+  throw new Error(`the consumer smoke status was not posted on ${head}: ${reason}`)
 }
 
 export type ConsumerShell = (command: string, args: string[], cwd: string) => string
@@ -471,8 +485,16 @@ function basePushes(head: string, run: string, remoteHeads: string): string[] {
   return remoteHeads.trim().length === 0 ? [`HEAD:refs/heads/${DEFAULT_BRANCH}`, base] : [base]
 }
 
+function consumerOf(root: string): string {
+  return path.join(root, 'consumer')
+}
+
+function roleTreeOf(root: string, role: SmokeRole): string {
+  return path.join(root, 'trees', role)
+}
+
 export function prepareConsumer(head: string, run: string, options: ConsumerOptions, shell: ConsumerShell = spawnShell): (role: SmokeRole) => string {
-  const repo = path.join(options.root, 'consumer')
+  const repo = consumerOf(options.root)
   shell(options.construct, ['init', '--yes', '--preset', options.preset, '--dir', repo], options.root)
   if (!existsSync(path.join(repo, '.git')))
     shell('git', ['init', '-b', DEFAULT_BRANCH], repo)
@@ -481,7 +503,7 @@ export function prepareConsumer(head: string, run: string, options: ConsumerOpti
   shell('git', ['remote', 'add', 'origin', options.remote], repo)
   for (const ref of basePushes(head, run, shell('git', ['ls-remote', '--heads', 'origin'], repo)))
     shell('git', ['push', 'origin', ref], repo)
-  const treeOf = (role: SmokeRole): string => path.join(options.root, 'trees', role)
+  const treeOf = (role: SmokeRole): string => roleTreeOf(options.root, role)
   for (const role of SMOKE_ROLES) {
     shell('git', ['worktree', 'add', '-b', cardBranchOf(head, run, role), treeOf(role), 'HEAD'], repo)
     mkdirSync(path.join(treeOf(role), SHOT_DIRECTORY), { recursive: true })
@@ -509,16 +531,59 @@ export interface ConsumerSmokeParts {
 
 export const SMOKE_ROOTS_DIRECTORY = 'smoke'
 
-const SMOKE_ROOT_PREFIX = 'consumer-smoke-'
+export const SMOKE_ROOT_DIRECTORY = 'consumer-smoke'
 
 export function smokeRootsOf(busPath: string): string {
   return path.join(busDirOf(busPath), SMOKE_ROOTS_DIRECTORY)
 }
 
 export function smokeRootBeside(busPath: string): string {
-  const roots = smokeRootsOf(busPath)
-  mkdirSync(roots, { recursive: true })
-  return mkdtempSync(path.join(roots, SMOKE_ROOT_PREFIX))
+  const root = path.join(smokeRootsOf(busPath), SMOKE_ROOT_DIRECTORY)
+  rmSync(root, { recursive: true, force: true })
+  mkdirSync(root, { recursive: true })
+  return root
+}
+
+export function smokeSessionPaths(root: string): string[] {
+  return [consumerOf(root), ...SMOKE_ROLES.map(role => roleTreeOf(root, role))]
+}
+
+const TRUST_KEY = 'hasTrustDialogAccepted'
+
+function untrusted(projects: Record<string, unknown>, paths: readonly string[]): string[] {
+  return paths.filter((place) => {
+    const project = projects[place]
+    return !isObject(project) || project[TRUST_KEY] !== true
+  })
+}
+
+export function recordSmokeTrust(paths: readonly string[], configFile: string): string[] {
+  const config: unknown = existsSync(configFile) ? JSON.parse(readFileSync(configFile, 'utf8')) : {}
+  if (!isObject(config))
+    throw new Error(`${configFile} is not a JSON object; the smoke records no trust in it`)
+  const projects = isObject(config.projects) ? config.projects : {}
+  const missing = untrusted(projects, paths)
+  if (missing.length === 0)
+    return []
+  const trusted = Object.fromEntries(missing.map(place => [place, { ...(isObject(projects[place]) ? projects[place] : {}), [TRUST_KEY]: true }]))
+  const staged = `${configFile}.${smokeRunId()}.tmp`
+  writeFileSync(staged, `${JSON.stringify({ ...config, projects: { ...projects, ...trusted } }, null, 2)}\n`)
+  renameSync(staged, configFile)
+  return missing
+}
+
+function trustedSmokeRoot(busPath: string, env: NodeJS.ProcessEnv): string {
+  const root = smokeRootBeside(busPath)
+  recordSmokeTrust(smokeSessionPaths(root), clientConfigFile(env))
+  return root
+}
+
+function sessionSpawnEnv(invocation: Invocation): NodeJS.ProcessEnv {
+  return { ...withAccountToken(process.env), ...invocation.env }
+}
+
+function spawnInvocation(invocation: Invocation, args: string[], cwd: string): SpawnSyncReturns<string> {
+  return spawnSync(invocation.command, args, { cwd, env: sessionSpawnEnv(invocation), input: invocation.stdin ?? undefined, encoding: 'utf8', maxBuffer: TRANSCRIPT_BUFFER, timeout: SESSION_TIMEOUT_MS })
 }
 
 export const MACHINE_SMOKE_PARTS: ConsumerSmokeParts = {
@@ -528,7 +593,7 @@ export const MACHINE_SMOKE_PARTS: ConsumerSmokeParts = {
     return new AdapterRoleSession(treeOf, { invocationOf: spec => claude.invocation(spec) })
   },
   secondClientOf: treeOf => secondClientStep(codexAdapter, treeOf),
-  root: () => smokeRootBeside(defaultBusPath()),
+  root: () => trustedSmokeRoot(defaultBusPath(), process.env),
 }
 
 export interface ConsumerSmokeResult {

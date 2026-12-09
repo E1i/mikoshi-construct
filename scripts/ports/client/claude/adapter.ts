@@ -471,6 +471,12 @@ export function clientHome(env: NodeJS.ProcessEnv): string {
   return env[CONFIG_DIR_VARIABLE] || path.join(os.homedir(), '.claude')
 }
 
+const CLIENT_CONFIG_FILE = '.claude.json'
+
+export function clientConfigFile(env: NodeJS.ProcessEnv): string {
+  return path.join(env[CONFIG_DIR_VARIABLE] || os.homedir(), CLIENT_CONFIG_FILE)
+}
+
 function projectDirOf(claudeHome: string, worktree: string): string {
   return path.join(claudeHome, 'projects', worktree.replace(/[^a-z0-9]/gi, '-'))
 }

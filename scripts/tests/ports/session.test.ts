@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
+import type { GhAccountToken } from '../../ports/gh.js'
+import { GH_ACCOUNT_VARIABLE } from '../../core/bus-path.js'
 import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
-import { headlessInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.js'
+import { headlessInvocation, PREPARE_ENV_KEYS, reviewModelOf, sessionEnv, spawnSession, WINDOW_MARK, WINDOW_VARIABLE, withAccountToken, withoutCard } from '../../ports/session.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config', '--session-id']
@@ -44,6 +46,16 @@ describe('the review model of CONSTRUCT_REVIEW_MODEL', () => {
     const empty = mkdtempSync(path.join(tmpdir(), 'review-model-none-'))
     expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ [MACHINE_DIR_VARIABLE]: empty }))).not.toContain('--model')
     expect(headlessArgv('sess-1', 'review it', [], reviewModelOf({ CONSTRUCT_REVIEW_MODEL: ' ', [MACHINE_DIR_VARIABLE]: empty }))).not.toContain('--model')
+  })
+})
+
+describe('withAccountToken', () => {
+  const tokens = (account: string): GhAccountToken => account === 'repo-account' ? { kind: 'token', token: 'token-of-repo-account' } : { kind: 'failed', reason: `gh holds no token of the account ${account}`, stderr: '' }
+
+  it('answer and review sessions read GitHub as the account the factory records, as launch does', () => {
+    expect(withAccountToken({ PATH: '/bin', GH_TOKEN: 'token-of-the-active-account' }, { [GH_ACCOUNT_VARIABLE]: 'repo-account' }, tokens)).toEqual({ PATH: '/bin', GH_TOKEN: 'token-of-repo-account' })
+    expect(withAccountToken({ PATH: '/bin' }, {}, tokens)).toEqual({ PATH: '/bin' })
+    expect(() => withAccountToken({ PATH: '/bin' }, { [GH_ACCOUNT_VARIABLE]: 'gone-account' }, tokens)).toThrow(/gone-account/)
   })
 })
 

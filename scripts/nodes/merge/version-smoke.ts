@@ -1,6 +1,6 @@
 import type { GhPort } from '../../ports/gh.js'
 import type { GitHub } from '../../ports/github.js'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -213,8 +213,31 @@ export class VersionHeadWatch {
   }
 }
 
-export function smokeArgs(head: string, setting: VersionSmokeSetting): string[] {
-  return [CONSUMER_SMOKE_SCRIPT, '--head', head, '--repo', REPOSITORY_OF_THE_CHECKOUT, '--scratch-repo', setting.scratchRepo, '--remote', setting.remote, '--browser-lab', setting.browserLab, ...(setting.url === null ? [] : ['--url', setting.url])]
+const GITHUB_REMOTE = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/
+
+export function repositoryOfRemote(remote: string): string | null {
+  return GITHUB_REMOTE.exec(remote.trim())?.[1] ?? null
+}
+
+export type OriginOf = (cwd: string) => string
+
+function gitOrigin(cwd: string): string {
+  const ran = spawnSync('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { encoding: 'utf8' })
+  if (ran.status !== 0)
+    throw new Error(`the origin remote of ${cwd} was not read: ${ran.stderr.trim() || String(ran.error)}`)
+  return ran.stdout
+}
+
+export function checkoutRepository(cwd: string, originOf: OriginOf = gitOrigin): string {
+  const origin = originOf(cwd)
+  const repo = repositoryOfRemote(origin)
+  if (repo === null)
+    throw new Error(`the origin remote of ${cwd} names no GitHub repository: ${origin.trim()}`)
+  return repo
+}
+
+export function smokeArgs(head: string, setting: VersionSmokeSetting, repo: string): string[] {
+  return [CONSUMER_SMOKE_SCRIPT, '--head', head, '--repo', repo, '--scratch-repo', setting.scratchRepo, '--remote', setting.remote, '--browser-lab', setting.browserLab, ...(setting.url === null ? [] : ['--url', setting.url])]
 }
 
 export interface SmokeCommand {
@@ -222,20 +245,20 @@ export interface SmokeCommand {
   args: string[]
 }
 
-export function smokeCommand(head: string, setting: VersionSmokeSetting): SmokeCommand {
-  return { file: process.execPath, args: [...SMOKE_LOADER, ...smokeArgs(head, setting)] }
+export function smokeCommand(head: string, setting: VersionSmokeSetting, repo: string): SmokeCommand {
+  return { file: process.execPath, args: [...SMOKE_LOADER, ...smokeArgs(head, setting, repo)] }
 }
 
 export function smokeLogOf(head: string): string {
   return path.join(tmpdir(), LOG_DIRECTORY, `consumer-smoke-${head.slice(0, SHORT_HEAD)}.log`)
 }
 
-function detachedStart(cwd: string, env: NodeJS.ProcessEnv): SmokeStart {
+function detachedStart(cwd: string, env: NodeJS.ProcessEnv, originOf: OriginOf): SmokeStart {
   return (head, setting) => {
+    const command = smokeCommand(head, setting, checkoutRepository(cwd, originOf))
     const log = smokeLogOf(head)
     mkdirSync(path.dirname(log), { recursive: true })
     const fd = openSync(log, 'a')
-    const command = smokeCommand(head, setting)
     const child = spawn(command.file, command.args, { cwd, env, detached: true, stdio: ['ignore', fd, fd] })
     child.on('error', () => {})
     child.unref()
@@ -252,6 +275,6 @@ export function ghSmokeStatusPost(cwd: string, port: GhPort = PROCESS_GH_PORT): 
   }
 }
 
-export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv = process.env, port: GhPort = PROCESS_GH_PORT): VersionSmoke {
-  return new VersionSmoke({ setting: () => smokeSettingOf(machineDir(env)), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env), now: Date.now })
+export function versionSmokeOnTheMachine(cwd: string, env: NodeJS.ProcessEnv = process.env, port: GhPort = PROCESS_GH_PORT, originOf: OriginOf = gitOrigin): VersionSmoke {
+  return new VersionSmoke({ setting: () => smokeSettingOf(machineDir(env)), post: ghSmokeStatusPost(cwd, port), start: detachedStart(cwd, env, originOf), now: Date.now })
 }

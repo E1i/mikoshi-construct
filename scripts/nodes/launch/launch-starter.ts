@@ -19,10 +19,9 @@ import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { launchPolicy } from '../../ports/client/role-policy.js'
-import { accountToken, recordedAccount } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
-import { clientInvocation } from '../../ports/session.js'
+import { clientInvocation, withAccountToken } from '../../ports/session.js'
 import { restoreReport, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
@@ -101,13 +100,7 @@ export function launchArgv(session: { command: string, treePr: string, cardId: n
 export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const bus = launching[BUS_DB_VARIABLE]
   const onBus = bus === undefined || bus === '' ? session : { ...session, [BUS_DB_VARIABLE]: bus }
-  const account = recordedAccount(launching)
-  if (account === null)
-    return onBus
-  const token = accountToken(account)
-  if (token.kind === 'failed')
-    throw new Error(token.reason)
-  return { ...onBus, GH_TOKEN: token.token }
+  return withAccountToken(onBus, launching)
 }
 
 export function staleTreeLine(why: string): string {
