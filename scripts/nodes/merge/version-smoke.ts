@@ -1,6 +1,6 @@
 import type { GhPort } from '../../ports/gh.js'
 import type { GitHub } from '../../ports/github.js'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { mkdirSync, openSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -8,6 +8,7 @@ import process from 'node:process'
 import { MACHINE_SMOKE_FILE, machineDir, machineFileOf } from '../../core/machine-sessions.js'
 import { VERSION_BRANCH } from '../../policy/version-branch.js'
 import { PROCESS_GH_PORT } from '../../ports/gh.js'
+import { readThroughPort } from '../../ports/git.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
 import { Meter } from '../../ports/meter.js'
 import { OPEN_PULLS_PAGE } from '../../ports/snapshot.js'
@@ -222,10 +223,7 @@ export function repositoryOfRemote(remote: string): string | null {
 export type OriginOf = (cwd: string) => string
 
 function gitOrigin(cwd: string): string {
-  const ran = spawnSync('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { encoding: 'utf8' })
-  if (ran.status !== 0)
-    throw new Error(`the origin remote of ${cwd} was not read: ${ran.stderr.trim() || String(ran.error)}`)
-  return ran.stdout
+  return readThroughPort(cwd, ['remote', 'get-url', 'origin'])
 }
 
 export function checkoutRepository(cwd: string, originOf: OriginOf = gitOrigin): string {

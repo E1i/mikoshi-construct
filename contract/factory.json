@@ -7494,6 +7494,7 @@
           "CLIENT_ENV_PREFIXES",
           "CLIENT_SANDBOX_DIRECTORY",
           "COMPACT_WINDOW_VARIABLE",
+          "CONFIG_DIR_VARIABLE",
           "EDDIES_CONFIG_FILE",
           "PROMPT_BYTES_PER_TOKEN",
           "SESSION_VARIABLE",
@@ -7510,6 +7511,7 @@
           "cardLineOfConfig": "(config: Record<string, unknown>, size: string | undefined): CardLine | null",
           "carryTranscript": "(env: NodeJS.ProcessEnv, session: string, from: string, to: string): boolean",
           "claudeAdapterWith": "<Settings extends object>(source: ShiftSettingsSource<Settings>): ClientAdapter",
+          "clientConfigFile": "(env: NodeJS.ProcessEnv): string",
           "clientHome": "(env: NodeJS.ProcessEnv): string",
           "clientLastSteps": "(env: NodeJS.ProcessEnv, worktree: string, session: string): string[] | null",
           "clientTranscript": "(env: NodeJS.ProcessEnv, worktree: string, session: string): string | null",
@@ -8204,6 +8206,7 @@
           "sessionSpawner": "(adapter: ClientAdapter): SessionSpawner",
           "spawnSession": "(adapter: ClientAdapter, params: SpawnSessionParams): Promise<number>",
           "streamReading": "(adapter: ClientAdapter, stdoutPath: string): SessionReading",
+          "withAccountToken": "(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env, tokenOf: AccountTokenOf = accountToken): NodeJS.ProcessEnv",
           "withoutCard": "(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv",
           "witnessEnv": "(base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv"
         },
@@ -8219,11 +8222,13 @@
           "windowModeOf"
         ],
         "technologyWords": [
+          "gh",
           "spawn",
           "stderr",
           "stdout"
         ],
         "types": {
+          "AccountTokenOf": "type AccountTokenOf = (account: string) => GhAccountToken",
           "InMemorySessions": "class InMemorySessions { started: SpawnSessionParams[]; constructor(private readonly answer: (params: SpawnSessionParams) => SessionAnswer); spawn: SessionSpawner; spawnReview: SessionSpawner }",
           "SessionAnswer": "type SessionAnswer = SessionRun | Error",
           "SessionRun": "interface SessionRun { code: number; stdout?: string; stderr?: string; }",

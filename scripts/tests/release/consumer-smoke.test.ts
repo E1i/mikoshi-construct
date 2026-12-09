@@ -7,6 +7,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
+import { CONFIG_DIR_VARIABLE } from '../../ports/client/claude/adapter.js'
 import { answerPolicy, launchPolicy } from '../../ports/client/role-policy.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import {
@@ -256,7 +257,7 @@ describe('the smoke posts its verdict as a commit status', () => {
     const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'consumer-smoke-bus-')), 'bus.db')
     const configDir = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-client-'))
     vi.stubEnv(BUS_DB_VARIABLE, busPath)
-    vi.stubEnv('CLAUDE_CONFIG_DIR', configDir)
+    vi.stubEnv(CONFIG_DIR_VARIABLE, configDir)
     try {
       const first = MACHINE_SMOKE_PARTS.root()
       writeFileSync(path.join(first, 'left-by-the-last-run'), '')
@@ -303,7 +304,7 @@ describe('the smoke posts its verdict as a commit status', () => {
     const domains = settingsOf(withSandboxHosts({ command: 'client-bin', args: [], env: {}, stdin: null }, sandboxHostsOf(plan))).sandbox.network.allowedDomains
 
     expect(outside.map(step => step.capability)).toContain('browser-lab')
-    expect(outside.flatMap(step => step.hosts)).toEqual(['example.com'])
+    expect([...new Set(outside.flatMap(step => step.hosts))]).toEqual(['example.com'])
     expect(domains).not.toContain('example.com')
     expect(domains).toEqual(expect.arrayContaining(['api.github.com', 'api.openai.com', 'github.com']))
     expect(sessionPrompt(outside)).toContain(NO_DOMAINS_LINE)

@@ -448,20 +448,22 @@ export function secondClientStep(adapter: ClientAdapter, treeOf: (role: SmokeRol
 
 const EXPLICIT_REPOSITORY = /^[\w.-]+\/[\w.-]+$/
 
-function postOnce(repo: string, head: string, status: SmokeStatus, port: GhPort): string | null {
+interface PostFailure { reason: string, answer: string }
+
+function postOnce(repo: string, head: string, status: SmokeStatus, port: GhPort): PostFailure | null {
   const posted = port.call(['api', '--method', 'POST', `repos/${repo}/statuses/${head}`, '-f', `state=${status.state}`, '-f', `context=${status.context}`, '-f', `description=${status.description.slice(0, STATUS_DESCRIPTION_LIMIT)}`])
-  return posted.kind === 'failed' ? posted.reason : null
+  return posted.kind === 'failed' ? { reason: posted.reason, answer: posted.stderr.trim() || posted.reason } : null
 }
 
 export function postSmokeStatus(repo: string, head: string, status: SmokeStatus, port: GhPort = PROCESS_GH_PORT): void {
   if (!EXPLICIT_REPOSITORY.test(repo))
     throw new Error(`the consumer smoke posts only to an explicit owner/name repository, not ${repo}`)
-  const reason = postOnce(repo, head, status, port)
-  if (reason === null)
+  const failure = postOnce(repo, head, status, port)
+  if (failure === null)
     return
   if (status.state !== 'failure')
-    postOnce(repo, head, { state: 'failure', context: status.context, description: `the ${status.state} status was not posted: ${reason}` }, port)
-  throw new Error(`the consumer smoke status was not posted on ${head}: ${reason}`)
+    postOnce(repo, head, { state: 'failure', context: status.context, description: `the ${status.state} status was not posted: ${failure.answer}` }, port)
+  throw new Error(`the consumer smoke status was not posted on ${head}: ${failure.reason}`)
 }
 
 export type ConsumerShell = (command: string, args: string[], cwd: string) => string

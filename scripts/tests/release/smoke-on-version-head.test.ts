@@ -34,7 +34,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 const VERSION_HEAD = sha('f')
 const VERSION_PR = 2114
 const CHECKOUT_REPOSITORY = 'owner/product'
-const SETTING: VersionSmokeSetting ={ scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js', url: null }
+const SETTING: VersionSmokeSetting = { scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js', url: null }
 
 function machineDirWith(setting: unknown): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'version-smoke-machine-'))

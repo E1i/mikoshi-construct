@@ -9,6 +9,7 @@ import { launchPolicy } from '../../ports/client/role-policy.js'
 import {
   AdapterRoleSession,
   baseBranchOf,
+  OUTSIDE_SANDBOX,
   prepareConsumer,
   SMOKE_ROLES,
   smokePlan,
@@ -151,13 +152,17 @@ describe('sandbox hosts per capability', () => {
       const known = hostsOfCapability.get(step.capability)
       expect(known ?? JSON.stringify(step.hosts), `${step.role} ${step.capability}`).toBe(JSON.stringify(step.hosts))
       hostsOfCapability.set(step.capability, JSON.stringify(step.hosts))
-      for (const host of step.hosts)
-        expect(granted.get(step.role), `${step.role} ${step.capability} ${host}`).toContain(host)
+      for (const host of step.hosts) {
+        if (OUTSIDE_SANDBOX.has(step.capability))
+          expect(granted.get(step.role), `${step.role} ${step.capability} ${host}`).not.toContain(host)
+        else
+          expect(granted.get(step.role), `${step.role} ${step.capability} ${host}`).toContain(host)
+      }
     }
     expect(JSON.parse(hostsOfCapability.get('codex-exec')!)).toEqual(expect.arrayContaining(['auth.openai.com', 'ab.chatgpt.com']))
     expect(JSON.parse(hostsOfCapability.get('gh-read')!)).toEqual(['api.github.com'])
     for (const role of SMOKE_ROLES)
-      expect(granted.get(role), role).toEqual(expect.arrayContaining(['api.github.com', 'auth.openai.com', 'ab.chatgpt.com', 'example.com']))
+      expect(granted.get(role), role).toEqual(expect.arrayContaining(['api.github.com', 'auth.openai.com', 'ab.chatgpt.com']))
   })
 
   it('keeps the settings the product passed and adds the hosts to them', () => {
