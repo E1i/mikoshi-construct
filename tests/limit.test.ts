@@ -1,10 +1,13 @@
+import type { MachineLimitGiven, MachineLimitPort } from '../src/commands/limit.js'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet, setMachineLimit } from '../scripts/core/machine-sessions.js'
-import { LIMIT_DIR_VARIABLE, LIMIT_EXIT, LIMIT_FILE, limitDirOf, printLimit, runLimit } from '../src/commands/limit.js'
+import { LIMIT_DIR_VARIABLE, LIMIT_EXIT, LIMIT_FILE, limitDirOf, printLimit, runLimit, runLimitCommand } from '../src/commands/limit.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
+import { LIMIT_WRITER_COMMAND } from '../src/ui/limit-lore.js'
+import { PLAIN_LORE } from '../src/ui/lore.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 let dir: string
@@ -60,6 +63,34 @@ describe('construct limit --quiet', () => {
     expect(machineQuiet(dir)).toBe(false)
     runLimit({ quiet: 'on', ...place })
     expect(stored()).toEqual({ quiet: true })
+  })
+
+  it('a bare construct limit with a bus wired refuses through limitQuietInvalid and hands the port nothing', () => {
+    const asked: MachineLimitGiven[] = []
+    const printed: string[] = []
+    const ui = createUi(resolveTheme({ plain: true }), text => printed.push(text))
+    const port: MachineLimitPort = (given) => {
+      asked.push(given)
+      return { kind: 'empty' }
+    }
+    const exit = runLimitCommand(ui, {}, { machineLimit: port, busRequest: LIMIT_WRITER_COMMAND, env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })
+    expect(exit).toBe(LIMIT_EXIT.refused)
+    expect(asked).toEqual([])
+    expect(printed.join('')).toContain(PLAIN_LORE.limitQuietInvalid(undefined))
+    expect(() => stored()).toThrow()
+  })
+
+  it('--quiet on beside a valid --sessions 3 writes quiet and prints the limitWritten line', () => {
+    const printed: string[] = []
+    const ui = createUi(resolveTheme({ plain: true }), text => printed.push(text))
+    const file = path.join(dir, MACHINE_LIMIT_FILE)
+    const port: MachineLimitPort = () => ({ kind: 'written', file, changes: [{ key: 'sessions', was: null, became: 3 }] })
+    const exit = runLimitCommand(ui, { quiet: 'on', sessions: '3' }, { machineLimit: port, busRequest: LIMIT_WRITER_COMMAND, env: { [MACHINE_DIR_VARIABLE]: dir }, home: dir })
+    expect(exit).toBe(LIMIT_EXIT.written)
+    expect(stored()).toEqual({ quiet: true })
+    const output = printed.join('')
+    expect(output).toContain(PLAIN_LORE.limitQuietWritten(true, file))
+    expect(output).toContain(PLAIN_LORE.limitWritten([PLAIN_LORE.limitChange('sessions', null, '3')], file))
   })
 
   it('the CLI names the same file and directory the factory reads', () => {
