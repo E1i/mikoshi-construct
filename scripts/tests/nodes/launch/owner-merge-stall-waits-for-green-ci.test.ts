@@ -5,10 +5,12 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
 import { appendEvent, openBus, openOwnerWait } from '../../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED } from '../../../core/events.js'
+import { CARD_ADMITTED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, PLAN_OPENED, PR_OBSERVED } from '../../../core/events.js'
+import { MachineSessions } from '../../../core/machine-sessions.js'
 import { reduce } from '../../../core/reducer.js'
 import { busCardEvents } from '../../../intake/bus-intake.js'
-import { OWNER_MERGE, stalledCards } from '../../../nodes/launch/lane-assign.js'
+import { layLanes, liveLanes, OWNER_MERGE, stalledCards } from '../../../nodes/launch/lane-assign.js'
+import { launchCandidates, startableCards } from '../../../nodes/launch/launch-candidates.js'
 import { busProjections } from '../../../supervisor/composition.js'
 
 const TS = '2026-11-29T10:00:00.000Z'
@@ -83,4 +85,92 @@ describe('an owner_merge stall waits for green CI on the current head', () => {
       expect(new Bench().observe(...observations).waitForOwnerMerge().stalls()).toEqual([])
     })
   }
+})
+
+const RELEASE = 'factory-scope'
+const LANES = 4
+const BLOCKER = 3101
+const RELEASE_CARD = 3102
+const BACKLOG_WAITING = 3103
+const BACKLOG_STARTED = 3104
+
+class ScopeBench {
+  readonly root = mkdtempSync(path.join(tmpdir(), 'launch-scope-'))
+  readonly db: DatabaseSync
+  private seq = 0
+
+  constructor() {
+    roots.push(this.root)
+    this.db = openBus(path.join(this.root, 'bus.db'))
+  }
+
+  admit(id: number, depends: readonly number[] = []): this {
+    const header = `card: #${id} card-${id} [implement/netwatch/S/cheap/auto] · depends ${depends.length === 0 ? '—' : depends.map(each => `#${each}`).join(', ')} · blocks —`
+    const text = `${header}\nbranch: feat/card-${id}\ntouches: src/card-${id}.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
+    busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: header.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
+    layLanes(this.db, LANES, TS, 'worker:launch:s1', id, [])
+    return this.reduced()
+  }
+
+  start(id: number): this {
+    return this.append('policy', CARD_STARTED, id, {})
+  }
+
+  openRelease(...planned: number[]): this {
+    this.append('owner', PLAN_OPENED, null, { id: RELEASE, title: RELEASE, goal: 'ship the release', plan_file: `/plans/${RELEASE}.md` })
+    planned.forEach(id => this.append('owner', CARD_PLANNED, id, { release: RELEASE }))
+    return this
+  }
+
+  laneCards(): number[] {
+    return liveLanes(this.db).map(card => card.cardId).sort()
+  }
+
+  candidates(): number[] {
+    return launchCandidates(this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
+  }
+
+  startable(): number[] {
+    return startableCards(this.db, () => false, () => Date.parse(TS), [], () => LANES, this.machine()).map(card => card.cardId).sort()
+  }
+
+  private machine(): MachineSessions {
+    return new MachineSessions(path.join(this.root, 'machine'), () => false, 16)
+  }
+
+  private append(actor: string, type: string, cardId: number | null, payload: Record<string, unknown>): this {
+    this.seq += 1
+    appendEvent(this.db, { ts: TS, type, actor, cardId, pr: null, head: null, dedupeKey: `${type}:${cardId}:${this.seq}`, payload, legacy: false })
+    return this.reduced()
+  }
+
+  private reduced(): this {
+    reduce(this.db, 'pending', busProjections())
+    return this
+  }
+}
+
+function crowdedBench(): ScopeBench {
+  return new ScopeBench().admit(BLOCKER).admit(RELEASE_CARD, [BLOCKER]).admit(BACKLOG_WAITING).admit(BACKLOG_STARTED).start(BACKLOG_STARTED)
+}
+
+describe('the real launch reads only the open release and what it depends on', () => {
+  it('starts only the release chain and never offers an unstarted backlog card', () => {
+    const bench = crowdedBench()
+    expect(bench.candidates()).toEqual([BLOCKER, BACKLOG_WAITING])
+
+    bench.openRelease(RELEASE_CARD)
+
+    expect(bench.candidates()).toEqual([BLOCKER])
+    expect(bench.startable()).not.toContain(BACKLOG_WAITING)
+  })
+
+  it('keeps the lane of a started backlog card and drops the lane row of an unstarted one', () => {
+    const bench = crowdedBench()
+    expect(bench.laneCards()).toEqual([BLOCKER, RELEASE_CARD, BACKLOG_WAITING, BACKLOG_STARTED])
+
+    bench.openRelease(RELEASE_CARD)
+
+    expect(bench.laneCards()).toEqual([BLOCKER, RELEASE_CARD, BACKLOG_STARTED])
+  })
 })
