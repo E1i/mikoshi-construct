@@ -3,13 +3,14 @@ import type { ClientAdapter, Invocation, Refusal, SessionPolicy, SessionSpec } f
 import type { GhPort } from '../ports/gh.js'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readShiftGate } from '../../src/manifest.js'
+import { busDirOf, defaultBusPath } from '../core/bus-path.js'
 import { claudeAdapterWith, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
 import { answerPolicy, launchPolicy } from '../ports/client/role-policy.js'
@@ -506,6 +507,20 @@ export interface ConsumerSmokeParts {
   root: () => string
 }
 
+export const SMOKE_ROOTS_DIRECTORY = 'smoke'
+
+const SMOKE_ROOT_PREFIX = 'consumer-smoke-'
+
+export function smokeRootsOf(busPath: string): string {
+  return path.join(busDirOf(busPath), SMOKE_ROOTS_DIRECTORY)
+}
+
+export function smokeRootBeside(busPath: string): string {
+  const roots = smokeRootsOf(busPath)
+  mkdirSync(roots, { recursive: true })
+  return mkdtempSync(path.join(roots, SMOKE_ROOT_PREFIX))
+}
+
 export const MACHINE_SMOKE_PARTS: ConsumerSmokeParts = {
   prepare: (head, run, options) => prepareConsumer(head, run, options),
   sessionOf: (treeOf) => {
@@ -513,7 +528,7 @@ export const MACHINE_SMOKE_PARTS: ConsumerSmokeParts = {
     return new AdapterRoleSession(treeOf, { invocationOf: spec => claude.invocation(spec) })
   },
   secondClientOf: treeOf => secondClientStep(codexAdapter, treeOf),
-  root: () => mkdtempSync(path.join(tmpdir(), 'consumer-smoke-')),
+  root: () => smokeRootBeside(defaultBusPath()),
 }
 
 export interface ConsumerSmokeResult {
@@ -521,16 +536,29 @@ export interface ConsumerSmokeResult {
   out: string
 }
 
-export function consumerSmoke(options: ConsumerSmokeOptions, parts: ConsumerSmokeParts = MACHINE_SMOKE_PARTS): ConsumerSmokeResult {
+export function defaultSmokeRecord(root: string): string {
+  return path.join(tmpdir(), `${path.basename(root)}.json`)
+}
+
+function smokeInRoot(options: ConsumerSmokeOptions, parts: ConsumerSmokeParts, root: string): ConsumerSmokeResult {
   const { head, remote } = options
-  const root = parts.root()
   const run = smokeRunId()
   const treeOf = parts.prepare(head, run, { root, remote, construct: options.construct, preset: options.preset })
   const plan = smokePlan({ head, run, browserLab: options.browserLab, url: options.url, remote, ghRepo: options.scratchRepo, secondClient: parts.secondClientOf(treeOf) })
   const smoke = runSmoke(head, plan, parts.sessionOf(treeOf))
-  const out = options.out ?? path.join(root, 'consumer-smoke.json')
+  const out = options.out ?? defaultSmokeRecord(root)
   writeFileSync(out, `${JSON.stringify(smoke, null, 2)}\n`)
   return { smoke, out }
+}
+
+export function consumerSmoke(options: ConsumerSmokeOptions, parts: ConsumerSmokeParts = MACHINE_SMOKE_PARTS): ConsumerSmokeResult {
+  const root = parts.root()
+  try {
+    return smokeInRoot(options, parts, root)
+  }
+  finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 }
 
 export function smokeErrorStatus(error: unknown): SmokeStatus {
