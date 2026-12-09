@@ -39,6 +39,7 @@ import { beatsLive } from '../../supervisor/liveness-sites.js'
 import { holderOf, HoldRule, observedDiff, pullRequestHold, unclearField } from './holders.js'
 import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
+import { releaseScopeOf } from './release-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 import { StartPick } from './start-pick.js'
 
@@ -587,8 +588,7 @@ function queuedView(db: DatabaseSync, treeLive: TreeReader, nowMs: number, share
   const beating = cardsBeatingLive(db, nowMs)
   const noLongerCandidates = cardSet(db, NO_LONGER_CANDIDATES)
   const falls = fallCounts(db)
-  const queued = [...lives.values()]
-    .filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(holdsOfTheLaunch(db), life.cardId) === null)
+  const queued = [...lives.values()].filter(releaseScopeOf(db, lives)).filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(holdsOfTheLaunch(db), life.cardId) === null)
   return { queued, unsatisfied: unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db)), holds: holdsOf(db, lives, merged, openPrs, beating, shared), prNumbers: openPrNumbers(db) }
 }
 
@@ -726,6 +726,7 @@ function logSkips(db: DatabaseSync, onSkip: LaunchCatch['skipped'], verdict: Ove
 
 export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = existsSync, now: () => number = Date.now, onOverlap: OverlapCatch | LaunchCatch = () => {}, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive), thermal: LaunchHost['thermal'] = UNREAD_THERMAL): LaunchCandidate[] {
   const lives = withAssignedLanes(db, cardLives(db))
+  const inScope = releaseScopeOf(db, lives)
   const laneLimit = lanes()
   let free = thermalFree(machine.free(), thermal.level())
   const merged = cardSet(db, MERGED_CARDS)
@@ -759,7 +760,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
         onOverlap(life.cardId, life.generation)
       continue
     }
-    if (!isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
+    if (!inScope(life) || !isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
       continue
     const held = (START_PICK.startsFirst(life.priority) ? null : laneHold(life, laneLimit, busy, heldByStalls, shared)) ?? stoppedOutsideTouches(db, life.cardId)
     if (held !== null) {
