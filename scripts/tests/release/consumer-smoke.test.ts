@@ -488,4 +488,14 @@ describe('the consumer is materialized by the build of the checkout the smoke ce
     expect(options.construct).toBe(path.join(checkout, 'dist', 'cli.js'))
     expect(options.construct).not.toBe('construct')
   })
+
+  it('the smoke posts its status to the repository it is given, and to none with --no-status', () => {
+    const checkout = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-status-'))
+    mkdirSync(path.join(checkout, 'dist'))
+    writeFileSync(path.join(checkout, 'dist', 'cli.js'), '')
+    const args = ['--head', HEAD, '--repo', 'owner/product', '--scratch-repo', 'scratch/consumer', '--remote', SETTING.remote, '--browser-lab', '/opt/browser-lab/cli.js']
+
+    expect(consumerSmokeArgsOf(args, checkout).repo).toBe('owner/product')
+    expect(consumerSmokeArgsOf([...args, '--no-status'], checkout).repo).toBeNull()
+  })
 })

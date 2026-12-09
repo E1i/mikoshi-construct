@@ -7628,10 +7628,12 @@
       },
       "scripts/ports/client/role-policy.ts": {
         "constants": [
-          "SANDBOX_EXCLUDED_COMMANDS: readonly string[]"
+          "SANDBOX_EXCLUDED_COMMANDS: readonly string[]",
+          "SECOND_CLIENT_PROBE_PROMPT"
         ],
         "functions": {
           "answerPolicy": "(gateCommands: string[], writePaths: string[], tools?: readonly SessionTool[]): SessionPolicy",
+          "commandLineWord": "(word: string): string",
           "launchPolicy": "(gateCommands: string[], tools?: readonly SessionTool[]): SessionPolicy",
           "roleCommandsOf": "(role: Role, tree: string): readonly string[]"
         },

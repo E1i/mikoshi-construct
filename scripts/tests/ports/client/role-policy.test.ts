@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { claudeAdapterWith } from '../../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../../ports/client/codex/adapter.js'
-import { answerPolicy, launchPolicy, roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS } from '../../../ports/client/role-policy.js'
+import { answerPolicy, launchPolicy, roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS, SECOND_CLIENT_PROBE_PROMPT } from '../../../ports/client/role-policy.js'
 import { settingsFlag, shiftSettings } from '../../../ports/shift-settings.js'
 import { secondClientStep } from '../../../release/consumer-smoke.js'
 
@@ -46,13 +46,14 @@ describe('the role session policy has one source', () => {
     expect(answerPolicy(GATE, ['/factory/answer/q.md'])).toEqual({ profile: 'sandboxed', gateCommands: GATE, writePaths: ['/factory/answer/q.md'], mcpOff: true, tools: undefined })
   })
 
-  it('only the launch role carries commands of its own, and only the read-only second client in its own tree', () => {
-    expect(roleCommandsOf('launch', '/tree')).toEqual([`${SECOND_CLIENT_EXEC} --json -s read-only -C /tree *`])
+  it('only the launch role carries commands of its own, and only the exact read-only second client call in its own tree', () => {
+    expect(roleCommandsOf('launch', '/tree')).toEqual([`${SECOND_CLIENT_EXEC} --json -s read-only -C /tree '${SECOND_CLIENT_PROBE_PROMPT}'`])
+    expect(roleCommandsOf('launch', '/tree').every(command => !command.includes('*'))).toBe(true)
     for (const role of ['answer', 'review', 'ladder', 'ghost', 'window'] as const)
       expect(roleCommandsOf(role, '/tree'), role).toEqual([])
   })
 
-  it(`a launch session with no card does not allow ${SECOND_CLIENT_EXEC} with a wider sandbox, in another tree or by its bare pattern`, () => {
+  it(`a launch session with no card does not allow ${SECOND_CLIENT_EXEC} with a wider sandbox before or after the tree, in another tree, with another prompt or by its bare pattern`, () => {
     const tree = mkdtempSync(path.join(tmpdir(), 'launch-no-card-wide-'))
     try {
       const allow = launchAllowList(tree)
@@ -63,6 +64,11 @@ describe('the role session policy has one source', () => {
         `${SECOND_CLIENT_EXEC} --json -s danger-full-access -C ${tree} 'x'`,
         `${SECOND_CLIENT_EXEC} --json -s read-only -C /elsewhere 'x'`,
         `${SECOND_CLIENT_EXEC} 'x'`,
+        `${SECOND_CLIENT_EXEC} --json -s read-only -C ${tree} --dangerously-bypass-approvals-and-sandbox '${SECOND_CLIENT_PROBE_PROMPT}'`,
+        `${SECOND_CLIENT_EXEC} --json -s read-only -C ${tree} -c sandbox_mode="danger-full-access" '${SECOND_CLIENT_PROBE_PROMPT}'`,
+        `${SECOND_CLIENT_EXEC} --json -s read-only -C ${tree} -s danger-full-access '${SECOND_CLIENT_PROBE_PROMPT}'`,
+        `${SECOND_CLIENT_EXEC} --json -s read-only -C ${tree} '${SECOND_CLIENT_PROBE_PROMPT}' --dangerously-bypass-approvals-and-sandbox`,
+        `${SECOND_CLIENT_EXEC} --json -s read-only -C ${tree} 'write a file'`,
       ]
 
       expect(allow).not.toContain(`Bash(${SANDBOX_EXCLUDED_COMMANDS[0]})`)

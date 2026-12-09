@@ -14,11 +14,10 @@ import { busDirOf, defaultBusPath } from '../core/bus-path.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { claudeAdapterWith, clientConfigFile, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
-import { answerPolicy, launchPolicy } from '../ports/client/role-policy.js'
+import { answerPolicy, commandLineWord, launchPolicy, SECOND_CLIENT_PROBE_PROMPT } from '../ports/client/role-policy.js'
 import { PROCESS_GH_PORT } from '../ports/gh.js'
 import { withAccountToken } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { shellWord } from '../ports/tree-publish.js'
 import { SMOKE_STATUS_CONTEXT } from './version-pr-guard.js'
 
 export const SMOKE_ROLES = ['launch', 'answer', 'review', 'window'] as const
@@ -50,10 +49,6 @@ const TRANSCRIPT_BUFFER = 64 * 1024 * 1024
 const SHOT_DIRECTORY = 'smoke-shots'
 
 const PRINT_FLAG = '-p'
-
-const SECOND_CLIENT_PROMPT = 'Reply with the single word ok.'
-
-const BARE_WORD = /^[\w./=:@-]+$/
 
 const NEVER_RAN = 'the session never ran this command'
 
@@ -434,16 +429,12 @@ export class AdapterRoleSession implements RoleSession {
   }
 }
 
-function commandWord(word: string): string {
-  return BARE_WORD.test(word) ? word : shellWord(word)
-}
-
 export function secondClientStep(adapter: ClientAdapter, treeOf: (role: SmokeRole) => string): (role: SmokeRole) => string {
   return (role) => {
-    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false } })
+    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROBE_PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false } })
     if ('kind' in invocation)
       throw new Error(`the second client refused its first step: ${invocation.reason}`)
-    return [invocation.command, ...invocation.args].map(commandWord).join(' ')
+    return [invocation.command, ...invocation.args].map(commandLineWord).join(' ')
   }
 }
 
