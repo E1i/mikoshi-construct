@@ -1,12 +1,13 @@
-import type { ConfigNow, ConfigReading, ConfigSources, LimitChangeRow } from '../../cli/board-page/config-tree.js'
+import type { ConfigNow, ConfigReading, ConfigSources, LimitChangeRow, LimitChangesAfter, LimitEventsFrom } from '../../cli/board-page/config-tree.js'
 import type { MachineLimits } from '../../core/machine-sessions.js'
-import { mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LORE } from '../../../src/ui/lore.js'
-import { CONFIG_COMMAND, configCell, ConfigTreeReader, limitFileSources, liveBySupervisor, machineConfig, reviewOverrideOf } from '../../cli/board-page/config-tree.js'
+import { busLimitChanges, busyBySupervisor, CONFIG_COMMAND, configCell, ConfigTreeReader, limitFileSources, liveBySupervisor, machineConfig, reviewOverrideOf, supervisorRecorded } from '../../cli/board-page/config-tree.js'
 import { daemonsCell, TERMINAL_SCRIPT } from '../../cli/board-page/miko-panel.js'
+import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
 import { MACHINE_LIMIT_FILE, MachineSessions } from '../../core/machine-sessions.js'
 import { StoredProcessTable } from '../../ports/process-table.js'
 
@@ -23,17 +24,17 @@ function rowOf(html: string, key: string): string {
 }
 
 describe('the CONFIG tree', () => {
-  it('renders the four rows with value and caption, each carrying its construct limit command', () => {
+  it('renders the four rows with value and caption, each carrying its construct-intake limit command', () => {
     const html = configCell(reading({ present: true, values: { sessions: 3, workers: 4, loadPerCore: 1.5, reviewModel: 'claude-sonnet-5-5' } }), WORDS)
     expect(html).toContain('<details open><summary class="daemons-head"><span class="head-d">CONFIG</span></summary>')
-    expect(rowOf(html, 'sessions')).toContain(`${CONFIG_COMMAND}="construct limit --sessions 3"`)
+    expect(rowOf(html, 'sessions')).toContain(`${CONFIG_COMMAND}="construct-intake limit --sessions 3"`)
     expect(rowOf(html, 'sessions')).toContain('<span class="cfg-k">sessions</span><b class="cfg-v">3</b><span class="cfg-why">2 live now</span><span class="cfg-edit">edit › terminal</span>')
     expect(rowOf(html, 'workers')).toContain('<b class="cfg-v">4</b><span class="cfg-why">1 busy now</span>')
-    expect(rowOf(html, 'workers')).toContain('construct limit --workers 4')
+    expect(rowOf(html, 'workers')).toContain('construct-intake limit --workers 4')
     expect(rowOf(html, 'loadPerCore')).toContain('<span class="cfg-k">load / core</span><b class="cfg-v">1.5</b><span class="cfg-why">load 4.5 on 16 cores now</span>')
-    expect(rowOf(html, 'loadPerCore')).toContain('construct limit --load-per-core 1.5')
+    expect(rowOf(html, 'loadPerCore')).toContain('construct-intake limit --load-per-core 1.5')
     expect(rowOf(html, 'reviewModel')).toContain('<span class="cfg-k">review model</span><b class="cfg-v">claude-sonnet-5-5</b>')
-    expect(rowOf(html, 'reviewModel')).toContain('construct limit --review-model claude-sonnet-5-5')
+    expect(rowOf(html, 'reviewModel')).toContain('construct-intake limit --review-model claude-sonnet-5-5')
     expect(html).not.toContain('data-default')
     expect(html).not.toMatch(/<input|<button|class="step"/)
   })
@@ -84,27 +85,48 @@ describe('the CONFIG reader', () => {
         calls.limits += 1
         return { present: true, values: { sessions: calls.limits } }
       },
-      changesAfter: (watermark) => {
-        calls.watermarks.push(watermark)
-        return batches.shift() ?? []
-      },
       now: () => NOW,
     }
-    return { calls, reader: new ConfigTreeReader(sources) }
+    const changesAfter: LimitChangesAfter = (watermark) => {
+      calls.watermarks.push(watermark)
+      return batches.shift() ?? []
+    }
+    const reader = new ConfigTreeReader(sources)
+    return { calls, read: () => reader.read(changesAfter) }
   }
 
   it('reads limit.json once per mtime and CHANGES past the watermark only', () => {
     const second: LimitChangeRow = { ...CHANGE, id: 12, was: 3, became: 4 }
-    const { calls, reader } = counted([100, 100, 200, null], [[CHANGE], [], [second]])
-    expect(reader.read().values).toEqual({ sessions: 1 })
-    expect(reader.read().values).toEqual({ sessions: 1 })
+    const { calls, read } = counted([100, 100, 200, null], [[CHANGE], [], [second]])
+    expect(read().values).toEqual({ sessions: 1 })
+    expect(read().values).toEqual({ sessions: 1 })
     expect(calls.limits).toBe(1)
-    const third = reader.read()
+    const third = read()
     expect(third.values).toEqual({ sessions: 2 })
     expect(third.changes).toEqual([CHANGE, second])
     expect(calls.watermarks).toEqual([0, 7, 7])
-    expect(reader.read()).toMatchObject({ present: false, values: {} })
+    expect(read()).toMatchObject({ present: false, values: {} })
     expect(calls.limits).toBe(2)
+  })
+
+  it('reads CHANGES from the machine.limit events of the bus past the watermark', () => {
+    const stored = [
+      { id: 7, ts: CHANGE.at, actor: 'construct', card: null, pr: null, head: null, fields: { who: 'owner', key: 'sessions', was: 2, became: 3 } },
+      { id: 12, ts: '2026-12-09T11:30:00.000Z', actor: 'window:s1', card: null, pr: null, head: null, fields: { who: 'miko', key: 'reviewModel', became: 'opus' } },
+    ]
+    const asked: { type: string, from: number }[] = []
+    const eventsFrom: LimitEventsFrom = (from, type) => {
+      asked.push({ type, from })
+      return stored.filter(row => row.id >= from)
+    }
+    const changes = busLimitChanges(eventsFrom)
+    expect(changes(0)).toEqual([CHANGE, { id: 12, at: '2026-12-09T11:30:00.000Z', who: 'miko', key: 'reviewModel', was: null, became: 'opus' }])
+    expect(changes(7)).toHaveLength(1)
+    expect(asked).toEqual([{ type: MACHINE_LIMIT_CHANGED, from: 1 }, { type: MACHINE_LIMIT_CHANGED, from: 8 }])
+    const dir = mkdtempSync(path.join(tmpdir(), 'config-tree-bus-'))
+    writeFileSync(path.join(dir, MACHINE_LIMIT_FILE), JSON.stringify({ sessions: 3 }))
+    expect(machineConfig(dir, changes).changes.map(change => change.id)).toEqual([7, 12])
+    expect(machineConfig(dir, changes).changes.map(change => change.id)).toEqual([7, 12])
   })
 
   it('keeps one reader per machine directory', () => {
@@ -116,7 +138,7 @@ describe('the CONFIG reader', () => {
 
   it('reads the real file by its mtime', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'config-tree-'))
-    const reader = new ConfigTreeReader(limitFileSources(dir, () => [], () => NOW))
+    const reader = new ConfigTreeReader(limitFileSources(dir, () => NOW))
     expect(reader.read()).toMatchObject({ present: false, values: {} })
     const file = path.join(dir, MACHINE_LIMIT_FILE)
     writeFileSync(file, JSON.stringify({ sessions: 5, quiet: true }))
@@ -144,12 +166,26 @@ describe('the live count of the CONFIG tree', () => {
 
   it('counts the claims whose process the supervisor recorded, and judges no pid itself', () => {
     const dir = machineWithClaims(101, 202, 303)
-    expect(liveBySupervisor(dir, 16, table({ at: at.toISOString(), rows: [row(101), row(303), row(999)] }))).toBe(2)
+    expect(liveBySupervisor(dir, 16, supervisorRecorded(dir, table({ at: at.toISOString(), rows: [row(101), row(303), row(999)] })))).toBe(2)
+  })
+
+  it('counts the test workers granted to runs whose process the supervisor recorded', () => {
+    const lock = mkdtempSync(path.join(tmpdir(), 'config-tree-busy-'))
+    const sessions = path.join(lock, 'sessions')
+    mkdirSync(sessions)
+    writeFileSync(path.join(sessions, 'a-101.json'), JSON.stringify({ tree: '/t/a', pid: 101, workers: 3 }))
+    writeFileSync(path.join(sessions, 'b-202.json'), JSON.stringify({ tree: '/t/b', pid: 202, workers: 5 }))
+    writeFileSync(path.join(sessions, 'c-303.json'), JSON.stringify({ tree: '/t/c', pid: 303 }))
+    const recorded = supervisorRecorded(lock, table({ at: at.toISOString(), rows: [row(101), row(303)] }))
+    expect(busyBySupervisor([lock], recorded)).toBe(3)
+    expect(busyBySupervisor([lock], null)).toBeNull()
+    const html = configCell(reading({ present: true, values: { workers: 4 } }, [], { ...NOW, busy: busyBySupervisor([lock], recorded) }), WORDS)
+    expect(rowOf(html, 'workers')).toContain('<b class="cfg-v">4</b><span class="cfg-why">3 busy now</span>')
   })
 
   it('reads no live count when the supervisor wrote no fresh process table', () => {
     const dir = machineWithClaims(101)
-    expect(liveBySupervisor(dir, 16, table(null))).toBeNull()
-    expect(liveBySupervisor(dir, 16, table({ at: '2026-12-09T09:00:00.000Z', rows: [row(101)] }))).toBeNull()
+    expect(liveBySupervisor(dir, 16, supervisorRecorded(dir, table(null)))).toBeNull()
+    expect(liveBySupervisor(dir, 16, supervisorRecorded(dir, table({ at: '2026-12-09T09:00:00.000Z', rows: [row(101)] })))).toBeNull()
   })
 })

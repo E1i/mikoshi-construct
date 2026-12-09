@@ -1146,14 +1146,16 @@ not given.
 
 `--sessions`, `--workers`, `--load-per-core` and `--review-model` write `sessions`, `workers`,
 `loadPerCore` and `reviewModel`, and each value that changes is a `machine.limit` event on the bus:
-who changed it (`owner` from this command, `miko` from `pnpm bus:request limit`), the key, the value it
-was and the value it became, and the time. The command hands these four to the bus it is wired to; with
-none wired it writes nothing and names `pnpm bus:request limit`, which takes the same flags. The review
-model lives in `limit.json`; `CONSTRUCT_REVIEW_MODEL`, when set and not empty, overrides it.
+who changed it, the key, the value it was and the value it became, and the time. The published
+`construct` reaches no bus, so for these four it writes nothing and names `construct-intake limit`, the
+factory's build of the same command, which takes the same flags, writes `limit.json` and logs each
+change: `owner` when run from a terminal, `miko` when run inside a window session (as
+`pnpm bus:request limit` is). The review model lives in `limit.json`; `CONSTRUCT_REVIEW_MODEL`, when set
+and not empty, overrides it.
 
 ```bash
 construct limit --quiet on
-construct limit --sessions 3 --load-per-core 1.5 --review-model claude-sonnet-5-5
+construct-intake limit --sessions 3 --load-per-core 1.5 --review-model claude-sonnet-5-5
 ```
 
 | Option | Default | What it does |
@@ -1167,7 +1169,7 @@ construct limit --sessions 3 --load-per-core 1.5 --review-model claude-sonnet-5-
 The board shows the four under DAEMONS as the CONFIG tree: each value with how many are live or busy
 now, or where its default comes from; a default value dashed; and a `CHANGES · N` branch from the
 `machine.limit` events. With no `limit.json` it shows `NO limit.json · DEFAULTS`. A row edits nothing
-itself: a click puts `construct limit --<key> <value>` into the board terminal's prompt, unrun.
+itself: a click puts `construct-intake limit --<key> <value>` into the board terminal's prompt, unrun.
 
 Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is neither `on` nor
 `off`, a value is not one its key takes, or no bus is wired for the four bus-logged limits, and

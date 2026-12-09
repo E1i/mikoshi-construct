@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { openBus } from '../scripts/core/db.js'
-import { CARD_ADMITTED, CARD_MOVED } from '../scripts/core/events.js'
+import { CARD_ADMITTED, CARD_MOVED, MACHINE_LIMIT_CHANGED } from '../scripts/core/events.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../scripts/core/machine-sessions.js'
 import { reduce } from '../scripts/core/reducer.js'
-import { busIntakePorts, runBusIntake } from '../scripts/intake/intake.js'
+import { busIntakePorts, runBusIntake, runLimitOn } from '../scripts/intake/intake.js'
 import { busProjections } from '../scripts/supervisor/composition.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
 import { runExport } from '../src/commands/intake/export.js'
@@ -166,6 +167,32 @@ describe('construct intake reads the bus its caller wires in and no journal file
     expect(dependsLine(w, new Map([['77', 'closed']]))).toContain('· depends — ·')
     expect(admitted(w, new Map([['77', 'running']]))).toContain('· depends #77 ·')
     expect(admitted(w, new Map([['77', 'merged']]))).toContain('· depends — ·')
+    w.db.close()
+  })
+})
+
+describe('construct-intake limit', () => {
+  it('writes the four limits into limit.json and logs each change on the bus as the owner', async () => {
+    const w = world()
+    const machine = path.join(w.root, 'machine')
+    vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
+    const previousExit = process.exitCode
+    try {
+      await runLimitOn(w.db, ['limit', '--plain', '--sessions', '3', '--workers', '2', '--load-per-core', '1.5', '--review-model', 'claude-sonnet-5-5'], { [MACHINE_DIR_VARIABLE]: machine })
+      expect(process.exitCode ?? 0).toBe(0)
+    }
+    finally {
+      process.exitCode = previousExit
+      vi.unstubAllEnvs()
+    }
+    expect(JSON.parse(readFileSync(path.join(machine, MACHINE_LIMIT_FILE), 'utf8'))).toEqual({ sessions: 3, workers: 2, loadPerCore: 1.5, reviewModel: 'claude-sonnet-5-5' })
+    const logged = (w.db.prepare('SELECT actor, payload FROM events WHERE type = ? ORDER BY id').all(MACHINE_LIMIT_CHANGED) as { actor: string, payload: string }[]).map(row => ({ actor: row.actor, ...JSON.parse(row.payload) as Record<string, unknown> }))
+    expect(logged).toEqual([
+      { actor: 'worker:intake:limit', who: 'owner', key: 'sessions', was: null, became: 3 },
+      { actor: 'worker:intake:limit', who: 'owner', key: 'workers', was: null, became: 2 },
+      { actor: 'worker:intake:limit', who: 'owner', key: 'loadPerCore', was: null, became: 1.5 },
+      { actor: 'worker:intake:limit', who: 'owner', key: 'reviewModel', was: null, became: 'claude-sonnet-5-5' },
+    ])
     w.db.close()
   })
 })

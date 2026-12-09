@@ -2913,6 +2913,7 @@
         "derived": false,
         "directory": true,
         "namedIn": [
+          "scripts/cli/board-page/config-tree.ts",
           "scripts/quality/lock.ts"
         ],
         "owner": "scripts/quality/lock.ts",
@@ -4850,6 +4851,7 @@
         "contract": [
           "scripts/window/board.ts",
           "scripts/window/loop.ts",
+          "scripts/window/requests/limit.ts",
           "scripts/window/tab.ts",
           "scripts/window/takeover-push-release.ts",
           "scripts/window/watch.ts",
@@ -7052,7 +7054,9 @@
         ],
         "functions": {},
         "reexports": [],
-        "types": {}
+        "types": {
+          "MachineLimitPort": "type MachineLimitPort = (given: MachineLimitGiven) => MachineLimitResult"
+        }
       },
       "src/commands/liveness.ts": {
         "constants": [
@@ -7278,11 +7282,15 @@
         "types": {}
       },
       "src/ui/limit-lore.ts": {
-        "constants": [],
+        "constants": [
+          "LIMIT_WRITER_COMMAND",
+          "MACHINE_LIMIT_FLAGS"
+        ],
         "functions": {},
         "reexports": [],
         "types": {
-          "ConfigTreeWords": "interface ConfigTreeWords { title: string; noFile: string; changes: (count: number) => string; edit: string; keys: { sessions: string; workers: string; loadPerCore: string; reviewModel: string; }; live: (count: number) => string; busy: (count: number) => string; loadNow: (load: string, cores: number) => string; fromCores: (cores: number, perSession: number) => string; fromConstant: (name: string) => string; noCap: string; clientModel: string; envOverride: (variable: string) => string; change: (who: string, at: string) => string; shift: (key: string, was: string | null, became: string) => string; }"
+          "ConfigTreeWords": "interface ConfigTreeWords { title: string; noFile: string; changes: (count: number) => string; edit: string; keys: { sessions: string; workers: string; loadPerCore: string; reviewModel: string; }; live: (count: number) => string; busy: (count: number) => string; loadNow: (load: string, cores: number) => string; fromCores: (cores: number, perSession: number) => string; fromConstant: (name: string) => string; noCap: string; clientModel: string; envOverride: (variable: string) => string; change: (who: string, at: string) => string; shift: (key: string, was: string | null, became: string) => string; }",
+          "MachineLimitKey": "type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS"
         }
       },
       "src/ui/lore.ts": {

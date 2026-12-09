@@ -5,6 +5,7 @@ import type { LadderRunPort } from '../../src/commands/run-record.js'
 import type { BusPorts } from '../../src/program.js'
 import type { RecomputeFigures, RecomputeLedger, TableOrder } from '../nodes/merge/weights-drift.js'
 import type { GitHub } from '../ports/github.js'
+import type { LimitEvent } from '../window/requests/limit.js'
 import type { SessionOwner } from '../window/window-heartbeat.js'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
@@ -28,6 +29,7 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, defaultBusPath, inTransaction, openBus } from '../core/db.js'
 import { cardIdsInEvents } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, LADDER_RUN, PR_OPENED } from '../core/events.js'
+import { machineDir } from '../core/machine-sessions.js'
 import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
 import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import { latestGitHubNumber } from '../nodes/review/pr-close.js'
@@ -36,6 +38,7 @@ import { activeWindowShards } from '../policy/shards.js'
 import { ANY, BusRead } from '../ports/bus-read.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
 import { INTAKE_ACTOR_PREFIX } from './admissions.js'
@@ -43,6 +46,8 @@ import { busCardAdmissions, busCardEvents, busCardHistory, busHeldCards, isOpenR
 
 const INTAKE_SUBCOMMAND = 'intake'
 const RUN_RECORD_SUBCOMMAND = 'run-record'
+const LIMIT_SUBCOMMAND = 'limit'
+const LIMIT_ACTOR = `${INTAKE_ACTOR_PREFIX}${LIMIT_SUBCOMMAND}`
 const EXPORT_FLAG = '--export'
 const PLAIN_FLAG = '--plain'
 const JOHNNY_FLAG = '--johnny'
@@ -238,9 +243,39 @@ async function runRunRecord(argv: readonly string[]): Promise<void> {
   await runMain(createMain({ ladderRun: busLadderRun }), { rawArgs: [...argv] })
 }
 
+function limitEventOn(db: DatabaseSync): (event: LimitEvent) => void {
+  return (event) => {
+    appendEvent(db, { ts: event.ts, type: event.type, actor: LIMIT_ACTOR, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false })
+  }
+}
+
+export async function runLimitOn(db: DatabaseSync, argv: readonly string[], env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const client = claudeAdapterWith({ shiftSettings, settingsFlag })
+  const inSession = windowSessionOf(client, env) !== null || tabWindowOf(client, env) !== null
+  const machineLimit = limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record: limitEventOn(db) })
+  await runMain(createMain({ machineLimit }), { rawArgs: [...argv] })
+}
+
+async function runLimit(argv: readonly string[]): Promise<void> {
+  const busPath = intakeBusPath()
+  if (busPath === null)
+    return
+  const db = openBus(busPath)
+  try {
+    await runLimitOn(db, argv)
+  }
+  finally {
+    db.close()
+  }
+}
+
 export async function intakeMain(argv: readonly string[]): Promise<void> {
   if (argv[0] === RUN_RECORD_SUBCOMMAND) {
     await runRunRecord(argv)
+    return
+  }
+  if (argv[0] === LIMIT_SUBCOMMAND) {
+    await runLimit(argv)
     return
   }
   const busPath = intakeBusPath()

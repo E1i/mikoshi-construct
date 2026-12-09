@@ -4,11 +4,13 @@ import { statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_FLAGS, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineDir, machineLimits, machineProcesses, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
-import { constructCommand } from '../../core/owner-commands.js'
+import { LIMIT_WRITER_COMMAND, MACHINE_LIMIT_FLAGS } from '../../../src/ui/limit-lore.js'
+import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
+import { CORES_PER_DEFAULT_SESSION, DEFAULT_LOAD_PER_CORE, defaultSessionLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineDir, machineLimits, machineProcesses, MachineSessions, MEASURED_LOAD } from '../../core/machine-sessions.js'
 import { StoredProcessTable } from '../../ports/process-table.js'
 import { sessionLiveness } from '../../ports/session-liveness.js'
 import { REVIEW_MODEL_VARIABLE } from '../../ports/session.js'
+import { budgetDirs, grantedWorkers } from '../../quality/lock.js'
 import { escaped } from './session-card.js'
 
 export interface LimitChangeRow {
@@ -33,10 +35,11 @@ export interface ConfigNow {
   override: ReviewOverride | null
 }
 
+export type LimitChangesAfter = (watermark: number) => readonly LimitChangeRow[]
+
 export interface ConfigSources {
   mtime: () => number | null
   limits: () => MachineLimits
-  changesAfter: (watermark: number) => readonly LimitChangeRow[]
   now: () => ConfigNow
 }
 
@@ -53,6 +56,8 @@ const NO_VALUE = '—'
 const MODEL_PLACEHOLDER = '<model>'
 const LOAD_DIGITS = 1
 const CLOCK = /T(\d{2}:\d{2})/
+const LIMIT_CHANGE_FIELDS = ['who', 'key', 'was', 'became'] as const
+const NO_CHANGES: LimitChangesAfter = () => []
 
 export class ConfigTreeReader {
   private seen: number | null | undefined
@@ -62,13 +67,13 @@ export class ConfigTreeReader {
 
   constructor(private readonly sources: ConfigSources) {}
 
-  read(): ConfigReading {
+  read(changesAfter: LimitChangesAfter = NO_CHANGES): ConfigReading {
     const mtime = this.sources.mtime()
     if (mtime !== this.seen) {
       this.seen = mtime
       this.limits = mtime === null ? ABSENT : this.sources.limits()
     }
-    const fresh = this.sources.changesAfter(this.watermark)
+    const fresh = changesAfter(this.watermark)
     if (fresh.length > 0) {
       this.changes = [...this.changes, ...fresh]
       this.watermark = Math.max(this.watermark, ...fresh.map(row => row.id))
@@ -91,32 +96,59 @@ export function reviewOverrideOf(env: NodeJS.ProcessEnv): ReviewOverride | null 
   return model === undefined || model === '' ? null : { variable: REVIEW_MODEL_VARIABLE, model }
 }
 
-export function liveBySupervisor(dir: string, cores: number, table: StoredProcessTable = new StoredProcessTable(machineProcesses(() => dir))): number | null {
+export type RecordedPids = ReadonlySet<number> | null
+
+export function supervisorRecorded(dir: string, table: StoredProcessTable = new StoredProcessTable(machineProcesses(() => dir))): RecordedPids {
   const snapshot = table.snapshot()
-  if (!snapshot.readable)
-    return null
-  const recorded = new Set(snapshot.rows.map(row => row.pid))
-  return new MachineSessions(dir, sessionLiveness(pid => recorded.has(pid)), cores).live()
+  return snapshot.readable ? new Set(snapshot.rows.map(row => row.pid)) : null
+}
+
+export function liveBySupervisor(dir: string, cores: number, recorded: RecordedPids = supervisorRecorded(dir)): number | null {
+  return recorded === null ? null : new MachineSessions(dir, sessionLiveness(pid => recorded.has(pid)), cores).live()
+}
+
+export function busyBySupervisor(reads: readonly string[], recorded: RecordedPids): number | null {
+  return recorded === null ? null : grantedWorkers(reads, pid => recorded.has(pid))
 }
 
 export function measuredNow(dir: string, env: NodeJS.ProcessEnv = process.env): () => ConfigNow {
   return () => {
     const cores = os.availableParallelism()
     const load = MEASURED_LOAD.read()
-    return { cores, live: liveBySupervisor(dir, cores), busy: null, load: load.busy, override: reviewOverrideOf(env) }
+    const recorded = supervisorRecorded(dir)
+    return { cores, live: liveBySupervisor(dir, cores, recorded), busy: busyBySupervisor(budgetDirs(env), recorded), load: load.busy, override: reviewOverrideOf(env) }
   }
 }
 
-export function limitFileSources(dir: string, changesAfter: ConfigSources['changesAfter'] = () => [], now: ConfigSources['now'] = measuredNow(dir)): ConfigSources {
-  return { mtime: () => mtimeOf(path.join(dir, MACHINE_LIMIT_FILE)), limits: () => machineLimits(dir), changesAfter, now }
+export function limitFileSources(dir: string, now: ConfigSources['now'] = measuredNow(dir)): ConfigSources {
+  return { mtime: () => mtimeOf(path.join(dir, MACHINE_LIMIT_FILE)), limits: () => machineLimits(dir), now }
+}
+
+export interface LimitEventRow {
+  id: number
+  ts: string | null
+  fields: { readonly [K in typeof LIMIT_CHANGE_FIELDS[number]]?: unknown }
+}
+
+export type LimitEventsFrom = (from: number, type: typeof MACHINE_LIMIT_CHANGED, fields: typeof LIMIT_CHANGE_FIELDS) => readonly LimitEventRow[]
+
+export function busLimitChanges(eventsFrom: LimitEventsFrom): LimitChangesAfter {
+  return watermark => eventsFrom(watermark + 1, MACHINE_LIMIT_CHANGED, LIMIT_CHANGE_FIELDS).map(row => ({
+    id: row.id,
+    at: row.ts ?? '',
+    who: String(row.fields.who ?? ''),
+    key: String(row.fields.key ?? ''),
+    was: row.fields.was ?? null,
+    became: row.fields.became ?? null,
+  }))
 }
 
 const readers = new Map<string, ConfigTreeReader>()
 
-export function machineConfig(dir: string = machineDir()): ConfigReading {
+export function machineConfig(dir: string = machineDir(), changesAfter: LimitChangesAfter = NO_CHANGES): ConfigReading {
   const reader = readers.get(dir) ?? new ConfigTreeReader(limitFileSources(dir))
   readers.set(dir, reader)
-  return reader.read()
+  return reader.read(changesAfter)
 }
 
 interface ConfigRow {
@@ -128,7 +160,7 @@ interface ConfigRow {
 }
 
 function rowOf(key: LimitKey, value: string, why: string, byDefault: boolean, commandValue: string = value): ConfigRow {
-  return { key, value, why, byDefault, command: `${constructCommand('limit')} --${LIMIT_FLAGS[key]} ${commandValue}` }
+  return { key, value, why, byDefault, command: `${LIMIT_WRITER_COMMAND} --${MACHINE_LIMIT_FLAGS[key]} ${commandValue}` }
 }
 
 const ROW_OF: Readonly<Record<LimitKey, (reading: ConfigReading, words: ConfigTreeWords) => ConfigRow>> = {

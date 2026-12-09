@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
 import { MACHINE_LIMIT_FILE, machineLimits } from '../../core/machine-sessions.js'
-import { applyLimit, LIMIT_USAGE, limitEventKey, limitGivenOf } from '../../window/requests/limit.js'
+import { applyLimit, LIMIT_USAGE, limitEventKey, limitGivenOf, limitPortOf } from '../../window/requests/limit.js'
 
 const NOW = new Date('2026-12-09T10:00:00.000Z')
 
@@ -84,5 +84,14 @@ describe('the limit request', () => {
     expect(applyLimit(limitGivenOf(['--workers']), parts('miko'))).toEqual({ kind: 'invalid', key: 'workers', given: '' })
     for (const flag of ['--sessions', '--workers', '--load-per-core', '--review-model'])
       expect(LIMIT_USAGE).toContain(flag)
+  })
+
+  it('the construct-intake port records owner outside a session and miko inside one', () => {
+    const at = () => NOW
+    const record = (event: LimitEvent) => recorded.push(event)
+    expect(limitPortOf({ dir, inSession: false, now: at, record })({ sessions: '3' })).toMatchObject({ kind: 'written' })
+    expect(limitPortOf({ dir, inSession: true, now: at, record })({ sessions: '4' })).toMatchObject({ kind: 'written' })
+    expect(recorded.map(event => [event.payload.who, event.payload.became])).toEqual([['owner', 3], ['miko', 4]])
+    expect(stored()).toEqual({ sessions: 4 })
   })
 })

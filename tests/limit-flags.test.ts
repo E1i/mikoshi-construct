@@ -4,13 +4,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'citty'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { LIMIT_FLAGS, MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../scripts/core/machine-sessions.js'
-import { LIMIT_EXIT, MACHINE_LIMIT_ARGS, MACHINE_LIMIT_FLAGS, machineLimitGiven, printMachineLimit, runLimitCommand } from '../src/commands/limit.js'
+import { LIMIT_KEYS, MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../scripts/core/machine-sessions.js'
+import { LIMIT_EXIT, MACHINE_LIMIT_ARGS, machineLimitGiven, printMachineLimit, runLimitCommand } from '../src/commands/limit.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
+import { LIMIT_WRITER_COMMAND, MACHINE_LIMIT_FLAGS } from '../src/ui/limit-lore.js'
 import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
-const BUS_REQUEST = 'pnpm bus:request limit'
+const BUS_REQUEST = LIMIT_WRITER_COMMAND
 const QUIET_ARG = { quiet: { type: 'string' } } as const
 
 let dir: string
@@ -59,15 +60,16 @@ describe('construct limit --sessions, --workers, --load-per-core, --review-model
     expect(stored()).toEqual({ quiet: true })
   })
 
-  it('names the same flags as the bus request', () => {
-    expect(MACHINE_LIMIT_FLAGS).toEqual(LIMIT_FLAGS)
-    expect(Object.keys(MACHINE_LIMIT_ARGS).sort()).toEqual(Object.values(LIMIT_FLAGS).sort())
+  it('takes its flags from the one list in limit-lore.ts', () => {
+    expect(Object.keys(MACHINE_LIMIT_FLAGS)).toEqual(LIMIT_KEYS)
+    expect(Object.keys(MACHINE_LIMIT_ARGS)).toEqual(Object.values(MACHINE_LIMIT_FLAGS))
     expect(machineLimitGiven({ 'sessions': 2, 'load-per-core': '0.5', 'plain': true })).toEqual({ sessions: '2', loadPerCore: '0.5' })
   })
 
   it('refuses with no bus wired, and a refused --quiet hands nothing over', () => {
     const asked: MachineLimitGiven[] = []
     expect(run(['--sessions', '3'], undefined)).toBe(LIMIT_EXIT.refused)
+    expect(run(['--quiet', 'on', '--sessions', '3'], undefined)).toBe(LIMIT_EXIT.refused)
     expect(run(['--quiet', 'maybe', '--sessions', '3'], recordingInto(asked))).toBe(LIMIT_EXIT.refused)
     expect(asked).toEqual([])
     expect(() => stored()).toThrow()
@@ -86,7 +88,8 @@ describe('construct limit --sessions, --workers, --load-per-core, --review-model
       expect(lore.limitInvalid('workers', '')).toContain('--workers')
       expect(lore.limitWritten([lore.limitChange('sessions', null, '3')], '/m/limit.json')).toMatch(/sessions default → 3.*\/m\/limit\.json/)
       expect(lore.limitChange('review-model', 'a', 'b')).toBe('review-model a → b')
-      expect(lore.limitNeedsBus(BUS_REQUEST)).toContain(BUS_REQUEST)
+      expect(lore.limitNeedsBus(BUS_REQUEST)).toContain('construct-intake limit')
+      expect(lore.limitInvalid('workers', 'x')).toContain('construct-intake limit --workers <value>')
     }
     expect(LORE.limitInvalid('workers', 'x')).not.toBe(PLAIN_LORE.limitInvalid('workers', 'x'))
     expect(LORE.limitNeedsBus('c')).not.toBe(PLAIN_LORE.limitNeedsBus('c'))

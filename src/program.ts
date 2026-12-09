@@ -11,7 +11,7 @@ import process from 'node:process'
 import { isTTY } from '@clack/prompts'
 import { defineCommand, showUsage } from 'citty'
 import { busExpected, busPathOf } from '../scripts/core/bus-path.js'
-import { BUS_REQUEST_COMMAND, constructCommand, pnpmCommand } from '../scripts/core/owner-commands.js'
+import { constructCommand, pnpmCommand } from '../scripts/core/owner-commands.js'
 import { invokerOf, OWNER_CHANNEL_HOME, ownerChannelOfBus, refuseWithoutOwnerIdentity, sayToOwnerChannel } from '../scripts/owner/channel.js'
 import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
@@ -37,6 +37,7 @@ import { FAILED_EXIT, flatlineFor, reported } from './failure.js'
 import { typedSpellings, unknownFlags } from './known-flags.js'
 import { AI_TARGETS, DEFAULT_REVIEW_MODEL, PRESET_IDS, REVIEW_PROVIDERS } from './presets/index.js'
 import { createUi, stderrWriter, stdoutWriter } from './ui/console.js'
+import { LIMIT_WRITER_COMMAND } from './ui/limit-lore.js'
 import { LORE, PLAIN_LORE } from './ui/lore.js'
 
 import { createClackPrompter } from './ui/prompts.js'
@@ -404,7 +405,7 @@ function limitCommand(machineLimit: MachineLimitPort | undefined) {
     run({ args }) {
       const console = ui(args)
       const failed = reported(console, () => {
-        process.exitCode = runLimitCommand(console, args, { machineLimit, busRequest: `${BUS_REQUEST_COMMAND} limit`, env: process.env, home: homedir() })
+        process.exitCode = runLimitCommand(console, args, { machineLimit, busRequest: LIMIT_WRITER_COMMAND, env: process.env, home: homedir() })
       })
       if (failed !== 0)
         process.exitCode = failed

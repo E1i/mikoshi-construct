@@ -103,7 +103,7 @@ const PORTS_CONTRACT = [
   `${INTAKE_COMMAND}/command-word.ts`,
 ]
 
-const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'loop.ts', 'tab.ts', 'takeover-push-release.ts', 'watch.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
+const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'loop.ts', 'requests/limit.ts', 'tab.ts', 'takeover-push-release.ts', 'watch.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
 
 const UI_CONTRACT = within('src/ui', 'console.ts', 'expect-lore.ts', 'limit-lore.ts', 'lore.ts', 'signal.ts', 'theme.ts')
 

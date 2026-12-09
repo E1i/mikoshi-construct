@@ -1,13 +1,15 @@
+import type { MachineLimitPort } from '../../../src/commands/limit.js'
 import type { LimitKey, LimitValues } from '../../core/machine-sessions.js'
 import path from 'node:path'
+import { MACHINE_LIMIT_FLAGS } from '../../../src/ui/limit-lore.js'
 import { MACHINE_LIMIT_CHANGED } from '../../core/events.js'
-import { holdsLimit, LIMIT_FLAGS, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineLimits, writeMachineLimits } from '../../core/machine-sessions.js'
+import { holdsLimit, LIMIT_KEYS, MACHINE_LIMIT_FILE, machineLimits, writeMachineLimits } from '../../core/machine-sessions.js'
 
 export const LIMIT_REQUEST = 'limit'
 export const LIMIT_WHO = ['owner', 'miko'] as const
 export type LimitWho = typeof LIMIT_WHO[number]
 
-export const LIMIT_USAGE = `${LIMIT_REQUEST} ${LIMIT_KEYS.map(key => `[--${LIMIT_FLAGS[key]} <${key === 'reviewModel' ? 'model' : 'n'}>]`).join(' ')}`
+export const LIMIT_USAGE = `${LIMIT_REQUEST} ${LIMIT_KEYS.map(key => `[--${MACHINE_LIMIT_FLAGS[key]} <${key === 'reviewModel' ? 'model' : 'n'}>]`).join(' ')}`
 
 const DECIMAL = /^\d+(?:\.\d+)?$/
 
@@ -47,7 +49,7 @@ function valueOf(key: LimitKey, given: string): LimitValue | null {
 
 export function limitGivenOf(argv: readonly string[]): LimitGiven {
   return Object.fromEntries(LIMIT_KEYS.flatMap((key) => {
-    const at = argv.indexOf(`--${LIMIT_FLAGS[key]}`)
+    const at = argv.indexOf(`--${MACHINE_LIMIT_FLAGS[key]}`)
     return at === -1 ? [] : [[key, argv[at + 1] ?? '']]
   }))
 }
@@ -82,4 +84,17 @@ export function applyLimit(given: LimitGiven, parts: LimitParts): LimitApplied {
 export function limitEventKey(event: LimitEvent): string {
   const { who, key, was, became } = event.payload
   return `${event.type}:${event.ts}:${who}:${key}:${String(was)}:${String(became)}`
+}
+
+export interface LimitPortParts extends Omit<LimitParts, 'now' | 'who'> {
+  inSession: boolean
+  now: () => Date
+}
+
+export function limitWhoOf(inSession: boolean): LimitWho {
+  return inSession ? 'miko' : 'owner'
+}
+
+export function limitPortOf(parts: LimitPortParts): MachineLimitPort {
+  return given => applyLimit(given, { dir: parts.dir, who: limitWhoOf(parts.inSession), now: parts.now(), record: parts.record })
 }

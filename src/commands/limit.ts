@@ -1,7 +1,9 @@
 import type { Ui } from '../ui/console.js'
+import type { MachineLimitKey } from '../ui/limit-lore.js'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
+import { MACHINE_LIMIT_FLAGS } from '../ui/limit-lore.js'
 
 export const LIMIT_EXIT = { written: 0, refused: 2 } as const
 export const QUIET_WORDS = ['on', 'off'] as const
@@ -62,10 +64,6 @@ export function printLimit(ui: Ui, result: LimitResult): number {
   return LIMIT_EXIT.written
 }
 
-export const MACHINE_LIMIT_FLAGS = { sessions: 'sessions', workers: 'workers', loadPerCore: 'load-per-core', reviewModel: 'review-model' } as const
-
-export type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS
-
 export type MachineLimitGiven = Partial<Record<MachineLimitKey, string>>
 
 export type MachineLimitResult
@@ -75,14 +73,16 @@ export type MachineLimitResult
 
 export type MachineLimitPort = (given: MachineLimitGiven) => MachineLimitResult
 
-export const MACHINE_LIMIT_ARGS = {
-  'sessions': { type: 'string', description: 'live card sessions across every bus on this machine; the default is one per four cores' },
-  'workers': { type: 'string', description: 'bus workers; with none written there is no cap' },
-  'load-per-core': { type: 'string', description: 'the load per core past which no session starts; the default is 1' },
-  'review-model': { type: 'string', description: 'the model review sessions run on; CONSTRUCT_REVIEW_MODEL, when set, overrides it' },
-} as const
+const MACHINE_LIMIT_HELP: Readonly<Record<MachineLimitKey, string>> = {
+  sessions: 'live card sessions across every bus on this machine; the default is one per four cores',
+  workers: 'bus workers; with none written there is no cap',
+  loadPerCore: 'the load per core past which no session starts; the default is 1',
+  reviewModel: 'the model review sessions run on; CONSTRUCT_REVIEW_MODEL, when set, overrides it',
+}
 
 const MACHINE_LIMIT_KEYS = Object.keys(MACHINE_LIMIT_FLAGS) as MachineLimitKey[]
+
+export const MACHINE_LIMIT_ARGS: Readonly<Record<string, { type: 'string', description: string }>> = Object.fromEntries(MACHINE_LIMIT_KEYS.map(key => [MACHINE_LIMIT_FLAGS[key], { type: 'string', description: MACHINE_LIMIT_HELP[key] }]))
 
 export function machineLimitGiven(args: Readonly<Record<string, unknown>>): MachineLimitGiven {
   return Object.fromEntries(MACHINE_LIMIT_KEYS.flatMap((key) => {
@@ -114,8 +114,10 @@ export interface LimitCommandParts extends LimitPlace {
 export function runLimitCommand(ui: Ui, args: Readonly<Record<string, unknown>> & { quiet?: string }, parts: LimitCommandParts): number {
   const given = machineLimitGiven(args)
   const limitsGiven = Object.keys(given).length > 0
+  if (limitsGiven && parts.machineLimit === undefined)
+    return printMachineLimit(ui, null, parts.busRequest)
   const quietExit = args.quiet !== undefined || !limitsGiven ? printLimit(ui, runLimit({ quiet: args.quiet, env: parts.env, home: parts.home })) : LIMIT_EXIT.written
-  if (quietExit !== LIMIT_EXIT.written || !limitsGiven)
+  if (quietExit !== LIMIT_EXIT.written || parts.machineLimit === undefined || !limitsGiven)
     return quietExit
-  return printMachineLimit(ui, parts.machineLimit === undefined ? null : parts.machineLimit(given), parts.busRequest)
+  return printMachineLimit(ui, parts.machineLimit(given), parts.busRequest)
 }

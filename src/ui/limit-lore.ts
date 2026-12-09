@@ -1,5 +1,11 @@
 import { constructCommand } from '../../scripts/core/owner-commands.js'
 
+export const LIMIT_WRITER_COMMAND = 'construct-intake limit'
+
+export const MACHINE_LIMIT_FLAGS = { sessions: 'sessions', workers: 'workers', loadPerCore: 'load-per-core', reviewModel: 'review-model' } as const
+
+export type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS
+
 export interface ConfigTreeWords {
   title: string
   noFile: string
@@ -49,7 +55,7 @@ export interface LimitLore {
 export const LIMIT_LORE: LimitLore = {
   limitQuietInvalid: (given: string | undefined) => `BAD SIGNAL // --quiet takes on or off${given === undefined ? '' : `, not ${given}`}: ${constructCommand('limit')} --quiet on|off; nothing was written`,
   limitQuietWritten: (quiet: boolean, file: string) => `MACHINE LIMIT REWRITTEN // quiet ${quiet ? 'on' : 'off'} in ${file}`,
-  limitInvalid: (flag: string, given: string) => `BAD SIGNAL // --${flag} does not take ${given === '' ? 'an empty value' : given}: ${constructCommand('limit')} --${flag} <value>; nothing was written`,
+  limitInvalid: (flag: string, given: string) => `BAD SIGNAL // --${flag} does not take ${given === '' ? 'an empty value' : given}: ${LIMIT_WRITER_COMMAND} --${flag} <value>; nothing was written`,
   limitWritten: (changes: readonly string[], file: string) => `MACHINE LIMIT REWRITTEN // ${changes.join(' · ')} in ${file}; the bus logged the change`,
   limitChange: (key: string, was: string | null, became: string) => `${key} ${was ?? 'default'} → ${became}`,
   limitNeedsBus: (command: string) => `NO BUS ON THE LINE // a limit change is logged on the bus, and this build has none wired: ${command}; nothing was written`,
@@ -59,7 +65,7 @@ export const LIMIT_LORE: LimitLore = {
 export const PLAIN_LIMIT_LORE: LimitLore = {
   limitQuietInvalid: (given: string | undefined) => `--quiet takes on or off${given === undefined ? '' : `, not ${given}`}: run ${constructCommand('limit')} --quiet on|off; nothing was written.`,
   limitQuietWritten: (quiet: boolean, file: string) => `Quiet is ${quiet ? 'on' : 'off'} in ${file}; the other machine limits there are unchanged.`,
-  limitInvalid: (flag: string, given: string) => `--${flag} does not take ${given === '' ? 'an empty value' : given}: run ${constructCommand('limit')} --${flag} <value>; nothing was written.`,
+  limitInvalid: (flag: string, given: string) => `--${flag} does not take ${given === '' ? 'an empty value' : given}: run ${LIMIT_WRITER_COMMAND} --${flag} <value>; nothing was written.`,
   limitWritten: (changes: readonly string[], file: string) => `Wrote ${changes.join(', ')} to ${file}; each change is an event on the bus.`,
   limitChange: (key: string, was: string | null, became: string) => `${key} ${was ?? 'default'} → ${became}`,
   limitNeedsBus: (command: string) => `A limit change is recorded on the bus and this command has no bus wired; run ${command} instead. Nothing was written.`,

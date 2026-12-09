@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { MachineLimitKey } from '../../src/ui/limit-lore.js'
 import type { ProcessExists } from '../ports/session-liveness.js'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -102,16 +103,7 @@ export function defaultSessionLimit(cores: number): number {
   return Math.max(1, Math.floor(cores / CORES_PER_DEFAULT_SESSION))
 }
 
-export const LIMIT_KEYS = ['sessions', 'workers', 'loadPerCore', 'reviewModel'] as const
-
-export type LimitKey = typeof LIMIT_KEYS[number]
-
-export const LIMIT_FLAGS: Readonly<Record<LimitKey, string>> = {
-  sessions: 'sessions',
-  workers: 'workers',
-  loadPerCore: 'load-per-core',
-  reviewModel: 'review-model',
-}
+export type LimitKey = MachineLimitKey
 
 export type LimitValues = Partial<Record<LimitKey, number | string>>
 
@@ -148,6 +140,8 @@ const LIMIT_VALUE_HOLDS: Readonly<Record<LimitKey, (value: unknown) => value is 
   loadPerCore: positive,
   reviewModel: isModelName,
 }
+
+export const LIMIT_KEYS = Object.keys(LIMIT_VALUE_HOLDS) as readonly LimitKey[]
 
 export function holdsLimit(key: LimitKey, value: unknown): value is number | string {
   return LIMIT_VALUE_HOLDS[key](value)
