@@ -22,10 +22,11 @@ import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_COD
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OPEN_PLAN, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
 import { prOf } from '../../core/identifiers.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
+import { releases } from '../../core/plan-readings.js'
 import * as prs from '../../core/pr-readings.js'
 import { objectOrEmpty } from '../../core/stored.js'
 import { ofQueue } from '../../core/tasks-query.js'
@@ -385,6 +386,22 @@ export function waitOnDroppedDependencies(db: DatabaseSync, queued: readonly Car
   }
 }
 
+export function releaseScope(db: DatabaseSync, lives: ReadonlyMap<number, Pick<CardLife, 'depends'>> = cardLives(db)): (cardId: number) => boolean {
+  const planned = releases.ofPlansIn(db, OPEN_PLAN).map(member => member.card)
+  if (planned.length === 0)
+    return () => true
+  const scope = new Set<number>()
+  const pending = [...planned]
+  while (pending.length > 0) {
+    const cardId = pending.pop()!
+    if (scope.has(cardId))
+      continue
+    scope.add(cardId)
+    pending.push(...lives.get(cardId)?.depends ?? [])
+  }
+  return cardId => scope.has(cardId)
+}
+
 function withAssignedLanes(db: DatabaseSync, lives: Map<number, CardLife>): Map<number, CardLife> {
   for (const life of lives.values())
     life.lane = currentLane(db, life.cardId) ?? life.lane
@@ -587,8 +604,9 @@ function queuedView(db: DatabaseSync, treeLive: TreeReader, nowMs: number, share
   const beating = cardsBeatingLive(db, nowMs)
   const noLongerCandidates = cardSet(db, NO_LONGER_CANDIDATES)
   const falls = fallCounts(db)
+  const inScope = releaseScope(db, lives)
   const queued = [...lives.values()]
-    .filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(holdsOfTheLaunch(db), life.cardId) === null)
+    .filter(life => inScope(life.cardId) && !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(holdsOfTheLaunch(db), life.cardId) === null)
   return { queued, unsatisfied: unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db)), holds: holdsOf(db, lives, merged, openPrs, beating, shared), prNumbers: openPrNumbers(db) }
 }
 
@@ -726,6 +744,7 @@ function logSkips(db: DatabaseSync, onSkip: LaunchCatch['skipped'], verdict: Ove
 
 export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = existsSync, now: () => number = Date.now, onOverlap: OverlapCatch | LaunchCatch = () => {}, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive), thermal: LaunchHost['thermal'] = UNREAD_THERMAL): LaunchCandidate[] {
   const lives = withAssignedLanes(db, cardLives(db))
+  const inScope = releaseScope(db, lives)
   const laneLimit = lanes()
   let free = thermalFree(machine.free(), thermal.level())
   const merged = cardSet(db, MERGED_CARDS)
@@ -759,7 +778,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
         onOverlap(life.cardId, life.generation)
       continue
     }
-    if (!isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
+    if (!inScope(life.cardId) || !isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
       continue
     const held = (START_PICK.startsFirst(life.priority) ? null : laneHold(life, laneLimit, busy, heldByStalls, shared)) ?? stoppedOutsideTouches(db, life.cardId)
     if (held !== null) {

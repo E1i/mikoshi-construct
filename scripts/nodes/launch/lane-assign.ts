@@ -26,7 +26,7 @@ import * as prs from '../../core/pr-readings.js'
 import { all as allTasks } from '../../core/tasks-query.js'
 import { processGit } from '../../ports/git.js'
 import { mayPrecede, outsideThePlan, releaseAfter } from './holders.js'
-import { dependencyReadings, droppedCards, freeMachineSlots, holdReason, holdsOfTheLaunch, laneHeadHolds, startableCards } from './launch-candidates.js'
+import { dependencyReadings, droppedCards, freeMachineSlots, holdReason, holdsOfTheLaunch, laneHeadHolds, releaseScope, startableCards } from './launch-candidates.js'
 import { taskConflicts } from './overlap.js'
 import { sharedAppendFiles } from './shared-files.js'
 
@@ -402,11 +402,13 @@ interface AdmittedRow { card_id: number, admission: number, state: string | null
 function liveRows(db: DatabaseSync): AdmittedRow[] {
   const states = cardReadsOf(db, busCardReads(db)).cardsWithAState()
   const dropped = new Map(lastPer(db, BY_CARD, { types: [CARD_DROPPED], withCard: true }).map(row => [row.card_id!, row.id]))
+  const inScope = releaseScope(db)
   return lastPer(db, BY_CARD, { types: [CARD_ADMITTED], withCard: true })
     .filter(row => (dropped.get(row.card_id!) ?? 0) < row.id)
     .map(row => ({ card_id: row.card_id!, admission: row.id, state: states.get(row.card_id!) ?? null }))
     .sort((a, b) => a.card_id - b.card_id)
     .filter(row => row.state === null || !ENDED_STATES.includes(row.state))
+    .filter(row => !notStarted(row) || inScope(row.card_id))
 }
 
 function deferredRow(db: DatabaseSync, row: AdmittedRow): boolean {
