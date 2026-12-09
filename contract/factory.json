@@ -6406,9 +6406,7 @@
     "handoff-status": {},
     "layers": {},
     "live-session": {},
-    "owner-commands": {
-      "scripts/release/consumer-smoke.ts": 1
-    },
+    "owner-commands": {},
     "owner-decisions": {
       "scripts/core/bus-path.ts": 1,
       "scripts/core/inbox.ts": 1

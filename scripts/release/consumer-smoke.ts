@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
+import { pnpmCommand } from '../core/owner-commands.js'
 import { claudeAdapterWith, clientConfigFile, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
 import { answerPolicy, launchPolicy } from '../ports/client/role-policy.js'
@@ -655,7 +656,7 @@ const SCRIPT_CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export function builtCliOf(construct: string | undefined, checkout: string = SCRIPT_CHECKOUT): string {
   const cli = path.resolve(checkout, construct ?? CHECKOUT_CLI)
   if (!existsSync(cli))
-    throw new Error(`the consumer smoke inits the consumer with the build of the checkout it certifies, and ${cli} is not built: run pnpm build in ${checkout}`)
+    throw new Error(`the consumer smoke inits the consumer with the build of the checkout it certifies, and ${cli} is not built: run ${pnpmCommand('build')} in ${checkout}`)
   return cli
 }
 
