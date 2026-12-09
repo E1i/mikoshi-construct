@@ -14,6 +14,7 @@ import { createUi, silentWriter } from '../../../src/ui/console.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
 import { treeReportPath } from '../../core/places.js'
 import { CARD_GRANTS, cardOfTree, GRANT_SCRATCH_DIRECTORY, GRANT_SCRATCH_SPELLINGS, grantOf } from '../../ports/card-grants.js'
+import { SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
 import { CARD_SESSION_SANDBOX, SESSION_BASH_CAP, settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
 
@@ -25,7 +26,8 @@ vi.mock('../../ports/card-grants.js', async (importOriginal) => {
 })
 
 const PS = PROCESS_TABLE_COMMAND
-const LISTING_SANDBOX = { ...CARD_SESSION_SANDBOX, excludedCommands: [PS] }
+const UNSANDBOXED = [...SANDBOX_EXCLUDED_COMMANDS, PS]
+const LISTING_SANDBOX = { ...CARD_SESSION_SANDBOX, excludedCommands: UNSANDBOXED }
 
 function packagesOf(tree: string): string {
   return path.join(tree, 'node_modules')
@@ -89,11 +91,11 @@ describe('the settings a card session is started with in a repository after cons
     expect(shiftSettings(tree, readShiftGate(tree), [question]).permissions.allow.at(-1)).toBe(`Edit(/${question})`)
   })
 
-  it('every card session excludes the exact process-table ps line by D-775', () => {
+  it('every card session excludes the codex client by the role policy and the exact process-table ps line by D-775', () => {
     const { excludedCommands } = shiftSettings(tree, readShiftGate(tree), [], tree).sandbox
     expect(PS).toBe('ps -Ao pid=,ppid=,pgid=,lstart=,args=')
-    expect(excludedCommands).toEqual([PS])
-    expect(JSON.parse(settingsFlag(shiftSettings(tree, readShiftGate(tree), [], tree)).at(-1)!).sandbox.excludedCommands).toEqual([PS])
+    expect(excludedCommands).toEqual(UNSANDBOXED)
+    expect(JSON.parse(settingsFlag(shiftSettings(tree, readShiftGate(tree), [], tree)).at(-1)!).sandbox.excludedCommands).toEqual(UNSANDBOXED)
   })
 
   it('travel as one --settings argument holding the settings as JSON, behind --setting-sources that leaves out the user settings', () => {
@@ -147,7 +149,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
       rmSync(path.join(tree, '.claude', file))
       return excludedCommands
     })
-    expect(excluded).toEqual([[entry, PS], [entry, PS]])
+    expect(excluded).toEqual([[entry, ...UNSANDBOXED], [entry, ...UNSANDBOXED]])
   })
 
   it('any other entry the repository excludes never reaches the session settings', () => {
@@ -155,7 +157,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
     holdSettings('settings.local.json', [OTHER_ENTRY])
     const together = settings().sandbox.excludedCommands
     holdSettings('settings.json', [OTHER_ENTRY])
-    expect({ together, alone: settings().sandbox.excludedCommands }).toEqual({ together: [entry, PS], alone: [PS] })
+    expect({ together, alone: settings().sandbox.excludedCommands }).toEqual({ together: [entry, ...UNSANDBOXED], alone: UNSANDBOXED })
   })
 
   it('the excluded command names the absolute lab script outside the tree and no copy in the tree', () => {
@@ -168,7 +170,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
     expect(entry).toBe(`node ${home}/.construct/browser-lab/bin/browser-lab.mjs *`)
     expect(path.isAbsolute(browserLabInstalledScript(home))).toBe(true)
     expect(browserLabInstalledScript(home).startsWith(`${tree}${path.sep}`)).toBe(false)
-    expect({ relative: relative.sandbox.excludedCommands, absolute: absolute.sandbox.excludedCommands, notInstalled: notInstalled.sandbox.excludedCommands }).toEqual({ relative: [PS], absolute: [entry, PS], notInstalled: [PS] })
+    expect({ relative: relative.sandbox.excludedCommands, absolute: absolute.sandbox.excludedCommands, notInstalled: notInstalled.sandbox.excludedCommands }).toEqual({ relative: UNSANDBOXED, absolute: [entry, ...UNSANDBOXED], notInstalled: UNSANDBOXED })
     expect(excludedBy(entry, `node ${browserLabInstalledScript(home)} page about:blank`)).toBe(true)
     for (const call of ['node scripts/construct/browser-lab.mjs page about:blank', `node ${tree}/scripts/construct/browser-lab.mjs page about:blank`, `node ${tree}/sub/scripts/construct/browser-lab.mjs page about:blank`, 'node sub/scripts/construct/browser-lab.mjs page about:blank'])
       expect(excludedBy(entry, call), call).toBe(false)
@@ -214,7 +216,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
     expect(shippedDaemonCommands(home)).toEqual([entry])
     expect({ without: without.permissions.allow, installed: installed.permissions.allow, missingProgram: missingProgram.permissions.allow }).toEqual({ without: plain, installed: [...plain, allowRule(entry)], missingProgram: plain })
     expect(installed.permissions.allow).not.toContain(allowRule(OTHER_ENTRY))
-    expect(installed.sandbox.excludedCommands).toEqual([entry, PS])
+    expect(installed.sandbox.excludedCommands).toEqual([entry, ...UNSANDBOXED])
   })
 
   it('leaves the network and the unsandboxed-command refusal of the card session unchanged with the entry present', () => {
@@ -226,7 +228,7 @@ describe('the browser lab exclusion a card session takes from the settings of it
     const without = settings()
     holdSettings('settings.json', [entry])
     const excluded = settings()
-    expect(excluded.sandbox.excludedCommands).toEqual([entry, PS])
+    expect(excluded.sandbox.excludedCommands).toEqual([entry, ...UNSANDBOXED])
     expect([without, excluded].map(built => JSON.parse(settingsFlag(built).at(-1)!).env)).toMatchObject([{ BASH_MAX_TIMEOUT_MS: '1800000', BASH_DEFAULT_TIMEOUT_MS: '1800000' }, { BASH_MAX_TIMEOUT_MS: '1800000', BASH_DEFAULT_TIMEOUT_MS: '1800000' }])
   })
 
@@ -308,13 +310,13 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     expect(shiftSettings(forced, GATE, [], home, null)).toStrictEqual(plainOf(forced))
   })
 
-  it('card #2156 runs codex exec outside the sandbox by D-765 and no other card excludes anything but the process-table line', () => {
+  it('card #2156 runs codex exec outside the sandbox by D-765, as every other card now does by the role policy, and no card excludes anything beyond that and the process-table line', () => {
     const granted = shiftSettings(path.join(scratch, String(GRANTED)), GATE, [], home)
     const others = [GRANTED - 1, GRANTED + 1, null].map(card => shiftSettings(path.join(scratch, String(GRANTED)), GATE, [], home, card))
     expect(granted.sandbox.excludedCommands).toEqual(['codex exec *', PS])
     expect(JSON.parse(settingsFlag(granted).at(-1)!).sandbox.excludedCommands).toEqual(['codex exec *', PS])
     expect(granted.sandbox).toMatchObject({ allowUnsandboxedCommands: false })
-    expect(others.map(built => built.sandbox.excludedCommands)).toEqual([[PS], [PS], [PS]])
+    expect(others.map(built => built.sandbox.excludedCommands)).toEqual([UNSANDBOXED, UNSANDBOXED, UNSANDBOXED])
     expect(CARD_GRANTS.filter(grant => grant.excludedCommands.length > 0).map(grant => ({ card: grant.card, excluded: grant.excludedCommands }))).toEqual([{ card: GRANTED, excluded: ['codex exec *'] }])
   })
 
@@ -327,7 +329,7 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     writeFileSync(browserLabInstalledScript(home), '')
     const built = shiftSettings(tree, GATE, [], home)
     const other = shiftSettings(tree, GATE, [], home, GRANTED + 1)
-    expect({ granted: built.sandbox.excludedCommands, other: other.sandbox.excludedCommands }).toEqual({ granted: [entry, 'codex exec *', PS], other: [entry, PS] })
+    expect({ granted: built.sandbox.excludedCommands, other: other.sandbox.excludedCommands }).toEqual({ granted: [entry, 'codex exec *', PS], other: [entry, ...UNSANDBOXED] })
     expect(built.permissions.allow).toContain(allowRule(entry))
   })
 
@@ -340,11 +342,11 @@ describe('a card granted by an owner decision gets exactly its grant and no othe
     writeFileSync(browserLabInstalledScript(home), '')
     plantedGrants.rows = [plantedRow([entry])]
     const built = shiftSettings(tree, GATE, [], home)
-    expect(built.sandbox.excludedCommands).toEqual([entry, PS])
-    expect(JSON.parse(settingsFlag(built).at(-1)!).sandbox.excludedCommands).toEqual([entry, PS])
+    expect(built.sandbox.excludedCommands).toEqual([entry, ...UNSANDBOXED])
+    expect(JSON.parse(settingsFlag(built).at(-1)!).sandbox.excludedCommands).toEqual([entry, ...UNSANDBOXED])
   })
 
-  it('a granted row with no excluded command leaves the sandbox excluding only the process-table line', () => {
+  it('a granted row with no excluded command leaves the sandbox excluding only the role policy and the process-table line', () => {
     const tree = path.join(scratch, 'worktrees', String(PLANTED))
     plantedGrants.rows = [plantedRow([])]
     const { sandbox } = shiftSettings(tree, GATE, [], home)
@@ -432,7 +434,7 @@ describe('the browser lab exclusion a card tree takes from its main checkout', (
     holdInMain([entry])
     const built = settings()
     expect(existsSync(path.join(tree, '.claude', 'settings.local.json'))).toBe(false)
-    expect(built.sandbox.excludedCommands).toEqual([entry, PS])
+    expect(built.sandbox.excludedCommands).toEqual([entry, ...UNSANDBOXED])
     expect(built.permissions.deny).toContain(`Edit(/${path.join(tree, 'scripts', 'construct', 'browser-lab.mjs')})`)
   })
 
@@ -440,19 +442,19 @@ describe('the browser lab exclusion a card tree takes from its main checkout', (
     holdInMain([OTHER_ENTRY, entry])
     const together = settings().sandbox.excludedCommands
     holdInMain([OTHER_ENTRY])
-    expect({ together, alone: settings().sandbox.excludedCommands }).toEqual({ together: [entry, PS], alone: [PS] })
+    expect({ together, alone: settings().sandbox.excludedCommands }).toEqual({ together: [entry, ...UNSANDBOXED], alone: UNSANDBOXED })
   })
 
   it('the entry in the main checkout opens nothing when the installed script is missing', () => {
     holdInMain([entry])
     rmSync(browserLabInstalledScript(home))
-    expect(settings().sandbox.excludedCommands).toEqual([PS])
+    expect(settings().sandbox.excludedCommands).toEqual(UNSANDBOXED)
   })
 
   it('a tree\'s own file still excludes the lab when the main checkout does not', () => {
     mkdirSync(path.join(tree, '.claude'))
     writeFileSync(path.join(tree, '.claude', 'settings.local.json'), JSON.stringify({ sandbox: { excludedCommands: [entry] } }))
-    expect(settings().sandbox.excludedCommands).toEqual([entry, PS])
+    expect(settings().sandbox.excludedCommands).toEqual([entry, ...UNSANDBOXED])
   })
 
   it('a main checkout without the file, or a tree whose git pointer leads nowhere, excludes nothing', () => {
@@ -461,7 +463,7 @@ describe('the browser lab exclusion a card tree takes from its main checkout', (
     writeFileSync(path.join(tree, '.git'), 'gitdir: /nowhere/at/all\n')
     const brokenPointer = settings().sandbox.excludedCommands
     writeFileSync(path.join(tree, '.git'), 'not a pointer\n')
-    expect({ noFile, brokenPointer, noPointer: settings().sandbox.excludedCommands }).toEqual({ noFile: [PS], brokenPointer: [PS], noPointer: [PS] })
+    expect({ noFile, brokenPointer, noPointer: settings().sandbox.excludedCommands }).toEqual({ noFile: UNSANDBOXED, brokenPointer: UNSANDBOXED, noPointer: UNSANDBOXED })
   })
 
   it('a pointer into a git directory not named .git names no main checkout', () => {
@@ -472,6 +474,6 @@ describe('the browser lab exclusion a card tree takes from its main checkout', (
     mkdirSync(elsewhere, { recursive: true })
     writeFileSync(path.join(elsewhere, 'commondir'), '../..\n')
     writeFileSync(path.join(tree, '.git'), `gitdir: ${elsewhere}\n`)
-    expect(settings().sandbox.excludedCommands).toEqual([PS])
+    expect(settings().sandbox.excludedCommands).toEqual(UNSANDBOXED)
   })
 })

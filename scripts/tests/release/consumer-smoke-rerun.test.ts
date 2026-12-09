@@ -161,8 +161,10 @@ describe('sandbox hosts per capability', () => {
     }
     expect(JSON.parse(hostsOfCapability.get('codex-exec')!)).toEqual(expect.arrayContaining(['auth.openai.com', 'ab.chatgpt.com']))
     expect(JSON.parse(hostsOfCapability.get('gh-read')!)).toEqual(['api.github.com'])
-    for (const role of SMOKE_ROLES)
-      expect(granted.get(role), role).toEqual(expect.arrayContaining(['api.github.com', 'auth.openai.com', 'ab.chatgpt.com']))
+    for (const role of SMOKE_ROLES) {
+      expect(granted.get(role), role).toContain('api.github.com')
+      expect(granted.get(role)!.filter(host => ['auth.openai.com', 'ab.chatgpt.com'].includes(host)), role).toEqual([])
+    }
   })
 
   it('keeps the settings the product passed and adds the hosts to them', () => {

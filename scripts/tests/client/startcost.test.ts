@@ -7,6 +7,7 @@ import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { openBus } from '../../core/db.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
+import { SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
 import { runtimeIsolation } from '../../ports/isolation.js'
 import { clientInvocation } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
@@ -90,7 +91,7 @@ describe('the invocation of a card session', () => {
     for (const role of CARD_ROLES) {
       const { args } = clientInvocation(claudeClient, specOf({ role }))
       expect(args[args.indexOf('--setting-sources') + 1], role).toBe('project,local')
-      expect(settingsOf(clientInvocation(claudeClient, specOf({ role }))).sandbox, role).toEqual({ ...CARD_SESSION_SANDBOX, excludedCommands: [PROCESS_TABLE_COMMAND], filesystem: { denyWrite: ['/tree/node_modules'] } })
+      expect(settingsOf(clientInvocation(claudeClient, specOf({ role }))).sandbox, role).toEqual({ ...CARD_SESSION_SANDBOX, excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND], filesystem: { denyWrite: ['/tree/node_modules'] } })
     }
     expect(clientInvocation(claudeClient, specOf({ role: 'review', policy: CLIENT_DEFAULT })).args).not.toContain('--setting-sources')
   })

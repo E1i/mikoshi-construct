@@ -7,6 +7,7 @@ import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaem
 import { isJsonObject } from '../../src/materialize/strategies.js'
 import { LISTING_COMMAND } from '../core/process-listing.js'
 import { cardOfTree, grantOf } from './card-grants.js'
+import { SANDBOX_EXCLUDED_COMMANDS } from './client/role-policy.js'
 import { WIDE_VITEST_HOOKS } from './wide-vitest-guard.js'
 
 const SANDBOX_UID = process.getuid?.() ?? -1
@@ -151,7 +152,7 @@ function grantedSandbox(card: number | null, home: string, tree: string): ShiftS
   const grant = grantOf(card)
   const allowWrite = [...(grant?.homeWrites ?? []).map(entry => path.join(home, entry)), ...treeGitWrites(tree)]
   const networked = grant === null ? CARD_SESSION_SANDBOX : { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: [...grant.domains] } }
-  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], [LISTING_COMMAND]) }
+  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], SANDBOX_EXCLUDED_COMMANDS, [LISTING_COMMAND]) }
   const denyWrite = treePackagesOf(tree)
   return { ...sandbox, filesystem: allowWrite.length === 0 ? { denyWrite } : { allowWrite, denyWrite } }
 }

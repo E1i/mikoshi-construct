@@ -13,7 +13,7 @@ import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
 import { claudeAdapterWith, clientConfigFile, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
-import { answerPolicy, launchPolicy } from '../ports/client/role-policy.js'
+import { answerPolicy, launchPolicy, SANDBOX_EXCLUDED_COMMANDS } from '../ports/client/role-policy.js'
 import { PROCESS_GH_PORT } from '../ports/gh.js'
 import { withAccountToken } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
@@ -156,7 +156,7 @@ const CAPABILITY_HOSTS: Record<SmokeCapability, (setting: SmokeSetting) => reado
   'pull-request': setting => apiHostsOf(setting.remote),
 }
 
-export const OUTSIDE_SANDBOX: ReadonlySet<SmokeCapability> = new Set(['browser-lab'])
+export const OUTSIDE_SANDBOX: ReadonlySet<SmokeCapability> = new Set(['browser-lab', 'codex-exec'])
 
 export function sandboxHostsOf(steps: readonly SmokeStep[]): string[] {
   return [...new Set(steps.filter(step => !OUTSIDE_SANDBOX.has(step.capability)).flatMap(step => step.hosts))].sort()
@@ -368,11 +368,17 @@ export function headlessArgs(invocation: Invocation): string[] {
   return invocation.stdin !== null || invocation.args.includes(PRINT_FLAG) ? invocation.args : [...invocation.args, PRINT_FLAG]
 }
 
-function hostedSettings(settings: Record<string, unknown>, hosts: readonly string[]): Record<string, unknown> {
+function withEntries(present: unknown, added: readonly string[]): string[] {
+  const kept = Array.isArray(present) ? present.filter((entry): entry is string => typeof entry === 'string') : []
+  return [...new Set([...kept, ...added])]
+}
+
+function reachedSettings(settings: Record<string, unknown>, hosts: readonly string[], excluded: readonly string[]): Record<string, unknown> {
   const sandbox = isObject(settings.sandbox) ? settings.sandbox : {}
   const network = isObject(sandbox.network) ? sandbox.network : {}
-  const present = Array.isArray(network.allowedDomains) ? network.allowedDomains.filter((host): host is string => typeof host === 'string') : []
-  return { ...settings, sandbox: { ...sandbox, network: { ...network, allowedDomains: [...new Set([...present, ...hosts])] } } }
+  const hosted = hosts.length === 0 ? network : { ...network, allowedDomains: withEntries(network.allowedDomains, hosts) }
+  const exclusions = excluded.length === 0 ? {} : { excludedCommands: withEntries(sandbox.excludedCommands, excluded) }
+  return { ...settings, sandbox: { ...sandbox, ...exclusions, network: hosted } }
 }
 
 function settingsAt(args: readonly string[], at: number): Record<string, unknown> {
@@ -382,14 +388,14 @@ function settingsAt(args: readonly string[], at: number): Record<string, unknown
   return value
 }
 
-export function withSandboxHosts(invocation: Invocation, hosts: readonly string[]): Invocation {
-  if (hosts.length === 0)
+export function withSandboxReach(invocation: Invocation, hosts: readonly string[], excluded: readonly string[] = SANDBOX_EXCLUDED_COMMANDS): Invocation {
+  if (hosts.length === 0 && excluded.length === 0)
     return invocation
   const at = invocation.args.indexOf(SETTINGS_FLAG)
   if (at === -1)
-    return { ...invocation, args: [SETTINGS_FLAG, JSON.stringify(hostedSettings({}, hosts)), ...invocation.args] }
+    return { ...invocation, args: [SETTINGS_FLAG, JSON.stringify(reachedSettings({}, hosts, excluded)), ...invocation.args] }
   const args = [...invocation.args]
-  args[at + 1] = JSON.stringify(hostedSettings(settingsAt(args, at), hosts))
+  args[at + 1] = JSON.stringify(reachedSettings(settingsAt(args, at), hosts, excluded))
   return { ...invocation, args }
 }
 
@@ -426,7 +432,7 @@ export class AdapterRoleSession implements RoleSession {
     const invocation = this.parts.invocationOf(smokeSessionSpec(role, cwd, session, sessionPrompt(steps), this.parts.policyOf))
     if ('kind' in invocation)
       return steps.map(step => ({ ...step, exit: null, output: `the client refused the ${role} session: ${invocation.reason}` }))
-    const hosted = withSandboxHosts(invocation, sandboxHostsOf(steps))
+    const hosted = withSandboxReach(invocation, sandboxHostsOf(steps))
     const ran = this.parts.spawn(hosted, headlessArgs(hosted), cwd)
     const transcript = `${ran.stdout ?? ''}\n${this.parts.transcriptOf(cwd, session)}`
     return recordsOfTranscript(steps, transcript, sessionReasonOf(endOf(ran), transcript))

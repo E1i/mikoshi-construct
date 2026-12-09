@@ -10,6 +10,7 @@ import { openBus } from '../scripts/core/db.js'
 import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
 import { OWNER_CHANNEL_HOME } from '../scripts/owner/channel.js'
 import { windowCommand } from '../scripts/ports/client/claude/adapter.js'
+import { SANDBOX_EXCLUDED_COMMANDS } from '../scripts/ports/client/role-policy.js'
 import { shiftSettings } from '../scripts/ports/shift-settings.js'
 import { allowRule, cardTreeGitWrites, shippedDaemonCommands } from '../src/commands/attach/daemon-commands.js'
 import { excludedBrowserLabInTheConstruct, settledProjectSettings } from '../src/commands/attach/index.js'
@@ -312,7 +313,7 @@ describe('browser-lab is called only at its installed path, and starts where a r
     installTheLab(made.home)
     const card = cardTreeOf(made)
     const settings = shiftSettings(card.tree, { prepush: [], handoffWrite: null, codeMatrix: null }, [], made.home)
-    expect(settings.sandbox.excludedCommands).toEqual([browserLabExcludedCommand(made.home), PROCESS_TABLE_COMMAND])
+    expect(settings.sandbox.excludedCommands).toEqual([browserLabExcludedCommand(made.home), ...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND])
     for (const entry of settings.sandbox.excludedCommands ?? []) {
       expect(entry).not.toBe(RECORDED_BY_AN_EARLIER_ATTACH)
       expect(entry.startsWith('node scripts/')).toBe(false)

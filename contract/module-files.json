@@ -1218,6 +1218,7 @@
     "scripts/tests/ports/ci-reading-seal.test.ts",
     "scripts/tests/ports/ci-reading.test.ts",
     "scripts/tests/ports/client/role-policy.test.ts",
+    "scripts/tests/ports/codex-outside-sandbox.test.ts",
     "scripts/tests/ports/cut-tree-reuses-a-branch-at-main.test.ts",
     "scripts/tests/ports/failure-of-one-home.test.ts",
     "scripts/tests/ports/git-ref-lock-race.test.ts",

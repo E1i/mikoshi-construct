@@ -37,7 +37,7 @@ import {
   smokeSessionPaths,
   smokeStatus,
   STATUS_DESCRIPTION_LIMIT,
-  withSandboxHosts,
+  withSandboxReach,
 } from '../../release/consumer-smoke.js'
 import { SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 
@@ -301,12 +301,13 @@ describe('the smoke posts its verdict as a commit status', () => {
     const outside = plan.filter(step => OUTSIDE_SANDBOX.has(step.capability))
     const settingsOf = (invocation: Invocation): { sandbox: { network: { allowedDomains: string[] } } } => JSON.parse(invocation.args[invocation.args.indexOf('--settings') + 1]!) as { sandbox: { network: { allowedDomains: string[] } } }
 
-    const domains = settingsOf(withSandboxHosts({ command: 'client-bin', args: [], env: {}, stdin: null }, sandboxHostsOf(plan))).sandbox.network.allowedDomains
+    const domains = settingsOf(withSandboxReach({ command: 'client-bin', args: [], env: {}, stdin: null }, sandboxHostsOf(plan))).sandbox.network.allowedDomains
+    const outsideHosts = [...new Set(outside.flatMap(step => step.hosts))]
 
-    expect(outside.map(step => step.capability)).toContain('browser-lab')
-    expect([...new Set(outside.flatMap(step => step.hosts))]).toEqual(['example.com'])
-    expect(domains).not.toContain('example.com')
-    expect(domains).toEqual(expect.arrayContaining(['api.github.com', 'api.openai.com', 'github.com']))
+    expect([...new Set(outside.map(step => step.capability))]).toEqual(['browser-lab', 'codex-exec'])
+    expect(outsideHosts).toEqual(expect.arrayContaining(['example.com', 'api.openai.com']))
+    expect(domains.filter(host => outsideHosts.includes(host))).toEqual([])
+    expect(domains).toEqual(['api.github.com', 'github.com'])
     expect(sessionPrompt(outside)).toContain(NO_DOMAINS_LINE)
     expect(NO_DOMAINS_LINE).toContain('allowed_domains')
   })
