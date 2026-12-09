@@ -113,11 +113,17 @@ export interface LimitCommandParts extends LimitPlace {
 
 export function runLimitCommand(ui: Ui, args: Readonly<Record<string, unknown>> & { quiet?: string }, parts: LimitCommandParts): number {
   const given = machineLimitGiven(args)
-  const limitsGiven = Object.keys(given).length > 0
-  if (limitsGiven && parts.machineLimit === undefined)
+  const quietGiven = args.quiet !== undefined || Object.keys(given).length === 0
+  const writeQuiet = (): number => printLimit(ui, runLimit({ quiet: args.quiet, env: parts.env, home: parts.home }))
+  if (!quietGiven)
+    return printMachineLimit(ui, parts.machineLimit === undefined ? null : parts.machineLimit(given), parts.busRequest)
+  if (Object.keys(given).length === 0 || !isQuietWord(args.quiet))
+    return writeQuiet()
+  if (parts.machineLimit === undefined)
     return printMachineLimit(ui, null, parts.busRequest)
-  const quietExit = args.quiet !== undefined || !limitsGiven ? printLimit(ui, runLimit({ quiet: args.quiet, env: parts.env, home: parts.home })) : LIMIT_EXIT.written
-  if (quietExit !== LIMIT_EXIT.written || parts.machineLimit === undefined || !limitsGiven)
-    return quietExit
-  return printMachineLimit(ui, parts.machineLimit(given), parts.busRequest)
+  const limits = parts.machineLimit(given)
+  if (limits.kind === 'invalid')
+    return printMachineLimit(ui, limits, parts.busRequest)
+  const quietExit = writeQuiet()
+  return quietExit === LIMIT_EXIT.written ? printMachineLimit(ui, limits, parts.busRequest) : quietExit
 }

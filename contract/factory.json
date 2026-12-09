@@ -2809,8 +2809,7 @@
           "scripts/core/machine-sessions.ts",
           "scripts/ports/machine-limit-file.ts",
           "scripts/ports/session.ts",
-          "src/commands/limit.ts",
-          "src/program.ts"
+          "src/commands/limit.ts"
         ],
         "owner": "scripts/core/machine-sessions.ts",
         "source": "owner",

@@ -1,6 +1,6 @@
 import type { CommandDef } from 'citty'
 import type { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -193,6 +193,22 @@ describe('construct-intake limit', () => {
       { actor: 'worker:intake:limit', who: 'owner', key: 'loadPerCore', was: null, became: 1.5 },
       { actor: 'worker:intake:limit', who: 'owner', key: 'reviewModel', was: null, became: 'claude-sonnet-5-5' },
     ])
+    w.db.close()
+  })
+
+  it('with --quiet on and an invalid --sessions writes nothing and logs nothing', async () => {
+    const w = world()
+    const machine = path.join(w.root, 'machine')
+    const previousExit = process.exitCode
+    try {
+      await runLimitOn(w.db, ['limit', '--plain', '--quiet', 'on', '--sessions', 'abc'], { [MACHINE_DIR_VARIABLE]: machine })
+      expect(process.exitCode).toBe(2)
+    }
+    finally {
+      process.exitCode = previousExit
+    }
+    expect(existsSync(path.join(machine, MACHINE_LIMIT_FILE))).toBe(false)
+    expect(w.db.prepare('SELECT COUNT(*) AS n FROM events WHERE type = ?').get(MACHINE_LIMIT_CHANGED)).toEqual({ n: 0 })
     w.db.close()
   })
 })

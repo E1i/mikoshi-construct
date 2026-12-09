@@ -75,6 +75,17 @@ describe('construct limit --sessions, --workers, --load-per-core, --review-model
     expect(() => stored()).toThrow()
   })
 
+  it('an invalid limit beside --quiet refuses before quiet is written', () => {
+    const asked: MachineLimitGiven[] = []
+    const invalid = recordingInto(asked, { kind: 'invalid', key: 'sessions', given: 'abc' })
+    expect(run(['--quiet', 'on', '--sessions', 'abc'], invalid)).toBe(LIMIT_EXIT.refused)
+    expect(asked).toEqual([{ sessions: 'abc' }])
+    expect(() => stored()).toThrow()
+    const written = { kind: 'written', file: path.join(dir, MACHINE_LIMIT_FILE), changes: [{ key: 'sessions', was: null, became: 3 }] } as const
+    expect(run(['--quiet', 'on', '--sessions', '3'], recordingInto(asked, written))).toBe(LIMIT_EXIT.written)
+    expect(stored()).toEqual({ quiet: true })
+  })
+
   it('prints each outcome through lore, with the exit it means', () => {
     expect(printMachineLimit(plain(), null, BUS_REQUEST)).toBe(LIMIT_EXIT.refused)
     expect(printMachineLimit(plain(), { kind: 'invalid', key: 'loadPerCore', given: '0' }, BUS_REQUEST)).toBe(LIMIT_EXIT.refused)
