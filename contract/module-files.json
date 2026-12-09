@@ -1909,6 +1909,7 @@
     "scripts/nodes/launch/launch-worker.ts",
     "scripts/nodes/launch/overlap.ts",
     "scripts/nodes/launch/prompt.ts",
+    "scripts/nodes/launch/release-scope.ts",
     "scripts/nodes/launch/report-collect.ts",
     "scripts/nodes/launch/session-journal.ts",
     "scripts/nodes/launch/shared-files.ts",

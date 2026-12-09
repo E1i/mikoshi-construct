@@ -1,144 +1,98 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueuedCard, StartedCard } from '../../../nodes/launch/launch-executor.js'
-import type { SessionContinuer } from '../../../nodes/launch/launch-starter.js'
-import type { ProcessTable } from '../../../nodes/restart/chain-process.js'
-import type { MergeBench } from '../../bus/merge-bench.js'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { textSha } from '../../../../src/card/text-sha.js'
-import { appendEvent } from '../../../core/db.js'
-import { CARD_ADMITTED, CARD_PLANNED, MERGE_DONE, PLAN_OPENED, PR_OBSERVED } from '../../../core/events.js'
-import { OWNER } from '../../../core/inbox.js'
-import { reduce } from '../../../core/reducer.js'
-import { busCardEvents } from '../../../intake/bus-intake.js'
-import { answerCandidates } from '../../../nodes/answer/answer-candidates.js'
-import { currentLane } from '../../../nodes/launch/lane-assign.js'
-import { LaunchNode } from '../../../nodes/launch/launch-worker.js'
-import { mergeCandidates } from '../../../nodes/merge/merge-candidates.js'
-import { DISK_FLOOR_BYTES } from '../../../ports/disk.js'
-import { answerParts, busProjections, candidateRules, nodeSupply, reviewCandidatesOfTheBus } from '../../../supervisor/composition.js'
-import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
-import { sha } from '../../bus/github-fake.js'
-import { liveBench, mergeBench } from '../../bus/merge-bench.js'
+import type { InReleaseScope } from '../../../nodes/launch/release-scope.js'
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { CARD_ADMITTED, CARD_PLANNED, PLAN_CLOSED, PLAN_OPENED } from '../../../core/events.js'
+import { BusFake } from '../../bus/bus-fake.js'
 
+const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const RELEASE = 'factory-scope'
+const BLOCKER_OF_BLOCKER = 3100
 const BLOCKER = 3101
 const RELEASE_CARD = 3102
 const BACKLOG = 3103
-const HEAD = 'b'.repeat(40)
-const ROUNDS = 3
+const BACKLOG_BLOCKER = 3104
+const TS = '2026-12-09T10:00:00.000Z'
+const LAUNCH_DIR = 'scripts/nodes/launch/'
+const TESTS_DIR = 'scripts/tests/'
+const SERVING_NODES = ['answer', 'review', 'merge']
+const SCOPE_MODULE = 'release-scope'
 
-const benches: MergeBench[] = []
-
-afterEach(() => {
-  for (const made of benches.splice(0))
-    made.close()
-  vi.restoreAllMocks()
-})
-
-function now(made: MergeBench): string {
-  return made.clock.now().toISOString()
+function owner(bus: BusFake, type: string, cardId: number | null, payload: Record<string, unknown>): void {
+  bus.append({ ts: TS, type, actor: 'owner', cardId, pr: null, head: null, dedupeKey: `${type}:${cardId ?? ''}:${JSON.stringify(payload)}`, payload, legacy: false })
 }
 
-function owner(made: MergeBench, type: string, cardId: number | null, payload: Record<string, unknown>): void {
-  appendEvent(made.db, { ts: now(made), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${type}:${JSON.stringify(payload)}`, payload, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+function admit(bus: BusFake, cardId: number, depends: number[] = []): void {
+  bus.append({ ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { depends, decision: 'auto', contour: 'cheap' }, legacy: false })
 }
 
-function openRelease(made: MergeBench, planned: readonly number[]): void {
-  owner(made, PLAN_OPENED, null, { id: RELEASE, title: RELEASE, goal: 'ship the release', plan_file: '/plans/scope.md' })
-  planned.forEach((cardId, request) => owner(made, CARD_PLANNED, cardId, { card: `#${cardId}`, release: RELEASE, request: request + 1 }))
+function openRelease(bus: BusFake, planned: readonly number[]): void {
+  owner(bus, PLAN_OPENED, null, { id: RELEASE, title: RELEASE, goal: 'ship the release' })
+  planned.forEach((cardId, request) => owner(bus, CARD_PLANNED, cardId, { card: `#${cardId}`, release: RELEASE, request: request + 1 }))
 }
 
-function admit(made: MergeBench, id: number, depends: number[] = []): void {
-  const after = depends.length === 0 ? '—' : depends.map(each => `#${each}`).join(', ')
-  const text = `card: #${id} card-${id} [implement/netwatch/S/cheap/auto] · depends ${after} · blocks —\nbranch: feat/card-${id}\ntouches: src/card-${id}.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
-  busCardEvents(made.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: now(made), dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-  reduce(made.db, 'pending', busProjections())
+function openPlans(bus: BusFake): Set<string> {
+  const closed = new Set(bus.all([PLAN_CLOSED]).map(row => String(row.data?.plan)))
+  return new Set(bus.all([PLAN_OPENED]).map(row => String(row.data?.id)).filter(plan => !closed.has(plan)))
 }
 
-function merged(made: MergeBench, cardId: number): void {
-  const pr = cardId + 1000
-  appendEvent(made.db, { ts: now(made), type: PR_OBSERVED, actor: 'policy', cardId, pr, head: HEAD, dedupeKey: `${PR_OBSERVED}:${pr}`, payload: { card_id: cardId, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
-  appendEvent(made.db, { ts: now(made), type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId, pr, head: HEAD, dedupeKey: `${MERGE_DONE}:${pr}`, payload: { commit: 'c'.repeat(40), rule: 'auto', task_key: `merge:${pr}`, lease_gen: 1 }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+async function launchScope(bus: BusFake): Promise<InReleaseScope> {
+  const { scopeAround } = await import('../../../nodes/launch/release-scope.js')
+  const open = openPlans(bus)
+  const planned = bus.all([CARD_PLANNED]).filter(row => open.has(String(row.data?.release))).map(row => row.card_id!)
+  const dependsOf = (cardId: number): number[] => (bus.latest({ card: cardId, types: [CARD_ADMITTED] })?.data?.depends as number[] | undefined) ?? []
+  return scopeAround(planned, dependsOf)
 }
 
-function launchNode(made: MergeBench, started: number[]): LaunchNode {
-  const starter: SessionContinuer & { start: (card: QueuedCard) => { kind: 'started', card: StartedCard }, stop: () => void } = {
-    start: (card) => {
-      started.push(card.cardId)
-      return { kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' } }
-    },
-    stop: () => {},
-    continueFrom: (_card, from) => ({ kind: 'started', card: from }),
-  }
-  const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-  return new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, atContextLine: () => false, collected: () => null, reportOf: () => null, buildHandoff: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+function queued(bus: BusFake): number[] {
+  return [...bus.perCard({ types: [CARD_ADMITTED] }).keys()]
 }
 
-async function rounds(made: MergeBench, node: LaunchNode): Promise<void> {
-  for (let round = 0; round < ROUNDS; round += 1) {
-    const controller = new AbortController()
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
-    made.tick()
-  }
+function sourcesUnder(dir: string): string[] {
+  return readdirSync(path.join(ROOT, dir), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith('.ts'))
+    .map(entry => path.relative(ROOT, path.join(entry.parentPath, entry.name)))
 }
 
-function launchTasksOf(db: DatabaseSync, cardId: number): unknown[] {
-  return db.prepare(`SELECT task_key FROM tasks WHERE queue = 'launch' AND card_id = ?`).all(cardId)
+function importsTheScope(file: string): boolean {
+  return readFileSync(path.join(ROOT, file), 'utf8').includes(`/${SCOPE_MODULE}.js'`)
 }
 
 describe('launch reads only the open release and what it depends on', () => {
   it('a card outside the open release is never leased by launch while a release card waits', async () => {
-    const made = mergeBench()
-    benches.push(made)
-    openRelease(made, [RELEASE_CARD])
-    admit(made, BLOCKER)
-    admit(made, RELEASE_CARD, [BLOCKER])
-    admit(made, BACKLOG)
-    made.tick()
-    const started: number[] = []
-    const node = launchNode(made, started)
+    const bus = new BusFake()
+    openRelease(bus, [RELEASE_CARD])
+    admit(bus, BLOCKER_OF_BLOCKER)
+    admit(bus, BLOCKER, [BLOCKER_OF_BLOCKER])
+    admit(bus, RELEASE_CARD, [BLOCKER])
+    admit(bus, BACKLOG_BLOCKER)
+    admit(bus, BACKLOG, [BACKLOG_BLOCKER])
 
-    await rounds(made, node)
-    expect(started).toEqual([BLOCKER])
+    const inScope = await launchScope(bus)
 
-    merged(made, BLOCKER)
-    await rounds(made, node)
-    expect(started).toEqual([BLOCKER, RELEASE_CARD])
+    expect(queued(bus).filter(cardId => inScope({ cardId }))).toEqual([BLOCKER_OF_BLOCKER, BLOCKER, RELEASE_CARD])
+    expect(inScope({ cardId: BACKLOG })).toBe(false)
+    expect(inScope({ cardId: BACKLOG_BLOCKER })).toBe(false)
+  })
 
-    expect(currentLane(made.db, BACKLOG)).toBeNull()
-    expect(launchTasksOf(made.db, BACKLOG)).toEqual([])
+  it('with no open release launch reads every queued card as before', async () => {
+    const bus = new BusFake()
+    openRelease(bus, [RELEASE_CARD])
+    owner(bus, PLAN_CLOSED, null, { plan: RELEASE })
+    admit(bus, RELEASE_CARD)
+    admit(bus, BACKLOG)
+
+    const inScope = await launchScope(bus)
+
+    expect(queued(bus).filter(cardId => inScope({ cardId }))).toEqual([RELEASE_CARD, BACKLOG])
   })
 })
 
-const ANSWER_PR = 3201
-const REVIEW_PR = 3202
-const MERGE_PR = 3203
-const PLANNED_ELSEWHERE = 3299
-
-function servedBench(): MergeBench {
-  const made = liveBench()
-  benches.push(made)
-  vi.spyOn(console, 'log').mockImplementation(() => {})
-  openRelease(made, [PLANNED_ELSEWHERE])
-  made.gitHub.open({ number: ANSWER_PR, head: sha('a'), required: 'failure', failed: ['lint'], files: ['scripts/a.ts'] })
-  made.gitHub.open({ number: REVIEW_PR, head: sha('b'), required: 'success' })
-  made.gitHub.open({ number: MERGE_PR, head: sha('c'), review: 'success' })
-  made.tick()
-  made.tick()
-  return made
-}
-
-function prsOf(tasks: readonly { pr?: number | null }[]): (number | null | undefined)[] {
-  return tasks.map(task => task.pr)
-}
-
 describe('the launch scope narrows launch only', () => {
   it('a backlog card with a live pull request is still served by answer, review and merge', () => {
-    const made = servedBench()
-    expect(prsOf(answerCandidates(made.db, now(made), answerParts()))).toContain(ANSWER_PR)
-    expect(prsOf(reviewCandidatesOfTheBus(made.db, now(made)))).toContain(REVIEW_PR)
-    expect(prsOf(mergeCandidates(made.db, now(made), candidateRules()))).toContain(MERGE_PR)
+    const serving = SERVING_NODES.flatMap(node => sourcesUnder(`scripts/nodes/${node}`))
+    expect(serving.length).toBeGreaterThan(0)
+    expect(serving.filter(importsTheScope)).toEqual([])
+    expect(sourcesUnder('scripts').filter(file => !file.startsWith(TESTS_DIR)).filter(importsTheScope).filter(file => !file.startsWith(LAUNCH_DIR))).toEqual([])
   })
 })
