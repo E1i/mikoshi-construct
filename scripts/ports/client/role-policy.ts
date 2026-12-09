@@ -2,10 +2,14 @@ import type { Role, SessionPolicy, SessionTool } from './contract.js'
 
 export const SANDBOX_EXCLUDED_COMMANDS: readonly string[] = ['codex exec *']
 
-const ROLE_COMMANDS: Readonly<Partial<Record<Role, readonly string[]>>> = { launch: SANDBOX_EXCLUDED_COMMANDS }
+const SECOND_CLIENT_READ_ONLY_IN = 'codex exec --json -s read-only -C'
 
-export function roleCommandsOf(role: Role): readonly string[] {
-  return ROLE_COMMANDS[role] ?? []
+const ROLE_COMMANDS: Readonly<Partial<Record<Role, (tree: string) => readonly string[]>>> = {
+  launch: tree => [`${SECOND_CLIENT_READ_ONLY_IN} ${tree} *`],
+}
+
+export function roleCommandsOf(role: Role, tree: string): readonly string[] {
+  return ROLE_COMMANDS[role]?.(tree) ?? []
 }
 
 export function launchPolicy(gateCommands: string[], tools?: readonly SessionTool[]): SessionPolicy {

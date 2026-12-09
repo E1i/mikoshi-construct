@@ -7,7 +7,7 @@ import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_PERMISSION_MODE } from '../../nodes/launch/launch-starter.js'
 import { busCardStopped, busPrOpened, claudeResume, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
-import { SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
+import { roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
@@ -420,7 +420,7 @@ describe('the session a refusal returns the card to', () => {
     const argv = readFileSync(seen, 'utf8').trim().split('\n')
     expect(JSON.parse(argv[argv.indexOf('--settings') + 1]!)).toEqual({
       sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: ['com.apple.trustd*'] }, excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND], filesystem: { denyWrite: [path.join(tree, 'node_modules')] } },
-      permissions: { allow: [`Bash(${TREE_GATE})`, ...SANDBOX_EXCLUDED_COMMANDS.map(command => `Bash(${command})`), `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
+      permissions: { allow: [`Bash(${TREE_GATE})`, ...roleCommandsOf('launch', tree).map(command => `Bash(${command})`), `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
       env: SESSION_BASH_CAP,
       hooks: WIDE_VITEST_HOOKS,
       autoMemoryEnabled: false,

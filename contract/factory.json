@@ -7633,7 +7633,7 @@
         "functions": {
           "answerPolicy": "(gateCommands: string[], writePaths: string[], tools?: readonly SessionTool[]): SessionPolicy",
           "launchPolicy": "(gateCommands: string[], tools?: readonly SessionTool[]): SessionPolicy",
-          "roleCommandsOf": "(role: Role): readonly string[]"
+          "roleCommandsOf": "(role: Role, tree: string): readonly string[]"
         },
         "language": "factory",
         "reexports": [],

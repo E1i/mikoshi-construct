@@ -180,7 +180,7 @@ function settingsOf<Settings extends object>({ shiftSettings, settingsFlag }: Sh
   const narrowed = CARD_SESSION_ROLES.has(role)
   if (policy.profile !== 'sandboxed')
     return narrowed ? ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } })] : []
-  const settings = shiftSettings(cwd, { prepush: [...policy.gateCommands, ...roleCommandsOf(role)], handoffWrite: null, codeMatrix: null }, policy.writePaths)
+  const settings = shiftSettings(cwd, { prepush: [...policy.gateCommands, ...roleCommandsOf(role, cwd)], handoffWrite: null, codeMatrix: null }, policy.writePaths)
   return settingsFlag(narrowed ? { ...settings, ...userInstructionsOff() } : settings)
 }
 

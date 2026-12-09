@@ -20,6 +20,7 @@ import {
   cardBranchOf,
   CLAIMED_CAPABILITIES,
   consumerSmoke,
+  consumerSmokeArgsOf,
   defaultSmokeRecord,
   headlessArgs,
   MACHINE_SMOKE_PARTS,
@@ -473,5 +474,18 @@ describe('the consumer is materialized by the build of the checkout the smoke ce
     writeFileSync(path.join(checkout, 'dist', 'cli.js'), '')
     expect(builtCliOf(undefined, checkout)).toBe(path.join(checkout, 'dist', 'cli.js'))
     expect(builtCliOf(path.join(checkout, 'dist', 'cli.js'), '/elsewhere')).toBe(path.join(checkout, 'dist', 'cli.js'))
+  })
+
+  it('the smoke command line with no --construct inits with dist/cli.js of its checkout and refuses to start when it is not built', () => {
+    const checkout = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-args-'))
+    const args = ['--head', HEAD, '--repo', 'owner/product', '--scratch-repo', 'scratch/consumer', '--remote', SETTING.remote, '--browser-lab', '/opt/browser-lab/cli.js']
+
+    expect(() => consumerSmokeArgsOf(args, checkout)).toThrow(`${path.join(checkout, 'dist', 'cli.js')} is not built`)
+    mkdirSync(path.join(checkout, 'dist'))
+    writeFileSync(path.join(checkout, 'dist', 'cli.js'), '')
+    const { options } = consumerSmokeArgsOf(args, checkout)
+
+    expect(options.construct).toBe(path.join(checkout, 'dist', 'cli.js'))
+    expect(options.construct).not.toBe('construct')
   })
 })

@@ -31,6 +31,6 @@ describe('the claude adapter takes the shift settings from the one who builds it
   it('the adapter writes whatever settings its source hands it', () => {
     const adapter = claudeAdapterWith({ shiftSettings: (tree, gate, writable) => ({ tree, prepush: gate.prepush, writable }), settingsFlag: settings => ['--settings', JSON.stringify(settings)] })
     const invocation = adapter.invocation(sandboxedLaunch())
-    expect('args' in invocation && invocation.args).toEqual(expect.arrayContaining(['--settings', expect.stringContaining(`"prepush":${JSON.stringify([GATE, ...roleCommandsOf('launch')])}`)]))
+    expect('args' in invocation && invocation.args).toEqual(expect.arrayContaining(['--settings', expect.stringContaining(`"prepush":${JSON.stringify([GATE, ...roleCommandsOf('launch', '/tree')])}`)]))
   })
 })

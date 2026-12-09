@@ -90,7 +90,7 @@ function cardSettings(spot: Spot, writable: string[] = []): string[] {
 }
 
 function launchSettings(spot: Spot): string[] {
-  return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE, ...roleCommandsOf('launch')], handoffWrite: null, codeMatrix: null }, []), ...USER_INSTRUCTIONS_OFF })
+  return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE, ...roleCommandsOf('launch', spot.root)], handoffWrite: null, codeMatrix: null }, []), ...USER_INSTRUCTIONS_OFF })
 }
 
 function launchStartToday(spot: Spot): Captured {

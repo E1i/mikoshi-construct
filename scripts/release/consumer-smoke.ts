@@ -660,8 +660,14 @@ export function builtCliOf(construct: string | undefined, checkout: string = SCR
   return cli
 }
 
-function main(): void {
+export interface ConsumerSmokeArgs {
+  options: ConsumerSmokeOptions
+  repo: string | null
+}
+
+export function consumerSmokeArgsOf(args: string[], checkout: string = SCRIPT_CHECKOUT): ConsumerSmokeArgs {
   const { values } = parseArgs({
+    args,
     options: {
       'head': { type: 'string' },
       'repo': { type: 'string' },
@@ -680,8 +686,13 @@ function main(): void {
   const browserLab = values['browser-lab']
   if (head === undefined || repo === undefined || scratchRepo === undefined || remote === undefined || browserLab === undefined)
     throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--construct <the checkout\'s dist/cli.js>] [--out <file>] [--no-status]')
-  const options = { head, scratchRepo, remote, browserLab, url: values.url, construct: builtCliOf(values.construct), preset: values.preset, out: values.out ?? null }
-  const { smoke, out } = smokeAndPost(options, values['no-status'] ? null : repo)
+  const options: ConsumerSmokeOptions = { head, scratchRepo, remote, browserLab, url: values.url, construct: builtCliOf(values.construct, checkout), preset: values.preset, out: values.out ?? null }
+  return { options, repo: values['no-status'] ? null : repo }
+}
+
+function main(): void {
+  const { options, repo } = consumerSmokeArgsOf(process.argv.slice(2))
+  const { smoke, out } = smokeAndPost(options, repo)
   const write = smoke.verdict.passed ? console.log : console.error
   write([...smoke.verdict.lines, `record: ${out}`].join('\n'))
   process.exitCode = smoke.verdict.passed ? 0 : 1

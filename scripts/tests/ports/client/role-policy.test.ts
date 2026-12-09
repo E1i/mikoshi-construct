@@ -22,6 +22,21 @@ function allowedBy(rule: string, command: string): boolean {
   return new RegExp(`^${escaped}$`, 's').test(command)
 }
 
+function launchInvocation(tree: string): { args: string[] } {
+  const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'launch', session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy: launchPolicy(GATE) })
+  if ('kind' in invocation)
+    throw new Error(invocation.reason)
+  return invocation
+}
+
+function allowListOf(args: string[]): string[] {
+  return (JSON.parse(args[args.indexOf('--settings') + 1]!) as { permissions: { allow: string[] } }).permissions.allow
+}
+
+function launchAllowList(tree: string): string[] {
+  return allowListOf(launchInvocation(tree).args)
+}
+
 describe('the role session policy has one source', () => {
   it('a launch session is sandboxed with the tree gate, no extra write path and its card tools', () => {
     expect(launchPolicy(GATE, [])).toEqual({ profile: 'sandboxed', gateCommands: GATE, writePaths: [], mcpOff: true, tools: [] })
@@ -31,24 +46,43 @@ describe('the role session policy has one source', () => {
     expect(answerPolicy(GATE, ['/factory/answer/q.md'])).toEqual({ profile: 'sandboxed', gateCommands: GATE, writePaths: ['/factory/answer/q.md'], mcpOff: true, tools: undefined })
   })
 
-  it('only the launch role carries commands of its own', () => {
-    expect(roleCommandsOf('launch')).toEqual(SANDBOX_EXCLUDED_COMMANDS)
+  it('only the launch role carries commands of its own, and only the read-only second client in its own tree', () => {
+    expect(roleCommandsOf('launch', '/tree')).toEqual([`${SECOND_CLIENT_EXEC} --json -s read-only -C /tree *`])
     for (const role of ['answer', 'review', 'ladder', 'ghost', 'window'] as const)
-      expect(roleCommandsOf(role), role).toEqual([])
+      expect(roleCommandsOf(role, '/tree'), role).toEqual([])
+  })
+
+  it(`a launch session with no card does not allow ${SECOND_CLIENT_EXEC} with a wider sandbox, in another tree or by its bare pattern`, () => {
+    const tree = mkdtempSync(path.join(tmpdir(), 'launch-no-card-wide-'))
+    try {
+      const allow = launchAllowList(tree)
+      const wider = [
+        `${SECOND_CLIENT_EXEC} -s danger-full-access -C ${tree} 'x'`,
+        `${SECOND_CLIENT_EXEC} --dangerously-bypass-approvals-and-sandbox -C ${tree} 'x'`,
+        `${SECOND_CLIENT_EXEC} --json -s workspace-write -C ${tree} 'x'`,
+        `${SECOND_CLIENT_EXEC} --json -s danger-full-access -C ${tree} 'x'`,
+        `${SECOND_CLIENT_EXEC} --json -s read-only -C /elsewhere 'x'`,
+        `${SECOND_CLIENT_EXEC} 'x'`,
+      ]
+
+      expect(allow).not.toContain(`Bash(${SANDBOX_EXCLUDED_COMMANDS[0]})`)
+      for (const command of wider)
+        expect(allow.some(rule => allowedBy(rule, command)), command).toBe(false)
+    }
+    finally {
+      rmSync(tree, { recursive: true, force: true })
+    }
   })
 
   it(`a launch session with no card allows ${SECOND_CLIENT_EXEC} in dontAsk`, () => {
     const tree = mkdtempSync(path.join(tmpdir(), 'launch-no-card-'))
     try {
       const command = secondClientStep(codexAdapter, () => tree)('launch')
-      const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'launch', session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy: launchPolicy(GATE) })
-      if ('kind' in invocation)
-        throw new Error(invocation.reason)
-      const settings = JSON.parse(invocation.args[invocation.args.indexOf('--settings') + 1]!) as { permissions: { allow: string[] } }
+      const invocation = launchInvocation(tree)
 
       expect(command.startsWith(`${SECOND_CLIENT_EXEC} --json -s read-only -C `), command).toBe(true)
       expect(invocation.args).toContain('dontAsk')
-      expect(settings.permissions.allow.some(rule => allowedBy(rule, command)), command).toBe(true)
+      expect(allowListOf(invocation.args).some(rule => allowedBy(rule, command)), command).toBe(true)
     }
     finally {
       rmSync(tree, { recursive: true, force: true })
