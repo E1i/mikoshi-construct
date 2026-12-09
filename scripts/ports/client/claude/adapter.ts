@@ -26,7 +26,7 @@ const CARD_SESSION_TOOLS = ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob']
 const TOOLS_OF_WORD: Record<SessionTool, string[]> = { web: ['WebFetch', 'WebSearch'], skills: ['Skill'], agents: ['Agent'] }
 const SLASH_COMMANDS_OFF_FLAG = '--disable-slash-commands'
 const EDITING_TOOLS: ReadonlySet<unknown> = new Set(['Edit', 'Write'])
-const CONFIG_DIR_VARIABLE = 'CLAUDE_CONFIG_DIR'
+export const CONFIG_DIR_VARIABLE = 'CLAUDE_CONFIG_DIR'
 export const CLIENT_ENV_PREFIXES = ['CLAUDE_', 'ANTHROPIC_']
 
 const WRITE_TOOL = 'Write'
@@ -469,6 +469,12 @@ export function measuredSession(root: string, transcript: string): { context: nu
 
 export function clientHome(env: NodeJS.ProcessEnv): string {
   return env[CONFIG_DIR_VARIABLE] || path.join(os.homedir(), '.claude')
+}
+
+const CLIENT_CONFIG_FILE = '.claude.json'
+
+export function clientConfigFile(env: NodeJS.ProcessEnv): string {
+  return path.join(env[CONFIG_DIR_VARIABLE] || os.homedir(), CLIENT_CONFIG_FILE)
 }
 
 function projectDirOf(claudeHome: string, worktree: string): string {
