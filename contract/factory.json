@@ -2423,6 +2423,7 @@
           "scripts/ports/netwatch.ts",
           "scripts/ports/tree-publish.ts",
           "scripts/ports/worktree-home.ts",
+          "scripts/release/consumer-smoke.ts",
           "scripts/release/evidence.ts",
           "scripts/supervisor/bus-heal.ts",
           "scripts/supervisor/composition.ts",
@@ -2676,6 +2677,18 @@
         "owner": "scripts/nodes/review/review-worker.ts",
         "source": "owner",
         "writers": []
+      },
+      "~/.construct/bus/smoke": {
+        "derived": false,
+        "directory": true,
+        "namedIn": [
+          "scripts/release/consumer-smoke.ts"
+        ],
+        "owner": "scripts/release/consumer-smoke.ts",
+        "source": "owner",
+        "writers": [
+          "scripts/release/consumer-smoke.ts"
+        ]
       },
       "~/.construct/bus/supervisor.jsonl": {
         "derived": false,

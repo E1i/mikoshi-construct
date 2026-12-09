@@ -58,6 +58,7 @@
   { "path": "~/.construct/bus/reviews", "names": [".construct/bus/reviews"] },
   { "path": "~/.construct/bus/launch", "names": [".construct/bus/launch"] },
   { "path": "~/.construct/bus/worktrees", "names": [".construct/bus/worktrees"] },
+  { "path": "~/.construct/bus/smoke", "names": [".construct/bus/smoke"], "owner": "scripts/release/consumer-smoke.ts" },
   { "path": "~/.construct/bus/bus-heal.stop", "names": ["bus-heal.stop"] },
   { "path": "~/.construct/quality/lock.log", "names": ["lock.log"] },
   { "path": "~/.construct/quality", "names": [".construct/quality"] },

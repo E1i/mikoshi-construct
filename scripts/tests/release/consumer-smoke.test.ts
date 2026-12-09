@@ -1,11 +1,12 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { Invocation, Refusal, SessionSpec } from '../../ports/client/contract.js'
 import type { ConsumerSmokeOptions, ConsumerSmokeParts, RoleSession, SmokeRole, SmokeRun, SmokeSetting, SmokeStep, StepRecord } from '../../release/consumer-smoke.js'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readShiftGate } from '../../../src/manifest.js'
+import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
 import { answerPolicy, launchPolicy } from '../../ports/client/role-policy.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import {
@@ -15,13 +16,18 @@ import {
   CARD_SESSION_ROLE,
   cardBranchOf,
   CLAIMED_CAPABILITIES,
+  consumerSmoke,
+  defaultSmokeRecord,
   headlessArgs,
+  MACHINE_SMOKE_PARTS,
   postSmokeStatus,
   recordsOfTranscript,
   runSmoke,
   SMOKE_ROLES,
   smokeAndPost,
   smokePlan,
+  smokeRootBeside,
+  smokeRootsOf,
   smokeStatus,
   STATUS_DESCRIPTION_LIMIT,
 } from '../../release/consumer-smoke.js'
@@ -233,16 +239,62 @@ describe('the smoke posts its verdict as a commit status', () => {
 
     expect(prepared).toEqual([HEAD])
     expect(smoke.verdict.passed).toBe(true)
-    expect(out).toBe(path.join(root, 'consumer-smoke.json'))
+    expect(out).toBe(defaultSmokeRecord(root))
+    expect(existsSync(out)).toBe(true)
     expect(gh.calls.map(call => call.args[3])).toEqual([`repos/o/r/statuses/${HEAD}`])
     expect(gh.calls[0]!.args).toContain('state=success')
+  })
+
+  it('the consumer smoke makes its consumer folder beside the bus worktrees, not in the temp directory', () => {
+    const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'consumer-smoke-bus-')), 'bus.db')
+    vi.stubEnv(BUS_DB_VARIABLE, busPath)
+    try {
+      const first = MACHINE_SMOKE_PARTS.root()
+      const second = MACHINE_SMOKE_PARTS.root()
+
+      expect(path.dirname(first)).toBe(path.join(busDirOf(busPath), 'smoke'))
+      expect(path.dirname(first)).toBe(smokeRootsOf(busPath))
+      expect(path.basename(first)).toMatch(/^consumer-smoke-/)
+      expect(second).not.toBe(first)
+      expect(existsSync(first) && existsSync(second)).toBe(true)
+      expect(path.dirname(first)).not.toBe(tmpdir())
+      expect(path.dirname(smokeRootBeside(busPath))).toBe(path.join(path.dirname(busPath), 'bus', 'smoke'))
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('the consumer smoke removes its consumer folder after a run that throws', () => {
+    const made: string[] = []
+    const root = (): string => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-removed-'))
+      made.push(folder)
+      return folder
+    }
+    const throwing: RoleSession = {
+      run: () => {
+        throw new Error('the launch session threw')
+      },
+    }
+    const throws: ConsumerSmokeParts = { root, prepare: () => role => path.join(made.at(-1)!, role), sessionOf: () => throwing, secondClientOf: () => role => role }
+    const fails: ConsumerSmokeParts = { ...throws, sessionOf: () => new StubSession(() => ({ exit: 1, output: 'refused' })) }
+    const passes: ConsumerSmokeParts = { ...throws, sessionOf: () => new StubSession() }
+
+    expect(() => consumerSmoke(SMOKE_OPTIONS, throws)).toThrow('the launch session threw')
+    expect(consumerSmoke(SMOKE_OPTIONS, fails).smoke.verdict.passed).toBe(false)
+    expect(consumerSmoke(SMOKE_OPTIONS, passes).smoke.verdict.passed).toBe(true)
+
+    expect(made).toHaveLength(3)
+    for (const folder of made)
+      expect(existsSync(folder), folder).toBe(false)
   })
 
   it('smokeAndPost posts error when the smoke cannot finish, so the head does not stay pending', () => {
     const fails = (): never => {
       throw new Error('construct init failed')
     }
-    const parts: ConsumerSmokeParts = { root: () => tmpdir(), prepare: fails, sessionOf: () => new StubSession(), secondClientOf: () => role => role }
+    const parts: ConsumerSmokeParts = { root: () => mkdtempSync(path.join(tmpdir(), 'consumer-smoke-error-')), prepare: fails, sessionOf: () => new StubSession(), secondClientOf: () => role => role }
     const gh = new InMemoryGh(() => '{}')
 
     expect(() => smokeAndPost(SMOKE_OPTIONS, 'o/r', parts, gh.port())).toThrow('construct init failed')
