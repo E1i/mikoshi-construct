@@ -940,7 +940,7 @@ describe('the launch queue', () => {
     const settings = /^--permission-mode dontAsk --setting-sources project,local --settings (\{.*\}) --tools Read,Edit,Write,Bash,Grep,Glob --disable-slash-commands --strict-mcp-config -p --session-id session-934$/.exec(args!)?.[1]
     expect(JSON.parse(settings ?? 'null')).toEqual({
       sandbox: { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: ['com.apple.trustd*'] }, excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND], filesystem: { denyWrite: [path.join(tree, 'node_modules')] } },
-      permissions: { allow: [`Bash(${TREE_GATE})`, `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
+      permissions: { allow: [`Bash(${TREE_GATE})`, ...SANDBOX_EXCLUDED_COMMANDS.map(command => `Bash(${command})`), `Edit(/${tree}/**)`], deny: [`Edit(/${path.join(tree, 'node_modules')}/**)`] },
       env: SESSION_BASH_CAP,
       hooks: WIDE_VITEST_HOOKS,
       autoMemoryEnabled: false,

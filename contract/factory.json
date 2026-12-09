@@ -6406,7 +6406,9 @@
     "handoff-status": {},
     "layers": {},
     "live-session": {},
-    "owner-commands": {},
+    "owner-commands": {
+      "scripts/release/consumer-smoke.ts": 1
+    },
     "owner-decisions": {
       "scripts/core/bus-path.ts": 1,
       "scripts/core/inbox.ts": 1
@@ -7632,7 +7634,8 @@
         ],
         "functions": {
           "answerPolicy": "(gateCommands: string[], writePaths: string[], tools?: readonly SessionTool[]): SessionPolicy",
-          "launchPolicy": "(gateCommands: string[], tools?: readonly SessionTool[]): SessionPolicy"
+          "launchPolicy": "(gateCommands: string[], tools?: readonly SessionTool[]): SessionPolicy",
+          "roleCommandsOf": "(role: Role): readonly string[]"
         },
         "language": "factory",
         "reexports": [],

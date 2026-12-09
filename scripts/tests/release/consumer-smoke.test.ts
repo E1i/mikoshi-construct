@@ -1,9 +1,10 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { Invocation, Refusal, SessionSpec } from '../../ports/client/contract.js'
 import type { ConsumerSmokeOptions, ConsumerSmokeParts, RoleSession, SmokeRole, SmokeRun, SmokeSetting, SmokeStep, StepRecord } from '../../release/consumer-smoke.js'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
 import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
@@ -14,6 +15,7 @@ import {
   AdapterRoleSession,
   answerOwnerQuestionOf,
   baseBranchOf,
+  builtCliOf,
   CARD_SESSION_ROLE,
   cardBranchOf,
   CLAIMED_CAPABILITIES,
@@ -24,6 +26,7 @@ import {
   NO_DOMAINS_LINE,
   OUTSIDE_SANDBOX,
   postSmokeStatus,
+  prepareConsumer,
   recordSmokeTrust,
   recordsOfTranscript,
   runSmoke,
@@ -443,5 +446,32 @@ describe('a live session transcript becomes the step records', () => {
     const records = session.run('window', smokePlan(SETTING).filter(step => step.role === 'window'))
 
     expect(records.every(record => record.exit === null && record.output === 'the client refused the window session: this client opens no window')).toBe(true)
+  })
+})
+
+describe('the consumer is materialized by the build of the checkout the smoke certifies', () => {
+  it('init runs the given CLI file under this node, never a construct on PATH', () => {
+    const calls: { command: string, args: string[] }[] = []
+    const cli = '/factory/checkout/dist/cli.js'
+
+    prepareConsumer(HEAD, RUN, { root: mkdtempSync(path.join(tmpdir(), 'consumer-smoke-init-')), remote: SETTING.remote, construct: cli, preset: 'node-backend' }, (command, args) => {
+      calls.push({ command, args })
+      return ''
+    })
+
+    const init = calls.find(call => call.args.includes('init'))!
+    expect(init.command).toBe(process.execPath)
+    expect(init.args.slice(0, 4)).toEqual([cli, 'init', '--yes', '--preset'])
+    expect(calls.map(call => call.command)).not.toContain('construct')
+  })
+
+  it('defaults to dist/cli.js of the checkout and refuses one that is not built', () => {
+    const checkout = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-checkout-'))
+
+    expect(() => builtCliOf(undefined, checkout)).toThrow(`${path.join(checkout, 'dist', 'cli.js')} is not built`)
+    mkdirSync(path.join(checkout, 'dist'))
+    writeFileSync(path.join(checkout, 'dist', 'cli.js'), '')
+    expect(builtCliOf(undefined, checkout)).toBe(path.join(checkout, 'dist', 'cli.js'))
+    expect(builtCliOf(path.join(checkout, 'dist', 'cli.js'), '/elsewhere')).toBe(path.join(checkout, 'dist', 'cli.js'))
   })
 })

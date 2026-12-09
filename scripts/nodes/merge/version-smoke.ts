@@ -37,6 +37,8 @@ const LOG_DIRECTORY = 'construct-version-smoke'
 
 const SHORT_HEAD = 12
 
+export const CHECKOUT_CLI = path.join('dist', 'cli.js')
+
 export const SMOKE_LOADER: readonly string[] = Object.freeze(['--disable-warning=ExperimentalWarning', '--import', 'tsx'])
 
 export interface VersionSmokeSetting {
@@ -234,8 +236,8 @@ export function checkoutRepository(cwd: string, originOf: OriginOf = gitOrigin):
   return repo
 }
 
-export function smokeArgs(head: string, setting: VersionSmokeSetting, repo: string): string[] {
-  return [CONSUMER_SMOKE_SCRIPT, '--head', head, '--repo', repo, '--scratch-repo', setting.scratchRepo, '--remote', setting.remote, '--browser-lab', setting.browserLab, ...(setting.url === null ? [] : ['--url', setting.url])]
+export function smokeArgs(head: string, setting: VersionSmokeSetting, repo: string, checkout: string): string[] {
+  return [CONSUMER_SMOKE_SCRIPT, '--head', head, '--repo', repo, '--scratch-repo', setting.scratchRepo, '--remote', setting.remote, '--browser-lab', setting.browserLab, '--construct', path.join(checkout, CHECKOUT_CLI), ...(setting.url === null ? [] : ['--url', setting.url])]
 }
 
 export interface SmokeCommand {
@@ -243,8 +245,8 @@ export interface SmokeCommand {
   args: string[]
 }
 
-export function smokeCommand(head: string, setting: VersionSmokeSetting, repo: string): SmokeCommand {
-  return { file: process.execPath, args: [...SMOKE_LOADER, ...smokeArgs(head, setting, repo)] }
+export function smokeCommand(head: string, setting: VersionSmokeSetting, repo: string, checkout: string): SmokeCommand {
+  return { file: process.execPath, args: [...SMOKE_LOADER, ...smokeArgs(head, setting, repo, checkout)] }
 }
 
 export function smokeLogOf(head: string): string {
@@ -253,7 +255,7 @@ export function smokeLogOf(head: string): string {
 
 function detachedStart(cwd: string, env: NodeJS.ProcessEnv, originOf: OriginOf): SmokeStart {
   return (head, setting) => {
-    const command = smokeCommand(head, setting, checkoutRepository(cwd, originOf))
+    const command = smokeCommand(head, setting, checkoutRepository(cwd, originOf), path.resolve(cwd))
     const log = smokeLogOf(head)
     mkdirSync(path.dirname(log), { recursive: true })
     const fd = openSync(log, 'a')

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MACHINE_DIR_VARIABLE, MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
-import { checkoutRepository, CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, REQUIRED_SMOKE_FIELDS, smokeArgs, smokeCommand, smokeSettingOf, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
+import { CHECKOUT_CLI, checkoutRepository, CONSUMER_SMOKE_CONTEXT, CONSUMER_SMOKE_SCRIPT, ghSmokeStatusPost, REPOSITORY_OF_THE_CHECKOUT, REQUIRED_SMOKE_FIELDS, smokeArgs, smokeCommand, smokeSettingOf, VersionSmoke, versionSmokeAlarms, versionSmokeOnTheMachine } from '../../nodes/merge/version-smoke.js'
 import { InMemoryGh } from '../../ports/gh.js'
 import { guardVersionPr, SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 import { sha } from '../bus/github-fake.js'
@@ -34,6 +34,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 const VERSION_HEAD = sha('f')
 const VERSION_PR = 2114
 const CHECKOUT_REPOSITORY = 'owner/product'
+const CHECKOUT = '/factory/checkout'
 const SETTING: VersionSmokeSetting = { scratchRepo: 'scratch/consumer', remote: 'git@example.com:scratch/consumer.git', browserLab: '/opt/browser-lab/cli.js', url: null }
 
 function machineDirWith(setting: unknown): string {
@@ -155,8 +156,20 @@ describe('the duty and the smoke speak of one status and one script', () => {
   })
 
   it('starts the smoke on the head it saw and posts its verdict to the repository of the checkout', () => {
-    expect(smokeArgs(VERSION_HEAD, SETTING, CHECKOUT_REPOSITORY)).toEqual([CONSUMER_SMOKE_SCRIPT, '--head', VERSION_HEAD, '--repo', CHECKOUT_REPOSITORY, '--scratch-repo', SETTING.scratchRepo, '--remote', SETTING.remote, '--browser-lab', SETTING.browserLab])
-    expect(smokeArgs(VERSION_HEAD, { ...SETTING, url: 'https://example.org' }, CHECKOUT_REPOSITORY).slice(-2)).toEqual(['--url', 'https://example.org'])
+    expect(smokeArgs(VERSION_HEAD, SETTING, CHECKOUT_REPOSITORY, CHECKOUT)).toEqual([CONSUMER_SMOKE_SCRIPT, '--head', VERSION_HEAD, '--repo', CHECKOUT_REPOSITORY, '--scratch-repo', SETTING.scratchRepo, '--remote', SETTING.remote, '--browser-lab', SETTING.browserLab, '--construct', path.join(CHECKOUT, CHECKOUT_CLI)])
+    expect(smokeArgs(VERSION_HEAD, { ...SETTING, url: 'https://example.org' }, CHECKOUT_REPOSITORY, CHECKOUT).slice(-2)).toEqual(['--url', 'https://example.org'])
+  })
+
+  it('the smoke inits the consumer with the build of the checkout, never construct on PATH', () => {
+    spawns.recording = true
+    const cwd = mkdtempSync(path.join(tmpdir(), 'version-smoke-build-'))
+    const env = { [MACHINE_DIR_VARIABLE]: machineDirWith({ scratchRepo: SETTING.scratchRepo, remote: SETTING.remote, browserLab: SETTING.browserLab }) }
+
+    versionSmokeOnTheMachine(cwd, env, new InMemoryGh(() => '{}').port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`).onHead(sha('c'), () => [])
+
+    const args = spawns.seen.at(-1)!.args
+    expect(args[args.indexOf('--construct') + 1]).toBe(path.join(cwd, 'dist', 'cli.js'))
+    expect(args).not.toContain('construct')
   })
 
   it('passes the smoke the explicit repository its origin remote names, never the placeholder gh resolves in the smoke folder', () => {
@@ -167,13 +180,13 @@ describe('the duty and the smoke speak of one status and one script', () => {
   })
 
   it('the command line the duty spawns loads the smoke script, so a started smoke is a running one', () => {
-    const command = smokeCommand(VERSION_HEAD, SETTING, CHECKOUT_REPOSITORY)
+    const command = smokeCommand(VERSION_HEAD, SETTING, CHECKOUT_REPOSITORY, CHECKOUT)
     const loadOnly = command.args.slice(0, command.args.indexOf('--head'))
 
     const ran = spawnSync(command.file, loadOnly, { encoding: 'utf8', timeout: 120_000 })
 
     expect(loadOnly.at(-1)).toBe(CONSUMER_SMOKE_SCRIPT)
-    expect(command.args.slice(loadOnly.length)).toEqual(smokeArgs(VERSION_HEAD, SETTING, CHECKOUT_REPOSITORY).slice(1))
+    expect(command.args.slice(loadOnly.length)).toEqual(smokeArgs(VERSION_HEAD, SETTING, CHECKOUT_REPOSITORY, CHECKOUT).slice(1))
     expect(ran.stderr).not.toContain('ERR_MODULE_NOT_FOUND')
     expect(ran.stderr).toContain('usage: consumer-smoke --head')
   }, 150_000)
@@ -188,7 +201,7 @@ describe('the duty and the smoke speak of one status and one script', () => {
     const outcome = versionSmokeOnTheMachine(cwd, env, gh.port(), () => `git@github.com:${CHECKOUT_REPOSITORY}.git`).onHead(head, () => [])
 
     expect(outcome).toEqual({ kind: 'started', head })
-    const command = smokeCommand(head, SETTING, CHECKOUT_REPOSITORY)
+    const command = smokeCommand(head, SETTING, CHECKOUT_REPOSITORY, cwd)
     expect(spawns.seen.map(({ file, args }) => ({ file, args }))).toEqual([{ file: command.file, args: command.args }])
     expect(spawns.seen[0]!.options).toMatchObject({ cwd, env, detached: true })
     expect(gh.calls.map(call => call.args.find(arg => arg.startsWith('state=')))).toEqual(['state=pending'])

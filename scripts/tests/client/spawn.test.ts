@@ -16,7 +16,7 @@ import { claudeAnswerer, ownerQuestionPath, realAnswererTools } from '../../node
 import { cardCommand, launchArgv, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
 import { WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
-import { SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
+import { roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
 import { clientInvocation, reviewSessionSpawner, sessionEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { claudeClient } from './claude-client.js'
@@ -107,6 +107,10 @@ function cardSettings(spot: Spot, writable: string[] = []): string[] {
   return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE], handoffWrite: null, codeMatrix: null }, writable), ...USER_INSTRUCTIONS_OFF })
 }
 
+function launchSettings(spot: Spot): string[] {
+  return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE, ...roleCommandsOf('launch')], handoffWrite: null, codeMatrix: null }, []), ...USER_INSTRUCTIONS_OFF })
+}
+
 function startedSpecs(): string[] {
   return client.specs.filter(spec => spec.session === SESSION).map(spec => `${spec.role}:${spec.kind}`)
 }
@@ -171,9 +175,9 @@ async function launch(spot: Spot): Promise<Spawned> {
   const launchDir = path.join(spot.root, 'launch')
   mkdirSync(launchDir)
   expect(new ShiftCardStarter({ launchDir, treePr: 'true' }, starterPorts(spot, spawned)).start({ cardId: CARD, lane: 'lane-x' }).kind).toBe('started')
-  expect(spawned[0]!.args).toEqual(launchArgv({ command: [cardCommand(spot.stub), ...[...cardSettings(spot), ...CARD_TOOLS].map(shellWord)].join(' '), treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(launchDir, `report-${CARD}.md`), exit: exitCodePath(launchDir, String(CARD)), id: SESSION }))
+  expect(spawned[0]!.args).toEqual(launchArgv({ command: [cardCommand(spot.stub), ...[...launchSettings(spot), ...CARD_TOOLS].map(shellWord)].join(' '), treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(launchDir, `report-${CARD}.md`), exit: exitCodePath(launchDir, String(CARD)), id: SESSION }))
   throughShell(spot, spawned[0]!)
-  return { specs: startedSpecs(), args: [...CARD_FLAGS, ...cardSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION], stdin: PROMPT }
+  return { specs: startedSpecs(), args: [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION], stdin: PROMPT }
 }
 
 async function ladder(spot: Spot): Promise<Spawned> {
@@ -198,7 +202,7 @@ async function resume(spot: Spot): Promise<Spawned> {
   appendEvent(db, { ts: '2026-11-05T00:00:00.000Z', type: 'card.started', actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `start:${CARD}`, payload: { session: SESSION, worktree: spot.root, branch: 'feat/a-card' }, legacy: false })
   db.close()
   expect(claudeResume(claudeClient, busPath)(CARD, spot.root, PROMPT)).toBe(true)
-  return { specs: startedSpecs(), args: [...CARD_FLAGS, ...cardSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT], stdin: '' }
+  return { specs: startedSpecs(), args: [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT], stdin: '' }
 }
 
 const SPAWN_POINTS: { label: string, spec: string, run: (spot: Spot) => Promise<Spawned> }[] = [

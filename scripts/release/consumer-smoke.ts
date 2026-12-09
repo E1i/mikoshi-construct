@@ -497,7 +497,7 @@ function roleTreeOf(root: string, role: SmokeRole): string {
 
 export function prepareConsumer(head: string, run: string, options: ConsumerOptions, shell: ConsumerShell = spawnShell): (role: SmokeRole) => string {
   const repo = consumerOf(options.root)
-  shell(options.construct, ['init', '--yes', '--preset', options.preset, '--dir', repo], options.root)
+  shell(process.execPath, [options.construct, 'init', '--yes', '--preset', options.preset, '--dir', repo], options.root)
   if (!existsSync(path.join(repo, '.git')))
     shell('git', ['init', '-b', DEFAULT_BRANCH], repo)
   shell('git', ['add', '-A'], repo)
@@ -648,6 +648,17 @@ export function smokeAndPost(options: ConsumerSmokeOptions, repo: string | null,
   return result
 }
 
+const CHECKOUT_CLI = path.join('dist', 'cli.js')
+
+const SCRIPT_CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+export function builtCliOf(construct: string | undefined, checkout: string = SCRIPT_CHECKOUT): string {
+  const cli = path.resolve(checkout, construct ?? CHECKOUT_CLI)
+  if (!existsSync(cli))
+    throw new Error(`the consumer smoke inits the consumer with the build of the checkout it certifies, and ${cli} is not built: run pnpm build in ${checkout}`)
+  return cli
+}
+
 function main(): void {
   const { values } = parseArgs({
     options: {
@@ -657,7 +668,7 @@ function main(): void {
       'remote': { type: 'string' },
       'browser-lab': { type: 'string' },
       'url': { type: 'string', default: 'https://example.com' },
-      'construct': { type: 'string', default: 'construct' },
+      'construct': { type: 'string' },
       'preset': { type: 'string', default: 'node-backend' },
       'out': { type: 'string' },
       'no-status': { type: 'boolean', default: false },
@@ -667,8 +678,8 @@ function main(): void {
   const scratchRepo = values['scratch-repo']
   const browserLab = values['browser-lab']
   if (head === undefined || repo === undefined || scratchRepo === undefined || remote === undefined || browserLab === undefined)
-    throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--out <file>] [--no-status]')
-  const options = { head, scratchRepo, remote, browserLab, url: values.url, construct: values.construct, preset: values.preset, out: values.out ?? null }
+    throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--construct <the checkout\'s dist/cli.js>] [--out <file>] [--no-status]')
+  const options = { head, scratchRepo, remote, browserLab, url: values.url, construct: builtCliOf(values.construct), preset: values.preset, out: values.out ?? null }
   const { smoke, out } = smokeAndPost(options, values['no-status'] ? null : repo)
   const write = smoke.verdict.passed ? console.log : console.error
   write([...smoke.verdict.lines, `record: ${out}`].join('\n'))
