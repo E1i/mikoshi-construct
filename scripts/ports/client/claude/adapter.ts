@@ -176,14 +176,10 @@ function userInstructionsOff(): { autoMemoryEnabled: false, claudeMdExcludes: st
   return { autoMemoryEnabled: false, claudeMdExcludes: [path.join(os.homedir(), '.claude', 'CLAUDE.md')] }
 }
 
-function clientDefaultCardSettings(): ReturnType<typeof userInstructionsOff> & { sandbox: { excludedCommands: string[] } } {
-  return { ...userInstructionsOff(), sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } }
-}
-
 function settingsOf<Settings extends object>({ shiftSettings, settingsFlag }: ShiftSettingsSource<Settings>, { role, cwd, policy }: SessionSpec): string[] {
   const narrowed = CARD_SESSION_ROLES.has(role)
   if (policy.profile !== 'sandboxed')
-    return narrowed ? ['--settings', JSON.stringify(clientDefaultCardSettings())] : []
+    return narrowed ? ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } })] : []
   const settings = shiftSettings(cwd, { prepush: policy.gateCommands, handoffWrite: null, codeMatrix: null }, policy.writePaths)
   return settingsFlag(narrowed ? { ...settings, ...userInstructionsOff() } : settings)
 }
