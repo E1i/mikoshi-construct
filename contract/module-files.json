@@ -3014,6 +3014,7 @@
     "templates/ai/claude/scripts/construct/browser-witness.mjs",
     "templates/ai/claude/scripts/construct/check-acceptance.mjs",
     "templates/ai/claude/scripts/construct/check-baseline.mjs",
+    "templates/ai/claude/scripts/construct/codex-read-only.mjs",
     "templates/ai/claude/scripts/construct/daemon-adapter.schema.json",
     "templates/ai/claude/scripts/construct/daemon-run.mjs",
     "templates/ai/claude/scripts/construct/daemon.mjs",
