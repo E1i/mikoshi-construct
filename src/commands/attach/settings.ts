@@ -6,7 +6,7 @@ import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
 import { engramFile } from '../../../scripts/core/factory-paths.js'
 import { LISTING_COMMAND } from '../../../scripts/core/process-listing.js'
-import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from '../../client-record.js'
+import { CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS, WINDOW_COMMANDS } from '../../client-record.js'
 import { appendHookEntry, isJsonObject } from '../../materialize/strategies.js'
 import { ATTACH_GUARD, ATTACH_WINDOW_HOOKS } from '../../presets/index.js'
 import { readTrackedPaths } from '../detach/index-reader.js'
@@ -110,17 +110,18 @@ export interface RoleEnvironment {
   sandbox: RoleSandbox
 }
 
-export function roleEnvironmentAt(factory: string): RoleEnvironment {
+export function roleEnvironmentAt(factory: string, carriesTheReadOnlyWrapper = false): RoleEnvironment {
+  const wrapperRows = carriesTheReadOnlyWrapper ? { excluded: WINDOW_COMMANDS, denied: [`./${CODEX_READ_ONLY_WRAPPER}`] } : { excluded: [], denied: [] }
   return {
     allow: [`Read(${factory}/**)`],
     sandbox: {
       enabled: true,
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
-      excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS],
+      excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, ...wrapperRows.excluded],
       filesystem: {
         allowWrite: [factory, `./${GIT_DIRECTORY}`, ...PACKAGE_MANAGER_STORES.map(store => `${HOME_PREFIX}${store}`)],
-        denyWrite: [OWNER_CHANNEL_ENTRY, ...GIT_DATA_RUNNING_CODE.map(entry => `./${GIT_DIRECTORY}/${entry}`)],
+        denyWrite: [...wrapperRows.denied, OWNER_CHANNEL_ENTRY, ...GIT_DATA_RUNNING_CODE.map(entry => `./${GIT_DIRECTORY}/${entry}`)],
       },
       network: { allowMachLookup: [...SANDBOX_MACH_LOOKUPS], allowedDomains: [...ROLE_DOMAINS] },
     },

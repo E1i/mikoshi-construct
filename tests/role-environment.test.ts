@@ -11,7 +11,7 @@ import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
 import { OWNER_CHANNEL_HOME } from '../scripts/owner/channel.js'
 import { windowCommand } from '../scripts/ports/client/claude/adapter.js'
 import { shiftSettings } from '../scripts/ports/shift-settings.js'
-import { SANDBOX_EXCLUDED_COMMANDS } from '../src/client-record.js'
+import { SANDBOX_EXCLUDED_COMMANDS, WINDOW_COMMANDS } from '../src/client-record.js'
 import { allowRule, cardTreeGitWrites, shippedDaemonCommands } from '../src/commands/attach/daemon-commands.js'
 import { excludedBrowserLabInTheConstruct, settledProjectSettings } from '../src/commands/attach/index.js'
 import { browserLabExcludedCommand, browserLabInstalledScript, GITHUB_API_DOMAIN, OWNER_CHANNEL_ENTRY, PROCESS_TABLE_COMMAND, RECORDED_BY_AN_EARLIER_ATTACH, ROLE_DOMAINS, SETTINGS_FILE, wroteLocally } from '../src/commands/attach/settings.js'
@@ -228,7 +228,7 @@ describe('browser-lab is called only at its installed path, and starts where a r
     applySync(made.dir, VERSION, made.home)
 
     expect(readFileSync(path.join(made.dir, SETTINGS_FILE), 'utf8')).toBe(`{\n  "sandbox": {\n    "excludedCommands": [\n      "${entry}",\n      "${PROCESS_TABLE_COMMAND}"\n    ]\n  },\n  "model": "opus",\n  "permissions": {\n    "allow": [\n      "${allowRule(entry)}"\n    ]\n  }\n}\n`)
-    expect(json(made.dir, PROJECT_SETTINGS).sandbox.excludedCommands).toEqual([...SANDBOX_EXCLUDED_COMMANDS])
+    expect(json(made.dir, PROJECT_SETTINGS).sandbox.excludedCommands).toEqual([...SANDBOX_EXCLUDED_COMMANDS, ...WINDOW_COMMANDS])
   })
 
   it('a rewrite that only drops the dead entry is reported as written', async () => {

@@ -11,6 +11,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { CONSTRUCT_HOME_DIR, DECISIONS_FILE, isOwnerCheckout, repoIdOf, repositoryRoot } from '../../../scripts/core/bus-path.js'
+import { CODEX_READ_ONLY_WRAPPER } from '../../client-record.js'
 import { DEFAULT_LANES, sha256 } from '../../manifest.js'
 import { AI_TARGETS } from '../../presets/index.js'
 import { parseLaneCount } from '../../ui/prompts.js'
@@ -316,7 +317,7 @@ function flagsTheRecordHolds(options: AttachOptions): string[] {
 }
 
 export function roleEnvironment(root: string): RoleEnvironment {
-  return roleEnvironmentAt(`${HOME_PREFIX}${CONSTRUCT_HOME_DIR}/${repoIdOf(root)}`)
+  return roleEnvironmentAt(`${HOME_PREFIX}${CONSTRUCT_HOME_DIR}/${repoIdOf(root)}`, existsSync(path.join(root, CODEX_READ_ONLY_WRAPPER)))
 }
 
 export function settledProjectSettings(root: string, text: string): string | null {

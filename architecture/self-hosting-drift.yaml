@@ -139,6 +139,13 @@ differences:
       This repository writes window.heartbeat from scripts/window/window-heartbeat.ts, run by its own
       window scripts; a generated repository writes window.heartbeat through the carrier init
       writes, which tests/parity-settings.test.ts runs against a bus.
+  - path: scripts/construct/codex-read-only.mjs
+    kind: absent-at-root
+    reason: >-
+      The read-only wrapper is the generated window's only route to the second client (D-1097); this
+      repository's window keeps its own settings layer and owner checkout, so it carries no copy at the
+      root. The carrier init writes is held by scripts/tests/ports/client/role-policy.test.ts, which runs it
+      against a fake client.
   - path: .claude/agents/brief.md
     kind: skipped-at-init
     reason: >-
