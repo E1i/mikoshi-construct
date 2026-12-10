@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { CAPABILITY_SANDBOX_RULES, SANDBOX_EXCLUDED_COMMANDS } from '../../../../src/client-record.js'
+import { CAPABILITY_SANDBOX_RULES, SANDBOX_EXCLUDED_COMMANDS, WINDOW_ALLOW_RULES } from '../../../../src/client-record.js'
 import { claudeAdapterWith } from '../../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../../ports/client/codex/adapter.js'
 import { answerPolicy, launchPolicy, roleCommandsOf, SECOND_CLIENT_PROBE_PROMPT } from '../../../ports/client/role-policy.js'
@@ -91,6 +91,33 @@ function allowListOf(args: string[]): string[] {
 function launchAllowList(tree: string): string[] {
   return allowListOf(launchInvocation(tree).args)
 }
+
+describe('the window allow rule of the capability table', () => {
+  const tree = '/consumer/tree'
+  const readOnlyCall = `${SECOND_CLIENT_EXEC} --json -s read-only -C ${tree} '${SECOND_CLIENT_PROBE_PROMPT}'`
+  const liftingReadOnly = [
+    `${readOnlyCall} --dangerously-bypass-approvals-and-sandbox`,
+    `${readOnlyCall} --yolo`,
+    `${readOnlyCall} --full-auto`,
+    `${readOnlyCall} -s danger-full-access`,
+    `${readOnlyCall} -s workspace-write`,
+    `${readOnlyCall} --sandbox danger-full-access`,
+    `${readOnlyCall} -c sandbox_mode="danger-full-access"`,
+    `${readOnlyCall} --config sandbox_mode="danger-full-access"`,
+    `${readOnlyCall} -p unsandboxed`,
+    `${readOnlyCall} --profile unsandboxed`,
+    `${SECOND_CLIENT_EXEC} --json -s read-only --dangerously-bypass-approvals-and-sandbox -C ${tree} 'x'`,
+  ]
+
+  it('allows the read-only call the smoke and the window make', () => {
+    expect(WINDOW_ALLOW_RULES.some(rule => allowedBy(rule, readOnlyCall)), readOnlyCall).toBe(true)
+  })
+
+  it('admits no flag that lifts read-only, written before or after the call', () => {
+    for (const command of liftingReadOnly)
+      expect(WINDOW_ALLOW_RULES.some(rule => allowedBy(rule, command)), command).toBe(false)
+  })
+})
 
 describe('the role session policy has one source', () => {
   it('a launch session is sandboxed with the tree gate, no extra write path and its card tools', () => {
