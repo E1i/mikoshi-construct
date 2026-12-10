@@ -7,16 +7,14 @@ import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaem
 import { isJsonObject } from '../../src/materialize/strategies.js'
 import { LISTING_COMMAND } from '../core/process-listing.js'
 import { cardOfTree, grantOf } from './card-grants.js'
-import { SANDBOX_EXCLUDED_COMMANDS } from './client/role-policy.js'
+import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from './client/role-policy.js'
 import { WIDE_VITEST_HOOKS } from './wide-vitest-guard.js'
 
 const SANDBOX_UID = process.getuid?.() ?? -1
 
 export const TSX_PIPE_DIRECTORY = `/tmp/claude-${SANDBOX_UID}/tsx-${SANDBOX_UID}`
 
-const TRUSTD_MACH_LOOKUP = 'com.apple.trustd*'
-
-export const CARD_SESSION_SANDBOX = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: [TRUSTD_MACH_LOOKUP] } } as const
+export const CARD_SESSION_SANDBOX = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: SANDBOX_MACH_LOOKUPS } } as const
 
 const SESSION_BASH_CAP_MS = String(30 * 60 * 1000)
 

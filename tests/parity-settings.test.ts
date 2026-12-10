@@ -1,7 +1,7 @@
 import type { Ui } from '../src/ui/console.js'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
@@ -117,9 +117,13 @@ describe('init carries the settings layer the factory runs on', () => {
     expect(settingsOf(dir).permissions?.allow).toEqual(expect.arrayContaining(['WebFetch', 'WebSearch', 'mcp__context7']))
   })
 
-  it('the template commits no sandbox entry, so no home path reaches a clone', () => {
+  it('the template commits no machine sandbox entry, so no home path reaches a clone', () => {
     const template = JSON.parse(readFileSync(path.join(REPO_ROOT, 'templates/ai/claude/_claude/settings.json'), 'utf8')) as Settings
-    expect(template.sandbox).toBeUndefined()
+    const sandbox = JSON.stringify(template.sandbox ?? {})
+    expect(sandbox).not.toContain(homedir())
+    expect(sandbox).not.toContain('~')
+    expect(sandbox).not.toContain('browser-lab')
+    expect(sandbox).not.toContain('ps -')
   })
 
   it('merging hooks into an existing settings.json keeps its sandbox key', () => {

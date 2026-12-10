@@ -7628,11 +7628,14 @@
       },
       "scripts/ports/client/role-policy.ts": {
         "constants": [
+          "CAPABILITY_SANDBOX_RULES: Readonly<Record<string, SandboxRule>>",
           "SANDBOX_EXCLUDED_COMMANDS: readonly string[]",
+          "SANDBOX_MACH_LOOKUPS: readonly string[]",
           "SECOND_CLIENT_PROBE_PROMPT"
         ],
         "functions": {
           "answerPolicy": "(gateCommands: string[], writePaths: string[], tools?: readonly SessionTool[]): SessionPolicy",
+          "capabilitySandbox": "(): CapabilitySandbox",
           "commandLineWord": "(word: string): string",
           "launchPolicy": "(gateCommands: string[], tools?: readonly SessionTool[]): SessionPolicy",
           "roleCommandsOf": "(role: Role, tree: string): readonly string[]"
@@ -7640,7 +7643,10 @@
         "language": "factory",
         "reexports": [],
         "technologyWords": [],
-        "types": {}
+        "types": {
+          "CapabilitySandbox": "interface CapabilitySandbox { excludedCommands: string[]; network: { allowMachLookup: string[]; }; }",
+          "SandboxRule": "interface SandboxRule { excludedCommands: readonly string[]; allowMachLookup: readonly string[]; }"
+        }
       },
       "scripts/ports/diff.ts": {
         "constants": [

@@ -6,7 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, expect, it } from 'vitest'
 import { CLIENT_SANDBOX_DIRECTORY, findTranscript, measuredSession, measuredSpent, ownerMessagesOf, stoppedTasksOf, transcriptContext, transcriptCounters, transcriptModel, WINDOW_COMMAND_VARIABLE, WINDOW_KEPT_TOOLS, WINDOW_MCP_CONFIG, WINDOW_UNUSED_TOOLS, windowCommand } from '../../ports/client/claude/adapter.js'
-import { SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
+import { capabilitySandbox } from '../../ports/client/role-policy.js'
 import { TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { queueDir } from '../../quality/lock.js'
 import { sessionGauges } from '../../window/eddies-measure.js'
@@ -106,7 +106,7 @@ it('the card session command is unchanged by the window diet', () => {
   const card = claudeClient.invocation({ ...windowSpec(PROMPT), role: 'launch' })
   if ('kind' in card)
     throw new Error(card.reason)
-  expect(card.args).toEqual(['--permission-mode', 'dontAsk', '--settings', JSON.stringify({ autoMemoryEnabled: false, claudeMdExcludes: [path.join(homedir(), '.claude', 'CLAUDE.md')], sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } }), '--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands', '-p', '--session-id', SESSION])
+  expect(card.args).toEqual(['--permission-mode', 'dontAsk', '--settings', JSON.stringify({ autoMemoryEnabled: false, claudeMdExcludes: [path.join(homedir(), '.claude', 'CLAUDE.md')], sandbox: capabilitySandbox() }), '--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands', '-p', '--session-id', SESSION])
   expect(card.args).not.toContain('--disallowedTools')
   expect(card.args).not.toContain('--mcp-config')
 })

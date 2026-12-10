@@ -11,6 +11,16 @@
       "Edit(/.claude/eddies.json)"
     ]
   },
+  "sandbox": {
+    "excludedCommands": [
+      "codex exec *"
+    ],
+    "network": {
+      "allowMachLookup": [
+        "com.apple.trustd*"
+      ]
+    }
+  },
   "hooks": {
     "PreToolUse": [
       {

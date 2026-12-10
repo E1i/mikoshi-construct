@@ -1,14 +1,68 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { Role, SessionPolicy } from '../../../ports/client/contract.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { claudeAdapterWith } from '../../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../../ports/client/codex/adapter.js'
-import { answerPolicy, launchPolicy, roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS, SECOND_CLIENT_PROBE_PROMPT } from '../../../ports/client/role-policy.js'
+import { answerPolicy, CAPABILITY_SANDBOX_RULES, launchPolicy, roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS, SECOND_CLIENT_PROBE_PROMPT } from '../../../ports/client/role-policy.js'
 import { settingsFlag, shiftSettings } from '../../../ports/shift-settings.js'
-import { secondClientStep } from '../../../release/consumer-smoke.js'
+import { CLAIMED_CAPABILITIES, secondClientStep } from '../../../release/consumer-smoke.js'
 
 const GATE = ['pnpm run quality']
+
+const CONSUMER_TEMPLATE_SETTINGS = path.resolve(import.meta.dirname, '../../../../templates/ai/claude/_claude/settings.json')
+
+interface SandboxLayer {
+  excludedCommands?: string[]
+  network?: { allowMachLookup?: readonly string[] }
+}
+
+function sandboxLayerOf(args: readonly string[]): SandboxLayer {
+  const at = args.indexOf('--settings')
+  return at === -1 ? {} : (JSON.parse(args[at + 1]!) as { sandbox?: SandboxLayer }).sandbox ?? {}
+}
+
+function carriesEveryRule(sandbox: SandboxLayer): boolean {
+  return Object.values(CAPABILITY_SANDBOX_RULES).every(rule =>
+    rule.excludedCommands.every(command => (sandbox.excludedCommands ?? []).includes(command))
+    && rule.allowMachLookup.every(service => (sandbox.network?.allowMachLookup ?? []).includes(service)))
+}
+
+describe('every role session and the consumer template read the one capability sandbox table', () => {
+  const clientDefault: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true }
+  const policies: Record<Exclude<Role, 'ladder' | 'ghost' | 'window'>, SessionPolicy> = { launch: launchPolicy(GATE), answer: answerPolicy(GATE, []), review: clientDefault }
+
+  it('names only capabilities the consumer smoke claims, and holds the second client and the gh TLS lookup', () => {
+    expect(Object.keys(CAPABILITY_SANDBOX_RULES).every(capability => (CLAIMED_CAPABILITIES as readonly string[]).includes(capability))).toBe(true)
+    expect(Object.keys(CAPABILITY_SANDBOX_RULES)).toEqual(expect.arrayContaining(['codex-exec', 'gh-read']))
+  })
+
+  it('the --settings of launch, answer and review carry every rule of the table', () => {
+    const tree = mkdtempSync(path.join(tmpdir(), 'capability-sandbox-'))
+    try {
+      const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
+      for (const [role, policy] of Object.entries(policies)) {
+        const invocation = claude.invocation({ kind: 'start', role: role as Role, session: 'session-1', cwd: tree, prompt: 'p', addDirs: [], pick: { model: null }, policy })
+        if ('kind' in invocation)
+          throw new Error(invocation.reason)
+        expect(carriesEveryRule(sandboxLayerOf(invocation.args)), role).toBe(true)
+      }
+    }
+    finally {
+      rmSync(tree, { recursive: true, force: true })
+    }
+  })
+
+  it('the window loads the project layer, and the consumer template carries every rule of the table there', () => {
+    const invocation = claudeAdapterWith({ shiftSettings, settingsFlag }).invocation({ kind: 'start', role: 'window', session: 'session-1', cwd: '/tree', prompt: 'p', addDirs: [], pick: { model: null }, policy: clientDefault })
+    if ('kind' in invocation)
+      throw new Error(invocation.reason)
+    expect(carriesEveryRule(sandboxLayerOf(invocation.args))).toBe(false)
+    const template = JSON.parse(readFileSync(CONSUMER_TEMPLATE_SETTINGS, 'utf8')) as { sandbox?: SandboxLayer }
+    expect(carriesEveryRule(template.sandbox ?? {})).toBe(true)
+  })
+})
 
 const SECOND_CLIENT_EXEC = SANDBOX_EXCLUDED_COMMANDS[0]!.replace(/ \*$/, '')
 

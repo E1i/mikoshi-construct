@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util'
 import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { claudeAdapterWith, clientConfigFile, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
+import { claudeAdapterWith, clientConfigFile, clientHome, lastSessionPrompted, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
 import { answerPolicy, commandLineWord, launchPolicy, SECOND_CLIENT_PROBE_PROMPT } from '../ports/client/role-policy.js'
 import { PROCESS_GH_PORT } from '../ports/gh.js'
@@ -51,6 +51,8 @@ const SHOT_DIRECTORY = 'smoke-shots'
 const PRINT_FLAG = '-p'
 
 const NEVER_RAN = 'the session never ran this command'
+
+export const READING_DEFECT = 'the session worked and the smoke found no transcript of it to read: a defect of the smoke\'s reading, the step\'s outcome is unknown'
 
 const SECOND_CLIENT_HOSTS = ['api.openai.com', 'auth.openai.com', 'chatgpt.com', 'ab.chatgpt.com']
 
@@ -173,7 +175,9 @@ function firstLine(output: string): string {
 }
 
 function outcomeOf(record: StepRecord): string {
-  return record.exit === null ? 'did not run' : `exited ${record.exit}`
+  if (record.exit !== null)
+    return `exited ${record.exit}`
+  return record.output.startsWith(READING_DEFECT) ? 'was not read' : 'did not run'
 }
 
 function failedRecords(records: readonly StepRecord[]): StepRecord[] {
@@ -313,14 +317,19 @@ export function sessionReasonOf(end: SessionEnd, transcript: string): string {
   return end.status === 0 ? `the session ended saying: ${said}` : `the session exited ${end.status ?? 'without a code'}: ${said}`
 }
 
-export function recordsOfTranscript(steps: SmokeStep[], transcript: string, sessionReason: string | null = null): StepRecord[] {
+function unreadOutput(sessionReason: string | null, sessionWorked: boolean, anyEvent: boolean): string {
+  const head = sessionWorked && !anyEvent ? READING_DEFECT : NEVER_RAN
+  return sessionReason === null ? head : `${head} — ${sessionReason}`
+}
+
+export function recordsOfTranscript(steps: SmokeStep[], transcript: string, sessionReason: string | null = null, sessionWorked = false): StepRecord[] {
   const events = parsedLines(transcript)
   const calls = toolCallsOf(events)
   const results = toolResultsOf(events)
   return steps.map((step) => {
     const call = calls.find(candidate => candidate.command === step.command.trim())
     if (call === undefined)
-      return { ...step, exit: null, output: sessionReason === null ? NEVER_RAN : `${NEVER_RAN} — ${sessionReason}` }
+      return { ...step, exit: null, output: unreadOutput(sessionReason, sessionWorked, events.length > 0) }
     const result = results.get(call.id)
     if (result === undefined)
       return { ...step, exit: null, output: 'the session ran this command and recorded no result' }
@@ -328,8 +337,13 @@ export function recordsOfTranscript(steps: SmokeStep[], transcript: string, sess
   })
 }
 
-export function sessionPrompt(steps: SmokeStep[]): string {
+export function sessionPromptHead(session: string): string {
+  return `Consumer smoke session ${session}.`
+}
+
+export function sessionPrompt(steps: SmokeStep[], session: string | null = null): string {
   return [
+    ...(session === null ? [] : [sessionPromptHead(session)]),
     'Run each command below with the Bash tool, exactly as written, one call per command, in this order, even when an earlier one fails. Do nothing else.',
     NO_DOMAINS_LINE,
     ...steps.map((step, index) => `${index + 1}. ${step.command}`),
@@ -395,9 +409,16 @@ function endOf(ran: SpawnSyncReturns<string>): SessionEnd {
   return { status: ran.status, signal: ran.signal, error: ran.error === undefined ? null : ran.error.message, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' }
 }
 
-function sessionTranscript(cwd: string, session: string): string {
-  const file = transcriptFile(clientHome(process.env), cwd, session)
-  return file !== null && existsSync(file) ? readFileSync(file, 'utf8') : ''
+function textIn(file: string | null): string | null {
+  return file !== null && existsSync(file) ? readFileSync(file, 'utf8') : null
+}
+
+export function sessionTranscript(cwd: string, session: string, env: NodeJS.ProcessEnv = process.env): string {
+  return textIn(transcriptFile(clientHome(env), cwd, session)) ?? textIn(lastSessionPrompted(env, cwd, sessionPromptHead(session))) ?? ''
+}
+
+function sessionWorked(ran: SpawnSyncReturns<string>): boolean {
+  return ran.status === 0 && ran.error === undefined && ran.signal === null
 }
 
 export interface AdapterSessionParts {
@@ -419,13 +440,13 @@ export class AdapterRoleSession implements RoleSession {
   run(role: SmokeRole, steps: SmokeStep[]): StepRecord[] {
     const cwd = this.parts.treeOf(role)
     const session = this.parts.sessionId()
-    const invocation = this.parts.invocationOf(smokeSessionSpec(role, cwd, session, sessionPrompt(steps), this.parts.policyOf))
+    const invocation = this.parts.invocationOf(smokeSessionSpec(role, cwd, session, sessionPrompt(steps, session), this.parts.policyOf))
     if ('kind' in invocation)
       return steps.map(step => ({ ...step, exit: null, output: `the client refused the ${role} session: ${invocation.reason}` }))
     const hosted = withSandboxHosts(invocation, sandboxHostsOf(steps))
     const ran = this.parts.spawn(hosted, headlessArgs(hosted), cwd)
     const transcript = `${ran.stdout ?? ''}\n${this.parts.transcriptOf(cwd, session)}`
-    return recordsOfTranscript(steps, transcript, sessionReasonOf(endOf(ran), transcript))
+    return recordsOfTranscript(steps, transcript, sessionReasonOf(endOf(ran), transcript), sessionWorked(ran))
   }
 }
 
