@@ -11,13 +11,13 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
+import { pnpmCommand } from '../core/owner-commands.js'
 import { claudeAdapterWith, clientConfigFile, clientHome, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
-import { answerPolicy, launchPolicy } from '../ports/client/role-policy.js'
+import { answerPolicy, commandLineWord, launchPolicy, SECOND_CLIENT_PROBE_PROMPT } from '../ports/client/role-policy.js'
 import { PROCESS_GH_PORT } from '../ports/gh.js'
 import { withAccountToken } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { shellWord } from '../ports/tree-publish.js'
 import { SMOKE_STATUS_CONTEXT } from './version-pr-guard.js'
 
 export const SMOKE_ROLES = ['launch', 'answer', 'review', 'window'] as const
@@ -49,10 +49,6 @@ const TRANSCRIPT_BUFFER = 64 * 1024 * 1024
 const SHOT_DIRECTORY = 'smoke-shots'
 
 const PRINT_FLAG = '-p'
-
-const SECOND_CLIENT_PROMPT = 'Reply with the single word ok.'
-
-const BARE_WORD = /^[\w./=:@-]+$/
 
 const NEVER_RAN = 'the session never ran this command'
 
@@ -433,16 +429,12 @@ export class AdapterRoleSession implements RoleSession {
   }
 }
 
-function commandWord(word: string): string {
-  return BARE_WORD.test(word) ? word : shellWord(word)
-}
-
 export function secondClientStep(adapter: ClientAdapter, treeOf: (role: SmokeRole) => string): (role: SmokeRole) => string {
   return (role) => {
-    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false } })
+    const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROBE_PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false } })
     if ('kind' in invocation)
       throw new Error(`the second client refused its first step: ${invocation.reason}`)
-    return [invocation.command, ...invocation.args].map(commandWord).join(' ')
+    return [invocation.command, ...invocation.args].map(commandLineWord).join(' ')
   }
 }
 
@@ -497,7 +489,7 @@ function roleTreeOf(root: string, role: SmokeRole): string {
 
 export function prepareConsumer(head: string, run: string, options: ConsumerOptions, shell: ConsumerShell = spawnShell): (role: SmokeRole) => string {
   const repo = consumerOf(options.root)
-  shell(options.construct, ['init', '--yes', '--preset', options.preset, '--dir', repo], options.root)
+  shell(process.execPath, [options.construct, 'init', '--yes', '--preset', options.preset, '--dir', repo], options.root)
   if (!existsSync(path.join(repo, '.git')))
     shell('git', ['init', '-b', DEFAULT_BRANCH], repo)
   shell('git', ['add', '-A'], repo)
@@ -648,8 +640,25 @@ export function smokeAndPost(options: ConsumerSmokeOptions, repo: string | null,
   return result
 }
 
-function main(): void {
+const CHECKOUT_CLI = path.join('dist', 'cli.js')
+
+const SCRIPT_CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+
+export function builtCliOf(construct: string | undefined, checkout: string = SCRIPT_CHECKOUT): string {
+  const cli = path.resolve(checkout, construct ?? CHECKOUT_CLI)
+  if (!existsSync(cli))
+    throw new Error(`the consumer smoke inits the consumer with the build of the checkout it certifies, and ${cli} is not built: run ${pnpmCommand('build')} in ${checkout}`)
+  return cli
+}
+
+export interface ConsumerSmokeArgs {
+  options: ConsumerSmokeOptions
+  repo: string | null
+}
+
+export function consumerSmokeArgsOf(args: string[], checkout: string = SCRIPT_CHECKOUT): ConsumerSmokeArgs {
   const { values } = parseArgs({
+    args,
     options: {
       'head': { type: 'string' },
       'repo': { type: 'string' },
@@ -657,7 +666,7 @@ function main(): void {
       'remote': { type: 'string' },
       'browser-lab': { type: 'string' },
       'url': { type: 'string', default: 'https://example.com' },
-      'construct': { type: 'string', default: 'construct' },
+      'construct': { type: 'string' },
       'preset': { type: 'string', default: 'node-backend' },
       'out': { type: 'string' },
       'no-status': { type: 'boolean', default: false },
@@ -667,9 +676,14 @@ function main(): void {
   const scratchRepo = values['scratch-repo']
   const browserLab = values['browser-lab']
   if (head === undefined || repo === undefined || scratchRepo === undefined || remote === undefined || browserLab === undefined)
-    throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--out <file>] [--no-status]')
-  const options = { head, scratchRepo, remote, browserLab, url: values.url, construct: values.construct, preset: values.preset, out: values.out ?? null }
-  const { smoke, out } = smokeAndPost(options, values['no-status'] ? null : repo)
+    throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--construct <the checkout\'s dist/cli.js>] [--out <file>] [--no-status]')
+  const options: ConsumerSmokeOptions = { head, scratchRepo, remote, browserLab, url: values.url, construct: builtCliOf(values.construct, checkout), preset: values.preset, out: values.out ?? null }
+  return { options, repo: values['no-status'] ? null : repo }
+}
+
+function main(): void {
+  const { options, repo } = consumerSmokeArgsOf(process.argv.slice(2))
+  const { smoke, out } = smokeAndPost(options, repo)
   const write = smoke.verdict.passed ? console.log : console.error
   write([...smoke.verdict.lines, `record: ${out}`].join('\n'))
   process.exitCode = smoke.verdict.passed ? 0 : 1

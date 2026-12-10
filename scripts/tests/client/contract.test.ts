@@ -14,7 +14,7 @@ import { cardCommand, launchArgv, shellWord } from '../../nodes/launch/launch-st
 import { parseSessionJournal } from '../../nodes/launch/session-journal.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
 import { WINDOW_MCP_CONFIG, WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
-import { SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
+import { roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
 import { sessionEnv, witnessEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { claudeArgv } from '../../window/loop.js'
@@ -89,8 +89,12 @@ function cardSettings(spot: Spot, writable: string[] = []): string[] {
   return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE], handoffWrite: null, codeMatrix: null }, writable), ...USER_INSTRUCTIONS_OFF })
 }
 
+function launchSettings(spot: Spot): string[] {
+  return settingsFlag({ ...shiftSettings(spot.root, { prepush: [GATE, ...roleCommandsOf('launch', spot.root)], handoffWrite: null, codeMatrix: null }, []), ...USER_INSTRUCTIONS_OFF })
+}
+
 function launchStartToday(spot: Spot): Captured {
-  const command = [cardCommand('claude'), ...cardSettings(spot).map(shellWord), ...CARD_TOOLS].join(' ')
+  const command = [cardCommand('claude'), ...launchSettings(spot).map(shellWord), ...CARD_TOOLS].join(' ')
   const args = launchArgv({ command, treePr: 'true', cardId: CARD, worktree: spot.root, report: path.join(spot.root, 'report'), exit: path.join(spot.root, 'exit'), id: SESSION })
   return throughShell(spot, args, PROMPT)
 }
@@ -200,7 +204,7 @@ const GOLDENS: Golden[] = [
     kind: 'start',
     spec: GATED,
     today: launchStartToday,
-    literal: spot => [...CARD_FLAGS, ...cardSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION],
+    literal: spot => [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--session-id', SESSION],
     stdin: PROMPT,
   },
   {
@@ -209,7 +213,7 @@ const GOLDENS: Golden[] = [
     kind: 'resume',
     spec: GATED,
     today: cardResumeToday,
-    literal: spot => [...CARD_FLAGS, ...cardSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT],
+    literal: spot => [...CARD_FLAGS, ...launchSettings(spot), ...CARD_TOOLS, '--strict-mcp-config', '-p', '--resume', SESSION, PROMPT],
     stdin: null,
   },
   {

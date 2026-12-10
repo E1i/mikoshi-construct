@@ -9,7 +9,7 @@ import { repositoryRoot } from '../../../core/built-entry.js'
 import { FACTORY_RUNTIME } from '../../../core/factory-paths.js'
 import { commandWords } from '../../isolation.js'
 import { reviewModelOf } from '../../session.js'
-import { SANDBOX_EXCLUDED_COMMANDS } from '../role-policy.js'
+import { roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS } from '../role-policy.js'
 
 const CLAUDE_COMMAND = 'claude'
 const CLAUDE_PROCESS_NAMES = [CLAUDE_COMMAND, '/^[0-9]+[.][0-9]+[.][0-9]+$/']
@@ -180,7 +180,7 @@ function settingsOf<Settings extends object>({ shiftSettings, settingsFlag }: Sh
   const narrowed = CARD_SESSION_ROLES.has(role)
   if (policy.profile !== 'sandboxed')
     return narrowed ? ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } })] : []
-  const settings = shiftSettings(cwd, { prepush: policy.gateCommands, handoffWrite: null, codeMatrix: null }, policy.writePaths)
+  const settings = shiftSettings(cwd, { prepush: [...policy.gateCommands, ...roleCommandsOf(role, cwd)], handoffWrite: null, codeMatrix: null }, policy.writePaths)
   return settingsFlag(narrowed ? { ...settings, ...userInstructionsOff() } : settings)
 }
 
