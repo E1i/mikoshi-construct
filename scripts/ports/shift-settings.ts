@@ -3,11 +3,11 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from '../../src/client-record.js'
 import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaemonCommands } from '../../src/commands/attach/daemon-commands.js'
 import { isJsonObject } from '../../src/materialize/strategies.js'
 import { LISTING_COMMAND } from '../core/process-listing.js'
 import { cardOfTree, grantOf } from './card-grants.js'
-import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from './client/role-policy.js'
 import { WIDE_VITEST_HOOKS } from './wide-vitest-guard.js'
 
 const SANDBOX_UID = process.getuid?.() ?? -1

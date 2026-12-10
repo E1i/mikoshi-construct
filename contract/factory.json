@@ -6587,9 +6587,12 @@
       },
       "src/client-record.ts": {
         "constants": [
-          "CLIENT_ROLES"
+          "CLIENT_ROLES",
+          "SANDBOX_EXCLUDED_COMMANDS: readonly string[]",
+          "SANDBOX_MACH_LOOKUPS: readonly string[]"
         ],
         "functions": {
+          "capabilitySandbox": "(): CapabilitySandbox",
           "clientIdFor": "(record: ClientRecord | undefined, role: ClientRole): string | null",
           "clientModelOf": "(record: ClientRecord | undefined): string"
         },
@@ -7628,14 +7631,10 @@
       },
       "scripts/ports/client/role-policy.ts": {
         "constants": [
-          "CAPABILITY_SANDBOX_RULES: Readonly<Record<string, SandboxRule>>",
-          "SANDBOX_EXCLUDED_COMMANDS: readonly string[]",
-          "SANDBOX_MACH_LOOKUPS: readonly string[]",
           "SECOND_CLIENT_PROBE_PROMPT"
         ],
         "functions": {
           "answerPolicy": "(gateCommands: string[], writePaths: string[], tools?: readonly SessionTool[]): SessionPolicy",
-          "capabilitySandbox": "(): CapabilitySandbox",
           "commandLineWord": "(word: string): string",
           "launchPolicy": "(gateCommands: string[], tools?: readonly SessionTool[]): SessionPolicy",
           "roleCommandsOf": "(role: Role, tree: string): readonly string[]"
@@ -7643,10 +7642,7 @@
         "language": "factory",
         "reexports": [],
         "technologyWords": [],
-        "types": {
-          "CapabilitySandbox": "interface CapabilitySandbox { excludedCommands: string[]; network: { allowMachLookup: string[]; }; }",
-          "SandboxRule": "interface SandboxRule { excludedCommands: readonly string[]; allowMachLookup: readonly string[]; }"
-        }
+        "types": {}
       },
       "scripts/ports/diff.ts": {
         "constants": [
