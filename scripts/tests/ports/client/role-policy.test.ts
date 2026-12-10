@@ -1,9 +1,11 @@
 import type { Role, SessionPolicy } from '../../../ports/client/contract.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
-import { CAPABILITY_SANDBOX_RULES, SANDBOX_EXCLUDED_COMMANDS } from '../../../../src/client-record.js'
+import process from 'node:process'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { CAPABILITY_SANDBOX_RULES, CODEX_READ_ONLY_COMMAND, CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, WINDOW_COMMANDS } from '../../../../src/client-record.js'
 import { claudeAdapterWith } from '../../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../../ports/client/codex/adapter.js'
 import { answerPolicy, launchPolicy, roleCommandsOf, SECOND_CLIENT_PROBE_PROMPT } from '../../../ports/client/role-policy.js'
@@ -91,6 +93,88 @@ function allowListOf(args: string[]): string[] {
 function launchAllowList(tree: string): string[] {
   return allowListOf(launchInvocation(tree).args)
 }
+
+interface ConsumerTemplateSettings {
+  permissions: { allow: string[], ask: string[] }
+  sandbox: { excludedCommands: string[], filesystem: { denyWrite: string[] } }
+}
+
+const CONSUMER_WRAPPER = path.resolve(import.meta.dirname, '../../../../templates/ai/claude', CODEX_READ_ONLY_WRAPPER)
+
+const WRAPPER_REFUSED = 2
+
+function runWrapper(fakeBin: string, args: readonly string[]): { status: number | null, stdout: string } {
+  const ran = spawnSync(process.execPath, [CONSUMER_WRAPPER, ...args], { encoding: 'utf8', env: { ...process.env, PATH: fakeBin } })
+  return { status: ran.status, stdout: ran.stdout }
+}
+
+describe('the window runs the second client only through the read-only wrapper', () => {
+  const template = JSON.parse(readFileSync(CONSUMER_TEMPLATE_SETTINGS, 'utf8')) as ConsumerTemplateSettings
+  const tree = '/consumer/tree'
+  const readOnlyCall = `${SECOND_CLIENT_EXEC} --json -s read-only -C ${tree} '${SECOND_CLIENT_PROBE_PROMPT}'`
+  const directCalls = [
+    readOnlyCall,
+    `${readOnlyCall} --dangerously-bypass-approvals-and-sandbox`,
+    `${readOnlyCall} --yolo`,
+    `${readOnlyCall} --full-auto`,
+    `${readOnlyCall} -s danger-full-access`,
+    `${readOnlyCall} -s workspace-write`,
+    `${readOnlyCall} --sandbox danger-full-access`,
+    `${readOnlyCall} -c sandbox_mode="danger-full-access"`,
+    `${readOnlyCall} --config sandbox_mode="danger-full-access"`,
+    `${readOnlyCall} -p unsandboxed`,
+    `${readOnlyCall} --profile unsandboxed`,
+    `${SECOND_CLIENT_EXEC} --json -s read-only --dangerously-bypass-approvals-and-sandbox -C ${tree} 'x'`,
+  ]
+
+  it('the consumer template allows every window command and runs it outside the sandbox', () => {
+    expect(WINDOW_COMMANDS.length).toBeGreaterThan(0)
+    for (const command of WINDOW_COMMANDS) {
+      expect(template.permissions.allow, command).toContain(`Bash(${command})`)
+      expect(template.sandbox.excludedCommands, command).toContain(command)
+    }
+  })
+
+  it('the consumer template allows no direct call of the second client, with or without a flag that lifts read-only', () => {
+    for (const command of directCalls)
+      expect(template.permissions.allow.some(rule => allowedBy(rule, command)), command).toBe(false)
+  })
+
+  it('the consumer template asks before the wrapper is edited and denies the sandbox a write to it', () => {
+    expect(template.permissions.ask).toContain(`Edit(/${CODEX_READ_ONLY_WRAPPER})`)
+    expect(template.sandbox.filesystem.denyWrite).toContain(`./${CODEX_READ_ONLY_WRAPPER}`)
+  })
+
+  it('the smoke window step is the wrapper call, allowed and outside the sandbox by the template', () => {
+    const command = secondClientStep(codexAdapter, () => tree)('window')
+    expect(command).toBe(`${CODEX_READ_ONLY_COMMAND} ${tree} '${SECOND_CLIENT_PROBE_PROMPT}'`)
+    expect(template.permissions.allow.some(rule => allowedBy(rule, command)), command).toBe(true)
+    expect(template.sandbox.excludedCommands.some(pattern => allowedBy(`Bash(${pattern})`, command)), command).toBe(true)
+  })
+
+  describe('the wrapper, against a fake second client on PATH', () => {
+    let fakeBin = ''
+
+    beforeAll(() => {
+      fakeBin = mkdtempSync(path.join(tmpdir(), 'codex-read-only-'))
+      const fakeClient = path.join(fakeBin, SECOND_CLIENT_EXEC.split(' ')[0]!)
+      writeFileSync(fakeClient, '#!/bin/sh\nprintf \'%s\\n\' "$@"\n')
+      chmodSync(fakeClient, 0o755)
+    })
+
+    afterAll(() => rmSync(fakeBin, { recursive: true, force: true }))
+
+    it('passes the tree and the prompt as one read-only exec, the prompt after --', () => {
+      for (const prompt of [SECOND_CLIENT_PROBE_PROMPT, '--yolo', 'resume'])
+        expect(runWrapper(fakeBin, [tree, prompt]), prompt).toEqual({ status: 0, stdout: `${['exec', '--json', '-s', 'read-only', '-C', tree, '--', prompt].join('\n')}\n` })
+    })
+
+    it('refuses a missing prompt, an extra argument and a tree that reads as a flag, starting nothing', () => {
+      for (const args of [[tree], [tree, 'p', '--yolo'], ['--yolo', 'p'], ['', 'p']])
+        expect(runWrapper(fakeBin, args), args.join(' ')).toEqual({ status: WRAPPER_REFUSED, stdout: '' })
+    })
+  })
+})
 
 describe('the role session policy has one source', () => {
   it('a launch session is sandboxed with the tree gate, no extra write path and its card tools', () => {

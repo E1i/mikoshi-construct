@@ -6588,6 +6588,7 @@
       "src/client-record.ts": {
         "constants": [
           "CLIENT_ROLES",
+          "CODEX_READ_ONLY_COMMAND",
           "SANDBOX_EXCLUDED_COMMANDS: readonly string[]",
           "SANDBOX_MACH_LOOKUPS: readonly string[]"
         ],

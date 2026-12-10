@@ -9,6 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { CODEX_READ_ONLY_COMMAND } from '../../src/client-record.js'
 import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
 import { pnpmCommand } from '../core/owner-commands.js'
@@ -452,6 +453,8 @@ export class AdapterRoleSession implements RoleSession {
 
 export function secondClientStep(adapter: ClientAdapter, treeOf: (role: SmokeRole) => string): (role: SmokeRole) => string {
   return (role) => {
+    if (role === 'window')
+      return [CODEX_READ_ONLY_COMMAND, ...[treeOf(role), SECOND_CLIENT_PROBE_PROMPT].map(commandLineWord)].join(' ')
     const invocation = adapter.invocation({ kind: 'start', role: 'review', session: '', cwd: treeOf(role), prompt: SECOND_CLIENT_PROBE_PROMPT, addDirs: [], pick: { model: null }, policy: { profile: 'sandboxed', gateCommands: [], writePaths: [], mcpOff: false } })
     if ('kind' in invocation)
       throw new Error(`the second client refused its first step: ${invocation.reason}`)
