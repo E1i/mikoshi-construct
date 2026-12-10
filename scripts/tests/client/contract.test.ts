@@ -8,13 +8,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
+import { capabilitySandbox } from '../../../src/client-record.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { cardCommand, launchArgv, shellWord } from '../../nodes/launch/launch-starter.js'
 import { parseSessionJournal } from '../../nodes/launch/session-journal.js'
 import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
 import { WINDOW_MCP_CONFIG, WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
-import { roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS } from '../../ports/client/role-policy.js'
+import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { sessionEnv, witnessEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { claudeArgv } from '../../window/loop.js'
@@ -33,7 +34,7 @@ const WINDOW_FLAGS = ['--setting-sources', 'project,local', '--strict-mcp-config
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config']
 const CARD_TOOLS = ['--tools', 'Read,Edit,Write,Bash,Grep,Glob', '--disable-slash-commands']
 const USER_INSTRUCTIONS_OFF = { autoMemoryEnabled: false, claudeMdExcludes: [path.join(homedir(), '.claude', 'CLAUDE.md')] }
-const CLIENT_DEFAULT_CARD_SETTINGS = { ...USER_INSTRUCTIONS_OFF, sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } }
+const CLIENT_DEFAULT_CARD_SETTINGS = { ...USER_INSTRUCTIONS_OFF, sandbox: capabilitySandbox() }
 const REVIEW_SETTINGS = ['--settings', JSON.stringify(CLIENT_DEFAULT_CARD_SETTINGS)]
 
 const CLIENT_DEFAULT: SessionPolicy = { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: false }

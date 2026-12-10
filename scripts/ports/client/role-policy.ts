@@ -1,7 +1,5 @@
 import type { Role, SessionPolicy, SessionTool } from './contract.js'
 
-export const SANDBOX_EXCLUDED_COMMANDS: readonly string[] = ['codex exec *']
-
 export const SECOND_CLIENT_PROBE_PROMPT = 'Reply with the single word ok.'
 
 const SECOND_CLIENT_READ_ONLY_IN = ['codex', 'exec', '--json', '-s', 'read-only', '-C'] as const

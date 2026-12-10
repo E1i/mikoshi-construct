@@ -6,11 +6,13 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
+import { CAPABILITY_SANDBOX_RULES } from '../../../src/client-record.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
-import { CONFIG_DIR_VARIABLE } from '../../ports/client/claude/adapter.js'
+import { claudeAdapterWith, CONFIG_DIR_VARIABLE, transcriptFile } from '../../ports/client/claude/adapter.js'
 import { answerPolicy, launchPolicy } from '../../ports/client/role-policy.js'
 import { InMemoryGh } from '../../ports/gh.js'
+import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import {
   AdapterRoleSession,
   answerOwnerQuestionOf,
@@ -28,11 +30,14 @@ import {
   OUTSIDE_SANDBOX,
   postSmokeStatus,
   prepareConsumer,
+  READING_DEFECT,
   recordSmokeTrust,
   recordsOfTranscript,
   runSmoke,
   sandboxHostsOf,
   sessionPrompt,
+  sessionPromptHead,
+  sessionTranscript,
   SMOKE_ROLES,
   smokeAndPost,
   smokePlan,
@@ -40,6 +45,7 @@ import {
   smokeRootsOf,
   smokeSessionPaths,
   smokeStatus,
+  smokeVerdict,
   STATUS_DESCRIPTION_LIMIT,
   withSandboxHosts,
 } from '../../release/consumer-smoke.js'
@@ -447,6 +453,163 @@ describe('a live session transcript becomes the step records', () => {
     const records = session.run('window', smokePlan(SETTING).filter(step => step.role === 'window'))
 
     expect(records.every(record => record.exit === null && record.output === 'the client refused the window session: this client opens no window')).toBe(true)
+  })
+})
+
+interface SmokeSandbox {
+  excludedCommands?: string[]
+  network?: { allowMachLookup?: string[] }
+}
+
+function sandboxLayer(args: readonly string[]): SmokeSandbox {
+  const at = args.indexOf('--settings')
+  return at === -1 ? {} : (JSON.parse(args[at + 1]!) as { sandbox?: SmokeSandbox }).sandbox ?? {}
+}
+
+function projectLayer(): SmokeSandbox {
+  return (JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, 'templates/ai/claude/_claude/settings.json'), 'utf8')) as { sandbox?: SmokeSandbox }).sandbox ?? {}
+}
+
+function rulesHeld(layers: SmokeSandbox[]): string[] {
+  const excluded = new Set(layers.flatMap(layer => layer.excludedCommands ?? []))
+  const lookups = new Set(layers.flatMap(layer => layer.network?.allowMachLookup ?? []))
+  return Object.entries(CAPABILITY_SANDBOX_RULES).filter(([, rule]) => rule.excludedCommands.every(command => excluded.has(command)) && rule.allowMachLookup.every(service => lookups.has(service))).map(([capability]) => capability)
+}
+
+describe('the window session runs codex-exec and gh-read under the same sandbox rules as launch', () => {
+  it('the settings the window smoke session loads carry every row of the capability sandbox table the launch session carries', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-window-rules-'))
+    const treeOf = (role: SmokeRole): string => path.join(root, role)
+    for (const role of SMOKE_ROLES)
+      mkdirSync(treeOf(role))
+    const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
+    const argsOf = new Map<SmokeRole, string[]>()
+    const session = new AdapterRoleSession(treeOf, {
+      sessionId: () => 'session-1',
+      policyOf: role => role === 'launch' ? launchPolicy(['pnpm run quality']) : role === 'answer' ? answerPolicy(['pnpm run quality'], []) : { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true },
+      invocationOf: spec => claude.invocation(spec),
+      spawn: (_, args, cwd) => {
+        argsOf.set(path.basename(cwd) as SmokeRole, args)
+        return spawned('')
+      },
+      transcriptOf: () => '',
+    })
+    for (const role of SMOKE_ROLES)
+      session.run(role, smokePlan(SETTING).filter(step => step.role === role))
+
+    const launch = rulesHeld([sandboxLayer(argsOf.get('launch')!)])
+    expect(launch).toEqual(Object.keys(CAPABILITY_SANDBOX_RULES))
+    expect(launch).toEqual(expect.arrayContaining(['codex-exec', 'gh-read']))
+    const window = argsOf.get('window')!
+    expect(rulesHeld([sandboxLayer(window), projectLayer()])).toEqual(launch)
+  })
+})
+
+describe('the smoke reads the transcript of the session it started and never reports a worked session as never ran', () => {
+  const windowSteps = (): SmokeStep[] => smokePlan(SETTING).filter(step => step.role === 'window')
+
+  function transcriptOfSteps(prompt: string, steps: SmokeStep[]): string {
+    return [
+      line({ type: 'user', message: { role: 'user', content: prompt } }),
+      ...steps.flatMap((step, index) => [bashUse(`t${index}`, step.command), bashResult(`t${index}`, `${step.capability} ok`)]),
+    ].join('\n')
+  }
+
+  function clientHomeWith(): string {
+    const home = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-client-home-'))
+    vi.stubEnv(CONFIG_DIR_VARIABLE, home)
+    return home
+  }
+
+  function writeTranscript(home: string, cwd: string, session: string, text: string): void {
+    const file = transcriptFile(home, cwd, session)!
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+  }
+
+  it('a session whose client wrote its transcript under the session id the smoke passed is read from that file', () => {
+    const home = clientHomeWith()
+    try {
+      const steps = windowSteps()
+      const cwd = '/smoke/consumer-smoke/trees/window'
+      const session = new AdapterRoleSession(() => cwd, {
+        sessionId: () => '11111111-2222-3333-4444-555555555555',
+        invocationOf: spec => ({ command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }),
+        spawn: () => {
+          writeTranscript(home, cwd, '11111111-2222-3333-4444-555555555555', transcriptOfSteps('a prompt that names no session', steps))
+          return spawned('plain text the window printed')
+        },
+      })
+
+      const records = session.run('window', steps)
+
+      expect(records.map(record => [record.capability, record.exit])).toEqual(steps.map(step => [step.capability, 0]))
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('a session that wrote its transcript under an id of its own is found by the session line the smoke put first in its prompt, never by an older session in the same folder', () => {
+    const home = clientHomeWith()
+    try {
+      const steps = windowSteps()
+      const cwd = '/smoke/consumer-smoke/trees/window'
+      writeTranscript(home, cwd, '00000000-0000-0000-0000-000000000000', transcriptOfSteps(sessionPrompt(steps, 'an-earlier-run'), []))
+      const prompts: string[] = []
+      const session = new AdapterRoleSession(() => cwd, {
+        sessionId: () => 'the-id-the-smoke-passed',
+        invocationOf: (spec) => {
+          prompts.push(spec.prompt)
+          return { command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }
+        },
+        spawn: () => {
+          writeTranscript(home, cwd, '95087ed8-0000-0000-0000-000000000000', transcriptOfSteps(prompts[0]!, steps))
+          return spawned('plain text the window printed')
+        },
+      })
+
+      const records = session.run('window', steps)
+
+      expect(prompts[0]!.startsWith(sessionPromptHead('the-id-the-smoke-passed'))).toBe(true)
+      expect(records.map(record => [record.capability, record.exit])).toEqual(steps.map(step => [step.capability, 0]))
+      expect(sessionTranscript(cwd, 'an-unknown-session', { [CONFIG_DIR_VARIABLE]: home })).toBe('')
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('a session that worked and left no call the smoke could read is a reading defect, not a command that never ran', () => {
+    clientHomeWith()
+    try {
+      const steps = windowSteps()
+      const session = new AdapterRoleSession(() => '/smoke/consumer-smoke/trees/window', {
+        invocationOf: spec => ({ command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }),
+        spawn: () => spawned('all four commands ran'),
+      })
+
+      const records = session.run('window', steps)
+      const verdict = smokeVerdict(records).lines.join('\n')
+
+      expect(records.every(record => record.exit === null && record.output.startsWith(READING_DEFECT))).toBe(true)
+      expect(records.some(record => record.output.includes('never ran'))).toBe(false)
+      expect(verdict).toContain('window: codex-exec was not read')
+      expect(verdict).not.toContain('did not run')
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('a session that failed, or ran other commands but not this one, still reads as never ran', () => {
+    const steps = windowSteps()
+    const failed: SpawnSyncReturns<string> = { ...spawned(''), status: 1 }
+    const session = new AdapterRoleSession(() => '/scratch/trees/window', { invocationOf: spec => ({ command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }), spawn: () => failed, transcriptOf: () => '' })
+
+    expect(session.run('window', steps).every(record => record.output.startsWith('the session never ran this command'))).toBe(true)
+    const partial = recordsOfTranscript(steps, [bashUse('a', steps[0]!.command), bashResult('a', 'ok')].join('\n'), null, true)
+    expect(partial.slice(1).every(record => record.output === 'the session never ran this command')).toBe(true)
   })
 })
 

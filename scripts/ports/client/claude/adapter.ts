@@ -5,11 +5,12 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { capabilitySandbox } from '../../../../src/client-record.js'
 import { repositoryRoot } from '../../../core/built-entry.js'
 import { FACTORY_RUNTIME } from '../../../core/factory-paths.js'
 import { commandWords } from '../../isolation.js'
 import { reviewModelOf } from '../../session.js'
-import { roleCommandsOf, SANDBOX_EXCLUDED_COMMANDS } from '../role-policy.js'
+import { roleCommandsOf } from '../role-policy.js'
 
 const CLAUDE_COMMAND = 'claude'
 const CLAUDE_PROCESS_NAMES = [CLAUDE_COMMAND, '/^[0-9]+[.][0-9]+[.][0-9]+$/']
@@ -179,7 +180,7 @@ function userInstructionsOff(): { autoMemoryEnabled: false, claudeMdExcludes: st
 function settingsOf<Settings extends object>({ shiftSettings, settingsFlag }: ShiftSettingsSource<Settings>, { role, cwd, policy }: SessionSpec): string[] {
   const narrowed = CARD_SESSION_ROLES.has(role)
   if (policy.profile !== 'sandboxed')
-    return narrowed ? ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: { excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS] } })] : []
+    return narrowed ? ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: capabilitySandbox() })] : []
   const settings = shiftSettings(cwd, { prepush: [...policy.gateCommands, ...roleCommandsOf(role, cwd)], handoffWrite: null, codeMatrix: null }, policy.writePaths)
   return settingsFlag(narrowed ? { ...settings, ...userInstructionsOff() } : settings)
 }

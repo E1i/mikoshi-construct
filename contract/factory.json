@@ -6587,9 +6587,12 @@
       },
       "src/client-record.ts": {
         "constants": [
-          "CLIENT_ROLES"
+          "CLIENT_ROLES",
+          "SANDBOX_EXCLUDED_COMMANDS: readonly string[]",
+          "SANDBOX_MACH_LOOKUPS: readonly string[]"
         ],
         "functions": {
+          "capabilitySandbox": "(): CapabilitySandbox",
           "clientIdFor": "(record: ClientRecord | undefined, role: ClientRole): string | null",
           "clientModelOf": "(record: ClientRecord | undefined): string"
         },
@@ -7628,7 +7631,6 @@
       },
       "scripts/ports/client/role-policy.ts": {
         "constants": [
-          "SANDBOX_EXCLUDED_COMMANDS: readonly string[]",
           "SECOND_CLIENT_PROBE_PROMPT"
         ],
         "functions": {
