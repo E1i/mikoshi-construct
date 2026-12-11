@@ -2,7 +2,7 @@ import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
 import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
 import { execute as amend } from './amend.js'
-import { launchRefusalOfState, ownerLaunch } from './owner-launch.js'
+import { backToTheQueue } from './owner-launch.js'
 import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, appendEvent, ASKED_SEPARATOR, BOARD_ALARM, cardBodyShaOfCard, closeOwnerWait, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, inTransaction, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerAnswerOnADowngrade, ownerWordAwaited, QUEUE_ACTOR, queueTask, queueTaskWithin, reviewInputOf, SHARD_DECIDED, stopKindOf } from './reach.js'
 import { flagsOf, liveTaskOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
 
@@ -181,14 +181,18 @@ function reviewMove(context: RequestContext, at: Answered): Move {
   }
 }
 
-function launchMove(context: RequestContext, at: Answered): Move | Binding {
-  const unfit = launchRefusalOfState(at.cardId, context.heldCard(at.cardId)?.state ?? null)
-  if (unfit !== null)
-    return { line: unfit, decision: null }
+function launchMove(context: RequestContext, at: Answered): Move {
+  const generation = `owner-${at.request}`
   return {
     within: () => {
-      const launched = ownerLaunch(context, at.request, at.cardId, context.now())
-      return launched.done ? launched.why : `no launch task is queued: ${launched.why}`
+      const session = context.openSessionOf(at.cardId)
+      if (session !== null)
+        return `card #${at.cardId} runs the session started at event ${session}, so no launch task is queued`
+      const queued = backToTheQueue(context, at.cardId, at.request, context.now())
+      if (liveTaskOf(context.db, at.cardId)?.queue === 'launch')
+        return `${queued}card #${at.cardId} has a launch task queued already`
+      const added = queueTaskWithin(context.db, context.now(), { queue: 'launch', cardId: at.cardId, generation })
+      return `${queued}${added ? 'queued' : 'already queued'} the launch task launch:${at.cardId}:${generation}`
     },
     after: NOTHING_AFTER,
   }

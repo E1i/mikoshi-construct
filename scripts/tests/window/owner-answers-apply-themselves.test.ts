@@ -121,7 +121,7 @@ describe('a widen answer applies itself', () => {
 
   it('a wait closed with a widen is no answer to the stop while its paths stay outside the touches; another answer is', () => {
     const closes = (answer: string): HoldReads => ({
-      events: query => (query?.ids ?? []).map(id => ({ id, data: { answer } }) as unknown as EventRow),
+      events: (query?: { ids?: readonly number[] }) => (query?.ids ?? []).map((id: number) => ({ id, data: { answer } }) as unknown as EventRow),
       closedWaitsOfCard: () => [{ id: 'Q1', event_id: 9, type: OWNER_WAIT_CLOSED }],
       pathsOutsideTheBody: () => [WIDENED],
     }) as unknown as HoldReads
