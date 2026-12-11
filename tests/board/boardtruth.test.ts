@@ -195,7 +195,7 @@ describe('the board tells the truth and hints', () => {
 
   it('the header version is the version of the running construct', () => {
     const html = pageOf(busWith([]))
-    expect(html).toContain(`<p class="subtitle">${LORE.subtitle(RUNNING_VERSION)}</p>`)
+    expect(html).toContain(`<p class="subtitle" id="slot-subtitle">${LORE.subtitle(RUNNING_VERSION)}</p>`)
     expect(html).not.toContain(LOADED_VERSION)
   })
 

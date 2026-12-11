@@ -31,6 +31,23 @@
         radio.checked = true
     })
   }
+  document.addEventListener('click', (event) => {
+    const open = names.busPicker && event.target.closest && event.target.closest(`[${names.busPicker.open}]`)
+    const list = open && document.getElementById(open.getAttribute('aria-controls'))
+    if (!list)
+      return
+    list.hidden = !list.hidden
+    if (!list.hidden)
+      list.focus()
+  })
+  document.addEventListener('change', (event) => {
+    const list = names.busPicker && event.target.closest && event.target.closest(`[${names.busPicker.list}]`)
+    if (!list || !list.value)
+      return
+    const query = new URLSearchParams(location.search)
+    query.set('repo', list.value)
+    location.search = `?${query}`
+  })
   document.addEventListener('change', (event) => {
     const radio = event.target.closest && event.target.closest('[data-waits-tab]')
     if (!radio || !radio.checked)
@@ -617,7 +634,10 @@
   let held = null
   let idle = false
   const hidden = () => document.visibilityState === 'hidden'
+  const repo = typeof URLSearchParams === 'function' ? new URLSearchParams(location.search).get('repo') : null
+  const withRepo = src => repo ? `${src}${src.includes('?') ? '&' : '?'}repo=${encodeURIComponent(repo)}` : src
   function load(src, done) {
+    src = withRepo(src)
     const script = document.createElement('script')
     script.onload = () => {
       script.remove()

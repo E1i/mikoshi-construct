@@ -1,8 +1,9 @@
+import type { BusGlance } from '../../../scripts/core/bus-path.js'
 import type { BusCardReads, LastReduced, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
 import type { CardReads } from '../../../scripts/core/card-reads.js'
 import type { EventType } from '../../../scripts/core/events.js'
 import type { Ui } from '../../ui/console.js'
-import type { BusDb } from '../cost/bus.js'
+import type { BusDb, ReadOnlyBus } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
 import type { LivenessBus } from '../liveness.js'
 import type { BoardBus, BusFacts, BusReader, BusReading, LastReducedRows } from './bus.js'
@@ -17,7 +18,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { busPathOf } from '../../../scripts/core/bus-path.js'
+import { busFolderOf } from '../../../scripts/core/bus-path.js'
 import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
 import { cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
@@ -33,7 +34,7 @@ import { browserFor, openBrowser } from './opener.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
 import { OwnerShells } from './pty.js'
 import { screenLines } from './screens.js'
-import { boardDirectoryOf, boardPageFiles, openOwnerTerminal, xtermScriptFile } from './server.js'
+import { busRoutes, currentBusId, oneBoard, openOwnerTerminal } from './server.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
@@ -223,16 +224,38 @@ function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
   }
 }
 
-export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): ShellPort {
-  return new OwnerShells({ folder, platform, env })
+const NO_GLANCE: BusGlance = { lastAtMs: null, waits: 0 }
+
+export interface BusGlanceReads {
+  newestAt: (db: BusDb) => string | null
+  openWaits: (db: BusDb) => number
 }
 
-export function ownerBoardPage(env: NodeJS.ProcessEnv, dir: string = process.cwd()): PageFiles {
-  return boardPageFiles({ boardDirectory: boardDirectoryOf(busPathOf(env, homedir(), dir)), xtermScript: xtermScriptFile() })
+const BUS_GLANCE_READS: BusGlanceReads = {
+  newestAt: db => busCardReads(db).latest({})?.ts ?? null,
+  openWaits: db => cardReadsOn(db).openOwnerWaits().length,
 }
 
-export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page: PageFiles = ownerBoardPage(env), fetcher?: Fetcher): Promise<TerminalOpening> {
-  return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page }, fetcher)
+export function glanceBus(busPath: string, read: ReadOnlyBus = readOnlyBus, reads: BusGlanceReads = BUS_GLANCE_READS): BusGlance {
+  try {
+    return read(busPath, (db) => {
+      const newest = reads.newestAt(db)
+      const at = newest === null ? Number.NaN : Date.parse(newest)
+      return { lastAtMs: Number.isNaN(at) ? null : at, waits: Number.isNaN(at) ? 0 : reads.openWaits(db) }
+    })
+  }
+  catch {
+    return NO_GLANCE
+  }
+}
+
+export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, home: string = homedir()): ShellPort {
+  return new OwnerShells({ folder, platform, env, folderOf: repo => busFolderOf(home, repo) })
+}
+
+export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page?: PageFiles, fetcher?: Fetcher): Promise<TerminalOpening> {
+  const routes = page === undefined ? busRoutes(homedir(), currentBusId(env, homedir(), process.cwd())) : oneBoard(page)
+  return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page, routes }, fetcher)
 }
 
 export function printLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, browser: BrowserOpening, folder: string = process.cwd()): void {

@@ -196,6 +196,7 @@ const SLOT_ENDS: Record<string, string> = {
   backlog: '</div>\n<div class="scroll"',
   rows: '\n</table>',
   status: '</footer>',
+  subtitle: '</p></div>\n<div class="head-side"',
 }
 
 function slotsOf(html: string): Map<string, string> {
@@ -504,7 +505,7 @@ describe('board.html', () => {
     const html = pageText(seededBus())
     const version = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../package.json'), 'utf8')) as { version: string }
     expect(html).toContain(`<pre class="banner" aria-label="MIKOSHI">${escaped(BANNER.replace(/^\n/, ''))}</pre>`)
-    expect(html).toContain(`<p class="subtitle">${escaped(LORE.subtitle(version.version))}</p>`)
+    expect(html).toContain(`<p class="subtitle" id="slot-subtitle">${escaped(LORE.subtitle(version.version))}</p>`)
     expect(html).not.toContain('http-equiv="refresh"')
     expect(html.indexOf('<header')).toBeLessThan(html.indexOf('id="h-services"'))
     expect(html.indexOf('id="h-services"')).toBeLessThan(html.indexOf('id="h-flow"'))

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -201,4 +201,94 @@ export function defaultBusDir(): string {
 
 export function busExpected(): boolean {
   return existsSync(defaultBusPath())
+}
+
+export const HOME_BUS_ID = 'home'
+export const BUS_LIVE_MS = 24 * 60 * 60 * 1000
+export const BUS_FOLDER_FILE = 'board-folder'
+const SAFE_ID = /^[\w.-]+$/
+const PARENT_STEP = '..'
+const HOME_LABEL = `~/${CONSTRUCT_HOME_DIR}`
+
+export interface BusGlance {
+  lastAtMs: number | null
+  waits: number
+}
+
+export interface MachineBus {
+  id: string
+  label: string
+  busPath: string
+  waits: number
+}
+
+export type BusGlancer = (busPath: string) => BusGlance
+
+export function busIdRefused(home: string, id: string): boolean {
+  if (id === HOME_BUS_ID)
+    return false
+  if (!SAFE_ID.test(id) || !id.includes(REPO_ID_SEPARATOR) || id.startsWith(REPO_ID_SEPARATOR) || id.endsWith(REPO_ID_SEPARATOR) || id.includes(PARENT_STEP))
+    return true
+  return !insideDir(constructHome(home), path.resolve(repoHome(home, id), BUS_FILE))
+}
+
+export function busPathOfId(home: string, id: string): string | null {
+  if (busIdRefused(home, id))
+    return null
+  return id === HOME_BUS_ID ? machineBusPath(home) : path.join(repoHome(home, id), BUS_FILE)
+}
+
+export function busIdOfPath(home: string, busPath: string): string | null {
+  if (isMachineBus(home, busPath))
+    return HOME_BUS_ID
+  const id = path.basename(path.dirname(path.resolve(busPath)))
+  const own = busPathOfId(home, id)
+  return own !== null && path.resolve(own) === path.resolve(busPath) ? id : null
+}
+
+export function busIdOf(env: NodeJS.ProcessEnv, home: string, dir: string): string {
+  return busIdOfPath(home, busPathOf(env, home, dir, isOwnerCheckout(dir))) ?? repoIdOf(dir)
+}
+
+function folderFileOf(home: string, id: string): string {
+  return path.join(path.dirname(busPathOfId(home, id)!), BUS_FOLDER_FILE)
+}
+
+export function recordBusFolder(env: NodeJS.ProcessEnv, home: string, dir: string): void {
+  const root = repositoryRoot(dir)
+  if (root === null)
+    return
+  const file = folderFileOf(home, busIdOf(env, home, root))
+  if (existsSync(path.dirname(file)) && readIfFile(file)?.trim() !== root)
+    writeFileSync(file, `${root}\n`)
+}
+
+export function busFolderOf(home: string, id: string): string | null {
+  if (busIdRefused(home, id))
+    return null
+  const folder = readIfFile(folderFileOf(home, id))?.trim()
+  if (folder === undefined || folder === '' || !path.isAbsolute(folder) || repositoryRoot(folder) !== folder)
+    return null
+  return busIdOf({}, home, folder) === id ? folder : null
+}
+
+function labelOf(home: string, id: string): string {
+  if (id !== HOME_BUS_ID)
+    return id.split(REPO_ID_SEPARATOR).join('/')
+  const folder = busFolderOf(home, id)
+  return (folder === null ? null : repoSlugOf(folder)) ?? HOME_LABEL
+}
+
+function busIdsOf(home: string, list: (dir: string) => string[]): string[] {
+  const ids = existsSync(constructHome(home)) ? list(constructHome(home)).filter(name => !busIdRefused(home, name) && name !== HOME_BUS_ID) : []
+  return [HOME_BUS_ID, ...ids.sort()].filter(id => existsSync(busPathOfId(home, id)!))
+}
+
+export function machineBuses(home: string, glance: BusGlancer, nowMs: number, current: string | null, list: (dir: string) => string[] = dir => readdirSync(dir)): MachineBus[] {
+  return busIdsOf(home, list).flatMap((id) => {
+    const busPath = busPathOfId(home, id)!
+    const seen = glance(busPath)
+    const live = seen.lastAtMs !== null && nowMs - seen.lastAtMs <= BUS_LIVE_MS
+    return live || id === current ? [{ id, label: labelOf(home, id), busPath, waits: seen.waits }] : []
+  })
 }

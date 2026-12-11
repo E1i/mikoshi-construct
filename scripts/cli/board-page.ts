@@ -11,7 +11,7 @@ import type { WitnessRecordOnHead, WitnessTable } from '../intake/witness-fields
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
 import type { ConfigReading } from './board-page/config-tree.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
-import type { DialogPart, Viewing } from './board-page/sections.js'
+import type { BusChoice, DialogPart, Viewing } from './board-page/sections.js'
 import type { AgentWords, EddiesLimits, EventSlices, Gauges, SessionView } from './board-page/session-card.js'
 import type { BoardWarning, SessionContext } from './board-warnings.js'
 import type { CardChain } from './card-chain.js'
@@ -25,7 +25,7 @@ import { RUNS_PREFIX } from '../../src/card/grammar.js'
 import { fieldCommand } from '../../src/card/witness-fields.js'
 import { CARD_STAGES, latestCardEvents, openTasks } from '../../src/commands/board/bus.js'
 import { DROPPED, droppedLine, goalOf, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
-import { BOARD_BUS, busFacts } from '../../src/commands/board/index.js'
+import { BOARD_BUS, busFacts, glanceBus } from '../../src/commands/board/index.js'
 import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget } from '../../src/commands/board/screens.js'
 import { BOARD_FILE, boardDirectoryOf } from '../../src/commands/board/server.js'
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
@@ -60,7 +60,7 @@ import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
 import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
-import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
+import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, BUS_PICKER_ATTRIBUTES, busChoiceOf, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, subtitleSlot, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
 import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, outsideTouchesStopsReadBy, overheadBusFacts, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
 import { cardChain } from './card-chain.js'
@@ -121,6 +121,7 @@ export interface BoardPage {
   snapshot?: BoardSnapshot | null
   held?: ReadonlyMap<number, string>
   config?: ConfigReading
+  buses?: BusChoice
 }
 
 const NO_LIMITS: EddiesLimits = { contextLimit: null, cardContextLine: null, sessionSpend: null, agentSpend: null, warnRatio: null, modelWindows: new Map() }
@@ -186,10 +187,7 @@ function positive(value: unknown): number | null {
 function positiveEntriesOf(value: unknown): ReadonlyMap<string, number> {
   if (value === null || typeof value !== 'object')
     return new Map()
-  return new Map(Object.entries(value).flatMap(([model, size]): [string, number][] => {
-    const window = positive(size)
-    return window === null ? [] : [[model, window]]
-  }))
+  return new Map(Object.entries(value).flatMap(([model, size]): [string, number][] => positive(size) === null ? [] : [[model, positive(size)!]]))
 }
 
 export function readEddiesLimits(file: string = EDDIES_FILE): EddiesLimits {
@@ -528,8 +526,7 @@ function backlogPanel(filters: readonly string[], slots: BoardSlots): string {
 function headerPanel(version: string, slots: BoardSlots): string {
   return [
     '<header class="panel bevel">',
-    `<div class="banner-wrap"><pre class="banner" aria-label="MIKOSHI">${escaped(BANNER.replace(/^\n/, ''))}</pre>`,
-    `<p class="subtitle">${escaped(LORE.subtitle(version))}</p></div>`,
+    `<div class="banner-wrap"><pre class="banner" aria-label="MIKOSHI">${escaped(BANNER.replace(/^\n/, ''))}</pre><p class="subtitle" id="${SLOT_PREFIX}subtitle">${slots.subtitle === '' ? escaped(LORE.subtitle(version)) : slots.subtitle}</p></div>`,
     `<div class="head-side"><p class="board-title">construct <span>board</span></p><p class="kv" id="${SLOT_PREFIX}kv">${slots.kv}</p></div>`,
     `<div class="goal" id="${SLOT_PREFIX}goal">${slots.goal}</div>`,
     '</header>',
@@ -775,7 +772,7 @@ export const VIEW_KEY = 'construct-board:view'
 
 const PAGE_SCRIPT = path.join(import.meta.dirname, 'board-page', 'script.js')
 const SCRIPT_NAMES_GLOBAL = 'window.BOARD_NAMES'
-const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
+const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, busPicker: BUS_PICKER_ATTRIBUTES, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
 const SCRIPT = `\n${SCRIPT_NAMES_GLOBAL} = ${JSON.stringify(SCRIPT_NAMES)};\n${readFileSync(PAGE_SCRIPT, 'utf8')}\n${TERMINAL_SCRIPT}\n`
 
 function dialogParts(page: BoardPage, kept: (card: number) => string | undefined = () => undefined, made = new Map<number, string>()): DialogPart[] {
@@ -805,9 +802,10 @@ export interface BoardSlots {
   backlog: string
   rows: string
   status: string
+  subtitle: string
 }
 
-const EMPTY_SLOTS: BoardSlots = { kv: '', goal: '', waits: '', services: '', flow: '', backlog: '', rows: '', status: '' }
+const EMPTY_SLOTS: BoardSlots = { kv: '', goal: '', waits: '', services: '', flow: '', backlog: '', rows: '', status: '', subtitle: '' }
 
 export interface BoardData extends BoardSnapshot {
   slots: BoardSlots
@@ -832,6 +830,7 @@ export function boardData(page: BoardPage): BoardData {
       backlog: backlogSlot(page.facts),
       rows: rowsSlot(page.facts, page.held),
       status: statusSlot(page.facts),
+      subtitle: subtitleSlot(page.version, page.buses),
     },
     filters: filterTargetIds(page.facts),
     alarms: page.facts.panel?.alarm == null ? [] : [page.facts.panel.alarm.reason ?? NONE],
@@ -1014,6 +1013,7 @@ function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: 
     tickMs,
     snapshot: readSnapshot(snapshotFileOf(path.dirname(busPath))),
     held: ownerHoldsOf(db),
+    buses: busChoiceOf(busPath, now.getTime(), glanceBus),
   }
 }
 

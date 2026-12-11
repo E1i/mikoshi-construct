@@ -126,6 +126,17 @@ describe('the owner shells open a pty in the given folder', () => {
     expect(shells.opened('another')).toBe(false)
   })
 
+  it('opens in the folder of the repository the board shows, and keeps the former folder where that one is not known', async () => {
+    const { module, spawned } = spawning()
+    const chosen = '/work/other-repository'
+    const folderOf = (repo: string): string | null => repo === 'own--other' ? chosen : null
+    const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {}, folderOf }, async () => module, () => SHELL_ID)
+    expect(await shells.open('own--other')).toEqual({ status: 'opened', id: SHELL_ID })
+    expect(await shells.open('own--unknown')).toEqual({ status: 'opened', id: SHELL_ID, kept: true })
+    expect(await shells.open()).toEqual({ status: 'opened', id: SHELL_ID })
+    expect(spawned.map(one => one.options.cwd)).toEqual([chosen, FOLDER, FOLDER])
+  })
+
   it('hands the shell no factory-kept mark, so a construct board typed in it opens the browser', async () => {
     const env = { SHELL: '/bin/bash', HOME: '/home/owner', [KEPT_BOARD_VARIABLE]: '1' }
     const { module, spawned } = spawning()
