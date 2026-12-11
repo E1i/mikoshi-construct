@@ -141,9 +141,12 @@ export interface TerminalNames {
   shell: string
   protocol: string
   tokenParameter: string
+  tokenKey: string
 }
 
-export const TERMINAL_NAMES: TerminalNames = { shell: SHELL_PATH, protocol: TERMINAL_PROTOCOL, tokenParameter: TOKEN_PARAMETER }
+export const TERMINAL_TOKEN_KEY = 'construct-board:token'
+
+export const TERMINAL_NAMES: TerminalNames = { shell: SHELL_PATH, protocol: TERMINAL_PROTOCOL, tokenParameter: TOKEN_PARAMETER, tokenKey: TERMINAL_TOKEN_KEY }
 
 export const XTERM_ASSETS = XTERM_ROUTES
 
@@ -151,12 +154,32 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
   const names = window.BOARD_NAMES
   const terminal = { xterm: null, tabs: [], token: null }
   const served = names.terminal && /^https?:$/.test(location.protocol)
+  const tabStore = () => {
+    try {
+      return window.sessionStorage || null
+    }
+    catch {
+      return null
+    }
+  }
   if (served) {
     const query = new URLSearchParams(location.search)
     terminal.token = query.get(names.terminal.tokenParameter)
     query.delete(names.terminal.tokenParameter)
-    if (terminal.token !== null)
+    const store = tabStore()
+    if (terminal.token !== null) {
+      try {
+        store && store.setItem(names.terminal.tokenKey, terminal.token)
+      }
+      catch {}
       history.replaceState(history.state, '', location.pathname + (query.toString() === '' ? '' : '?' + query) + location.hash)
+    }
+    else if (store) {
+      try {
+        terminal.token = store.getItem(names.terminal.tokenKey)
+      }
+      catch {}
+    }
   }
   const endpoint = served && terminal.token ? { shell: location.origin + names.terminal.shell, socket: location.origin.replace(/^http/, 'ws') + names.terminal.shell + '/', protocols: [names.terminal.protocol, terminal.token], token: terminal.token } : null
   const blockOf = target => target.closest && target.closest('[data-terminal]')
