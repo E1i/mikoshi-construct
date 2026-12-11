@@ -315,6 +315,18 @@ function readBackup(dir: string): BackupReading {
   }
 }
 
+export const REDUCE_IN_PROCESS = 'the projections reduced in process'
+
+export function reduceInProcess(db: DatabaseSync, projections: Projections, prefix: string): string[] {
+  try {
+    const count = reduce(db, 'rebuild', projections)
+    return [`${prefix}${REDUCE_IN_PROCESS}: applied ${count.applied}, rejected ${count.rejected}`]
+  }
+  catch (error) {
+    return [`${prefix}${REDUCE_IN_PROCESS} failed: ${error instanceof Error ? error.message : String(error)}`]
+  }
+}
+
 function repair(live: DatabaseSync, control: EventsControl, reduceBus: (db: DatabaseSync) => void): string[] {
   step('REINDEX events', () => live.exec('REINDEX events'))
   step('VACUUM', () => live.exec('VACUUM'))
@@ -322,10 +334,10 @@ function repair(live: DatabaseSync, control: EventsControl, reduceBus: (db: Data
   demand(integrity.length === 1 && integrity[0] === INTEGRITY_OK, `pragma integrity_check is not ok after REINDEX and VACUUM: ${integrity.join('; ')}`)
   const after = step('reading the events back', () => eventsControl(live, control.maxId))
   demand(after.count === control.count && after.maxId === control.maxId && after.digest === control.digest, `the events after the repair are not the events of the backup: ${after.count} through ${after.maxId}, the backup holds ${control.count} through ${control.maxId}`)
-  step('bus:reduce', () => reduceBus(live))
+  step(REDUCE_IN_PROCESS, () => reduceBus(live))
   const lagging = laggingWatermarks(live)
-  demand(lagging.length === 0, `the projection watermarks are not at max(id) after bus:reduce: ${lagging.join(', ')}`)
-  return ['REINDEX events', 'VACUUM', 'integrity_check ok', `${control.count} events in place through ${control.maxId}`, 'bus:reduce', 'watermarks at max(id)']
+  demand(lagging.length === 0, `the projection watermarks are not at max(id) after ${REDUCE_IN_PROCESS}: ${lagging.join(', ')}`)
+  return ['REINDEX events', 'VACUUM', 'integrity_check ok', `${control.count} events in place through ${control.maxId}`, REDUCE_IN_PROCESS, 'watermarks at max(id)']
 }
 
 function recordHealed(live: DatabaseSync, at: string, payload: EventPayload<typeof BUS_HEALED>, reduceBus: (db: DatabaseSync) => void): void {

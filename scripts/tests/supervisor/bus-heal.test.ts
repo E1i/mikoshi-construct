@@ -11,7 +11,7 @@ import { BUS_HEALED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { BUS_RUN_LAUNCH } from '../../supervisor/bg.js'
-import { BusHealer, CONTROL_FILE, CorruptionWatch, eventsControl, HEAL_FLAG, integrityOf, laggingWatermarks, NODES_RECORD, RecordedNodes } from '../../supervisor/bus-heal.js'
+import { BusHealer, CONTROL_FILE, CorruptionWatch, eventsControl, HEAL_FLAG, integrityOf, laggingWatermarks, NODES_RECORD, RecordedNodes, REDUCE_IN_PROCESS, reduceInProcess } from '../../supervisor/bus-heal.js'
 import { busProjections } from '../../supervisor/composition.js'
 
 const NOW = new Date('2026-11-03T12:00:00.000Z')
@@ -209,6 +209,21 @@ describe('the bus heals a broken events index', () => {
     expect(await healer(busPath, nodes).step(['a line with nothing broken'])).toEqual([])
     expect(signals.sent).toEqual([])
     expect(existsSync(backupsDirOf(busPath))).toBe(false)
+  })
+
+  it('the projections are reduced in process, with the counts on success and the cause on a failure, and no package script runs', () => {
+    const db = openBus(seededBus(newRoot(), 'own'))
+    try {
+      const [done] = reduceInProcess(db, busProjections(), '[test] ')
+      expect(done).toMatch(new RegExp(`^\\[test\\] ${REDUCE_IN_PROCESS}: applied \\d+, rejected \\d+$`))
+      expect(laggingWatermarks(db)).toEqual([])
+    }
+    finally {
+      db.close()
+    }
+    const closed = openBus(seededBus(newRoot(), 'own'))
+    closed.close()
+    expect(reduceInProcess(closed, busProjections(), '[test] ')).toEqual([expect.stringMatching(new RegExp(`^\\[test\\] ${REDUCE_IN_PROCESS} failed: .+`))])
   })
 
   it('a node log that gains a SQLITE_CORRUPT line after the watch began is seen, an older one is not', () => {

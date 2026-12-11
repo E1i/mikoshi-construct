@@ -37,7 +37,7 @@ const LOG_DIRECTORY = 'construct-version-smoke'
 
 const SHORT_HEAD = 12
 
-export const CHECKOUT_CLI = path.join('dist', 'cli.js')
+export const PACKED_CHECKOUT_FLAG = '--checkout'
 
 export const SMOKE_LOADER: readonly string[] = Object.freeze(['--disable-warning=ExperimentalWarning', '--import', 'tsx'])
 
@@ -237,7 +237,7 @@ export function checkoutRepository(cwd: string, originOf: OriginOf = gitOrigin):
 }
 
 export function smokeArgs(head: string, setting: VersionSmokeSetting, repo: string, checkout: string): string[] {
-  return [CONSUMER_SMOKE_SCRIPT, '--head', head, '--repo', repo, '--scratch-repo', setting.scratchRepo, '--remote', setting.remote, '--browser-lab', setting.browserLab, '--construct', path.join(checkout, CHECKOUT_CLI), ...(setting.url === null ? [] : ['--url', setting.url])]
+  return [CONSUMER_SMOKE_SCRIPT, '--head', head, '--repo', repo, '--scratch-repo', setting.scratchRepo, '--remote', setting.remote, '--browser-lab', setting.browserLab, PACKED_CHECKOUT_FLAG, checkout, ...(setting.url === null ? [] : ['--url', setting.url])]
 }
 
 export interface SmokeCommand {

@@ -13,10 +13,11 @@ import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { cardReadsOf } from '../../core/card-reads.js'
+import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus, openOwnerWait } from '../../core/db.js'
 import { events, latest } from '../../core/events-query.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
-import { OWNER_ANSWER_COMMAND, pnpmCommand } from '../../core/owner-commands.js'
+import { pnpmCommand } from '../../core/owner-commands.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { openDatabase } from '../../core/sqlite.js'
@@ -221,7 +222,7 @@ const REAL_BUS: PrOpenedBus = { busPath: defaultBusPath(), pid: process.pid, now
 const REAL_GIT: TreePrPorts['git'] = (cwd, args) => processGit.read(cwd, args)
 
 export function shiftWaitAsk(cardId: number | null, text: string): OwnerWaitAsk {
-  return { need: 'decision', text, ...(cardId === null ? { command: OWNER_ANSWER_COMMAND } : { command: cardDecisionCommand(cardId), card: cardId }) }
+  return { need: 'decision', text, ...(cardId === null ? { command: OWNER_ANSWER_START } : { command: cardDecisionCommand(cardId), card: cardId }) }
 }
 
 function busOwnerWait(bus: PrOpenedBus): OwnerWaitOpener {

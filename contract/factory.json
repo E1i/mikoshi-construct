@@ -3778,12 +3778,14 @@
           "owner-commands"
         ],
         "contract": [
+          "scripts/core/consumer-commands.ts",
           "scripts/core/owner-commands.ts"
         ],
         "may_use": [
           "layout"
         ],
         "owns": [
+          "scripts/core/consumer-commands.ts",
           "scripts/core/owner-commands.ts"
         ],
         "status": "decided"
@@ -5179,6 +5181,26 @@
             "src/commands/limit.ts",
             "src/commands/soulkill.ts",
             "src/commands/mutate/index.ts"
+          ]
+        }
+      ],
+      "command-registry": [
+        {
+          "contract": [
+            "scripts/core/consumer-commands.ts"
+          ],
+          "id": "consumer",
+          "owns": [
+            "scripts/core/consumer-commands.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/owner-commands.ts"
+          ],
+          "id": "owner",
+          "owns": [
+            "scripts/core/owner-commands.ts"
           ]
         }
       ],

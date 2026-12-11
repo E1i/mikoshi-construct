@@ -6,15 +6,18 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { OWNER_WAIT_NEEDS } from '../../core/bus-readings.js'
+import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { openOwnerWait } from '../../core/db.js'
 import { WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { OWNER_ANSWER_COMMAND, OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMergeLine, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
+import { OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMergeLine, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
 import { reduce } from '../../core/reducer.js'
 import { answerWord, runOwnerAnswer } from '../../owner/answer.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
+import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { sha } from '../bus/github-fake.js'
@@ -81,8 +84,8 @@ function printedFor(at: Room, wait: string, asked: string | null = null): string
 }
 
 function ownerRuns(at: Room, printed: string, words = OWNER_WORDS): number {
-  expect(printed.startsWith(`${OWNER_ANSWER_COMMAND} `)).toBe(true)
-  const [named, ...said] = printed.slice(OWNER_ANSWER_COMMAND.length + 1).split(' ')
+  expect(printed.startsWith(`${OWNER_ANSWER_START} `)).toBe(true)
+  const [named, ...said] = printed.slice(OWNER_ANSWER_START.length + 1).split(' ')
   const quoted = said.join(' ')
   expect(quoted.startsWith('"') && quoted.endsWith(`${PLACEHOLDER}"`)).toBe(true)
   return answers(at, named!, `${quoted.slice(1, -PLACEHOLDER.length - 1)}${words}`)
@@ -133,6 +136,22 @@ const ASKED_BY_NEED: Readonly<Record<typeof OWNER_WAIT_NEEDS[number], string | n
 }
 
 describe('one owner entry: the board prints owner:answer and owner:answer does the rest', () => {
+  it('the allow-live line the owner is handed, run as printed with no wait open, records the general decision that switches the queue live', () => {
+    const at = room()
+    const printed = allowLiveCommand('merge')
+    expect(printed.startsWith(`${OWNER_ANSWER_START} `)).toBe(true)
+    const [named, ...said] = printed.slice(OWNER_ANSWER_START.length + 1).split(' ')
+    expect(liveDecisionOf(decisionsInForceAt(at.bench.db, at.bench.clock.now()), 'merge')).toBeNull()
+
+    const shellArgument = said.join(' ').replace(/^"|"$/g, '')
+    expect(answers(at, named!, shellArgument)).toBe(0)
+    const outcomes = busRun(at)
+
+    expect(outcomes, JSON.stringify(outcomes)).toMatchObject([{ kind: 'done' }])
+    expect(liveDecisionOf(decisionsInForceAt(at.bench.db, at.bench.clock.now()), 'merge')).not.toBeNull()
+    expect(cardReadsOfTheBus(at.bench.db).openOwnerWaits()).toEqual([])
+  })
+
   it.each(OWNER_WAIT_NEEDS)('every owner wait need prints one owner answer command that closes it: %s', (need) => {
     const at = room()
     const wait = waitAsking(at, need, ASKED_BY_NEED[need])
@@ -143,7 +162,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
       const row = cardReadsOfTheBus(at.bench.db).openOwnerWaits().find(open => open.id === wait)!
       expect(printed).toBe(ownerMergeLine(PR))
       expect(row.command).toContain(`merge PR #${PR}`)
-      expect(`${row.command} ${row.text}`).not.toContain(OWNER_ANSWER_COMMAND)
+      expect(`${row.command} ${row.text}`).not.toContain(OWNER_ANSWER_START)
       const said: string[] = []
       expect(runOwnerAnswer([wait, OWNER_WORDS], at.bench.db, at.channel, at.bench.clock.now(), line => said.push(line), requestFromWindow)).toBe(2)
       expect(said.join('\n')).toContain(`${wait} closes when PR #${PR} merges, not on an answer; the owner runs: merge PR #${PR}`)
@@ -158,7 +177,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
       expect(stateOf(at, wait)).toBe('closed')
       return
     }
-    expect(printed).toBe(`${OWNER_ANSWER_COMMAND} ${wait} ${PRINTED_WORDS}`)
+    expect(printed).toBe(`${OWNER_ANSWER_START} ${wait} ${PRINTED_WORDS}`)
     expect(ownerRuns(at, printed)).toBe(0)
     const outcomes = busRun(at)
     expect(outcomes, JSON.stringify(outcomes)).toMatchObject([{ kind: 'done' }])
@@ -173,7 +192,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
 
     const printed = printedFor(at, wait, asked)
 
-    expect(printed).toBe(`${OWNER_ANSWER_COMMAND} ${wait} "${move}: ${PLACEHOLDER}"`)
+    expect(printed).toBe(`${OWNER_ANSWER_START} ${wait} "${move}: ${PLACEHOLDER}"`)
     expect(ownerRuns(at, printed, MOVE_REASON)).toBe(0)
     const kind = OWNER_MOVE_REQUESTS[OWNER_MOVES.indexOf(move)]
     const [moved, closing] = requestIds(at)
@@ -238,7 +257,7 @@ describe('one owner entry: the board prints owner:answer and owner:answer does t
     const at = room()
     const amend = `pnpm bus:request amend --card ${CARD}`
     expect(printedFor(at, waitAsking(at, 'command', amend), amend)).toBe(amend)
-    expect(ownerWaitCommand({ id: 'Q9', need: 'command', card: null, pr: null }, SHELL_COMMAND)).toBe(`${OWNER_ANSWER_COMMAND} Q9 ${PRINTED_WORDS}`)
+    expect(ownerWaitCommand({ id: 'Q9', need: 'command', card: null, pr: null }, SHELL_COMMAND)).toBe(`${OWNER_ANSWER_START} Q9 ${PRINTED_WORDS}`)
   })
 
   it('a move refused once and confirmed again closes its wait on the newest move', () => {

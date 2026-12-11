@@ -3,7 +3,7 @@ import type { ClientAdapter, Invocation, Refusal, SessionPolicy, SessionSpec } f
 import type { GhPort } from '../ports/gh.js'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -12,7 +12,6 @@ import { parseArgs } from 'node:util'
 import { CODEX_READ_ONLY_COMMAND } from '../../src/client-record.js'
 import { readShiftGate } from '../../src/manifest.js'
 import { busDirOf, defaultBusPath } from '../core/bus-path.js'
-import { pnpmCommand } from '../core/owner-commands.js'
 import { claudeAdapterWith, clientConfigFile, clientHome, lastSessionPrompted, transcriptFile } from '../ports/client/claude/adapter.js'
 import { codexAdapter } from '../ports/client/codex/adapter.js'
 import { answerPolicy, commandLineWord, launchPolicy, SECOND_CLIENT_PROBE_PROMPT } from '../ports/client/role-policy.js'
@@ -535,12 +534,47 @@ export interface ConsumerSmokeOptions {
   remote: string
   browserLab: string
   url: string
-  construct: string
+  checkout: string
   preset: string
   out: string | null
 }
 
+const PREFIX_DIRECTORY = 'prefix'
+
+const PACK_DIRECTORY = 'pack'
+
+const TARBALL = /\.tgz$/
+
+export const NATIVE_INSTALL_SCRIPTS = '--allow-scripts=node-pty'
+
+export const PACKAGE_BIN = 'construct'
+
+export function constructBinOf(prefix: string): string {
+  return path.join(prefix, 'bin', PACKAGE_BIN)
+}
+
+export function packedTarballOf(packs: string): string {
+  const tarballs = readdirSync(packs).filter(name => TARBALL.test(name))
+  if (tarballs.length !== 1)
+    throw new Error(`the pack of the checkout left ${tarballs.length} tarballs in ${packs}, not one: ${tarballs.join(', ') || 'none'}`)
+  return path.join(packs, tarballs[0]!)
+}
+
+export function installFromTarball(checkout: string, root: string, shell: ConsumerShell = spawnShell): string {
+  const packs = path.join(root, PACK_DIRECTORY)
+  const prefix = path.join(root, PREFIX_DIRECTORY)
+  mkdirSync(packs, { recursive: true })
+  mkdirSync(prefix, { recursive: true })
+  shell('pnpm', ['pack', '--pack-destination', packs], checkout)
+  shell('npm', ['i', '-g', '--prefix', prefix, packedTarballOf(packs), NATIVE_INSTALL_SCRIPTS], root)
+  const bin = constructBinOf(prefix)
+  if (!existsSync(bin))
+    throw new Error(`the package installed from the tarball of ${checkout} into ${prefix} holds no ${PACKAGE_BIN} bin at ${bin}`)
+  return bin
+}
+
 export interface ConsumerSmokeParts {
+  install: (checkout: string, root: string) => string
   prepare: (head: string, run: string, options: ConsumerOptions) => (role: SmokeRole) => string
   sessionOf: (treeOf: (role: SmokeRole) => string) => RoleSession
   secondClientOf: (treeOf: (role: SmokeRole) => string) => (role: SmokeRole) => string
@@ -605,6 +639,7 @@ function spawnInvocation(invocation: Invocation, args: string[], cwd: string): S
 }
 
 export const MACHINE_SMOKE_PARTS: ConsumerSmokeParts = {
+  install: (checkout, root) => installFromTarball(checkout, root),
   prepare: (head, run, options) => prepareConsumer(head, run, options),
   sessionOf: (treeOf) => {
     const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
@@ -626,7 +661,8 @@ export function defaultSmokeRecord(root: string): string {
 function smokeInRoot(options: ConsumerSmokeOptions, parts: ConsumerSmokeParts, root: string): ConsumerSmokeResult {
   const { head, remote } = options
   const run = smokeRunId()
-  const treeOf = parts.prepare(head, run, { root, remote, construct: options.construct, preset: options.preset })
+  const construct = parts.install(options.checkout, root)
+  const treeOf = parts.prepare(head, run, { root, remote, construct, preset: options.preset })
   const plan = smokePlan({ head, run, browserLab: options.browserLab, url: options.url, remote, ghRepo: options.scratchRepo, secondClient: parts.secondClientOf(treeOf) })
   const smoke = runSmoke(head, plan, parts.sessionOf(treeOf))
   const out = options.out ?? defaultSmokeRecord(root)
@@ -664,15 +700,15 @@ export function smokeAndPost(options: ConsumerSmokeOptions, repo: string | null,
   return result
 }
 
-const CHECKOUT_CLI = path.join('dist', 'cli.js')
+const PACKAGE_MANIFEST = 'package.json'
 
 const SCRIPT_CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 
-export function builtCliOf(construct: string | undefined, checkout: string = SCRIPT_CHECKOUT): string {
-  const cli = path.resolve(checkout, construct ?? CHECKOUT_CLI)
-  if (!existsSync(cli))
-    throw new Error(`the consumer smoke inits the consumer with the build of the checkout it certifies, and ${cli} is not built: run ${pnpmCommand('build')} in ${checkout}`)
-  return cli
+export function packedCheckoutOf(checkout: string | undefined, here: string = SCRIPT_CHECKOUT): string {
+  const root = path.resolve(here, checkout ?? '.')
+  if (!existsSync(path.join(root, PACKAGE_MANIFEST)))
+    throw new Error(`the consumer smoke certifies the package packed from a checkout, and ${root} holds no ${PACKAGE_MANIFEST} to pack`)
+  return root
 }
 
 export interface ConsumerSmokeArgs {
@@ -690,7 +726,7 @@ export function consumerSmokeArgsOf(args: string[], checkout: string = SCRIPT_CH
       'remote': { type: 'string' },
       'browser-lab': { type: 'string' },
       'url': { type: 'string', default: 'https://example.com' },
-      'construct': { type: 'string' },
+      'checkout': { type: 'string' },
       'preset': { type: 'string', default: 'node-backend' },
       'out': { type: 'string' },
       'no-status': { type: 'boolean', default: false },
@@ -700,8 +736,8 @@ export function consumerSmokeArgsOf(args: string[], checkout: string = SCRIPT_CH
   const scratchRepo = values['scratch-repo']
   const browserLab = values['browser-lab']
   if (head === undefined || repo === undefined || scratchRepo === undefined || remote === undefined || browserLab === undefined)
-    throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--construct <the checkout\'s dist/cli.js>] [--out <file>] [--no-status]')
-  const options: ConsumerSmokeOptions = { head, scratchRepo, remote, browserLab, url: values.url, construct: builtCliOf(values.construct, checkout), preset: values.preset, out: values.out ?? null }
+    throw new Error('usage: consumer-smoke --head <version PR head sha> --repo <owner/name> --scratch-repo <owner/name> --remote <scratch git url> --browser-lab <installed absolute path> [--url <page>] [--checkout <the checkout whose packed tarball is installed>] [--out <file>] [--no-status]')
+  const options: ConsumerSmokeOptions = { head, scratchRepo, remote, browserLab, url: values.url, checkout: packedCheckoutOf(values.checkout, checkout), preset: values.preset, out: values.out ?? null }
   return { options, repo: values['no-status'] ? null : repo }
 }
 

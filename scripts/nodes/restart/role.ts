@@ -5,6 +5,7 @@ import type { EventPayload } from '../../core/events.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
 import type { IncrementalProjection } from '../../core/watermark.js'
 import { closedWaitIds } from '../../core/card-reads.js'
+import { MIKO_START } from '../../core/consumer-commands.js'
 import { appendEvent, inTransaction, openBusWait, OWNER_ANSWER_LIFT } from '../../core/db.js'
 import { EITHER_JOURNAL, events, signStampsSince } from '../../core/events-query.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER, WINDOW_HEARTBEAT } from '../../core/events.js'
@@ -237,14 +238,16 @@ export function observeRoleStop(db: DatabaseSync, ts: string, actor: string, sto
   return inTransaction(db, () => reduced(db, { ts, type: ROLE_STOPPED, actor, cardId: null, pr: null, head: null, dedupeKey: `${ROLE_STOPPED}:${stop.role}:${ts}`, payload: { ...stop }, legacy: false }))
 }
 
-const ROLE_STARTS: Record<Role, string | null> = { miko: pnpmCommand('miko'), operator: null }
+const ROLE_STARTS: Record<Role, string | null> = { miko: MIKO_START, operator: null }
+
+const CHECKOUT_ROLE_STARTS: readonly string[] = [pnpmCommand('miko')]
 
 function ownerDetail(row: RoleRow, start: string | null): string {
   const stopped = `${row.role} stopped at its ${row.reason} threshold on ${row.handoff}; the bus raises no role`
   return start === null ? `${stopped}, and ${row.role} has no launcher since the shift runner was removed` : `${stopped}: start it in a terminal with ${start}`
 }
 
-const START_COMMANDS = Object.values(ROLE_STARTS).filter((start): start is string => start !== null)
+const START_COMMANDS = [...Object.values(ROLE_STARTS).filter((start): start is string => start !== null), ...CHECKOUT_ROLE_STARTS]
 
 interface AnsweredStartWait {
   id: string

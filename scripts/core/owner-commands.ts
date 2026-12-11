@@ -1,3 +1,5 @@
+import { answerBinCommand, MIKO_START, OWNER_WORDS_PLACEHOLDER } from './consumer-commands.js'
+
 export type OwnerCommandArgument = string | number
 
 const MOVING_REF = /\borigin\/main\b/
@@ -95,7 +97,6 @@ export function ownerMoveRequestOf(request: OwnerMoveRequest, argv: readonly str
   return Number.isInteger(card) && card > 0 ? { kind: request, card } : null
 }
 
-const OWNER_WORDS = '"…"'
 const ANSWERED_BY_ID = /^Q\d+$/
 const WINDOW_COMMANDS = [INTAKE_COMMAND, BUS_REQUEST_COMMAND].map(head => `${head} `)
 
@@ -132,7 +133,6 @@ export function askedOwnerMoveOf(command: string | null): AskedOwnerMove | null 
 }
 
 const MOVE_CONFIRMED = ':'
-const OWNER_WORDS_PLACEHOLDER = '…'
 
 function moveConfirmation(move: OwnerMove): string {
   return `${move}${MOVE_CONFIRMED}`
@@ -161,11 +161,11 @@ export function mergeWaitRefusal(waitId: string, pr: number): string {
 export function ownerAnswerCommand(wait: OwnerWaitFacts): string {
   if (wait.need === 'merge' && wait.pr !== null)
     return ownerMergeLine(wait.pr)
-  return `${OWNER_ANSWER_COMMAND} ${answeredTargetOf(wait)} ${OWNER_WORDS}`
+  return answerBinCommand(answeredTargetOf(wait), OWNER_WORDS_PLACEHOLDER)
 }
 
 function ownerMoveAnswerCommand(wait: OwnerWaitFacts, move: OwnerMove): string {
-  return `${OWNER_ANSWER_COMMAND} ${answeredTargetOf(wait)} "${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}"`
+  return answerBinCommand(answeredTargetOf(wait), `${moveConfirmation(move)} ${OWNER_WORDS_PLACEHOLDER}`)
 }
 
 export const START_BIN = 'construct-factory'
@@ -189,7 +189,9 @@ export function shardRenewalCommand(hours: number, mode: string): string {
 }
 
 function standingCommandOf(asked: string | null): string | null {
-  return asked === MIKO_COMMAND || asked?.startsWith(OWNER_SAYS) === true ? asked : windowCommandOf(asked)
+  if (asked === MIKO_COMMAND)
+    return MIKO_START
+  return asked === MIKO_START || asked?.startsWith(OWNER_SAYS) === true ? asked : windowCommandOf(asked)
 }
 
 export function ownerWaitCommand(wait: OwnerWaitFacts, asked: string | null): string {
