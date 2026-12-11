@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { REFUSAL_NOT_READ, REFUSED_BY_STRICT_PARSE_ARGS, scriptSurfaces, undeclaredScripts } from '../../scripts/contract/surface.js'
+import { reExportTree } from './surface-fixture.js'
 
 const RECORDED = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../contract/surface.json'), 'utf8')) as Pick<Surface, 'scripts'>
 
@@ -134,29 +135,19 @@ describe('the scripts section of contract/surface.json declares what every packa
   })
 })
 
-const LEAF_SOURCE = `export const ON_FLAG = '--on'\n`
-const HUB_SOURCE = `export { ON_FLAG } from './leaf.js'\nexport { ON_FLAG as RENAMED_FLAG } from './leaf.js'\n`
-const DIRECT_ENTRY = `import { ON_FLAG } from './leaf.js'\nconsole.log(process.argv.includes(ON_FLAG))\n`
-const THROUGH_HUB_ENTRY = `import { ON_FLAG } from './hub.js'\nconsole.log(process.argv.includes(ON_FLAG))\n`
-const RENAMED_ENTRY = `import { RENAMED_FLAG } from './hub.js'\nconsole.log(process.argv.includes(RENAMED_FLAG))\n`
-
-function reExportTree(): string {
-  const root = mkdtempSync(path.join(tmpdir(), 'construct-surface-reexport-'))
-  mkdirSync(path.join(root, 'scripts'))
-  const files = { 'leaf.ts': LEAF_SOURCE, 'hub.ts': HUB_SOURCE, 'direct.ts': DIRECT_ENTRY, 'through-hub.ts': THROUGH_HUB_ENTRY, 'renamed.ts': RENAMED_ENTRY }
-  for (const [name, source] of Object.entries(files))
-    writeFileSync(path.join(root, 'scripts', name), source)
-  const scripts = { 'direct': 'node --import tsx scripts/direct.ts', 'through-hub': 'node --import tsx scripts/through-hub.ts', 'renamed': 'node --import tsx scripts/renamed.ts', 'build': 'tsup' }
-  writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts, scriptsOutsideTheHarness: {} }))
-  return root
-}
-
 describe('a constant imported through a named re-export resolves like a direct import', () => {
-  it('reads the flag the same through the leaf, a hub that re-exports it, and a renamed re-export', () => {
+  it('reads the flag the leaf builds from its own constant the same through the leaf, a hub that re-exports it, and a renamed re-export', () => {
     const read = scriptSurfaces(reExportTree())
 
     expect(read.direct?.flags).toEqual(['on'])
-    expect(read['through-hub']?.flags).toEqual(read.direct?.flags)
-    expect(read.renamed?.flags).toEqual(read.direct?.flags)
+    expect(read['through-hub']?.flags).toEqual(['on'])
+    expect(read.renamed?.flags).toEqual(['on'])
+  })
+
+  it('reads a module again with its own re-exports when an entry imports it directly after a re-export chain reached it at no remaining depth', () => {
+    const read = scriptSurfaces(reExportTree())
+
+    expect(read['a-chain']?.flags).toEqual(['near'])
+    expect(read['b-tail']?.flags).toEqual(['on'])
   })
 })
