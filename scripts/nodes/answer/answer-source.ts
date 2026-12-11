@@ -14,10 +14,9 @@ import { CARD_ADMITTED, CARD_STARTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNE
 import { decisionOfKey } from '../../core/identifiers.js'
 import { TREE_CARRIER_QUEUE } from '../../core/lease.js'
 import * as prs from '../../core/pr-readings.js'
-import { closureTheAnswerFollows, recordedClosureOf } from '../../intake/card-closure.js'
+import { closureTheAnswerFollows, recordedClosureOf } from '../../intake/bus-intake.js'
 import { decisionRecordedAfter } from '../../policy/decisions/index.js'
 import { cardDecisionLines, decisionsInForceAt } from '../../policy/shards.js'
-import { BusRead } from '../../ports/bus-read.js'
 
 export { cardDecisionLines as boundDecisionLines } from '../../policy/shards.js'
 
@@ -146,8 +145,11 @@ export interface AdmittedScope {
 }
 
 function closureRecordedAt(db: DatabaseSync, cardId: number, admission: number): string[] {
-  const admitted = new BusRead(db).where({ card: cardId, from: admission, limit: 1 }).slice(CARD_ADMITTED, ['closure', 'ownerPlan']).find(event => event.id === admission)
-  return admitted === undefined ? [] : closureTheAnswerFollows(recordedClosureOf(admitted.fields.closure, admitted.fields.ownerPlan))
+  const admitted = eventsOf(db, { ids: [admission], card: cardId, types: [CARD_ADMITTED] })[0]
+  if (admitted === undefined)
+    return []
+  const { closure, ownerPlan } = dataOf(admitted)
+  return closureTheAnswerFollows(recordedClosureOf(closure, ownerPlan))
 }
 
 export function admittedScopeOf(db: DatabaseSync, cardId: number): AdmittedScope | null {
