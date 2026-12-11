@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusLease, BusNeedsUpdate, BusQuestionOpen, BusTaskContract } from '../../core/bus-contract.js'
+import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusLease, BusNeedsUpdate, BusQuestionOpen, BusTaskContract, WaitGround, WindowDecisionOf } from '../../core/bus-contract.js'
 import type { HoldBus } from '../../core/card-hold.js'
 import type { CardContractReads, CardFields } from '../../intake/card-contract.js'
 import type { AllowedRule, AuthorityRule, MergeFacts, PatchedFile } from '../../policy/policy.js'
@@ -12,6 +12,7 @@ import { Buffer } from 'node:buffer'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { changedFiles, changedPaths, mainFilesSince, REFUSED_NOT_UP_TO_DATE } from '../../cli/check-catalog.js'
 import { loadCompositionModels } from '../../composition/files.js'
+import { unpatchedFileOf } from '../../core/bus-contract.js'
 import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { closedWaitIds } from '../../core/card-reads.js'
@@ -88,6 +89,15 @@ export interface ExecutorParts {
   overlaps: MainOverlap
   rules: MergeRules
   requiredCheck: () => string
+  windowDecision?: WindowDecisionOf
+}
+
+function recomputedTableOf(rule: AuthorityRule, detail: string): Extract<WaitGround, { kind: 'recomputed-table' }> | null {
+  return unpatchedFileOf(rule, detail) === WEIGHTS_PATH ? { kind: 'recomputed-table', file: WEIGHTS_PATH } : null
+}
+
+export function recomputedTableWaitText(pr: number, file: string, decision: string): string {
+  return `PR #${pr} carries ${file}, which GitHub gives no patch for; the bus recomputes that table itself (${decision}), so the window drops it from the pull request and the merge goes on on the new head`
 }
 
 interface Pull {
@@ -256,7 +266,11 @@ export class MergeExecutor {
   private askTheOwnerToMerge(lease: Lease, denial: MergeDenial): void {
     if (denial.kind !== 'authority' || !OWNER_MERGES_RULES.has(denial.rule) || lease.pr === null)
       return
-    const lifted = { need: 'merge' as const, text: denial.detail, card: lease.cardId, pr: lease.pr, lift: { on: ['pr-merged'] } }
+    const ground = recomputedTableOf(denial.rule, denial.detail)
+    const decision = ground === null ? null : (this.parts.windowDecision?.(ground) ?? null)
+    const lifted = decision === null || ground === null
+      ? { need: 'merge' as const, text: denial.detail, card: lease.cardId, pr: lease.pr, lift: { on: ['pr-merged'] } }
+      : { need: 'merge' as const, text: recomputedTableWaitText(lease.pr, ground.file, decision), card: lease.cardId, pr: lease.pr, decision, lift: { on: ['new-head', 'pr-merged'] } }
     this.parts.bus.openOwnerWait(this.parts.db, closedWaitIds(this.parts.db), this.ts(), this.parts.bus.queueActor, lifted)
   }
 

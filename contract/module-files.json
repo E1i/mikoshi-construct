@@ -572,6 +572,7 @@
     "scripts/tests/bus/owner-waits-replay-baseline.test.ts",
     "scripts/tests/bus/owner-waits-replay-route.test.ts",
     "scripts/tests/bus/owner-waits-replay-sandbox.test.ts",
+    "scripts/tests/bus/owner-waits-replay-total.test.ts",
     "scripts/tests/bus/owner-waits-replay-touches.test.ts",
     "scripts/tests/bus/owner-waits-replay.ts",
     "scripts/tests/bus/parking-reads.test.ts",
