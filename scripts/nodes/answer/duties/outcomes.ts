@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { WindowDecisionOf } from '../../../core/bus-contract.js'
 import type { BusEvent, WaitLift } from '../../../core/db.js'
 import type { EventPayload } from '../../../core/events.js'
 import type { AfterFailure, CardTransitions, Lease } from '../../../core/lease.js'
@@ -51,6 +52,7 @@ export interface CardPaths {
   pathsIn: (text: string) => string[]
   ownerBoundary: (paths: readonly string[]) => string | undefined
   wideningAsked: (question: string, scope: AdmittedScope | null, underAShard: boolean) => string[]
+  windowDecision?: WindowDecisionOf
 }
 
 const SUPERSEDED_SESSION_ENDING = 'superseded_session_ending'
@@ -80,7 +82,8 @@ export class AnswerOutcomes {
   }
 
   ownersStop(lease: Lease, detail: string, scope: BusEvent[] = [], text = `card #${lease.cardId} asks: ${detail}`, widen = this.windowWidens(lease, detail)): AnswerOutcome {
-    const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }
+    const decision = widen.length === 0 ? null : (this.paths.windowDecision?.({ kind: 'widen', paths: widen }) ?? null)
+    const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }) }
     return this.stopped(lease, QUESTION_OWNER, detail, widen.length === 0 ? {} : { widen }, scope, db => openBusWait(db, cardReadsOf(db, busCardReads(db)).closedWaitIds(), this.ts(), lease.actor, { ...ask, lift: OWNER_QUESTION_LIFT }))
   }
 

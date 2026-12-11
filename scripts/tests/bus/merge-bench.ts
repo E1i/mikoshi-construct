@@ -20,7 +20,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { BusRead } from '../../ports/bus-read.js'
 import { MAIN_FILES_CAP } from '../../ports/snapshot.js'
-import { busContract, busProjections, candidateRules, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, INBOX_PR_READINGS, requiredCheckAt } from '../../supervisor/composition.js'
+import { busContract, busProjections, candidateRules, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, INBOX_PR_READINGS, requiredCheckAt, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
@@ -76,7 +76,7 @@ export function mergeBench(intake: Intake = () => () => {}, liveNodes: LiveNodes
   const clock = new Clock()
   const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
   const seed = intake(db, clock)
-  const executor = new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db, gitHub: gitHub.client, put: gitHub.put, publish: gitHub.publish, clock: clock.now, run: RUN, overlaps: benchOverlaps, requiredCheck: () => requiredCheckAt() })
+  const executor = new MergeExecutor({ bus: busContract(), cards: cardTransitions(), rules: candidateRules(), silentMs: SILENT_MS, db, gitHub: gitHub.client, put: gitHub.put, publish: gitHub.publish, clock: clock.now, run: RUN, overlaps: benchOverlaps, requiredCheck: () => requiredCheckAt(), windowDecision: windowDecisionOfTheBus })
   const order = benchOrderTick(db, clock)
   const tick = (): void => {
     seed()

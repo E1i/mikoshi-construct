@@ -243,6 +243,8 @@ function openDecisionWaitsOfCard(db: DatabaseSync, cardId: number): OpenDecision
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, openDecisionWaitsOfCard }
 
+export { windowDecisionOfTheCard as windowDecisionOfTheBus } from './card-waits.js'
+
 export function busContract(): typeof COMPOSED_BUS_CONTRACT {
   return COMPOSED_BUS_CONTRACT
 }

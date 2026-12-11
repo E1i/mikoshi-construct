@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { WindowDecisionOf } from '../../core/bus-contract.js'
 import type { HoldBus, QueueTaskRow } from '../../core/card-hold.js'
 import type { BusEvent, WaitLift } from '../../core/db.js'
 import type { CardTransitions, CarriedTree, Lease } from '../../core/lease.js'
@@ -71,6 +72,7 @@ export interface AnswerParts {
   pushPolicy?: (card: CardSession) => TreePushPolicy
   allowances?: (cardId: number) => readonly string[]
   twins?: AnswerTwins
+  windowDecision?: WindowDecisionOf
 }
 
 export const CARRIED_TREE = 'carried-tree'
@@ -271,7 +273,7 @@ export class AnswerExecutor {
   private readonly treesByAdmission = new Map<number, CardSession>()
 
   constructor(private readonly parts: AnswerParts) {
-    const paths: CardPaths = { pathsIn, ownerBoundary: ownersEvenUnderTheDecision, wideningAsked: (question, scope, underAShard) => this.wideningInTheTree(question, scope, underAShard) }
+    const paths: CardPaths = { pathsIn, ownerBoundary: ownersEvenUnderTheDecision, wideningAsked: (question, scope, underAShard) => this.wideningInTheTree(question, scope, underAShard), ...(parts.windowDecision === undefined ? {} : { windowDecision: parts.windowDecision }) }
     this.outcomes = new AnswerOutcomes(parts, paths)
     this.sources = new AnswerSources(parts)
     this.publishing = new AnswerPublishing(parts, this.outcomes)

@@ -107,6 +107,34 @@ export interface BusOwnerAsk {
   command?: string
   card?: number
   pr?: number
+  decision?: string
+}
+
+export type WaitGround
+  = | { kind: 'widen', paths: readonly string[] }
+    | { kind: 'recomputed-table', file: string }
+
+export type WindowDecisionOf = (ground: WaitGround) => string | null
+
+export const WIDEN_DECIDED_BY_THE_WINDOW = 'D-441'
+export const RECOMPUTED_TABLE_DECIDED_BY_THE_WINDOW = 'D-600'
+export const SECURITY_INVARIANTS = 'architecture/security-invariants.md'
+export const OWNER_EVEN_UNDER_A_DECISION = 'R1'
+const UNSANDBOXED_COMMAND = 'unsandboxed_command'
+const NO_PATCH_GROUND = /^GitHub gives no patch for (?<file>\S+), so whether it adds a command outside the sandbox is unknown/
+
+export function ownersAuthorityUnder(riskLevelOf: (file: string) => string): (file: string) => boolean {
+  return file => file === SECURITY_INVARIANTS || riskLevelOf(file) === OWNER_EVEN_UNDER_A_DECISION
+}
+
+export function windowDecisionOf(ground: WaitGround, ownersAuthorityOver: (file: string) => boolean): string | null {
+  if (ground.kind === 'recomputed-table')
+    return RECOMPUTED_TABLE_DECIDED_BY_THE_WINDOW
+  return ground.paths.some(ownersAuthorityOver) ? null : WIDEN_DECIDED_BY_THE_WINDOW
+}
+
+export function unpatchedFileOf(rule: string, detail: string): string | null {
+  return rule === UNSANDBOXED_COMMAND ? NO_PATCH_GROUND.exec(detail)?.groups?.file ?? null : null
 }
 
 export interface BusDecisionWait {

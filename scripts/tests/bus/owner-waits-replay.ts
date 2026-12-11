@@ -69,9 +69,15 @@ export function recordedWaits(file = OWNER_WAITS_FIXTURE): RecordedWait[] {
     .map(recordedWaitOf)
 }
 
-export function opensOwnerWait(event: { type: string }): boolean {
-  return event.type === OWNER_WAIT_OPENED || event.type === CARD_WAITING
+function leftToTheWindow(data: Record<string, unknown> | null | undefined): boolean {
+  return typeof data?.decision === 'string' && data.decision !== ''
 }
+
+export type OpensAWait = (event: { type: string, data?: Record<string, unknown> | null }) => boolean
+
+export const opensOwnerWait: OpensAWait = event => event.type === OWNER_WAIT_OPENED || event.type === CARD_WAITING
+
+export const opensAWaitForTheOwner: OpensAWait = event => opensOwnerWait(event) && !leftToTheWindow(event.data)
 
 function emptyCount(): ClassCount {
   return { recorded: 0, open: 0 }
@@ -83,7 +89,7 @@ function tally(count: ClassCount, opened: boolean): void {
     count.open += 1
 }
 
-export function replayOwnerWaits(waits: readonly RecordedWait[], route: OwnerWaitRoute = todaysRoute): OwnerWaitsReplay {
+export function replayOwnerWaits(waits: readonly RecordedWait[], route: OwnerWaitRoute = todaysRoute, opens: OpensAWait = opensOwnerWait): OwnerWaitsReplay {
   const bus = new BusFake()
   const classes = Object.fromEntries(OWNER_WAIT_CLASSES.map(name => [name, emptyCount()])) as Record<OwnerWaitClass, ClassCount>
   const total = emptyCount()
@@ -93,7 +99,7 @@ export function replayOwnerWaits(waits: readonly RecordedWait[], route: OwnerWai
     const before = bus.latest({})?.id ?? 0
     for (const event of route(wait))
       bus.append({ ...event, legacy: false })
-    const opened = bus.events({ since: before }).some(opensOwnerWait)
+    const opened = bus.events({ since: before }).some(opens)
     tally(classes[wait.class], opened)
     tally(total, opened)
     if (wait.mechanical)
