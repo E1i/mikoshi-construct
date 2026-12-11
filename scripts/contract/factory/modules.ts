@@ -434,7 +434,7 @@ const RELEASE_PARTS: readonly DrawnPart[] = [
 
 const UI_PARTS: readonly DrawnPart[] = [
   { id: 'style', owns: within('src/ui', 'theme.ts', 'signal.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'words', owns: within('src/ui', 'expect-lore.ts', 'limit-lore.ts', 'lore.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'words', owns: within('src/ui', 'expect-lore.ts', 'header-lore.ts', 'limit-lore.ts', 'lore.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'console', owns: within('src/ui', 'console.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 

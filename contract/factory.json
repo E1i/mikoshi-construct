@@ -6107,12 +6107,14 @@
         {
           "contract": [
             "src/ui/expect-lore.ts",
+            "src/ui/header-lore.ts",
             "src/ui/limit-lore.ts",
             "src/ui/lore.ts"
           ],
           "id": "words",
           "owns": [
             "src/ui/expect-lore.ts",
+            "src/ui/header-lore.ts",
             "src/ui/limit-lore.ts",
             "src/ui/lore.ts"
           ]
