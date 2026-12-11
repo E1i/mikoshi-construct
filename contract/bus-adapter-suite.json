@@ -37,6 +37,7 @@
   "scripts/tests/supervisor/bus-heal.test.ts",
   "scripts/tests/supervisor/bus-snapshot.test.ts",
   "scripts/tests/supervisor/idle-run-sleeps.test.ts",
+  "scripts/tests/supervisor/in-review-after-witness.test.ts",
   "scripts/tests/supervisor/node-starts-from-built-entry.test.ts",
   "scripts/tests/supervisor/reducer-off-the-slow-tick.test.ts",
   "scripts/tests/supervisor/tick-step-timing.test.ts",
