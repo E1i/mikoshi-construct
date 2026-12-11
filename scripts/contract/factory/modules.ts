@@ -408,6 +408,11 @@ const EVENTS_PARTS: readonly DrawnPart[] = [
   { id: 'catalog', owns: core('events.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const COMMAND_REGISTRY_PARTS: readonly DrawnPart[] = [
+  { id: 'consumer', owns: core('consumer-commands.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'owner', owns: core('owner-commands.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
 const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   atlas: productBelowScripts('atlas'),
   layout: LAYOUT_PARTS,
@@ -439,10 +444,11 @@ const COST_PARTS: readonly DrawnPart[] = [
 ]
 
 const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
-  decisions: DECISIONS_PARTS,
-  release: RELEASE_PARTS,
-  ui: UI_PARTS,
-  cost: COST_PARTS,
+  'decisions': DECISIONS_PARTS,
+  'release': RELEASE_PARTS,
+  'ui': UI_PARTS,
+  'command-registry': COMMAND_REGISTRY_PARTS,
+  'cost': COST_PARTS,
 }
 
 const BOARD_PARTS: readonly DrawnPart[] = [

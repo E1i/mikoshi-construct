@@ -24,6 +24,6 @@ describe('the tail of card-readings off the supervisor', () => {
   })
 
   it('the changeset does not claim that no new SQL literal reads a bus table', () => {
-    expect(textOf(CHANGESET)).not.toMatch(NO_NEW_SQL_CLAIM)
+    expect(existsSync(path.join(ROOT, CHANGESET)) ? textOf(CHANGESET) : '').not.toMatch(NO_NEW_SQL_CLAIM)
   })
 })

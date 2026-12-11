@@ -5184,6 +5184,26 @@
           ]
         }
       ],
+      "command-registry": [
+        {
+          "contract": [
+            "scripts/core/consumer-commands.ts"
+          ],
+          "id": "consumer",
+          "owns": [
+            "scripts/core/consumer-commands.ts"
+          ]
+        },
+        {
+          "contract": [
+            "scripts/core/owner-commands.ts"
+          ],
+          "id": "owner",
+          "owns": [
+            "scripts/core/owner-commands.ts"
+          ]
+        }
+      ],
       "cost": [
         {
           "contract": [
