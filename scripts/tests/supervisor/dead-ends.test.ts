@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { RouteNode } from '../../supervisor/route-table.js'
 import type { GitHub } from '../../window/requests/reach.js'
 import type { RequestTools } from '../../window/requests/request.js'
 import type { RequestOutcome } from '../../window/window-requests.js'
@@ -13,7 +14,7 @@ import { reduce } from '../../core/reducer.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { busProjections, deadEndEvents, deadEndParts, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
-import { ANSWERED_ADMISSION, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
+import { ANSWERED_ADMISSION, brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -34,16 +35,17 @@ interface DeadEndShape {
   events: readonly FixtureEvent[]
   named: string
   selectedBy?: string
+  routed?: RouteNode
 }
 
 const DEAD_END_SHAPES: Record<string, DeadEndShape> = {
-  'red CI with no move': { card: 1975, state: 'in_review', events: [{ type: PR_OBSERVED, payload: { ci: 'red', head: HEAD } }], named: 'in_review' },
-  'takeover hold': { card: 1999, state: 'in_review', events: [{ type: CARD_HELD, payload: { takeover: 1, reason: 'window takeover' } }], named: 'in_review' },
+  'red CI with no move': { card: 1975, state: 'in_review', events: [{ type: PR_OBSERVED, payload: { ci: 'red', head: HEAD } }], named: 'in_review', routed: 'review' },
+  'takeover hold': { card: 1999, state: 'in_review', events: [{ type: CARD_HELD, payload: { takeover: 1, reason: 'window takeover' } }], named: 'in_review', routed: 'review' },
   'owner refusal with no route': { card: 2007, state: 'stopped', events: [{ type: CARD_STOPPED, payload: { reason: QUESTION_OWNER } }, { type: OWNER_WAIT_OPENED, payload: { id: 'Q2007', need: 'decision', text: 'go on?' } }, { type: OWNER_WAIT_CLOSED, payload: { id: 'Q2007', answer: 'no', request: 1 } }], named: `stopped (${QUESTION_OWNER})` },
   'owner stop missing answer sessions': { card: 1989, state: 'stopped', events: [{ type: CARD_STOPPED, payload: { reason: QUESTION_OWNER } }], named: `stopped (${QUESTION_OWNER})` },
-  'review never queued after a red witness': { card: 2010, state: 'in_review', events: [{ type: WITNESS_RECORDED, payload: { verdict: 'red', head: HEAD } }], named: 'in_review' },
-  'held stop on a generated twin': { card: 2004, state: 'stopped', events: [{ type: CARD_STOPPED, payload: { reason: 'conflict', paths: ['contract/module-files.json'] } }], named: 'stopped (conflict)' },
-  'ghost session': { card: 2020, state: 'running', events: [{ type: CARD_STARTED, payload: { session: 'ghost-session' } }], named: 'running', selectedBy: 'supervisor' },
+  'review never queued after a red witness': { card: 2010, state: 'in_review', events: [{ type: WITNESS_RECORDED, payload: { verdict: 'red', head: HEAD } }], named: 'in_review', routed: 'review' },
+  'held stop on a generated twin': { card: 2004, state: 'stopped', events: [{ type: CARD_STOPPED, payload: { reason: 'conflict', paths: ['contract/module-files.json'] } }], named: 'stopped (conflict)', routed: 'answer' },
+  'ghost session': { card: 2020, state: 'running', events: [{ type: CARD_STARTED, payload: { session: 'ghost-session' } }], named: 'running', selectedBy: 'supervisor', routed: 'launch' },
 }
 
 const buses: DatabaseSync[] = []
@@ -84,7 +86,7 @@ function detector(db: DatabaseSync, at: Date = PAST_THE_ROUND): DeadEnds {
 }
 
 describe('a fixture card in each dead-end shape raises the dead-end alarm', () => {
-  it.each(Object.entries(DEAD_END_SHAPES))('%s raises board.alarm "dead end: …" and one owner wait naming the state', (_, shape) => {
+  it.each(Object.entries(DEAD_END_SHAPES))('%s raises board.alarm "dead end: …", and an owner wait naming the state only where the route table sends it to the owner', (_, shape) => {
     const db = bus()
     placed(db, shape)
     const lines = detector(db).step()
@@ -95,6 +97,11 @@ describe('a fixture card in each dead-end shape raises the dead-end alarm', () =
     expect(alarm).toContain(`last event ${shape.events.at(-1)!.type}`)
     expect(alarm).toContain(shape.selectedBy === undefined ? `no node's queue candidates select #${shape.card} as a ${shape.named} card` : `the candidates of ${shape.selectedBy} select #${shape.card} as a ${shape.named} card, and none of them holds a live or queued task for it`)
     const waits = waitsOf(db, shape.card)
+    if (shape.routed !== undefined) {
+      expect(waits).toEqual([])
+      expect(lines[0]).toContain(brokenRouteLine(shape.routed))
+      return
+    }
     expect(waits).toHaveLength(1)
     expect(waits[0]).toContain(`dead end in state ${shape.named}`)
   })
@@ -230,17 +237,19 @@ describe('a stopped card the window holds, or one already raised, gets no new ow
     placed(db, FAULT_STOP)
     holdEvent(db, FAULT_STOP.card, CARD_HELD, 'hold', { reason: 'waits for #2177', request: 1 })
     holdEvent(db, FAULT_STOP.card, CARD_RELEASED, 'release', { request: 2 })
-    expect(detector(db).step()).toHaveLength(1)
-    expect(waitsOf(db, FAULT_STOP.card)).toHaveLength(1)
+    const lines = detector(db).step()
+    expect(lines).toHaveLength(1)
+    expect(lines[0]).toContain(brokenRouteLine('answer'))
+    expect(waitsOf(db, FAULT_STOP.card)).toEqual([])
     expect(alarmsOf(db, FAULT_STOP.card)[0]).toContain(`last event ${CARD_RELEASED}`)
   })
 
-  it('a stopped fault card with an open dead-end wait gets no new wait over several round times', () => {
+  it('a stopped card the route table sends to the answer node raises one alarm and no owner wait over several round times', () => {
     const db = bus()
     placed(db, FAULT_STOP)
     reduced(db)
     expect(ticksPastTheRound(db, 5)).toHaveLength(1)
-    expect(waitsOf(db, FAULT_STOP.card)).toHaveLength(1)
+    expect(waitsOf(db, FAULT_STOP.card)).toEqual([])
     expect(alarmsOf(db, FAULT_STOP.card)).toHaveLength(1)
   })
 
@@ -439,6 +448,6 @@ describe('a card with a live or queued task, an owner wait or a merge raises no 
     expect(ends.step()).toEqual([])
     expect(detector(db, new Date(PAST_THE_ROUND.getTime() + 3_600_000)).step()).toEqual([])
     expect(alarmsOf(db, shape.card)).toHaveLength(1)
-    expect(waitsOf(db, shape.card)).toHaveLength(1)
+    expect(waitsOf(db, shape.card)).toEqual([])
   })
 })

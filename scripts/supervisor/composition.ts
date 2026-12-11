@@ -614,6 +614,7 @@ export function nodeCandidates(sources: readonly NamedQueueSource[] = namedQueue
   return [
     ...sources.map(named => ({ node: named.node, selects: sourceSelects(named.source) })),
     { node: 'review', selects: (db, ts) => reviewCandidates(db, ts, rules).map(task => task.cardId) },
+    { node: 'merge', selects: (db, ts) => mergeCandidates(db, ts, rules).map(task => task.cardId) },
     { node: 'close', selects: (db, ts) => closeCandidates(db, ts, rules).map(task => task.cardId) },
     { node: 'supervisor', selects: db => unendedStarts(db).map(start => start.card_id) },
     { node: OWNER, selects: db => [...openOwnerWaitCards(db), ...cardsDeferredByTheOwner(db)] },

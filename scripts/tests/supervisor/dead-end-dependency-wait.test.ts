@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
 import { deadEndEvents, deadEndParts, openComposedBus } from '../../supervisor/composition.js'
-import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
+import { brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 
 const LAST_EVENT_AT = '2026-11-26T08:00:00.000Z'
 const ROUND_MS = UNMEASURED_ROUND_MINUTES * 60_000
@@ -45,7 +45,7 @@ function blindDetector(db: DatabaseSync, at: Date): DeadEnds {
 }
 
 describe('deadEnds reads the same lift conditions as the sweep', () => {
-  it('a card waiting on an unmerged dependency or a hold-until is no dead end and a re-raised dead end on the same card is one wait', () => {
+  it('a card waiting on an unmerged dependency or a hold-until is no dead end, and a re-raised dead end the route table sends to the answer node asks the owner nothing', () => {
     const waiting = bus()
     stoppedCard(waiting, [DEPENDENCY])
     expect(new DeadEnds(waiting, () => PAST_THE_ROUND, deadEndParts(waiting)).step()).toEqual([])
@@ -73,8 +73,7 @@ describe('deadEnds reads the same lift conditions as the sweep', () => {
     const again = blindDetector(raised, new Date(PAST_THE_ROUND.getTime() + 2 * ROUND_MS)).step()
 
     expect(count(raised, BOARD_ALARM)).toBe(2)
-    expect(count(raised, OWNER_WAIT_OPENED)).toBe(1)
-    const waitOf = (lines: string[]): string | undefined => /owner wait (Q\d+)$/.exec(lines[0] ?? '')?.[1]
-    expect(waitOf(again)).toBe(waitOf(first))
+    expect(count(raised, OWNER_WAIT_OPENED)).toBe(0)
+    expect([...first, ...again].every(line => line.endsWith(brokenRouteLine('answer')))).toBe(true)
   })
 })

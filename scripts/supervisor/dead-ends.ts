@@ -3,6 +3,7 @@ import type { HoldBus } from '../core/card-hold.js'
 import type { CardReads } from '../core/card-reads.js'
 import type { OwnerWaitAsk, WaitLift, WaitLiftKind } from '../core/db.js'
 import type { Shape } from './expected-time.js'
+import type { CardDecision, RouteNode } from './route-table.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { busCardReads, OWNER_WAITS, readLastReduced } from '../core/bus-readings.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
@@ -17,6 +18,10 @@ import * as tasks from '../core/tasks-query.js'
 import { cardDecisionCommand } from '../policy/shards.js'
 import { expectedMinutes, RoundMeasures } from './expected-time.js'
 import { requeuableKeyOf } from './requeuable-key.js'
+import { routedAwayFromTheOwner, routeEventOf } from './route-table.js'
+
+const OWNER_DECISION = 'owner'
+const AUTO_DECISION = 'auto'
 
 export const DEAD_END = 'dead_end'
 export const DEAD_END_ACTOR = 'worker:supervisor:dead-ends'
@@ -106,6 +111,10 @@ export function deadEndWaitText(end: DeadEnd): string {
   return `card #${end.card} is at a dead end in state ${stateNamed(end)}: ${end.reason}. Give it its route with an owner move, or decide which node moves a ${stateNamed(end)} card`
 }
 
+export function brokenRouteLine(node: RouteNode): string {
+  return `; the route table sends it to ${node}, so the alarm names a broken route of ${node} and asks the owner nothing`
+}
+
 export function deadEndWaitAsk(card: number, pr: number | null, text: string): OwnerWaitAsk {
   return { need: 'decision', text, command: cardDecisionCommand(card), card, ...(pr === null ? {} : { pr }) }
 }
@@ -156,9 +165,19 @@ export class DeadEnds {
       const raised = appendEvent(this.db, { ts, type: BOARD_ALARM, actor: DEAD_END_ACTOR, cardId: end.card, pr: end.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END}:${end.card}:${end.lastEvent.id}`, payload, legacy: false })
       if (!raised)
         return []
-      const wait = this.ownerWaitOf(end, ts)
-      return [`${BOARD_ALARM} #${end.card} ${end.reason}${wait === null ? '' : `; owner wait ${wait}`}`]
+      const routed = this.routedNodeOf(end)
+      const wait = routed === null ? this.ownerWaitOf(end, ts) : null
+      return [`${BOARD_ALARM} #${end.card} ${end.reason}${routed === null ? '' : brokenRouteLine(routed)}${wait === null ? '' : `; owner wait ${wait}`}`]
     }))]
+  }
+
+  private routedNodeOf(end: DeadEnd): RouteNode | null {
+    return routedAwayFromTheOwner(end.state, routeEventOf(end), this.decisionOf(end.card))
+  }
+
+  private decisionOf(card: number): CardDecision {
+    const admitted = ofCard(this.db, card, { types: [CARD_ADMITTED], newestFirst: true, limit: 1 })[0]
+    return admitted?.data?.decision === OWNER_DECISION ? OWNER_DECISION : AUTO_DECISION
   }
 
   private requeuableKeyOf(end: DeadEnd): string | null {

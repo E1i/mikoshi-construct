@@ -20,9 +20,9 @@ import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings,
 import { bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
+import { appendEvent } from '../../core/db.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
 import { prOf } from '../../core/identifiers.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
@@ -31,7 +31,6 @@ import { objectOrEmpty } from '../../core/stored.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
-import { cardDecisionCommand } from '../../policy/shards.js'
 import { ANY, BusRead } from '../../ports/bus-read.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
@@ -374,15 +373,13 @@ export function droppedDependencyWaitText(cardId: number, dropped: number): stri
   return `card #${cardId} depends on #${dropped}, which is dropped, so #${cardId} can never launch and every lane chain leaves it: amend its depends to the card that replaces #${dropped}, or drop #${cardId}`
 }
 
+export const DEPENDENCY_DROPPED = 'dependency_dropped'
+
 export function waitOnDroppedDependencies(db: DatabaseSync, queued: readonly CardLife[], stamp: LaunchCatch['stamp']): void {
   const dropped = droppedCards(db)
   for (const life of queued) {
-    const asked = new Set(new BusRead(db).where({ card: life.cardId }).slice(OWNER_WAIT_OPENED, ['text']).map(opened => opened.fields.text))
-    for (const parent of life.depends.filter(each => dropped.has(each))) {
-      const text = droppedDependencyWaitText(life.cardId, parent)
-      if (!asked.has(text))
-        openOwnerWait(db, stamp.ts, stamp.actor, { need: 'decision', text, command: cardDecisionCommand(life.cardId), card: life.cardId, lift: { on: ['amend', 'decision'] } })
-    }
+    for (const parent of life.depends.filter(each => dropped.has(each)))
+      appendEvent(db, { ts: stamp.ts, type: BOARD_ALARM, actor: stamp.actor, cardId: life.cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${DEPENDENCY_DROPPED}:${life.cardId}:${parent}`, payload: { reason: DEPENDENCY_DROPPED, detail: droppedDependencyWaitText(life.cardId, parent) }, legacy: false })
   }
 }
 
