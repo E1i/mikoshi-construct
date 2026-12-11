@@ -45,7 +45,7 @@ import { NO_REQUEST_BUS, RequestContext } from '../../window/requests/context.js
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
 import { HOLDS_READ_ONLY, holdsReadBy, productionDeps, STALL_MS } from '../../window/watch.js'
 import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
-import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, REQUEST_RULE, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
+import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
@@ -467,17 +467,15 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     expect(made.requests().run()[0]).toMatchObject({ kind: 'done', request, detail: 'card.planned p-reopened #901' })
   })
 
-  it('a request of an unknown kind is refused and becomes an owner question', () => {
+  it('a request of an unknown kind is refused loudly with its name and opens no owner question', () => {
     const made = room()
     const lines: string[] = []
     expect(runRequest(['merge.now', '--pr', String(PR)], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(0)
     const request = Number(/window\.request (\d+)/.exec(lines[0]!)![1])
 
-    expect(made.requests().run()).toEqual([{ kind: 'owner', request, detail: `the window asked for "merge.now", not one of ${REQUEST_KINDS.join(', ')}; refused, the owner decides` }])
+    expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `unknown request kind "merge.now": the bus runs only ${REQUEST_KINDS.join(', ')}; refused, nothing moved` }])
     expect(answerOf(made, request).type).toBe(REQUEST_REFUSED)
-    const inbox = ownerInbox(made.bench.db)
-    expect(inbox).toHaveLength(1)
-    expect(JSON.parse(inbox[0]!.payload)).toMatchObject({ kind: 'authority', rule: REQUEST_RULE })
+    expect(ownerInbox(made.bench.db)).toEqual([])
     expect(made.cut).toEqual([])
     expect(made.requests().run()).toEqual([])
   })

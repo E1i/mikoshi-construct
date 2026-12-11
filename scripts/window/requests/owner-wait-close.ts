@@ -1,6 +1,8 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed } from './request.js'
 import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
+import { execute as amend } from './amend.js'
+import { launchRefusalOfState, ownerLaunch } from './owner-launch.js'
 import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, appendEvent, ASKED_SEPARATOR, BOARD_ALARM, cardBodyShaOfCard, closeOwnerWait, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, inTransaction, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerAnswerOnADowngrade, ownerWordAwaited, QUEUE_ACTOR, queueTask, queueTaskWithin, reviewInputOf, SHARD_DECIDED, stopKindOf } from './reach.js'
 import { flagsOf, liveTaskOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
 
@@ -17,9 +19,10 @@ const PR_NO_LONGER_REWORKED: ReadonlySet<string | null> = new Set(['merged', 'cl
 const OPEN_PR = 'open'
 const DEAD_END_ALARM = 'dead_end'
 
-type OwnerAction = 'merge' | 'review' | 'answer' | 'launch' | 'none'
+type OwnerAction = 'merge' | 'review' | 'answer' | 'launch' | 'widen' | 'none'
 
-const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch']])
+const ACTION_WORDS: ReadonlyMap<string, OwnerAction> = new Map([['merge', 'merge'], ['review', 'review'], ['answer', 'answer'], ['continue', 'answer'], ['launch', 'launch'], ['widen', 'widen']])
+const DECISION_NEED = 'decision'
 const LEADING_WORD = /^\P{L}*(\p{L}+)/u
 
 function ownerActionOf(answer: string): OwnerAction {
@@ -178,20 +181,53 @@ function reviewMove(context: RequestContext, at: Answered): Move {
   }
 }
 
-function launchMove(context: RequestContext, at: Answered): Move {
-  const generation = `owner-${at.request}`
+function launchMove(context: RequestContext, at: Answered): Move | Binding {
+  const unfit = launchRefusalOfState(at.cardId, context.heldCard(at.cardId)?.state ?? null)
+  if (unfit !== null)
+    return { line: unfit, decision: null }
   return {
     within: () => {
-      const session = context.openSessionOf(at.cardId)
-      if (session !== null)
-        return `card #${at.cardId} runs the session started at event ${session}, so no launch task is queued`
-      if (liveTaskOf(context.db, at.cardId)?.queue === 'launch')
-        return `card #${at.cardId} has a launch task queued already`
-      const queued = queueTaskWithin(context.db, context.now(), { queue: 'launch', cardId: at.cardId, generation })
-      return `${queued ? 'queued' : 'already queued'} the launch task launch:${at.cardId}:${generation}`
+      const launched = ownerLaunch(context, at.request, at.cardId, context.now())
+      return launched.done ? launched.why : `no launch task is queued: ${launched.why}`
     },
     after: NOTHING_AFTER,
   }
+}
+
+const NAMED_PATH = /(?:^|[\s,;:(])((?:\.?[\w@-]+\/)+[\w.*@-]+)/g
+
+function pathsNamedIn(words: string): string[] {
+  return [...new Set([...words.matchAll(NAMED_PATH)].map(match => match[1]!))]
+}
+
+function stopPathsOf(stop: string | null): string[] {
+  const paths = stop === null ? undefined : (JSON.parse(stop) as { paths?: unknown }).paths
+  return Array.isArray(paths) ? paths.filter((each): each is string => typeof each === 'string') : []
+}
+
+interface Widened {
+  paths: string[]
+  amended: Executed
+}
+
+function widened(context: RequestContext, at: Answered, stop: string | null): Widened | string {
+  const named = pathsNamedIn(at.answer)
+  const paths = named.length > 0 ? named : stopPathsOf(stop)
+  if (paths.length === 0)
+    return `the widen names no path, and card #${at.cardId} has no stop naming one`
+  const amended = amend(context, at.request, { card: at.cardId, touches: paths.map(each => `+${each}`).join(','), owner_words: at.answer, auto_confirm: true })
+  return amended.done ? { paths, amended } : `the widen of ${paths.join(', ')} is not written: ${amended.why}`
+}
+
+function widenOnOwnerWord(context: RequestContext, at: Answered, word: { file: string, release: () => boolean }): Executed {
+  const stop = context.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(at.cardId) as { id: number, payload: string } | undefined
+  const result = widened(context, at, stop?.payload ?? null)
+  if (typeof result === 'string')
+    return { done: false, why: `${at.id} stays open: ${result}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` }
+  const closedByTheAmend = at.wait.need === DECISION_NEED
+  const shut = closedByTheAmend || inTransaction(context.db, () => closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, at.id, at.answer, at.request))
+  const closing = closedByTheAmend ? `the amend's admission closes ${at.id}` : shut ? `closed ${at.id}` : `${at.id} was closed already`
+  return { done: true, why: `widened the touches of card #${at.cardId} by ${result.paths.join(', ')} with the owner's words on ${word.file}: ${result.amended.why}; ${closing}` }
 }
 
 function moveOf(context: RequestContext, at: Answered): Move | Binding {
@@ -234,7 +270,10 @@ function closeWaitOnOwnerWord(context: RequestContext, request: number, id: stri
     return { done: false, why: `${OWNER_WORD_NOT_FOUND}: ${ownerWordAwaited(id)}` }
   const answer = word.words
   const left = (why: string): Executed => ({ done: false, why: `${why}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` })
-  const move = wait.card_id === null ? CLOSE_ONLY : moveOf(context, { id, request, cardId: wait.card_id, wait, stop, answer, asked: downgradeAskedBy(context, id, wait.card_id) })
+  const at = wait.card_id === null ? null : { id, request, cardId: wait.card_id, wait, stop, answer, asked: downgradeAskedBy(context, id, wait.card_id) }
+  if (at !== null && at.asked === null && ownerActionOf(answer) === 'widen')
+    return widenOnOwnerWord(context, at, word)
+  const move = at === null ? CLOSE_ONLY : moveOf(context, at)
   if (!('within' in move))
     return left(`${id} stays open: ${move.line}`)
   const outcome = closedWith(context, request, id, answer, move)

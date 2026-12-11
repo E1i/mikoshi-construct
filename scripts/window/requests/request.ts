@@ -68,6 +68,10 @@ export function isRequestKind(kind: unknown): kind is RequestKind {
   return typeof kind === 'string' && (REQUEST_KINDS as readonly string[]).includes(kind)
 }
 
+export function unknownRequestKind(kind: unknown): string {
+  return `unknown request kind ${JSON.stringify(kind ?? null)}: the bus runs only ${REQUEST_KINDS.join(', ')}; refused, nothing moved`
+}
+
 export function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 }

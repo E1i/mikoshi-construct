@@ -722,6 +722,7 @@ export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftPart
     pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths.join('\n')),
     taskAfterALiftedStop: stop => taskAfterALiftedStop(db, stop),
     holds: cardBusOfTheBus(db),
+    liveShards: () => activeWindowShards(db, clock()),
   }
 }
 

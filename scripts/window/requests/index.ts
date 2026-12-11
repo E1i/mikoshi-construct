@@ -22,6 +22,7 @@ import { execute as plan } from './plan.js'
 import { execute as prBody } from './pr-body.js'
 import { execute as release } from './release.js'
 import { execute as reopenPr } from './reopen-pr.js'
+import { unknownRequestKind } from './request.js'
 import { execute as requeue } from './requeue.js'
 import { execute as takeover } from './takeover.js'
 import { execute as treeCut } from './tree-cut.js'
@@ -61,5 +62,6 @@ export function requestFileOf(kind: RequestKind): string {
 }
 
 export function dispatchRequest(context: RequestContext, kind: RequestKind, request: number, payload: RequestPayload): Executed {
-  return REQUEST_EXECUTORS[kind](context, request, payload)
+  const executor = Object.hasOwn(REQUEST_EXECUTORS, kind) ? REQUEST_EXECUTORS[kind] : undefined
+  return executor === undefined ? { done: false, why: unknownRequestKind(kind) } : executor(context, request, payload)
 }

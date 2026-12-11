@@ -80,7 +80,7 @@ describe('the supervisor tick warns before a window shard ends and turns its exp
     expect(bus.expiries).toEqual(['6da9c1c0'])
     expect(bus.waits).toHaveLength(1)
     expect(bus.waits[0]?.command).toBe(RENEWAL)
-    expect(bus.waits[0]?.text).toContain('6da9c1c0 expired')
+    expect(bus.waits[0]?.text).toContain('6da9c1c0 (scope merge+decisions) expired')
     expect(lines).toHaveLength(1)
   })
 

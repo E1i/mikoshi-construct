@@ -12,12 +12,19 @@ export interface OwnerMoveAsked {
   ts: string
 }
 
-export function ownerMoveExecutor(kind: OwnerMoveRequest, moved: (asked: OwnerMoveAsked) => Executed): RequestExecutor {
+export type CardStateFit = (context: RequestContext, cardId: number) => string | null
+
+const FITS_ANY_STATE: CardStateFit = () => null
+
+export function ownerMoveExecutor(kind: OwnerMoveRequest, moved: (asked: OwnerMoveAsked) => Executed, fits: CardStateFit = FITS_ANY_STATE): RequestExecutor {
   return (context, request, payload) => {
     const [move, cardId, taskKey] = [ownerMoveOf(kind), cardIdOf(payload.card), text(payload.task_key)]
     const target = move === 'requeue' ? taskKey : cardId
     if (target === null)
       return { done: false, why: `${kind} names no ${move === 'requeue' ? 'task' : 'card'}` }
+    const unfit = cardId === null ? null : fits(context, cardId)
+    if (unfit !== null)
+      return { done: false, why: `${kind} refused at the request: ${unfit}` }
     const command = ownerMoveCommand(move, target)
     const word = consumeOwnerWord(context.ownerChannel, command, context.clock())
     if (word === null)
