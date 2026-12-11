@@ -120,6 +120,7 @@
     "scripts/cli/board-page.ts",
     "scripts/cli/board-page/bench.ts",
     "scripts/cli/board-page/bus-panel.ts",
+    "scripts/cli/board-page/bus-picker.ts",
     "scripts/cli/board-page/config-tree.ts",
     "scripts/cli/board-page/daemon-catalog.ts",
     "scripts/cli/board-page/ledger.ts",

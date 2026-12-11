@@ -2371,7 +2371,7 @@
           "scripts/ci/prepush.ts",
           "scripts/cli/board-page.ts",
           "scripts/cli/board-page/bench.ts",
-          "scripts/cli/board-page/sections.ts",
+          "scripts/cli/board-page/bus-picker.ts",
           "scripts/cli/card.ts",
           "scripts/cli/check-catalog.ts",
           "scripts/cli/check-matrix.ts",
@@ -6778,6 +6778,7 @@
       "src/commands/board/server.ts": {
         "constants": [
           "BOARD_FILE",
+          "REPO_PARAMETER",
           "SHELL_PATH",
           "TERMINAL_PROTOCOL",
           "TOKEN_PARAMETER",
@@ -8505,6 +8506,6 @@
         }
       }
     },
-    "portsVersion": 8
+    "portsVersion": 9
   }
 }
