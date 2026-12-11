@@ -3,7 +3,11 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { CLOSED_WAIT, eventsWhere, OPEN_WAIT, OWNER_WAITS } from '../../scripts/core/bus-readings.js'
+import { busGlanceOf } from '../../scripts/core/card-reads.js'
+import { closeOwnerWait, openOwnerWait } from '../../scripts/core/db.js'
+import { cardReadsOfTheBus, openComposedBus } from '../../scripts/supervisor/composition.js'
 import { boardJson, glanceBus, printBoard, printLiveBoard, readBoard, runLiveBoard, showLiveBoard } from '../../src/commands/board/index.js'
 import { BROWSER_OPENERS, browserFor, KEPT_BOARD_VARIABLE, openBrowser } from '../../src/commands/board/opener.js'
 import { createUi } from '../../src/ui/console.js'
@@ -173,28 +177,43 @@ describe('construct board with no flag opens the live board in the browser', () 
   })
 })
 
-describe('a glance at another bus reads its newest event and its open owner waits', () => {
+describe('a glance at another bus reads its newest event and its open owner waits in one counting read', () => {
   const DB = {} as BusDb
   const opened: ReadOnlyBus = (_busPath, read) => read(DB)
+  const buses: BusDb[] = []
 
-  it('reads the newest event time and counts the open owner waits', () => {
-    const asked: string[] = []
-    expect(glanceBus('/bus.db', opened, { newestAt: (db) => {
-      asked.push(db === DB ? 'newest' : 'other')
-      return at(0)
-    }, openWaits: () => {
-      asked.push('waits')
-      return 2
-    } })).toEqual({ lastAtMs: NOW.getTime(), waits: 2 })
-    expect(asked).toEqual(['newest', 'waits'])
+  afterEach(() => {
+    buses.splice(0).forEach(db => db.close())
   })
 
-  it('reads an empty or unreadable bus as not live, with no waits, and counts nothing on an empty one', () => {
-    let counted = 0
-    expect(glanceBus('/bus.db', opened, { newestAt: () => null, openWaits: () => ++counted })).toEqual({ lastAtMs: null, waits: 0 })
-    expect(counted).toBe(0)
+  it('makes one read of the bus and takes the newest event time and the open owner-wait count from it', () => {
+    const asked: unknown[] = []
+    expect(glanceBus('/bus.db', opened, (db: BusDb) => {
+      asked.push(db)
+      return { newest: at(0), waits: 2 }
+    })).toEqual({ lastAtMs: NOW.getTime(), waits: 2 })
+    expect(asked).toEqual([DB])
+  })
+
+  it('reads an empty or unreadable bus as not live, with no waits', () => {
+    expect(glanceBus('/bus.db', opened, () => ({ newest: null, waits: 3 }))).toEqual({ lastAtMs: null, waits: 0 })
     expect(glanceBus('/bus.db', () => {
       throw new Error('no such table: owner_waits')
     })).toEqual({ lastAtMs: null, waits: 0 })
+  })
+
+  it('counts open the waits the full board read lists: stored open, less the ones an event closed', () => {
+    const db = openComposedBus(':memory:')
+    buses.push(db)
+    const ask = (text: string): string => openOwnerWait(db, at(0), 'policy', { need: 'command', text, command: `pnpm ${text}` })
+    const waits = [ask('first'), ask('second'), ask('third')]
+    const [, closedByEvent, closedInTable] = waits
+    closeOwnerWait(db, at(1), 'owner', closedByEvent!, 'done', 1)
+    closeOwnerWait(db, at(2), 'owner', closedInTable!, 'done', 2)
+    const stored = db.prepare(`INSERT INTO ${OWNER_WAITS} (id, need, text, state, opened_at, event_id) VALUES (?, 'command', ?, ?, ?, 1)`)
+    waits.forEach(id => stored.run(id!, id!, id === closedInTable ? CLOSED_WAIT : OPEN_WAIT, at(0)))
+    const glanced = busGlanceOf(db, eventsWhere)
+    expect(glanced.waits).toBe(cardReadsOfTheBus(db).openOwnerWaits().length)
+    expect(glanced).toEqual({ newest: at(2), waits: 1 })
   })
 })

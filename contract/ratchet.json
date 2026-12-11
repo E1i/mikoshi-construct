@@ -1,7 +1,7 @@
 {
   "gate:bus": 610,
   "lines-scope:non-test-code-in-scripts-and-src": 1,
-  "lines:scripts/cli/board-page.ts": 1186,
+  "lines:scripts/cli/board-page.ts": 1180,
   "lines:scripts/supervisor/supervisor.ts": 989,
   "lines:src/ui/lore.ts": 1316,
   "overlaps:answer-duties": 0,

@@ -414,7 +414,7 @@ describe('construct board with no flag serves the live board, and «+» on it op
   it('the server started against a bus home serves the tokened board page the bus wrote', async () => {
     const { root, owner } = freshRoot()
     const busPath = path.join(root, BUS_FILE)
-    expect(BOARD_SOURCE).toContain(`import { BOARD_FILE, boardDirectoryOf } from '../../src/commands/board/server.js'`)
+    expect(BOARD_SOURCE).toContain(`import { BOARD_FILE, boardDirectoryOf, REPO_PARAMETER } from '../../src/commands/board/server.js'`)
     expect(BOARD_SOURCE).toContain('path.join(directory, BOARD_FILE)')
     expect(READER_SOURCE).not.toMatch(/busDirOf|'board\.html'/)
     expect(SERVER_SOURCE).toContain('boardDirectory: boardDirectoryOf(busPathOfId(')

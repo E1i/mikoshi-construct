@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
+import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
 
 export interface CardWithItsLine {
   id: number
@@ -552,6 +552,19 @@ export function cardReadsOf<Need extends string = string>(db: DatabaseSync, even
     admittedBodyOf: cardId => admittedBodyOf(db, cardId),
     dependentsInStateOf: (cardId, state) => dependentsInStateOf(db, cardId, state),
   }
+}
+
+export interface BusGlanceRow {
+  newest: string | null
+  waits: number
+}
+
+export function busGlanceOf(db: DatabaseSync, eventsWhere: EventsWhere): BusGlanceRow {
+  const newestId = eventsWhere('newest', 'max(newest.id)', 'newest.legacy = 0')
+  const newest = eventsWhere('stamp', 'stamp.ts', `stamp.id = (${newestId})`)
+  const closedByAnEvent = eventsWhere('closed', `json_extract(closed.payload, '$.id')`, `closed.type = '${OWNER_WAIT_CLOSED}' AND closed.legacy = 0 AND json_extract(closed.payload, '$.id') IS NOT NULL`)
+  const row = db.prepare(`SELECT (${newest}) AS newest, (SELECT count(*) FROM ${OWNER_WAITS} WHERE state = '${OPEN_WAIT_STATE}' AND id NOT IN (${closedByAnEvent})) AS waits`).get() as { newest: string | null, waits: number }
+  return { newest: row.newest, waits: Number(row.waits) }
 }
 
 export function aDowngradeWaitOpenOn(card: string, eventsWhere: EventsWhere): string {

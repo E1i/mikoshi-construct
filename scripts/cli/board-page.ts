@@ -27,9 +27,9 @@ import { CARD_STAGES, latestCardEvents, openTasks } from '../../src/commands/boa
 import { DROPPED, droppedLine, goalOf, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
 import { BOARD_BUS, busFacts, glanceBus } from '../../src/commands/board/index.js'
 import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget } from '../../src/commands/board/screens.js'
-import { BOARD_FILE, boardDirectoryOf } from '../../src/commands/board/server.js'
+import { BOARD_FILE, boardDirectoryOf, REPO_PARAMETER } from '../../src/commands/board/server.js'
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
-import { BANNER, LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
 import { currentVersion } from '../../src/version.js'
 import { cardRunsOf, catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
@@ -56,7 +56,7 @@ import { FRESH_MS, windowGauges } from '../window/board.js'
 import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
 import { busFresh, busPanel, pulseAgeMs } from './board-page/bus-panel.js'
-import { BUS_PICKER_SCRIPT, busChoiceOf, subtitleSlot } from './board-page/bus-picker.js'
+import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
@@ -186,7 +186,12 @@ function positive(value: unknown): number | null {
 }
 
 function positiveEntriesOf(value: unknown): ReadonlyMap<string, number> {
-  return value === null || typeof value !== 'object' ? new Map() : new Map(Object.entries(value).flatMap(([model, size]): [string, number][] => positive(size) === null ? [] : [[model, positive(size)!]]))
+  if (value === null || typeof value !== 'object')
+    return new Map()
+  return new Map(Object.entries(value).flatMap(([model, size]): [string, number][] => {
+    const window = positive(size)
+    return window === null ? [] : [[model, window]]
+  }))
 }
 
 export function readEddiesLimits(file: string = EDDIES_FILE): EddiesLimits {
@@ -522,17 +527,6 @@ function backlogPanel(filters: readonly string[], slots: BoardSlots): string {
   ].join('\n')
 }
 
-function headerPanel(version: string, slots: BoardSlots): string {
-  return [
-    '<header class="panel bevel">',
-    `<div class="banner-wrap"><pre class="banner" aria-label="MIKOSHI">${escaped(BANNER.replace(/^\n/, ''))}</pre><p class="subtitle" id="${SLOT_PREFIX}subtitle">${slots.subtitle === '' ? escaped(LORE.subtitle(version)) : slots.subtitle}</p></div>`,
-    `<div class="head-side"><p class="board-title">construct <span>board</span></p><p class="kv" id="${SLOT_PREFIX}kv">${slots.kv}</p></div>`,
-    `<div class="goal" id="${SLOT_PREFIX}goal">${slots.goal}</div>`,
-    '</header>',
-    `<div class="waits" id="${SLOT_PREFIX}waits">${slots.waits}</div>`,
-  ].join('\n')
-}
-
 function headerReadings(page: BoardPage): string {
   const { facts } = page
   return [
@@ -771,7 +765,7 @@ export const VIEW_KEY = 'construct-board:view'
 
 const PAGE_SCRIPT = path.join(import.meta.dirname, 'board-page', 'script.js')
 const SCRIPT_NAMES_GLOBAL = 'window.BOARD_NAMES'
-const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
+const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, repoParameter: REPO_PARAMETER, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
 const SCRIPT = `\n${SCRIPT_NAMES_GLOBAL} = ${JSON.stringify(SCRIPT_NAMES)};\n${readFileSync(PAGE_SCRIPT, 'utf8')}\n${TERMINAL_SCRIPT}\n${BUS_PICKER_SCRIPT}\n`
 
 function dialogParts(page: BoardPage, kept: (card: number) => string | undefined = () => undefined, made = new Map<number, string>()): DialogPart[] {
@@ -957,7 +951,7 @@ export function renderShell(version: string, tickMs: number | null): string {
 function pageHtml(version: string, written: string, tickMs: number | null, slots: BoardSlots, filters: readonly string[], alarmed = false, templates = ''): string {
   return [
     ...pageHead(escaped(written), `<body data-written="${escaped(written)}" data-tick-ms="${tickMs ?? ''}">`, alarmed),
-    headerPanel(version, slots),
+    headerPanel(version, slots, SLOT_PREFIX),
     `<section class="panel bevel" id="${SLOT_PREFIX}services" aria-labelledby="h-services">\n${slots.services}\n</section>`,
     '<div class="split">',
     `<section class="panel bevel" id="${SLOT_PREFIX}flow" aria-labelledby="h-flow">\n${slots.flow}\n</section>`,
@@ -1012,7 +1006,7 @@ function boardPageOf(db: DatabaseSync, busPath: string, now: Date, handoffFile: 
     tickMs,
     snapshot: readSnapshot(snapshotFileOf(path.dirname(busPath))),
     held: ownerHoldsOf(db),
-    buses: busChoiceOf(busPath, now.getTime(), glanceBus),
+    buses: busChoiceOf(busPath, facts.waits.length, now.getTime(), glanceBus),
   }
 }
 

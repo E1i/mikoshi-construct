@@ -224,6 +224,11 @@ export interface MachineBus {
 
 export type BusGlancer = (busPath: string) => BusGlance
 
+export interface CurrentBus {
+  id: string
+  waits: number
+}
+
 export function busIdRefused(home: string, id: string): boolean {
   if (id === HOME_BUS_ID)
     return false
@@ -284,11 +289,13 @@ function busIdsOf(home: string, list: (dir: string) => string[]): string[] {
   return [HOME_BUS_ID, ...ids.sort()].filter(id => existsSync(busPathOfId(home, id)!))
 }
 
-export function machineBuses(home: string, glance: BusGlancer, nowMs: number, current: string | null, list: (dir: string) => string[] = dir => readdirSync(dir)): MachineBus[] {
+export function machineBuses(home: string, glance: BusGlancer, nowMs: number, current: CurrentBus | null, list: (dir: string) => string[] = dir => readdirSync(dir)): MachineBus[] {
   return busIdsOf(home, list).flatMap((id) => {
     const busPath = busPathOfId(home, id)!
+    if (id === current?.id)
+      return [{ id, label: labelOf(home, id), busPath, waits: current.waits }]
     const seen = glance(busPath)
     const live = seen.lastAtMs !== null && nowMs - seen.lastAtMs <= BUS_LIVE_MS
-    return live || id === current ? [{ id, label: labelOf(home, id), busPath, waits: seen.waits }] : []
+    return live ? [{ id, label: labelOf(home, id), busPath, waits: seen.waits }] : []
   })
 }

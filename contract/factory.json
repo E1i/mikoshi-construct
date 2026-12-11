@@ -6719,7 +6719,7 @@
         ],
         "functions": {
           "busFacts": "(db: BusDb, now: Date): BusFacts",
-          "glanceBus": "(busPath: string, read: ReadOnlyBus = readOnlyBus, reads: BusGlanceReads = BUS_GLANCE_READS): BusGlance"
+          "glanceBus": "(busPath: string, read: ReadOnlyBus = readOnlyBus, glance: (db: BusDb) => BusGlanceRow = BUS_GLANCE): BusGlance"
         },
         "reexports": [],
         "types": {}
@@ -7337,13 +7337,14 @@
       },
       "src/ui/lore.ts": {
         "constants": [
-          "BANNER",
-          "BUS_PICKER_MARK",
           "LORE: Lore",
           "PLAIN_LORE: Lore"
         ],
         "functions": {},
-        "reexports": [],
+        "reexports": [
+          "BANNER",
+          "BUS_PICKER_MARK"
+        ],
         "types": {}
       },
       "src/ui/signal.ts": {

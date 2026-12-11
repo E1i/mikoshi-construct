@@ -2,17 +2,12 @@ import type { ExpectLore } from './expect-lore.js'
 import type { LimitLore } from './limit-lore.js'
 import { constructCommand, pnpmCommand } from '../../scripts/core/owner-commands.js'
 import { EXPECT_LORE } from './expect-lore.js'
+import { BUS_PICKER_LORE, BUS_PICKER_MARK } from './header-lore.js'
 import { LIMIT_LORE, PLAIN_LIMIT_LORE } from './limit-lore.js'
 
-const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over'
+export { BANNER, BUS_PICKER_MARK } from './header-lore.js'
 
-export const BANNER = String.raw`
-  ███╗   ███╗██╗██╗  ██╗ ██████╗ ███████╗██╗  ██╗██╗
-  ████╗ ████║██║██║ ██╔╝██╔═══██╗██╔════╝██║  ██║██║
-  ██╔████╔██║██║█████╔╝ ██║   ██║███████╗███████║██║
-  ██║╚██╔╝██║██║██╔═██╗ ██║   ██║╚════██║██╔══██║██║
-  ██║ ╚═╝ ██║██║██║  ██╗╚██████╔╝███████║██║  ██║██║
-  ╚═╝     ╚═╝╚═╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝╚═╝`
+const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over'
 
 export interface Notice {
   what: string
@@ -416,9 +411,6 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardBusPicker: typeof BUS_PICKER_LORE
 }
 
-export const BUS_PICKER_MARK = '[v]'
-const BUS_PICKER_LORE = { title: 'switch the bus this tab shows', row: (label: string, waits: number, current: boolean) => `${current ? '●' : '○'} ${label} · ${waits} ${waits === 1 ? 'owner wait' : 'owner waits'}`, folderUnknown: (label: string) => `the folder of ${label} is not known here · the terminal opens in the folder it opened in before · run ${constructCommand('board')} in that repository once to record it` }
-
 function policyEntries(added: { dir: string, allowed: string[] }[]): string {
   return added.map(entry => `${entry.dir} (may import ${entry.allowed.length === 0 ? 'nothing' : entry.allowed.join(', ')})`).join(', ')
 }
@@ -786,8 +778,16 @@ export const LORE: Lore = {
   attachRefusedRequiredCheck: { what: 'BREACH FAILED // CHECK UNRESOLVED: no CI job with a fixed check name runs this gate (none runs it, or it is a matrix, an expression or a reusable workflow)', why: 'The bus waits for a check run named after the job; a name that only exists once the workflow has expanded, or a job that was not found, cannot be read from the file.', next: 'Name the CI job with --required-check "<name>", or attach without a gate with --harness none. Nothing was written.' },
   attachHarnessEditsFiles: (marks: string[]) => ({ what: `The harness rewrites the tree: ${marks.join(', ')}`, why: 'It runs on the base and after every change; a gate that fixes what it checks turns a red change green and slips its own edits into the diff under review.', next: `${constructCommand('detach')}, then jack in again with the form that only checks (eslint . rather than eslint . --fix).` }),
   attachRefusedSettingsIndex: { what: 'BREACH FAILED // INDEX UNREADABLE: .claude/settings.local.json exists and .git/index cannot be read here, so whether git tracks it cannot be told', why: 'The guard entry goes into that file only while git does not track it; an edit to a tracked file would sit in the owner\'s diff.', next: 'Rewrite the index in a form this CLI reads (git update-index --index-version 3, no split or sparse index) or move .claude/settings.local.json aside, then jack in again. Nothing was written.' },
-  attachRefusedSettingsTracked: { what: 'BREACH FAILED // SETTINGS TRACKED: .claude/settings.local.json is tracked by git', why: 'The guard entry would be written into a tracked file and sit in the owner\'s diff; an exclude line does nothing for a tracked path.', next: 'Stop tracking it (git rm --cached .claude/settings.local.json) or move it aside, then jack in again. Nothing was written.' },
-  attachRefusedSettingsUnreadable: { what: 'BREACH FAILED // SETTINGS UNREADABLE: .claude/settings.local.json is not a settings file the net can edit', why: 'It does not parse as a JSON object, its hooks or hooks.PreToolUse has the wrong shape, or it is not a regular file; editing it blind could wipe what is in it.', next: 'Fix or move .claude/settings.local.json, then jack in again. Nothing was written.' },
+  attachRefusedSettingsTracked: {
+    what: 'BREACH FAILED // SETTINGS TRACKED: .claude/settings.local.json is tracked by git',
+    why: 'The guard entry would be written into a tracked file and sit in the owner\'s diff; an exclude line does nothing for a tracked path.',
+    next: 'Stop tracking it (git rm --cached .claude/settings.local.json) or move it aside, then jack in again. Nothing was written.',
+  },
+  attachRefusedSettingsUnreadable: {
+    what: 'BREACH FAILED // SETTINGS UNREADABLE: .claude/settings.local.json is not a settings file the net can edit',
+    why: 'It does not parse as a JSON object, its hooks or hooks.PreToolUse has the wrong shape, or it is not a regular file; editing it blind could wipe what is in it.',
+    next: 'Fix or move .claude/settings.local.json, then jack in again. Nothing was written.',
+  },
   attachRefusedSettingsGuarded: {
     what: 'BREACH FAILED // GUARD ALREADY THERE: .claude/settings.local.json already carries an entry that runs .construct/commit-guard.mjs',
     why: 'The net writes one guard entry and removes exactly that one; a second beside it would outlive the detach that removes the first.',

@@ -68,8 +68,8 @@ describe('the board header picks the bus it shows', () => {
   it('lists only buses with an event in the last 24 h, plus the current one, labelled owner/repo', () => {
     const at = home([ALPHA, BETA, STALE])
     const table = { [HOME_BUS_ID]: { lastAtMs: NOW - HOUR, waits: 1 }, [ALPHA]: { lastAtMs: NOW - BUS_LIVE_MS - HOUR, waits: 4 }, [BETA]: { lastAtMs: NOW - HOUR, waits: 0 }, [STALE]: { lastAtMs: null, waits: 9 } }
-    const rows = machineBuses(at, glances(table, at), NOW, ALPHA)
-    expect(rows.map(row => [row.id, row.label, row.waits])).toEqual([[HOME_BUS_ID, '~/.construct', 1], [ALPHA, 'own/alpha', 4], [BETA, 'own/beta', 0]])
+    const rows = machineBuses(at, glances(table, at), NOW, { id: ALPHA, waits: 5 })
+    expect(rows.map(row => [row.id, row.label, row.waits])).toEqual([[HOME_BUS_ID, '~/.construct', 1], [ALPHA, 'own/alpha', 5], [BETA, 'own/beta', 0]])
   })
 
   it('labels the home bus owner/repo once its folder is recorded', () => {
@@ -80,19 +80,30 @@ describe('the board header picks the bus it shows', () => {
     mkdirSync(path.join(folder, path.dirname(OWNER_AGENT_FILE)), { recursive: true })
     writeFileSync(path.join(folder, OWNER_AGENT_FILE), '')
     writeFileSync(path.join(path.dirname(machineBusPath(at)), BUS_FOLDER_FILE), `${folder}\n`)
-    const rows = machineBuses(at, () => ({ lastAtMs: NOW, waits: 0 }), NOW, HOME_BUS_ID)
+    const rows = machineBuses(at, () => ({ lastAtMs: NOW, waits: 0 }), NOW, { id: HOME_BUS_ID, waits: 0 })
     expect(rows.map(row => row.label)).toEqual(['own/home-repo'])
   })
 
   it('reads no machine bus for a bus outside ~/.construct', () => {
     const at = home([ALPHA])
     let glanced = 0
-    expect(busChoiceOf(path.join(path.dirname(at), 'elsewhere', BUS_FILE), NOW, () => {
+    expect(busChoiceOf(path.join(path.dirname(at), 'elsewhere', BUS_FILE), 0, NOW, () => {
       glanced += 1
       return { lastAtMs: NOW, waits: 0 }
     }, at)).toBeUndefined()
     expect(glanced).toBe(0)
-    expect(busChoiceOf(path.join(repoHome(at, ALPHA), BUS_FILE), NOW, () => ({ lastAtMs: NOW, waits: 1 }), at)).toEqual({ current: ALPHA, rows: [{ id: HOME_BUS_ID, label: '~/.construct', busPath: machineBusPath(at), waits: 1 }, { id: ALPHA, label: 'own/alpha', busPath: path.join(repoHome(at, ALPHA), BUS_FILE), waits: 1 }], folderKnown: false })
+    expect(busChoiceOf(path.join(repoHome(at, ALPHA), BUS_FILE), 7, NOW, () => ({ lastAtMs: NOW, waits: 1 }), at)).toEqual({ current: ALPHA, rows: [{ id: HOME_BUS_ID, label: '~/.construct', busPath: machineBusPath(at), waits: 1 }, { id: ALPHA, label: 'own/alpha', busPath: path.join(repoHome(at, ALPHA), BUS_FILE), waits: 7 }], folderKnown: false })
+  })
+
+  it('glances every other bus once and never the bus the board already reads in full', () => {
+    const at = home([ALPHA, BETA])
+    const glanced: string[] = []
+    const rows = busChoiceOf(path.join(repoHome(at, ALPHA), BUS_FILE), 2, NOW, (busPath) => {
+      glanced.push(busPath)
+      return { lastAtMs: NOW, waits: 0 }
+    }, at)?.rows
+    expect(glanced).toEqual([machineBusPath(at), path.join(repoHome(at, BETA), BUS_FILE)])
+    expect(rows?.find(row => row.id === ALPHA)?.waits).toBe(2)
   })
 
   it('[v] shows and hides the list, and a pick keeps every other address parameter and sets ?repo', () => {

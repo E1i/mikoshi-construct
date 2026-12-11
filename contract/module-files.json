@@ -3138,6 +3138,7 @@
   "ui": [
     "src/ui/console.ts",
     "src/ui/expect-lore.ts",
+    "src/ui/header-lore.ts",
     "src/ui/limit-lore.ts",
     "src/ui/lore.ts",
     "src/ui/signal.ts",

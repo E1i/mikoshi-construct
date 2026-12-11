@@ -1,6 +1,6 @@
 import type { BusGlance } from '../../../scripts/core/bus-path.js'
 import type { BusCardReads, LastReduced, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
-import type { CardReads } from '../../../scripts/core/card-reads.js'
+import type { BusGlanceRow, CardReads } from '../../../scripts/core/card-reads.js'
 import type { EventType } from '../../../scripts/core/events.js'
 import type { Ui } from '../../ui/console.js'
 import type { BusDb, ReadOnlyBus } from '../cost/bus.js'
@@ -19,8 +19,8 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { busFolderOf } from '../../../scripts/core/bus-path.js'
-import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
-import { cardReadsOf } from '../../../scripts/core/card-reads.js'
+import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, eventsWhere, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
+import { busGlanceOf, cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/nodes/restart/role-readings.js'
 import { readOnlyBus } from '../cost/bus.js'
@@ -226,22 +226,14 @@ function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
 
 const NO_GLANCE: BusGlance = { lastAtMs: null, waits: 0 }
 
-export interface BusGlanceReads {
-  newestAt: (db: BusDb) => string | null
-  openWaits: (db: BusDb) => number
-}
+const BUS_GLANCE = (db: BusDb): BusGlanceRow => busGlanceOf(db, eventsWhere)
 
-const BUS_GLANCE_READS: BusGlanceReads = {
-  newestAt: db => busCardReads(db).latest({})?.ts ?? null,
-  openWaits: db => cardReadsOn(db).openOwnerWaits().length,
-}
-
-export function glanceBus(busPath: string, read: ReadOnlyBus = readOnlyBus, reads: BusGlanceReads = BUS_GLANCE_READS): BusGlance {
+export function glanceBus(busPath: string, read: ReadOnlyBus = readOnlyBus, glance: (db: BusDb) => BusGlanceRow = BUS_GLANCE): BusGlance {
   try {
     return read(busPath, (db) => {
-      const newest = reads.newestAt(db)
-      const at = newest === null ? Number.NaN : Date.parse(newest)
-      return { lastAtMs: Number.isNaN(at) ? null : at, waits: Number.isNaN(at) ? 0 : reads.openWaits(db) }
+      const seen = glance(db)
+      const at = seen.newest === null ? Number.NaN : Date.parse(seen.newest)
+      return Number.isNaN(at) ? NO_GLANCE : { lastAtMs: at, waits: seen.waits }
     })
   }
   catch {
