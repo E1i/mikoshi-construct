@@ -1,8 +1,8 @@
 import type { RouteEvent, RouteState, RouteTable } from '../../supervisor/route-table.js'
 import { describe, expect, it } from 'vitest'
 import { CLOSED_CARD, DROPPED_CARD, IN_REVIEW_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../../core/card-automaton.js'
-import { BOARD_ALARM, CARD_ADMITTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, TASK_COMPLETED, TASK_FAILED } from '../../core/events.js'
-import { missingRoutes, OWNER_NODE, ROUTE_EVENTS, ROUTE_NODES, ROUTE_STATES, ROUTE_TABLE, routedAwayFromTheOwner, routeEventOf, routeOf } from '../../supervisor/route-table.js'
+import { BOARD_ALARM, CARD_ADMITTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED } from '../../core/events.js'
+import { deadEndMoveOf, missingRoutes, OWNER_NODE, ROUTE_EVENTS, ROUTE_NODES, ROUTE_STATES, ROUTE_TABLE, routedAwayFromTheOwner, routeEventOf, routeOf } from '../../supervisor/route-table.js'
 
 function withoutThePair(state: RouteState, event: RouteEvent): RouteTable {
   const copy = structuredClone(ROUTE_TABLE)
@@ -74,6 +74,14 @@ describe('a judged dead end reads its route event from its condition, else its l
     expect(routeEventOf({ state, condition, lastEvent: { type } })).toBe(event)
   })
 
+  it.each([
+    ['pass', 'review-pass'],
+    ['changes', 'review-changes'],
+    [null, 'review-changes'],
+  ] as const)('a last review whose verdict is %s is %s', (verdict, event) => {
+    expect(routeEventOf({ state: READY_CARD, condition: null, lastEvent: { type: REVIEW_RECORDED, verdict } })).toBe(event)
+  })
+
   it('sends only an owner question and a deferred card to the owner', () => {
     expect(routedAwayFromTheOwner(STOPPED_CARD, 'owner-question')).toBeNull()
     expect(routedAwayFromTheOwner(STOPPED_CARD, 'agent-question')).toBe('answer')
@@ -81,5 +89,23 @@ describe('a judged dead end reads its route event from its condition, else its l
     expect(routedAwayFromTheOwner(IN_REVIEW_CARD, 'fast-lane-witness-green', 'auto')).toBe('merge')
     const toTheOwner = ROUTE_STATES.flatMap(state => ROUTE_EVENTS.filter(event => routeOf(state, event, 'auto') === OWNER_NODE).map(event => `${state} × ${event}`))
     expect(toTheOwner.every(pair => pair.endsWith('owner-question') || pair.startsWith('deferred'))).toBe(true)
+  })
+})
+
+describe('the move of a judged dead end, the one the dead-end judge takes', () => {
+  const lastReview = (verdict: string) => ({ state: READY_CARD, condition: null, lastEvent: { type: REVIEW_RECORDED, verdict } })
+
+  it('asks the owner for an owner card whose last review passed, and sends an auto card to merge', () => {
+    expect(deadEndMoveOf(lastReview('pass'), 'owner')).toEqual({ routed: null, asksTheOwner: true })
+    expect(deadEndMoveOf(lastReview('pass'), 'auto')).toEqual({ routed: 'merge', asksTheOwner: false })
+  })
+
+  it('sends a card whose last review asked for changes to the answer node, owner or auto, and asks the owner nothing', () => {
+    expect(deadEndMoveOf(lastReview('changes'), 'owner')).toEqual({ routed: 'answer', asksTheOwner: false })
+    expect(deadEndMoveOf(lastReview('changes'), 'auto')).toEqual({ routed: 'answer', asksTheOwner: false })
+  })
+
+  it('asks the owner on an owner question', () => {
+    expect(deadEndMoveOf({ state: STOPPED_CARD, condition: QUESTION_OWNER, lastEvent: { type: PR_OBSERVED } }, 'auto')).toEqual({ routed: null, asksTheOwner: true })
   })
 })

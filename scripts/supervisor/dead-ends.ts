@@ -3,22 +3,22 @@ import type { HoldBus } from '../core/card-hold.js'
 import type { CardReads } from '../core/card-reads.js'
 import type { OwnerWaitAsk, WaitLift, WaitLiftKind } from '../core/db.js'
 import type { Shape } from './expected-time.js'
-import type { CardDecision, RouteNode } from './route-table.js'
+import type { CardDecision, DeadEndMove, RouteNode } from './route-table.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { busCardReads, OWNER_WAITS, readLastReduced } from '../core/bus-readings.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { holderOf, holdLayersOn } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, currentHeadOf, inTransaction, liftHeldAtOpen, openOwnerWait } from '../core/db.js'
-import { events, ofCard } from '../core/events-query.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
+import { byId, events, ofCard } from '../core/events-query.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, declaredPart, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_REQUEUED, WINDOW_REQUEST } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
 import { LEASED, QUEUE_ACTOR, QUEUED } from '../core/queue.js'
 import * as tasks from '../core/tasks-query.js'
 import { cardDecisionCommand } from '../policy/shards.js'
 import { expectedMinutes, RoundMeasures } from './expected-time.js'
 import { requeuableKeyOf } from './requeuable-key.js'
-import { DEAD_END, routedAwayFromTheOwner, routeEventOf } from './route-table.js'
+import { DEAD_END, deadEndMoveOf } from './route-table.js'
 
 const OWNER_DECISION = 'owner'
 const AUTO_DECISION = 'auto'
@@ -165,14 +165,21 @@ export class DeadEnds {
       const raised = appendEvent(this.db, { ts, type: BOARD_ALARM, actor: DEAD_END_ACTOR, cardId: end.card, pr: end.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END}:${end.card}:${end.lastEvent.id}`, payload, legacy: false })
       if (!raised)
         return []
-      const routed = this.routedNodeOf(end)
-      const wait = routed === null ? this.ownerWaitOf(end, ts) : null
+      const { routed, asksTheOwner } = this.moveOf(end)
+      const wait = asksTheOwner ? this.ownerWaitOf(end, ts) : null
       return [`${BOARD_ALARM} #${end.card} ${end.reason}${routed === null ? '' : brokenRouteLine(routed)}${wait === null ? '' : `; owner wait ${wait}`}`]
     }))]
   }
 
-  private routedNodeOf(end: DeadEnd): RouteNode | null {
-    return routedAwayFromTheOwner(end.state, routeEventOf(end), this.decisionOf(end.card))
+  private moveOf(end: DeadEnd): DeadEndMove {
+    return deadEndMoveOf({ state: end.state, condition: end.condition, lastEvent: { type: end.lastEvent.type, verdict: this.verdictOf(end.lastEvent) } }, this.decisionOf(end.card))
+  }
+
+  private verdictOf(last: LastEvent): string | null {
+    if (last.type !== REVIEW_RECORDED)
+      return null
+    const verdict = byId(this.db, last.id)?.data?.verdict
+    return typeof verdict === 'string' ? verdict : null
   }
 
   private decisionOf(card: number): CardDecision {

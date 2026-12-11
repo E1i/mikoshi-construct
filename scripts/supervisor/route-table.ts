@@ -281,13 +281,20 @@ const LAST_EVENTS: Readonly<Record<string, RouteEvent>> = {
   [PR_OBSERVED]: 'pr-observed',
   [TASK_FAILED]: 'task-failed',
   [BOARD_ALARM]: 'fault',
-  [REVIEW_RECORDED]: 'review-pass',
 }
+
+export const REVIEW_PASS = 'pass'
+
+const REVIEW_VERDICTS: Readonly<Record<string, RouteEvent>> = {
+  [REVIEW_PASS]: 'review-pass',
+}
+
+const A_REVIEW_THAT_DID_NOT_PASS: RouteEvent = 'review-changes'
 
 export interface JudgedEnd {
   state: string
   condition: string | null
-  lastEvent: { type: string }
+  lastEvent: { type: string, verdict?: string | null }
 }
 
 export function routeEventOf(end: JudgedEnd): RouteEvent {
@@ -296,10 +303,22 @@ export function routeEventOf(end: JudgedEnd): RouteEvent {
     return stopped
   if (end.lastEvent.type === TASK_COMPLETED)
     return end.state === IN_REVIEW_CARD ? 'witness-green' : 'session-ended'
+  if (end.lastEvent.type === REVIEW_RECORDED)
+    return REVIEW_VERDICTS[end.lastEvent.verdict ?? ''] ?? A_REVIEW_THAT_DID_NOT_PASS
   return LAST_EVENTS[end.lastEvent.type] ?? 'session-ended'
 }
 
 export function routedAwayFromTheOwner(state: string, event: RouteEvent, decision: CardDecision = 'auto'): RouteNode | null {
   const node = routeOf(state, event, decision)
   return node === null || node === OWNER_NODE ? null : node
+}
+
+export interface DeadEndMove {
+  routed: RouteNode | null
+  asksTheOwner: boolean
+}
+
+export function deadEndMoveOf(end: JudgedEnd, decision: CardDecision): DeadEndMove {
+  const routed = routedAwayFromTheOwner(end.state, routeEventOf(end), decision)
+  return { routed, asksTheOwner: routed === null }
 }

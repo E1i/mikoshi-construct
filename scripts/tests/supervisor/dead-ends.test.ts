@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent, openOwnerWait } from '../../core/db.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
@@ -90,6 +90,40 @@ describe('the route table the dead-end judge reads', () => {
   it('covers every state of the card automaton that is not an end', () => {
     const automaton = cardAutomaton()
     expect([...ROUTE_STATES].sort()).toEqual(automaton.states.filter(state => !automaton.ends.includes(state)).sort())
+  })
+})
+
+interface ReviewedReadyCard {
+  card: number
+  decision: 'auto' | 'owner'
+  verdict: 'pass' | 'changes'
+  routed: RouteNode | null
+}
+
+const REVIEWED_READY_CARDS: Record<string, ReviewedReadyCard> = {
+  'an owner card whose last review passed': { card: 2820, decision: 'owner', verdict: 'pass', routed: null },
+  'an auto card whose last review passed': { card: 2841, decision: 'auto', verdict: 'pass', routed: 'merge' },
+  'an owner card whose last review asked for changes': { card: 2821, decision: 'owner', verdict: 'changes', routed: 'answer' },
+  'an auto card whose last review asked for changes': { card: 2842, decision: 'auto', verdict: 'changes', routed: 'answer' },
+}
+
+describe('a ready card stalled after its review moves by its decision and its verdict', () => {
+  it.each(Object.entries(REVIEWED_READY_CARDS))('%s gets an owner wait only where the route table sends it to the owner', (_, reviewed) => {
+    const db = bus()
+    placed(db, { card: reviewed.card, state: 'ready', named: 'ready', events: [
+      { type: CARD_ADMITTED, payload: { lane: 'lane-a', contour: 'cheap', depends: [], decision: reviewed.decision, admission: `fixture-${reviewed.card}` } },
+      { type: REVIEW_RECORDED, payload: { head: HEAD, verdict: reviewed.verdict } },
+    ] })
+    const lines = detector(db).step()
+
+    expect(alarmsOf(db, reviewed.card)).toHaveLength(1)
+    if (reviewed.routed === null) {
+      expect(waitsOf(db, reviewed.card)).toEqual([expect.stringContaining('dead end in state ready')])
+      expect(lines[0]).not.toContain('the route table sends it')
+      return
+    }
+    expect(waitsOf(db, reviewed.card)).toEqual([])
+    expect(lines[0]).toContain(brokenRouteLine(reviewed.routed))
   })
 })
 
