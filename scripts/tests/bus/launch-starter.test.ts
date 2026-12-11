@@ -1,20 +1,33 @@
 import type { CardStart, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { StarterPorts } from '../../nodes/launch/launch-starter.js'
+import type { OwnerPlanned } from '../../nodes/launch/sandbox-contract.js'
 import type { TreeFile } from '../../nodes/launch/session-journal.js'
+import type { DiskReader } from '../../ports/disk.js'
+import type { IsolationReader } from '../../ports/isolation.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
 import { BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE } from '../../core/bus-path.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { busCardSessions } from '../../nodes/launch/launch-root.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
+import { leaseNext } from '../../core/lease.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
+import { admissionIn, busAdmission, busCardSessions } from '../../nodes/launch/launch-root.js'
 import { launchArgv, launchEnv, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { CLIENT_DENIED_WRITES, CLIENT_DIR, INSTALL_COMMAND, OWNER_PATCH_PLAN, SANDBOX_UNMET } from '../../nodes/launch/sandbox-contract.js'
 import { importsReorderedOnly, sessionResult } from '../../nodes/launch/session-journal.js'
+import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { HTTPS_ORIGIN_ENV } from '../../ports/tree-publish.js'
+import { cardTransitions } from '../../supervisor/composition.js'
+import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { eventsOf, mergeBench } from './merge-bench.js'
 
 const NO_FILE_CONFIG_ENV = { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' }
 
@@ -516,5 +529,167 @@ describe('the sessions of a card on the bus', () => {
     finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+const SANDBOX_CARD = 2877
+const SANDBOX_GATE = 'pnpm run gate'
+const sandboxRoots: string[] = []
+
+afterEach(() => {
+  for (const root of sandboxRoots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+interface SandboxLaunch {
+  started: string
+  reason: string | null
+  detail: string | null
+  cut: number
+  spawned: number
+  settings: string
+  body: string
+}
+
+function launchOnContract(touches: string[], ownerPlan: { path: string, plan: string }[] = []): SandboxLaunch {
+  const root = mkdtempSync(path.join(tmpdir(), 'sandbox-contract-'))
+  sandboxRoots.push(root)
+  const tree = path.join(root, `mc-${SANDBOX_CARD}`)
+  mkdirSync(tree)
+  writeFileSync(path.join(tree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [SANDBOX_GATE] } })}\n`)
+  const text = parkingFileText({ card: `#${SANDBOX_CARD} sandbox-card [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: `feat/card-${SANDBOX_CARD}`, touches, continue: 'stop', who: 'shift', body: 'Do the card.' })
+  const seen = { cut: 0, spawned: 0, settings: '', body: '' }
+  const ports: StarterPorts = {
+    client: claudeClient,
+    read: () => text,
+    cut: () => {
+      seen.cut += 1
+      return tree
+    },
+    base: () => 'b'.repeat(40),
+    spawnDetached: (run) => {
+      seen.spawned += 1
+      seen.settings = run.args.join(' ')
+      return 4242
+    },
+    pgidOf: () => 4242,
+    kill: () => {},
+    uuid: () => `session-${SANDBOX_CARD}`,
+    envOf: () => ({}),
+    prompt: (task, places) => {
+      seen.body = task.body
+      return renderPrompt('card {{card}} in {{worktree}}, report {{report}}\n\n', task, places)
+    },
+    changedPaths: () => [],
+    readReport: () => null,
+    cardSessions: () => [],
+    readTranscript: () => null,
+    treeFile: () => null,
+    admissionOf: () => ({ closure: [], ownerPlan }),
+  }
+  const start = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports).start({ cardId: SANDBOX_CARD, lane: null })
+  const denial = start.kind === 'refused' ? start.denial : null
+  return { started: start.kind, reason: denial?.reason ?? null, detail: denial?.detail ?? null, ...seen }
+}
+
+describe('a launch runs on the sandbox its card contract derives', () => {
+  it('starts a session whose settings grant the gate commands, and the install when package.json is in the touches', () => {
+    const plain = launchOnContract(['scripts/nodes/launch/**'])
+    expect(plain.started).toBe('started')
+    expect(plain.settings).toContain(`Bash(${SANDBOX_GATE})`)
+    expect(plain.settings).not.toContain(INSTALL_COMMAND)
+    const manifest = launchOnContract(['package.json', 'scripts/nodes/launch/**'])
+    expect(manifest.started).toBe('started')
+    expect(manifest.settings).toContain(`Bash(${INSTALL_COMMAND})`)
+    expect(manifest.settings).toContain(`Bash(${SANDBOX_GATE})`)
+  })
+
+  it('tells the session that the owner patch flow carries a hooks path planned at admission', () => {
+    const launched = launchOnContract(['scripts/construct/eddies.mjs'], [{ path: `${CLIENT_DIR}/hooks/eddies.mjs`, plan: OWNER_PATCH_PLAN }])
+    expect(launched.started).toBe('started')
+    expect(launched.body).toContain(`The owner patch flow carries ${CLIENT_DIR}/hooks/eddies.mjs`)
+  })
+
+  it('refuses a contract the sandbox cannot meet with its reason, before any tree is cut or session spawned', () => {
+    for (const denied of CLIENT_DENIED_WRITES) {
+      const unmet = denied.endsWith('.json') ? denied : `${denied}/**`
+      const launched = launchOnContract(['scripts/nodes/launch/**', unmet])
+      expect(launched, unmet).toMatchObject({ started: 'refused', reason: SANDBOX_UNMET, cut: 0, spawned: 0 })
+      expect(launched.detail).toContain(`its contract writes ${unmet}`)
+    }
+  })
+})
+
+const ADMITTED_CARD = 9101
+const HOOK_PLANNED = `${CLIENT_DIR}/hooks/guard.mjs`
+const SKILL_IN_CLOSURE = `${CLIENT_DIR}/skills/x/SKILL.md`
+const fullySandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
+const roomyDisk: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
+
+function admittedCardText(cardId: number): string {
+  return parkingFileText({ card: `#${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: `feat/card-${cardId}`, touches: ['scripts/bus/**'], continue: 'stop', who: 'shift', body: 'Do the card.' })
+}
+
+function launchOnTheBus(closure: string[], ownerPlan: OwnerPlanned[]) {
+  const cardId = ADMITTED_CARD
+  const root = mkdtempSync(path.join(tmpdir(), 'sandbox-bus-'))
+  sandboxRoots.push(root)
+  const tree = path.join(root, `mc-${cardId}`)
+  mkdirSync(tree)
+  const bench = mergeBench()
+  const seen = { cut: 0, spawned: 0, body: '' }
+  const ports: StarterPorts = {
+    client: claudeClient,
+    read: read => read === cardId ? admittedCardText(cardId) : null,
+    cut: () => {
+      seen.cut += 1
+      return tree
+    },
+    base: () => 'b'.repeat(40),
+    spawnDetached: () => {
+      seen.spawned += 1
+      return 4343
+    },
+    pgidOf: () => 4343,
+    kill: () => {},
+    uuid: () => `sess-${cardId}`,
+    envOf: () => ({}),
+    prompt: (task) => {
+      seen.body = task.body
+      return task.body
+    },
+    changedPaths: () => [],
+    readReport: () => null,
+    cardSessions: () => [],
+    readTranscript: () => null,
+    treeFile: () => null,
+    admissionOf: busAdmission(bench.busPath),
+  }
+  const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports)
+  const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomyDisk, isolation: fullySandboxed })
+  const text = admittedCardText(cardId)
+  appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'netwatch', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), closure, ownerPlan }, legacy: false })
+  bench.tick()
+  const recorded = admissionIn(bench.db, cardId)
+  const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:worker-1')
+  const outcome = executor.launch(lease!)
+  const stopped = eventsOf(bench.db, CARD_STOPPED)
+  bench.close()
+  return { outcome, recorded, stopped, ...seen }
+}
+
+describe('a launch on the bus reads the closure its admission recorded', () => {
+  it('reads closure and ownerPlan off the card.admitted event, and tells the session about a planned hooks path', () => {
+    const launched = launchOnTheBus([], [{ path: HOOK_PLANNED, plan: OWNER_PATCH_PLAN }])
+    expect(launched.recorded).toMatchObject({ closure: [], ownerPlan: [{ path: HOOK_PLANNED, plan: OWNER_PATCH_PLAN }] })
+    expect(launched.outcome).toMatchObject({ kind: 'started' })
+    expect(launched.body).toContain(`The owner patch flow carries ${HOOK_PLANNED}`)
+  })
+
+  it('withdraws a launch whose recorded closure the sandbox cannot meet, and stops the card with its reason and paths', () => {
+    const launched = launchOnTheBus([SKILL_IN_CLOSURE], [])
+    expect(launched.outcome).toMatchObject({ kind: 'denied', denial: { reason: SANDBOX_UNMET, paths: [SKILL_IN_CLOSURE] }, next: 'withdrawn' })
+    expect(launched).toMatchObject({ cut: 0, spawned: 0 })
+    expect(launched.stopped).toEqual([expect.objectContaining({ reason: 'fault', paths: [SKILL_IN_CLOSURE], detail: expect.stringContaining(`${SANDBOX_UNMET}: card #${ADMITTED_CARD} is not launched`) })])
   })
 })
