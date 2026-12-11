@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { DetectionMode } from '../../core/node.js'
+import type { CardClosure } from '../../intake/card-closure.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
@@ -29,11 +30,13 @@ import { busCardDecisions, withCardDecisions } from '../../core/card-decisions.j
 import { cardReadsOf } from '../../core/card-reads.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath, openBus } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
+import { CARD_ADMITTED } from '../../core/events.js'
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { prefixOf, runNode } from '../../core/node.js'
 import { eddiesJournalPath, reportPath } from '../../core/places.js'
 import { openDatabase } from '../../core/sqlite.js'
+import { recordedClosureOf } from '../../intake/card-closure.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
@@ -327,8 +330,30 @@ export function busCardSessions(busPath: string): (cardId: number) => string[] {
   }
 }
 
+export function recordedClosureIn(db: DatabaseSync, cardId: number): CardClosure | null {
+  const body = cardReadsOf(db, busCardReads(db)).admittedBodyOf(cardId)
+  if (body === null)
+    return null
+  const admitted = BUS_CONTRACT.events(db, { ids: [body.admission_event_id], card: cardId, types: [CARD_ADMITTED] })[0]
+  return admitted === undefined ? null : recordedClosureOf(admitted.data?.closure, admitted.data?.ownerPlan)
+}
+
+export function busRecordedClosure(busPath: string): (cardId: number) => CardClosure | null {
+  return (cardId) => {
+    if (!existsSync(busPath))
+      return null
+    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    try {
+      return recordedClosureIn(db, cardId)
+    }
+    finally {
+      db.close()
+    }
+  }
+}
+
 export function busStarterPorts(client: ClientAdapter, busPath: string, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, origins?: CutTreeOrigins): StarterPorts {
-  return realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(busPath, cardDecisionLines))
+  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(busPath, cardDecisionLines)), closureOf: busRecordedClosure(busPath) }
 }
 
 export function repoHandoffEnv(env: NodeJS.ProcessEnv, repo: string, home: string = os.homedir()): NodeJS.ProcessEnv {
