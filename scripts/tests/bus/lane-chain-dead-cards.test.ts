@@ -5,13 +5,15 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { latestAssignment } from '../../core/bus-readings.js'
+import { QUEUED_CARD } from '../../core/card-automaton.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_ASSIGNED, OWNER_WAIT_OPENED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_ASSIGNED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { cannotLaunch, currentLane, laneOverlapRecorder, layLanes, relayBehindStalls } from '../../nodes/launch/lane-assign.js'
 import { droppedDependencyWaitText, launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { busProjections } from '../../supervisor/composition.js'
+import { routeOf } from '../../supervisor/route-table.js'
 
 const TS = '2026-11-16T10:00:00.000Z'
 const LANES = 3
@@ -165,15 +167,16 @@ describe('a lane chain orders a card only after cards that can still launch', ()
     expect(board.lane(3)).toBe('lane-2')
   })
 
-  it('a dependency on a dropped card opens one owner wait', () => {
+  it('a dependency on a dropped card raises one alarm the route table sends to the window, and opens no owner wait', () => {
     const board = new Board().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [1]).drop(1)
     const admissions = board.count(CARD_ADMITTED, 2)
     board.tick()
     board.tick()
     board.tick()
-    expect(board.waitsOf(2)).toEqual([droppedDependencyWaitText(2, 1)])
-    expect(board.waitsOf(2)[0]).toContain('#2')
-    expect(board.waitsOf(2)[0]).toContain('#1')
+    expect(routeOf(QUEUED_CARD, 'dependency-dropped')).toBe('window')
+    expect(board.waitsOf(2)).toEqual([])
+    expect(board.count(BOARD_ALARM, 2)).toBe(1)
+    expect(droppedDependencyWaitText(2, 1)).toContain('#2 depends on #1')
     expect(board.count(CARD_DROPPED, 2)).toBe(0)
     expect(board.count(CARD_ADMITTED, 2)).toBe(admissions)
   })

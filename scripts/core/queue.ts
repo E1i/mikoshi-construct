@@ -166,7 +166,7 @@ export function mergeCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[]
 }
 
 export function mergeCandidateRowsWithoutPass(db: DatabaseSync, prs: readonly CandidatePr[], mergedCards: readonly number[]): Candidate[] {
-  return mergeCandidatesWhere(db, prs, mergedCards, verdict => verdict !== 'pass', ['clean', 'blocked'])
+  return mergeCandidatesWhere(db, prs, mergedCards, verdict => verdict !== 'pass', ['clean', 'blocked', 'behind'])
 }
 
 const LATEST = 'id DESC LIMIT 1'

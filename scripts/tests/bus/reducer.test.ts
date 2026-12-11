@@ -923,7 +923,7 @@ describe('the reducer of the owner_waits projection', () => {
     reduce(db, 'pending', busProjections())
 
     expect(released).toHaveLength(2)
-    expect(waits(db).filter(wait => wait.card_id === 2449)).toHaveLength(1)
+    expect(waits(db).filter(wait => wait.card_id === 2449)).toEqual([])
     expect(rejections(db).map(row => String((row.payload as { reason?: string }).reason)).filter(reason => reason.includes('names no owner action'))).toEqual([])
     expect(opened.filter(id => !waits(db).some(wait => wait.id === id))).toEqual([])
     db.close()
