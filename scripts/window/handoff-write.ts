@@ -18,7 +18,7 @@ import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard, OWNERS_OF_A_STOP } from '../policy/shards.js'
 import { execGh, readGhJson } from '../ports/gh.js'
 import { CARD_VARIABLE } from '../ports/session.js'
-import { busPortAt, busProjections, clientAdapterOfTheBus, pullRequests } from '../supervisor/composition.js'
+import { busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests } from '../supervisor/composition.js'
 import { MERGE_PAST_THE_BUS, readAtLine, readBoard, waitText } from './board.js'
 import { appended, archiveOfDay, DAY_FILE_LIMIT, dayBytes, dayFileNamedIn, splitDay } from './day-archive.js'
 import { projectRoot, realExitReadings, UNKNOWN } from './eddies-measure.js'
@@ -61,6 +61,8 @@ export type StateReading = { kind: 'read', state: HandoffState } | { kind: 'unre
 export type QuestionReading = { kind: 'read', id: string } | { kind: 'unread', why: string }
 export type MergedReading = { kind: 'read', cards: number[], merges: number, updates: number } | { kind: 'unread', why: string }
 export type PrState = 'OPEN' | 'MERGED' | 'CLOSED' | 'unread'
+export type OpenWaitsReading = { kind: 'read', ids: readonly string[] } | { kind: 'unread' }
+const UNREAD_WAITS: OpenWaitsReading = { kind: 'unread' }
 
 export interface HandoffWriteDeps {
   cwd: string
@@ -79,6 +81,7 @@ export interface HandoffWriteDeps {
   prState: (pr: number) => PrState
   decisionsShard: (now: Date) => WindowShard | null
   openQuestion: (question: string) => QuestionReading
+  openWaits?: () => OpenWaitsReading
   readings: () => ExitReadings
   stopReason: (status: string | null, readings: ExitReadings) => string | null
   now: () => Date
@@ -209,7 +212,16 @@ export function withOwnerWaitsOpen(text: string, ids: readonly string[]): string
   return added.length === 0 ? text : withFieldValue(text, OWNER_WAITS_LABEL, [...entries, ...added].join('; '))
 }
 
-export function ownerWaits(draft: string, prState: (pr: number) => PrState): { refusals: string[], draft: string } {
+const WAIT_ID_OF_ENTRY = /^Q\d+/
+
+function notOpenInTheBus(entries: readonly string[], open: OpenWaitsReading): string[] {
+  if (open.kind !== 'read')
+    return []
+  const held = new Set(open.ids)
+  return entries.filter(entry => OPEN_WAIT_ENTRY.test(entry)).map(entry => WAIT_ID_OF_ENTRY.exec(entry)![0]).filter(id => !held.has(id)).map(id => `${PREFIX}owner waits: ${id} is not an open wait in the bus; the window lists waits from the bus only`)
+}
+
+export function ownerWaits(draft: string, prState: (pr: number) => PrState, open: OpenWaitsReading = UNREAD_WAITS): { refusals: string[], draft: string } {
   const value = fieldValue(draft, OWNER_WAITS_LABEL)
   if (value === null || value === '' || value === NOTHING)
     return { refusals: [], draft }
@@ -217,7 +229,7 @@ export function ownerWaits(draft: string, prState: (pr: number) => PrState): { r
   const malformed = entries.find(entry => !OWNER_WAIT_ENTRY.test(entry))
   if (malformed !== undefined)
     return { refusals: [`${PREFIX}owner waits: "${malformed.slice(0, 60)}" is not Q<N> open|answered [PR #M], entries joined by ;, or ${NOTHING}`], draft }
-  const refusals: string[] = []
+  const refusals: string[] = notOpenInTheBus(entries, open)
   const checked = entries.map((entry) => {
     const pr = OWNER_WAIT_ENTRY.exec(entry)?.[1]
     if (pr === undefined)
@@ -344,7 +356,7 @@ export function runHandoffWrite(args: string[], deps: HandoffWriteDeps): number 
   const archived = previous === null ? null : path.join(archiveDir, nextArchive(deps.exists(archiveDir) ? deps.listDir(archiveDir) : []))
   const prev = archived === null ? NO_PREV : path.relative(path.dirname(handoff), archived)
   const reading = deps.state()
-  const waits = ownerWaits(deps.read(draft), deps.prState)
+  const waits = ownerWaits(deps.read(draft), deps.prState, deps.openWaits?.() ?? UNREAD_WAITS)
   const drafted = waits.draft
   const now = deps.now()
   const exitReadings = deps.readings()
@@ -503,6 +515,23 @@ export function busOpenQuestion(busPath: string, session: string, now: Date, que
   }
 }
 
+function busOpenWaits(busPath: string): OpenWaitsReading {
+  if (!existsSync(busPath))
+    return UNREAD_WAITS
+  try {
+    const db = openBus(busPath)
+    try {
+      return { kind: 'read', ids: cardReadsOfTheBus(db).openOwnerWaits().map(wait => wait.id) }
+    }
+    finally {
+      db.close()
+    }
+  }
+  catch {
+    return UNREAD_WAITS
+  }
+}
+
 function ghPrState(pr: number): PrState {
   const read = readGhJson<{ state?: string } | null>(execGh, ['pr', 'view', String(pr), '--json', 'state'])
   const state = read.kind === 'read' ? read.value?.state : undefined
@@ -533,6 +562,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     prState: ghPrState,
     decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
     openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
+    openWaits: () => busOpenWaits(defaultBusPath()),
     readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath()),
     stopReason: stopReasonOf,
     now: () => new Date(),
