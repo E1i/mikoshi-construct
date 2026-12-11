@@ -3778,12 +3778,14 @@
           "owner-commands"
         ],
         "contract": [
+          "scripts/core/consumer-commands.ts",
           "scripts/core/owner-commands.ts"
         ],
         "may_use": [
           "layout"
         ],
         "owns": [
+          "scripts/core/consumer-commands.ts",
           "scripts/core/owner-commands.ts"
         ],
         "status": "decided"

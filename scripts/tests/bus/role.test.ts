@@ -60,7 +60,7 @@ describe('a role stopped at a threshold', () => {
     expect(restartWorker.restartStepLine(step)).toContain('as owner wait Q1')
     expect(bus.worker.step()).toEqual({ kind: 'idle' })
     reduce(bus.db, 'pending', busProjections())
-    expect(waits(bus.db)).toEqual([{ id: 'Q1', need: 'command', command: 'pnpm miko', state: 'open' }])
+    expect(waits(bus.db)).toEqual([{ id: 'Q1', need: 'command', command: 'miko', state: 'open' }])
     expect(countOf(bus.db, RAISE_EVENTS)).toBe(0)
     expect(bus.db.prepare(`SELECT count(*) AS n FROM events WHERE type = 'reducer.rejected'`).get()).toEqual({ n: 0 })
     const live = projectionDump(bus.db)
@@ -88,7 +88,7 @@ describe('a role stopped at a threshold', () => {
     }
     reduce(bus.db, 'pending', busProjections())
     expect(countOf(bus.db, RAISE_EVENTS)).toBe(0)
-    expect(waits(bus.db)).toEqual([{ id: 'Q1', need: 'command', command: 'pnpm miko', state: 'closed' }, { id: 'Q2', need: 'command', command: 'pnpm miko', state: 'open' }])
+    expect(waits(bus.db)).toEqual([{ id: 'Q1', need: 'command', command: 'miko', state: 'closed' }, { id: 'Q2', need: 'command', command: 'miko', state: 'open' }])
     bus.close()
   })
 
@@ -170,7 +170,7 @@ describe('a role stopped at a threshold', () => {
 
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko', wait: 'Q1' })
     reduce(bus.db, 'pending', busProjections())
-    expect(waits(bus.db)).toEqual([{ id: 'Q1', need: 'command', command: 'pnpm miko', state: 'open' }])
+    expect(waits(bus.db)).toEqual([{ id: 'Q1', need: 'command', command: 'miko', state: 'open' }])
     bus.close()
   })
 

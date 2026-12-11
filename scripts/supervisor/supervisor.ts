@@ -5,7 +5,6 @@ import type { BgResult, DetachedLaunch, ProcessList, RunningProcess, Starter } f
 import type { HolderProcess, ProcessStartOf } from './composition.js'
 import type { LivesNow } from './generation-handover.js'
 import type { SignalSent } from './signal-sent.js'
-import { spawnSync } from 'node:child_process'
 import { appendFileSync, realpathSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -26,7 +25,7 @@ import { processGit } from '../ports/git.js'
 import { OsProcessTable, rowOf, rowsOf } from '../ports/process-table.js'
 import { WindowSessionEnds } from '../window/window-session-end.js'
 import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, instancesOf, launchName, PREFIX, printBg, provenOnBus, runBusBg, runningInstance, stampedOtherwise, thisBus, withBuses } from './bg.js'
-import { BusHealer, CorruptionWatch, RecordedNodes } from './bus-heal.js'
+import { BusHealer, CorruptionWatch, RecordedNodes, REDUCE_IN_PROCESS, reduceInProcess } from './bus-heal.js'
 import { BusSnapshot } from './bus-snapshot.js'
 import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, reviewLaunch, SUPERVISOR_BUS } from './composition.js'
 import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
@@ -542,7 +541,6 @@ export const KEEP_BASE_MS = CHECK_MS
 export const KEEP_MAX_MS = 10 * 60_000
 export const FAILURES_REPORTED = 3
 export const SUPERVISOR_JOURNAL = 'supervisor.jsonl'
-export const REDUCE_SCRIPT = 'bus:reduce'
 
 export interface WorkerDown {
   worker: string
@@ -628,7 +626,7 @@ export class WorkerKeeper {
     let started = startedOrTechnical(this.parts.start, launch)
     const refusal = started.exitCode !== 0 && refusedByPreflight(launch, started) ? causeOf(started) : null
     if (refusal !== null) {
-      lines.push(...started.stderr, `${PREFIX}${name} was refused by the projection preflight; running ${REDUCE_SCRIPT} once and starting it again`, ...this.parts.reduce())
+      lines.push(...started.stderr, `${PREFIX}${name} was refused by the projection preflight; running ${REDUCE_IN_PROCESS} once and starting it again`, ...this.parts.reduce())
       started = startedOrTechnical(this.parts.start, launch)
     }
     lines.push(...started.stdout, ...started.stderr)
@@ -782,12 +780,6 @@ export function outsideOwnGroup(table: ProcessTable = new OsProcessTable(), self
   return () => outsideGroup(groupedPsList(table)(), own)
 }
 
-export function runReducer(cwd: string): string[] {
-  const run = spawnSync('pnpm', ['--silent', REDUCE_SCRIPT], { cwd, encoding: 'utf8' })
-  const output = `${run.stdout ?? ''}${run.stderr ?? ''}`.split('\n').filter(line => line !== '')
-  return run.status === 0 ? output : [...output, `${PREFIX}${REDUCE_SCRIPT} exited ${run.status ?? run.error?.message ?? 'without a status'}`]
-}
-
 export type BgCommand
   = | { kind: 'start' }
     | { kind: 'supervise' }
@@ -874,7 +866,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     wanted,
     start,
     processes,
-    reduce: () => runReducer(cwd),
+    reduce: () => reduceInProcess(db, busProjections(), PREFIX),
     journal,
     down: down => recordWorkerDown(db, new Date().toISOString(), down),
     held: keeperHeld(db, generation, table),

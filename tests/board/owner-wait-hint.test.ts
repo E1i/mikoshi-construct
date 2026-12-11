@@ -25,7 +25,7 @@ function ownerWait(id: string, need: OwnerWait['need'], card: number | null, pr:
 }
 
 function answers(id: string): string {
-  return `pnpm owner:answer ${id} "…"`
+  return `construct-answer ${id} "…"`
 }
 
 function merges(pr: number): string {

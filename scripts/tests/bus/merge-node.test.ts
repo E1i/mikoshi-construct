@@ -434,7 +434,7 @@ describe('the merge node', () => {
     expect(made.gitHub.puts.map(each => each.endpoint)).toEqual(['repos/{owner}/{repo}/pulls/970/merge'])
   })
 
-  it('a merge without allow-live opens an owner wait naming the decisions:add command', async () => {
+  it('a merge without allow-live opens an owner wait naming the decision command', async () => {
     const made = bench()
     made.gitHub.open({ number: 970, review: 'success' })
     made.tick()
@@ -444,7 +444,7 @@ describe('the merge node', () => {
     await once(node)
 
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ id: 'Q1', need: 'command', command: allowLiveCommand(MERGE_QUEUE) })])
-    expect(allowLiveCommand(MERGE_QUEUE)).toBe('pnpm decisions:add "[owner] allow-live merge"')
+    expect(allowLiveCommand(MERGE_QUEUE)).toBe('construct-answer Q<N> "allow-live merge"')
   })
 
   it('a merge under an allow-live decision opens no owner wait', async () => {

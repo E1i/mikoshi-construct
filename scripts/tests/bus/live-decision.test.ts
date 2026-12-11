@@ -30,7 +30,7 @@ describe('live decision', () => {
     const result = detectionCommand(dir, 'merge', true, [])
     expect(result.exitCode).toBe(1)
     expect(result.stderr.join('\n')).toContain('merge')
-    expect(result.stderr.join('\n')).toContain('pnpm decisions:add "[owner] allow-live merge"')
+    expect(result.stderr.join('\n')).toContain('construct-answer Q<N> "allow-live merge"')
     expect(liveWorkers(dir)).toEqual([])
   })
 
@@ -55,10 +55,10 @@ describe('live decision', () => {
   })
 })
 
-describe('the decisions:add command the owner is handed', () => {
+describe('the decision command the owner is handed', () => {
   it('names each card before the owner\'s words, and allow-live names none', () => {
-    expect(decisionCommand('разрешить понижение свидетеля #7 W1', [7])).toBe('pnpm decisions:add --card #7 "[owner] разрешить понижение свидетеля #7 W1"')
-    expect(decisionCommand('one rule', [3, 4])).toBe('pnpm decisions:add --card #3 --card #4 "[owner] one rule"')
-    expect(allowLiveCommand('merge')).toBe('pnpm decisions:add "[owner] allow-live merge"')
+    expect(decisionCommand('разрешить понижение свидетеля #7 W1', [7])).toBe('construct-answer #7 "разрешить понижение свидетеля #7 W1"')
+    expect(decisionCommand('one rule', [3, 4])).toBe('construct-answer #3 "one rule" && construct-answer #4 "one rule"')
+    expect(allowLiveCommand('merge')).toBe('construct-answer Q<N> "allow-live merge"')
   })
 })
