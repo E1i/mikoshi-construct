@@ -34,7 +34,7 @@ import { cardBodyText } from '../../core/card-bodies.js'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
 import { observeChain } from '../../core/chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { ARTIFACT_KEPT, BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, DECISION_RECORDED, LANE_HELD, MERGE_DONE, NETWATCH_SKIPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_FAILED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
+import { ARTIFACT_KEPT, BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, DECISION_RECORDED, LANE_HELD, MERGE_DONE, NETWATCH_SKIPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_FAILED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { completeTask, failTask, leaseNext, leaseQueued, recordWorkerStarted } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
@@ -1168,6 +1168,32 @@ async function launchQueuedByTheDecision(): Promise<void> {
     const settled = await round()
     if (settled !== decided)
       throw new Error(`one decision bound to the card launched it ${settled - awaited} times`)
+  }
+  finally {
+    made.close()
+  }
+}
+
+function cardStateIn(db: DatabaseSync, cardId: number): string | undefined {
+  return (db.prepare('SELECT state FROM cards WHERE card_id = ?').get(cardId) as { state: string } | undefined)?.state
+}
+
+function statesAroundTheDecision(code: string, withOpenPullRequest: boolean): { stopped: string | undefined, decided: string | undefined } {
+  const made = mergeBench()
+  try {
+    const ts = (): string => made.clock.now().toISOString()
+    const text = decidedCardBody()
+    const pr = withOpenPullRequest ? DECIDED_PR : null
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DECIDED_CARD}`, payload: { card: `#${DECIDED_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DECIDED_CARD}`, text, textSha: textSha(text) }, legacy: false })
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DECIDED_CARD}`, payload: { session: 'card-session-1', worktree: path.join(scratchDir('z9-guard-'), `mc-${DECIDED_CARD}`), branch: `feat/card-${DECIDED_CARD}`, base: sha('1') }, legacy: false })
+    if (withOpenPullRequest)
+      made.gitHub.open({ number: DECIDED_PR, head: sha('a'), review: 'success' })
+    made.tick()
+    appendEvent(made.db, { ts: ts(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: DECIDED_CARD, pr, head: pr === null ? null : sha('a'), dedupeKey: `${CARD_STOPPED}:${DECIDED_CARD}`, payload: { reason: QUESTION_AGENT, code, detail: DECIDED_QUESTION }, legacy: false })
+    made.tick()
+    const stopped = cardStateIn(made.db, DECIDED_CARD)
+    decideOnTheCard(made)
+    return { stopped, decided: cardStateIn(made.db, DECIDED_CARD) }
   }
   finally {
     made.close()
@@ -2313,6 +2339,21 @@ describe('the laws of a node', () => {
     expect(await lawOutcome('Z9', 'answer', WITNESSES)).toBeNull()
     expect(await lawOutcome('Z9', 'launch', WITNESSES)).toBeNull()
     expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z9:`))).toEqual([])
+  })
+
+  const AGENT_STOPS_A_DECISION_MEETS = {
+    'an open question with no pull request goes back to work': { code: OPEN_QUESTION, withOpenPullRequest: false, lifted: true },
+    'an open question with an open pull request stays for the answer node': { code: OPEN_QUESTION, withOpenPullRequest: true, lifted: false },
+    'a stop outside the touches is not lifted by a decision': { code: OUTSIDE_TOUCHES, withOpenPullRequest: false, lifted: false },
+  }
+
+  it.each(Object.entries(AGENT_STOPS_A_DECISION_MEETS))('law Z9: a decision on a question.agent stop — %s', (_, { code, withOpenPullRequest, lifted }) => {
+    const { stopped, decided } = statesAroundTheDecision(code, withOpenPullRequest)
+    expect(stopped).toBe('stopped')
+    if (lifted)
+      expect(decided).not.toBe(stopped)
+    else
+      expect(decided).toBe(stopped)
   })
 
   it('a new gap row is a ratchet break', () => {
