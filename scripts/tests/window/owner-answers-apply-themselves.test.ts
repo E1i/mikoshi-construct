@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { HoldReads } from '../../core/card-hold.js'
 import type { EventRow } from '../../core/events-query.js'
-import type { RequestTools } from '../../window/window-requests.js'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import type { RequestKind, RequestTools } from '../../window/window-requests.js'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { isWidenAnswer, pathsStillOutsideOn } from '../../core/card-hold.js'
@@ -19,8 +20,8 @@ import { busProjections, cardReadsOfTheBus, cardStatesOfTheBus, openComposedBus,
 import { endingShardsText, renewalOf, renewedShardAnswer, SHARD_TERM_ACTOR, ShardTerm } from '../../supervisor/shard-term.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { ownerWaits } from '../../window/handoff-write.js'
-import { dispatchRequest } from '../../window/requests/index.js'
-import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { dispatchRequest, REQUEST_EXECUTORS, requestFileOf } from '../../window/requests/index.js'
+import { REQUEST_KINDS, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 
 const NOW = new Date('2026-12-08T09:00:00.000Z')
 const CARD = 80
@@ -28,6 +29,11 @@ const TOUCH = 'src/board/run.ts'
 const WIDENED = 'src/board/tail.ts'
 const SCOPE = 'merge+decisions'
 const roots: string[] = []
+const REQUESTS_DIR = path.resolve(import.meta.dirname, '../../window/requests')
+const WINDOW_REQUESTS = path.resolve(import.meta.dirname, '../../window/window-requests.ts')
+const SHARED_REQUEST_FILES = ['context.ts', 'general-decision.ts', 'index.ts', 'limit.ts', 'owner-move.ts', 'reach.ts', 'request.ts']
+const ASKED = 7
+const SEEDED = { kind: 'seeded' }
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -201,6 +207,35 @@ describe('a shard renewal applies itself', () => {
 describe('the requests the bus does not know and the waits it does not hold', () => {
   it('an unknown request kind is refused with its name', () => {
     expect(dispatchRequest(null as never, 'merge.now' as never, 1, {})).toEqual({ done: false, why: expect.stringContaining('unknown request kind "merge.now"') })
+  })
+
+  it('every request kind has its own file and the dispatcher reaches it', async () => {
+    for (const kind of REQUEST_KINDS) {
+      const kindFile = path.join(REQUESTS_DIR, requestFileOf(kind))
+      expect(existsSync(kindFile), kind).toBe(true)
+      const file = await import(pathToFileURL(kindFile).href) as { execute: unknown }
+      expect(REQUEST_EXECUTORS[kind], kind).toBe(file.execute)
+    }
+  })
+
+  it('no two kinds share a file, and every file there is a kind or a named shared part', () => {
+    const kindFiles = REQUEST_KINDS.map(requestFileOf)
+    expect(new Set(kindFiles).size).toBe(REQUEST_KINDS.length)
+    expect(readdirSync(REQUESTS_DIR).filter(file => file.endsWith('.ts') && !SHARED_REQUEST_FILES.includes(file)).sort()).toEqual([...kindFiles].sort())
+  })
+
+  it('the dispatcher names exactly the kinds of REQUEST_KINDS', () => {
+    expect(Object.keys(REQUEST_EXECUTORS).sort()).toEqual([...REQUEST_KINDS].sort())
+  })
+
+  it('dispatchRequest answers with the executor of the kind it is given', () => {
+    const refusals: Partial<Record<RequestKind, string>> = { 'mode': 'mode names null', 'tree.cut': 'tree.cut names no card', 'numbers.foreign': 'numbers.foreign needs --ids' }
+    for (const [kind, why] of Object.entries(refusals) as [RequestKind, string][])
+      expect(dispatchRequest(null as never, kind, ASKED, SEEDED), kind).toMatchObject({ done: false, why: expect.stringContaining(why) })
+  })
+
+  it('window-requests.ts holds no table of executors any more', () => {
+    expect(readFileSync(WINDOW_REQUESTS, 'utf8')).not.toMatch(/\bexecutors\b/)
   })
 
   it('the handoff lists only the waits the bus holds open', () => {

@@ -26,6 +26,7 @@ const CORE_EVENTS = ['card.admitted', 'card.started', 'task.leased', 'task.compl
 const STOP_REASONS = ['question.agent', 'question.owner', 'ladder.approval', 'witness.downgrade']
 
 const WRITTEN_UNDER_A_TYPE_CHOSEN_AT_RUN_TIME: Record<string, { keys: string[], writer: string }> = {
+  'card.answered': { keys: ['card_body_sha', 'from', 'head', 'minutes', 'pr', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'published', 'reentry', 'resumed', 'session', 'steps', 'to', 'tokens', 'worktree'], writer: 'scripts/nodes/answer/duties/publishing.ts: the type is a parameter of outcomes.event' },
   'card.planned': { keys: ['request'], writer: 'scripts/window/window-requests.ts plan(): the type is PLAN_OPS.get(op)' },
   'plan.opened': { keys: ['gate', 'request', 'version'], writer: 'scripts/window/window-requests.ts plan(): the type is PLAN_OPS.get(op)' },
   'task.expired': { keys: ['withdraw'], writer: 'scripts/core/lease.ts: the type is a parameter passed down two helpers' },
