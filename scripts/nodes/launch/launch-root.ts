@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { DetectionMode } from '../../core/node.js'
-import type { CardClosure } from '../../intake/card-closure.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { LadderSteps } from '../../ladder/ladder-starter.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
@@ -11,6 +10,7 @@ import type { TreeOrigin } from '../../ports/worktree.js'
 import type { CardStarter, StartedCard } from './launch-executor.js'
 import type { NextCardOf, SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
 import type { LaunchNodeParts, SessionStart } from './launch-worker.js'
+import type { RecordedClosure } from './sandbox-contract.js'
 import type { TreeFile } from './session-journal.js'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -36,7 +36,6 @@ import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { prefixOf, runNode } from '../../core/node.js'
 import { eddiesJournalPath, reportPath } from '../../core/places.js'
 import { openDatabase } from '../../core/sqlite.js'
-import { recordedClosureOf } from '../../intake/card-closure.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { briefBody, briefPathOf, ladderStep, reviewBody, tasksFilePathOf, tasksFileText } from '../../ladder/ladder.js'
 import { reviewOf } from '../../ladder/verdict.js'
@@ -61,6 +60,7 @@ import { LEGACY_REASON, WITHDRAW_LEGACY_FLAG, withdrawLegacyLaunchTasks } from '
 import { LaunchNode } from './launch-worker.js'
 import { renderPrompt } from './prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from './report-collect.js'
+import { recordedClosureIn } from './sandbox-contract.js'
 
 export const PREFIX = prefixOf('launch')
 
@@ -330,21 +330,21 @@ export function busCardSessions(busPath: string): (cardId: number) => string[] {
   }
 }
 
-export function recordedClosureIn(db: DatabaseSync, cardId: number): CardClosure | null {
+export function admittedClosureIn(db: DatabaseSync, cardId: number): RecordedClosure | null {
   const body = cardReadsOf(db, busCardReads(db)).admittedBodyOf(cardId)
   if (body === null)
     return null
   const admitted = BUS_CONTRACT.events(db, { ids: [body.admission_event_id], card: cardId, types: [CARD_ADMITTED] })[0]
-  return admitted === undefined ? null : recordedClosureOf(admitted.data?.closure, admitted.data?.ownerPlan)
+  return admitted === undefined ? null : recordedClosureIn(admitted.data)
 }
 
-export function busRecordedClosure(busPath: string): (cardId: number) => CardClosure | null {
+export function busRecordedClosure(busPath: string): (cardId: number) => RecordedClosure | null {
   return (cardId) => {
     if (!existsSync(busPath))
       return null
     const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
     try {
-      return recordedClosureIn(db, cardId)
+      return admittedClosureIn(db, cardId)
     }
     finally {
       db.close()

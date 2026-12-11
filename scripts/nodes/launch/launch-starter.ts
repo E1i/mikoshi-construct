@@ -1,12 +1,12 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { ProcessIdentity } from '../../core/node.js'
-import type { CardClosure } from '../../intake/card-closure.js'
 import type { ClientAdapter, SessionSpec } from '../../ports/client/contract.js'
 import type { ProcessTable } from '../../ports/process-table.js'
 import type { FreshTree } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, QueuedCard, StartedCard } from './launch-executor.js'
 import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
+import type { RecordedClosure } from './sandbox-contract.js'
 import type { SessionJournal, TreeFile } from './session-journal.js'
 import { spawn } from 'node:child_process'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs'
@@ -58,7 +58,7 @@ export interface StarterPorts {
   treeFile: (file: string) => TreeFile | null
   freshen?: (worktree: string) => FreshTree
   carry?: (session: string, from: string, to: string) => boolean
-  closureOf?: (cardId: number) => CardClosure | null
+  closureOf?: (cardId: number) => RecordedClosure | null
 }
 
 export interface StarterPlaces {

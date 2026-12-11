@@ -1,4 +1,3 @@
-import type { CardClosure } from '../../intake/card-closure.js'
 import path from 'node:path'
 import { createdPaths, PREFIX_SUFFIX } from '../../policy/touch-scope.js'
 import { EDDIES_CONFIG_FILE } from '../../ports/client/claude/adapter.js'
@@ -25,10 +24,39 @@ const COMMAND_CARRYING_FILES: ReadonlySet<string> = new Set([...INSTALL_MANIFEST
 
 const COMMAND_CARRYING_ROOTS: readonly string[] = ['.github', '.husky', CLIENT_DIR, '.cursor', '.codex']
 
+export const OWNER_PATCH_PLAN = 'owner-patch'
+
+export interface OwnerPlanned {
+  path: string
+  plan: string
+}
+
+export interface RecordedClosure {
+  closure: string[]
+  ownerPlan: OwnerPlanned[]
+}
+
 export interface CardContract {
   touches: readonly string[]
   creates: readonly string[]
-  closure: CardClosure | null
+  closure: RecordedClosure | null
+}
+
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(entry => typeof entry === 'string')
+}
+
+function isOwnerPlanned(value: unknown): value is OwnerPlanned {
+  const entry = value as Partial<OwnerPlanned> | null
+  return typeof entry?.path === 'string' && typeof entry.plan === 'string'
+}
+
+export function recordedClosureIn(admitted: Record<string, unknown> | null | undefined): RecordedClosure | null {
+  const closure = admitted?.closure
+  const ownerPlan = admitted?.ownerPlan
+  if (!isStringList(closure) || !Array.isArray(ownerPlan) || !ownerPlan.every(isOwnerPlanned))
+    return null
+  return { closure: [...closure], ownerPlan: ownerPlan.map(({ path: planned, plan }) => ({ path: planned, plan })) }
 }
 
 export interface SessionSandbox {
@@ -56,7 +84,7 @@ function contractPaths(contract: CardContract): string[] {
 }
 
 function ownerPatchedOf(contract: CardContract, paths: readonly string[]): string[] {
-  const planned = (contract.closure?.ownerPlan ?? []).filter(entry => entry.plan === 'owner-patch').map(entry => entry.path)
+  const planned = (contract.closure?.ownerPlan ?? []).filter(entry => entry.plan === OWNER_PATCH_PLAN).map(entry => entry.path)
   return [...new Set([...paths.filter(entry => entryUnder(entry, OWNER_PATCHED)), ...planned])].sort()
 }
 

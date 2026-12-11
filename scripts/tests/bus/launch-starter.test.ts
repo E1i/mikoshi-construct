@@ -12,6 +12,8 @@ import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { busCardSessions } from '../../nodes/launch/launch-root.js'
 import { launchArgv, launchEnv, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { CLIENT_DENIED_WRITES, CLIENT_DIR, INSTALL_COMMAND, OWNER_PATCH_PLAN, SANDBOX_UNMET } from '../../nodes/launch/sandbox-contract.js'
 import { importsReorderedOnly, sessionResult } from '../../nodes/launch/session-journal.js'
 import { HTTPS_ORIGIN_ENV } from '../../ports/tree-publish.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -515,6 +517,94 @@ describe('the sessions of a card on the bus', () => {
     }
     finally {
       rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
+
+const SANDBOX_CARD = 2877
+const SANDBOX_GATE = 'pnpm run gate'
+const sandboxRoots: string[] = []
+
+afterEach(() => {
+  for (const root of sandboxRoots.splice(0))
+    rmSync(root, { recursive: true, force: true })
+})
+
+interface SandboxLaunch {
+  started: string
+  reason: string | null
+  detail: string | null
+  cut: number
+  spawned: number
+  settings: string
+  body: string
+}
+
+function launchOnContract(touches: string[], ownerPlan: { path: string, plan: string }[] = []): SandboxLaunch {
+  const root = mkdtempSync(path.join(tmpdir(), 'sandbox-contract-'))
+  sandboxRoots.push(root)
+  const tree = path.join(root, `mc-${SANDBOX_CARD}`)
+  mkdirSync(tree)
+  writeFileSync(path.join(tree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [SANDBOX_GATE] } })}\n`)
+  const text = parkingFileText({ card: `#${SANDBOX_CARD} sandbox-card [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: `feat/card-${SANDBOX_CARD}`, touches, continue: 'stop', who: 'shift', body: 'Do the card.' })
+  const seen = { cut: 0, spawned: 0, settings: '', body: '' }
+  const ports: StarterPorts = {
+    client: claudeClient,
+    read: () => text,
+    cut: () => {
+      seen.cut += 1
+      return tree
+    },
+    base: () => 'b'.repeat(40),
+    spawnDetached: (run) => {
+      seen.spawned += 1
+      seen.settings = run.args.join(' ')
+      return 4242
+    },
+    pgidOf: () => 4242,
+    kill: () => {},
+    uuid: () => `session-${SANDBOX_CARD}`,
+    envOf: () => ({}),
+    prompt: (task, places) => {
+      seen.body = task.body
+      return renderPrompt('card {{card}} in {{worktree}}, report {{report}}\n\n', task, places)
+    },
+    changedPaths: () => [],
+    readReport: () => null,
+    cardSessions: () => [],
+    readTranscript: () => null,
+    treeFile: () => null,
+    closureOf: () => ({ closure: [], ownerPlan }),
+  }
+  const start = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports).start({ cardId: SANDBOX_CARD, lane: null })
+  const denial = start.kind === 'refused' ? start.denial : null
+  return { started: start.kind, reason: denial?.reason ?? null, detail: denial?.detail ?? null, ...seen }
+}
+
+describe('a launch runs on the sandbox its card contract derives', () => {
+  it('starts a session whose settings grant the gate commands, and the install when package.json is in the touches', () => {
+    const plain = launchOnContract(['scripts/nodes/launch/**'])
+    expect(plain.started).toBe('started')
+    expect(plain.settings).toContain(`Bash(${SANDBOX_GATE})`)
+    expect(plain.settings).not.toContain(INSTALL_COMMAND)
+    const manifest = launchOnContract(['package.json', 'scripts/nodes/launch/**'])
+    expect(manifest.started).toBe('started')
+    expect(manifest.settings).toContain(`Bash(${INSTALL_COMMAND})`)
+    expect(manifest.settings).toContain(`Bash(${SANDBOX_GATE})`)
+  })
+
+  it('tells the session that the owner patch flow carries a hooks path planned at admission', () => {
+    const launched = launchOnContract(['scripts/construct/eddies.mjs'], [{ path: `${CLIENT_DIR}/hooks/eddies.mjs`, plan: OWNER_PATCH_PLAN }])
+    expect(launched.started).toBe('started')
+    expect(launched.body).toContain(`The owner patch flow carries ${CLIENT_DIR}/hooks/eddies.mjs`)
+  })
+
+  it('refuses a contract the sandbox cannot meet with its reason, before any tree is cut or session spawned', () => {
+    for (const denied of CLIENT_DENIED_WRITES) {
+      const unmet = denied.endsWith('.json') ? denied : `${denied}/**`
+      const launched = launchOnContract(['scripts/nodes/launch/**', unmet])
+      expect(launched, unmet).toMatchObject({ started: 'refused', reason: SANDBOX_UNMET, cut: 0, spawned: 0 })
+      expect(launched.detail).toContain(`its contract writes ${unmet}`)
     }
   })
 })
