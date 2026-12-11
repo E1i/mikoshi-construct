@@ -1014,6 +1014,7 @@
     "scripts/tests/intake/amend-reads-latest-admission.test.ts",
     "scripts/tests/intake/card-body-events.test.ts",
     "scripts/tests/intake/card-body-readers.test.ts",
+    "scripts/tests/intake/card-closure-at-admission.test.ts",
     "scripts/tests/intake/card-contract-no-launch-edge.test.ts",
     "scripts/tests/intake/creates-owner.test.ts",
     "scripts/tests/intake/refusal-admits-nothing.test.ts",
@@ -1414,6 +1415,7 @@
   ],
   "intake": [
     "scripts/intake/bus-intake.ts",
+    "scripts/intake/card-closure.ts",
     "scripts/intake/import.ts",
     "scripts/intake/intake.ts",
     "src/commands/intake/admit.ts",

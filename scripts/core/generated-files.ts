@@ -135,6 +135,8 @@ function namedRows(rows: readonly GeneratedRow[]): NamedRows {
 
 const ROWS: readonly GeneratedRow[] = readGeneratedRows(rowsFolder())
 
+export const GENERATED_ROWS: readonly GeneratedRow[] = ROWS
+
 export const GENERATED_FILES: NamedRows = namedRows(ROWS)
 
 export const RATCHET_FILE = {

@@ -6497,6 +6497,7 @@
           "SCANNED_TREES: Readonly<Record<string, readonly string[]>>"
         ],
         "functions": {
+          "coveringTests": "(touches: readonly string[], files: readonly string[], importers: ReadonlyMap<string, readonly string[]>, read: (file: string) => string | null): string[]",
           "importersOf": "(files: readonly string[], read: (file: string) => string | null): Map<string, string[]>"
         },
         "reexports": [],
