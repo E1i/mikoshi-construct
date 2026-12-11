@@ -98,6 +98,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     'src/ui/prompts.ts',
   ],
   'command-registry': [
+    `${FACTORY_ROOT}/core/consumer-commands.ts`,
     `${FACTORY_ROOT}/core/owner-commands.ts`,
   ],
   'contract-generator': [

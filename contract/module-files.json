@@ -254,6 +254,7 @@
     "src/ui/prompts.ts"
   ],
   "command-registry": [
+    "scripts/core/consumer-commands.ts",
     "scripts/core/owner-commands.ts"
   ],
   "contract-generator": [
@@ -919,6 +920,7 @@
     "scripts/tests/core/layer-map.test.ts",
     "scripts/tests/core/live-bus-archive.test.ts",
     "scripts/tests/core/merged-card-end.test.ts",
+    "scripts/tests/core/no-test-reads-a-changeset.test.ts",
     "scripts/tests/core/node-refuses-a-held-queue.test.ts",
     "scripts/tests/core/owner-commands.test.ts",
     "scripts/tests/core/payload-parse-one-home.test.ts",
@@ -1264,6 +1266,7 @@
     "scripts/tests/release/evidence.test.ts",
     "scripts/tests/release/registry.test.ts",
     "scripts/tests/release/security-diff.test.ts",
+    "scripts/tests/release/smoke-installs-from-tarball.test.ts",
     "scripts/tests/release/smoke-on-version-head.test.ts",
     "scripts/tests/release/smoke-status-gate.test.ts",
     "scripts/tests/release/stage.test.ts",
@@ -1300,6 +1303,7 @@
     "scripts/tests/supervisor/bus-snapshot.test.ts",
     "scripts/tests/supervisor/bus-tick-projections.test.ts",
     "scripts/tests/supervisor/bus-tick-stalled.test.ts",
+    "scripts/tests/supervisor/consumer-commands-resolve.test.ts",
     "scripts/tests/supervisor/dead-end-dependency-wait.test.ts",
     "scripts/tests/supervisor/dead-ends.test.ts",
     "scripts/tests/supervisor/expected-time.test.ts",

@@ -17,7 +17,6 @@ import {
   AdapterRoleSession,
   answerOwnerQuestionOf,
   baseBranchOf,
-  builtCliOf,
   CARD_SESSION_ROLE,
   cardBranchOf,
   CLAIMED_CAPABILITIES,
@@ -28,6 +27,7 @@ import {
   MACHINE_SMOKE_PARTS,
   NO_DOMAINS_LINE,
   OUTSIDE_SANDBOX,
+  packedCheckoutOf,
   postSmokeStatus,
   prepareConsumer,
   READING_DEFECT,
@@ -57,7 +57,7 @@ const RUN = 'run00001'
 
 const SETTING: SmokeSetting = { head: HEAD, run: RUN, browserLab: '/opt/construct/bin/browser-lab', url: 'https://example.com', remote: 'https://github.com/o/scratch.git', ghRepo: 'o/scratch', secondClient: role => `second-client exec -C /scratch/trees/${role} ok` }
 
-const SMOKE_OPTIONS: ConsumerSmokeOptions = { head: HEAD, scratchRepo: 'o/scratch', remote: SETTING.remote, browserLab: SETTING.browserLab, url: SETTING.url, construct: 'construct', preset: 'node-backend', out: null }
+const SMOKE_OPTIONS: ConsumerSmokeOptions = { head: HEAD, scratchRepo: 'o/scratch', remote: SETTING.remote, browserLab: SETTING.browserLab, url: SETTING.url, checkout: '/factory/checkout', preset: 'node-backend', out: null }
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -250,7 +250,7 @@ describe('the smoke posts its verdict as a commit status', () => {
       prepared.push(head)
       return role => path.join(root, role)
     }
-    const parts: ConsumerSmokeParts = { root: () => root, prepare, sessionOf: () => new StubSession(), secondClientOf: () => role => `second ${role}` }
+    const parts: ConsumerSmokeParts = { root: () => root, install: (_, at) => path.join(at, 'prefix', 'bin', 'construct'), prepare, sessionOf: () => new StubSession(), secondClientOf: () => role => `second ${role}` }
     const gh = new InMemoryGh(() => '{}')
 
     const { smoke, out } = smokeAndPost(SMOKE_OPTIONS, 'o/r', parts, gh.port())
@@ -354,7 +354,7 @@ describe('the smoke posts its verdict as a commit status', () => {
         throw new Error('the launch session threw')
       },
     }
-    const throws: ConsumerSmokeParts = { root, prepare: () => role => path.join(made.at(-1)!, role), sessionOf: () => throwing, secondClientOf: () => role => role }
+    const throws: ConsumerSmokeParts = { root, install: (_, at) => path.join(at, 'prefix', 'bin', 'construct'), prepare: () => role => path.join(made.at(-1)!, role), sessionOf: () => throwing, secondClientOf: () => role => role }
     const fails: ConsumerSmokeParts = { ...throws, sessionOf: () => new StubSession(() => ({ exit: 1, output: 'refused' })) }
     const passes: ConsumerSmokeParts = { ...throws, sessionOf: () => new StubSession() }
 
@@ -371,7 +371,7 @@ describe('the smoke posts its verdict as a commit status', () => {
     const fails = (): never => {
       throw new Error('construct init failed')
     }
-    const parts: ConsumerSmokeParts = { root: () => mkdtempSync(path.join(tmpdir(), 'consumer-smoke-error-')), prepare: fails, sessionOf: () => new StubSession(), secondClientOf: () => role => role }
+    const parts: ConsumerSmokeParts = { root: () => mkdtempSync(path.join(tmpdir(), 'consumer-smoke-error-')), install: (_, at) => path.join(at, 'prefix', 'bin', 'construct'), prepare: fails, sessionOf: () => new StubSession(), secondClientOf: () => role => role }
     const gh = new InMemoryGh(() => '{}')
 
     expect(() => smokeAndPost(SMOKE_OPTIONS, 'o/r', parts, gh.port())).toThrow('construct init failed')
@@ -613,10 +613,10 @@ describe('the smoke reads the transcript of the session it started and never rep
   })
 })
 
-describe('the consumer is materialized by the build of the checkout the smoke certifies', () => {
-  it('init runs the given CLI file under this node, never a construct on PATH', () => {
+describe('the consumer is materialized by the package the smoke certifies', () => {
+  it('init runs the given construct bin under this node, never a construct on PATH', () => {
     const calls: { command: string, args: string[] }[] = []
-    const cli = '/factory/checkout/dist/cli.js'
+    const cli = '/smoke/prefix/bin/construct'
 
     prepareConsumer(HEAD, RUN, { root: mkdtempSync(path.join(tmpdir(), 'consumer-smoke-init-')), remote: SETTING.remote, construct: cli, preset: 'node-backend' }, (command, args) => {
       calls.push({ command, args })
@@ -629,33 +629,21 @@ describe('the consumer is materialized by the build of the checkout the smoke ce
     expect(calls.map(call => call.command)).not.toContain('construct')
   })
 
-  it('defaults to dist/cli.js of the checkout and refuses one that is not built', () => {
-    const checkout = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-checkout-'))
-
-    expect(() => builtCliOf(undefined, checkout)).toThrow(`${path.join(checkout, 'dist', 'cli.js')} is not built`)
-    mkdirSync(path.join(checkout, 'dist'))
-    writeFileSync(path.join(checkout, 'dist', 'cli.js'), '')
-    expect(builtCliOf(undefined, checkout)).toBe(path.join(checkout, 'dist', 'cli.js'))
-    expect(builtCliOf(path.join(checkout, 'dist', 'cli.js'), '/elsewhere')).toBe(path.join(checkout, 'dist', 'cli.js'))
-  })
-
-  it('the smoke command line with no --construct inits with dist/cli.js of its checkout and refuses to start when it is not built', () => {
+  it('the smoke command line packs its own checkout by default or the one --checkout names, and refuses one with no package.json', () => {
     const checkout = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-args-'))
     const args = ['--head', HEAD, '--repo', 'owner/product', '--scratch-repo', 'scratch/consumer', '--remote', SETTING.remote, '--browser-lab', '/opt/browser-lab/cli.js']
 
-    expect(() => consumerSmokeArgsOf(args, checkout)).toThrow(`${path.join(checkout, 'dist', 'cli.js')} is not built`)
-    mkdirSync(path.join(checkout, 'dist'))
-    writeFileSync(path.join(checkout, 'dist', 'cli.js'), '')
-    const { options } = consumerSmokeArgsOf(args, checkout)
+    expect(() => consumerSmokeArgsOf(args, checkout)).toThrow(`${checkout} holds no package.json to pack`)
+    writeFileSync(path.join(checkout, 'package.json'), '{}')
 
-    expect(options.construct).toBe(path.join(checkout, 'dist', 'cli.js'))
-    expect(options.construct).not.toBe('construct')
+    expect(consumerSmokeArgsOf(args, checkout).options.checkout).toBe(checkout)
+    expect(consumerSmokeArgsOf([...args, '--checkout', checkout], '/elsewhere').options.checkout).toBe(checkout)
+    expect(packedCheckoutOf(undefined, checkout)).toBe(checkout)
   })
 
   it('the smoke posts its status to the repository it is given, and to none with --no-status', () => {
     const checkout = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-status-'))
-    mkdirSync(path.join(checkout, 'dist'))
-    writeFileSync(path.join(checkout, 'dist', 'cli.js'), '')
+    writeFileSync(path.join(checkout, 'package.json'), '{}')
     const args = ['--head', HEAD, '--repo', 'owner/product', '--scratch-repo', 'scratch/consumer', '--remote', SETTING.remote, '--browser-lab', '/opt/browser-lab/cli.js']
 
     expect(consumerSmokeArgsOf(args, checkout).repo).toBe('owner/product')

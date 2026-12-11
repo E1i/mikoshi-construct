@@ -1,5 +1,5 @@
 import type { InForceDecision } from './decisions/index.js'
-import { decisionCommand, OWNER_SOURCE } from './decisions/decisions.js'
+import { checkoutDecisionCommand, decisionCommand, OWNER_SOURCE } from './decisions/decisions.js'
 
 const OWNER_PREFIX = `${OWNER_SOURCE.replace(/[[\]]/g, '\\$&')} `
 const UNTIL_TAIL = ' · until \\S+'
@@ -18,4 +18,8 @@ export function liveDecisionOf(decisions: readonly InForceDecision[], queue: str
 
 export function allowLiveCommand(queue: string): string {
   return decisionCommand(allowLiveText(queue))
+}
+
+export function allowLiveCommandsEverPrinted(queue: string): string[] {
+  return [allowLiveCommand(queue), checkoutDecisionCommand(allowLiveText(queue))]
 }

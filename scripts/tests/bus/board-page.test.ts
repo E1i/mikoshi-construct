@@ -955,9 +955,9 @@ describe('board.html', () => {
     expect(html.indexOf('id="slot-goal"')).toBeLessThan(html.indexOf('id="slot-waits"'))
     expect(html.indexOf('id="slot-waits"')).toBeLessThan(html.indexOf('id="slot-services"'))
     expect(paneOf(slotsOf(html).get('waits')!, 'you')).toBe([
-      '<button type="button" class="ask" data-open="card-870" tabindex="0" aria-haspopup="dialog"><span class="kind">D</span><span class="what">Q1 #870 — which path? · owner runs: pnpm owner:answer Q1 &quot;…&quot;</span><span class="open-hint">open ›</span></button>',
+      '<button type="button" class="ask" data-open="card-870" tabindex="0" aria-haspopup="dialog"><span class="kind">D</span><span class="what">Q1 #870 — which path? · owner runs: construct-answer Q1 &quot;…&quot;</span><span class="open-hint">open ›</span></button>',
       '<span class="ask" data-static><span class="kind">M</span><span class="what">Q2 PR #669 — changes architecture/security-invariants.md · owner runs: merge PR #669 (owner)</span></span>',
-      '<span class="ask" data-static><span class="kind">C</span><span class="what">Q3 — the merge queue merges with no owner decision in force naming it live · owner runs: pnpm owner:answer Q3 &quot;…&quot;</span></span>',
+      '<span class="ask" data-static><span class="kind">C</span><span class="what">Q3 — the merge queue merges with no owner decision in force naming it live · owner runs: construct-answer Q3 &quot;…&quot;</span></span>',
     ].join(''))
     expect(templatesOf(html).has('dialog-card-870')).toBe(true)
     const style = /<style>([\s\S]*?)<\/style>/.exec(html)![1]!
@@ -972,8 +972,8 @@ describe('board.html', () => {
       { id: 'Q2', need: 'decision', text: 'widen to the importer?', command: null, card: null, pr: null, decision: 'D-441' },
     ])
     const waits = slotsOf(pageText(busPath)).get('waits')!
-    expect(paneOf(waits, 'you')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q1 — which path? · owner runs: pnpm owner:answer Q1 &quot;…&quot;</span></span>')
-    expect(paneOf(waits, 'miko')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q2 — widen to the importer? · window runs: pnpm owner:answer Q2 &quot;…&quot;</span></span>')
+    expect(paneOf(waits, 'you')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q1 — which path? · owner runs: construct-answer Q1 &quot;…&quot;</span></span>')
+    expect(paneOf(waits, 'miko')).toBe('<span class="ask" data-static><span class="kind">D</span><span class="what">Q2 — widen to the importer? · window runs: construct-answer Q2 &quot;…&quot;</span></span>')
     expect(waits).toContain('<span class="l">waits for Miko<span class="n">1</span></span>')
   })
 

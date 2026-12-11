@@ -163,7 +163,7 @@ describe('an answer round on a card whose question waits for the owner (Z8)', ()
     card.made.tick()
 
     expect(card.sources.sourceOf(lease)).toBeNull()
-    expect(waitsOfTheCard()).toMatchObject([{ need: 'decision', command: 'pnpm owner:answer Q1 "…"', text: expect.stringContaining(`card #${CARD} waits for the owner`) }])
+    expect(waitsOfTheCard()).toMatchObject([{ need: 'decision', command: 'construct-answer Q1 "…"', text: expect.stringContaining(`card #${CARD} waits for the owner`) }])
     decide(card, 903)
 
     expect(waitsOfTheCard()).toHaveLength(1)
