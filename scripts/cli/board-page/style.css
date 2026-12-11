@@ -107,6 +107,12 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
   animation: --animation-board-banner-flicker 7s steps(1) infinite;
 }
 .subtitle { margin-block-start: var(--space-s); color: var(--wire); font-size: 0.75rem; letter-spacing: 0.08em; }
+.bus-open { background: none; border: 0; padding: 0; font: inherit; color: var(--amber); }
+.bus-open:focus-visible { outline: 1px solid var(--wire); }
+.bus-list { display: block; margin-block-start: var(--space-xs); background: var(--panel-raised); color: var(--text); border: 1px solid var(--line); font: inherit; }
+.bus-list[hidden] { display: none; }
+.bus-list option.bus-waits { color: var(--signal); }
+.bus-folder { display: block; color: var(--amber); }
 .head-side { display: grid; gap: var(--space-xs); justify-items: end; text-align: end; }
 .board-title {
   font: 700 clamp(1.25rem, 3.2cqi, 2.125rem)/1 var(--font-display);

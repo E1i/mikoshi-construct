@@ -22,6 +22,7 @@ const LAB_RUN_MS = 90_000
 const ANSWER_MS = 20_000
 const BOARD_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page.ts'), 'utf8')
 const READER_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../../src/commands/board/index.ts'), 'utf8')
+const SERVER_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../../src/commands/board/server.ts'), 'utf8')
 const LAB_SCRIPT = path.resolve(import.meta.dirname, '../../construct/browser-lab.mjs')
 const PTY_BINARY = 'pty.node'
 const NATIVE_PARTS = [path.join('build', 'Release'), path.join('build', 'Debug'), path.join('prebuilds', `${process.platform}-${process.arch}`)]
@@ -413,10 +414,11 @@ describe('construct board with no flag serves the live board, and «+» on it op
   it('the server started against a bus home serves the tokened board page the bus wrote', async () => {
     const { root, owner } = freshRoot()
     const busPath = path.join(root, BUS_FILE)
-    expect(BOARD_SOURCE).toContain(`import { BOARD_FILE, boardDirectoryOf } from '../../src/commands/board/server.js'`)
+    expect(BOARD_SOURCE).toContain(`import { BOARD_FILE, boardDirectoryOf, REPO_PARAMETER } from '../../src/commands/board/server.js'`)
     expect(BOARD_SOURCE).toContain('path.join(directory, BOARD_FILE)')
     expect(READER_SOURCE).not.toMatch(/busDirOf|'board\.html'/)
-    expect(READER_SOURCE).toContain('boardDirectory: boardDirectoryOf(busPathOf(')
+    expect(SERVER_SOURCE).toContain('boardDirectory: boardDirectoryOf(busPathOfId(')
+    expect(READER_SOURCE).toContain('busRoutes(homedir(), currentBusId(')
     writeFileSync(path.join(path.dirname(busPath), BOARD_FILE), '<html>the board the bus wrote</html>')
     const server = await startTerminalServer({ ownerDirectory: owner, port: 0, shell: NO_SHELL, inSession: () => false, page: boardPageFiles({ boardDirectory: boardDirectoryOf(busPath), xtermScript: xtermScriptFile() }) })
     servers.push(server)

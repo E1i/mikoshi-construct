@@ -12,7 +12,7 @@ import { CLOSED_WAIT, OPEN_WAIT } from './stored-event.js'
 import { all as allTasks, inStates, ofCard as tasksOfCard, ofQueue as tasksOfQueue } from './tasks-query.js'
 
 export type { BusPanelQuery, BusPanelRow, CardEventStamp, EventKey, EventRow, EventsQuery, QueueSlotsBeat } from './events-query.js'
-export { EITHER_JOURNAL } from './events-query.js'
+export { EITHER_JOURNAL, eventsWhere } from './events-query.js'
 export { CARDS, DECISIONS, OWNER_WAITS, PROJECTION_TYPES, REDUCED_IN_ORDER } from './projection-types.js'
 export type { ReadProjection } from './projection-types.js'
 export { CLOSED_WAIT, OPEN_WAIT, OWNER_WAIT_NEEDS } from './stored-event.js'
