@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { pnpmCommand } from '../../core/owner-commands.js'
 import { createdPaths, PREFIX_SUFFIX } from '../../policy/touch-scope.js'
 import { EDDIES_CONFIG_FILE } from '../../ports/client/claude/adapter.js'
 
@@ -16,7 +17,7 @@ export const CLIENT_DENIED_WRITES: readonly string[] = [...CLIENT_GUARDED.map(na
 
 export const INSTALL_MANIFESTS: ReadonlySet<string> = new Set(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml'])
 
-export const INSTALL_COMMAND = 'pnpm install --prefer-offline'
+export const INSTALL_COMMAND = pnpmCommand('install', '--prefer-offline')
 
 const COMMAND_CARRIERS = /\.(?:[cm]?[jt]sx?|sh|bash|zsh|py|rb|eta)$/
 

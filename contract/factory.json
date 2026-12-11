@@ -6441,9 +6441,7 @@
     "handoff-status": {},
     "layers": {},
     "live-session": {},
-    "owner-commands": {
-      "scripts/nodes/launch/sandbox-contract.ts": 1
-    },
+    "owner-commands": {},
     "owner-decisions": {
       "scripts/core/bus-path.ts": 1,
       "scripts/core/inbox.ts": 1

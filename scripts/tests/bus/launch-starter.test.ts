@@ -574,7 +574,7 @@ function launchOnContract(touches: string[], ownerPlan: { path: string, plan: st
     cardSessions: () => [],
     readTranscript: () => null,
     treeFile: () => null,
-    closureOf: () => ({ closure: [], ownerPlan }),
+    admissionOf: () => ({ closure: [], ownerPlan }),
   }
   const start = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports).start({ cardId: SANDBOX_CARD, lane: null })
   const denial = start.kind === 'refused' ? start.denial : null

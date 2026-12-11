@@ -10,7 +10,6 @@ import type { TreeOrigin } from '../../ports/worktree.js'
 import type { CardStarter, StartedCard } from './launch-executor.js'
 import type { NextCardOf, SessionContinuer, StarterPlaces, StarterPorts } from './launch-starter.js'
 import type { LaunchNodeParts, SessionStart } from './launch-worker.js'
-import type { RecordedClosure } from './sandbox-contract.js'
 import type { TreeFile } from './session-journal.js'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -60,7 +59,6 @@ import { LEGACY_REASON, WITHDRAW_LEGACY_FLAG, withdrawLegacyLaunchTasks } from '
 import { LaunchNode } from './launch-worker.js'
 import { renderPrompt } from './prompt.js'
 import { collectReport, missingReportDetail, recordedExitCode } from './report-collect.js'
-import { recordedClosureIn } from './sandbox-contract.js'
 
 export const PREFIX = prefixOf('launch')
 
@@ -330,21 +328,21 @@ export function busCardSessions(busPath: string): (cardId: number) => string[] {
   }
 }
 
-export function admittedClosureIn(db: DatabaseSync, cardId: number): RecordedClosure | null {
+export function admissionIn(db: DatabaseSync, cardId: number): Record<string, unknown> | null {
   const body = cardReadsOf(db, busCardReads(db)).admittedBodyOf(cardId)
   if (body === null)
     return null
   const admitted = BUS_CONTRACT.events(db, { ids: [body.admission_event_id], card: cardId, types: [CARD_ADMITTED] })[0]
-  return admitted === undefined ? null : recordedClosureIn(admitted.data)
+  return admitted?.data ?? null
 }
 
-export function busRecordedClosure(busPath: string): (cardId: number) => RecordedClosure | null {
+export function busAdmission(busPath: string): (cardId: number) => Record<string, unknown> | null {
   return (cardId) => {
     if (!existsSync(busPath))
       return null
     const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
     try {
-      return admittedClosureIn(db, cardId)
+      return admissionIn(db, cardId)
     }
     finally {
       db.close()
@@ -353,7 +351,7 @@ export function busRecordedClosure(busPath: string): (cardId: number) => Recorde
 }
 
 export function busStarterPorts(client: ClientAdapter, busPath: string, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, origins?: CutTreeOrigins): StarterPorts {
-  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(busPath, cardDecisionLines)), closureOf: busRecordedClosure(busPath) }
+  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(busPath, cardDecisionLines)), admissionOf: busAdmission(busPath) }
 }
 
 export function repoHandoffEnv(env: NodeJS.ProcessEnv, repo: string, home: string = os.homedir()): NodeJS.ProcessEnv {

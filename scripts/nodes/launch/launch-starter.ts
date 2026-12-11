@@ -6,7 +6,6 @@ import type { FreshTree } from '../../ports/worktree.js'
 import type { CardStart, CardStarter, ChildExit, HeldTree, QueuedCard, StartedCard } from './launch-executor.js'
 import type { NextCardDecision } from './overlap.js'
 import type { PromptPlaces } from './prompt.js'
-import type { RecordedClosure } from './sandbox-contract.js'
 import type { SessionJournal, TreeFile } from './session-journal.js'
 import { spawn } from 'node:child_process'
 import { closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, writeFileSync } from 'node:fs'
@@ -27,7 +26,7 @@ import { restoreReport, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
-import { ownerPatchLine, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
+import { ownerPatchLine, recordedClosureIn, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
 import { journalDoubt, parseSessionJournal } from './session-journal.js'
 
 export interface DetachedSpawn {
@@ -58,7 +57,7 @@ export interface StarterPorts {
   treeFile: (file: string) => TreeFile | null
   freshen?: (worktree: string) => FreshTree
   carry?: (session: string, from: string, to: string) => boolean
-  closureOf?: (cardId: number) => RecordedClosure | null
+  admissionOf?: (cardId: number) => Record<string, unknown> | null
 }
 
 export interface StarterPlaces {
@@ -286,7 +285,7 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
       return { kind: 'refused', denial: technical('card_unreadable', parsed.reason) }
     const { task, tools, creates } = parsed.parked
     try {
-      const verdict = sessionSandbox(card.cardId, { touches: task.touches, creates, closure: this.ports.closureOf?.(card.cardId) ?? null })
+      const verdict = sessionSandbox(card.cardId, { touches: task.touches, creates, closure: recordedClosureIn(this.ports.admissionOf?.(card.cardId)) })
       if (verdict.kind === 'refused')
         return { kind: 'refused', denial: { ...technical(SANDBOX_UNMET, verdict.reason), paths: verdict.paths } }
       const { sandbox } = verdict
