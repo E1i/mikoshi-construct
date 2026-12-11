@@ -1,9 +1,13 @@
+import type { CardEvent } from '../../src/card/grammar.js'
 import type { GeneratedRow } from '../core/generated-files.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { coveringTests, importersOf } from '../../src/card/covering-tests.js'
+import { importersOf, TestCoverage } from '../../src/card/covering-tests.js'
+import { parseParkingFile } from '../../src/card/parking.js'
+import { RISK_PREFIX } from '../../src/card/risk.js'
+import { CARD_ADMITTED } from '../core/events.js'
 import { GENERATED_FILES, GENERATED_ROWS, RATCHET_FILE } from '../core/generated-files.js'
-import { CHANGESET_COMPANION, createdPaths, neverFollows, PREFIX_SUFFIX, reaches, withinTouches } from '../policy/touch-scope.js'
+import { CHANGESET_COMPANION, createdPaths, isRegisteredDerived, neverFollows, PREFIX_SUFFIX, reaches, withinTouches } from '../policy/touch-scope.js'
 import { portGit } from '../ports/git.js'
 
 export const OWNER_PLANS = ['owner-patch', 'owner-merge'] as const
@@ -90,18 +94,49 @@ function sortedUnique(paths: readonly string[]): string[] {
   return [...new Set(paths)].sort()
 }
 
-export function cardClosure(scope: ClosureScope, repository: ClosureRepository, twins: readonly Twin[] = twinsOf(GENERATED_ROWS)): CardClosure {
-  const files = repository.files()
+export class RepositoryIndex {
+  private listed: readonly string[] | undefined
+  private importing: Map<string, string[]> | undefined
+  private readonly texts = new Map<string, string | null>()
+  private readonly coverage: TestCoverage
+
+  constructor(private readonly repository: ClosureRepository) {
+    this.coverage = new TestCoverage(() => this.files, this.read)
+  }
+
+  readonly read = (file: string): string | null => {
+    if (!this.texts.has(file))
+      this.texts.set(file, this.repository.read(file))
+    return this.texts.get(file) ?? null
+  }
+
+  get files(): readonly string[] {
+    this.listed ??= this.repository.files()
+    return this.listed
+  }
+
+  get importers(): ReadonlyMap<string, readonly string[]> {
+    this.importing ??= importersOf(this.files, this.read)
+    return this.importing
+  }
+
+  coveringTests(touches: readonly string[]): string[] {
+    return this.coverage.of(touches)
+  }
+}
+
+export function cardClosure(scope: ClosureScope, repository: ClosureRepository | RepositoryIndex, twins: readonly Twin[] = twinsOf(GENERATED_ROWS)): CardClosure {
+  const index = repository instanceof RepositoryIndex ? repository : new RepositoryIndex(repository)
+  const { files } = index
   const known = new Set(files)
   const created = createdPaths([...scope.creates])
   const reach = [...scope.touches, ...created]
   const touched = sortedUnique([...files.filter(file => withinTouches(file, scope.touches)), ...created])
-  const importers = importersOf(files, repository.read)
   const followers = [
     ...followingTwins(reach, twins),
     ...(created.length > 0 ? [GENERATED_FILES.moduleFiles.path] : []),
-    ...directImporters(touched, importers),
-    ...coveringTests([...scope.touches], files, importers, repository.read),
+    ...directImporters(touched, index.importers),
+    ...index.coveringTests([...scope.touches]),
     ...parityCounterparts(touched, known),
     CHANGESET_COMPANION,
   ]
@@ -117,6 +152,52 @@ export function closureReaches(closure: readonly string[], file: string): boolea
   return withinTouches(file, closure)
 }
 
+export const REFUSED_BY_THE_BUS: readonly string[] = [RATCHET_FILE.path]
+
+export function namedPathsIn(text: string): string[] {
+  return sortedUnique([...text.matchAll(NAMED_PATH)].map(match => match[0]))
+}
+
+export function pathsThatOpenAWait(paths: readonly string[], scope: ClosureScope, recorded: CardClosure): string[] {
+  const reach = [...scope.touches, ...createdPaths([...scope.creates]), ...recorded.closure]
+  const planned = recorded.ownerPlan.map(entry => entry.path)
+  return paths.filter(file => !withinTouches(file, reach) && !planned.includes(file) && !REFUSED_BY_THE_BUS.includes(file))
+}
+
+export function scopeOfBody(name: string, text: string): ClosureScope | null {
+  const parsed = parseParkingFile(name, text)
+  if (parsed.kind === 'refused')
+    return null
+  const risk = text.split('\n').find(line => line.startsWith(RISK_PREFIX))?.slice(RISK_PREFIX.length).trim() ?? null
+  return { touches: parsed.parked.task.touches, creates: parsed.parked.creates, risk }
+}
+
+export function admittedWithClosure(event: CardEvent, repository: () => RepositoryIndex): CardEvent {
+  const { text } = event.payload
+  if (event.type !== CARD_ADMITTED || typeof text !== 'string')
+    return event
+  const scope = scopeOfBody(`${event.cardId}.md`, text)
+  if (scope === null)
+    return event
+  const { closure, ownerPlan } = cardClosure(scope, repository())
+  return { ...event, payload: { ...event.payload, closure, ownerPlan } }
+}
+
+function isOwnerPlanEntry(value: unknown): value is OwnerPlanEntry {
+  const entry = value as Partial<OwnerPlanEntry> | null
+  return typeof entry?.path === 'string' && (OWNER_PLANS as readonly unknown[]).includes(entry.plan)
+}
+
+export function recordedClosureOf(closure: unknown, ownerPlan: unknown): CardClosure | null {
+  if (!Array.isArray(closure) || !closure.every(entry => typeof entry === 'string') || !Array.isArray(ownerPlan) || !ownerPlan.every(isOwnerPlanEntry))
+    return null
+  return { closure: [...closure] as string[], ownerPlan: [...ownerPlan] as OwnerPlanEntry[] }
+}
+
+export function closureTheAnswerFollows(recorded: CardClosure | null): string[] {
+  return (recorded?.closure ?? []).filter(file => !isRegisteredDerived(file))
+}
+
 function readOrNull(file: string): string | null {
   try {
     return readFileSync(file, 'utf8')
@@ -126,9 +207,18 @@ function readOrNull(file: string): string | null {
   }
 }
 
+function listedOrNone(root: string): string[] {
+  try {
+    return portGit(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter(file => file !== '')
+  }
+  catch {
+    return []
+  }
+}
+
 export function repositoryAt(root: string): ClosureRepository {
   return {
-    files: () => portGit(root, ['ls-files', '--cached', '--others', '--exclude-standard']).split('\n').filter(file => file !== ''),
+    files: () => listedOrNone(root),
     read: file => readOrNull(path.join(root, file)),
   }
 }

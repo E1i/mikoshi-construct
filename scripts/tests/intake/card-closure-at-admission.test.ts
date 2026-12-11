@@ -1,7 +1,11 @@
 import type { ClosureRepository } from '../../intake/card-closure.js'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { parkingFileText } from '../../../src/card/parking.js'
 import { GENERATED_FILES, GENERATED_ROWS, RATCHET_FILE } from '../../core/generated-files.js'
-import { cardClosure, closureReaches, NEVER_IN_A_CLOSURE, riskPathsOf, twinsOf, UNREGISTERED_TWINS } from '../../intake/card-closure.js'
+import { admittedWithClosure, cardClosure, closureReaches, closureTheAnswerFollows, NEVER_IN_A_CLOSURE, recordedClosureOf, repositoryAt, RepositoryIndex, riskPathsOf, scopeOfBody, twinsOf, UNREGISTERED_TWINS } from '../../intake/card-closure.js'
 
 function repositoryOf(texts: Record<string, string>): ClosureRepository {
   return { files: () => Object.keys(texts), read: file => texts[file] ?? null }
@@ -98,5 +102,51 @@ describe('the closure of a card\'s touches, computed at admission', () => {
   it('answers whether a path lies inside a recorded closure, prefix entries included', () => {
     expect(closureReaches(['tests/fixtures/cli-help/**', 'contract/factory.json'], 'tests/fixtures/cli-help/board.txt')).toBe(true)
     expect(closureReaches(['contract/factory.json'], 'contract/surface.json')).toBe(false)
+  })
+
+  it('records the closure and the owner plan on the card.admitted of a parsed body, and leaves any other event as it is', () => {
+    const text = parkingFileText({
+      card: '#9001 closure-recorded [implement/construct/S/cheap/auto] · depends — · blocks —',
+      branch: 'feat/closure-recorded',
+      touches: ['scripts/window/beat/rule.ts'],
+      continue: 'stop',
+      who: 'shift',
+      priority: 'p1',
+      body: 'Read the beat.\n\nrisk: R1 — critical: the mechanism that reads the beat: scripts/window/beat/rule.ts',
+    })
+    const scope = scopeOfBody('9001.md', text)
+    const index = new RepositoryIndex(TREE)
+    const admitted = admittedWithClosure({ type: 'card.admitted', cardId: 9001, ts: '2026-12-11T00:00:00Z', dedupeKey: 'card.admitted:9001', payload: { text } }, () => index)
+    expect(scope).not.toBeNull()
+    expect(admitted.payload).toMatchObject(cardClosure(scope!, index))
+    expect(admitted.payload.closure).toContain('scripts/window/beat/beat-reader.ts')
+    expect(admitted.payload.ownerPlan).toEqual([{ path: 'scripts/window/beat/rule.ts', plan: 'owner-merge' }])
+    const moved = { type: 'card.moved' as const, cardId: 9001, ts: '2026-12-11T00:00:00Z', dedupeKey: 'card.moved:9001', payload: { text } }
+    expect(admittedWithClosure(moved, () => index)).toBe(moved)
+    const unparsed = { type: 'card.admitted' as const, cardId: 9001, ts: '2026-12-11T00:00:00Z', dedupeKey: 'card.admitted:9001', payload: { text: 'no card here' } }
+    expect(admittedWithClosure(unparsed, () => index)).toBe(unparsed)
+  })
+
+  it('reads a recorded closure back for the answer, which follows every path in it but a registered derived file, and an unreadable record as none', () => {
+    const recorded = recordedClosureOf([GENERATED_FILES.factory.path, 'scripts/window/beat/beat-reader.ts'], [{ path: '.claude/hooks/eddies.mjs', plan: 'owner-patch' }])
+    expect(recorded).toEqual({ closure: [GENERATED_FILES.factory.path, 'scripts/window/beat/beat-reader.ts'], ownerPlan: [{ path: '.claude/hooks/eddies.mjs', plan: 'owner-patch' }] })
+    expect(closureTheAnswerFollows(recorded)).toEqual(['scripts/window/beat/beat-reader.ts'])
+    expect(recordedClosureOf(undefined, [])).toBeNull()
+    expect(recordedClosureOf(['a.ts'], [{ path: 'b.ts', plan: 'owner-wave' }])).toBeNull()
+    expect(recordedClosureOf(['a.ts', 7], [])).toBeNull()
+    expect(closureTheAnswerFollows(null)).toEqual([])
+  })
+  it('a root git cannot list reads as an empty listing, so admission there records a closure of only what follows the touches by name', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'closure-no-git-'))
+    try {
+      writeFileSync(path.join(root, 'rule.ts'), 'export const RULE = 1\n')
+      const repository = repositoryAt(root)
+      expect(repository.files()).toEqual([])
+      expect(repository.read('rule.ts')).toBe('export const RULE = 1\n')
+      expect(repository.read('missing.ts')).toBeNull()
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

@@ -10,12 +10,14 @@ import { cardSessionsIn } from '../../core/card-bodies.js'
 import { cardHoldOn } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { EITHER_JOURNAL, events as eventsOf, latest } from '../../core/events-query.js'
-import { CARD_STARTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, TASK_SUPERSEDED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_STARTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, TASK_SUPERSEDED } from '../../core/events.js'
 import { decisionOfKey } from '../../core/identifiers.js'
 import { TREE_CARRIER_QUEUE } from '../../core/lease.js'
 import * as prs from '../../core/pr-readings.js'
+import { closureTheAnswerFollows, recordedClosureOf } from '../../intake/card-closure.js'
 import { decisionRecordedAfter } from '../../policy/decisions/index.js'
 import { cardDecisionLines, decisionsInForceAt } from '../../policy/shards.js'
+import { BusRead } from '../../ports/bus-read.js'
 
 export { cardDecisionLines as boundDecisionLines } from '../../policy/shards.js'
 
@@ -140,11 +142,17 @@ export interface AdmittedScope {
   admission: number
   touches: string[]
   creates: string[]
+  closure?: string[]
+}
+
+function closureRecordedAt(db: DatabaseSync, cardId: number, admission: number): string[] {
+  const admitted = new BusRead(db).where({ card: cardId, from: admission, limit: 1 }).slice(CARD_ADMITTED, ['closure', 'ownerPlan']).find(event => event.id === admission)
+  return admitted === undefined ? [] : closureTheAnswerFollows(recordedClosureOf(admitted.fields.closure, admitted.fields.ownerPlan))
 }
 
 export function admittedScopeOf(db: DatabaseSync, cardId: number): AdmittedScope | null {
   const body = cardReadsOf(db, busCardReads(db)).admittedBodyOf(cardId)
-  return body === null ? null : { admission: body.admission_event_id, touches: strings(body.touches), creates: strings(body.creates) }
+  return body === null ? null : { admission: body.admission_event_id, touches: strings(body.touches), creates: strings(body.creates), closure: closureRecordedAt(db, cardId, body.admission_event_id) }
 }
 
 export const NO_RECORDED_SESSION = ''

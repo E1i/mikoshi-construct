@@ -529,7 +529,7 @@ export class AnswerExecutor {
     const widenedPaths = widened?.paths ?? []
     return (paths) => {
       const changed = worktree === undefined ? paths : paths.filter(file => !derivedAtTheBranchBase(worktree, file))
-      return scope === null ? [...changed] : pathsOutside([...scope.touches, ...widenedPaths], scope.creates, changed)
+      return scope === null ? [...changed] : pathsOutside([...scope.touches, ...scope.closure ?? [], ...widenedPaths], scope.creates, changed)
     }
   }
 

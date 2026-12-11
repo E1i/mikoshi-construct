@@ -567,6 +567,7 @@
     "scripts/tests/bus/owner-github-actions.test.ts",
     "scripts/tests/bus/owner-wait-close-word.test.ts",
     "scripts/tests/bus/owner-waits-replay-baseline.test.ts",
+    "scripts/tests/bus/owner-waits-replay-touches.test.ts",
     "scripts/tests/bus/owner-waits-replay.ts",
     "scripts/tests/bus/parking-reads.test.ts",
     "scripts/tests/bus/planboard.test.ts",

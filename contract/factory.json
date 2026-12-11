@@ -1,6 +1,6 @@
 {
   "bus": {
-    "busVersion": 8,
+    "busVersion": 9,
     "events": {
       "answer.step": {
         "complete": true,
@@ -78,6 +78,7 @@
           "bodySha",
           "card",
           "cardVersion",
+          "closure",
           "confirmation",
           "contour",
           "corrections",
@@ -85,6 +86,7 @@
           "depends",
           "lane",
           "moved",
+          "ownerPlan",
           "parent",
           "plan",
           "prevAdmissionId",
@@ -6176,7 +6178,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "card": [
             1,
@@ -6204,7 +6207,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "card": [
             1,
@@ -6246,7 +6250,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "card": [
             1,
@@ -6278,7 +6283,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "card": [
             1,
@@ -6314,7 +6320,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "card": [
             1,
@@ -6344,7 +6351,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "card": [
             1,
@@ -6371,7 +6379,8 @@
             5,
             6,
             7,
-            8
+            8,
+            9
           ],
           "card": [
             1,
@@ -6383,7 +6392,7 @@
         }
       }
     },
-    "nodesVersion": 7
+    "nodesVersion": 8
   },
   "overlaps": {
     "answer-duties": {},
@@ -6497,7 +6506,6 @@
           "SCANNED_TREES: Readonly<Record<string, readonly string[]>>"
         ],
         "functions": {
-          "coveringTests": "(touches: readonly string[], files: readonly string[], importers: ReadonlyMap<string, readonly string[]>, read: (file: string) => string | null): string[]",
           "importersOf": "(files: readonly string[], read: (file: string) => string | null): Map<string, string[]>"
         },
         "reexports": [],
