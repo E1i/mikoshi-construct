@@ -2,7 +2,7 @@ import type { ClosureScope } from '../../intake/card-closure.js'
 import type { RecordedEvent, RecordedWait } from './owner-waits-replay.js'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cardClosure, namedPathsIn, pathsThatOpenAWait, repositoryAt, RepositoryIndex } from '../../intake/card-closure.js'
+import { cardClosure, namedPathsIn, pathsOutsideTheClosure, repositoryAt, RepositoryIndex } from '../../intake/card-closure.js'
 import { recordedWaits, replayOwnerWaits } from './owner-waits-replay.js'
 
 interface ScopedWait extends RecordedWait {
@@ -17,7 +17,7 @@ function textOf(wait: RecordedWait): string {
 
 const SHORTHAND_ROOT = 'scripts'
 const REPLAY_TIMEOUT_MS = 120_000
-const MEASURED = { scoped: 47, settled: 11 }
+const MEASURED = { scoped: 47, settled: 7 }
 
 let trackedFiles: ReadonlySet<string> | undefined
 
@@ -34,7 +34,7 @@ function stillOpening(wait: ScopedWait): string[] {
   if (known !== undefined)
     return known
   const named = trackedPathsIn(textOf(wait))
-  const opening = wait.scope === undefined ? named : pathsThatOpenAWait(named, wait.scope, cardClosure(wait.scope, REPOSITORY))
+  const opening = wait.scope === undefined ? named : pathsOutsideTheClosure({ ...wait.scope, closure: cardClosure(wait.scope, REPOSITORY) }, [], named)
   OPENING.set(wait.wait, opening)
   return opening
 }
@@ -49,7 +49,7 @@ function throughTheClosure(wait: ScopedWait): readonly RecordedEvent[] {
   return [{ ...wait.event, type: 'card.admitted', dedupeKey: `replay.closure:${wait.wait}` }]
 }
 
-describe('the owner waits since 2026-12-05 17:00Z, replayed through the closure recorded at admission', () => {
+describe('the owner waits since 2026-12-05 17:00Z, replayed through the answer\'s check over the closure recorded at admission', () => {
   const waits: ScopedWait[] = recordedWaits()
   const touches = waits.filter(wait => wait.class === 'touches')
   const scoped = touches.filter(wait => wait.scope !== undefined)
@@ -60,7 +60,7 @@ describe('the owner waits since 2026-12-05 17:00Z, replayed through the closure 
     expect(scoped.every(wait => wait.scope!.touches.length > 0)).toBe(true)
   })
 
-  it('opens no touches wait for a path inside the closure, its owner plan or the ratchet the bus refuses', () => {
+  it('opens no touches wait for a path the answer\'s check follows through the recorded closure', () => {
     const replay = replayOwnerWaits(waits, throughTheClosure)
     const stillOpen = scoped.filter(wait => replay.stillOpen.includes(wait.wait))
     for (const wait of scoped.filter(settles))
@@ -70,10 +70,10 @@ describe('the owner waits since 2026-12-05 17:00Z, replayed through the closure 
     expect(replay.classes.design.open).toBe(11)
   }, REPLAY_TIMEOUT_MS)
 
-  it('leaves a wait open for a path outside the touches and the closure', () => {
-    const scope = { touches: ['scripts/window/beat-schedule.ts'], creates: [], risk: null }
-    const recorded = { closure: ['contract/factory.json'], ownerPlan: [{ path: '.claude/hooks/eddies.mjs', plan: 'owner-patch' as const }] }
-    expect(pathsThatOpenAWait(['pnpm-workspace.yaml', 'contract/factory.json', '.claude/hooks/eddies.mjs', 'contract/ratchet.json', 'scripts/window/beat-schedule.ts'], scope, recorded)).toEqual(['pnpm-workspace.yaml'])
+  it('the answer\'s check leaves a wait open for a path outside the closure, a registered derived file, an owner-plan path and the ratchet', () => {
+    const scope = { touches: ['scripts/window/beat-schedule.ts'], creates: [], closure: { closure: ['contract/factory.json', 'scripts/window/beat-reader.ts'], ownerPlan: [{ path: '.claude/hooks/eddies.mjs', plan: 'owner-patch' as const }] } }
+    expect(pathsOutsideTheClosure(scope, [], ['pnpm-workspace.yaml', 'contract/factory.json', '.claude/hooks/eddies.mjs', 'contract/ratchet.json', 'scripts/window/beat-schedule.ts', 'scripts/window/beat-reader.ts'])).toEqual(['pnpm-workspace.yaml', 'contract/factory.json', '.claude/hooks/eddies.mjs', 'contract/ratchet.json'])
+    expect(pathsOutsideTheClosure({ ...scope, closure: null }, ['scripts/window/beat-reader.ts'], ['scripts/window/beat-reader.ts'])).toEqual([])
   })
 
   it('names the paths a wait text carries, and the replay keeps only the tracked ones', () => {

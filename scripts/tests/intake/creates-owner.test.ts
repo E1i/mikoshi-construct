@@ -8,6 +8,7 @@ import { openBus } from '../../core/db.js'
 import { createsOwnerRefusals, declarationFileOf, MODULE_FILES, nearestModulesOf } from '../../core/declarations.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { busCardEvents, createsOwnerRefusalOf } from '../../intake/bus-intake.js'
+import { CHANGESET_COMPANION } from '../../policy/touch-scope.js'
 
 const CARD = 1929
 const LINE = `#${CARD} creates-owner [implement/construct/M/cheap/auto] · depends — · blocks —`
@@ -42,9 +43,14 @@ function cardText(touches: readonly string[]): string {
   return `card: ${LINE}\nbranch: feat/creates-owner\ntouches: ${touches.join(', ')}\ncreates: ${NEW_FILE}\ncontinue: stop\nwho: shift\n\nCreate the file.\n`
 }
 
-function admit(w: World, touches: readonly string[]): void {
+function admit(w: World, touches: readonly string[], root: string | null = w.root): void {
   const text = cardText(touches)
-  busCardEvents(w.db, 's1', undefined, w.root)({ type: CARD_ADMITTED, cardId: CARD, ts: TS, dedupeKey: `admit-${CARD}`, payload: { card: LINE, depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
+  busCardEvents(w.db, 's1', undefined, root ?? undefined)({ type: CARD_ADMITTED, cardId: CARD, ts: TS, dedupeKey: `admit-${CARD}`, payload: { card: LINE, depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
+}
+
+function admittedPayload(w: World): Record<string, unknown> {
+  const row = w.db.prepare(`SELECT payload FROM events WHERE type = ? AND card_id = ? ORDER BY id DESC LIMIT 1`).get(CARD_ADMITTED, CARD) as { payload: string }
+  return JSON.parse(row.payload) as Record<string, unknown>
 }
 
 function admissions(w: World): number {
@@ -94,6 +100,18 @@ describe('a card is admitted only when its touches reach the owner module of eve
     inWorld([UNCOVERED], (w) => {
       admit(w, [declarationFileOf(NEIGHBOUR), MODULE_FILES])
       expect(admissions(w)).toBe(1)
+    })
+  })
+
+  it('an admission through the bus port records the closure of its touches and its owner plan on the stored card.admitted, and one with no repository root records neither', () => {
+    inWorld([UNCOVERED, COVERING], (w) => {
+      admit(w, ['scripts/core/declarations.ts', OWNER_DECLARATION, MODULE_FILES])
+      expect(admittedPayload(w)).toMatchObject({ closure: expect.arrayContaining([CHANGESET_COMPANION]) as unknown, ownerPlan: [] })
+    })
+    inWorld([UNCOVERED, COVERING], (w) => {
+      admit(w, ['scripts/core/declarations.ts', OWNER_DECLARATION, MODULE_FILES], null)
+      expect(admittedPayload(w)).not.toHaveProperty('closure')
+      expect(admittedPayload(w)).not.toHaveProperty('ownerPlan')
     })
   })
 

@@ -36,11 +36,12 @@ const BASH_WRITE = 24700
 const STALE_OUTSIDE = 24701
 const GROWN_BASELINE = 24702
 const DRAINS_AFTER_STOP = 24703
+const INSIDE_THE_CLOSURE = 24704
 const PASSING_GATE = GATE.map(command => ({ command, isError: false }))
 
 interface Write { tool: 'Edit' | 'MultiEdit' | 'NotebookEdit' | 'Write' | 'Bash', file: string }
 
-interface Fixture { stale?: readonly string[], edits: readonly Write[], gate: readonly { command: string, isError: boolean }[], mode: string, drainsAfterStop?: boolean }
+interface Fixture { closure?: readonly string[], stale?: readonly string[], edits: readonly Write[], gate: readonly { command: string, isError: boolean }[], mode: string, drainsAfterStop?: boolean }
 
 const FIXTURES: Record<number, Fixture> = {
   2452: { edits: [{ tool: 'Edit', file: TOUCHED }], gate: PASSING_GATE, mode: 'green' },
@@ -49,6 +50,7 @@ const FIXTURES: Record<number, Fixture> = {
   [BASH_WRITE]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Bash', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED },
   [STALE_OUTSIDE]: { stale: [OUTSIDE], edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Bash', file: TOUCHED }], gate: PASSING_GATE, mode: 'green' },
   [GROWN_BASELINE]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: KNOWN_VIOLATIONS }], gate: PASSING_GATE, mode: 'green' },
+  [INSIDE_THE_CLOSURE]: { closure: [OUTSIDE_TOO], edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: OUTSIDE_TOO }], gate: PASSING_GATE, mode: 'green' },
   [DRAINS_AFTER_STOP]: { edits: [{ tool: 'Edit', file: TOUCHED }, { tool: 'Edit', file: OUTSIDE }, { tool: 'Edit', file: OUTSIDE_TOO }, { tool: 'Edit', file: OUTSIDE }], gate: PASSING_GATE, mode: GATE_SKIPPED, drainsAfterStop: true },
 }
 
@@ -101,7 +103,7 @@ async function roundOf(card: number): Promise<Round> {
   writeFileSync(path.join(worktree, 'construct.json'), `${JSON.stringify({ harness: { command: 'pnpm run quality' }, shift: { prepush: [TYPECHECK, PREPUSH_COMMAND] } })}\n`)
   const ts = made.clock.now().toISOString()
   const text = `card: #${card} card-${card} [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${card}\ntouches: ${TOUCHED}\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
-  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${card}`, payload: { card: `#${card}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
+  appendEvent(made.db, { ts, type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${card}`, payload: { card: `#${card}`, lane: 'lane-1', text, textSha: textSha(text), ...(fixture.closure === undefined ? {} : { closure: [...fixture.closure], ownerPlan: [] }) }, legacy: false })
   appendEvent(made.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}`, payload: { session: 'card-session-1', worktree, branch: `feat/card-${card}`, base: sha('1') }, legacy: false })
   appendEvent(made.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${card}`, payload: { reason: 'question.agent', detail: 'a question' }, legacy: false })
   const stop = Number((made.db.prepare('SELECT max(id) AS id FROM events WHERE type = ?').get(CARD_STOPPED) as { id: number }).id)
@@ -176,6 +178,14 @@ describe('an answer round checks its touches at the edit', () => {
     expect(inside.aborted).toBe(false)
     expect(inside.gateLinesSent).toBe(GATE.length)
     expect(inside.published).toBe(1)
+  })
+
+  it('an edit outside the touches but inside the closure recorded at admission is not caught, and the round publishes', async () => {
+    const { outcome, aborted, gateLinesSent, published } = await roundOf(INSIDE_THE_CLOSURE)
+    expect(aborted).toBe(false)
+    expect(gateLinesSent).toBe(GATE.length)
+    expect(published).toBe(1)
+    expect(JSON.stringify(outcome)).not.toContain(OUTSIDE_TOO)
   })
 
   it('a write outside the touches made through a Bash command is caught when that command ends, before the gate', async () => {

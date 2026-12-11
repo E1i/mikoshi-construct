@@ -25,7 +25,8 @@ import { withWitnessRecords, witnessRecordsOf } from '../quality/witness-records
 import { INTAKE_ACTOR_PREFIX } from './admissions.js'
 import { admittedWithClosure, repositoryAt, RepositoryIndex } from './card-closure.js'
 
-export { closureTheAnswerFollows, recordedClosureOf } from './card-closure.js'
+export type { AnswerScope, CardClosure } from './card-closure.js'
+export { pathsOutsideTheClosure, recordedClosureOf } from './card-closure.js'
 
 const SESSION_BY_HAND = 'by-hand'
 export const RELEASE_FLAG = '--release'

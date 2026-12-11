@@ -3,6 +3,7 @@ import type { HoldBus } from '../../core/card-hold.js'
 import type { EventRow, EventsQuery } from '../../core/events-query.js'
 import type { CarriedTree, Lease } from '../../core/lease.js'
 import type { PrRow } from '../../core/pr-readings.js'
+import type { CardClosure } from '../../intake/bus-intake.js'
 import type { InForceDecision } from '../../policy/decisions/index.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
@@ -14,7 +15,7 @@ import { CARD_ADMITTED, CARD_STARTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNE
 import { decisionOfKey } from '../../core/identifiers.js'
 import { TREE_CARRIER_QUEUE } from '../../core/lease.js'
 import * as prs from '../../core/pr-readings.js'
-import { closureTheAnswerFollows, recordedClosureOf } from '../../intake/bus-intake.js'
+import { recordedClosureOf } from '../../intake/bus-intake.js'
 import { decisionRecordedAfter } from '../../policy/decisions/index.js'
 import { cardDecisionLines, decisionsInForceAt } from '../../policy/shards.js'
 
@@ -141,15 +142,15 @@ export interface AdmittedScope {
   admission: number
   touches: string[]
   creates: string[]
-  closure?: string[]
+  closure?: CardClosure | null
 }
 
-function closureRecordedAt(db: DatabaseSync, cardId: number, admission: number): string[] {
+function closureRecordedAt(db: DatabaseSync, cardId: number, admission: number): CardClosure | null {
   const admitted = eventsOf(db, { ids: [admission], card: cardId, types: [CARD_ADMITTED] })[0]
   if (admitted === undefined)
-    return []
+    return null
   const { closure, ownerPlan } = dataOf(admitted)
-  return closureTheAnswerFollows(recordedClosureOf(closure, ownerPlan))
+  return recordedClosureOf(closure, ownerPlan)
 }
 
 export function admittedScopeOf(db: DatabaseSync, cardId: number): AdmittedScope | null {

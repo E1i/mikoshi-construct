@@ -25,6 +25,7 @@ import { ANSWER_STEP, CARD_ANSWERED, CARD_RELEASED, GATE_RUN, OUTSIDE_TOUCHES, O
 import { assertHeld, completeTask, cutByRestart, failTask, releaseTask, RESTART_CUT, StaleLease, waitTask } from '../../core/lease.js'
 import { timeoutUnderLoadOutside } from '../../core/observations.js'
 import { answerOnAnOldCardBody, DOWNGRADE_WAIT_OPEN, latestAnswerOf, latestReleaseOf, latestWidenStopOf, LEASED, QUEUED } from '../../core/queue.js'
+import { pathsOutsideTheClosure } from '../../intake/bus-intake.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../policy/decisions/read.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
 import { isRegisteredDerived, pathsIn, pathsOutside, refusedTwinAnswer } from '../../policy/touch-scope.js'
@@ -529,7 +530,7 @@ export class AnswerExecutor {
     const widenedPaths = widened?.paths ?? []
     return (paths) => {
       const changed = worktree === undefined ? paths : paths.filter(file => !derivedAtTheBranchBase(worktree, file))
-      return scope === null ? [...changed] : pathsOutside([...scope.touches, ...scope.closure ?? [], ...widenedPaths], scope.creates, changed)
+      return scope === null ? [...changed] : pathsOutsideTheClosure({ touches: scope.touches, creates: scope.creates, closure: scope.closure ?? null }, widenedPaths, changed)
     }
   }
 

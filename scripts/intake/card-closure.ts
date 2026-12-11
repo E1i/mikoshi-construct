@@ -7,7 +7,7 @@ import { parseParkingFile } from '../../src/card/parking.js'
 import { RISK_PREFIX } from '../../src/card/risk.js'
 import { CARD_ADMITTED } from '../core/events.js'
 import { GENERATED_FILES, GENERATED_ROWS, RATCHET_FILE } from '../core/generated-files.js'
-import { CHANGESET_COMPANION, createdPaths, isRegisteredDerived, neverFollows, PREFIX_SUFFIX, reaches, withinTouches } from '../policy/touch-scope.js'
+import { CHANGESET_COMPANION, createdPaths, isRegisteredDerived, neverFollows, pathsOutside, PREFIX_SUFFIX, reaches, withinTouches } from '../policy/touch-scope.js'
 import { portGit } from '../ports/git.js'
 
 export const OWNER_PLANS = ['owner-patch', 'owner-merge'] as const
@@ -152,16 +152,8 @@ export function closureReaches(closure: readonly string[], file: string): boolea
   return withinTouches(file, closure)
 }
 
-export const REFUSED_BY_THE_BUS: readonly string[] = [RATCHET_FILE.path]
-
 export function namedPathsIn(text: string): string[] {
   return sortedUnique([...text.matchAll(NAMED_PATH)].map(match => match[0]))
-}
-
-export function pathsThatOpenAWait(paths: readonly string[], scope: ClosureScope, recorded: CardClosure): string[] {
-  const reach = [...scope.touches, ...createdPaths([...scope.creates]), ...recorded.closure]
-  const planned = recorded.ownerPlan.map(entry => entry.path)
-  return paths.filter(file => !withinTouches(file, reach) && !planned.includes(file) && !REFUSED_BY_THE_BUS.includes(file))
 }
 
 export function scopeOfBody(name: string, text: string): ClosureScope | null {
@@ -196,6 +188,16 @@ export function recordedClosureOf(closure: unknown, ownerPlan: unknown): CardClo
 
 export function closureTheAnswerFollows(recorded: CardClosure | null): string[] {
   return (recorded?.closure ?? []).filter(file => !isRegisteredDerived(file))
+}
+
+export interface AnswerScope {
+  touches: readonly string[]
+  creates: readonly string[]
+  closure: CardClosure | null
+}
+
+export function pathsOutsideTheClosure(scope: AnswerScope, widened: readonly string[], changed: readonly string[]): string[] {
+  return pathsOutside([...scope.touches, ...closureTheAnswerFollows(scope.closure), ...widened], scope.creates, changed)
 }
 
 function readOrNull(file: string): string | null {
