@@ -2,17 +2,12 @@ import type { ExpectLore } from './expect-lore.js'
 import type { LimitLore } from './limit-lore.js'
 import { constructCommand, pnpmCommand } from '../../scripts/core/owner-commands.js'
 import { EXPECT_LORE } from './expect-lore.js'
+import { BUS_PICKER_LORE, BUS_PICKER_MARK } from './header-lore.js'
 import { LIMIT_LORE, PLAIN_LIMIT_LORE } from './limit-lore.js'
 
-const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over'
+export { BANNER, BUS_PICKER_MARK } from './header-lore.js'
 
-export const BANNER = String.raw`
-  ███╗   ███╗██╗██╗  ██╗ ██████╗ ███████╗██╗  ██╗██╗
-  ████╗ ████║██║██║ ██╔╝██╔═══██╗██╔════╝██║  ██║██║
-  ██╔████╔██║██║█████╔╝ ██║   ██║███████╗███████║██║
-  ██║╚██╔╝██║██║██╔═██╗ ██║   ██║╚════██║██╔══██║██║
-  ██║ ╚═╝ ██║██║██║  ██╗╚██████╔╝███████║██║  ██║██║
-  ╚═╝     ╚═╝╚═╝╚═╝  ╚═╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝╚═╝`
+const BLOCK_REPLACED_WHOLE = 'block-replaced-whole-discovery-bodies-carried-over'
 
 export interface Notice {
   what: string
@@ -25,7 +20,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   expectRoleForecast: (role: string, tokens: string, minutes: string, band: string, n: number) => string
   expectRoleMinutes: (minutes: string) => string
   expectRoleMinutesNotRecorded: (undated: number, runs: number, source: string) => string
-  subtitle: (version: string) => string
+  subtitle: (version: string, picker?: boolean) => string
   johnnyWakeUp: string
   soulkiller: string
   soulkillerDetail: string
@@ -413,6 +408,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardDaemonPane: { mutations: (count: number) => string, count: (count: number) => string, noDescription: string }
   boardDaemonsUnread: (reader: string, loadedIn: string) => string
   boardLedger: typeof LEDGER_LORE
+  boardBusPicker: typeof BUS_PICKER_LORE
 }
 
 function policyEntries(added: { dir: string, allowed: string[] }[]): string {
@@ -434,6 +430,7 @@ const SYNC_WRITE_EFFECT = { [BLOCK_REPLACED_WHOLE]: 'the construct block is repl
 const MIKO_TREE_LORE = { where: 'where', window: 'window', shard: 'shard', ctx: 'ctx', spent: 'spent', skills: 'skills', task: 'task', crawlers: 'CRAWLERS', handoff: 'handoff', tokens: (count: string) => `${count} tok`, ends: 'ends', left: (span: string) => `${span} left`, noHandoff: 'NONE', noShard: 'NO SHARD', noShardLine: 'every merge outside the shard waits on you', noSkills: 'none loaded', liveCrawlers: (count: number) => `LIVE · ${count}`, flatlined: 'FLATLINED' }
 
 const BOARD_TABS_LORE = {
+  boardBusPicker: BUS_PICKER_LORE,
   boardMikoTree: MIKO_TREE_LORE,
   boardTabFlow: 'Flow',
   boardHeaderReadings: { model: 'ghost protocol', ui: 'board', refresh: 'refresh in' },
@@ -504,7 +501,7 @@ export const LORE: Lore = {
   expectRoleForecast,
   expectRoleMinutes,
   expectRoleMinutesNotRecorded,
-  subtitle: (version: string) => `--- CONSTRUCT ENGINE v${version} // ARASAKA SUB-NET ---`,
+  subtitle: (version: string, picker = false) => `--- CONSTRUCT ENGINE v${version} // ${picker ? `${BUS_PICKER_MARK} ` : ''}ARASAKA SUB-NET ---`,
   johnnyWakeUp: 'Wake up, Netrunner. We have a repository to build.',
   soulkiller: 'RUNNING SOULKILLER PROTOCOL...',
   soulkillerDetail: 'Extracting codebase consciousness...',
@@ -910,7 +907,7 @@ export const PLAIN_LORE: Lore = {
   expectRoleForecast,
   expectRoleMinutes,
   expectRoleMinutesNotRecorded,
-  subtitle: (version: string) => `mikoshi-construct v${version}`,
+  subtitle: (version: string, picker = false) => `mikoshi-construct v${version}${picker ? ` ${BUS_PICKER_MARK}` : ''}`,
   johnnyWakeUp: 'Wake up, Netrunner. We have a repository to build.',
   soulkiller: 'Inspecting repository...',
   soulkillerDetail: 'Detecting stack and layout...',

@@ -627,7 +627,7 @@
       script.remove()
       done(false)
     }
-    script.src = src
+    script.src = src + ((location.search || '').match(new RegExp(`[?&]${names.repoParameter}=[^&#]*`)) || [''])[0].replace(/^[?&]/, src.includes('?') ? '&' : '?')
     document.head.appendChild(script)
   }
   const applyChanges = (stamp, got, gone) => {

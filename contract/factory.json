@@ -2371,6 +2371,7 @@
           "scripts/ci/prepush.ts",
           "scripts/cli/board-page.ts",
           "scripts/cli/board-page/bench.ts",
+          "scripts/cli/board-page/bus-picker.ts",
           "scripts/cli/card.ts",
           "scripts/cli/check-catalog.ts",
           "scripts/cli/check-matrix.ts",
@@ -2451,6 +2452,7 @@
           "scripts/window/window.ts",
           "src/commands/attach/beside.ts",
           "src/commands/board/index.ts",
+          "src/commands/board/server.ts",
           "src/commands/cost/index.ts",
           "src/commands/cost/ledger.ts",
           "src/commands/doctor/factory.ts",
@@ -6105,12 +6107,14 @@
         {
           "contract": [
             "src/ui/expect-lore.ts",
+            "src/ui/header-lore.ts",
             "src/ui/limit-lore.ts",
             "src/ui/lore.ts"
           ],
           "id": "words",
           "owns": [
             "src/ui/expect-lore.ts",
+            "src/ui/header-lore.ts",
             "src/ui/limit-lore.ts",
             "src/ui/lore.ts"
           ]
@@ -6716,7 +6720,8 @@
           "BOARD_EXIT"
         ],
         "functions": {
-          "busFacts": "(db: BusDb, now: Date): BusFacts"
+          "busFacts": "(db: BusDb, now: Date): BusFacts",
+          "glanceBus": "(busPath: string, read: ReadOnlyBus = readOnlyBus, glance: (db: BusDb) => BusGlanceRow = BUS_GLANCE): BusGlance"
         },
         "reexports": [],
         "types": {}
@@ -6775,6 +6780,7 @@
       "src/commands/board/server.ts": {
         "constants": [
           "BOARD_FILE",
+          "REPO_PARAMETER",
           "SHELL_PATH",
           "TERMINAL_PROTOCOL",
           "TOKEN_PARAMETER",
@@ -7333,12 +7339,14 @@
       },
       "src/ui/lore.ts": {
         "constants": [
-          "BANNER",
           "LORE: Lore",
           "PLAIN_LORE: Lore"
         ],
         "functions": {},
-        "reexports": [],
+        "reexports": [
+          "BANNER",
+          "BUS_PICKER_MARK"
+        ],
         "types": {}
       },
       "src/ui/signal.ts": {
@@ -8501,6 +8509,6 @@
         }
       }
     },
-    "portsVersion": 8
+    "portsVersion": 9
   }
 }

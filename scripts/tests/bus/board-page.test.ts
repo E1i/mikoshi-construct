@@ -14,6 +14,7 @@ import { busReaderAt, CARD_STAGES } from '../../../src/commands/board/bus.js'
 import { planLine, RELEASE_STAGES } from '../../../src/commands/board/goal.js'
 import { busFacts, printBoard as printConstructBoard, readBoard } from '../../../src/commands/board/index.js'
 import { backlogCards, QUEUE_STAGE } from '../../../src/commands/board/screens.js'
+import { REPO_PARAMETER } from '../../../src/commands/board/server.js'
 import { WINDOW_SILENT_MS } from '../../../src/commands/liveness.js'
 import { createUi } from '../../../src/ui/console.js'
 import { BANNER, LORE } from '../../../src/ui/lore.js'
@@ -196,6 +197,7 @@ const SLOT_ENDS: Record<string, string> = {
   backlog: '</div>\n<div class="scroll"',
   rows: '\n</table>',
   status: '</footer>',
+  subtitle: '</p></div>\n<div class="head-side"',
 }
 
 function slotsOf(html: string): Map<string, string> {
@@ -227,7 +229,7 @@ function withDialogTemplates(html: string, dir: string): string {
   return html.replace(EMPTY_DIALOG_HOLDER, `<div id="slot-dialogs" hidden>${templates}</div>`)
 }
 
-function boardWindow(html: string, storage: MemoryStorage | typeof THROWING_STORAGE, hash = '') {
+function boardWindow(html: string, storage: MemoryStorage | typeof THROWING_STORAGE, hash = '', search = '') {
   const shellIds = new Set(idsOf(html))
   const elements = new Map<string, FakeElement>()
   for (const [name, inner] of slotsOf(html))
@@ -250,6 +252,7 @@ function boardWindow(html: string, storage: MemoryStorage | typeof THROWING_STOR
   const page = new FakeElement('WINDOW')
   let current = hash
   const location = {
+    search,
     get hash() {
       return current
     },
@@ -504,7 +507,7 @@ describe('board.html', () => {
     const html = pageText(seededBus())
     const version = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../../../package.json'), 'utf8')) as { version: string }
     expect(html).toContain(`<pre class="banner" aria-label="MIKOSHI">${escaped(BANNER.replace(/^\n/, ''))}</pre>`)
-    expect(html).toContain(`<p class="subtitle">${escaped(LORE.subtitle(version.version))}</p>`)
+    expect(html).toContain(`<p class="subtitle" id="slot-subtitle">${escaped(LORE.subtitle(version.version))}</p>`)
     expect(html).not.toContain('http-equiv="refresh"')
     expect(html.indexOf('<header')).toBeLessThan(html.indexOf('id="h-services"'))
     expect(html.indexOf('id="h-services"')).toBeLessThan(html.indexOf('id="h-flow"'))
@@ -1581,6 +1584,14 @@ describe('board.html', () => {
     expect(snapshot.timeouts).toEqual([])
     const { html: projectedShell } = projectedWithHandoff(NOW, TICK_MS)
     expect(projectedShell).toContain(`<span>refresh in <b class="countdown" id="refresh-in">${TICK_MS / 1000}s</b></span>`)
+  })
+
+  it('the polled board script carries the bus the tab\'s address names', () => {
+    const { html } = projectedWithHandoff(NOW, TICK_MS)
+    const chosen = boardWindow(html, new MemoryStorage(), '', `?token=t&${REPO_PARAMETER}=own--beta`)
+    expect(chosen.tick(null).src).toMatch(new RegExp(`^${BOARD_DATA_FILE.replace('.', '\\.')}\\?t=\\d+&${REPO_PARAMETER}=own--beta$`))
+    const unchosen = boardWindow(html, new MemoryStorage(), '', '?token=t')
+    expect(unchosen.tick(null).src).toMatch(new RegExp(`^${BOARD_DATA_FILE.replace('.', '\\.')}\\?t=\\d+$`))
   })
 
   it('a broken board-data.js keeps the previous data and shows bus offline, the word a silent factory renders', () => {

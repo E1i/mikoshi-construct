@@ -143,6 +143,17 @@ export interface OwnerShellsPlace {
   folder: string
   platform: NodeJS.Platform
   env: NodeJS.ProcessEnv
+  folderOf?: (repo: string) => string | null
+}
+
+interface ShellFolder {
+  folder: string
+  kept: boolean
+}
+
+function shellFolderOf(place: OwnerShellsPlace, repo: string | null | undefined): ShellFolder {
+  const chosen = repo === null || repo === undefined ? null : place.folderOf?.(repo) ?? null
+  return chosen === null ? { folder: place.folder, kept: repo !== null && repo !== undefined && place.folderOf !== undefined } : { folder: chosen, kept: false }
 }
 
 export const ATTACH_WINDOW_MS = 30_000
@@ -162,19 +173,20 @@ export class OwnerShells implements ShellPort {
 
   constructor(private readonly place: OwnerShellsPlace, private readonly load: PtyLoader = loadNodePty, private readonly newId: () => string = randomUUID, private readonly schedule: Schedule = unrefTimeout) {}
 
-  async open(): Promise<ShellOpening> {
+  async open(repo?: string | null): Promise<ShellOpening> {
     const pty = await this.load()
     if (pty === null)
       return { status: 'absent' }
     const shell = shellFor(this.place.platform, this.place.env)
     const id = this.newId()
-    const opened = pty.spawn(shell.file, shell.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: this.place.folder, env: shellEnvironment(this.place.env) })
+    const where = shellFolderOf(this.place, repo)
+    const opened = pty.spawn(shell.file, shell.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: where.folder, env: shellEnvironment(this.place.env) })
     this.shells.set(id, opened)
     const held: string[] = []
     this.early.set(id, { held, listening: opened.onData(data => held.push(data)) })
     this.unattached.set(id, this.schedule(() => this.forget(id), ATTACH_WINDOW_MS))
     opened.onExit(() => this.drop(id))
-    return { status: 'opened', id }
+    return where.kept ? { status: 'opened', id, kept: true } : { status: 'opened', id }
   }
 
   opened(id: string): boolean {
