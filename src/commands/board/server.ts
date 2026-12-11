@@ -18,7 +18,10 @@ export const BEARER = 'Bearer '
 export const TERMINAL_PROTOCOL = 'construct-terminal'
 export const TOKEN_PARAMETER = 'token'
 export const BOARD_FILE = 'board.html'
-export const XTERM_ROUTES = { script: '/xterm/xterm.js', style: '/xterm/xterm.css' }
+export const XTERM_ROUTES = { script: '/xterm/xterm.js', style: '/xterm/xterm.css', fit: '/xterm/addon-fit.js' }
+export const ALIVE_MARK = '\u0000alive'
+export const SHELL_EXIT_CODE = 4000
+export const PING_EVERY_MS = 5_000
 export const ALIVE_PATH = '/alive'
 export const OWNER_PORT_FILE = 'board-terminal.port'
 export const ANY_PORT = 0
@@ -86,6 +89,7 @@ export interface TerminalServerOptions {
   inSession: SessionMarks
   page?: PageFiles
   routes?: BoardRoutes
+  pingEveryMs?: number
 }
 
 export interface ServerAddress {
@@ -282,8 +286,32 @@ function upgradeHandler(sockets: WebSocketServer, token: string, shell: ShellPor
     const admission = socketAdmission(request, token, shell, inSession)
     if (!('id' in admission))
       return refuseUpgrade(socket, admission.status)
-    sockets.handleUpgrade(request, socket, head, accepted => shell.attach(admission.id, accepted))
+    sockets.handleUpgrade(request, socket, head, (accepted) => {
+      sockets.emit('connection', accepted, request)
+      shell.attach(admission.id, accepted)
+    })
   }
+}
+
+export function keepAlive(sockets: WebSocketServer, everyMs: number): () => void {
+  const answered = new WeakSet<WebSocket>()
+  sockets.on('connection', (socket: WebSocket) => {
+    answered.add(socket)
+    socket.on('pong', () => answered.add(socket))
+  })
+  const timer = setInterval(() => {
+    for (const socket of sockets.clients) {
+      if (!answered.has(socket)) {
+        socket.terminate()
+        continue
+      }
+      answered.delete(socket)
+      socket.ping()
+      socket.send(ALIVE_MARK)
+    }
+  }, everyMs)
+  timer.unref()
+  return () => clearInterval(timer)
 }
 
 function listening(server: Server, port: number): Promise<AddressInfo> {
@@ -293,7 +321,8 @@ function listening(server: Server, port: number): Promise<AddressInfo> {
   })
 }
 
-function closing(server: Server, sockets: WebSocketServer): Promise<void> {
+function closing(server: Server, sockets: WebSocketServer, stopPings: () => void): Promise<void> {
+  stopPings()
   for (const client of sockets.clients)
     client.terminate()
   sockets.close()
@@ -318,7 +347,8 @@ export async function startTerminalServer(options: TerminalServerOptions): Promi
   server.on('upgrade', upgradeHandler(sockets, token, options.shell, options.inSession))
   const address = await listening(server, options.port)
   writeFileSync(path.join(options.ownerDirectory, OWNER_PORT_FILE), `${address.port}\n`, { mode: OWNER_ONLY_FILE })
-  return { ...addressOf(options.ownerDirectory, address.port, token, routes.current), close: () => closing(server, sockets) }
+  const stopPings = keepAlive(sockets, options.pingEveryMs ?? PING_EVERY_MS)
+  return { ...addressOf(options.ownerDirectory, address.port, token, routes.current), close: () => closing(server, sockets, stopPings) }
 }
 
 export type Fetcher = (url: string, init: { headers: Record<string, string>, signal: AbortSignal }) => Promise<{ status: number }>
@@ -381,6 +411,7 @@ export async function openOwnerTerminal(env: NodeJS.ProcessEnv, options: Omit<Te
 
 const BOARD_PAGE_FILE = /^\/(board(?:-[\w.-]+)?\.(html|js))$/
 const XTERM_PACKAGE = '@xterm/xterm'
+const FIT_PACKAGE = '@xterm/addon-fit'
 const XTERM_STYLE_FROM_SCRIPT = path.join('..', 'css', 'xterm.css')
 const SERVED_TYPES: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8' }
 
@@ -391,26 +422,39 @@ export function boardDirectoryOf(busPath: string): string {
 export interface PageSources {
   boardDirectory: string
   xtermScript: string | null
+  fitScript?: string | null
 }
 
-export function xtermScriptFile(resolve: (specifier: string) => string = specifier => import.meta.resolve(specifier)): string | null {
+type Resolve = (specifier: string) => string
+
+const resolveHere: Resolve = specifier => import.meta.resolve(specifier)
+
+function packageScriptFile(specifier: string, resolve: Resolve): string | null {
   try {
-    return fileURLToPath(resolve(XTERM_PACKAGE))
+    return fileURLToPath(resolve(specifier))
   }
   catch {
     return null
   }
 }
 
+export function xtermScriptFile(resolve: Resolve = resolveHere): string | null {
+  return packageScriptFile(XTERM_PACKAGE, resolve)
+}
+
+export function fitScriptFile(resolve: Resolve = resolveHere): string | null {
+  return packageScriptFile(FIT_PACKAGE, resolve)
+}
+
 function servedFrom(file: string, type: string): ServedFile | null {
   return existsSync(file) ? { type: SERVED_TYPES[type]!, body: readFileSync(file) } : null
 }
 
-export function busRoutes(home: string, current: string, xtermScript: string | null = xtermScriptFile()): BoardRoutes {
+export function busRoutes(home: string, current: string, xtermScript: string | null = xtermScriptFile(), fitScript: string | null = fitScriptFile()): BoardRoutes {
   return {
     current,
     refused: repo => busIdRefused(home, repo),
-    pageOf: repo => boardPageFiles({ boardDirectory: boardDirectoryOf(busPathOfId(home, repo ?? current) ?? machineBusPath(home)), xtermScript }),
+    pageOf: repo => boardPageFiles({ boardDirectory: boardDirectoryOf(busPathOfId(home, repo ?? current) ?? machineBusPath(home)), xtermScript, fitScript }),
   }
 }
 
@@ -423,7 +467,8 @@ export function currentBusId(env: NodeJS.ProcessEnv, home: string, dir: string):
 }
 
 export function boardPageFiles(sources: PageSources): PageFiles {
-  const xterm = sources.xtermScript === null ? {} : { [XTERM_ROUTES.script]: [sources.xtermScript, 'js'], [XTERM_ROUTES.style]: [path.resolve(path.dirname(sources.xtermScript), XTERM_STYLE_FROM_SCRIPT), 'css'] }
+  const fit = sources.fitScript === null || sources.fitScript === undefined ? {} : { [XTERM_ROUTES.fit]: [sources.fitScript, 'js'] }
+  const xterm = sources.xtermScript === null ? {} : { [XTERM_ROUTES.script]: [sources.xtermScript, 'js'], [XTERM_ROUTES.style]: [path.resolve(path.dirname(sources.xtermScript), XTERM_STYLE_FROM_SCRIPT), 'css'], ...fit }
   return (pathname) => {
     const asset = Object.hasOwn(xterm, pathname) ? xterm[pathname]! : null
     if (asset !== null)

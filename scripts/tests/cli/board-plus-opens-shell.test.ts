@@ -265,10 +265,16 @@ function plateWorld(fetchShell: () => Promise<unknown>, xtermLoads: boolean): Pl
   const sockets: string[] = []
   const head = new Node('head')
   class Terminal {
+    cols = 80
+    rows = 24
+    loadAddon(): void {}
     open(): void {}
     write(): void {}
     onData(): void {}
     onResize(): void {}
+  }
+  class FitAddon {
+    fit(): void {}
   }
   class WebSocket {
     readyState = 1
@@ -293,7 +299,7 @@ function plateWorld(fetchShell: () => Promise<unknown>, xtermLoads: boolean): Pl
           Node.prototype.appendChild.call(head, child)
           if (child.tag === 'script') {
             if (xtermLoads)
-              context.Terminal = Terminal
+              Object.assign(context, { Terminal, FitAddon: { FitAddon } })
             void Promise.resolve().then(() => xtermLoads ? child.onload?.() : child.onerror?.(new Error(XTERM_ASSETS.script)))
           }
           return child

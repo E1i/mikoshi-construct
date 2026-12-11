@@ -343,9 +343,17 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .tty-off b { color: var(--wire); }
 .tty-off .flatline-stamp { --signal: var(--off); box-shadow: none; text-shadow: none; transform: none; font-size: 0.8rem; }
 .tty[data-terminal-live] .tty-off { display: none; }
-.tty-screens { min-block-size: 12rem; background: #000; }
+.tty-screens { position: relative; min-block-size: 12rem; background: #000; }
 .tty:not([data-terminal-live]) .tty-screens { display: none; }
+.tty-screens > div { position: absolute; inset: 0; }
 .tty-screens > [hidden] { display: none; }
+.svc[data-strip] > .ttree { grid-column: 1 / -1; min-inline-size: 0; font-size: 0.72rem; }
+.ttree summary { display: flex; align-items: baseline; gap: 0.45rem; min-inline-size: 0; margin-block-end: 6px; list-style: none; }
+.ttree summary::-webkit-details-marker { display: none; }
+.ttree summary::before { flex: none; color: var(--wire); font-weight: 700; content: "[+]"; }
+.ttree[open] > summary::before { content: "[-]"; }
+.ttree summary:hover::before { color: var(--amber); }
+.ttree .head-t { color: var(--dim); font: 700 0.7rem var(--font-display); letter-spacing: 0.14em; }
 .help { display: grid; align-content: start; gap: 0.55rem; padding: 0.6rem 0.75rem; background: var(--panel); border-inline-start: 1px solid var(--line); font-size: 0.68rem; }
 .help-head { color: var(--dim); font: 700 0.65rem var(--font-display); letter-spacing: 0.2em; }
 .help dl { display: grid; gap: 0.45rem; margin: 0; }

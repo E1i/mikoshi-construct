@@ -5,6 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { KEPT_BOARD_VARIABLE } from './opener.js'
+import { SHELL_EXIT_CODE } from './server.js'
 
 export const NODE_PTY = 'node-pty'
 export const TERMINAL_NAME = 'xterm-256color'
@@ -52,7 +53,7 @@ export type PtyLoader = () => Promise<PtyModule | null>
 
 export interface ShellSocket {
   send: (data: string) => void
-  close: () => void
+  close: (code?: number) => void
   on: (event: 'message' | 'close', listener: (data?: unknown) => void) => unknown
 }
 
@@ -166,10 +167,39 @@ export const unrefTimeout: Schedule = (run, ms) => {
   return () => clearTimeout(timer)
 }
 
+export const RECENT_SCREEN_CHARS = 64_000
+
+export class RecentScreen {
+  private chunks: string[] = []
+  private size = 0
+
+  constructor(private readonly limit: number = RECENT_SCREEN_CHARS) {}
+
+  push(data: string): void {
+    this.chunks.push(data)
+    this.size += data.length
+    while (this.size > this.limit && this.chunks.length > 1)
+      this.size -= this.chunks.shift()!.length
+    if (this.size > this.limit) {
+      this.chunks = [this.chunks[0]!.slice(this.size - this.limit)]
+      this.size = this.limit
+    }
+  }
+
+  replay(): readonly string[] {
+    return [...this.chunks]
+  }
+}
+
+interface OwnerShell {
+  pty: Pty
+  recent: RecentScreen
+  socket: ShellSocket | null
+}
+
 export class OwnerShells implements ShellPort {
-  private readonly shells = new Map<string, Pty>()
+  private readonly shells = new Map<string, OwnerShell>()
   private readonly unattached = new Map<string, () => void>()
-  private readonly early = new Map<string, { held: string[], listening: { dispose: () => void } }>()
 
   constructor(private readonly place: OwnerShellsPlace, private readonly load: PtyLoader = loadNodePty, private readonly newId: () => string = randomUUID, private readonly schedule: Schedule = unrefTimeout) {}
 
@@ -177,55 +207,51 @@ export class OwnerShells implements ShellPort {
     const pty = await this.load()
     if (pty === null)
       return { status: 'absent' }
-    const shell = shellFor(this.place.platform, this.place.env)
+    const command = shellFor(this.place.platform, this.place.env)
     const id = this.newId()
     const where = shellFolderOf(this.place, repo)
-    const opened = pty.spawn(shell.file, shell.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: where.folder, env: shellEnvironment(this.place.env) })
-    this.shells.set(id, opened)
-    const held: string[] = []
-    this.early.set(id, { held, listening: opened.onData(data => held.push(data)) })
+    const opened = pty.spawn(command.file, command.args, { name: TERMINAL_NAME, ...FIRST_SIZE, cwd: where.folder, env: shellEnvironment(this.place.env) })
+    const shell: OwnerShell = { pty: opened, recent: new RecentScreen(), socket: null }
+    this.shells.set(id, shell)
+    opened.onData((data) => {
+      shell.recent.push(data)
+      shell.socket?.send(data)
+    })
     this.unattached.set(id, this.schedule(() => this.forget(id), ATTACH_WINDOW_MS))
-    opened.onExit(() => this.drop(id))
+    opened.onExit(() => {
+      shell.socket?.close(SHELL_EXIT_CODE)
+      this.drop(id)
+    })
     return where.kept ? { status: 'opened', id, kept: true } : { status: 'opened', id }
   }
 
   opened(id: string): boolean {
-    return this.unattached.has(id)
+    return this.shells.has(id)
   }
 
   attach(id: string, socket: ShellSocket): void {
     const shell = this.shells.get(id)
-    const expiry = this.unattached.get(id)
-    if (shell === undefined || expiry === undefined)
+    if (shell === undefined)
       return socket.close()
-    expiry()
+    this.unattached.get(id)?.()
     this.unattached.delete(id)
-    this.release(id).forEach(data => socket.send(data))
-    const output = shell.onData(data => socket.send(data))
-    const exit = shell.onExit(() => socket.close())
-    socket.on('message', data => this.input(shell, String(data)))
+    const former = shell.socket
+    shell.socket = socket
+    former?.close()
+    shell.recent.replay().forEach(data => socket.send(data))
+    socket.on('message', data => this.input(shell.pty, String(data)))
     socket.on('close', () => {
-      output.dispose()
-      exit.dispose()
-      this.shells.delete(id)
-      shell.kill()
+      if (shell.socket === socket)
+        shell.socket = null
     })
   }
 
-  private release(id: string): string[] {
-    const early = this.early.get(id)
-    this.early.delete(id)
-    early?.listening.dispose()
-    return early?.held ?? []
-  }
-
   private drop(id: string): Pty | undefined {
-    this.release(id)
     this.unattached.get(id)?.()
     this.unattached.delete(id)
     const shell = this.shells.get(id)
     this.shells.delete(id)
-    return shell
+    return shell?.pty
   }
 
   private forget(id: string): void {

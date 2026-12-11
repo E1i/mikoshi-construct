@@ -1,3 +1,4 @@
+import type { PtyModule } from '../../src/commands/board/pty.js'
 import type { ShellOpening, ShellPort, TerminalServer } from '../../src/commands/board/server.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -7,9 +8,28 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { invokerOf } from '../../scripts/owner/channel.js'
-import { admitsOwner, admitsOwnerSocket, answersAsOwner, BOARD_FILE, boardPageFiles, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_PORT_FILE, OWNER_TOKEN_FILE, ownerTokenOf, PAGE_COOKIE, servesLiveBoard, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../src/commands/board/server.js'
+import { OwnerShells } from '../../src/commands/board/pty.js'
+import { admitsOwner, admitsOwnerSocket, ALIVE_MARK, answersAsOwner, BOARD_FILE, boardPageFiles, fitScriptFile, inAWindowOrCardSession, NO_SHELL, openOwnerTerminal, OWNER_PORT_FILE, OWNER_TOKEN_FILE, ownerTokenOf, PAGE_COOKIE, servesLiveBoard, SHELL_PATH, SHELL_SOCKET_PREFIX, shellIdOf, startTerminalServer, TERMINAL_HOST, TERMINAL_PROTOCOL, TERMINAL_STATUS, terminalRefusal, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../src/commands/board/server.js'
 
 const IN_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
+const PING_MS = 40
+const ABNORMAL_CLOSE = 1006
+const ANSWERED_TICKS = 4
+
+function fakePtys(): { module: PtyModule, spawned: { killed: boolean }[] } {
+  const spawned: { killed: boolean }[] = []
+  const module: PtyModule = {
+    spawn: () => {
+      const made = { killed: false }
+      spawned.push(made)
+      const none = { dispose: () => {} }
+      return { onData: () => none, onExit: () => none, write: () => {}, resize: () => {}, kill: () => {
+        made.killed = true
+      } }
+    },
+  }
+  return { module, spawned }
+}
 
 interface Reply { status: number, body: Record<string, unknown> }
 
@@ -271,6 +291,52 @@ describe('the board terminal server', () => {
     for (const reply of answers)
       expect(Object.keys(reply.headers).filter(name => name.startsWith('access-control-'))).toEqual([])
     expect(shell.asked()).toBe(1)
+  })
+
+  it('the server serves the xterm fit addon beside xterm', async () => {
+    const directory = ownerDirectory()
+    const server = await started(countingShell(), directory, boardPageFiles({ boardDirectory: directory, xtermScript: xtermScriptFile(), fitScript: fitScriptFile() }))
+    const owner = { cookie: `${PAGE_COOKIE}=${tokenOf(server)}` }
+    expect(fitScriptFile()).not.toBeNull()
+    const fit = await fetched(server, 'GET', XTERM_ROUTES.fit, owner)
+    expect(fit.status).toBe(TERMINAL_STATUS.admitted)
+    expect(fit.headers['content-type']).toBe('text/javascript; charset=utf-8')
+    expect(fit.body).toContain('FitAddon')
+    expect((await fetched(server, 'GET', XTERM_ROUTES.fit)).status).toBe(TERMINAL_STATUS.unauthorized)
+    expect(boardPageFiles({ boardDirectory: directory, xtermScript: xtermScriptFile(), fitScript: null })(XTERM_ROUTES.fit)).toBeNull()
+    expect(boardPageFiles({ boardDirectory: directory, xtermScript: null, fitScript: fitScriptFile() })(XTERM_ROUTES.fit)).toBeNull()
+  })
+
+  it('a socket that stops answering pings is closed within seconds', async () => {
+    const { module, spawned } = fakePtys()
+    const shells = new OwnerShells({ folder: tmpdir(), platform: 'linux', env: {} }, async () => module, () => 'shell-1')
+    const directory = ownerDirectory()
+    const server = await startTerminalServer({ ownerDirectory: directory, port: 0, shell: shells, inSession: IN_SESSION, pingEveryMs: PING_MS })
+    opened.push(server)
+    await send(server, 'POST', SHELL_PATH, asOwner(server))
+    const url = new URL(`${SHELL_SOCKET_PREFIX}shell-1`, server.url)
+    const silent = new WebSocket(`ws://${url.host}${url.pathname}`, [TERMINAL_PROTOCOL, tokenOf(server)], { autoPong: false })
+    const heard: string[] = []
+    silent.on('message', (data: Buffer) => heard.push(data.toString('utf8')))
+    const began = Date.now()
+    const closed = await new Promise<number>(resolve => silent.on('close', resolve))
+    expect(Date.now() - began).toBeLessThan(PING_MS * 10)
+    expect(closed).toBe(ABNORMAL_CLOSE)
+    expect(heard).toContain(ALIVE_MARK)
+    expect(spawned[0]!.killed).toBe(false)
+    expect(shells.opened('shell-1')).toBe(true)
+    const answering = new WebSocket(`ws://${url.host}${url.pathname}`, [TERMINAL_PROTOCOL, tokenOf(server)])
+    const marks = await new Promise<number>((resolve) => {
+      let count = 0
+      answering.on('message', (data: Buffer) => {
+        count += data.toString('utf8') === ALIVE_MARK ? 1 : 0
+        if (count === ANSWERED_TICKS)
+          resolve(count)
+      })
+    })
+    expect(marks).toBe(ANSWERED_TICKS)
+    expect(answering.readyState).toBe(WebSocket.OPEN)
+    answering.close()
   })
 
   it('serves no xterm route when the package cannot be resolved', () => {
