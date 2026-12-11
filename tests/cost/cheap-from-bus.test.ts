@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { ghostLines } from '../../scripts/core/bus-history.js'
 import { busCardReads } from '../../scripts/core/bus-readings.js'
 import { openBus } from '../../scripts/core/db.js'
-import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, GHOST_LINE, LADDER_RUN, PR_CLOSED } from '../../scripts/core/events.js'
+import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, GHOST_LINE, LADDER_RUN, PR_CLOSED, WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
 import { ladderRunMark, readLadderOutcome } from '../../scripts/ladder/ledger.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { cardTurnsOf, endedCards, ladderRunPayloads, legacyLinePayloads, readBusTasks, readLegacyLines } from '../../src/commands/cost/bus.js'
@@ -254,5 +254,26 @@ describe('the owner readings of cost and ladder return what the SQL they replace
       expect(outcome.run).toBe(expected === undefined ? null : (JSON.parse(expected.payload) as { run: string }).run)
     }
     expect(readLadderOutcome(source, { event: 0, line: 0 }).run).toBe('wf_legacy')
+  })
+})
+
+describe('the liveness port reads the newest event of a type', () => {
+  const LOCKED = 'database is locked'
+
+  it('a bus with no events table reads as no event', () => {
+    const db = new DatabaseSync(':memory:')
+    try {
+      expect(BOARD_BUS.readOnly.newestAt(db, WINDOW_HEARTBEAT)).toBeNull()
+    }
+    finally {
+      db.close()
+    }
+  })
+
+  it('a bus whose read fails for any other reason throws, not reads as offline', () => {
+    const locked = { prepare: () => {
+      throw new Error(LOCKED)
+    } } as unknown as DatabaseSync
+    expect(() => BOARD_BUS.readOnly.newestAt(locked, WINDOW_HEARTBEAT)).toThrow(LOCKED)
   })
 })
