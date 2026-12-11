@@ -917,6 +917,7 @@
     "scripts/tests/core/layer-map.test.ts",
     "scripts/tests/core/live-bus-archive.test.ts",
     "scripts/tests/core/merged-card-end.test.ts",
+    "scripts/tests/core/no-test-reads-a-changeset.test.ts",
     "scripts/tests/core/node-refuses-a-held-queue.test.ts",
     "scripts/tests/core/owner-commands.test.ts",
     "scripts/tests/core/payload-parse-one-home.test.ts",
