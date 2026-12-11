@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { cardDecisionCommandOf, commandsOf, CONSUMER_COMMANDS, consumerDecisionCommand, MIKO_START, OWNER_ANSWER_START } from '../../core/consumer-commands.js'
+import { cardDecisionCommandOf, commandsOf, CONSUMER_COMMANDS, consumerDecisionCommand, GENERAL_DECISION_TARGET, MIKO_START, OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { MIKO_COMMAND, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
@@ -78,6 +78,17 @@ describe('every command the factory runs or prints in a consumer is one the inst
     const wait = { id: 'Q7', need: 'decision', card: 1, pr: null }
     for (const asked of [cardDecisionCommandOf(1), ownerMoveCommand('stop', 1), MIKO_COMMAND, MIKO_START, null])
       expect(unresolved(ownerWaitCommand(wait, asked)), String(asked)).toEqual([])
+  })
+
+  it('a wait stored with the checkout\'s window start prints the miko bin, not a fallback answer line', () => {
+    const wait = { id: 'Q7', need: 'command', card: null, pr: null }
+    expect(MIKO_COMMAND).not.toBe(MIKO_START)
+    expect(ownerWaitCommand(wait, MIKO_COMMAND)).toBe(MIKO_START)
+    expect(ownerWaitCommand(wait, MIKO_START)).toBe(MIKO_START)
+  })
+
+  it('a decision bound to no card prints the general-decision form of the answer bin', () => {
+    expect(consumerDecisionCommand('allow-live merge')).toBe(`${OWNER_ANSWER_START} ${GENERAL_DECISION_TARGET} "allow-live merge"`)
   })
 
   it('the sources that open those owner waits take their command from the list', () => {

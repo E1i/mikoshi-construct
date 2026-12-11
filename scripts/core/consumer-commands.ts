@@ -6,7 +6,7 @@ export const OWNER_WORDS_PLACEHOLDER = '…'
 
 export const DECISION_PLACEHOLDER = '<decision>'
 
-export const WAIT_PLACEHOLDER = 'Q<N>'
+export const GENERAL_DECISION_TARGET = 'decide'
 
 const COMMAND_JOIN = ' && '
 
@@ -20,7 +20,7 @@ export function cardTargetOf(card: number): string {
 
 export function consumerDecisionCommand(words: string, cards: readonly number[] = []): string {
   if (cards.length === 0)
-    return answerBinCommand(WAIT_PLACEHOLDER, words)
+    return answerBinCommand(GENERAL_DECISION_TARGET, words)
   return cards.map(card => answerBinCommand(cardTargetOf(card), words)).join(COMMAND_JOIN)
 }
 
@@ -37,7 +37,7 @@ const SAMPLE_CARD = 1
 export const CONSUMER_COMMANDS: readonly string[] = Object.freeze([
   MIKO_START,
   OWNER_ANSWER_START,
-  answerBinCommand(WAIT_PLACEHOLDER, OWNER_WORDS_PLACEHOLDER),
+  answerBinCommand('Q1', OWNER_WORDS_PLACEHOLDER),
   answerBinCommand(cardTargetOf(SAMPLE_CARD), OWNER_WORDS_PLACEHOLDER),
   cardDecisionCommandOf(SAMPLE_CARD),
   consumerDecisionCommand(DECISION_PLACEHOLDER),

@@ -30,7 +30,7 @@ describe('live decision', () => {
     const result = detectionCommand(dir, 'merge', true, [])
     expect(result.exitCode).toBe(1)
     expect(result.stderr.join('\n')).toContain('merge')
-    expect(result.stderr.join('\n')).toContain('construct-answer Q<N> "allow-live merge"')
+    expect(result.stderr.join('\n')).toContain('construct-answer decide "allow-live merge"')
     expect(liveWorkers(dir)).toEqual([])
   })
 
@@ -59,6 +59,6 @@ describe('the decision command the owner is handed', () => {
   it('names each card before the owner\'s words, and allow-live names none', () => {
     expect(decisionCommand('разрешить понижение свидетеля #7 W1', [7])).toBe('construct-answer #7 "разрешить понижение свидетеля #7 W1"')
     expect(decisionCommand('one rule', [3, 4])).toBe('construct-answer #3 "one rule" && construct-answer #4 "one rule"')
-    expect(allowLiveCommand('merge')).toBe('construct-answer Q<N> "allow-live merge"')
+    expect(allowLiveCommand('merge')).toBe('construct-answer decide "allow-live merge"')
   })
 })

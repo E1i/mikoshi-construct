@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterAll, describe, expect, it } from 'vitest'
 import { PACKED_CHECKOUT_FLAG, smokeArgs } from '../../nodes/merge/version-smoke.js'
-import { constructBinOf, consumerSmoke, installFromTarball, NATIVE_INSTALL_SCRIPTS, prepareConsumer } from '../../release/consumer-smoke.js'
+import { constructBinOf, consumerSmoke, installFromTarball, NATIVE_INSTALL_SCRIPTS, packedTarballOf, prepareConsumer } from '../../release/consumer-smoke.js'
 
 const HEAD = 'fedcba9876543210fedcba9876543210fedcba98'
 const CHECKOUT = '/factory/checkout'
@@ -71,6 +71,16 @@ describe('the factory certifies the package pnpm pack makes, installed into its 
     const root = scratchRoot()
 
     expect(() => installFromTarball(CHECKOUT, root, new PackingShell(false).shell)).toThrow(`holds no construct bin at ${constructBinOf(path.join(root, 'prefix'))}`)
+  })
+
+  it('refuses a pack directory holding two tarballs instead of installing either, and one holding none', () => {
+    const packs = scratchRoot()
+
+    expect(() => packedTarballOf(packs)).toThrow('left 0 tarballs')
+    writeFileSync(path.join(packs, TARBALL_NAME), '')
+    expect(packedTarballOf(packs)).toBe(path.join(packs, TARBALL_NAME))
+    writeFileSync(path.join(packs, 'mikoshi-construct-0.49.0.tgz'), '')
+    expect(() => packedTarballOf(packs)).toThrow('left 2 tarballs')
   })
 
   it('the consumer smoke inits the consumer with the construct bin of the installed prefix, never <checkout>/dist/cli.js', () => {

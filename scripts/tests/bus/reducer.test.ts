@@ -555,6 +555,16 @@ describe('the reducer of the owner_waits projection', () => {
     db.close()
   })
 
+  it('an allow-live wait opened before the cut-over with the checkout\'s decisions:add line closes on an allow-live decision when the projections are rebuilt', () => {
+    const db = newBus()
+    const ts = '2026-10-09T12:00:00.000Z'
+    const legacy = openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), ts, 'policy', { need: 'command', text: 'the merge queue merges unswitched', command: 'pnpm decisions:add "[owner] allow-live merge"' })
+    recordDecision(db, { ts, decisionId: 906, text: '[owner] allow-live merge', cards: [] })
+    reduce(db, 'rebuild', busProjections())
+    expect(waits(db).map(wait => [wait.id, wait.state, wait.answer])).toEqual([[legacy, 'closed', 'D-906']])
+    db.close()
+  })
+
   it('a decision whose text ends in regex syntax folds and closes no wait', () => {
     const db = newBus()
     const ts = '2026-10-09T12:00:00.000Z'

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
+import { openBus, openOwnerWait } from '../../core/db.js'
 import { CARD_STOPPED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_TO_OWNER } from '../../core/events.js'
 import { LEASE_MS } from '../../core/lease.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
@@ -106,6 +106,21 @@ describe('a role stopped at a threshold', () => {
     expect(bus.db.prepare('SELECT id, state, answer FROM owner_waits').all()).toEqual([{ id: 'Q1', state: 'closed', answer: `the window beat again at ${beat}` }])
     expect(bus.worker.step()).toEqual({ kind: 'idle' })
     expect(countOf(bus.db, ['owner.wait.closed'])).toBe(1)
+    bus.close()
+  })
+
+  it('a start wait opened before the cut-over with the checkout\'s pnpm miko closes on a window heartbeat like one that names the miko bin', () => {
+    const bus = roleBus()
+    const legacy = openOwnerWait(bus.db, bus.at(), 'policy', { need: 'command', text: 'miko stopped at its context threshold', command: 'pnpm miko' })
+    reduce(bus.db, 'pending', busProjections())
+    bus.advance(1_000)
+    recordWindowHeartbeat(bus.db, bus.at(), 'tab-1', { mode: 'tab' })
+    const beat = bus.at()
+    bus.advance(1_000)
+
+    bus.worker.step()
+    reduce(bus.db, 'pending', busProjections())
+    expect(bus.db.prepare('SELECT id, state, answer FROM owner_waits').all()).toEqual([{ id: legacy, state: 'closed', answer: `the window beat again at ${beat}` }])
     bus.close()
   })
 

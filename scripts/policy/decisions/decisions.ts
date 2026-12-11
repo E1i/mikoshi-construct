@@ -418,6 +418,10 @@ export function decisionCommand(words: string, cards: readonly number[] = []): s
   return consumerDecisionCommand(words, cards)
 }
 
+export function checkoutDecisionCommand(words: string, cards: readonly number[] = []): string {
+  return pnpmCommand(WRITER_MARKER, ...cards.map(card => `--card #${card}`), `"${OWNER_SOURCE} ${words}"`)
+}
+
 export interface OwnerWords {
   decisionId: number
   words: string
