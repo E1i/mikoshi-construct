@@ -1,6 +1,9 @@
 import { CHANGES_CARD, DEFERRED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { BOARD_ALARM, CARD_ADMITTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED } from '../core/events.js'
-import { FAULT } from '../core/queue.js'
+
+export const DEAD_END = 'dead_end'
+
+const FAULT_CONDITION = 'fault'
 
 export const ROUTE_NODES = ['launch', 'review', 'answer', 'update', 'merge', 'witness', 'close', 'supervisor', 'window', 'owner'] as const
 
@@ -270,7 +273,7 @@ export function routeOf(state: string, event: RouteEvent, decision: CardDecision
 const STOP_EVENTS: Readonly<Record<string, RouteEvent>> = {
   [QUESTION_AGENT]: 'agent-question',
   [QUESTION_OWNER]: 'owner-question',
-  [FAULT]: 'fault',
+  [FAULT_CONDITION]: 'fault',
 }
 
 const LAST_EVENTS: Readonly<Record<string, RouteEvent>> = {

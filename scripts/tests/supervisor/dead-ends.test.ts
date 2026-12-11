@@ -13,8 +13,9 @@ import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
-import { busProjections, deadEndEvents, deadEndParts, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardAutomaton, deadEndEvents, deadEndParts, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
 import { ANSWERED_ADMISSION, brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
+import { ROUTE_STATES } from '../../supervisor/route-table.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -84,6 +85,13 @@ function waitsOf(db: DatabaseSync, card: number): string[] {
 function detector(db: DatabaseSync, at: Date = PAST_THE_ROUND): DeadEnds {
   return new DeadEnds(db, () => at, deadEndParts(db))
 }
+
+describe('the route table the dead-end judge reads', () => {
+  it('covers every state of the card automaton that is not an end', () => {
+    const automaton = cardAutomaton()
+    expect([...ROUTE_STATES].sort()).toEqual(automaton.states.filter(state => !automaton.ends.includes(state)).sort())
+  })
+})
 
 describe('a fixture card in each dead-end shape raises the dead-end alarm', () => {
   it.each(Object.entries(DEAD_END_SHAPES))('%s raises board.alarm "dead end: …", and an owner wait naming the state only where the route table sends it to the owner', (_, shape) => {

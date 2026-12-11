@@ -18,12 +18,12 @@ import * as tasks from '../core/tasks-query.js'
 import { cardDecisionCommand } from '../policy/shards.js'
 import { expectedMinutes, RoundMeasures } from './expected-time.js'
 import { requeuableKeyOf } from './requeuable-key.js'
-import { routedAwayFromTheOwner, routeEventOf } from './route-table.js'
+import { DEAD_END, routedAwayFromTheOwner, routeEventOf } from './route-table.js'
 
 const OWNER_DECISION = 'owner'
 const AUTO_DECISION = 'auto'
 
-export const DEAD_END = 'dead_end'
+export { DEAD_END } from './route-table.js'
 export const DEAD_END_ACTOR = 'worker:supervisor:dead-ends'
 export const UNMEASURED_ROUND_MINUTES = 60
 const MINUTE_MS = 60_000

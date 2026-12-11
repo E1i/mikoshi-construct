@@ -3,8 +3,7 @@ import type { RecordedEvent, RecordedWait } from './owner-waits-replay.js'
 import { describe, expect, it } from 'vitest'
 import { QUEUED_CARD } from '../../core/card-automaton.js'
 import { BOARD_ALARM } from '../../core/events.js'
-import { DEAD_END } from '../../supervisor/dead-ends.js'
-import { routedAwayFromTheOwner, routeEventOf } from '../../supervisor/route-table.js'
+import { DEAD_END, routedAwayFromTheOwner, routeEventOf } from '../../supervisor/route-table.js'
 import { recordedWaits, replayOwnerWaits, todaysRoute } from './owner-waits-replay.js'
 
 const JUDGED = /card #\d+ is (?<state>[a-z_]+)(?: \((?<condition>[a-z._]+)\))?, last event (?<type>[a-z.]+) #\d+/

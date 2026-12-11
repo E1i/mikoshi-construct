@@ -2,8 +2,6 @@ import type { RouteEvent, RouteState, RouteTable } from '../../supervisor/route-
 import { describe, expect, it } from 'vitest'
 import { CLOSED_CARD, DROPPED_CARD, IN_REVIEW_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../../core/card-automaton.js'
 import { BOARD_ALARM, CARD_ADMITTED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, TASK_COMPLETED, TASK_FAILED } from '../../core/events.js'
-import { FAULT } from '../../core/queue.js'
-import { cardAutomaton } from '../../supervisor/composition.js'
 import { missingRoutes, OWNER_NODE, ROUTE_EVENTS, ROUTE_NODES, ROUTE_STATES, ROUTE_TABLE, routedAwayFromTheOwner, routeEventOf, routeOf } from '../../supervisor/route-table.js'
 
 function withoutThePair(state: RouteState, event: RouteEvent): RouteTable {
@@ -32,9 +30,7 @@ describe('the route table is total over card state × event', () => {
     }
   })
 
-  it('covers every state of the card automaton that is not an end, and no end', () => {
-    const automaton = cardAutomaton()
-    expect([...ROUTE_STATES].sort()).toEqual(automaton.states.filter(state => !automaton.ends.includes(state)).sort())
+  it('covers no end state of the card automaton', () => {
     expect(ROUTE_STATES).not.toContain(CLOSED_CARD)
     expect(ROUTE_STATES).not.toContain(DROPPED_CARD)
   })
@@ -67,7 +63,7 @@ describe('a judged dead end reads its route event from its condition, else its l
   it.each([
     [STOPPED_CARD, QUESTION_AGENT, PR_OBSERVED, 'agent-question'],
     [STOPPED_CARD, QUESTION_OWNER, PR_OBSERVED, 'owner-question'],
-    [STOPPED_CARD, FAULT, BOARD_ALARM, 'fault'],
+    [STOPPED_CARD, 'fault', BOARD_ALARM, 'fault'],
     [IN_REVIEW_CARD, null, TASK_COMPLETED, 'witness-green'],
     [RUNNING_CARD, null, TASK_COMPLETED, 'session-ended'],
     [IN_REVIEW_CARD, null, PR_OBSERVED, 'pr-observed'],
