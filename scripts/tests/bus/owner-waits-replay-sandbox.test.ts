@@ -1,10 +1,10 @@
 import type { RecordedEvent, RecordedWait } from './owner-waits-replay.js'
 import { describe, expect, it } from 'vitest'
-import { carriesACommand, CLIENT_DENIED_WRITES, CLIENT_DIR, SANDBOX_UNMET, sessionSandbox } from '../../nodes/launch/sandbox-contract.js'
+import { CLIENT_DENIED_WRITES, CLIENT_DIR, SANDBOX_UNMET, sessionSandbox } from '../../nodes/launch/sandbox-contract.js'
 import { recordedWaits, replayOwnerWaits } from './owner-waits-replay.js'
 
 const REDACTED_CLIENT_DIR = '<client-dir>/'
-const NO_PATCH = /^GitHub gives no patch for (?<file>\S+), so whether it adds a command outside the sandbox is unknown/
+const MERGE_POLICY_ACTOR = 'policy'
 const DENIED_WRITE = /may not write (?<file>\S+) \(Edit refused/
 
 function textOf(wait: RecordedWait): string {
@@ -28,15 +28,12 @@ function launchRefusal(wait: RecordedWait, file: string): RecordedEvent | null {
 function throughTheSandboxContract(wait: RecordedWait): readonly RecordedEvent[] {
   if (wait.class !== 'sandbox')
     return [wait.event]
-  const unpatched = NO_PATCH.exec(textOf(wait))?.groups?.file
-  if (unpatched !== undefined)
-    return carriesACommand(unpatched) ? [wait.event] : []
   const denied = deniedWriteOf(wait)
   const refusal = denied === null ? null : launchRefusal(wait, denied)
   return refusal === null ? [wait.event] : [refusal]
 }
 
-describe('the owner waits since 2026-12-05 17:00Z, replayed through the sandbox derived from the card contract', () => {
+describe('the owner waits since 2026-12-05 17:00Z, replayed through the sandbox the launch derives from the card contract', () => {
   const waits = recordedWaits()
   const sandbox = waits.filter(wait => wait.class === 'sandbox')
 
@@ -50,11 +47,15 @@ describe('the owner waits since 2026-12-05 17:00Z, replayed through the sandbox 
     expect(replayOwnerWaits(waits).classes.sandbox).toEqual({ recorded: 4, open: 4 })
   })
 
-  it('opens no sandbox wait: a data file carries no command, and a write the client denies is refused at launch with its reason', () => {
+  it('refuses at launch, with its reason, the write the client denies, and leaves the merge-time waits the launch never sees', () => {
     const replay = replayOwnerWaits(waits, throughTheSandboxContract)
-    expect(replay.classes.sandbox).toEqual({ recorded: 4, open: 0 })
-    expect(deniedWriteOf(sandbox.find(wait => wait.wait === 'Q1083')!)).toBe(SETTINGS)
-    expect(throughTheSandboxContract(sandbox.find(wait => wait.wait === 'Q1083')!)).toMatchObject([{ type: 'card.stopped', cardId: 2740, payload: { paths: [SETTINGS] } }])
+    expect(replay.classes.sandbox).toEqual({ recorded: 4, open: 3 })
+    const q1083 = sandbox.find(wait => wait.wait === 'Q1083')!
+    expect(deniedWriteOf(q1083)).toBe(SETTINGS)
+    expect(throughTheSandboxContract(q1083)).toMatchObject([{ type: 'card.stopped', cardId: 2740, payload: { paths: [SETTINGS] } }])
+    const mergeTime = sandbox.filter(wait => wait.event.actor === MERGE_POLICY_ACTOR).map(wait => wait.wait)
+    expect(mergeTime).toEqual(['Q1077', 'Q1103', 'Q1118'])
+    expect(replay.stillOpen.filter(wait => sandbox.some(each => each.wait === wait))).toEqual(mergeTime)
     for (const name of ['touches', 'dead-end-route', 'shard-renewal', 'owner-boundary', 'design', 'round-limit'] as const)
       expect(replay.classes[name], name).toEqual(replayOwnerWaits(waits).classes[name])
   })

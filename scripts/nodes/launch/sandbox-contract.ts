@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { pnpmCommand } from '../../core/owner-commands.js'
-import { createdPaths, PREFIX_SUFFIX } from '../../policy/touch-scope.js'
+import { createdPaths, entryUnder, PREFIX_SUFFIX, reaches } from '../../policy/touch-scope.js'
 import { EDDIES_CONFIG_FILE } from '../../ports/client/claude/adapter.js'
 
 export const SANDBOX_UNMET = 'sandbox_unmet'
@@ -19,11 +19,7 @@ export const INSTALL_MANIFESTS: ReadonlySet<string> = new Set(['package.json', '
 
 export const INSTALL_COMMAND = pnpmCommand('install', '--prefer-offline')
 
-const COMMAND_CARRIERS = /\.(?:[cm]?[jt]sx?|sh|bash|zsh|py|rb|eta)$/
-
-const COMMAND_CARRYING_FILES: ReadonlySet<string> = new Set([...INSTALL_MANIFESTS, '.npmrc', 'Makefile', 'Dockerfile'])
-
-const COMMAND_CARRYING_ROOTS: readonly string[] = ['.github', '.husky', CLIENT_DIR, '.cursor', '.codex']
+const WHOLE_TREE = '**'
 
 export const OWNER_PATCH_PLAN = 'owner-patch'
 
@@ -61,23 +57,16 @@ export function recordedClosureIn(admitted: Record<string, unknown> | null | und
 }
 
 export interface SessionSandbox {
-  writes: string[]
   ownerPatch: string[]
   commands: string[]
-  install: boolean
 }
 
 export type SandboxVerdict
   = | { kind: 'met', sandbox: SessionSandbox }
     | { kind: 'refused', reason: string, paths: string[] }
 
-function scopePathOf(entry: string): string {
-  return entry.endsWith(PREFIX_SUFFIX) ? entry.slice(0, -PREFIX_SUFFIX.length) : entry
-}
-
-export function entryUnder(entry: string, root: string): boolean {
-  const scope = scopePathOf(entry)
-  return scope === root || scope.startsWith(`${root}/`)
+export function entryReaches(entry: string, root: string): boolean {
+  return entry === WHOLE_TREE || reaches(entry, root)
 }
 
 function contractPaths(contract: CardContract): string[] {
@@ -94,26 +83,21 @@ export function needsInstall(entry: string): boolean {
 }
 
 export function unmetLine(cardId: number, paths: readonly string[]): string {
-  return `card #${cardId} is not launched: its contract writes ${paths.join(', ')}, and the client denies every card session a write there whatever its sandbox grants; nothing started. Amend the card without ${paths.length === 1 ? 'that path' : 'those paths'}, or the owner makes the change`
+  return `card #${cardId} is not launched: its contract writes ${paths.join(', ')}, and the client denies every card session a write at or under ${CLIENT_DENIED_WRITES.join(', ')} whatever its sandbox grants; nothing started. Amend the card without ${paths.length === 1 ? 'that path' : 'those paths'}, narrowing a glob below the denied paths, or the owner makes the change`
 }
 
 export function sessionSandbox(cardId: number, contract: CardContract): SandboxVerdict {
   const paths = contractPaths(contract)
   const ownerPatch = ownerPatchedOf(contract, paths)
   const writes = paths.filter(entry => !ownerPatch.includes(entry))
-  const unmet = writes.filter(entry => CLIENT_DENIED_WRITES.some(denied => entryUnder(entry, denied)))
+  const unmet = writes.filter(entry => CLIENT_DENIED_WRITES.some(denied => entryReaches(entry, denied)))
   if (unmet.length > 0)
     return { kind: 'refused', reason: unmetLine(cardId, unmet), paths: unmet }
-  const install = writes.some(needsInstall)
-  return { kind: 'met', sandbox: { writes, ownerPatch, commands: install ? [INSTALL_COMMAND] : [], install } }
+  return { kind: 'met', sandbox: { ownerPatch, commands: writes.some(needsInstall) ? [INSTALL_COMMAND] : [] } }
 }
 
 export function ownerPatchLine(paths: readonly string[]): string | null {
   if (paths.length === 0)
     return null
   return `The owner patch flow carries ${paths.join(', ')}: no card session may write there. Do not edit these paths; name in the report the change each needs, and the owner applies it.`
-}
-
-export function carriesACommand(file: string): boolean {
-  return COMMAND_CARRIERS.test(file) || COMMAND_CARRYING_FILES.has(path.posix.basename(file)) || COMMAND_CARRYING_ROOTS.some(root => entryUnder(file, root))
 }
