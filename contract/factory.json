@@ -2154,7 +2154,7 @@
           "src/commands/detach/runtime.ts",
           "src/commands/run-record.ts",
           "src/program.ts",
-          "src/ui/lore.ts"
+          "src/ui/lore/shared.ts"
         ],
         "owner": "src/commands/cost/ledger.ts",
         "source": "owner",
@@ -7347,14 +7347,13 @@
         }
       },
       "src/ui/lore.ts": {
-        "constants": [
-          "LORE: Lore",
-          "PLAIN_LORE: Lore"
-        ],
+        "constants": [],
         "functions": {},
         "reexports": [
           "BANNER",
-          "BUS_PICKER_MARK"
+          "BUS_PICKER_MARK",
+          "LORE",
+          "PLAIN_LORE"
         ],
         "types": {}
       },

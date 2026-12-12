@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EXPECT_LORE } from '../src/ui/expect-lore.js'
-import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
+import { EXPECT_LORE, LORE, PLAIN_LORE } from '../src/ui/lore.js'
 import { IN_UNIVERSE, SHARED_BY_BOTH_REGISTERS } from './lore-vocabulary.js'
 
 function strings(lore: typeof LORE): { key: string, value: string }[] {
