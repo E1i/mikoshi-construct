@@ -12,6 +12,7 @@ import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
 import { OsProcessTable, rowsOf } from '../ports/process-table.js'
 import { REVIEW_MODEL_VARIABLE } from '../ports/session.js'
+import { pidAlive } from '../quality/pid-alive.js'
 import { agentEnvStamp, STAMP_ENV } from './stamp.js'
 
 export const PREFIX = '[bus:bg] '
@@ -209,22 +210,14 @@ function readStartLock(file: string): StartLock | null {
   }
 }
 
-export function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  }
-  catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
+export { pidAlive as alive }
 
 function holdsStart({ holder, mtimeMs }: StartLock, processes: RunningProcess[]): boolean {
   if (Date.now() - mtimeMs > START_LOCK_LIMIT_MS)
     return false
   const ownArgs = processes.find(candidate => candidate.pid === process.pid)?.args
   if (ownArgs === undefined)
-    return alive(holder)
+    return pidAlive(holder)
   return processes.some(candidate => candidate.pid === holder && candidate.args === ownArgs)
 }
 

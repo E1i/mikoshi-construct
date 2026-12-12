@@ -13,6 +13,7 @@ import { journalText, recordGhostLine } from '../core/journal.js'
 import { readTasksFile, startedTree } from '../core/tasks.js'
 import { execGh, listPrs, PROCESS_GH_PORT, readGhJson } from '../ports/gh.js'
 import { execGit, processGit } from '../ports/git.js'
+import { pidAlive } from '../quality/pid-alive.js'
 import { readHandoff } from './handoff.js'
 import { carryLedgerLines, carryStepCacheLines } from './ledger.js'
 import { handLadderPolicy, handLadderRows } from './policy.js'
@@ -220,16 +221,6 @@ function busyRow(statusText: string | undefined, id: string): BusyRow | undefine
   return named === undefined ? undefined : { state, ...named }
 }
 
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  }
-  catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
-
 function stashKilledTree(worktree: string, message: string): string {
   if (changedPaths(worktree) === 0)
     return 'clean'
@@ -252,7 +243,7 @@ export async function releaseKilled(task: Target, ctx: CleanupContext): Promise<
   const row = busyRow(ctx.statusText, id)
   if (row === undefined)
     return undefined
-  if (processAlive(row.supervisor))
+  if (pidAlive(row.supervisor))
     return kept(task, `status.md row ghost-${id} is ${row.state} and its supervisor ${row.supervisor} is alive`)
   const out = path.dirname(ctx.journalPath)
   const killed = `supervisor ${row.supervisor} dead`
