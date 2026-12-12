@@ -11,7 +11,7 @@ import { recordGhostLine } from '../../core/journal.js'
 import { revokeEvent } from '../../ladder/approval.js'
 import { approveArgs, approveCard, renderWaiting, revokeCard, waitingBriefs } from '../../ladder/approve.js'
 import { hashBrief } from '../../ladder/hash.js'
-import { ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
 
 const NOW = new Date(2026, 9, 6, 12)
 const OWNER = 'Owner'
@@ -65,7 +65,7 @@ describe('pnpm approve', () => {
 
   it('lists briefs waiting for the owner: card, risk and why R1, hash, forecast, brief and red-on-base table', () => {
     const w = world([{ card: 701 }])
-    const waiting = waitingBriefs(w.handoff, w.cards)
+    const waiting = waitingBriefs(w.handoff, { cardBody: w.cards, journal: ghostJournalOf(busOf()) })
     expect(waiting.map(entry => entry.card.id)).toEqual([701])
     const lines = renderWaiting(waiting)
     expect(lines[0]).toBe(cardLine(701))
@@ -78,39 +78,39 @@ describe('pnpm approve', () => {
 
   it('lists briefs waiting for the owner without those MORSE may approve or the owner already approved', () => {
     const w = world([{ card: 701 }, { card: 702, touches: R3_TOUCH }, { card: 703, approvedBy: OWNER }])
-    expect(waitingBriefs(w.handoff, w.cards).map(entry => entry.card.id)).toEqual([701])
+    expect(waitingBriefs(w.handoff, { cardBody: w.cards, journal: ghostJournalOf(busOf()) }).map(entry => entry.card.id)).toEqual([701])
   })
 
   it('lists briefs waiting for the owner whose card cannot be read or whose approval was revoked', () => {
     const w = world([{ card: 701, approvedBy: OWNER }, { card: 702, touches: R3_TOUCH }])
-    recordGhostLine('test', revokeEvent(hashBrief(w.briefPath(701)), 701, NOW.toISOString()), busOf())
-    const waiting = waitingBriefs(w.handoff, () => null)
+    recordGhostLine(ghostJournalOf(busOf()), 'test', revokeEvent(hashBrief(w.briefPath(701)), 701, NOW.toISOString()))
+    const waiting = waitingBriefs(w.handoff, { cardBody: () => null, journal: ghostJournalOf(busOf()) })
     expect(waiting.map(entry => [entry.card.id, entry.risk])).toEqual([[701, 'not read'], [702, 'not read']])
   })
 
   it('lists briefs waiting for the owner and names a missing forecast and red-on-base table', () => {
     const w = world([{ card: 701, expectLine: null, redOnBase: false }])
-    const lines = renderWaiting(waitingBriefs(w.handoff, w.cards))
+    const lines = renderWaiting(waitingBriefs(w.handoff, { cardBody: w.cards, journal: ghostJournalOf(busOf()) }))
     expect(lines).toContain(`  expect not recorded in ${w.briefPath(701)}`)
     expect(lines).toContain(`  red on base: not in ${w.briefPath(701)}`)
   })
 
   it('lists briefs waiting for the owner as none when the queue is empty', () => {
     const w = world([{ card: 701, approvedBy: OWNER }])
-    expect(renderWaiting(waitingBriefs(w.handoff, w.cards))).toEqual(['no brief waits for the owner'])
+    expect(renderWaiting(waitingBriefs(w.handoff, { cardBody: w.cards, journal: ghostJournalOf(busOf()) }))).toEqual(['no brief waits for the owner'])
   })
 
   it('approves by card number: the approval line in .approved-sha256 and an approval event by the owner', async () => {
     const w = world([{ card: 701 }])
     const { runBuild, preflight } = green()
     const sha256 = hashBrief(w.briefPath(701))
-    const line = await approveCard(701, { handoffDir: w.handoff, now: NOW, approver: OWNER, runBuild, preflight })
+    const line = await approveCard(701, { handoffDir: w.handoff, now: NOW, approver: OWNER, journal: ghostJournalOf(busOf()), runBuild, preflight })
     expect(line).toBe(`approved /implement text sha256: ${sha256} sketch: none (2026-10-06, ${OWNER})`)
     expect(readFileSync(w.briefPath(701).replace(/\.md$/, '.approved-sha256'), 'utf8')).toBe(`${line}\n`)
     expect(existsSync(w.journal)).toBe(false)
     expect(ghostLines(busOf())).toEqual([{ event: 'approval', by: OWNER, card: 701, brief: w.briefPath(701), sha256, sketch: 'none', ts: NOW.toISOString() }])
     expect(preflight).toHaveBeenCalledOnce()
-    expect(waitingBriefs(w.handoff, w.cards)).toEqual([])
+    expect(waitingBriefs(w.handoff, { cardBody: w.cards, journal: ghostJournalOf(busOf()) })).toEqual([])
   })
 
   it('approves by card number with or without the # and refuses anything else', () => {
@@ -124,17 +124,17 @@ describe('pnpm approve', () => {
   it('approves by card number only for a card a tasks file names, and not as morse', async () => {
     const w = world([{ card: 701 }])
     const { runBuild, preflight } = green()
-    await expect(approveCard(799, { handoffDir: w.handoff, now: NOW, approver: OWNER, runBuild, preflight })).rejects.toThrow(/no tasks file .* names card #799/)
-    await expect(approveCard(701, { handoffDir: w.handoff, now: NOW, approver: 'Morse', runBuild, preflight })).rejects.toThrow(/owner's approval/)
+    await expect(approveCard(799, { handoffDir: w.handoff, now: NOW, approver: OWNER, journal: ghostJournalOf(busOf()), runBuild, preflight })).rejects.toThrow(/no tasks file .* names card #799/)
+    await expect(approveCard(701, { handoffDir: w.handoff, now: NOW, approver: 'Morse', journal: ghostJournalOf(busOf()), runBuild, preflight })).rejects.toThrow(/owner's approval/)
     expect(existsSync(w.journal)).toBe(false)
     expect(ghostLines(busOf())).toEqual([])
   })
 
   it('approves by card number nothing when the build fails, the hash is approved or was revoked', async () => {
     const w = world([{ card: 701 }, { card: 702, approvedBy: OWNER }, { card: 703 }])
-    recordGhostLine('test', revokeEvent(hashBrief(w.briefPath(703)), 703, NOW.toISOString()), busOf())
+    recordGhostLine(ghostJournalOf(busOf()), 'test', revokeEvent(hashBrief(w.briefPath(703)), 703, NOW.toISOString()))
     const red = vi.fn<BuildRunner>(() => ({ status: 1, stderr: 'no witness\n' }))
-    const options = { handoffDir: w.handoff, now: NOW, approver: OWNER, runBuild: red, preflight: vi.fn<Preflight>() }
+    const options = { handoffDir: w.handoff, now: NOW, approver: OWNER, journal: ghostJournalOf(busOf()), runBuild: red, preflight: vi.fn<Preflight>() }
     await expect(approveCard(701, options)).rejects.toThrow(/check-acceptance build exited 1/)
     await expect(approveCard(702, options)).rejects.toThrow(/already holds this hash/)
     await expect(approveCard(703, options)).rejects.toThrow(/was revoked/)
@@ -145,17 +145,17 @@ describe('pnpm approve', () => {
   it('revokes the approved hash of a card on the bus and the brief waits again', async () => {
     const w = world([{ card: 701, approvedBy: OWNER }])
     const sha256 = hashBrief(w.briefPath(701))
-    expect(await revokeCard(701, w.handoff, NOW)).toBe(`card #701: approval ${sha256.slice(0, 7)} revoked on the bus`)
+    expect(await revokeCard(701, w.handoff, NOW, ghostJournalOf(busOf()))).toBe(`card #701: approval ${sha256.slice(0, 7)} revoked on the bus`)
     expect(ghostLines(busOf())).toEqual([{ event: 'revoke', sha256, card: 701, ts: NOW.toISOString() }])
-    expect(waitingBriefs(w.handoff, w.cards).map(entry => entry.card.id)).toEqual([701])
+    expect(waitingBriefs(w.handoff, { cardBody: w.cards, journal: ghostJournalOf(busOf()) }).map(entry => entry.card.id)).toEqual([701])
     expect(approveArgs(['--revoke', '#701'])).toEqual({ kind: 'revoke', card: 701 })
   })
 
   it('revokes nothing for a card with no approval or one already revoked', async () => {
     const w = world([{ card: 701 }, { card: 702, approvedBy: OWNER }])
-    await expect(revokeCard(701, w.handoff, NOW)).rejects.toThrow(/nothing is revoked/)
-    await revokeCard(702, w.handoff, NOW)
-    await expect(revokeCard(702, w.handoff, NOW)).rejects.toThrow(/already revoked/)
+    await expect(revokeCard(701, w.handoff, NOW, ghostJournalOf(busOf()))).rejects.toThrow(/nothing is revoked/)
+    await revokeCard(702, w.handoff, NOW, ghostJournalOf(busOf()))
+    await expect(revokeCard(702, w.handoff, NOW, ghostJournalOf(busOf()))).rejects.toThrow(/already revoked/)
     expect(ghostLines(busOf())).toHaveLength(1)
   })
 })

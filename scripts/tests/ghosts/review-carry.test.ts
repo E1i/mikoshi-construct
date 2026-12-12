@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { ghostLines } from '../../core/bus-history.js'
 import { checkVerdict, recordVerdict, REVIEW_CARRY_EVENT } from '../../ladder/verdict.js'
 import { reviewCarry } from '../../nodes/update/review-carry.js'
-import { ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
 
 const IMPLEMENT = '/implement the contour contracts (t)'
 const REPORT = '[review:t]\nThe witnesses ran.\n'
@@ -140,10 +140,10 @@ describe('ghosts:verdict on the head an update-branch left', () => {
   it('writes a review-carry line from the reviewed commit to the new head when a review line for the same verdict file stands', async () => {
     const world = reviewedPullRequest()
     const { dir, verdict } = handoff(world)
-    expect((await recordVerdict(verdict, dir, { commit: world.reviewed, repo: world.repo, main: 'main' })).ok).toBe(true)
+    expect((await recordVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: world.reviewed, repo: world.repo, main: 'main' })).ok).toBe(true)
     mainMoves(world, { 'other.txt': 'main moved\n' })
     const merged = updateBranch(world)
-    const result = await recordVerdict(verdict, dir, { commit: merged, repo: world.repo, main: 'main' })
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: merged, repo: world.repo, main: 'main' })
     expect(result.ok).toBe(true)
     const lines = ghostLines(busOf())
     expect(lines.map(line => line.event)).toEqual(['review', REVIEW_CARRY_EVENT])
@@ -153,11 +153,11 @@ describe('ghosts:verdict on the head an update-branch left', () => {
   it('refuses a carry that fails with the tree reason and the carry reason both, and writes nothing', async () => {
     const world = reviewedPullRequest()
     const { dir, verdict } = handoff(world)
-    await recordVerdict(verdict, dir, { commit: world.reviewed, repo: world.repo, main: 'main' })
+    await recordVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: world.reviewed, repo: world.repo, main: 'main' })
     mainMoves(world, { 'other.txt': 'main moved\n' })
     updateBranch(world)
     const after = commit(world.repo, { 'own.txt': 'changed after the review\n' }, 'own again')
-    const result = await recordVerdict(verdict, dir, { commit: after, repo: world.repo, main: 'main' })
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: after, repo: world.repo, main: 'main' })
     expect(result.ok).toBe(false)
     const reasons = result.ok ? [] : result.reasons
     expect(reasons).toHaveLength(2)
@@ -171,18 +171,18 @@ describe('ghosts:verdict on the head an update-branch left', () => {
     const { dir, verdict } = handoff(world)
     mainMoves(world, { 'other.txt': 'main moved\n' })
     const merged = updateBranch(world)
-    const result = checkVerdict(verdict, dir, { commit: merged, repo: world.repo, main: 'main' }, NOW)
+    const result = checkVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: merged, repo: world.repo, main: 'main' }, NOW)
     expect(result.ok ? [] : result.reasons).toEqual([`verdict tree ${git(world.repo, 'rev-parse', `${world.reviewed}^{tree}`)} is not the tree of ${merged} (${git(world.repo, 'rev-parse', `${merged}^{tree}`)})`])
   })
 
   it('carries nothing when another check of the verdict fails, and names that fault beside the tree', async () => {
     const world = reviewedPullRequest()
     const { dir, verdict } = handoff(world)
-    await recordVerdict(verdict, dir, { commit: world.reviewed, repo: world.repo, main: 'main' })
+    await recordVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: world.reviewed, repo: world.repo, main: 'main' })
     writeFileSync(path.join(dir, 'review-t.md'), `${REPORT}Edited after the verdict.\n`)
     mainMoves(world, { 'other.txt': 'main moved\n' })
     const merged = updateBranch(world)
-    const result = await recordVerdict(verdict, dir, { commit: merged, repo: world.repo, main: 'main' })
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: merged, repo: world.repo, main: 'main' })
     const reasons = result.ok ? [] : result.reasons
     expect(reasons).toHaveLength(2)
     expect(reasons[0]).toMatch(/^verdict tree [0-9a-f]{40} is not the tree of /)
@@ -193,11 +193,11 @@ describe('ghosts:verdict on the head an update-branch left', () => {
   it('keeps the plain tree refusal when the review line stands for another verdict file of the same task and tree', async () => {
     const world = reviewedPullRequest()
     const { dir, verdict } = handoff(world)
-    await recordVerdict(verdict, dir, { commit: world.reviewed, repo: world.repo, main: 'main' })
+    await recordVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: world.reviewed, repo: world.repo, main: 'main' })
     writeFileSync(verdict, readFileSync(verdict, 'utf8').replace('"verdict": "pass"', '"verdict": "changes"'))
     mainMoves(world, { 'other.txt': 'main moved\n' })
     const merged = updateBranch(world)
-    const result = checkVerdict(verdict, dir, { commit: merged, repo: world.repo, main: 'main' }, NOW)
+    const result = checkVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: merged, repo: world.repo, main: 'main' }, NOW)
     expect(result.ok ? [] : result.reasons).toEqual([`verdict tree ${git(world.repo, 'rev-parse', `${world.reviewed}^{tree}`)} is not the tree of ${merged} (${git(world.repo, 'rev-parse', `${merged}^{tree}`)})`])
   })
 })

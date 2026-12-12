@@ -1,10 +1,8 @@
+import type { GhostJournal } from '../core/journal.js'
 import type { Shell } from '../ports/worktree.js'
 import type { GrepReading } from './evidence.js'
-import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/db.js'
 import { recordGhostLine } from '../core/journal.js'
 import { gitIn, realShell, withWorktree } from '../ports/worktree.js'
 import { checkEvidence, grepWitnessEvidence } from './evidence.js'
@@ -103,7 +101,7 @@ function parseOptions(argv: string[]): DoneInputs {
   return { args: path.resolve(values.get('--args')!), map: path.resolve(values.get('--map')!), base: values.get('--base')!, task: values.get('--task') ?? null }
 }
 
-function runFromCommandLine(argv: string[]): DoneResult {
+function runFromCommandLine(argv: string[], journal: GhostJournal): DoneResult {
   let inputs: DoneInputs
   try {
     inputs = parseOptions(argv)
@@ -111,14 +109,11 @@ function runFromCommandLine(argv: string[]): DoneResult {
   catch (error) {
     return failure([['input:', [(error as Error).message]]])
   }
-  return doneCheck(process.cwd(), inputs, { shell: realShell, record: line => recordGhostLine(DONE_CHECK_WRITER, line, defaultBusPath()) })
+  return doneCheck(process.cwd(), inputs, { shell: realShell, record: line => recordGhostLine(journal, DONE_CHECK_WRITER, line) })
 }
 
-function main(): void {
-  const result = runFromCommandLine(process.argv.slice(2))
+export function runDoneCheck(argv: string[], journal: GhostJournal): void {
+  const result = runFromCommandLine(argv, journal)
   process.stdout.write(`${result.lines.join('\n')}\n`)
   process.exitCode = result.passed ? 0 : 1
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  main()

@@ -56,6 +56,7 @@ import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { ghostJournalOf } from '../ghosts/own-bus.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench, taskState } from './merge-bench.js'
 import { detectReview } from './review-detection.js'
@@ -1374,7 +1375,7 @@ function ladderWorld(made: MergeBench, handoffState: { brief: string, approved: 
     mkdirSync(tree, { recursive: true })
     writeFileSync(briefFile, handoffState.brief)
     const sha256 = approvalSha256(canonicalImplementText(handoffState.approved)!)
-    recordGhostLine('test', { event: 'approval', by: 'morse', card: LADDER_CARD, sha256 }, made.busPath)
+    recordGhostLine(ghostJournalOf(made.busPath), 'test', { event: 'approval', by: 'morse', card: LADDER_CARD, sha256 })
   }
   const spawned: DetachedSpawn[] = []
   const ports: StarterPorts = {
