@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { messageOf } from '../core/errors.js'
-import { commandLine, isRebuiltOnUpdate, rebuildsOf, SHARED_APPEND_PATHS } from '../core/generated-files.js'
+import { commandLine, isRebuiltOnUpdate, rebuildsOf, REBUILT_FOLDER_PATHS, SHARED_APPEND_PATHS } from '../core/generated-files.js'
 import { MAIN_BRANCH } from './identifier-shapes.js'
 import { gitIn } from './worktree.js'
 
@@ -65,7 +65,7 @@ function rebuildGenerated(git: TreeGit, tree: string, card: ConflictingCard, fil
       return { kind: 'refused', why: `the rebuild after the merge of ${MAIN_BRANCH} failed, and the tree went back to ${card.head}: ${commandLine(rebuild)} exited ${result.status ?? 'without a status'}: ${result.stderr.trim()}` }
     }
   }
-  const changed = git(tree, ['ls-files', '-m', '-o', '--exclude-standard', '--', ...SHARED_APPEND_PATHS]).split('\n').filter(file => file !== '')
+  const changed = git(tree, ['ls-files', '-m', '-o', '--exclude-standard', '--', ...SHARED_APPEND_PATHS, ...REBUILT_FOLDER_PATHS]).split('\n').filter(file => file !== '')
   if (changed.length > 0) {
     git(tree, ['add', '--', ...changed])
     git(tree, ['commit', '-q', '--amend', '--no-edit'])
