@@ -2,10 +2,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { InForceDecision } from '../policy/decisions/index.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList, RunningProcess, Starter } from './bg.js'
-import type { HolderProcess, ProcessStartOf } from './composition.js'
-import type { LivesNow } from './generation-handover.js'
-import type { SignalSent } from './signal-sent.js'
-import { appendFileSync, realpathSync, statSync } from 'node:fs'
+import type { ProcessStartOf } from './composition.js'
+import type { GroupedProcess } from './process-groups.js'
+import type { KeeperParts, SupervisorWatch, SwitchControl, WorkerDown } from './worker-keeper.js'
+import { appendFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { runtimeSourceOf } from '../core/built-entry.js'
 import { busDirOf, pinBus, snapshotPathOf } from '../core/bus-path.js'
 import { CHECK_MS } from '../core/cadence.js'
-import { MAIN_ADVANCED, PROCESS_JUDGED, RESTARTED, TASK_EXPIRED, WORKER_DOWN } from '../core/events.js'
+import { MAIN_ADVANCED, RESTARTED, TASK_EXPIRED } from '../core/events.js'
 import { FACTORY_LISTS, FACTORY_RUNTIME, FACTORY_WORKERS } from '../core/factory-paths.js'
 import { importClosure } from '../core/import-closure.js'
 import { RESTART_MISSED } from '../core/inbox.js'
@@ -22,45 +22,37 @@ import { inForceDecisions } from '../policy/decisions/index.js'
 import { allowLiveCommand, liveDecisionOf } from '../policy/live-decision.js'
 import { LIVE_FLAG } from '../ports/bus-process-flags.js'
 import { processGit } from '../ports/git.js'
-import { OsProcessTable, rowOf, rowsOf } from '../ports/process-table.js'
 import { WindowSessionEnds } from '../window/window-session-end.js'
-import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, instancesOf, launchName, PREFIX, printBg, provenOnBus, runBusBg, runningInstance, stampedOtherwise, thisBus, withBuses } from './bg.js'
-import { BusHealer, CorruptionWatch, RecordedNodes, REDUCE_IN_PROCESS, reduceInProcess } from './bus-heal.js'
+import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, instancesOf, launchName, PREFIX, printBg, provenOnBus, runBusBg, runningInstance, stampedOtherwise, thisBus } from './bg.js'
+import { BusHealer, CorruptionWatch, RecordedNodes, reduceInProcess } from './bus-heal.js'
 import { BusSnapshot } from './bus-snapshot.js'
 import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, reviewLaunch, SUPERVISOR_BUS } from './composition.js'
 import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
 import { DRAIN_LIMIT_MS, DRAIN_WHY, GenerationHandover, recordRestarted, RETIRING_WORKERS } from './generation-handover.js'
-import { HOST_VITALS, lastProcessBeats, ownStart, retiredRowsLines, retirePreviousGeneration } from './heartbeat.js'
-import { expectedRunning, LivenessJudge, processName, recordSupervisorSilent, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from './liveness-judge.js'
+import { HOST_VITALS, ownStart, retiredRowsLines, retirePreviousGeneration } from './heartbeat.js'
+import { expectedRunning, LivenessJudge } from './liveness-judge.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
-import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, readAsNoneRunning, recordedPidLives, recordingStart, runningAs, sampledEveryTick, sampledMachineTable, startTable, tableIdentity, unreadLines, unreadReason } from './recorded-worker.js'
+import { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf } from './process-groups.js'
+import { generationEnv, handedGeneration, identifiedOnBus, identifiedProcesses, readableRows, readAsNoneRunning, recordedPidLives, recordingStart, sampledEveryTick, sampledMachineTable, startTable, tableIdentity, unreadLines, unreadReason } from './recorded-worker.js'
 import { busShadowProblems, startReviewWorker } from './review-bg.js'
-import { NOTHING_RECORDED, recordedThenSent, RESTART_WHY, signal, signalLog, stopSending } from './signal-sent.js'
+import { RESTART_WHY, signal, signalLog } from './signal-sent.js'
 import { stampLogOutput } from './stamp.js'
 import { WindowSubagentTick } from './window-subagent-tick.js'
+import { backoffMs, causeOf, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, restartSilentSupervisorOnBus, startedOrTechnical, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
 import { busLaunches, isBusWorker, switchDetection, switchWorker, wantedLaunches, WORKERS } from './workers.js'
 
-export const SUPERVISE_FLAG = '--supervise'
 export const ON_FLAG = '--on'
 export const OFF_FLAG = '--off'
 export const LIVE_ON_FLAG = '--live'
 export const LIVE_OFF_FLAG = '--shadow'
 export const RESTART_LIMIT_MS = 5 * 60_000
 export { DRAIN_LIMIT_MS, freeLeasesOf }
+export { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf }
+export type { GroupedProcess }
+export { backoffMs, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper }
+export type { KeeperParts, SupervisorWatch, SwitchControl, WorkerDown }
 export const GIT_PULL_TIMEOUT_MS = 60_000
-
-export const SUPERVISOR_INSTANCE_FILE = 'bus-bg.pid'
-
-export const SUPERVISOR_LAUNCH: DetachedLaunch = {
-  prefix: PREFIX,
-  script: 'bus:bg',
-  args: [SUPERVISE_FLAG],
-  markers: [`${FACTORY_RUNTIME.busSupervisor} ${SUPERVISE_FLAG}`, `--silent bus:bg ${SUPERVISE_FLAG}`],
-  instanceFile: SUPERVISOR_INSTANCE_FILE,
-  startLock: 'bus-bg-supervise.lock',
-  log: 'supervisor.log',
-}
 
 const BUILT_BUS_ENTRIES = [FACTORY_RUNTIME.busRunEntry, FACTORY_RUNTIME.busSupervisor, ...Object.values(FACTORY_WORKERS)]
   .map(entry => `/${BUILD_DIR}/${entry.replace(/\.ts$/, BUILT_MODULE)}`)
@@ -128,10 +120,6 @@ export function gitCode(cwd: string): BusCode {
 
 export const builtStarts = (build: ReturnType<typeof checkoutBuildOf>): Readonly<{ node: Starter, supervisor: Starter }> => ({ node: builtStart(startReviewWorker, build), supervisor: builtStart(recordingStart(), build) })
 
-export async function stopInstance(running: RunningProcess, processes: ProcessList, pause: (ms: number) => Promise<unknown> = sleep, recorded: SignalSent = NOTHING_RECORDED): Promise<void> {
-  await stopSending(running, processes, pause, recordedThenSent(recorded, signal))
-}
-
 export interface SupervisorParts {
   known: DetachedLaunch[]
   wanted: () => DetachedLaunch[]
@@ -178,15 +166,6 @@ interface EarlyRestart {
 
 function namesOf(scope: RestartScope): string[] {
   return [...scope.launches.map(launch => launch.script), ...scope.self ? [SUPERVISOR_LAUNCH.script] : []]
-}
-
-function startedOrTechnical(start: (launch: DetachedLaunch) => BgResult, launch: DetachedLaunch): BgResult {
-  try {
-    return start(launch)
-  }
-  catch (error) {
-    return { stdout: [], stderr: [`${PREFIX}${launchName(launch)} did not start, a technical failure: ${error instanceof Error ? error.message : String(error)}`], exitCode: 1 }
-  }
 }
 
 export class BusSupervisor {
@@ -493,29 +472,6 @@ export function withoutRetiring(processes: () => (RunningProcess & Partial<Group
   }
 }
 
-export function lstartToIso(line: string): string | null {
-  const ms = Date.parse(line.trim())
-  return Number.isNaN(ms) ? null : new Date(ms).toISOString()
-}
-
-export function psStartOf(pid: number, table: ProcessTable = new OsProcessTable()): HolderProcess {
-  const snapshot = table.snapshot()
-  if (!snapshot.readable)
-    return { state: 'unreadable' }
-  const row = rowOf(snapshot, pid)
-  if (row === null)
-    return { state: 'gone' }
-  const started = lstartToIso(row.started)
-  return started === null ? { state: 'unreadable' } : { state: 'running', started }
-}
-
-export function livesIn(table: ProcessTable = new OsProcessTable()): LivesNow {
-  return () => {
-    const snapshot = table.snapshot()
-    return snapshot.readable ? recorded => runningAs(snapshot, recorded) !== null : null
-  }
-}
-
 export function busDrain(db: DatabaseSync, ts: () => string, startOf?: ProcessStartOf): Drain {
   return {
     held: (running) => {
@@ -537,197 +493,7 @@ export function busDrain(db: DatabaseSync, ts: () => string, startOf?: ProcessSt
   }
 }
 
-export const KEEP_BASE_MS = CHECK_MS
-export const KEEP_MAX_MS = 10 * 60_000
-export const FAILURES_REPORTED = 3
 export const SUPERVISOR_JOURNAL = 'supervisor.jsonl'
-
-export interface WorkerDown {
-  worker: string
-  failures: number
-  cause: string
-  nextAttemptAt: number
-}
-
-export function recordWorkerDown(db: DatabaseSync, ts: string, down: WorkerDown): void {
-  SUPERVISOR_BUS.appendEvent(db, { ts, type: WORKER_DOWN, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: `${WORKER_DOWN}:${down.worker}:${ts}`, payload: { worker: down.worker, failures: down.failures, cause: down.cause, next_attempt_at: new Date(down.nextAttemptAt).toISOString() }, legacy: false })
-}
-
-export interface KeeperParts {
-  wanted: () => DetachedLaunch[]
-  start: (launch: DetachedLaunch) => BgResult
-  processes: ProcessList
-  reduce: () => string[]
-  journal: (entry: Record<string, unknown>) => void
-  down?: (down: WorkerDown) => void
-  held?: (launch: DetachedLaunch) => boolean
-  now: () => number
-}
-
-interface Streak {
-  causes: string[]
-  retryAt: number
-  awaitingSight: boolean
-  refused: boolean
-}
-
-const EXITED_AFTER_START = 'exited after start'
-
-export function backoffMs(failures: number): number {
-  return Math.min(KEEP_BASE_MS * 2 ** (failures - 1), KEEP_MAX_MS)
-}
-
-function refusedByPreflight(launch: DetachedLaunch, started: BgResult): boolean {
-  return launch.preflight !== undefined && started.stderr[0] === `${launch.prefix}refused to start ${launch.script}:`
-}
-
-function causeOf(started: BgResult): string {
-  return started.stderr.map(line => line.trim()).join(' ') || `exit ${started.exitCode} with nothing on stderr`
-}
-
-export class WorkerKeeper {
-  private readonly streaks = new Map<string, Streak>()
-
-  constructor(private readonly parts: KeeperParts) {}
-
-  step(): string[] {
-    try {
-      const processes = this.parts.processes()
-      const wanted = this.parts.wanted()
-      const wantedNames = new Set(wanted.map(launchName))
-      for (const name of this.streaks.keys()) {
-        if (!wantedNames.has(name))
-          this.streaks.delete(name)
-      }
-      return wanted.flatMap(launch => runningInstance(processes, launch.markers) === undefined && this.parts.held?.(launch) !== true ? this.revive(launch) : this.seenRunning(launchName(launch)))
-    }
-    catch (error) {
-      return [`${PREFIX}keeping the workers alive failed: ${error instanceof Error ? error.message : String(error)}; retried on the next tick`]
-    }
-  }
-
-  private seenRunning(name: string): string[] {
-    const streak = this.streaks.get(name)
-    if (streak?.refused === true && streak.awaitingSight)
-      this.streaks.set(name, { ...streak, retryAt: this.parts.now(), awaitingSight: false })
-    else
-      this.streaks.delete(name)
-    return []
-  }
-
-  private revive(launch: DetachedLaunch): string[] {
-    const name = launchName(launch)
-    const streak = this.streaks.get(name)
-    if (streak?.awaitingSight === true)
-      return this.failed(name, streak, EXITED_AFTER_START, streak.refused)
-    if (streak !== undefined && this.parts.now() < streak.retryAt)
-      return []
-    const lines = [`${PREFIX}${name} is switched on and not running; starting it`]
-    let started = startedOrTechnical(this.parts.start, launch)
-    const refusal = started.exitCode !== 0 && refusedByPreflight(launch, started) ? causeOf(started) : null
-    if (refusal !== null) {
-      lines.push(...started.stderr, `${PREFIX}${name} was refused by the projection preflight; running ${REDUCE_IN_PROCESS} once and starting it again`, ...this.parts.reduce())
-      started = startedOrTechnical(this.parts.start, launch)
-    }
-    lines.push(...started.stdout, ...started.stderr)
-    const up = started.exitCode === 0 || started.alreadyRunning !== undefined
-    if (!up)
-      return [...lines, ...this.failed(name, streak, causeOf(started), refusal !== null)]
-    if (refusal !== null)
-      return [...lines, ...this.counted(name, { causes: [...streak?.causes ?? [], refusal], retryAt: this.parts.now(), awaitingSight: true, refused: true })]
-    if (started.alreadyRunning !== undefined)
-      this.streaks.delete(name)
-    else
-      this.streaks.set(name, { causes: streak?.causes ?? [], retryAt: this.parts.now(), awaitingSight: true, refused: false })
-    return lines
-  }
-
-  private failed(name: string, streak: Streak | undefined, cause: string, refused: boolean): string[] {
-    const causes = [...streak?.causes ?? [], cause]
-    const wait = backoffMs(causes.length)
-    const retryAt = this.parts.now() + wait
-    return [
-      `${PREFIX}${name} failed to start ${causes.length} time(s) in a row; the next attempt in ${Math.round(wait / 1000)}s`,
-      ...this.counted(name, { causes, retryAt, awaitingSight: false, refused }),
-      ...causes.length > 1 ? this.downPastBackoff({ worker: name, failures: causes.length, cause, nextAttemptAt: retryAt }) : [],
-    ]
-  }
-
-  private downPastBackoff(down: WorkerDown): string[] {
-    try {
-      this.parts.down?.(down)
-      return []
-    }
-    catch (error) {
-      return [`${PREFIX}recording ${WORKER_DOWN} for ${down.worker} failed: ${error instanceof Error ? error.message : String(error)}; written again on its next failed attempt`]
-    }
-  }
-
-  private counted(name: string, streak: Streak): string[] {
-    this.streaks.set(name, streak)
-    const { causes } = streak
-    if (causes.length !== FAILURES_REPORTED)
-      return []
-    this.parts.journal({ ts: new Date(this.parts.now()).toISOString(), event: 'worker.down', worker: name, failures: causes.slice(-FAILURES_REPORTED) })
-    return [`${PREFIX}${name} failed ${FAILURES_REPORTED} starts in a row and needs the owner: ${causes.slice(-FAILURES_REPORTED).map((failure, index) => `${index + 1}) ${failure}`).join('; ')}; the supervisor keeps backing off and retrying`]
-  }
-}
-
-export async function restartSilent(name: string, wanted: readonly DetachedLaunch[], control: SwitchControl): Promise<string[]> {
-  const launch = wanted.find(each => processName(each) === name)
-  if (launch === undefined)
-    return []
-  const running = runningInstance(control.processes(), launch.markers)
-  if (running !== undefined)
-    await control.stop(running, launch)
-  const started = control.start(launch)
-  return [`${PREFIX}${name} was judged silent; restarting it`, ...started.stdout, ...started.stderr]
-}
-
-export interface SupervisorWatch {
-  db: DatabaseSync
-  now: () => number
-  startedAt: () => number | null
-  processes: ProcessList
-  stop: (running: RunningProcess) => Promise<void>
-}
-
-export async function restartSilentSupervisor(watch: SupervisorWatch): Promise<string[]> {
-  const running = runningInstance(watch.processes(), SUPERVISOR_LAUNCH.markers)
-  if (running === undefined)
-    return []
-  const beat = lastProcessBeats(watch.db).find(each => each.process === SUPERVISOR_PROCESS)?.ts
-  const since = Math.max(beat === undefined ? Number.NEGATIVE_INFINITY : Date.parse(beat), watch.startedAt() ?? Number.NEGATIVE_INFINITY)
-  const nowMs = watch.now()
-  if (!Number.isFinite(since) || nowMs - since <= SUPERVISOR_SILENT_MS)
-    return []
-  const lastBeat = beat ?? new Date(since).toISOString()
-  recordSupervisorSilent(watch.db, nowMs, lastBeat, nowMs - since)
-  await watch.stop(running)
-  return [`${PREFIX}the supervisor (pid ${running.pid}) has not beaten for ${Math.round((nowMs - since) / 1000)}s (limit ${SUPERVISOR_SILENT_MS / 1000}s); judged silent as ${PROCESS_JUDGED}, stopped it, and a fresh one starts`]
-}
-
-function startedAtOf(file: string): number | null {
-  try {
-    return statSync(file).mtimeMs
-  }
-  catch {
-    return null
-  }
-}
-
-async function restartSilentSupervisorOnBus(busDir: string, processes: ProcessList): Promise<string[]> {
-  const db = SUPERVISOR_BUS.openBus(SUPERVISOR_BUS.defaultBusPath())
-  try {
-    return await restartSilentSupervisor({ db, now: () => Date.now(), startedAt: () => startedAtOf(path.join(busDir, SUPERVISOR_INSTANCE_FILE)), processes, stop: running => stopInstance(running, processes) })
-  }
-  catch (error) {
-    return [`${PREFIX}judging the supervisor heartbeat failed: ${error instanceof Error ? error.message : String(error)}; judged again on the next start`]
-  }
-  finally {
-    db.close()
-  }
-}
 
 export interface SupervisingParts {
   supervisor: BusSupervisor
@@ -761,23 +527,6 @@ export async function superviseUntilReplaced(parts: SupervisingParts): Promise<v
       return
     await parts.pause()
   }
-}
-
-export interface GroupedProcess extends RunningProcess {
-  group: number
-}
-
-export function outsideGroup(processes: GroupedProcess[], group: number): RunningProcess[] {
-  return processes.filter(candidate => candidate.group !== group).map(({ group: _group, ...running }) => running)
-}
-
-export function groupedPsList(table: ProcessTable = new OsProcessTable()): () => GroupedProcess[] {
-  return () => withBuses(rowsOf(table.snapshot()).map(row => ({ pid: row.pid, group: row.pgid, args: row.command })))
-}
-
-export function outsideOwnGroup(table: ProcessTable = new OsProcessTable(), self: number = process.pid): ProcessList {
-  const own = rowOf(table.snapshot(), self)?.pgid ?? self
-  return () => outsideGroup(groupedPsList(table)(), own)
 }
 
 export type BgCommand
@@ -816,12 +565,6 @@ export function switchCommand(busDir: string, worker: string, on: boolean): BgRe
     return { stdout: [], stderr: [`${PREFIX}${worker === '' ? 'no worker named' : `unknown worker ${worker}`}; one of ${WORKERS.join(', ')}`], exitCode: 1 }
   const now = switchWorker(busDir, worker, on)
   return { stdout: [`${PREFIX}switched on: ${now.join(', ') || 'none'}; the supervisor starts what is switched on and stops what is switched off on its next tick`], stderr: [], exitCode: 0 }
-}
-
-export interface SwitchControl {
-  processes: ProcessList
-  start: (launch: DetachedLaunch) => BgResult
-  stop: (running: RunningProcess, launch: DetachedLaunch) => Promise<void>
 }
 
 export const keeperHeld = (db: DatabaseSync, generation: { head: () => string }, table: ProcessTable) => (launch: DetachedLaunch): boolean => workerKindsOf([launch]).some(kind => SUPERVISOR_BUS.queueHeldByGeneration(db, kind, handedGeneration(generation)(), tableIdentity(table)))

@@ -2435,6 +2435,7 @@
           "scripts/supervisor/session-view.ts",
           "scripts/supervisor/start.ts",
           "scripts/supervisor/supervisor.ts",
+          "scripts/supervisor/worker-keeper.ts",
           "scripts/window/bus-copy.ts",
           "scripts/window/card-measure.ts",
           "scripts/window/compact-start.ts",
@@ -2547,9 +2548,10 @@
         "directory": false,
         "namedIn": [
           "scripts/supervisor/start.ts",
-          "scripts/supervisor/supervisor.ts"
+          "scripts/supervisor/supervisor.ts",
+          "scripts/supervisor/worker-keeper.ts"
         ],
-        "owner": "scripts/supervisor/supervisor.ts",
+        "owner": "scripts/supervisor/worker-keeper.ts",
         "source": "owner",
         "writers": []
       },
@@ -2711,9 +2713,10 @@
         "directory": false,
         "namedIn": [
           "scripts/supervisor/start.ts",
-          "scripts/supervisor/supervisor.ts"
+          "scripts/supervisor/supervisor.ts",
+          "scripts/supervisor/worker-keeper.ts"
         ],
-        "owner": "scripts/supervisor/supervisor.ts",
+        "owner": "scripts/supervisor/worker-keeper.ts",
         "source": "owner",
         "writers": []
       },
