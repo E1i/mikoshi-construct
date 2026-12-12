@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { pidAlive } from '../supervisor/liveness-judge.js'
+import { pidAlive } from '../quality/pid-alive.js'
 
 export const RUN_ROOT_VARIABLE = 'CONSTRUCT_RUN_ROOT'
 export const RUN_ROOT_PREFIX = 'mkr-'

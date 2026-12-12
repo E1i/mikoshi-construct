@@ -1889,9 +1889,9 @@
     "pid-liveness": {
       "axis": "architecture",
       "lore": null,
-      "owner": "scripts/supervisor/liveness-judge.ts",
+      "owner": "scripts/quality/pid-alive.ts",
       "ownerExists": true,
-      "ownerExport": "LivenessJudge",
+      "ownerExport": "pidAlive",
       "status": "proposed",
       "title": "whether a pid is alive"
     },
@@ -4575,7 +4575,8 @@
       },
       "quality": {
         "concepts": [
-          "layers"
+          "layers",
+          "pid-liveness"
         ],
         "contract": [
           "scripts/core/layer-map.ts",
@@ -4594,6 +4595,7 @@
           "src/card/covering-tests.ts",
           "scripts/ports/witnesses.ts",
           "scripts/quality/lock.ts",
+          "scripts/quality/pid-alive.ts",
           "scripts/quality/real-time-waits-excepted.json",
           "scripts/quality/table-owners.json",
           "scripts/quality/witness-records.ts",
@@ -4750,8 +4752,7 @@
       },
       "session": {
         "concepts": [
-          "handoff-status",
-          "pid-liveness"
+          "handoff-status"
         ],
         "contract": [
           "scripts/core/eddies.ts",

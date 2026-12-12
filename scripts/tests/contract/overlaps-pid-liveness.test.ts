@@ -5,10 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites, siteLine } from '../../contract/factory/overlaps.js'
 import { isAlive as lockAlive } from '../../quality/lock.js'
+import { PID_ALIVE, pidAlive } from '../../quality/pid-alive.js'
 import { isAlive as runRootAlive } from '../../scratch/run-root.js'
 import { alive as bgAlive } from '../../supervisor/bg.js'
-import { pidAlive } from '../../supervisor/liveness-judge.js'
-import { LIVENESS_JUDGE } from '../../supervisor/liveness-sites.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const SCAN_TIMEOUT = 180_000
@@ -17,22 +16,22 @@ const ROUTED_SITES = ['scripts/ladder/cleanup.ts', 'scripts/quality/lock.ts', 's
 const PID_PROBE = /process\.kill\(\s*\w+\s*,\s*0\s*\)/
 const NO_SUCH_PID = 2 ** 22 + 1
 
-describe('whether a pid is alive is probed only by the liveness judge', () => {
-  it('names the liveness judge the owner of pid-liveness', () => {
-    expect(PID_LIVENESS.owner).toBe(LIVENESS_JUDGE)
+describe('whether a pid is alive is probed only by its one owner', () => {
+  it('names scripts/quality/pid-alive.ts the owner of pid-liveness', () => {
+    expect(PID_LIVENESS.owner).toBe(PID_ALIVE)
   })
 
-  it('leaves no pid-liveness site outside the judge', () => {
+  it('leaves no pid-liveness site outside the owner', () => {
     expect(findSites(ROOT, [PID_LIVENESS]).map(siteLine)).toEqual([])
   }, SCAN_TIMEOUT)
 
-  it.each(ROUTED_SITES)('%s probes a pid only through the judge', (file) => {
+  it.each(ROUTED_SITES)('%s probes a pid only through the owner', (file) => {
     const text = readFileSync(path.join(ROOT, file), 'utf8')
     expect(text).not.toMatch(PID_PROBE)
-    expect(text).toMatch(/import \{ pidAlive \} from '[./]+(?:supervisor\/)?liveness-judge\.js'/)
+    expect(text).toMatch(/import \{ pidAlive \} from '[./]+(?:quality\/)?pid-alive\.js'/)
   })
 
-  it('the probes the sites export are the judge\'s', () => {
+  it('the probes the sites export are the owner\'s', () => {
     expect([lockAlive, runRootAlive, bgAlive]).toEqual([pidAlive, pidAlive, pidAlive])
   })
 
