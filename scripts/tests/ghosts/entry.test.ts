@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ENTRY_RESULT, entryLine, entryOf } from '../../core/entry.js'
+import { ENTRY_RESULT, entryLine, entryOf } from '../../core/entry-line.js'
 
 const SIGNAL = { CONTRACT: 'c', EXPECT: 'e', ACTION: 'a', RESULT: ENTRY_RESULT }
 

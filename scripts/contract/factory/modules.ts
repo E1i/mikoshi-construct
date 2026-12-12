@@ -406,6 +406,7 @@ const LAYOUT_PARTS: readonly DrawnPart[] = [
 const EVENTS_PARTS: readonly DrawnPart[] = [
   { id: 'stored-event', owns: core('stored-event.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'catalog', owns: core('events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'entry-line', owns: core('entry-line.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const COMMAND_REGISTRY_PARTS: readonly DrawnPart[] = [

@@ -118,6 +118,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'events': [
     `${FACTORY_ROOT}/core/events.ts`,
     `${FACTORY_ROOT}/core/stored-event.ts`,
+    `${FACTORY_ROOT}/core/entry-line.ts`,
   ],
   'intake': [
     `${FACTORY_ROOT}/intake/**`,

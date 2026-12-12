@@ -5,7 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readCheapTasks } from '../../../src/commands/cost/cheap.js'
 import { UNREAD_BUS } from '../../../tests/cost-roots.js'
-import { ENTRY_RESULT, entryEvent } from '../../core/entry.js'
+import { ENTRY_RESULT, entryEvent } from '../../core/entry-line.js'
 import { readHandoff } from '../../ladder/handoff.js'
 
 const CARD = { id: 7, name: 'n', kind: 'implement', milestone: 'ghosts', size: 'S', contour: 'cheap', decision: 'owner', depends: [], blocks: [], line: 'l' }
