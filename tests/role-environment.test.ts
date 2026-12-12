@@ -24,7 +24,7 @@ import { applySync, runSync } from '../src/commands/sync/index.js'
 import { readManifest } from '../src/manifest.js'
 import { ownedSha } from '../src/sync/ownership.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 

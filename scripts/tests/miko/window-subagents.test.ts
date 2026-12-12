@@ -5,7 +5,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../../src/commands/board/index.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { openBus } from '../../core/db.js'
 import { recordWindowSubagent, runWindowSubagent, windowSubagentCall, windowSubagentKey } from '../../window/window-subagents.js'
 

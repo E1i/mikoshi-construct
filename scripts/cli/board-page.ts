@@ -29,7 +29,7 @@ import { BOARD_BUS, busFacts, glanceBus } from '../../src/commands/board/index.j
 import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget } from '../../src/commands/board/screens.js'
 import { BOARD_FILE, boardDirectoryOf, REPO_PARAMETER } from '../../src/commands/board/server.js'
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { currentVersion } from '../../src/version.js'
 import { cardRunsOf, catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'

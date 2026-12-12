@@ -163,13 +163,13 @@
     {
       "id": "one-vocabulary-module",
       "kind": "file-exists",
-      "path": "src/ui/lore.ts",
+      "path": "src/ui/lore/index.ts",
       "authoredBy": "discovery"
     },
     {
       "id": "vocabulary-carries-a-plain-counterpart",
       "kind": "file-contains",
-      "path": "src/ui/lore.ts",
+      "path": "src/ui/lore/plain.ts",
       "authoredBy": "discovery",
       "needle": "PLAIN_LORE"
     },
@@ -828,8 +828,12 @@
         "purpose": "Theme, lore, plain text and writers for everything the CLI prints",
         "files": [
           "src/ui/console.ts",
-          "src/ui/expect-lore.ts",
-          "src/ui/lore.ts",
+          "src/ui/lore/expect.ts",
+          "src/ui/lore/index.ts",
+          "src/ui/lore/lore.ts",
+          "src/ui/lore/plain.ts",
+          "src/ui/lore/shared.ts",
+          "src/ui/lore/types.ts",
           "src/ui/prompts.ts",
           "src/ui/signal.ts",
           "src/ui/theme.ts"

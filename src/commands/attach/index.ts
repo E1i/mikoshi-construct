@@ -1,5 +1,5 @@
 import type { Ui } from '../../ui/console.js'
-import type { Lore, Notice } from '../../ui/lore.js'
+import type { Lore, Notice } from '../../ui/lore/index.js'
 import type { Prompter } from '../../ui/prompts.js'
 import type { HarnessCandidate } from './harness.js'
 import type { AttachHarness } from './record.js'

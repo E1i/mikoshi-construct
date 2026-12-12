@@ -12,7 +12,7 @@ import vm from 'node:vm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { executableSpawnHelpers, nodePtyLoader, OwnerShells, SPAWN_HELPER } from '../../../src/commands/board/pty.js'
 import { BEARER, BOARD_FILE, boardDirectoryOf, boardPageFiles, NO_SHELL, openOwnerTerminal, ownerTokenOf, servesLiveBoard, SHELL_PATH, startTerminalServer, TERMINAL_HOST, TERMINAL_STATUS, TOKEN_PARAMETER, XTERM_ROUTES, xtermScriptFile } from '../../../src/commands/board/server.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 import { constructCommand } from '../../core/owner-commands.js'
 

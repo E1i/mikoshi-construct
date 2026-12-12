@@ -19,7 +19,7 @@ import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busFacts } from '../../src/commands/board/index.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const AT = new Date('2026-11-17T09:00:00.000Z')
 const NOW = new Date('2026-11-17T10:00:00.000Z')

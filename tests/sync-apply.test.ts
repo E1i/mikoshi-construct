@@ -18,7 +18,7 @@ import { ownedSha, ownedText } from '../src/sync/ownership.js'
 import { replay } from '../src/sync/replay.js'
 import { planWrites } from '../src/sync/write.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 

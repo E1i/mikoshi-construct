@@ -8,7 +8,7 @@ import { reduce } from '../../scripts/core/reducer.js'
 import { allowLiveCommand } from '../../scripts/policy/live-decision.js'
 import { busProjections, cardReadsOfTheBus } from '../../scripts/supervisor/composition.js'
 import { waitHint, waitsLines } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const SINCE = '2026-11-14T22:00:00.000Z'
 const HEAD = '0123456789abcdef0123456789abcdef01234567'

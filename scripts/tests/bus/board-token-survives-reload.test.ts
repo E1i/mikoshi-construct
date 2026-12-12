@@ -3,7 +3,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
 import { BEARER, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { TERMINAL_NAMES, TERMINAL_SCRIPT, TERMINAL_TOKEN_KEY } from '../../cli/board-page/miko-panel.js'
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')

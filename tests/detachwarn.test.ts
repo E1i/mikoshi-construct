@@ -10,7 +10,7 @@ import { HANDOFF_DIR } from '../scripts/core/handoff-dir.js'
 import { readAttachRecord, runAttach } from '../src/commands/attach/index.js'
 import { askDetach } from '../src/commands/detach/index.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { useIsolatedHome } from './isolated-home.js'
 

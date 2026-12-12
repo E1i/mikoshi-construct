@@ -8,7 +8,7 @@ import { REVIEW_DRIP } from '../../scripts/core/events.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { boardScreens, tailLines } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-11-15T12:00:00.000Z')

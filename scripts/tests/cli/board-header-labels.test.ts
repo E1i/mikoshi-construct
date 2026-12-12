@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { readUiVersionPin, uiReading } from '../../cli/board-page/live-cards.js'
 
 describe('board header labels', () => {

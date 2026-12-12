@@ -2154,7 +2154,7 @@
           "src/commands/detach/runtime.ts",
           "src/commands/run-record.ts",
           "src/program.ts",
-          "src/ui/lore.ts"
+          "src/ui/lore/shared.ts"
         ],
         "owner": "src/commands/cost/ledger.ts",
         "source": "owner",
@@ -4848,9 +4848,8 @@
         "concepts": [],
         "contract": [
           "src/ui/console.ts",
-          "src/ui/expect-lore.ts",
           "src/ui/limit-lore.ts",
-          "src/ui/lore.ts",
+          "src/ui/lore/index.ts",
           "src/ui/signal.ts",
           "src/ui/theme.ts"
         ],
@@ -6119,17 +6118,20 @@
         },
         {
           "contract": [
-            "src/ui/expect-lore.ts",
             "src/ui/header-lore.ts",
             "src/ui/limit-lore.ts",
-            "src/ui/lore.ts"
+            "src/ui/lore/index.ts"
           ],
           "id": "words",
           "owns": [
-            "src/ui/expect-lore.ts",
             "src/ui/header-lore.ts",
             "src/ui/limit-lore.ts",
-            "src/ui/lore.ts"
+            "src/ui/lore/expect.ts",
+            "src/ui/lore/index.ts",
+            "src/ui/lore/lore.ts",
+            "src/ui/lore/plain.ts",
+            "src/ui/lore/shared.ts",
+            "src/ui/lore/types.ts"
           ]
         },
         {
@@ -7357,15 +7359,14 @@
           "MachineLimitKey": "type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS"
         }
       },
-      "src/ui/lore.ts": {
-        "constants": [
-          "LORE: Lore",
-          "PLAIN_LORE: Lore"
-        ],
+      "src/ui/lore/index.ts": {
+        "constants": [],
         "functions": {},
         "reexports": [
           "BANNER",
-          "BUS_PICKER_MARK"
+          "BUS_PICKER_MARK",
+          "LORE",
+          "PLAIN_LORE"
         ],
         "types": {}
       },

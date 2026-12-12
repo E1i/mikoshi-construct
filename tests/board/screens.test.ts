@@ -3,7 +3,7 @@ import type { Goal, PlanProgress } from '../../src/commands/board/goal.js'
 import { describe, expect, it } from 'vitest'
 import { planLine } from '../../src/commands/board/goal.js'
 import { backlogCards, backlogLines, boardScreens, flowLines, goalLines, inLiveView, matrixLines, progressBar, pulseLines, screenLines, servicesLines, standingLine, standingOf } from '../../src/commands/board/screens.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const OWNER_LIFTED = { lifter: 'owner', decision: null } as const
 

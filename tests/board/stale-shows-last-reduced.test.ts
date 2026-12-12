@@ -8,7 +8,7 @@ import { busJson, renderBoard } from '../../scripts/cli/board-page.js'
 import { CARD_ANSWERED, MERGE_DONE, OWNER_WAIT_OPENED } from '../../scripts/core/events.js'
 import { busFacts } from '../../src/commands/board/index.js'
 import { screenLines } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const REDUCED_AT = '2026-11-12T09:54:30.000Z'

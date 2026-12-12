@@ -16,7 +16,7 @@ import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt, CARD_STAGES, FLOW_STAGES, openLineCards } from '../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { backlogLines, flowLines, isQueued, QUEUE_STAGE } from '../../src/commands/board/screens.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const NOW = new Date('2026-11-27T12:00:00.000Z')
 const OPEN_LINE = 'factory-0.48.0'

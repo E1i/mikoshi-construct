@@ -16,7 +16,7 @@ import { textSha } from '../../src/card/text-sha.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { screenLines } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const TS = '2026-11-17T10:00:00.000Z'
 const NOW = new Date(TS)

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { runAttach } from '../src/commands/attach/index.js'
 import { askDetach, readTrackedPaths } from '../src/commands/detach/index.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { listing } from './repository-listing.js'
 

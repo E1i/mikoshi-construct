@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { questionClassOf, runMeasures, measures as takeMeasures, USAGE } from '../../conveyor/measures.js'
+import { namesARegistry, questionClassOf, runMeasures, measures as takeMeasures, USAGE } from '../../conveyor/measures.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING } from '../../core/events.js'
 import { RESTART_CUT } from '../../core/lease.js'
@@ -252,5 +252,15 @@ describe('the script', () => {
     const lines: string[] = []
     expect(runMeasures(['--from', WINDOW.from], file, line => lines.push(line))).toBe(2)
     expect(lines).toEqual([USAGE])
+  })
+})
+
+describe('the shared registries a question can name', () => {
+  it.each(['src/ui/lore/index.ts', 'src/ui/lore/lore.ts', 'src/ui/lore/plain.ts'])('a payload naming %s names the lore registry', (file) => {
+    expect(namesARegistry(`the answer left changes to ${file}`)).toBe(true)
+  })
+
+  it('a payload naming no registry names none', () => {
+    expect(namesARegistry('the answer left changes to src/commands/graph.ts')).toBe(false)
   })
 })

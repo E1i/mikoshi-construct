@@ -336,7 +336,7 @@ describe('module graph boundary: the status of each side of an edge', () => {
   })
 
   it('an owner-commands reader imports the command-registry contract with no violation', () => {
-    const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore.ts']
+    const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore/lore.ts']
     const registry = 'scripts/core/owner-commands.ts'
     const root = treeOf({
       [registry]: 'export const commands = 1\n',

@@ -1,6 +1,6 @@
 import type { Ledger, LedgerCard, LedgerEddies, LedgerSession, OverheadSplit } from '../../../src/commands/board/ledger-reading.js'
 import { SIZES } from '../../../src/card/grammar.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { compact, escaped } from './session-card.js'
 
 interface CardLine {

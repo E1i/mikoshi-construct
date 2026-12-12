@@ -9,7 +9,7 @@ import { MODEL_FILE, MODEL_VERSION } from '../src/model/schema.js'
 import { readModel } from '../src/model/write.js'
 import { RecordAheadOfReader } from '../src/record-ahead.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const AHEAD = MODEL_VERSION + 1

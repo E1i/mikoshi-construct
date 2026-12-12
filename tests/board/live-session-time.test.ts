@@ -9,7 +9,7 @@ import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { queuedLine } from '../../src/commands/board/sessions.js'
 import { readTranscript, sessionTimeLine } from '../../src/commands/liveness.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-11-15T11:00:00.000Z')

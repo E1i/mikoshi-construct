@@ -2,7 +2,7 @@ import type { BusService, CrawlerReading } from '../../../src/commands/board/bus
 import type { MikoPanelParts, MikoPresence } from '../../cli/board-page/miko-panel.js'
 import type { SessionCardParts, SessionView, TranscriptAction } from '../../cli/board-page/session-card.js'
 import { describe, expect, it } from 'vitest'
-import { LORE } from '../../../src/ui/lore.js'
+import { LORE } from '../../../src/ui/lore/index.js'
 import { crawlerRow, handoffSize, mikoPanel, spanLeft, tokenCount, windowRow } from '../../cli/board-page/miko-panel.js'
 import { NO_SESSION_VIEW, roundClock, roundPhase, sessionCard, stateLine, terminalOf } from '../../cli/board-page/session-card.js'
 
