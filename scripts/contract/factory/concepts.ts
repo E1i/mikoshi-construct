@@ -2,7 +2,7 @@ import type { Detector } from './detectors.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { FACTORY_NAMED, FACTORY_RUNTIME } from '../../core/factory-paths.js'
+import { FACTORY_NAMED } from '../../core/factory-paths.js'
 import { GENERATED_FILES, GENERATED_PATHS } from '../../core/generated-files.js'
 import {
   adjacentLiterals,
@@ -174,8 +174,8 @@ export function assertNoLoreConflict(concepts: readonly Pick<Concept, 'id' | 'lo
 }
 
 const PROCESS_TABLE_OWNER = 'scripts/ports/process-table.ts'
-const LIVENESS_JUDGE = FACTORY_RUNTIME.livenessJudge
 const SESSION_LIVENESS = 'scripts/ports/session-liveness.ts'
+const PID_ALIVE = 'scripts/quality/pid-alive.ts'
 const PROCESS_TABLE_PROGRAMS = 'ps lsof top'.split(' ')
 const ANSWER_EXECUTOR = 'scripts/nodes/answer/answer-executor.ts'
 const ANSWERER = 'scripts/nodes/answer/answerer.ts'
@@ -302,9 +302,9 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'pid-liveness',
     title: 'whether a pid is alive',
-    owner: LIVENESS_JUDGE,
+    owner: PID_ALIVE,
     ownerExists: true,
-    ownerExport: 'LivenessJudge',
+    ownerExport: 'pidAlive',
     axis: 'architecture',
     lore: null,
     detectors: [pidProbe()],
