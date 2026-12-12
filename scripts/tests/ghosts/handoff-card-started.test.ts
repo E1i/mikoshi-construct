@@ -70,6 +70,26 @@ describe('board: a card started through card.started in the bus', () => {
     }
   })
 
+  it('reads for each card the entry of its own card.started, the latest of two starts winning', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'board-card-started-'))
+    const signal = { schema: 2, EXPECT: 'e', ACTION: 'a', RESULT: 'accepted · not started' }
+    const bus = busWithCardStarted([
+      { cardId: 896, ts: '2026-10-12T10:00:00.000Z', payload: { worktree: path.join(dir, 'mc-896'), branch: 'feat/896', entry: { ...signal, CONTRACT: 'first start of 896' } } },
+      { cardId: 897, ts: '2026-10-12T10:30:00.000Z', payload: { worktree: path.join(dir, 'mc-897'), branch: 'feat/897', entry: { ...signal, CONTRACT: 'start of 897' } } },
+      { cardId: 896, ts: '2026-10-12T11:00:00.000Z', payload: { worktree: path.join(dir, 'mc-896'), branch: 'feat/896', entry: { ...signal, CONTRACT: 'second start of 896' } } },
+    ])
+    try {
+      writeFileSync(path.join(dir, 'ghosts.jsonl'), '')
+      const attempts = readHandoff(dir, ladderBusOf(bus.file)).attempts
+      expect(attempts.find(attempt => attempt.id === '896')!.entryLine).toMatchObject({ CONTRACT: 'second start of 896' })
+      expect(attempts.find(attempt => attempt.id === '897')!.entryLine).toMatchObject({ CONTRACT: 'start of 897' })
+    }
+    finally {
+      bus.remove()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('keeps the entry line ghosts:launch wrote under the Ghost id before the entry of card.started', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'board-card-started-'))
     const entry = { schema: 2, CONTRACT: 'task:start contract', EXPECT: 'e', ACTION: 'a', RESULT: 'accepted · not started' }
