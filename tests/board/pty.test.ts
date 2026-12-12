@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
-import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, nodePtyLoader, OwnerShells, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
+import { ATTACH_WINDOW_MS, CLOSE_MARK, FIRST_SIZE, loadNodePty, NODE_PTY, nodePtyLoader, OwnerShells, RECENT_SCREEN_CHARS, RecentScreen, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
+import { SHELL_EXIT_CODE, SHELL_TAKEN_CODE } from '../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../src/ui/lore.js'
 
 const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
@@ -63,14 +64,16 @@ class FakePty implements Pty {
 class FakeSocket implements ShellSocket {
   readonly sent: string[] = []
   closed = false
+  code: number | undefined
   private listeners = new Map<string, ((data?: unknown) => void)[]>()
 
   send(data: string): void {
     this.sent.push(data)
   }
 
-  close(): void {
+  close(code?: number): void {
     this.closed = true
+    this.code = code
   }
 
   on(event: 'message' | 'close', listener: (data?: unknown) => void): void {
@@ -249,19 +252,67 @@ describe('a socket attached to an opened shell carries its bytes both ways', () 
     expect(resizeOf('ls')).toBeNull()
   })
 
-  it('kills the shell and forgets it when the socket closes', async () => {
+  it('a shell outlives its socket and a second attach by id replays its recent screen', async () => {
     const { shells, socket, pty } = await attached()
+    pty.emit('$ ')
     socket.fire('close')
-    expect(pty.killed).toBe(true)
-    expect(shells.opened(SHELL_ID)).toBe(false)
-    pty.emit('late')
+    pty.emit('sleep 600 &\r\n')
+    expect(pty.killed).toBe(false)
+    expect(shells.opened(SHELL_ID)).toBe(true)
+    expect(socket.sent).toEqual(['$ '])
+    const again = new FakeSocket()
+    shells.attach(SHELL_ID, again)
+    expect(again.closed).toBe(false)
+    expect(again.sent).toEqual(['$ ', 'sleep 600 &\r\n'])
+    pty.emit('[1] 4242\r\n')
+    again.fire('message', 'jobs\r')
+    expect(again.sent.at(-1)).toBe('[1] 4242\r\n')
+    expect(pty.written).toEqual(['jobs\r'])
+    expect(pty.dataListeners).toBe(1)
+  })
+
+  it('hands a reattached shell to the new socket and closes the one it replaces, whose late close leaves the new one attached', async () => {
+    const { shells, socket, pty } = await attached()
+    const again = new FakeSocket()
+    shells.attach(SHELL_ID, again)
+    expect(socket.closed).toBe(true)
+    expect(socket.code).toBe(SHELL_TAKEN_CODE)
+    socket.fire('close')
+    pty.emit('$ ')
+    expect(again.sent).toEqual(['$ '])
     expect(socket.sent).toEqual([])
   })
 
-  it('closes the socket when the shell exits, and forgets the shell', async () => {
+  it('ends the shell when its tab is closed: kills the pty, closes the socket with the exit code and forgets the id', async () => {
+    const { shells, socket, pty } = await attached()
+    socket.fire('message', CLOSE_MARK)
+    expect(pty.killed).toBe(true)
+    expect(pty.written).toEqual([])
+    expect(socket.code).toBe(SHELL_EXIT_CODE)
+    expect(shells.opened(SHELL_ID)).toBe(false)
+    pty.exit()
+    const late = new FakeSocket()
+    shells.attach(SHELL_ID, late)
+    expect(late.closed).toBe(true)
+  })
+
+  it('keeps only a bounded recent screen for the replay', () => {
+    const recent = new RecentScreen(5)
+    recent.push('abc')
+    recent.push('de')
+    expect(recent.replay()).toEqual(['abc', 'de'])
+    recent.push('f')
+    expect(recent.replay()).toEqual(['de', 'f'])
+    recent.push('0123456789')
+    expect(recent.replay()).toEqual(['56789'])
+    expect(RECENT_SCREEN_CHARS).toBeGreaterThan(10_000)
+  })
+
+  it('closes the socket with the exit code when the shell exits, and forgets the shell', async () => {
     const { shells, socket, pty } = await attached()
     pty.exit()
     expect(socket.closed).toBe(true)
+    expect(socket.code).toBe(SHELL_EXIT_CODE)
     expect(shells.opened(SHELL_ID)).toBe(false)
   })
 
@@ -301,21 +352,17 @@ describe('a shell no socket attaches to does not outlive its attach window', () 
     expect(late.closed).toBe(true)
   })
 
-  it('keeps an attached shell past the window and admits no second socket to it', async () => {
+  it('keeps an attached shell past the window, also once its socket is gone', async () => {
     const { module, spawned } = spawning()
     const clock = scheduler()
     const shells = new OwnerShells({ folder: FOLDER, platform: 'linux', env: {} }, async () => module, () => SHELL_ID, clock.schedule)
     await shells.open()
     const socket = new FakeSocket()
     shells.attach(SHELL_ID, socket)
+    socket.fire('close')
     clock.elapse()
     expect(spawned[0].pty.killed).toBe(false)
-    expect(shells.opened(SHELL_ID)).toBe(false)
-    const second = new FakeSocket()
-    shells.attach(SHELL_ID, second)
-    expect(second.closed).toBe(true)
-    spawned[0].pty.emit('$ ')
-    expect(socket.sent).toEqual(['$ '])
+    expect(shells.opened(SHELL_ID)).toBe(true)
   })
 
   it('cancels the window of a shell that exits before a socket attaches', async () => {
