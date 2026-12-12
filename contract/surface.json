@@ -1749,17 +1749,11 @@
     },
     "board": {
       "entries": [
-        "scripts/cli/board-page.ts"
+        "scripts/cli/board-root.ts"
       ],
       "exits": [],
-      "flags": [
-        "all",
-        "html",
-        "json",
-        "live",
-        "plan"
-      ],
-      "json": true,
+      "flags": [],
+      "json": false,
       "unknownFlag": "not read"
     },
     "board:bench": {

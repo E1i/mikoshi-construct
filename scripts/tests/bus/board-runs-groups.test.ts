@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runsFieldLine } from '../../../src/card/witness-fields.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard } from '../../cli/board-page.js'
+import { printBoard } from '../../cli/board-root.js'
 
 const NOW = new Date('2026-11-05T12:00:00.000Z')
 const CARD = 871

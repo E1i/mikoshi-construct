@@ -10,6 +10,7 @@ import { closeOwnerWait, openOwnerWait } from '../../scripts/core/db.js'
 import { cardReadsOfTheBus, openComposedBus } from '../../scripts/supervisor/composition.js'
 import { boardJson, glanceBus, printBoard, printLiveBoard, readBoard, runLiveBoard, showLiveBoard } from '../../src/commands/board/index.js'
 import { BROWSER_OPENERS, browserFor, KEPT_BOARD_VARIABLE, openBrowser } from '../../src/commands/board/opener.js'
+import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
@@ -35,7 +36,7 @@ function withPrs(prs: unknown[]): { dir: string, file: string } {
 
 function read(prs: unknown[]): ReturnType<typeof readBoard> {
   const { dir, file } = withPrs(prs)
-  return readBoard(dir, { all: false, staleHours: 4, prs: file, readStdin: NO_STDIN, now: NOW })
+  return readBoard(dir, BOARD_BUS, { all: false, staleHours: 4, prs: file, readStdin: NO_STDIN, now: NOW })
 }
 
 function render(prs: unknown[]): { lines: string[], exit: number } {
@@ -188,16 +189,16 @@ describe('a glance at another bus reads its newest event and its open owner wait
 
   it('makes one read of the bus and takes the newest event time and the open owner-wait count from it', () => {
     const asked: unknown[] = []
-    expect(glanceBus('/bus.db', opened, (db: BusDb) => {
+    expect(glanceBus('/bus.db', (db: BusDb) => {
       asked.push(db)
       return { newest: at(0), waits: 2 }
-    })).toEqual({ lastAtMs: NOW.getTime(), waits: 2 })
+    }, opened)).toEqual({ lastAtMs: NOW.getTime(), waits: 2 })
     expect(asked).toEqual([DB])
   })
 
   it('reads an empty or unreadable bus as not live, with no waits', () => {
-    expect(glanceBus('/bus.db', opened, () => ({ newest: null, waits: 3 }))).toEqual({ lastAtMs: null, waits: 0 })
-    expect(glanceBus('/bus.db', () => {
+    expect(glanceBus('/bus.db', () => ({ newest: null, waits: 3 }), opened)).toEqual({ lastAtMs: null, waits: 0 })
+    expect(glanceBus('/bus.db', () => ({ newest: at(0), waits: 2 }), () => {
       throw new Error('no such table: owner_waits')
     })).toEqual({ lastAtMs: null, waits: 0 })
   })

@@ -2371,9 +2371,9 @@
         "namedIn": [
           "scripts/ci/card-runs.ts",
           "scripts/ci/prepush.ts",
-          "scripts/cli/board-page.ts",
           "scripts/cli/board-page/bench.ts",
           "scripts/cli/board-page/bus-picker.ts",
+          "scripts/cli/board-root.ts",
           "scripts/cli/card.ts",
           "scripts/cli/check-catalog.ts",
           "scripts/cli/check-matrix.ts",
@@ -6710,6 +6710,7 @@
           "OwnerWait"
         ],
         "types": {
+          "BoardBus": "interface BoardBus extends BoardReads { exists: (file: string) => boolean; readOnly: <T>(file: string, read: (db: BusDb) => T) => T; inOrderMark: string; lastReducedCards: <T>(db: BusDb, read: () => T) => LastReducedRows<T>; lastReducedOwnerWaits: (db: BusDb) => LastReducedRows<OwnerWait[]>; currentLane: (db: BusDb, card: number) => string | null; windowRoles: (db: BusDb) => WindowRole[]; reviewVerdict: (db: BusDb, pr: number) => string | null; overhead?: (db: BusDb, now: Date) => OverheadReading; }",
           "BusCard": "interface BusCard { id: number; state: string | null; stage: CardStage; lane: string | null; line: string | null; since: string | null; body: boolean; closed: boolean; closedAt: string | null; parent?: SliceParent; }",
           "BusFacts": "interface BusFacts { at: string; goal: Goal | null; waits: OwnerWait[]; waitsStale?: string; cardsStale?: string; pulse: string | null; slots: BusSlot[]; cards: BusCard[]; services: BusService[]; matrices: BusMatrix[]; failure: string | null; reviewQueue: number; groups?: BusGroup[]; shadow?: BusShadow; tails?: BusTail[]; queued?: QueuedStanding[]; laneHeads?: LaneHead[]; window?: BusWindow; panel?: BusPanelFacts; restart?: BusRestart; overhead?: OverheadReading; }",
           "BusMatrix": "interface BusMatrix { pr: number; head: string | null; full: string | null; killed: number; survived: number; notRun: number; }",
@@ -6731,7 +6732,7 @@
         "reexports": [],
         "types": {
           "CardMark": "type CardMark = typeof DROPPED | ReleaseStage",
-          "CardPorts": "interface CardPorts { busReads: (db: BusDb) => BusCardReads; cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>; }",
+          "CardPorts": "interface CardPorts { busReads: (db: BusDb) => BoardBusReads; cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>; }",
           "Goal": "interface Goal { plans: PlanProgress[]; backlog: number; }",
           "PlanProgress": "interface PlanProgress { id: string; title: string; goal: string; delivered: number; total: number; remainder: number; stages: Record<ReleaseStage, number>; cards: ReleaseCard[]; gate: ReleaseGate | null; deliveredRecently: number; }",
           "ReleaseStage": "type ReleaseStage = typeof RELEASE_STAGES[number]"
@@ -6739,15 +6740,16 @@
       },
       "src/commands/board/index.ts": {
         "constants": [
-          "BOARD_BUS: BoardBus & { readOnly: LivenessBus; }",
-          "BOARD_EXIT"
+          "BOARD_EXIT",
+          "BY_CARD"
         ],
         "functions": {
-          "busFacts": "(db: BusDb, now: Date): BusFacts",
-          "glanceBus": "(busPath: string, read: ReadOnlyBus = readOnlyBus, glance: (db: BusDb) => BusGlanceRow = BUS_GLANCE): BusGlance"
+          "glanceBus": "(busPath: string, glance: (db: BusDb) => BusGlanceRow, read: ReadOnlyBus = readOnlyBus): BusGlance"
         },
         "reexports": [],
-        "types": {}
+        "types": {
+          "BoardPort": "type BoardPort = BoardBus & { readOnly: LivenessBus; glance: (db: BusDb) => BusGlanceRow; }"
+        }
       },
       "src/commands/board/ledger-reading.ts": {
         "constants": [],
@@ -7329,6 +7331,7 @@
       },
       "src/program.ts": {
         "constants": [
+          "BOARD_BUS",
           "SAY_EXIT",
           "main"
         ],

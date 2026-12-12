@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BOARD_BUS, readBoard } from '../../../src/commands/board/index.js'
+import { readBoard } from '../../../src/commands/board/index.js'
 import { costReport } from '../../../src/commands/cost/index.js'
 import { LEDGER_FILE, readLedger } from '../../../src/commands/cost/ledger.js'
+import { BOARD_BUS } from '../../../src/program.js'
 import { isolatedCostRoots } from '../../../tests/cost-roots.js'
 import { BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { LADDER_RUN } from '../../core/events.js'
@@ -38,7 +39,7 @@ function writeRunsFile(dir: string, lines: string[]): void {
 }
 
 function board(dir: string): ReturnType<typeof readBoard> {
-  return readBoard(dir, { all: true, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW })
+  return readBoard(dir, BOARD_BUS, { all: true, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW })
 }
 
 afterEach(() => {

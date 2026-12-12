@@ -12,7 +12,7 @@ import { runAdmit, untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTrans
 import { waitRecordText } from '../../../src/commands/intake/index.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { ABANDONED_TITLE } from '../../ci/required.js'
-import { printBoard } from '../../cli/board-page.js'
+import { printBoard } from '../../cli/board-root.js'
 import { lawsSection } from '../../contract/factory/laws.js'
 import { lawGapNumbers, readRatchet } from '../../contract/ratchet.js'
 import { TICK_MS } from '../../core/cadence.js'

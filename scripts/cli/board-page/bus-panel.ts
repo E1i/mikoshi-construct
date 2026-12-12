@@ -1,6 +1,5 @@
 import type { BusFacts, BusPanelFacts, BusSlot } from '../../../src/commands/board/bus.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { BUS_VERSION } from '../../core/bus-version.js'
 import { ledgerSection } from './ledger.js'
 import { escaped } from './session-card.js'
 
@@ -16,6 +15,7 @@ export interface BusPanelParts {
   freshMs: number
   snapshot: PublishedSnapshot | null
   startCommand: string
+  version?: number
 }
 
 interface HealthRow {
@@ -198,7 +198,7 @@ function header(parts: BusPanelParts, panel: BusPanelFacts, down: boolean): stri
   const snapshot = ageOf(sinceMs(parts.snapshot?.written, parts.facts.at))
   return [
     `<div class="bus-head">${emblem()}`,
-    `<span class="bus-title">${down ? restartingMs(parts.facts) === null ? 'BUS DOWN' : 'BUS RESTARTING' : 'BUS LIVE'} V${BUS_VERSION}</span>`,
+    `<span class="bus-title">${down ? restartingMs(parts.facts) === null ? 'BUS DOWN' : 'BUS RESTARTING' : 'BUS LIVE'}${parts.version === undefined ? '' : ` V${parts.version}`}</span>`,
     `<span class="bus-pulse"><span class="pulse-dot">●</span> ${down ? 'NO PULSE' : 'PULSE'} · ${age}</span>`,
     `<span class="bus-meta">event ${event} · snapshot ${snapshot}</span></div>`,
   ].join('')

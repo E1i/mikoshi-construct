@@ -7,8 +7,9 @@ import { DatabaseSync as SqliteDatabase } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openDrains } from '../../../../src/commands/board/drain.js'
 import { lastHeal } from '../../../../src/commands/board/heal.js'
-import { BOARD_BUS, busFacts } from '../../../../src/commands/board/index.js'
+import { BOARD_BUS } from '../../../../src/program.js'
 import { subagent, writeBus } from '../../../../tests/board/bus-fixture.js'
+import { busFacts } from '../../../cli/board-root.js'
 import { stalePassCountOf, stallLines } from '../../../cli/board-warnings.js'
 import { appendEvent, openBus } from '../../../core/db.js'
 import { lastObjectFieldPerCard, newestEventsOfEachCard } from '../../../core/events-query.js'
@@ -125,7 +126,7 @@ describe('the readings the board now takes from the owners keep their filters', 
   it('no open pass and no card in flight reads as nothing, not as a failure', () => {
     const db = openBus(':memory:')
     expect(stalePassCountOf(db)).toBe(0)
-    expect(stallLines(db, null, new Date(TS))).toEqual([])
+    expect(stallLines(BOARD_BUS, db, null, new Date(TS))).toEqual([])
     db.close()
   })
 })
@@ -166,7 +167,7 @@ describe('the board keeps the journal and the order of the SQL each reading repl
 
   it('a card in flight whose own state event is its last one stalls from that event', () => {
     const since = minutesAgo(30)
-    const lines = readSeeded({ cards: [{ id: CARD, state: 'running', lane: null, line: `#${CARD} in flight`, since }] }, db => stallLines(db, minutesAgo(1), NOW))
+    const lines = readSeeded({ cards: [{ id: CARD, state: 'running', lane: null, line: `#${CARD} in flight`, since }] }, db => stallLines(BOARD_BUS, db, minutesAgo(1), NOW))
     expect(lines).toEqual([`stall card ${CARD}: no new event for 30 minutes since card.state at ${since}, while the bus is alive`])
   })
 

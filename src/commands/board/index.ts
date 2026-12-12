@@ -1,12 +1,12 @@
 import type { BusGlance } from '../../../scripts/core/bus-path.js'
-import type { BusCardReads, LastReduced, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
-import type { BusGlanceRow, CardReads } from '../../../scripts/core/card-reads.js'
+import type { BusGlanceRow, CardReads, EitherJournal, EventsWhere } from '../../../scripts/core/card-reads.js'
 import type { EventType } from '../../../scripts/core/events.js'
 import type { Ui } from '../../ui/console.js'
 import type { BusDb, ReadOnlyBus } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
 import type { LivenessBus } from '../liveness.js'
-import type { BoardBus, BusFacts, BusReader, BusReading, LastReducedRows } from './bus.js'
+import type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
+import type { BoardBus, BusReader, BusReading, LastReducedRows } from './bus.js'
 import type { BoardGateRuns } from './gate-runs.js'
 import type { CardPorts } from './goal.js'
 import type { BoardHeal } from './heal.js'
@@ -19,13 +19,11 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { busFolderOf } from '../../../scripts/core/bus-path.js'
-import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, eventsWhere, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
 import { busGlanceOf, cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/nodes/restart/role-readings.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
-import { boardFacts } from './bus.js'
 import { drainLines, drainsAt } from './drain.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
 import { healAt, healLines } from './heal.js'
@@ -38,10 +36,114 @@ import { busRoutes, currentBusId, oneBoard, openOwnerTerminal } from './server.j
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
-export type { EventRow, OwnerWait, OwnerWaitNeed, TaskRow } from '../../../scripts/core/bus-readings.js'
 export type { BusDb } from '../cost/bus.js'
+export type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
 export { PRS_FROM_STDIN } from './prs.js'
 export { STALE_HOURS }
+
+export type OwnerWaitNeed = 'decision' | 'merge' | 'command'
+
+export type EventKey = 'card_id' | 'pr' | `$.${string}`
+
+export const BY_CARD = 'card_id'
+
+export interface EventsQuery {
+  types?: readonly string[]
+  card?: number
+  pr?: number | null
+  ids?: readonly number[]
+  keys?: readonly string[]
+  since?: number
+  valid?: boolean
+  withCard?: boolean
+  withPr?: boolean
+  legacy?: boolean | EitherJournal
+  newestFirst?: boolean
+  limit?: number
+}
+
+export interface EventRow {
+  id: number
+  ts: string
+  type: string
+  card_id: number | null
+  pr: number | null
+  head: string | null
+  dedupe_key: string
+  payload: string
+  actor: string | null
+  legacy: boolean
+  data: Record<string, unknown> | null
+}
+
+export interface TaskRow {
+  id: number
+  task_key: string
+  queue: string
+  card_id: number
+  pr: number | null
+  head: string | null
+  state: string
+  lease_gen: number
+  lease_until: string | null
+  failures: number
+  event_id: number
+}
+
+export interface OwnerWait {
+  id: string
+  need: OwnerWaitNeed
+  text: string
+  command: string | null
+  card: number | null
+  pr: number | null
+  since: string
+  lifter: 'owner' | 'window'
+  decision: string | null
+}
+
+export interface CardEventStamp {
+  id: number
+  ts: string | null
+  type: string
+  card: number
+  pr: number | null
+}
+
+export interface QueueSlotsBeat {
+  queue: string
+  slots: unknown
+}
+
+export interface BoardBusReads {
+  eitherJournal: EitherJournal
+  events: (query?: EventsQuery) => EventRow[]
+  latest: (query: EventsQuery) => EventRow | null
+  lastPer: (key: EventKey, query?: EventsQuery) => EventRow[]
+  lastObjectFieldPerCard: (type: string, field: string) => Map<number, string>
+  lastSlotsPerQueue: (heartbeat: string) => QueueSlotsBeat[]
+  newestEventsOfEachCard: (perCard: number) => CardEventStamp[]
+  busPanelRow: (query: BusPanelQuery) => BusPanelRow
+  tasksInStates: (states: readonly string[]) => TaskRow[]
+  stampsAmong: (ids: readonly number[]) => Map<number, string | null>
+  lastLaneTurns: () => Map<number, string>
+  waitIdsClosedByAnEvent: () => Set<unknown>
+  decisionsOfWaitOpenings: (ids: readonly string[]) => Map<string, string | null>
+  latestSessionHeartbeat: (card: number) => EventRow | null
+}
+
+export interface BoardBusCore {
+  busReads: (db: BusDb) => BoardBusReads
+  eitherJournal: EitherJournal
+  inOrderMark: string
+  eventsWhere: EventsWhere
+  newestOfType: (db: BusDb, type: EventType) => string | null
+  lastReducedCards: <T>(db: BusDb, read: () => T) => LastReducedRows<T>
+  lastReducedOwnerWaits: <T>(db: BusDb, read: () => T) => LastReducedRows<T>
+  currentLane: (db: BusDb, card: number) => string | null
+}
+
+export type BoardPort = BoardBus & { readOnly: LivenessBus, glance: (db: BusDb) => BusGlanceRow }
 
 export const BOARD_EXIT = { shown: 0 }
 export const BOARD_FORMAT = 'user-board/1'
@@ -86,87 +188,83 @@ export function rawSectionsAsked(flags: RawSectionFlags): boolean {
   return flags.geek || flags.staleHours !== STALE_HOURS || flags.prs !== undefined
 }
 
-function behindAsLine<T>(reading: LastReduced<T>): LastReducedRows<T> {
-  return { rows: reading.rows, behind: reading.behind === null ? null : behindLine(reading.behind) }
-}
-
 type OnDb<Read> = Read extends (...args: infer Args) => infer Result ? (db: BusDb, ...args: Args) => Result : never
 
 export interface BoardReads extends CardPorts {
-  eitherJournal: BusCardReads['eitherJournal']
-  events: OnDb<BusCardReads['events']>
-  latest: OnDb<BusCardReads['latest']>
-  lastObjectFieldPerCard: OnDb<BusCardReads['lastObjectFieldPerCard']>
-  lastSlotsPerQueue: OnDb<BusCardReads['lastSlotsPerQueue']>
-  newestEventsOfEachCard: OnDb<BusCardReads['newestEventsOfEachCard']>
-  busPanelRow: OnDb<BusCardReads['busPanelRow']>
-  tasksInStates: OnDb<BusCardReads['tasksInStates']>
+  eitherJournal: EitherJournal
+  events: OnDb<BoardBusReads['events']>
+  latest: OnDb<BoardBusReads['latest']>
+  lastObjectFieldPerCard: OnDb<BoardBusReads['lastObjectFieldPerCard']>
+  lastSlotsPerQueue: OnDb<BoardBusReads['lastSlotsPerQueue']>
+  newestEventsOfEachCard: OnDb<BoardBusReads['newestEventsOfEachCard']>
+  busPanelRow: OnDb<BoardBusReads['busPanelRow']>
+  tasksInStates: OnDb<BoardBusReads['tasksInStates']>
   cardsWithTheirLines: OnDb<CardReads['cardsWithTheirLines']>
-}
-
-function cardReadsOn(db: BusDb): CardReads<OwnerWaitNeed> {
-  return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
 }
 
 const NO_EVENTS_TABLE = /no such table: events/
 
-function newestAt(db: BusDb, type: EventType): string | null {
-  try {
-    return latestOfEachType(db, [type])[0]?.at ?? null
+function newestAtOf(core: BoardBusCore): (db: BusDb, type: EventType) => string | null {
+  return (db, type) => {
+    try {
+      return core.newestOfType(db, type)
+    }
+    catch (error) {
+      if (NO_EVENTS_TABLE.test(String(error)))
+        return null
+      throw error
+    }
   }
-  catch (error) {
-    if (NO_EVENTS_TABLE.test(String(error)))
-      return null
-    throw error
+}
+
+export function livenessBusOf(core: BoardBusCore): LivenessBus {
+  return Object.assign(<T>(busPath: string, read: (db: BusDb) => T): T => readOnlyBus(busPath, read), { newestAt: newestAtOf(core) })
+}
+
+export function boardBusOf(core: BoardBusCore): BoardPort {
+  const cardReads = (db: BusDb): CardReads<OwnerWaitNeed> => cardReadsOf<OwnerWaitNeed>(db, core.busReads(db))
+  return {
+    eitherJournal: core.eitherJournal,
+    events: (db, query) => core.busReads(db).events(query),
+    latest: (db, query) => core.busReads(db).latest(query),
+    lastObjectFieldPerCard: (db, type, field) => core.busReads(db).lastObjectFieldPerCard(type, field),
+    lastSlotsPerQueue: (db, heartbeat) => core.busReads(db).lastSlotsPerQueue(heartbeat),
+    newestEventsOfEachCard: (db, perCard) => core.busReads(db).newestEventsOfEachCard(perCard),
+    busPanelRow: (db, query) => core.busReads(db).busPanelRow(query),
+    tasksInStates: (db, states) => core.busReads(db).tasksInStates(states),
+    cardsWithTheirLines: db => cardReads(db).cardsWithTheirLines(),
+    busReads: core.busReads,
+    cardReads,
+    exists: existsSync,
+    readOnly: livenessBusOf(core),
+    inOrderMark: core.inOrderMark,
+    lastReducedCards: core.lastReducedCards,
+    lastReducedOwnerWaits: db => core.lastReducedOwnerWaits(db, () => cardReads(db).openOwnerWaits()),
+    currentLane: core.currentLane,
+    windowRoles: windowRoleRows,
+    reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,
+    glance: db => busGlanceOf(db, core.eventsWhere),
   }
 }
 
-export const LIVENESS_BUS: LivenessBus = Object.assign(<T>(busPath: string, read: (db: BusDb) => T): T => readOnlyBus(busPath, read), { newestAt })
-
-export const BOARD_BUS: BoardBus & { readOnly: LivenessBus } = {
-  eitherJournal: EITHER_JOURNAL,
-  events: (db, query) => busCardReads(db).events(query),
-  latest: (db, query) => busCardReads(db).latest(query),
-  lastObjectFieldPerCard: (db, type, field) => busCardReads(db).lastObjectFieldPerCard(type, field),
-  lastSlotsPerQueue: (db, heartbeat) => busCardReads(db).lastSlotsPerQueue(heartbeat),
-  newestEventsOfEachCard: (db, perCard) => busCardReads(db).newestEventsOfEachCard(perCard),
-  busPanelRow: (db, query) => busCardReads(db).busPanelRow(query),
-  tasksInStates: (db, states) => busCardReads(db).tasksInStates(states),
-  cardsWithTheirLines: db => cardReadsOn(db).cardsWithTheirLines(),
-  busReads: busCardReads,
-  cardReads: cardReadsOn,
-  exists: existsSync,
-  readOnly: LIVENESS_BUS,
-  inOrderMark: IN_ORDER_MARK,
-  lastReducedCards: (db, read) => behindAsLine(readLastReduced(db, [CARDS], read)),
-  lastReducedOwnerWaits: db => behindAsLine(readLastReduced(db, [OWNER_WAITS], () => cardReadsOn(db).openOwnerWaits())),
-  currentLane,
-  windowRoles: windowRoleRows,
-  reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,
-}
-
-export function busFacts(db: BusDb, now: Date): BusFacts {
-  return boardFacts(BOARD_BUS, db, now)
-}
-
-export function readBoard(dir: string, options: BoardOptions): BoardReading {
+export function readBoard(dir: string, board: BoardPort, options: BoardOptions): BoardReading {
   const now = options.now ?? new Date()
-  const ledger = readLedger(dir, BOARD_BUS)
+  const ledger = readLedger(dir, board)
   const prs = readPrs(options.prs, options.readStdin)
   const items = [...ladderItems(ledger.entries), ...(prs.status === 'read' ? prItems(prs.prs) : [])]
-  const bus = options.bus?.(BOARD_BUS)
+  const bus = options.bus?.(board)
   return {
     header: options.version === undefined ? undefined : { version: options.version, mode: options.mode },
     geek: options.geek ?? false,
     all: options.all,
     bus,
-    heal: bus?.status === 'read' ? healAt(bus.file, now, BOARD_BUS.busReads) : null,
+    heal: bus?.status === 'read' ? healAt(bus.file, now, board.busReads) : null,
     gateRuns: bus?.status === 'read' ? gateRunsOf(bus.gateRuns) : null,
     ledgerPresent: ledger.origin?.kind !== 'absent',
     ledger,
     prs,
     implement: existsSync(path.join(dir, IMPLEMENT_SKILL)),
-    view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now, BOARD_BUS.busReads) : [] }),
+    view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now, board.busReads) : [] }),
   }
 }
 
@@ -226,9 +324,7 @@ function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
 
 const NO_GLANCE: BusGlance = { lastAtMs: null, waits: 0 }
 
-const BUS_GLANCE = (db: BusDb): BusGlanceRow => busGlanceOf(db, eventsWhere)
-
-export function glanceBus(busPath: string, read: ReadOnlyBus = readOnlyBus, glance: (db: BusDb) => BusGlanceRow = BUS_GLANCE): BusGlance {
+export function glanceBus(busPath: string, glance: (db: BusDb) => BusGlanceRow, read: ReadOnlyBus = readOnlyBus): BusGlance {
   try {
     return read(busPath, (db) => {
       const seen = glance(db)

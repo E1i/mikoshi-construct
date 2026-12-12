@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { busReaderAt } from '../src/commands/board/bus.js'
 import { BOARD_FORMAT, boardJson, IMPLEMENT_SKILL, printBoard, rawSectionsAsked, readBoard, STALE_HOURS } from '../src/commands/board/index.js'
 import { ciOfChecks as ciOf } from '../src/commands/ci/state.js'
+import { BOARD_BUS } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { subagent, writeBus } from './board/bus-fixture.js'
@@ -67,7 +68,7 @@ interface RenderOptions {
 function render(dir: string, options: RenderOptions = {}): string[] {
   const lines: string[] = []
   const ui = createUi(options.theme ?? resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
-  printBoard(ui, readBoard(dir, { all: options.all ?? false, staleHours: options.staleHours ?? 4, prs: options.prs, readStdin: NO_STDIN, now: NOW, bus: options.bus, version: options.version, mode: options.mode, geek: options.geek }))
+  printBoard(ui, readBoard(dir, BOARD_BUS, { all: options.all ?? false, staleHours: options.staleHours ?? 4, prs: options.prs, readStdin: NO_STDIN, now: NOW, bus: options.bus, version: options.version, mode: options.mode, geek: options.geek }))
   return lines
 }
 
@@ -89,7 +90,7 @@ function busAt(file: string): BusReader {
 }
 
 function json(dir: string, prs?: string): ReturnType<typeof boardJson> {
-  return boardJson(readBoard(dir, { all: false, staleHours: 4, prs, readStdin: NO_STDIN, now: NOW }))
+  return boardJson(readBoard(dir, BOARD_BUS, { all: false, staleHours: 4, prs, readStdin: NO_STDIN, now: NOW }))
 }
 
 function cells(line: string): string[] {
@@ -215,7 +216,7 @@ describe('construct board', () => {
     const all = lines.filter(line => line.startsWith('\u2502')).slice(1).map(line => line.split('\u2502').slice(1, -1).map(cell => cell.trim()))
     expect(all.find(row => row[0] === 'alpha')!.slice(5)).toEqual(['expect not recorded in .construct/runs.jsonl', 'tokens 120000, seconds 840'])
     expect(all.find(row => row[0] === '#7 seven')!.slice(5)).toEqual(['—', '—'])
-    expect(json(dir, file).rows).toEqual(boardJson(readBoard(dir, { all: false, staleHours: 4, prs: file, readStdin: NO_STDIN, now: NOW })).rows)
+    expect(json(dir, file).rows).toEqual(boardJson(readBoard(dir, BOARD_BUS, { all: false, staleHours: 4, prs: file, readStdin: NO_STDIN, now: NOW })).rows)
     expect(Object.keys((json(dir, file).rows as Array<Record<string, unknown>>)[0]!)).toEqual(['task', 'path', 'stage', 'state', 'at', 'next', 'tone', 'stale', 'shown'])
   })
 

@@ -7,9 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { appendEvent, openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { projectKey } from '../src/client-record.js'
-import { LIVENESS_BUS } from '../src/commands/board/index.js'
 import { openReadOnlyBus, readOnlyBus } from '../src/commands/cost/bus.js'
 import { clientTranscriptReader, factoryLiveness, WINDOW_SILENT_MS } from '../src/commands/liveness.js'
+import { LIVENESS_BUS } from '../src/program.js'
 
 const NOW = Date.parse('2026-10-29T12:00:00.000Z')
 
