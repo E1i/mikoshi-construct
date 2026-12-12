@@ -27,7 +27,7 @@ export const SHARED_REGISTRIES: readonly string[] = [
   'bus-readings.ts',
   'accepted.json',
   'nodes/laws.ts',
-  'src/ui/lore.ts',
+  'src/ui/lore',
   'layer-map.json',
 ]
 

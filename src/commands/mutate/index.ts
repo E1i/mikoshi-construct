@@ -1,7 +1,7 @@
 import type { ReportFormat } from '../../model/schema.js'
 import type { Failure } from '../../model/test-report.js'
 import type { Ui } from '../../ui/console.js'
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { ApplyRefusal, ApplyResult } from './apply.js'
 import type { HardFailureCause, JudgeRefusal, JudgeResult } from './judge.js'
 import { REPORT_FORMATS } from '../../model/schema.js'

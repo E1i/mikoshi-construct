@@ -24,7 +24,7 @@ import { flowLines } from '../../src/commands/board/screens.js'
 import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { runMove } from '../../src/commands/intake/move.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { checkMatrix, subagent, writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-10-02T12:00:00.000Z')

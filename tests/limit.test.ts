@@ -7,7 +7,7 @@ import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet, set
 import { LIMIT_DIR_VARIABLE, LIMIT_EXIT, LIMIT_FILE, limitDirOf, printLimit, runLimit, runLimitCommand } from '../src/commands/limit.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { LIMIT_WRITER_COMMAND } from '../src/ui/limit-lore.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 let dir: string

@@ -7,7 +7,7 @@ import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { allowRule, declaredCommands, frontmatterFields } from '../../../src/commands/attach/daemon-commands.js'
 import { PROJECT_SETTINGS_FILE, SETTINGS_FILE } from '../../../src/commands/attach/settings.js'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { ADAPTER_MANIFEST, adapterMutations, ADAPTERS_DIR, BOARD_SERVER_DAEMON, BOARD_SERVER_SKILL, boardServerDaemon, DAEMON_READER, daemonCatalog, daemonOf, installedDaemons, LOADED_SOURCE, manifestFields, windowGrants, withBuiltIn } from '../../cli/board-page/daemon-catalog.js'
 import { ATTACH_RECORD, daemonsCell, homeShort, mikoBay, mikoMode, mikoPanel } from '../../cli/board-page/miko-panel.js'
 

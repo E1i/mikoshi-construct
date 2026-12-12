@@ -109,7 +109,7 @@ const CARRIERS: readonly Carrier[] = [
   { path: 'src/materialize/rules.ts', reason: 'the rules of the claude AI target' },
   { path: 'src/materialize/strategies.ts', reason: 'the settings file merges its hooks' },
   { path: 'src/presets/index.ts', reason: 'the AI targets and review providers a preset names' },
-  { path: 'src/ui/lore.ts', reason: 'user-facing lines name the settings file the person edits' },
+  { path: 'src/ui/lore/**', reason: 'user-facing lines name the settings file the person edits' },
   { path: 'src/ui/prompts.ts', reason: 'the prompt that picks the claude AI target' },
   { path: 'templates/ai/claude/_claude/eddies.json', reason: 'T1: the context windows of the client\'s model ids', literal: /claude-/ },
   { path: 'templates/ai/claude/scripts/construct/eddies.mjs', reason: 'T2: the nested-session pattern and the continuation line' },

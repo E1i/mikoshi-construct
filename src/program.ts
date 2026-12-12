@@ -38,7 +38,7 @@ import { typedSpellings, unknownFlags } from './known-flags.js'
 import { AI_TARGETS, DEFAULT_REVIEW_MODEL, PRESET_IDS, REVIEW_PROVIDERS } from './presets/index.js'
 import { createUi, stderrWriter, stdoutWriter } from './ui/console.js'
 import { LIMIT_WRITER_COMMAND } from './ui/limit-lore.js'
-import { LORE, PLAIN_LORE } from './ui/lore.js'
+import { LORE, PLAIN_LORE } from './ui/lore/index.js'
 
 import { createClackPrompter } from './ui/prompts.js'
 import { resolveTheme } from './ui/theme.js'

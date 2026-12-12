@@ -1,7 +1,7 @@
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
 import { PRESET_LIST } from '../src/presets/index.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { createClackPrompter, fromAiTarget, isValidProjectName, toAiTarget } from '../src/ui/prompts.js'
 
 function terminal() {

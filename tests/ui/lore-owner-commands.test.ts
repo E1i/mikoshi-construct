@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { OWNER_COMMAND_LINES } from './lore-owner-command-lines.js'
 
 const EXPECTED_FILE = path.join(import.meta.dirname, 'lore-owner-command-lines.json')

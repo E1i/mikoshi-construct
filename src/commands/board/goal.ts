@@ -1,7 +1,7 @@
 import type { BusCardReads, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
 import type { CardReads } from '../../../scripts/core/card-reads.js'
 import type { PlanRow } from '../../../scripts/core/plan-readings.js'
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { BusDb } from '../cost/bus.js'
 import { OPEN_PLAN, TERMINAL_LANES } from '../../../scripts/core/events.js'
 import { holdsPlans, plans, releases } from '../../../scripts/core/plan-readings.js'

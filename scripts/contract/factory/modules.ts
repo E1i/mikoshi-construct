@@ -105,7 +105,7 @@ const PORTS_CONTRACT = [
 
 const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'loop.ts', 'requests/limit.ts', 'tab.ts', 'takeover-push-release.ts', 'watch.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
 
-const UI_CONTRACT = within('src/ui', 'console.ts', 'expect-lore.ts', 'limit-lore.ts', 'lore.ts', 'signal.ts', 'theme.ts')
+const UI_CONTRACT = within('src/ui', 'console.ts', 'limit-lore.ts', 'lore/index.ts', 'signal.ts', 'theme.ts')
 
 export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 
@@ -435,7 +435,7 @@ const RELEASE_PARTS: readonly DrawnPart[] = [
 
 const UI_PARTS: readonly DrawnPart[] = [
   { id: 'style', owns: within('src/ui', 'theme.ts', 'signal.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'words', owns: within('src/ui', 'expect-lore.ts', 'header-lore.ts', 'limit-lore.ts', 'lore.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'words', owns: within('src/ui', 'header-lore.ts', 'limit-lore.ts', 'lore/expect.ts', 'lore/index.ts', 'lore/lore.ts', 'lore/plain.ts', 'lore/shared.ts', 'lore/types.ts'), contract: within('src/ui', 'header-lore.ts', 'limit-lore.ts', 'lore/index.ts') },
   { id: 'console', owns: within('src/ui', 'console.ts'), contract: OWNS_ARE_THE_CONTRACT },
 ]
 

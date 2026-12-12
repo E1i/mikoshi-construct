@@ -8,7 +8,7 @@ import { LIMIT_KEYS, MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../scripts
 import { LIMIT_EXIT, MACHINE_LIMIT_ARGS, machineLimitGiven, printMachineLimit, runLimitCommand } from '../src/commands/limit.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { LIMIT_WRITER_COMMAND, MACHINE_LIMIT_FLAGS } from '../src/ui/limit-lore.js'
-import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const BUS_REQUEST = LIMIT_WRITER_COMMAND

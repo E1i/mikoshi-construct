@@ -17,7 +17,7 @@ import { backlogCards, QUEUE_STAGE } from '../../../src/commands/board/screens.j
 import { REPO_PARAMETER } from '../../../src/commands/board/server.js'
 import { WINDOW_SILENT_MS } from '../../../src/commands/liveness.js'
 import { createUi } from '../../../src/ui/console.js'
-import { BANNER, LORE } from '../../../src/ui/lore.js'
+import { BANNER, LORE } from '../../../src/ui/lore/index.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
 import { checkMatrix, subagent, writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE, boardProjection, DISK_FILES, escaped, FLOW_META, printBoard, PROGRESS_ORDER, readEddiesLimits, readModelVersion, readOnlyBoardProjection, RELEASE_PROGRESS_ORDER, renderShell, VIEW_KEY, writeBoardPage } from '../../cli/board-page.js'

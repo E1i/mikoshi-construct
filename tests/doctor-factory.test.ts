@@ -17,7 +17,7 @@ import { readManifest, writeManifest } from '../src/manifest.js'
 import { MIKOSHI_PNPM } from '../src/presets/index.js'
 import { main } from '../src/program.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 

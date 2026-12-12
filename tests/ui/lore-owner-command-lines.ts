@@ -1,4 +1,4 @@
-import type { Lore } from '../../src/ui/lore.js'
+import type { Lore } from '../../src/ui/lore/index.js'
 
 export const OWNER_COMMAND_LINES: Readonly<Record<string, (lore: Lore) => string>> = {
   sayNeedsWords: lore => lore.sayNeedsWords,

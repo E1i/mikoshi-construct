@@ -1,5 +1,5 @@
 import type { BusFacts, BusPanelFacts, BusSlot } from '../../../src/commands/board/bus.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { BUS_VERSION } from '../../core/bus-version.js'
 import { ledgerSection } from './ledger.js'
 import { escaped } from './session-card.js'

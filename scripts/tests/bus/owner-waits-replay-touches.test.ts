@@ -19,6 +19,12 @@ const SHORTHAND_ROOT = 'scripts'
 const REPLAY_TIMEOUT_MS = 120_000
 const MEASURED = { scoped: 47, settled: 7 }
 
+const RENAMED_SINCE_RECORDED: Readonly<Record<string, string>> = { 'src/ui/lore.ts': 'src/ui/lore/index.ts' }
+
+function onTodaysTree(scope: ClosureScope & { admission: number }): ClosureScope & { admission: number } {
+  return { ...scope, touches: scope.touches.map(touch => RENAMED_SINCE_RECORDED[touch] ?? touch) }
+}
+
 let trackedFiles: ReadonlySet<string> | undefined
 
 function trackedPathsIn(text: string): string[] {
@@ -34,7 +40,7 @@ function stillOpening(wait: ScopedWait): string[] {
   if (known !== undefined)
     return known
   const named = trackedPathsIn(textOf(wait))
-  const opening = wait.scope === undefined ? named : pathsOutsideTheClosure({ ...wait.scope, closure: cardClosure(wait.scope, REPOSITORY) }, [], named)
+  const opening = wait.scope === undefined ? named : pathsOutsideTheClosure({ ...onTodaysTree(wait.scope), closure: cardClosure(onTodaysTree(wait.scope), REPOSITORY) }, [], named)
   OPENING.set(wait.wait, opening)
   return opening
 }

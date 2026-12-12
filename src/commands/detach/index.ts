@@ -1,5 +1,5 @@
 import type { Ui } from '../../ui/console.js'
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { Prompter } from '../../ui/prompts.js'
 import type { IndexUnreadable } from './index-reader.js'
 import type { DetachPreview } from './preview.js'
