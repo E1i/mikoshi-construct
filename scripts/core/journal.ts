@@ -1,12 +1,11 @@
 import type { Expect } from '../ladder/expect.js'
-import type { LadderOutcome } from '../ladder/ledger.js'
-import type { GhostLine } from './bus-history.js'
+import type { LadderOutcome, LadderRunParts, LadderRuns } from '../ladder/ledger.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
+import { ladderRunsOf } from '../ladder/ledger.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
-import { ghostLinesText } from './bus-history.js'
-import { appendEvent, defaultBusPath, openBus } from './db.js'
 import { declaredPayload, GHOST_LINE } from './events.js'
 
 export type RangeDiffOutcome = 'identical' | 'equal' | 'regenerated'
@@ -37,35 +36,72 @@ export interface JournalEntry {
   actual: LadderOutcome['actual']
 }
 
-export function recordGhostLine(writer: string, line: object, busPath: string = defaultBusPath()): void {
-  const fields = line as GhostLine
-  const db = openBus(busPath)
-  try {
-    appendEvent(db, {
-      ts: typeof fields.ts === 'string' ? fields.ts : new Date().toISOString(),
-      type: GHOST_LINE,
-      actor: `worker:${writer}:${process.pid}`,
-      cardId: cardIdOf(fields.card),
-      pr: null,
-      head: null,
-      dedupeKey: `${GHOST_LINE}:${randomUUID()}`,
-      payload: declaredPayload(GHOST_LINE, line),
-      legacy: false,
-    })
-  }
-  finally {
-    db.close()
+export interface GhostJournal {
+  readonly append: (event: BusEvent) => void
+  readonly ghostLines: () => string
+}
+
+interface ClosableBus {
+  close: () => void
+}
+
+export interface GhostBusParts<Db extends ClosableBus> {
+  readonly open: (busPath: string) => Db
+  readonly appendEvent: (db: Db, event: BusEvent) => unknown
+}
+
+export function ghostJournalAt<Db extends ClosableBus>(busPath: string, parts: GhostBusParts<Db>, ghostLinesText: (busPath: string) => string): GhostJournal {
+  return {
+    append: (event) => {
+      const db = parts.open(busPath)
+      try {
+        parts.appendEvent(db, event)
+      }
+      finally {
+        db.close()
+      }
+    },
+    ghostLines: () => ghostLinesText(busPath),
   }
 }
 
-export function withGhostLines(file: string | null, busPath: string = defaultBusPath()): string {
+export interface LadderBus {
+  readonly busPath: string
+  readonly journal: GhostJournal
+  readonly runs: LadderRuns
+}
+
+export function ladderBusAt<Db extends ClosableBus>(busPath: string, parts: GhostBusParts<Db> & LadderRunParts<Db>, ghostLinesText: (busPath: string) => string): LadderBus {
+  return { busPath, journal: ghostJournalAt(busPath, parts, ghostLinesText), runs: ladderRunsOf(parts) }
+}
+
+export function ghostLineEvent(writer: string, line: object): BusEvent {
+  const fields = line as Record<string, unknown>
+  return {
+    ts: typeof fields.ts === 'string' ? fields.ts : new Date().toISOString(),
+    type: GHOST_LINE,
+    actor: `worker:${writer}:${process.pid}`,
+    cardId: cardIdOf(fields.card),
+    pr: null,
+    head: null,
+    dedupeKey: `${GHOST_LINE}:${randomUUID()}`,
+    payload: declaredPayload(GHOST_LINE, line),
+    legacy: false,
+  }
+}
+
+export function recordGhostLine(journal: GhostJournal, writer: string, line: object): void {
+  journal.append(ghostLineEvent(writer, line))
+}
+
+export function withGhostLines(file: string | null, journal: GhostJournal): string {
   const text = file ?? ''
   const separator = text === '' || text.endsWith('\n') ? '' : '\n'
-  return `${text}${separator}${ghostLinesText(busPath)}`
+  return `${text}${separator}${journal.ghostLines()}`
 }
 
-export function journalText(journalPath: string, busPath: string = defaultBusPath()): string {
-  return withGhostLines(existsSync(journalPath) ? readFileSync(journalPath, 'utf8') : null, busPath)
+export function journalText(journalPath: string, journal: GhostJournal): string {
+  return withGhostLines(existsSync(journalPath) ? readFileSync(journalPath, 'utf8') : null, journal)
 }
 
 export function taskLine(entry: JournalEntry, ts: string = new Date().toISOString()) {

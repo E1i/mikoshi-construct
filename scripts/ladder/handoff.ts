@@ -1,19 +1,18 @@
 import type { Card } from '../../src/card/grammar.js'
 import type { Signal } from '../../src/ui/signal.js'
 import type { BudgetLine } from '../core/eddies.js'
-import type { JournalEntry } from '../core/journal.js'
+import type { GhostJournal, JournalEntry, LadderBus } from '../core/journal.js'
 import type { MergeEvent } from '../core/merge-event.js'
 import type { TasksFile } from '../core/tasks.js'
+import type { LadderRuns } from './ledger.js'
 import type { ModelMismatch } from './roles.js'
 import type { LedgerStage } from './watch-ledger.js'
 import type { Window } from './window.js'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { readContourSchema, violations } from '../contract/contours.js'
-import { defaultBusPath } from '../core/db.js'
 import { readBudgetLines } from '../core/eddies.js'
-import { entryOf } from '../core/entry-line.js'
-import { startedEntryOf } from '../core/entry.js'
+import { entryOf, startedEntryOf } from '../core/entry-line.js'
 import { journalText } from '../core/journal.js'
 import { cardStartedLines, readTasksFile } from '../core/tasks.js'
 import { callsBrowserWitness } from '../core/verification.js'
@@ -134,8 +133,8 @@ function reviewLineFaults(line: unknown): string[] {
   return violations(line, { $ref: '#/$defs/journalLine' }, '', readContourSchema('review-verdict'))
 }
 
-function readJournal(journalPath: string, warnings: string[]): { lines: JournalLine[], text: string } {
-  const text = journalText(journalPath)
+function readJournal(journalPath: string, ghostJournal: GhostJournal, warnings: string[]): { lines: JournalLine[], text: string } {
+  const text = journalText(journalPath, ghostJournal)
   const lines = text.split('\n').filter(line => line !== '').flatMap((line, index): JournalLine[] => {
     let parsed: JournalLine
     try {
@@ -195,11 +194,11 @@ function browserWitnessOf(brief: string | undefined): boolean {
 
 const CARD_NUMBER = /^\d+$/
 
-function ledgerOf(worktree: string | undefined, id: string): Attempt['ledger'] {
+function ledgerOf(worktree: string | undefined, id: string, runs: LadderRuns): Attempt['ledger'] {
   if (worktree === undefined)
     return null
   try {
-    return readLadderStage(runSourceOf(worktree, CARD_NUMBER.test(id) ? Number(id) : 0))
+    return readLadderStage(runSourceOf(worktree, CARD_NUMBER.test(id) ? Number(id) : 0, runs))
   }
   catch {
     return 'unreadable'
@@ -252,11 +251,11 @@ function handoffFileOf(dir: string, id: string): string | undefined {
   return readdirSync(dir).find(file => file.startsWith('handoff-') && file.endsWith('.md') && token.test(file.slice('handoff-'.length, -'.md'.length)))
 }
 
-export function readHandoff(dir: string, repoRoot?: string, busPath = defaultBusPath()): Handoff {
+export function readHandoff(dir: string, bus: LadderBus, repoRoot?: string): Handoff {
   const warnings: string[] = []
   const journalPath = path.join(dir, 'ghosts.jsonl')
-  const { lines: journal, text: journalBody } = readJournal(journalPath, warnings)
-  const starts = cardStartedLines(busPath) as unknown as PathEvent[]
+  const { lines: journal, text: journalBody } = readJournal(journalPath, bus.journal, warnings)
+  const starts = cardStartedLines(bus.busPath) as unknown as PathEvent[]
   const tasksFiles = readTasksFiles(dir, warnings)
   const statusPath = path.join(dir, 'status.md')
   const statusText = existsSync(statusPath) ? readFileSync(statusPath, 'utf8') : undefined
@@ -308,7 +307,7 @@ export function readHandoff(dir: string, repoRoot?: string, busPath = defaultBus
       tasksFileMtime: facts.tasksFileMtime,
       row: ghostRow(statusText, ghost),
       handLadderUpdated: handLadders.get(ghost) ?? handLadders.get(id),
-      ledger: ledgerOf(worktree, id),
+      ledger: ledgerOf(worktree, id, bus.runs),
       browserWitness: browserWitnessOf(facts.brief),
       modelMismatches: readModelMismatches(worktree),
       budgetLines: [...readBudgetLines(worktree), ...(session === undefined || worktree === repoRoot ? [] : windowBudgetLines.filter(line => line.session === session))],

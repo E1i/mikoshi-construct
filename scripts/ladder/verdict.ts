@@ -1,11 +1,11 @@
 import type { Buffer } from 'node:buffer'
 import type { RiskLevel } from '../../src/card/risk.js'
+import type { GhostJournal } from '../core/journal.js'
 import type { ReviewStatus, StatusPublisher } from '../ports/github-status.js'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { riskReading } from '../../src/card/risk.js'
 import { readContourSchema, violations } from '../contract/contours.js'
@@ -146,9 +146,9 @@ function treeReasons(tree: string, target: ReviewTarget, resolved: ResolvedCommi
   return resolved.tree === tree ? [] : [`verdict tree ${tree} is not the tree of ${target.commit} (${resolved.tree})`]
 }
 
-function reviewedCommit(dir: string, task: string, tree: string, file: Digest): string | undefined {
+function reviewedCommit(dir: string, ghostJournal: GhostJournal, task: string, tree: string, file: Digest): string | undefined {
   const journal = path.join(dir, JOURNAL_FILE)
-  const commits = journalText(journal).split('\n').flatMap((text) => {
+  const commits = journalText(journal, ghostJournal).split('\n').flatMap((text) => {
     try {
       const line = JSON.parse(text) as { event?: unknown, task?: unknown, tree?: unknown, commit?: unknown, file?: { sha256?: unknown } }
       return line.event === 'review' && line.task === task && line.tree === tree && line.file?.sha256 === file.sha256 && typeof line.commit === 'string' ? [line.commit] : []
@@ -224,9 +224,9 @@ function gitIn(repo: string): (args: string[]) => string {
   return args => processGit.read(repo, args).trim()
 }
 
-function carriedLine(verdict: Verdict, tree: string, verdictPath: string, dir: string, target: ReviewTarget, resolved: ResolvedCommit, now: Date): VerdictCheck | undefined {
+function carriedLine(verdict: Verdict, tree: string, verdictPath: string, dir: string, journal: GhostJournal, target: ReviewTarget, resolved: ResolvedCommit, now: Date): VerdictCheck | undefined {
   const file = { path: path.relative(dir, verdictPath), sha256: sha256OfBytes(readFileSync(verdictPath)) }
-  const from = reviewedCommit(dir, verdict.task, tree, file)
+  const from = reviewedCommit(dir, journal, verdict.task, tree, file)
   if (from === undefined)
     return undefined
   const carry = reviewCarry(gitIn(target.repo), from, resolved.commit, target.main ?? DEFAULT_MAIN)
@@ -235,7 +235,7 @@ function carriedLine(verdict: Verdict, tree: string, verdictPath: string, dir: s
   return { ok: true, line: { event: REVIEW_CARRY_EVENT, ts: now.toISOString(), task: verdict.task, verdict: verdict.verdict, from, to: resolved.commit, tree, ownCommits: carry.ownCommits, merges: carry.merges, file } }
 }
 
-export function checkVerdict(verdictPath: string, dir: string, target: ReviewTarget, now: Date = new Date()): VerdictCheck {
+export function checkVerdict(verdictPath: string, dir: string, journal: GhostJournal, target: ReviewTarget, now: Date = new Date()): VerdictCheck {
   const verdict = readVerdict(verdictPath)
   if (typeof verdict === 'string')
     return { ok: false, reasons: [verdict] }
@@ -249,7 +249,7 @@ export function checkVerdict(verdictPath: string, dir: string, target: ReviewTar
   const fileReasons = [...reportReasons(verdict.report, dir), ...taskReasons(verdict, dir), ...briefReasons(verdict.brief, dir)]
   const trees = treeReasons(verdict.tree, target, resolved)
   if (trees.length > 0 && resolved !== undefined && fileReasons.length === 0) {
-    const carried = carriedLine(verdict, verdict.tree, verdictPath, dir, target, resolved, now)
+    const carried = carriedLine(verdict, verdict.tree, verdictPath, dir, journal, target, resolved, now)
     if (carried !== undefined)
       return carried
   }
@@ -290,11 +290,11 @@ export function publishReasons(publish: StatusPublisher, status: ReviewStatus): 
   }
 }
 
-export async function recordVerdict(verdictPath: string, dir: string, target: ReviewTarget, publish?: StatusPublisher): Promise<VerdictCheck> {
-  const checked = checkVerdict(verdictPath, dir, target)
+export async function recordVerdict(verdictPath: string, dir: string, journal: GhostJournal, target: ReviewTarget, publish?: StatusPublisher): Promise<VerdictCheck> {
+  const checked = checkVerdict(verdictPath, dir, journal, target)
   if (!checked.ok)
     return checked
-  recordGhostLine(WRITER, checked.line)
+  recordGhostLine(journal, WRITER, checked.line)
   const reasons = publish === undefined ? [] : publishReasons(publish, reviewStatus(checked.line))
   return reasons.length > 0 ? { ok: false, reasons } : checked
 }
@@ -326,10 +326,10 @@ export function checkDisposition(input: DispositionInput, now: Date = new Date()
   return { ok: true, line: { event: DISPOSITION_EVENT, ts: now.toISOString(), task: input.task, decision: MERGE_FOLLOW_UP, pr: Number(input.pr), followUp: Number(input.followUp), by: input.by } }
 }
 
-export async function recordDisposition(input: DispositionInput, dir: string, now: Date = new Date()): Promise<DispositionCheck> {
+export async function recordDisposition(input: DispositionInput, journal: GhostJournal, now: Date = new Date()): Promise<DispositionCheck> {
   const checked = checkDisposition(input, now)
   if (checked.ok)
-    recordGhostLine(WRITER, checked.line)
+    recordGhostLine(journal, WRITER, checked.line)
   return checked
 }
 
@@ -343,11 +343,10 @@ function report(checked: VerdictCheck | DispositionCheck): void {
   process.exitCode = 1
 }
 
-async function main(): Promise<void> {
-  const { positionals, values } = parseArgs({ args: process.argv.slice(2), allowPositionals: true, options: { 'dir': { type: 'string' }, 'commit': { type: 'string' }, 'repo': { type: 'string' }, 'merge-follow-up': { type: 'string' }, 'task': { type: 'string' }, 'pr': { type: 'string' }, 'by': { type: 'string' }, 'from': { type: 'string' } } })
+export async function runVerdict(argv: string[], journal: GhostJournal): Promise<void> {
+  const { positionals, values } = parseArgs({ args: argv, allowPositionals: true, options: { 'dir': { type: 'string' }, 'commit': { type: 'string' }, 'repo': { type: 'string' }, 'merge-follow-up': { type: 'string' }, 'task': { type: 'string' }, 'pr': { type: 'string' }, 'by': { type: 'string' }, 'from': { type: 'string' } } })
   if (values['merge-follow-up'] !== undefined) {
-    const dir = values.dir ?? defaultHandoffDir()
-    report(await recordDisposition({ task: values.task, pr: values.pr, followUp: values['merge-follow-up'], by: values.by }, dir))
+    report(await recordDisposition({ task: values.task, pr: values.pr, followUp: values['merge-follow-up'], by: values.by }, journal))
     return
   }
   const verdictPath = positionals[0]
@@ -360,13 +359,10 @@ async function main(): Promise<void> {
   }
   const repo = values.repo ?? process.cwd()
   if (values.from === undefined) {
-    report(await recordVerdict(verdictPath, values.dir ?? path.dirname(verdictPath), { commit, repo }, ghStatusPublisher(repo)))
+    report(await recordVerdict(verdictPath, values.dir ?? path.dirname(verdictPath), journal, { commit, repo }, ghStatusPublisher(repo)))
     return
   }
   const dir = values.dir ?? defaultHandoffDir()
   const fetched = fetchVerdictFromRef(values.from, repo, verdictPath, dir)
-  report(fetched.ok ? await recordVerdict(fetched.verdictPath, dir, { commit, repo }, ghStatusPublisher(repo)) : fetched)
+  report(fetched.ok ? await recordVerdict(fetched.verdictPath, dir, journal, { commit, repo }, ghStatusPublisher(repo)) : fetched)
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  await main()

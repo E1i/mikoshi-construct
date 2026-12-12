@@ -3,19 +3,18 @@ import type { CardLife } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { ghostLines } from '../../core/bus-history.js'
 import { appendedOnCard } from '../../core/card-automaton.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus, openBusWait, openOwnerWait } from '../../core/db.js'
+import { appendEvent, openBus, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { RED_CI } from '../../core/order/turn.js'
 import { linkRefusalOn } from '../../core/pr-folds.js'
 import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
 import { WATERMARKS } from '../../core/watermark.js'
-import { recordFall } from '../../ladder/supervise.js'
+import { fallRecorder } from '../../ladder/supervise.js'
 import { waitOnDroppedDependencies } from '../../nodes/launch/launch-candidates.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-cli.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
@@ -30,6 +29,7 @@ import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { ladderBusOf } from '../ghosts/own-bus.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const NEXT_HEAD = '89abcdef0123456789abcdef0123456789abcdef'
@@ -424,14 +424,7 @@ describe('the card automaton', () => {
     appendEvent(before, admitted(890))
     appendEvent(before, started(890))
     before.close()
-    const isolated = process.env[BUS_DB_VARIABLE]
-    process.env[BUS_DB_VARIABLE] = file
-    try {
-      recordFall(890, 'ladder-not-done', 's890')
-    }
-    finally {
-      process.env[BUS_DB_VARIABLE] = isolated
-    }
+    fallRecorder(ladderBusOf(file))(890, 'ladder-not-done', 's890')
     const db = openBus(file)
     reduce(db, 'pending', busProjections())
     expect(cards(db).map(row => [row.card_id, row.state])).toEqual([[890, 'fallen']])

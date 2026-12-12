@@ -54,6 +54,7 @@ const IN_THE_HARNESS = 'In the harness.'
 const UNDECLARED_FLAG_PROBE = '--undeclared-flag-probe'
 const PROBE_TIMEOUT_MS = 60_000
 const FLAGS_OF_EVERY_FORM = new Set(['json', 'plain', 'johnny'])
+const THIN_ENTRY_SUFFIX = /-entry\.ts$/
 const TSX_ENTRY = new RegExp(`${packageScriptStarter()} (\\S+\\.ts)(?=\\s|$)`, 'g')
 const FLAG_AT_START = /^--([a-z][\w-]*)/
 const FLAG_NAME = /^[a-z][\w-]*$/
@@ -378,11 +379,18 @@ function readEntry(file: string, into: EntryReading, modules: ModuleConstants): 
   visit(source)
 }
 
+function runModuleOf(entry: string, root: string): string[] {
+  const module = entry.replace(THIN_ENTRY_SUFFIX, '.ts')
+  return module !== entry && existsSync(path.join(root, module)) ? [module] : []
+}
+
 function scriptSurface(command: string, root: string, modules: ModuleConstants): ScriptSurface {
   const entries = [...new Set([...command.matchAll(TSX_ENTRY)].map(match => match[1]))]
   const reading: EntryReading = { flags: new Set(), exits: new Set(), refuses: false }
-  for (const entry of entries)
-    readEntry(path.join(root, entry), reading, modules)
+  for (const entry of entries) {
+    for (const file of [entry, ...runModuleOf(entry, root)])
+      readEntry(path.join(root, file), reading, modules)
+  }
   return {
     entries,
     flags: [...reading.flags].sort(),

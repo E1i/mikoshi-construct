@@ -4,6 +4,7 @@
   "paths": [
     "scripts/core/places.ts",
     "scripts/ladder/brief-finish-cli.ts",
+    "scripts/ladder/brief-finish-entry.ts",
     "scripts/ladder/brief-finish.ts",
     "scripts/ladder/ladder.ts",
     "scripts/nodes/launch/continuation.ts",

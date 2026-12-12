@@ -26,6 +26,7 @@ import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../window/watch-stor
 import { BOARD_STALE, boardStaleOf, BUS_ALIVE_MS, cardOfEvent, deliverOnce, LEGACY_CURSOR, ONCE, parseWatchArgs, parseWokenStalls, productionDeps, selectOnce, skippedLine, STALL_MS, stalledOf, STOP_EVENT, stuckOf, tick, USER_SETTINGS, wakesTheWindow, WATCHING, WATCHING_FROM_CURSOR, watchState, withWoken, withWokenSignals, WOKEN_SIGNALS, WOKEN_STALLS } from '../../window/watch.js'
 import { requestActor } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { ghostJournalOf } from '../ghosts/own-bus.js'
 import { waitFor } from '../wait-for.js'
 
 const RELAUNCH_ACTOR = 'worker:relaunch:'
@@ -177,7 +178,7 @@ function observe(child: ReturnType<typeof spawn>, startLine: string): Watch {
 }
 
 function append(file: string, event: object): string {
-  recordGhostLine('test', event, path.join(path.dirname(file), 'bus.db'))
+  recordGhostLine(ghostJournalOf(path.join(path.dirname(file), 'bus.db')), 'test', event)
   return JSON.stringify(event)
 }
 

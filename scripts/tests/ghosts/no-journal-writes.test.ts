@@ -7,16 +7,16 @@ import process from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { rememberedPreflight } from '../../ladder/hash.js'
-import { recordFall } from '../../ladder/supervise.js'
+import { fallRecorder } from '../../ladder/supervise.js'
 import { recordDisposition } from '../../ladder/verdict.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
 import { read } from '../core/gh-fake.js'
 import { journalInBus } from './card-started-bus.js'
-import { ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ladderBusOf, ownBusPerTest } from './own-bus.js'
 
 const NOW = new Date('2026-10-21T09:00:00.000Z')
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const LAUNCH = path.join(REPO_ROOT, 'scripts/ladder/launch.ts')
+const LAUNCH = path.join(REPO_ROOT, 'scripts/ladder/launch-entry.ts')
 const TSX = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
 
 const busOf = ownBusPerTest()
@@ -70,12 +70,12 @@ function inHandoff(): Place {
 const COMMANDS: { name: string, run: () => Promise<Place>, writes: string }[] = [
   { name: 'verdict --disposition', run: async () => {
     const place = inHandoff()
-    await recordDisposition({ task: 't', pr: '520', followUp: '519', by: 'window' }, place.handoff, NOW)
+    await recordDisposition({ task: 't', pr: '520', followUp: '519', by: 'window' }, ghostJournalOf(place.bus), NOW)
     return place
   }, writes: 'ghost.line' },
   { name: 'a ladder fall', run: async () => {
     const place = inHandoff()
-    await recordFall(123, 'ladder-not-done', 'session')
+    fallRecorder(ladderBusOf(place.bus))(123, 'ladder-not-done', 'session')
     return place
   }, writes: 'ghost.line' },
   { name: 'task:close', run: async () => {
@@ -95,7 +95,7 @@ const COMMANDS: { name: string, run: () => Promise<Place>, writes: string }[] = 
   }, writes: 'ghost.line' },
   { name: 'ghosts:hash preflight memory', run: async () => {
     const place = inHandoff()
-    const remembered = rememberedPreflight(() => {}, { journalPath: path.join(place.handoff, 'ghosts.jsonl'), base: () => 'a'.repeat(40), log: () => {}, now: () => NOW })
+    const remembered = rememberedPreflight(() => {}, { journalPath: path.join(place.handoff, 'ghosts.jsonl'), journal: ghostJournalOf(place.bus), base: () => 'a'.repeat(40), log: () => {}, now: () => NOW })
     remembered.preflight({ briefPath: path.join(place.handoff, 'brief.md'), text: '/implement 123 n', sketch: { kind: 'none', reason: 'r' }, buildStdout: '' })
     return place
   }, writes: 'ghost.line' },

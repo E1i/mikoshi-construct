@@ -10,7 +10,7 @@ import { readContourSchema, violations } from '../../contract/contours.js'
 import { ghostLines } from '../../core/bus-history.js'
 import { recordGhostLine } from '../../core/journal.js'
 import { checkDisposition, checkVerdict, fetchVerdictFromRef, recordDisposition, recordVerdict, reviewStatus } from '../../ladder/verdict.js'
-import { ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
 
 const busOf = ownBusPerTest()
 
@@ -65,7 +65,7 @@ describe('checkVerdict', () => {
   it('turns a good file into the journal line, with the digest of the verdict file itself', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, good)
-    const result = checkVerdict(verdict, dir, TARGET, NOW)
+    const result = checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW)
     expect(result).toEqual({ ok: true, line: { event: 'review', ts: NOW.toISOString(), task: 't', verdict: 'changes', head: BASE.commit, tree: PR.tree, commit: PR.commit, brief: good.brief, report: good.report, file: { path: 'review-t.verdict.json', sha256: sha256(readFileSync(verdict)) } } })
   })
 
@@ -77,7 +77,7 @@ describe('checkVerdict', () => {
   ])('refuses $name and prefixes the file', ({ change, text }) => {
     const { dir, verdict, good } = handoff()
     write(verdict, { ...good, ...change })
-    const reasons = reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))
+    const reasons = reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))
     expect(reasons.length).toBeGreaterThan(0)
     expect(reasons[0]).toContain(verdict)
     expect(reasons.join('\n')).toContain(text)
@@ -86,13 +86,13 @@ describe('checkVerdict', () => {
   it('refuses a verdict whose tree is not the tree of the PR commit, naming both trees (W1)', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, { ...good, tree: BASE.tree })
-    expect(reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))).toEqual([`verdict tree ${BASE.tree} is not the tree of ${PR.commit} (${PR.tree})`])
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))).toEqual([`verdict tree ${BASE.tree} is not the tree of ${PR.commit} (${PR.tree})`])
   })
 
   it('passes a verdict whose tree is the PR commit\'s though its head is the base it was reviewed on, and carries tree and commit into the line (W2)', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, good)
-    const result = checkVerdict(verdict, dir, TARGET, NOW)
+    const result = checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW)
     expect(result.ok).toBe(true)
     expect(result.ok && result.line).toMatchObject({ head: BASE.commit, tree: PR.tree, commit: PR.commit })
   })
@@ -100,14 +100,14 @@ describe('checkVerdict', () => {
   it('refuses a verdict with no tree for that reason, not as a pass (W3)', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, { ...good, tree: undefined })
-    expect(reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))).toEqual([`${verdict}: verdict has no tree`])
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))).toEqual([`${verdict}: verdict has no tree`])
   })
 
   it('refuses a commit the repository does not have', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, good)
     const missing = '0'.repeat(40)
-    expect(reasonsOf(checkVerdict(verdict, dir, { commit: missing, repo: REPO }, NOW))).toEqual([`commit ${missing} is not a commit in ${REPO}`])
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), { commit: missing, repo: REPO }, NOW))).toEqual([`commit ${missing} is not a commit in ${REPO}`])
   })
 
   it('reads a journal line written before verdicts carried a tree as a valid line (control)', () => {
@@ -117,26 +117,26 @@ describe('checkVerdict', () => {
 
   it('refuses a file that does not exist and a file that is not JSON', () => {
     const { dir, verdict } = handoff()
-    expect(reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))).toEqual([`${verdict} does not exist`])
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))).toEqual([`${verdict} does not exist`])
     writeFileSync(verdict, '{ nope')
-    expect(reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))[0]).toContain(`${verdict} is not JSON: `)
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))[0]).toContain(`${verdict} is not JSON: `)
   })
 
   it('refuses a missing report', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, { ...good, report: { path: 'review-gone.md', sha256: sha256(REPORT) } })
-    expect(reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))).toEqual(['report.path review-gone.md does not exist'])
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))).toEqual(['report.path review-gone.md does not exist'])
   })
 
   it('refuses a brief with no approval file, an approval file with no hash, and another hash', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, { ...good, brief: { path: 'brief-x.md', sha256: sha256(IMPLEMENT) } })
-    expect(reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))).toEqual(['brief.path brief-x.md has no approval file brief-x.approved-sha256 next to it'])
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))).toEqual(['brief.path brief-x.md has no approval file brief-x.approved-sha256 next to it'])
     writeFileSync(path.join(dir, 'brief-x.approved-sha256'), 'nothing here\n')
-    expect(reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))).toEqual(['no approval hash in brief-x.approved-sha256'])
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))).toEqual(['no approval hash in brief-x.approved-sha256'])
     const other = sha256('/implement something else')
     write(verdict, { ...good, brief: { path: 'brief-t.md', sha256: other } })
-    expect(reasonsOf(checkVerdict(verdict, dir, TARGET, NOW))).toEqual([`brief.sha256 ${other} is not the approved hash in brief-t.approved-sha256 (${sha256(IMPLEMENT)})`])
+    expect(reasonsOf(checkVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, NOW))).toEqual([`brief.sha256 ${other} is not the approved hash in brief-t.approved-sha256 (${sha256(IMPLEMENT)})`])
   })
 })
 
@@ -146,7 +146,7 @@ describe('recordVerdict', () => {
     write(verdict, good)
     writeFileSync(path.join(dir, 'review-t.md'), `${REPORT}An edit after the verdict.\n`)
     const edited = sha256(`${REPORT}An edit after the verdict.\n`)
-    const result = await recordVerdict(verdict, dir, TARGET)
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET)
     expect(reasonsOf(result)).toEqual([`report.sha256 ${sha256(REPORT)} is not the sha256 of review-t.md (${edited})`])
     expect(writtenLines(journal)).toEqual([])
   })
@@ -154,7 +154,7 @@ describe('recordVerdict', () => {
   it('refuses a verdict whose task is not the one the report names in its [review:<task>] line, and writes nothing', async () => {
     const { dir, verdict, journal, good } = handoff()
     write(verdict, { ...good, task: 'u' })
-    const result = await recordVerdict(verdict, dir, TARGET)
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET)
     expect(reasonsOf(result)).toEqual(['task u: review-t.md starts with "[review:t]", not [review:u]'])
     expect(writtenLines(journal)).toEqual([])
   })
@@ -164,7 +164,7 @@ describe('recordVerdict', () => {
     const cardReport = '[review:129]\nThe witnesses ran.\n'
     writeFileSync(path.join(dir, 'review-t.md'), cardReport)
     write(verdict, { ...good, report: { path: 'review-t.md', sha256: sha256(cardReport) } })
-    const result = await recordVerdict(verdict, dir, TARGET)
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET)
     expect(reasonsOf(result)).toEqual(['task t: review-t.md starts with "[review:129]", not [review:t]; the marker names a card number; the review marker takes the task id t from the tasks file'])
     expect(writtenLines(journal)).toEqual([])
   })
@@ -172,7 +172,7 @@ describe('recordVerdict', () => {
   it('appends exactly one ghost.line to the bus and no ghosts.jsonl, and that line holds the journal schema', async () => {
     const { dir, verdict, journal, good } = handoff()
     write(verdict, good)
-    const result = await recordVerdict(verdict, dir, TARGET)
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET)
     expect(result.ok).toBe(true)
     const lines = writtenLines(journal)
     expect(lines).toHaveLength(1)
@@ -183,12 +183,12 @@ describe('recordVerdict', () => {
 
   it('writes nothing for any refusal, and appends after the lines the bus already holds', async () => {
     const { dir, verdict, journal, good } = handoff()
-    recordGhostLine('test', { event: 'task' }, busOf())
+    recordGhostLine(ghostJournalOf(busOf()), 'test', { event: 'task' })
     write(verdict, { ...good, verdict: 'merge' })
-    expect((await recordVerdict(verdict, dir, TARGET)).ok).toBe(false)
+    expect((await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET)).ok).toBe(false)
     expect(writtenLines(journal)).toEqual([{ event: 'task' }])
     write(verdict, good)
-    expect((await recordVerdict(verdict, dir, TARGET)).ok).toBe(true)
+    expect((await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET)).ok).toBe(true)
     expect(writtenLines(journal)).toHaveLength(2)
   })
 })
@@ -201,7 +201,7 @@ describe('the review commit status', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, { ...good, verdict: value })
     const posted: ReviewStatus[] = []
-    const result = await recordVerdict(verdict, dir, TARGET, status => posted.push(status))
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, status => posted.push(status))
     expect(result.ok).toBe(true)
     expect(posted).toEqual([{ commit: PR.commit, state, context: 'review', description: `review verdict ${value} for task t` }])
   })
@@ -210,14 +210,14 @@ describe('the review commit status', () => {
     const { dir, verdict, good } = handoff()
     write(verdict, { ...good, verdict: 'merge' })
     const posted: ReviewStatus[] = []
-    expect((await recordVerdict(verdict, dir, TARGET, status => posted.push(status))).ok).toBe(false)
+    expect((await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, status => posted.push(status))).ok).toBe(false)
     expect(posted).toEqual([])
   })
 
   it('reports a status that could not be posted, keeping the journal line it already wrote', async () => {
     const { dir, verdict, journal, good } = handoff()
     write(verdict, good)
-    const result = await recordVerdict(verdict, dir, TARGET, () => {
+    const result = await recordVerdict(verdict, dir, ghostJournalOf(busOf()), TARGET, () => {
       throw new Error('gh: HTTP 403\nmore')
     })
     expect(reasonsOf(result)).toEqual([`the journal line is written, but the review status on ${PR.commit} was not posted: gh: HTTP 403`])
@@ -233,9 +233,9 @@ describe('recordDisposition', () => {
   const INPUT = { task: 't', pr: '520', followUp: '519', by: 'window' }
 
   it('appends one disposition line to the bus and reads it back as written', async () => {
-    const { dir, journal } = handoff()
-    recordGhostLine('test', { event: 'review', task: 't', verdict: 'changes' }, busOf())
-    const result = await recordDisposition(INPUT, dir, NOW)
+    const { journal } = handoff()
+    recordGhostLine(ghostJournalOf(busOf()), 'test', { event: 'review', task: 't', verdict: 'changes' })
+    const result = await recordDisposition(INPUT, ghostJournalOf(busOf()), NOW)
     const line = { event: 'disposition', ts: NOW.toISOString(), task: 't', decision: 'merge-follow-up', pr: 520, followUp: 519, by: 'window' }
     expect(result).toEqual({ ok: true, line })
     const lines = writtenLines(journal)
@@ -254,8 +254,8 @@ describe('recordDisposition', () => {
     { name: 'a missing follow-up', change: { followUp: undefined }, text: '--follow-up (missing) is not a positive number' },
     { name: 'a decider outside owner and window', change: { by: 'review' }, text: '--by review is not one of owner, window' },
   ])('refuses $name and writes nothing', async ({ change, text }) => {
-    const { dir, journal } = handoff()
-    const result = await recordDisposition({ ...INPUT, ...change }, dir, NOW)
+    const { journal } = handoff()
+    const result = await recordDisposition({ ...INPUT, ...change }, ghostJournalOf(busOf()), NOW)
     expect(reasonsOf(result)).toEqual([text])
     expect(writtenLines(journal)).toEqual([])
   })
@@ -266,7 +266,7 @@ describe('verdict from a cloud branch', () => {
     const local = handoff()
     const localVerdict = path.join(local.dir, 'review.verdict.json')
     write(localVerdict, local.good)
-    await recordVerdict(localVerdict, local.dir, TARGET)
+    await recordVerdict(localVerdict, local.dir, ghostJournalOf(busOf()), TARGET)
 
     const cloud = handoff()
     git(REPO, 'checkout', '-q', '-b', 'role/t-review')
@@ -278,7 +278,7 @@ describe('verdict from a cloud branch', () => {
     git(REPO, 'commit', '-q', '-m', 'role output')
     const fetched = fetchVerdictFromRef('role/t-review', REPO, 'role/t/review.verdict.json', cloud.dir)
     expect(fetched).toEqual({ ok: true, verdictPath: path.join(cloud.dir, 'review.verdict.json') })
-    await recordVerdict(path.join(cloud.dir, 'review.verdict.json'), cloud.dir, TARGET)
+    await recordVerdict(path.join(cloud.dir, 'review.verdict.json'), cloud.dir, ghostJournalOf(busOf()), TARGET)
 
     const [localLine, cloudLine] = writtenLines(local.journal)
     const { ts: _localTs, ...localRest } = localLine!

@@ -2,7 +2,9 @@ import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { readHandoff } from '../../ladder/handoff.js'
+import { ladderBusFake } from '../bus/ladder-bus-fake.js'
 
 const BASIC = path.join(import.meta.dirname, 'handoff-basic')
 const RELAUNCH = { repo: 'repo', status: 'status.md', out: '.', tasks: [{ id: 'alpha-2b', brief: 'brief-alpha.md', card: '#102 alpha-2 [implement/ghosts/S/ladder/owner] · depends — · blocks —' }] }
@@ -13,11 +15,11 @@ describe('board: a relaunch on the same card under a new tasks id', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'board-relaunch-'))
     try {
       cpSync(BASIC, dir, { recursive: true })
-      const before = readHandoff(dir).attempts.length
+      const before = readHandoff(dir, ladderBusFake(defaultBusPath())).attempts.length
       writeFileSync(path.join(dir, 'tasks-relaunch.json'), JSON.stringify(RELAUNCH))
       appendFileSync(path.join(dir, 'ghosts.jsonl'), `${JSON.stringify(RELAUNCHED)}\n`)
 
-      const { attempts } = readHandoff(dir)
+      const { attempts } = readHandoff(dir, ladderBusFake(defaultBusPath()))
       const card = attempts.filter(attempt => attempt.id === '102' || attempt.ghost === 'alpha-2b')
 
       expect(attempts).toHaveLength(before)
@@ -41,7 +43,7 @@ describe('board: a relaunch on the same card under a new tasks id', () => {
       if (relaunched)
         writeFileSync(path.join(dir, 'tasks-relaunch.json'), JSON.stringify(RELAUNCH))
 
-      const attempt = readHandoff(dir).attempts.find(candidate => candidate.id === '102')
+      const attempt = readHandoff(dir, ladderBusFake(defaultBusPath())).attempts.find(candidate => candidate.id === '102')
 
       expect(attempt?.supersededEvent !== undefined).toBe(superseded)
     }

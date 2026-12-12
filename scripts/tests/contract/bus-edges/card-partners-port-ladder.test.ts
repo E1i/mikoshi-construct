@@ -8,10 +8,10 @@ const BUS_READINGS_CONTRACT = 'scripts/core/bus-readings.ts'
 const BUS_ADAPTER_CONTRACT = 'scripts/core/bus-adapter.ts'
 const BUS_CONTRACTS: readonly string[] = [BUS_READINGS_CONTRACT, BUS_ADAPTER_CONTRACT]
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
-  'scripts/ladder/approve.ts': [],
-  'scripts/ladder/brief-finish-cli.ts': [],
-  'scripts/ladder/hash.ts': ['scripts/core/bus-history.ts'],
-  'scripts/ladder/morse-approve.ts': [],
+  'scripts/ladder/approve-entry.ts': ['scripts/core/bus-history.ts'],
+  'scripts/ladder/brief-finish-entry.ts': [],
+  'scripts/ladder/hash-entry.ts': ['scripts/core/bus-history.ts'],
+  'scripts/ladder/morse-approve-entry.ts': ['scripts/core/bus-history.ts'],
 }
 const LADDER_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const BUS_SECTION = /'bus':\s*\[([^\]]*)\]/
@@ -19,7 +19,7 @@ const OWNED_PATH = /`\$\{FACTORY_ROOT\}\/([^`]+)`|'([^']+)'/g
 const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]/g
 const JS_SUFFIX = /\.js$/
 const READ_BY_BUS_PATH = /\bbusCardBodies\s*\(/
-const READER_FROM_THE_PORT = /\bcardBodyReaderOf\(\s*readOnlyBusAt\(\s*defaultBusPath\(\),\s*BUS_CONTRACT\.openReadOnly\s*\)\s*\)/
+const READER_FROM_THE_PORT = /\bcardBodyReaderOf\(\s*readOnlyBusAt\(\s*(?:defaultBusPath\(\)|busPath),\s*BUS_CONTRACT\.openReadOnly\s*\)\s*\)/
 const BUS_OPENER_IMPORT = /^import \{[^}]*\} from '\.\/(?:sqlite|db)\.js'/m
 
 function textOf(file: string): string {

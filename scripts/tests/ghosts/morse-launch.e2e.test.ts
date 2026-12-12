@@ -10,7 +10,7 @@ import { approvalEvent, revokeEvent } from '../../ladder/approval.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const WORLD = path.join(REPO_ROOT, 'scripts/tests/ghosts/fixtures/world.sh')
-const LAUNCH = path.join(REPO_ROOT, 'scripts/ladder/launch.ts')
+const LAUNCH = path.join(REPO_ROOT, 'scripts/ladder/launch-entry.ts')
 const TSX_CLI = path.join(REPO_ROOT, 'node_modules/tsx/dist/cli.mjs')
 const CARD = 902
 const OTHER_HASH = 'b'.repeat(64)

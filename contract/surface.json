@@ -1735,7 +1735,7 @@
   "scripts": {
     "approve": {
       "entries": [
-        "scripts/ladder/approve.ts"
+        "scripts/ladder/approve-entry.ts"
       ],
       "exits": [
         1
@@ -2334,7 +2334,7 @@
     },
     "done:check": {
       "entries": [
-        "scripts/done/check.ts"
+        "scripts/done/check-entry.ts"
       ],
       "exits": [],
       "flags": [
@@ -2390,7 +2390,7 @@
     },
     "ghosts:cleanup": {
       "entries": [
-        "scripts/ladder/cleanup.ts"
+        "scripts/ladder/cleanup-entry.ts"
       ],
       "exits": [
         1
@@ -2429,7 +2429,7 @@
     },
     "ghosts:hash": {
       "entries": [
-        "scripts/ladder/hash.ts"
+        "scripts/ladder/hash-entry.ts"
       ],
       "exits": [
         1
@@ -2444,7 +2444,7 @@
     },
     "ghosts:launch": {
       "entries": [
-        "scripts/ladder/launch.ts"
+        "scripts/ladder/launch-entry.ts"
       ],
       "exits": [
         1
@@ -2477,7 +2477,7 @@
     },
     "ghosts:verdict": {
       "entries": [
-        "scripts/ladder/verdict.ts"
+        "scripts/ladder/verdict-entry.ts"
       ],
       "exits": [
         1
@@ -2499,7 +2499,7 @@
     },
     "ghosts:watch": {
       "entries": [
-        "scripts/ladder/watch.ts"
+        "scripts/ladder/watch-entry.ts"
       ],
       "exits": [
         1
@@ -2645,7 +2645,7 @@
     },
     "morse:approve": {
       "entries": [
-        "scripts/ladder/morse-approve.ts"
+        "scripts/ladder/morse-approve-entry.ts"
       ],
       "exits": [
         1
