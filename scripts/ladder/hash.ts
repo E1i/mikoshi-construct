@@ -1,26 +1,22 @@
 import type { Card } from '../../src/card/grammar.js'
-import type { JournalEvent } from '../core/bus-history.js'
+import type { GhostJournal } from '../core/journal.js'
 import type { CardBodyReader } from '../intake/parking-reads.js'
+import type { JournalEvent } from './approval.js'
 import type { Expect } from './expect.js'
 import type { Preflight } from './preflight.js'
 import type { Sketch } from './sketch.js'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { UNCLEAR_PREFIX, WITNESSES_HEADING } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { riskReading } from '../../src/card/risk.js'
 import { repositoryRoot } from '../core/built-entry.js'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { defaultBusPath } from '../core/bus-path.js'
-import { readOnlyBusAt } from '../core/bus-readings.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { recordGhostLine } from '../core/journal.js'
-import { cardBodyReaderOf } from '../intake/parking-reads.js'
 import { processGit } from '../ports/git.js'
 import { approvalEvent, approvalSha256, approvedHashPath, canonicalImplementText, cardNumberOf, carriedReason, contourSuggestion, fallsOf, journalEvents, MORSE, morseCarryOf, revocationOf, suggestionEvent } from './approval.js'
 import { parseExpect } from './expect.js'
@@ -36,6 +32,11 @@ const APPROVER_NOT_RECORDED = `approver not recorded: pass ${BY_FLAG} or set git
 
 export interface BuildResult { status: number | null, stderr: string, stdout?: string }
 export type BuildRunner = (implementTextPath: string) => BuildResult
+
+export interface CardBus {
+  cardBody: CardBodyReader
+  journal: GhostJournal
+}
 
 export function checkAcceptanceBuild(implementTextPath: string): BuildResult {
   const result = spawnSync(process.execPath, [CHECK_ACCEPTANCE, 'build', '--brief', implementTextPath], { cwd: REPO_ROOT, encoding: 'utf8' })
@@ -76,6 +77,7 @@ export const PREFLIGHT_EVENT = 'preflight'
 
 export interface PreflightMemory {
   journalPath: string
+  journal: GhostJournal
   base: () => string
   log: (line: string) => void
   now: () => Date
@@ -112,18 +114,18 @@ export function rememberedPreflight(preflight: Preflight, memory: PreflightMemor
   return {
     preflight: (input) => {
       const key: PreflightKey = { sha256: approvalSha256(input.text), base: memory.base(), witnesses: witnessFilesDigest(witnessesDirOf(input.briefPath)) }
-      if (passedOn(journalEvents(memory.journalPath), key)) {
+      if (passedOn(journalEvents(memory.journalPath, memory.journal), key)) {
         memory.log(`preflight: base ${key.base.slice(0, 7)}; green on this text, base and witness files on the bus, not run again`)
         return
       }
       preflight({ ...input, base: key.base })
-      recordGhostLine(WRITER, { event: PREFLIGHT_EVENT, ...key, ok: true, ts: memory.now().toISOString() })
+      recordGhostLine(memory.journal, WRITER, { event: PREFLIGHT_EVENT, ...key, ok: true, ts: memory.now().toISOString() })
     },
   }
 }
 
-function journalPreflight(): RememberedPreflight {
-  return rememberedPreflight(runPreflight, { journalPath: handoffJournalPath(), base: pinnedBaseAtCwd, log: line => console.error(line), now: () => new Date() })
+function journalPreflight(journal: GhostJournal): RememberedPreflight {
+  return rememberedPreflight(runPreflight, { journalPath: handoffJournalPath(), journal, base: pinnedBaseAtCwd, log: line => console.error(line), now: () => new Date() })
 }
 
 function approvedSketchOf(sketch: Sketch): string {
@@ -162,9 +164,8 @@ export function approvalLine(briefPath: string, now: Date, approver: string, run
 
 type Forecast = Extract<Expect, { kind: 'forecast' }>
 
-export interface MorseOptions {
+export interface MorseOptions extends CardBus {
   card: number
-  cardBody: CardBodyReader
   journalPath: string
   now: Date
   runBuild?: BuildRunner
@@ -227,7 +228,7 @@ function carriedSketch(briefPath: string, sha256: string, sketch: string, events
 }
 
 export async function morseApprove(briefPath: string, options: MorseOptions): Promise<MorseApproval> {
-  const { card, cardBody, journalPath, now, runBuild = checkAcceptanceBuild, preflight = runPreflight } = options
+  const { card, cardBody, journal, journalPath, now, runBuild = checkAcceptanceBuild, preflight = runPreflight } = options
   const text = implementTextOf(briefPath)
   const sha256 = approvalSha256(text)
   const parked = admittedCard(cardBody, card)
@@ -236,7 +237,7 @@ export async function morseApprove(briefPath: string, options: MorseOptions): Pr
   if (parked.body.split('\n').some(line => line.startsWith(UNCLEAR_PREFIX.trimEnd())))
     throw new Error(`card #${card} has an unclear field, so MORSE does not approve; the brief waits for the owner`)
   refuseCardProse(text, card, parked.body)
-  const events = journalEvents(journalPath)
+  const events = journalEvents(journalPath, journal)
   const falls = fallsOf(events, card)
   if (falls.length >= 1)
     throw new Error(`card #${card} fell ${falls.length} time(s) (${falls.join(', ')}), so MORSE does not approve; the brief waits for the owner`)
@@ -260,9 +261,9 @@ export async function morseApprove(briefPath: string, options: MorseOptions): Pr
   })
   const suggestion = contourSuggestion(parked.card, forecast)
   try {
-    recordGhostLine(WRITER, event)
+    recordGhostLine(journal, WRITER, event)
     if (suggestion !== undefined)
-      recordGhostLine(WRITER, suggestionEvent(card, suggestion, now.toISOString()))
+      recordGhostLine(journal, WRITER, suggestionEvent(card, suggestion, now.toISOString()))
   }
   catch (error) {
     throw new Error(`the bus cannot be written (${error instanceof Error ? error.message : String(error)}), so no approval file was written`)
@@ -310,18 +311,18 @@ export function handoffJournalPath(): string {
   return path.join(defaultHandoffDir(), 'ghosts.jsonl')
 }
 
-async function main(): Promise<void> {
-  const args = hashArgs(process.argv.slice(2))
+export async function runHash(argv: string[], bus: CardBus): Promise<void> {
+  const args = hashArgs(argv)
   if (typeof args === 'string') {
     console.error(args)
     process.exitCode = 1
     return
   }
 
-  const remembered = journalPreflight()
+  const remembered = journalPreflight(bus.journal)
   try {
     if (args.card !== undefined) {
-      const approval = await morseApprove(args.briefPath, { card: cardNumberOf(args.card)!, cardBody: cardBodyReaderOf(readOnlyBusAt(defaultBusPath(), BUS_CONTRACT.openReadOnly)), journalPath: handoffJournalPath(), now: new Date(), preflight: remembered.preflight })
+      const approval = await morseApprove(args.briefPath, { ...bus, card: cardNumberOf(args.card)!, journalPath: handoffJournalPath(), now: new Date(), preflight: remembered.preflight })
       console.log(approval.line)
       if (approval.suggestion !== undefined)
         console.log(approval.suggestion)
@@ -334,6 +335,3 @@ async function main(): Promise<void> {
     process.exitCode = 1
   }
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  await main()

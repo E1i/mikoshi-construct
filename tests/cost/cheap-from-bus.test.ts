@@ -7,7 +7,8 @@ import { ghostLines } from '../../scripts/core/bus-history.js'
 import { busCardReads } from '../../scripts/core/bus-readings.js'
 import { openBus } from '../../scripts/core/db.js'
 import { CARD_ANSWERED, CARD_CLOSED, CARD_STARTED, GHOST_LINE, LADDER_RUN, PR_CLOSED, WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
-import { ladderRunMark, readLadderOutcome } from '../../scripts/ladder/ledger.js'
+import { BUS_CONTRACT } from '../../scripts/core/bus-adapter.js'
+import { ladderRunMark, ladderRunsOf, readLadderOutcome } from '../../scripts/ladder/ledger.js'
 import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { cardTurnsOf, endedCards, ladderRunPayloads, legacyLinePayloads, readBusTasks, readLegacyLines } from '../../src/commands/cost/bus.js'
 import { cheapRows, projectKey, readCheapClasses, readCheapTasks } from '../../src/commands/cost/index.js'
@@ -243,7 +244,7 @@ describe('the owner readings of cost and ladder return what the SQL they replace
   })
 
   it('the ladder mark and the last run of a card match LAST_EVENT_ID and LAST_RUN_OF_CARD', () => {
-    const source = { kind: 'bus' as const, busPath: bus, card: LADDER_CARD, runsPath: path.join(path.dirname(bus), 'no-runs.jsonl') }
+    const source = { kind: 'bus' as const, busPath: bus, card: LADDER_CARD, runsPath: path.join(path.dirname(bus), 'no-runs.jsonl'), runs: ladderRunsOf(BUS_CONTRACT) }
     const lastId = withBus(bus, db => Number((db.prepare(LAST_EVENT_ID_SQL).get() as { id: number }).id))
     expect(ladderRunMark(source)).toEqual({ event: lastId, line: 0 })
     const runs = withBus(bus, db => (db.prepare(LEDGER_EVENTS_SQL).all(LADDER_RUN) as { payload: string }[]).length)

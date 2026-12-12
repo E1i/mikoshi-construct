@@ -2,7 +2,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { readHandoff } from '../../ladder/handoff.js'
+import { ladderBusFake } from '../bus/bus-fake.js'
 
 const SHA = 'a'.repeat(64)
 const HEAD = 'c8c5d980643d31e43849b49688bef8ae84191f77'
@@ -23,7 +25,7 @@ const LEGACY = { event: 'review', task: 'old', verdict: 'pass-by-evidence', note
 function handoffWith(lines: unknown[]): ReturnType<typeof readHandoff> {
   const dir = mkdtempSync(path.join(tmpdir(), 'board-review-'))
   writeFileSync(path.join(dir, 'ghosts.jsonl'), `${lines.map(line => JSON.stringify(line)).join('\n')}\n`)
-  return readHandoff(dir)
+  return readHandoff(dir, ladderBusFake(defaultBusPath()))
 }
 
 function reviewOf(handoff: ReturnType<typeof readHandoff>, id: string): unknown {

@@ -1735,15 +1735,10 @@
   "scripts": {
     "approve": {
       "entries": [
-        "scripts/ladder/approve.ts"
+        "scripts/ladder/approve-entry.ts"
       ],
-      "exits": [
-        1
-      ],
-      "flags": [
-        "by",
-        "revoke"
-      ],
+      "exits": [],
+      "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },
@@ -2390,26 +2385,12 @@
     },
     "ghosts:cleanup": {
       "entries": [
-        "scripts/ladder/cleanup.ts"
+        "scripts/ladder/cleanup-entry.ts"
       ],
-      "exits": [
-        1
-      ],
-      "flags": [
-        "format",
-        "git-common-dir",
-        "include-untracked",
-        "json",
-        "ledger-only",
-        "logs",
-        "path-format",
-        "porcelain",
-        "repo",
-        "show-toplevel",
-        "tasks"
-      ],
-      "json": true,
-      "unknownFlag": "strict parseArgs"
+      "exits": [],
+      "flags": [],
+      "json": false,
+      "unknownFlag": "not read"
     },
     "ghosts:expect-sample": {
       "entries": [
@@ -2429,40 +2410,21 @@
     },
     "ghosts:hash": {
       "entries": [
-        "scripts/ladder/hash.ts"
+        "scripts/ladder/hash-entry.ts"
       ],
-      "exits": [
-        1
-      ],
-      "flags": [
-        "brief",
-        "by",
-        "card"
-      ],
+      "exits": [],
+      "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },
     "ghosts:launch": {
       "entries": [
-        "scripts/ladder/launch.ts"
+        "scripts/ladder/launch-entry.ts"
       ],
-      "exits": [
-        1
-      ],
-      "flags": [
-        "abbrev-ref",
-        "card",
-        "fall",
-        "is-ancestor",
-        "owner-allows",
-        "porcelain",
-        "quiet",
-        "revoke",
-        "tasks",
-        "verify"
-      ],
+      "exits": [],
+      "flags": [],
       "json": false,
-      "unknownFlag": "strict parseArgs"
+      "unknownFlag": "not read"
     },
     "ghosts:role": {
       "entries": [
@@ -2477,39 +2439,21 @@
     },
     "ghosts:verdict": {
       "entries": [
-        "scripts/ladder/verdict.ts"
+        "scripts/ladder/verdict-entry.ts"
       ],
-      "exits": [
-        1
-      ],
-      "flags": [
-        "by",
-        "commit",
-        "dir",
-        "end-of-options",
-        "from",
-        "merge-follow-up",
-        "pr",
-        "repo",
-        "task",
-        "verify"
-      ],
+      "exits": [],
+      "flags": [],
       "json": false,
-      "unknownFlag": "strict parseArgs"
+      "unknownFlag": "not read"
     },
     "ghosts:watch": {
       "entries": [
-        "scripts/ladder/watch.ts"
+        "scripts/ladder/watch-entry.ts"
       ],
-      "exits": [
-        1
-      ],
-      "flags": [
-        "every",
-        "tasks"
-      ],
+      "exits": [],
+      "flags": [],
       "json": false,
-      "unknownFlag": "strict parseArgs"
+      "unknownFlag": "not read"
     },
     "handoff:check": {
       "entries": [
@@ -2645,11 +2589,9 @@
     },
     "morse:approve": {
       "entries": [
-        "scripts/ladder/morse-approve.ts"
+        "scripts/ladder/morse-approve-entry.ts"
       ],
-      "exits": [
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"

@@ -1,3 +1,4 @@
+import type { GhostJournal } from '../../core/journal.js'
 import type { Preflight } from '../../ladder/preflight.js'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,7 +8,7 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { ghostLines } from '../../core/bus-history.js'
 import { approvalOf, approvalSha256, approvedHashPath, canonicalImplementText, checkApproval, extractApprovedHash, extractApprovedSketch, extractImplementText, implementLineNumbers, journalEvents, morseApprovalOf, morseCarryOf, sha256Hex, withoutSketchLine } from '../../ladder/approval.js'
 import { morseApprove } from '../../ladder/hash.js'
-import { ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
 
 function worldDir(): string {
   return mkdtempSync(path.join(tmpdir(), 'ghosts-approval-'))
@@ -239,7 +240,7 @@ function sketchedText(sketch: string, steps = 'Print the name.'): string {
   return `/implement ${steps}\nSketch: sketch/t @ ${sketch}\nexpect: tokens ≈ 166k, minutes ≈ 12 — effort medium, n=61, median, p25–p75 100k–200k\n\nAcceptance: the name is printed — witness: \`echo name\``
 }
 
-function carryWorld(): { brief: string, approvedPath: string, journalPath: string, approve: (preflight?: Preflight) => Promise<string> } {
+function carryWorld(journal: GhostJournal): { brief: string, approvedPath: string, journalPath: string, approve: (preflight?: Preflight) => Promise<string> } {
   const dir = worldDir()
   const brief = path.join(dir, 'brief-t.md')
   writeFileSync(brief, `# head\n\n---\n\n${sketchedText(APPROVED_SKETCH)}\n`)
@@ -247,19 +248,19 @@ function carryWorld(): { brief: string, approvedPath: string, journalPath: strin
   const cardBody = (card: number): string | null => card === CARRY_CARD ? body : null
   const journalPath = path.join(dir, 'ghosts.jsonl')
   writeFileSync(journalPath, '')
-  const approve = async (preflight: Preflight = () => {}): Promise<string> => (await morseApprove(brief, { card: CARRY_CARD, cardBody, journalPath, now: new Date(2026, 9, 9, 12), runBuild: () => ({ status: 0, stderr: '' }), preflight })).line
+  const approve = async (preflight: Preflight = () => {}): Promise<string> => (await morseApprove(brief, { card: CARRY_CARD, cardBody, journal, journalPath, now: new Date(2026, 9, 9, 12), runBuild: () => ({ status: 0, stderr: '' }), preflight })).line
   return { brief, approvedPath: approvedHashPath(brief), journalPath, approve }
 }
 
-function approvalsIn(journalPath: string): Record<string, unknown>[] {
-  return journalEvents(journalPath).filter(event => event.event === 'approval')
+function approvalsIn(journalPath: string, journal: GhostJournal): Record<string, unknown>[] {
+  return journalEvents(journalPath, journal).filter(event => event.event === 'approval')
 }
 
 describe('a MORSE approval after a rebase of its sketch', () => {
   const busOf = ownBusPerTest()
 
   it('a MORSE approval carries to a cleanly rebased sketch with the same text and a green preflight', async () => {
-    const world = carryWorld()
+    const world = carryWorld(ghostJournalOf(busOf()))
     await world.approve()
     const sha256 = approvalSha256(sketchedText(APPROVED_SKETCH))
     writeFileSync(world.brief, `# head\n\n---\n\n${sketchedText(REBASED_SKETCH)}\n`)
@@ -271,14 +272,14 @@ describe('a MORSE approval after a rebase of its sketch', () => {
     expect(line).toBe(`approved /implement text sha256: ${sha256} sketch: ${REBASED_SKETCH} (2026-10-09, morse)`)
     expect(readFileSync(world.approvedPath, 'utf8')).toBe(`${line}\n`)
     expect(checkApproval(world.brief)).toMatchObject({ ok: true, sha256, approvedSketch: REBASED_SKETCH })
-    const approvals = approvalsIn(world.journalPath)
+    const approvals = approvalsIn(world.journalPath, ghostJournalOf(busOf()))
     expect(approvals).toHaveLength(2)
     expect(approvals[1]).toMatchObject({ by: 'morse', card: CARRY_CARD, sha256, sketch: REBASED_SKETCH, carriedFrom: APPROVED_SKETCH })
     expect(approvals[1]!.reason).toContain('carried from sketch aaaaaaa with the same text')
   })
 
   it('a red preflight on the rebased sketch carries nothing and writes nothing', async () => {
-    const world = carryWorld()
+    const world = carryWorld(ghostJournalOf(busOf()))
     await world.approve()
     const approvedBefore = readFileSync(world.approvedPath, 'utf8')
     const journalBefore = ghostLines(busOf())
@@ -293,12 +294,12 @@ describe('a MORSE approval after a rebase of its sketch', () => {
   })
 
   it('the same sketch has nothing to carry and is left as it is', async () => {
-    const world = carryWorld()
+    const world = carryWorld(ghostJournalOf(busOf()))
     const line = await world.approve()
 
     await expect(world.approve()).rejects.toThrow(/nothing to carry/)
     expect(readFileSync(world.approvedPath, 'utf8')).toBe(`${line}\n`)
-    expect(approvalsIn(world.journalPath)).toHaveLength(1)
+    expect(approvalsIn(world.journalPath, ghostJournalOf(busOf()))).toHaveLength(1)
   })
 })
 

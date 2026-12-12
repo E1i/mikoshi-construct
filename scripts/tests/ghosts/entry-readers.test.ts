@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest'
 import { readCheapTasks } from '../../../src/commands/cost/cheap.js'
 import { UNREAD_BUS } from '../../../tests/cost-roots.js'
 import { ENTRY_RESULT, entryEvent } from '../../core/entry-line.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { readHandoff } from '../../ladder/handoff.js'
+import { ladderBusFake } from '../bus/bus-fake.js'
 
 const CARD = { id: 7, name: 'n', kind: 'implement', milestone: 'ghosts', size: 'S', contour: 'cheap', decision: 'owner', depends: [], blocks: [], line: 'l' }
 const START = { event: 'path', task: '7', path: 'cheap', started: '2026-10-04T08:00:00.000Z', worktree: '/w', branch: 'b', card: CARD, ts: '2026-10-04T08:00:00.000Z' }
@@ -21,8 +23,8 @@ function journalDir(lines: object[]): string {
 
 describe('the readers of ghosts.jsonl read a journal that holds an entry line as one that does not', () => {
   it('gives the board the same attempts and no warning', () => {
-    const without = readHandoff(journalDir([START, CLOSE]))
-    const withEntry = readHandoff(journalDir([START, ENTRY, CLOSE]))
+    const without = readHandoff(journalDir([START, CLOSE]), ladderBusFake(defaultBusPath()))
+    const withEntry = readHandoff(journalDir([START, ENTRY, CLOSE]), ladderBusFake(defaultBusPath()))
     expect(without.attempts).toHaveLength(1)
     const withoutEntryFields = ({ entryLine: _entryLine, journalPath: _journalPath, ...rest }: Attempt): Omit<Attempt, 'entryLine' | 'journalPath'> => rest
     expect(withEntry.attempts.map(withoutEntryFields)).toEqual(without.attempts.map(withoutEntryFields))

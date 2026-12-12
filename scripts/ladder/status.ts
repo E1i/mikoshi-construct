@@ -1,5 +1,5 @@
+import type { GhostJournal } from '../core/journal.js'
 import { createHash } from 'node:crypto'
-import { appendEvent, openBus } from '../core/db.js'
 import { GHOST_ROW } from '../core/events.js'
 
 export interface WritingRowParams {
@@ -118,22 +118,16 @@ export function ghostRowSupervisor(statusText: string, id: string): GhostRowSupe
   return named === null ? undefined : { supervisor: Number(named[1]), sha: cells[4], start: cells[5] }
 }
 
-export function writeGhostRow(busPath: string, cardId: number | null, id: string, row: string, actor: string): void {
-  const db = openBus(busPath)
-  try {
-    appendEvent(db, {
-      ts: new Date().toISOString(),
-      type: GHOST_ROW,
-      actor,
-      cardId,
-      pr: null,
-      head: null,
-      dedupeKey: `${GHOST_ROW}:${id}:${createHash('sha256').update(row).digest('hex')}`,
-      payload: { id, state: ghostRowState(row, id), row },
-      legacy: false,
-    })
-  }
-  finally {
-    db.close()
-  }
+export function writeGhostRow(journal: Pick<GhostJournal, 'append'>, cardId: number | null, id: string, row: string, actor: string): void {
+  journal.append({
+    ts: new Date().toISOString(),
+    type: GHOST_ROW,
+    actor,
+    cardId,
+    pr: null,
+    head: null,
+    dedupeKey: `${GHOST_ROW}:${id}:${createHash('sha256').update(row).digest('hex')}`,
+    payload: { id, state: ghostRowState(row, id), row },
+    legacy: false,
+  })
 }

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
 import { GHOST_ROW } from '../../core/events.js'
 import { freeRow, ghostRowSessionId, ghostRowState, ghostRowSupervisor, installFailedOutcome, installUnspawnableOutcome, rowTimestamp, sessionOutcome, sessionUnspawnableOutcome, upsertGhostRow, writeGhostRow, writingRow } from '../../ladder/status.js'
+import { ghostJournalOf } from './own-bus.js'
 
 const STATUS = `# Ghosts — window status
 
@@ -134,8 +135,8 @@ describe('writeGhostRow', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ghosts-status-'))
     const busPath = path.join(dir, 'bus.db')
 
-    writeGhostRow(busPath, 1036, 'g1', WRITING, ACTOR)
-    writeGhostRow(busPath, 1036, 'g1', FREE, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath),1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath),1036, 'g1', FREE, ACTOR)
 
     expect(ghostRowEvents(busPath)).toEqual([
       { card_id: 1036, payload: { id: 'g1', state: 'writing', row: WRITING } },
@@ -148,7 +149,7 @@ describe('writeGhostRow', () => {
     const handoff = mkdtempSync(path.join(tmpdir(), 'ghosts-status-'))
     const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'ghosts-bus-')), 'bus.db')
 
-    expect(() => writeGhostRow(busPath, null, 'g1', WRITING, ACTOR)).not.toThrow()
+    expect(() => writeGhostRow(ghostJournalOf(busPath),null, 'g1', WRITING, ACTOR)).not.toThrow()
 
     expect(ghostRowEvents(busPath)).toHaveLength(1)
     expect(readdirSync(handoff)).toEqual([])
@@ -159,14 +160,14 @@ describe('writeGhostRow', () => {
     const blocker = path.join(dir, 'blocker')
     writeFileSync(blocker, '')
 
-    expect(() => writeGhostRow(path.join(blocker, 'bus.db'), null, 'g1', WRITING, ACTOR)).toThrow()
+    expect(() => writeGhostRow(ghostJournalOf(path.join(blocker, 'bus.db')), null, 'g1', WRITING, ACTOR)).toThrow()
   })
 
   it('writing the same row twice yields one event', () => {
     const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'ghosts-bus-')), 'bus.db')
 
-    writeGhostRow(busPath, 1036, 'g1', WRITING, ACTOR)
-    writeGhostRow(busPath, 1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath),1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath),1036, 'g1', WRITING, ACTOR)
 
     expect(ghostRowEvents(busPath)).toHaveLength(1)
   })

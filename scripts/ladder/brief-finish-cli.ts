@@ -22,7 +22,7 @@ export const REAL_DEPS = {
   pnpm: runPnpmCommand,
 }
 
-export function runBriefFinish(argv: string[], deps: Parameters<typeof finishBrief>[0] = REAL_DEPS, out: (line: string) => void = line => process.stdout.write(`${line}\n`), bodyOf: CardBodyReader = cardBodyReaderOf(readOnlyBusAt(defaultBusPath(), BUS_CONTRACT.openReadOnly))): number {
+export function runBriefFinish(argv: string[], deps: Parameters<typeof finishBrief>[0], out: (line: string) => void, bodyOf: CardBodyReader): number {
   const [card, worktree, brief] = argv
   if (card === undefined || !CARD_NUMBER.test(card) || worktree === undefined || brief === undefined) {
     out(`${PREFIX}usage: brief-finish <card number> <worktree> <brief>`)
@@ -47,4 +47,4 @@ export function runBriefFinish(argv: string[], deps: Parameters<typeof finishBri
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runBriefFinish(process.argv.slice(2))
+  process.exitCode = runBriefFinish(process.argv.slice(2), REAL_DEPS, line => process.stdout.write(`${line}\n`), cardBodyReaderOf(readOnlyBusAt(defaultBusPath(), BUS_CONTRACT.openReadOnly)))
