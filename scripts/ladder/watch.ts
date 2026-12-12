@@ -9,9 +9,7 @@ import process from 'node:process'
 import { parseEverySeconds, sleep } from '../core/cadence.js'
 import { journalText } from '../core/journal.js'
 import { readTasksFile, startedTree } from '../core/tasks.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { OsProcessTable } from '../ports/process-table.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { readLadderStage, runSourceOf } from './ledger.js'
 import { ghostRowSessionId } from './status.js'
 import { processField } from './watch-process.js'
@@ -92,10 +90,9 @@ function drawFrame(client: SessionMarker, tasksData: TasksFile, bus: LadderBus):
     print(line)
 }
 
-async function watch(argv: string[], bus: LadderBus): Promise<void> {
+async function watch(argv: string[], client: SessionMarker, bus: LadderBus): Promise<void> {
   const args = parseArgs(argv)
   const tasksData = readTasksFile(args.tasksFile)
-  const client = claudeAdapterWith({ shiftSettings, settingsFlag }).processes
 
   if (args.everySeconds === undefined) {
     drawFrame(client, tasksData, bus)
@@ -108,9 +105,9 @@ async function watch(argv: string[], bus: LadderBus): Promise<void> {
   }
 }
 
-export async function runWatch(argv: string[], bus: LadderBus): Promise<void> {
+export async function runWatch(argv: string[], client: SessionMarker, bus: LadderBus): Promise<void> {
   try {
-    await watch(argv, bus)
+    await watch(argv, client, bus)
   }
   catch (error) {
     printError(error instanceof Error ? error.message : String(error))

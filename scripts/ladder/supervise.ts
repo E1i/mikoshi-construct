@@ -16,11 +16,9 @@ import process from 'node:process'
 import { builtEntry } from '../core/built-entry.js'
 import { CARD_FELL } from '../core/events.js'
 import { recordGhostLine, taskLine } from '../core/journal.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { processGit } from '../ports/git.js'
 import { readResultFields } from '../ports/result.js'
 import { sessionEnv, spawnSession } from '../ports/session.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { writeAgreedText } from './agreed.js'
 import { tiedArgsSha256 } from './args-chain.js'
 import { runInstall } from './install.js'
@@ -325,12 +323,12 @@ async function supervise(client: ClientAdapter, bus: LadderBus, payloadPath: str
   return outcomes.every(outcome => outcome.ok)
 }
 
-export async function runSupervisor(argv: string[], bus: LadderBus): Promise<void> {
+export async function runSupervisor(argv: string[], client: ClientAdapter, bus: LadderBus): Promise<void> {
   const [payloadPath] = argv
   if (payloadPath === undefined) {
     console.error('usage: supervise-entry.ts <payload.json>')
     process.exitCode = 1
     return
   }
-  process.exitCode = await supervise(claudeAdapterWith({ shiftSettings, settingsFlag }), bus, payloadPath) ? 0 : 1
+  process.exitCode = await supervise(client, bus, payloadPath) ? 0 : 1
 }

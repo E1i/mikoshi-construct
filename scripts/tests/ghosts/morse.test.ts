@@ -77,12 +77,12 @@ function scenario(options: Scenario = {}): World {
   return { brief, journalPath, busPath, runBuild: vi.fn<BuildRunner>(() => ({ status: 0, stderr: '' })), preflight: vi.fn<Preflight>(), approvedPath: `${brief.replace(/\.md$/, '')}.approved-sha256` }
 }
 
-function approveWithSuggestion(world: World): Promise<MorseApproval> {
-  return morseApprove(world.brief, { card: CARD, cardBody: cardBodyReaderOf(readOnlyBusPortAt(world.busPath)), journal: ghostJournalOf(world.busPath), journalPath: world.journalPath, now: NOW, runBuild: world.runBuild, preflight: world.preflight })
+function approveWithSuggestion(world: World, journalBus: string = world.busPath): Promise<MorseApproval> {
+  return morseApprove(world.brief, { card: CARD, cardBody: cardBodyReaderOf(readOnlyBusPortAt(world.busPath)), journal: ghostJournalOf(journalBus), journalPath: world.journalPath, now: NOW, runBuild: world.runBuild, preflight: world.preflight })
 }
 
-async function approve(world: World): Promise<string> {
-  return (await approveWithSuggestion(world)).line
+async function approve(world: World, journalBus: string = world.busPath): Promise<string> {
+  return (await approveWithSuggestion(world, journalBus)).line
 }
 
 async function expectRefusal(world: World, message: RegExp): Promise<void> {
@@ -224,8 +224,7 @@ describe('the MORSE gate in process', () => {
     const world = scenario()
     const notADirectory = path.join(directory(), 'file')
     writeFileSync(notADirectory, '')
-    process.env[BUS_DB_VARIABLE] = path.join(notADirectory, 'bus.db')
-    await expect(approve(world)).rejects.toThrow(/the bus cannot be written .* no approval file was written/)
+    await expect(approve(world, path.join(notADirectory, 'bus.db'))).rejects.toThrow(/the bus cannot be written .* no approval file was written/)
     expect(existsSync(world.approvedPath)).toBe(false)
   })
 
