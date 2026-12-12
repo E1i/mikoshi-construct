@@ -110,6 +110,12 @@ describe('the scripts section of contract/surface.json declares what every packa
     })
   })
 
+  it('reads a thin <name>-entry.ts together with the <name>.ts module it runs, and no other sibling', () => {
+    const read = scriptSurfaces(tree({ 'strict-entry': `import './strict.js'\n`, 'strict': STRICT_ENTRY, 'loose-entry': `import './strict.js'\n` }))
+    expect(read['strict-entry']).toEqual({ entries: ['scripts/strict-entry.ts'], flags: ['apply', 'card'], json: false, exits: [2], unknownFlag: REFUSED_BY_STRICT_PARSE_ARGS })
+    expect(read['loose-entry']).toEqual({ entries: ['scripts/loose-entry.ts'], flags: [], json: false, exits: [], unknownFlag: REFUSAL_NOT_READ })
+  })
+
   it('a flag or json form a package.json script accepts that the scripts section of contract/surface.json does not declare fails the check', () => {
     const recorded = scriptSurfaces(tree({ loose: LOOSE_ENTRY }))
     const head = scriptSurfaces(tree({ loose: WITH_UNDECLARED_FLAG }))

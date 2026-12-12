@@ -18,11 +18,11 @@ import { approvalSha256, approvedHashPath, checkApproval } from '../../ladder/ap
 import { approvalLine, checkAcceptanceBuild, hashBrief, NO_WITNESS_FILES, PREFLIGHT_EVENT, rememberedPreflight, resolveApprover, witnessFilesDigest } from '../../ladder/hash.js'
 import { DISK_FLOOR_BYTES, DISK_LOW } from '../../ports/disk.js'
 import { busProjections } from '../../supervisor/composition.js'
-import { ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash.ts')
-const MORSE_APPROVE = path.join(REPO_ROOT, 'scripts/ladder/morse-approve.ts')
+const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash-entry.ts')
+const MORSE_APPROVE = path.join(REPO_ROOT, 'scripts/ladder/morse-approve-entry.ts')
 const TSX_LOADER = pathToFileURL(path.join(REPO_ROOT, 'node_modules/tsx/dist/esm/index.mjs')).href
 const NOW = new Date(2026, 9, 4, 12)
 const APPROVER = 'Approver One'
@@ -120,7 +120,7 @@ describe('rememberedPreflight', () => {
     const counted: Preflight = (input) => {
       runs.push(input.base)
     }
-    const remembered = rememberedPreflight(counted, { journalPath, base, log: line => logged.push(line), now: () => NOW })
+    const remembered = rememberedPreflight(counted, { journalPath, journal: ghostJournalOf(busOf()), base, log: line => logged.push(line), now: () => NOW })
     return { ...remembered, runs, logged }
   }
 
@@ -184,7 +184,7 @@ describe('rememberedPreflight', () => {
     const brief = briefWith(SOUND_TEXT)
     const input = inputOf(brief)
     const { preflight, runs } = remembering(journalPath, () => BASE_A)
-    recordGhostLine('test', { event: PREFLIGHT_EVENT, sha256: approvalSha256(input.text), base: BASE_A, witnesses: NO_WITNESS_FILES, ok: false, ts: NOW.toISOString() }, busOf())
+    recordGhostLine(ghostJournalOf(busOf()), 'test', { event: PREFLIGHT_EVENT, sha256: approvalSha256(input.text), base: BASE_A, witnesses: NO_WITNESS_FILES, ok: false, ts: NOW.toISOString() })
 
     preflight(input)
     expect(runs).toEqual([BASE_A])
@@ -196,7 +196,7 @@ describe('rememberedPreflight', () => {
     const refusing = rememberedPreflight(() => {
       refusals += 1
       throw new Error('preflight P7: refused')
-    }, { journalPath, base: () => BASE_A, log: () => {}, now: () => NOW })
+    }, { journalPath, journal: ghostJournalOf(busOf()), base: () => BASE_A, log: () => {}, now: () => NOW })
     const input = inputOf(briefWith(SOUND_TEXT))
 
     expect(() => refusing.preflight(input)).toThrow('preflight P7: refused')

@@ -1,5 +1,5 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { TokenCount } from '../../src/commands/cost/ledger.js'
+import type { EitherJournal } from '../core/card-reads.js'
 import type { LedgerStage } from './watch-ledger.js'
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import os from 'node:os'
@@ -7,10 +7,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { LEDGER_FILE, parseLedgerLine } from '../../src/commands/cost/ledger.js'
 import { wiredBusOf } from '../../src/commands/run-record.js'
-import { BUSY_TIMEOUT_MS } from '../core/db.js'
-import { EITHER_JOURNAL, lastEventId, latest } from '../core/events-query.js'
 import { LADDER_RUN } from '../core/events.js'
-import { openDatabase } from '../core/sqlite.js'
 import { readLedgerStage } from './watch-ledger.js'
 
 export const MALFORMED_LEDGER_LINE = 'malformed ledger line'
@@ -18,19 +15,42 @@ export const NO_LADDER_RUN = 'no ladder run'
 
 const LEDGER_ROW_SCHEMA = 'contract/contours/ledger-row.schema.json'
 const RUN_MISSING = 'missing or invalid: run'
+const EITHER_JOURNAL: EitherJournal = 'either'
+
+export interface RunRow {
+  id: number
+  payload: string
+}
+
+export interface LadderRuns {
+  readonly lastEventId: (busPath: string) => number
+  readonly lastRun: (busPath: string, card: number, after: number) => RunRow | null
+}
+
+interface ClosableBus {
+  close: () => void
+}
+
+export interface LadderRunQuery {
+  types: string[]
+  card: number
+  since: number
+  legacy: EitherJournal
+}
+
+export interface LadderRunParts<Db extends ClosableBus> {
+  readonly openReadOnly: (busPath: string) => Db
+  readonly lastEventId: (db: Db) => number
+  readonly latest: (db: Db, query: LadderRunQuery) => RunRow | null
+}
 
 export type RunSource
-  = | { kind: 'bus', busPath: string, card: number, runsPath: string }
+  = | { kind: 'bus', busPath: string, card: number, runsPath: string, runs: LadderRuns }
     | { kind: 'file', runsPath: string }
 
 export interface RunMark {
   event: number
   line: number
-}
-
-interface RunRow {
-  id: number
-  payload: string
 }
 
 export interface LadderOutcome {
@@ -47,13 +67,22 @@ function ledgerLines(runsPath: string): string[] {
   return readFileSync(runsPath, 'utf8').split('\n').filter(line => line !== '')
 }
 
-function withReadOnlyBus<T>(busPath: string, read: (db: DatabaseSync) => T): T {
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return read(db)
+export function ladderRunsOf<Db extends ClosableBus>(parts: LadderRunParts<Db>): LadderRuns {
+  const withReadOnlyBus = <T>(busPath: string, read: (db: Db) => T): T => {
+    const db = parts.openReadOnly(busPath)
+    try {
+      return read(db)
+    }
+    finally {
+      db.close()
+    }
   }
-  finally {
-    db.close()
+  return {
+    lastEventId: busPath => withReadOnlyBus(busPath, parts.lastEventId),
+    lastRun: (busPath, card, after) => withReadOnlyBus(busPath, (db) => {
+      const run = parts.latest(db, { types: [LADDER_RUN], card, since: after, legacy: EITHER_JOURNAL })
+      return run === null ? null : { id: run.id, payload: run.payload }
+    }),
   }
 }
 
@@ -61,17 +90,17 @@ export function ledgerPathOf(root: string): string {
   return path.join(root, LEDGER_FILE)
 }
 
-export function runSourceOf(worktree: string, card: number, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): RunSource {
+export function runSourceOf(worktree: string, card: number, runs: LadderRuns, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): RunSource {
   const busPath = wiredBusOf({ dir: worktree, env, home })
   const runsPath = ledgerPathOf(worktree)
-  return busPath === null ? { kind: 'file', runsPath } : { kind: 'bus', busPath, card, runsPath }
+  return busPath === null ? { kind: 'file', runsPath } : { kind: 'bus', busPath, card, runsPath, runs }
 }
 
 export function ladderRunMark(source: RunSource): RunMark {
   const line = ledgerLines(source.runsPath).length
   if (source.kind === 'file')
     return { event: 0, line }
-  return { event: withReadOnlyBus(source.busPath, lastEventId), line }
+  return { event: source.runs.lastEventId(source.busPath), line }
 }
 
 function lastLineOf(runsPath: string, after: number): RunRow | null {
@@ -80,10 +109,7 @@ function lastLineOf(runsPath: string, after: number): RunRow | null {
 }
 
 function lastEventOf(source: Extract<RunSource, { kind: 'bus' }>, after: number): RunRow | null {
-  return withReadOnlyBus(source.busPath, (db) => {
-    const run = latest(db, { types: [LADDER_RUN], card: source.card, since: after, legacy: EITHER_JOURNAL })
-    return run === null ? null : { id: run.id, payload: run.payload }
-  })
+  return source.runs.lastRun(source.busPath, source.card, after)
 }
 
 function lastRunOf(source: RunSource, after: RunMark): RunRow | null {

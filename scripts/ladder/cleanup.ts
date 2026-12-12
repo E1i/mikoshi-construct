@@ -1,14 +1,13 @@
+import type { GhostJournal, LadderBus } from '../core/journal.js'
 import type { TasksFile } from '../core/tasks.js'
 import type { PrList, PullRequest } from '../ports/gh.js'
 import type { GhostRowSupervisor } from './status.js'
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { LEDGER_FILE } from '../../src/commands/cost/ledger.js'
 import { STEP_CACHE_FILE } from '../../src/commands/cost/step-cache.js'
-import { defaultBusPath } from '../core/db.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { journalText, recordGhostLine } from '../core/journal.js'
 import { readTasksFile, startedTree } from '../core/tasks.js'
@@ -48,6 +47,7 @@ export interface CleanupContext {
   logsDir: string
   ledger: string
   stepCache: string
+  bus: LadderBus
 }
 
 function escapeRegExp(text: string): string {
@@ -80,9 +80,9 @@ function namesTask(task: Target, value: unknown): boolean {
   return value === task.id || (task.ghost !== undefined && value === task.ghost)
 }
 
-function reviewStanding(journalPath: string, task: Target): ReviewStanding {
+function reviewStanding(journalPath: string, journal: GhostJournal, task: Target): ReviewStanding {
   const standing: ReviewStanding = {}
-  for (const line of journalText(journalPath).split('\n')) {
+  for (const line of journalText(journalPath, journal).split('\n')) {
     try {
       const parsed = JSON.parse(line) as { event?: unknown, task?: unknown, verdict?: unknown, decision?: unknown, pr?: unknown, followUp?: unknown }
       if (!namesTask(task, parsed.task))
@@ -193,7 +193,7 @@ function ladderEnded(outcome: string | undefined): boolean {
 
 async function releaseSuperseded(task: Target, ctx: CleanupContext): Promise<string | undefined> {
   const approved = approvedSketchOf(task.brief)
-  const run = approved === undefined ? undefined : lastRunSketch(journalText(ctx.journalPath), value => namesTask(task, value))
+  const run = approved === undefined ? undefined : lastRunSketch(journalText(ctx.journalPath, ctx.bus.journal), value => namesTask(task, value))
   if (approved === undefined || run === undefined || !sketchSuperseded(run.sketch, approved) || !existsSync(task.worktree))
     return undefined
   const patch = patchPath(path.dirname(ctx.journalPath), task.ghost ?? task.id, run.sketch)
@@ -202,7 +202,7 @@ async function releaseSuperseded(task: Target, ctx: CleanupContext): Promise<str
     return undefined
   if ('failure' in result)
     return kept(task, result.failure)
-  recordGhostLine('cleanup', { event: 'superseded', task: run.task, by: approved, ts: new Date().toISOString() })
+  recordGhostLine(ctx.bus.journal, 'cleanup', { event: 'superseded', task: run.task, by: approved, ts: new Date().toISOString() })
   return `${label(task)} released: superseded by sketch ${shortSketch(approved)}; work saved to ${patch}; tree ${task.worktree} clean for the next attempt`
 }
 
@@ -271,7 +271,7 @@ export async function releaseKilled(task: Target, ctx: CleanupContext): Promise<
     return kept(task, `${notSetAside}: ${firstLine(error)}`)
   }
   const headSha = existsSync(task.worktree) ? processGit.read(task.worktree, ['rev-parse', 'HEAD']).trim() : row.sha
-  writeGhostRow(defaultBusPath(), /^\d+$/.test(task.id) ? Number(task.id) : null, id, freeRow({ id, worktree: task.worktree, headSha, start: row.start, end: rowTimestamp(), outcome: `${killed}; freed by ghosts:cleanup` }), CLEANUP_ACTOR)
+  writeGhostRow(ctx.bus.journal, /^\d+$/.test(task.id) ? Number(task.id) : null, id, freeRow({ id, worktree: task.worktree, headSha, start: row.start, end: rowTimestamp(), outcome: `${killed}; freed by ghosts:cleanup` }), CLEANUP_ACTOR)
   return `${label(task)} released: ${killed} with the row ${row.state}; row ghost-${id} free; ${report}; ${tree}`
 }
 
@@ -279,7 +279,7 @@ export async function cleanupMerged(task: Target, ctx: CleanupContext): Promise<
   const handLadder = [task.ghost, task.id].find(id => id !== undefined && handLadderRows(ctx.statusText).has(id))
   if (handLadder !== undefined)
     return kept(task, `status.md policy ${handLadderPolicy(handLadder)}; a hand-ladder worktree is never removed`)
-  const standing = reviewStanding(ctx.journalPath, task)
+  const standing = reviewStanding(ctx.journalPath, ctx.bus.journal, task)
   const overruled = standing.verdict === 'changes' ? standing.disposition : undefined
   if (standing.verdict === 'changes' && overruled === undefined)
     return kept(task, 'the last review verdict is changes')
@@ -340,8 +340,8 @@ function mainCheckout(repoRoot: string): string {
   return path.dirname(commonDir)
 }
 
-function handoffTargets(handoffDir: string, repoRoot: string): { targets: Target[], untracked: string[] } {
-  const { attempts } = readHandoff(handoffDir)
+function handoffTargets(handoffDir: string, repoRoot: string, bus: LadderBus): { targets: Target[], untracked: string[] } {
+  const { attempts } = readHandoff(handoffDir, bus)
   const targets = attempts.flatMap(attempt => attempt.worktree === undefined || attempt.branch === undefined
     ? []
     : [{ id: attempt.id, ghost: attempt.ghost, worktree: attempt.worktree, branch: attempt.branch, pr: attempt.pathEvent?.pr, brief: attempt.brief }])
@@ -349,9 +349,9 @@ function handoffTargets(handoffDir: string, repoRoot: string): { targets: Target
   return { targets, untracked }
 }
 
-function tasksTargets(tasksData: TasksFile): { targets: Target[], untracked: string[] } {
+function tasksTargets(tasksData: TasksFile, ghostJournal: GhostJournal): { targets: Target[], untracked: string[] } {
   const journalPath = path.join(tasksData.out, 'ghosts.jsonl')
-  const journal = journalText(journalPath)
+  const journal = journalText(journalPath, ghostJournal)
   const targets: Target[] = []
   const untracked: string[] = []
   for (const task of tasksData.tasks) {
@@ -364,15 +364,15 @@ function tasksTargets(tasksData: TasksFile): { targets: Target[], untracked: str
   return { targets, untracked }
 }
 
-async function main(): Promise<void> {
-  const { values } = parseArgs({ args: process.argv.slice(2), options: { 'tasks': { type: 'string' }, 'repo': { type: 'string' }, 'logs': { type: 'string' }, 'ledger-only': { type: 'boolean' } } })
+async function cleanup(argv: string[], bus: LadderBus): Promise<void> {
+  const { values } = parseArgs({ args: argv, options: { 'tasks': { type: 'string' }, 'repo': { type: 'string' }, 'logs': { type: 'string' }, 'ledger-only': { type: 'boolean' } } })
   const handoffDir = defaultHandoffDir()
   const tasksData = values.tasks === undefined ? undefined : readTasksFile(values.tasks)
   const repoRoot = tasksData?.repo ?? toplevel()
   const checkout = mainCheckout(repoRoot)
   const ledger = path.join(checkout, LEDGER_FILE)
   const stepCache = path.join(checkout, STEP_CACHE_FILE)
-  const { targets, untracked } = tasksData === undefined ? handoffTargets(handoffDir, repoRoot) : tasksTargets(tasksData)
+  const { targets, untracked } = tasksData === undefined ? handoffTargets(handoffDir, repoRoot, bus) : tasksTargets(tasksData, bus.journal)
   if (values['ledger-only'] === true) {
     for (const task of targets)
       console.log(`${PREFIX}${carryLedgerOnly(task, ledger, stepCache)}`)
@@ -389,6 +389,7 @@ async function main(): Promise<void> {
     logsDir: values.logs ?? DEFAULT_LOGS_DIR,
     ledger,
     stepCache,
+    bus,
   }
   for (const task of targets)
     console.log(`${PREFIX}${await releaseKilled(task, ctx) ?? await cleanupMerged(task, ctx)}`)
@@ -396,9 +397,9 @@ async function main(): Promise<void> {
     console.log(`${PREFIX}${line}`)
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+export async function runCleanup(argv: string[], bus: LadderBus): Promise<void> {
   try {
-    await main()
+    await cleanup(argv, bus)
   }
   catch (error) {
     console.error(`${PREFIX}${firstLine(error)}`)
