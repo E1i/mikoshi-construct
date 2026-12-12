@@ -10,22 +10,22 @@ import type { TreeOrigin } from '../../ports/worktree.js'
 import type { VerdictWord } from './record-verdict.js'
 import type { ReviewPlan } from './review-depth.js'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
-import { BOARD_ALARM, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
+import { BOARD_ALARM, SESSION_STALLED } from '../../core/events.js'
 import { RENEW_MS, renewLease, StaleLease } from '../../core/lease.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { busWriteAt, ChildLog } from '../../core/node.js'
-import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { processGit, syncThroughPort } from '../../ports/git.js'
 import { failureOf, prepareTree } from '../../ports/prepare-tree.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
 import { reviewModelOf, sessionSpawner, streamReading, withoutCard } from '../../ports/session.js'
 import { FREE_TREE_CAPACITY, FREE_TREES, gitIn, parkTree, takeFreeTree } from '../../ports/worktree.js'
 import { isAlive, joinReviewTree, leaveReviewTree, WORKER_LIMIT_VARIABLE } from '../../quality/lock.js'
+import { beatingWhileGrowing, reviewSessionBeganBeat, reviewSessionEndedBeat, reviewSessionGauges } from './review-beats.js'
 
 export interface TreeState {
   head: string
@@ -430,34 +430,8 @@ export function reviewSession(repo: string, dir: string, session: string, lease:
   }
 }
 
-function sizeOf(file: string): number {
-  return existsSync(file) ? statSync(file).size : 0
-}
-
 export function missedBeatLine(session: string, error: unknown): string {
   return `${PREFIX}the heartbeat of review session ${session} was not recorded, the review goes on: ${error instanceof Error ? error.message : String(error)}`
-}
-
-async function beatingWhileGrowing<T>(run: Promise<T>, transcript: string, beat: () => void, beatMs: number, missed: (error: unknown) => void): Promise<T> {
-  let seen = 0
-  const ticker = setInterval(() => {
-    try {
-      const size = sizeOf(transcript)
-      const grew = size > seen
-      seen = size
-      if (grew)
-        beat()
-    }
-    catch (error) {
-      missed(error)
-    }
-  }, beatMs)
-  try {
-    return await run
-  }
-  finally {
-    clearInterval(ticker)
-  }
 }
 
 export type PrBodyOf = (pr: number) => string | null
@@ -483,22 +457,22 @@ export interface ReviewStart {
   children?: ChildLog
   atCeiling?: (lease: Lease, session: string) => void
   began?: (lease: Lease, session: string) => void
+  ended?: (lease: Lease, session: string) => void
   ceilingMs?: number
 }
 
 export const REVIEW_AT_CEILING = 'review-at-ceiling'
-export const REVIEW_SESSION_BEGAN = 'review-session-began'
 
 export function missedBeganLine(session: string, error: unknown): string {
   return `${PREFIX}the start of review session ${session} was not recorded on its lease, the review goes on: ${error instanceof Error ? error.message : String(error)}`
 }
 
 export function recordReviewSessionBegan(db: DatabaseSync, ts: string, lease: Lease, session: string, gauges: ReportedGauges): boolean {
-  return appendEvent(db, { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...reportedGauges(gauges) }, legacy: false })
+  return appendEvent(db, reviewSessionBeganBeat(ts, lease, session, gauges))
 }
 
-export function reviewSessionGauges(client: Pick<ClientAdapter, 'readBudget'> | null, cwd: string, session: string): ReportedGauges {
-  return client === null ? { ...UNREAD_GAUGES } : readGauges(() => client.readBudget({ session, cwd, stdoutPath: null }))
+export function recordReviewSessionEnded(db: DatabaseSync, ts: string, lease: Lease, session: string, gauges: ReportedGauges): boolean {
+  return appendEvent(db, reviewSessionEndedBeat(ts, lease, session, gauges))
 }
 
 function announceBegan(start: ReviewStart, lease: Lease, session: string): void {
@@ -697,6 +671,9 @@ export function realReviewStart(busPath: string = defaultBusPath(), client: Pick
   return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => busWriteAt(busPath)(db => raiseCeilingAlarm(db, new Date().toISOString(), lease, session)), began: (lease, session) => {
     const gauges = reviewSessionGauges(client, process.cwd(), session)
     busWriteAt(busPath)(db => recordReviewSessionBegan(db, new Date().toISOString(), lease, session, gauges))
+  }, ended: (lease, session) => {
+    const gauges = reviewSessionGauges(client, process.cwd(), session)
+    busWriteAt(busPath)(db => recordReviewSessionEnded(db, new Date().toISOString(), lease, session, gauges))
   } }
 }
 
@@ -745,7 +722,7 @@ function reviewerOfTree(client: ClientAdapter, trees: ReviewTrees, spawn: (param
       if (before.status.length > 0)
         throw new Error(`the review tree ${tree} is not clean before the review: ${before.status.join('; ')}`)
       announceBegan(start, lease, session)
-      const review = await beatingWhileGrowing(verdictOfTheSession(underTheBudget, verdictPath, session, start.verdictPollMs ?? VERDICT_POLL_MS), params.stdoutPath, () => pulse(lease, session), beatMs, error => console.error(missedBeatLine(session, error)))
+      const review = await beatingWhileGrowing(verdictOfTheSession(underTheBudget, verdictPath, session, start.verdictPollMs ?? VERDICT_POLL_MS), params.stdoutPath, () => pulse(lease, session), beatMs, error => console.error(missedBeatLine(session, error)), () => start.ended?.(lease, session))
       const after = trees.state(tree)
       const mutated = mutatedPaths(before, after)
       const reading = streamReading(client, params.stdoutPath)
