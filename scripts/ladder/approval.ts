@@ -1,4 +1,5 @@
 import type { Card } from '../../src/card/grammar.js'
+import type { GhostJournal } from '../core/journal.js'
 import type { Expect } from './expect.js'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -124,8 +125,8 @@ export function approverOf(content: string): string | undefined {
   return approver === undefined || approver === '' ? undefined : approver
 }
 
-export function journalEvents(journalPath: string): JournalEvent[] {
-  return journalText(journalPath).split('\n').flatMap((text) => {
+export function journalEvents(journalPath: string, journal: GhostJournal): JournalEvent[] {
+  return journalText(journalPath, journal).split('\n').flatMap((text) => {
     try {
       const event = JSON.parse(text) as unknown
       return event !== null && typeof event === 'object' && !Array.isArray(event) ? [event as Record<string, unknown>] : []

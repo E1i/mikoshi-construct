@@ -1,6 +1,6 @@
-import type { BusEvent } from '../core/db.js'
-import type { JournalEntry, RangeDiffOutcome } from '../core/journal.js'
+import type { JournalEntry, LadderBus, RangeDiffOutcome } from '../core/journal.js'
 import type { StartedTree, Task } from '../core/tasks.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { SpawnSessionParams } from '../ports/session.js'
 import type { StepExpect } from './expect-sample.js'
@@ -10,18 +10,15 @@ import type { RunMark, RunSource } from './ledger.js'
 import type { MatrixLookup } from './matrix.js'
 import type { Sketch } from './sketch.js'
 import { spawn } from 'node:child_process'
-import { closeSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { appendEvent, defaultBusPath, openBus } from '../core/db.js'
+import { builtEntry } from '../core/built-entry.js'
 import { CARD_FELL } from '../core/events.js'
 import { recordGhostLine, taskLine } from '../core/journal.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { processGit } from '../ports/git.js'
 import { readResultFields } from '../ports/result.js'
 import { sessionEnv, spawnSession } from '../ports/session.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { writeAgreedText } from './agreed.js'
 import { tiedArgsSha256 } from './args-chain.js'
 import { runInstall } from './install.js'
@@ -89,25 +86,21 @@ export function cardFellEvent(card: number, kind: FallKind, ts: string, session:
   return { ts, type: CARD_FELL, actor: `${FALL_ACTOR_PREFIX}${session}`, cardId: card, pr: null, head: null, dedupeKey: `${CARD_FELL}:${card}:${kind}:${ts}`, payload: { kind }, legacy: false }
 }
 
-function writeCardFell(event: BusEvent): void {
+function writeCardFell(bus: LadderBus, event: BusEvent): void {
   try {
-    const db = openBus(defaultBusPath())
-    try {
-      appendEvent(db, event)
-    }
-    finally {
-      db.close()
-    }
+    bus.journal.append(event)
   }
   catch (error) {
-    console.error(`${CARD_FELL} for #${event.cardId} could not be written to the bus ${defaultBusPath()}: ${errorMessage(error)}`)
+    console.error(`${CARD_FELL} for #${event.cardId} could not be written to the bus ${bus.busPath}: ${errorMessage(error)}`)
   }
 }
 
-export function recordFall(card: number, kind: FallKind, session: string): void {
-  const ts = new Date().toISOString()
-  recordGhostLine('ladder', fallEvent(card, kind, ts))
-  writeCardFell(cardFellEvent(card, kind, ts, session))
+export function fallRecorder(bus: LadderBus): LadderFallRecorder {
+  return (card, kind, session) => {
+    const ts = new Date().toISOString()
+    recordGhostLine(bus.journal, 'ladder', fallEvent(card, kind, ts))
+    writeCardFell(bus, cardFellEvent(card, kind, ts, session))
+  }
 }
 
 export function errorMessage(error: unknown): string {
@@ -162,20 +155,20 @@ function noSessionJournalEntry(task: PreparedTask, baseSha: string, matrixRow: M
   }
 }
 
-async function closeOut(ctx: TaskContext, task: PreparedTask, start: string, outcome: string, journalEntry: JournalEntry): Promise<void> {
+async function closeOut(bus: LadderBus, task: PreparedTask, start: string, outcome: string, journalEntry: JournalEntry): Promise<void> {
   const headSha = git(task.worktree, ['rev-parse', 'HEAD'])
   const end = rowTimestamp()
-  recordGhostLine('ladder', taskLine(journalEntry))
-  writeGhostRow(defaultBusPath(), task.card.id, task.id, freeRow({ id: task.id, worktree: task.worktree, headSha, start, end, outcome }), `${FALL_ACTOR_PREFIX}${task.sessionId}`)
+  recordGhostLine(bus.journal, 'ladder', taskLine(journalEntry))
+  writeGhostRow(bus.journal, task.card.id, task.id, freeRow({ id: task.id, worktree: task.worktree, headSha, start, end, outcome }), `${FALL_ACTOR_PREFIX}${task.sessionId}`)
 }
 
-async function launchTask(client: ClientAdapter, ctx: TaskContext, task: PreparedTask): Promise<TaskOutcome> {
+async function launchTask(client: ClientAdapter, bus: LadderBus, ctx: TaskContext, task: PreparedTask): Promise<TaskOutcome> {
   const start = rowTimestamp()
 
   prepareTree(ctx, task)
   writeAgreedText(task.worktree, task.approvedText)
 
-  writeGhostRow(defaultBusPath(), task.card.id, task.id, writingRow({
+  writeGhostRow(bus.journal, task.card.id, task.id, writingRow({
     id: task.id,
     worktree: task.worktree,
     baseSha: ctx.baseSha,
@@ -185,7 +178,7 @@ async function launchTask(client: ClientAdapter, ctx: TaskContext, task: Prepare
     sessionId: task.sessionId,
   }), `${FALL_ACTOR_PREFIX}${task.sessionId}`)
 
-  const runs = runSourceOf(task.worktree, task.card.id, sessionEnv(client, process.env, task.card.id))
+  const runs = runSourceOf(task.worktree, task.card.id, bus.runs, sessionEnv(client, process.env, task.card.id))
   const runsMark = ladderRunMark(runs)
   const installLogPath = path.join(ctx.out, `ghost-${task.id}.install.log`)
   const matrixRow = lookupMatrixRow(ctx.matrixPath, task.id)
@@ -196,23 +189,23 @@ async function launchTask(client: ClientAdapter, ctx: TaskContext, task: Prepare
   }
   catch (error) {
     const message = errorMessage(error)
-    await closeOut(ctx, task, start, installUnspawnableOutcome(message, installLogPath), noSessionJournalEntry(task, ctx.baseSha, matrixRow, null))
+    await closeOut(bus, task, start, installUnspawnableOutcome(message, installLogPath), noSessionJournalEntry(task, ctx.baseSha, matrixRow, null))
     return { id: task.id, line: `install failed: ${message}`, ok: false }
   }
 
   if (installCode !== 0) {
-    await closeOut(ctx, task, start, installFailedOutcome(installCode, installLogPath), noSessionJournalEntry(task, ctx.baseSha, matrixRow, installCode))
+    await closeOut(bus, task, start, installFailedOutcome(installCode, installLogPath), noSessionJournalEntry(task, ctx.baseSha, matrixRow, installCode))
     return { id: task.id, line: `install failed: exit ${installCode}`, ok: false }
   }
 
   if (task.rangeDiff === 'regenerated') {
     const failures = regeneratedCheckFailures(task.worktree, task.regenerated)
     if (failures.length > 0) {
-      await closeOut(ctx, task, start, regeneratedCheckFailedOutcome(failures), noSessionJournalEntry(task, ctx.baseSha, matrixRow, installCode))
+      await closeOut(bus, task, start, regeneratedCheckFailedOutcome(failures), noSessionJournalEntry(task, ctx.baseSha, matrixRow, installCode))
       return { id: task.id, line: 'regenerated check failed', ok: false }
     }
     stageSketch(ctx, task)
-    recordGhostLine('ladder', approvalCarryEvent(task.id, task.approvedSketch, sketchSha(task), task.regenerated, new Date()))
+    recordGhostLine(bus.journal, 'ladder', approvalCarryEvent(task.id, task.approvedSketch, sketchSha(task), task.regenerated, new Date()))
   }
 
   let code: number
@@ -221,13 +214,13 @@ async function launchTask(client: ClientAdapter, ctx: TaskContext, task: Prepare
   }
   catch (error) {
     const message = errorMessage(error)
-    await closeOut(ctx, task, start, sessionUnspawnableOutcome(message), noSessionJournalEntry(task, ctx.baseSha, matrixRow, installCode))
+    await closeOut(bus, task, start, sessionUnspawnableOutcome(message), noSessionJournalEntry(task, ctx.baseSha, matrixRow, installCode))
     return { id: task.id, line: `session failed: ${message}`, ok: false }
   }
 
   return endLadderSession(client, ctx, task, { code, installCode, matrixRow, runs, runsMark }, {
-    close: (outcome, entry) => closeOut(ctx, task, start, outcome, entry),
-    recordFall,
+    close: (outcome, entry) => closeOut(bus, task, start, outcome, entry),
+    recordFall: fallRecorder(bus),
   })
 }
 
@@ -298,7 +291,7 @@ export interface SupervisorPayload {
   tasks: PreparedTask[]
 }
 
-export const SUPERVISE_PATH = fileURLToPath(import.meta.url)
+export const SUPERVISE_PATH = builtEntry(new URL('./supervise-entry.ts', import.meta.url), import.meta.url).file
 
 export function resultPathOf(payloadPath: string): string {
   return `${payloadPath.replace(/\.json$/, '')}.result.json`
@@ -323,20 +316,19 @@ export function spawnSupervisor(payloadPath: string, logPath: string): Promise<n
   })
 }
 
-async function supervise(client: ClientAdapter, payloadPath: string): Promise<boolean> {
+async function supervise(client: ClientAdapter, bus: LadderBus, payloadPath: string): Promise<boolean> {
   const { ctx, tasks } = JSON.parse(readFileSync(payloadPath, 'utf8')) as SupervisorPayload
-  const outcomes = await Promise.all(tasks.map(task => launchTask(client, ctx, task)))
+  const outcomes = await Promise.all(tasks.map(task => launchTask(client, bus, ctx, task)))
   writeFileSync(resultPathOf(payloadPath), `${JSON.stringify(outcomes)}\n`)
   return outcomes.every(outcome => outcome.ok)
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === SUPERVISE_PATH) {
-  const [payloadPath] = process.argv.slice(2)
+export async function runSupervisor(argv: string[], client: ClientAdapter, bus: LadderBus): Promise<void> {
+  const [payloadPath] = argv
   if (payloadPath === undefined) {
-    console.error('usage: supervise.ts <payload.json>')
+    console.error('usage: supervise-entry.ts <payload.json>')
     process.exitCode = 1
+    return
   }
-  else {
-    process.exitCode = await supervise(claudeAdapterWith({ shiftSettings, settingsFlag }), payloadPath) ? 0 : 1
-  }
+  process.exitCode = await supervise(client, bus, payloadPath) ? 0 : 1
 }

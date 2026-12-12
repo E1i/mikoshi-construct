@@ -69,7 +69,7 @@ describe('the brief chain', () => {
 
     const script = spawned[0]!.args[1]!
     const claude = script.indexOf('env claude')
-    const finish = script.indexOf('brief-finish-cli.ts')
+    const finish = script.indexOf('brief-finish-entry.ts')
     const hash = script.indexOf(`'ghosts:hash'`)
     expect(claude).toBeGreaterThanOrEqual(0)
     expect(finish).toBeGreaterThan(claude)
@@ -89,7 +89,7 @@ describe('the ladder starter chains', () => {
     expect(run.cwd).toBe('/trees/cut')
     expect(run.args.slice(2)).toEqual(['shift', '-p', '--session-id', 'sess-1'])
     const script = run.args[1]!
-    expect(script).toBe(`env claude --permission-mode dontAsk "$@" && pnpm --dir '/repo' --silent exec tsx 'scripts/ladder/brief-finish-cli.ts' '${CARD}' '/trees/cut' '/handoff/brief.md' && pnpm --dir '/repo' --silent 'ghosts:hash' '/handoff/brief.md' '--by' 'morse' '--card' '${CARD}' && printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
+    expect(script).toBe(`env claude --permission-mode dontAsk "$@" && pnpm --dir '/repo' --silent exec tsx 'scripts/ladder/brief-finish-entry.ts' '${CARD}' '/trees/cut' '/handoff/brief.md' && pnpm --dir '/repo' --silent 'ghosts:hash' '/handoff/brief.md' '--by' 'morse' '--card' '${CARD}' && printf 'yes\\n' | pnpm --dir '/repo' --silent 'ghosts:launch' '--tasks' '/handoff/tasks.json'`)
     expect(run.input).toContain('body of the brief step')
     expect(start).toMatchObject({ card: { input: { prompt: run.input } } })
   })
