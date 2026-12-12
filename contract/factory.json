@@ -4788,6 +4788,7 @@
           "scripts/supervisor/generation-handover.ts",
           "scripts/supervisor/liveness-judge.ts",
           "scripts/supervisor/package-generation.ts",
+          "scripts/supervisor/process-groups.ts",
           "scripts/supervisor/recorded-worker.ts",
           "scripts/supervisor/reducer-loop.ts",
           "scripts/supervisor/release-waits.ts",
@@ -4795,7 +4796,8 @@
           "scripts/supervisor/shard-term.ts",
           "scripts/supervisor/signal-sent.ts",
           "scripts/supervisor/stalled-sessions.ts",
-          "scripts/supervisor/wait-lifts.ts"
+          "scripts/supervisor/wait-lifts.ts",
+          "scripts/supervisor/worker-keeper.ts"
         ],
         "may_use": [
           "layout",
@@ -6032,6 +6034,7 @@
             "scripts/supervisor/generation-handover.ts",
             "scripts/supervisor/liveness-judge.ts",
             "scripts/supervisor/package-generation.ts",
+            "scripts/supervisor/process-groups.ts",
             "scripts/supervisor/recorded-worker.ts",
             "scripts/supervisor/reducer-loop.ts",
             "scripts/supervisor/release-waits.ts",
@@ -6040,6 +6043,7 @@
             "scripts/supervisor/signal-sent.ts",
             "scripts/supervisor/stalled-sessions.ts",
             "scripts/supervisor/wait-lifts.ts",
+            "scripts/supervisor/worker-keeper.ts",
             "scripts/supervisor/**"
           ],
           "id": "session",
@@ -6077,6 +6081,7 @@
             "scripts/supervisor/generation-handover.ts",
             "scripts/supervisor/liveness-judge.ts",
             "scripts/supervisor/package-generation.ts",
+            "scripts/supervisor/process-groups.ts",
             "scripts/supervisor/recorded-worker.ts",
             "scripts/supervisor/reducer-loop.ts",
             "scripts/supervisor/release-waits.ts",
@@ -6085,6 +6090,7 @@
             "scripts/supervisor/signal-sent.ts",
             "scripts/supervisor/stalled-sessions.ts",
             "scripts/supervisor/wait-lifts.ts",
+            "scripts/supervisor/worker-keeper.ts",
             "scripts/supervisor/**"
           ]
         },
