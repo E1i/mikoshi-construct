@@ -5289,6 +5289,15 @@
           "owns": [
             "scripts/core/events.ts"
           ]
+        },
+        {
+          "contract": [
+            "scripts/core/entry-line.ts"
+          ],
+          "id": "entry-line",
+          "owns": [
+            "scripts/core/entry-line.ts"
+          ]
         }
       ],
       "intake": [
