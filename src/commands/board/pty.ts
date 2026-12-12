@@ -5,12 +5,13 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { KEPT_BOARD_VARIABLE } from './opener.js'
-import { SHELL_EXIT_CODE } from './server.js'
+import { SHELL_EXIT_CODE, SHELL_TAKEN_CODE } from './server.js'
 
 export const NODE_PTY = 'node-pty'
 export const TERMINAL_NAME = 'xterm-256color'
 export const FIRST_SIZE = { cols: 120, rows: 32 }
 export const RESIZE_MARK = '\u0000resize:'
+export const CLOSE_MARK = '\u0000close'
 const POSIX_FALLBACK = '/bin/sh'
 
 export function shellEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -218,10 +219,7 @@ export class OwnerShells implements ShellPort {
       shell.socket?.send(data)
     })
     this.unattached.set(id, this.schedule(() => this.forget(id), ATTACH_WINDOW_MS))
-    opened.onExit(() => {
-      shell.socket?.close(SHELL_EXIT_CODE)
-      this.drop(id)
-    })
+    opened.onExit(() => this.end(id))
     return where.kept ? { status: 'opened', id, kept: true } : { status: 'opened', id }
   }
 
@@ -237,9 +235,9 @@ export class OwnerShells implements ShellPort {
     this.unattached.delete(id)
     const former = shell.socket
     shell.socket = socket
-    former?.close()
+    former?.close(SHELL_TAKEN_CODE)
     shell.recent.replay().forEach(data => socket.send(data))
-    socket.on('message', data => this.input(shell.pty, String(data)))
+    socket.on('message', data => this.input(id, shell.pty, String(data)))
     socket.on('close', () => {
       if (shell.socket === socket)
         shell.socket = null
@@ -254,11 +252,24 @@ export class OwnerShells implements ShellPort {
     return shell?.pty
   }
 
+  private end(id: string): Pty | undefined {
+    const shell = this.shells.get(id)
+    if (shell === undefined)
+      return undefined
+    this.drop(id)
+    const socket = shell.socket
+    shell.socket = null
+    socket?.close(SHELL_EXIT_CODE)
+    return shell.pty
+  }
+
   private forget(id: string): void {
     this.drop(id)?.kill()
   }
 
-  private input(shell: Pty, message: string): void {
+  private input(id: string, shell: Pty, message: string): void {
+    if (message === CLOSE_MARK)
+      return this.end(id)?.kill()
     const size = resizeOf(message)
     if (size === null)
       return shell.write(message)

@@ -21,6 +21,7 @@ export const BOARD_FILE = 'board.html'
 export const XTERM_ROUTES = { script: '/xterm/xterm.js', style: '/xterm/xterm.css', fit: '/xterm/addon-fit.js' }
 export const ALIVE_MARK = '\u0000alive'
 export const SHELL_EXIT_CODE = 4000
+export const SHELL_TAKEN_CODE = 4001
 export const PING_EVERY_MS = 5_000
 export const ALIVE_PATH = '/alive'
 export const OWNER_PORT_FILE = 'board-terminal.port'

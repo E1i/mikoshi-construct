@@ -2,9 +2,10 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { ALIVE_MARK, SHELL_EXIT_CODE, SHELL_PATH, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
+import { CLOSE_MARK } from '../../../src/commands/board/pty.js'
+import { ALIVE_MARK, SHELL_EXIT_CODE, SHELL_PATH, SHELL_TAKEN_CODE, TERMINAL_PROTOCOL, TOKEN_PARAMETER, XTERM_ROUTES } from '../../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../../src/ui/lore.js'
-import { ALIVE_PREFIX, EXIT_CLOSE_CODE, LINK_SILENCE_MS, mikoPanel, mikoTerminal, REASON_MARK, RECONNECT_DELAYS_MS, RESIZE_PREFIX, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, TERMINAL_SHELLS_KEY, TERMINAL_TOKEN_KEY, TERMINAL_TREE, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
+import { ALIVE_PREFIX, CLOSE_PREFIX, EXIT_CLOSE_CODE, LINK_SILENCE_MS, mikoPanel, mikoTerminal, REASON_MARK, RECONNECT_DELAYS_MS, RESIZE_PREFIX, TAKEN_CLOSE_CODE, TERMINAL_CLOSE, TERMINAL_ID, TERMINAL_NAMES, TERMINAL_SCRIPT, TERMINAL_SHELLS_KEY, TERMINAL_TOKEN_KEY, TERMINAL_TREE, terminalBlock, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
 import { constructCommand } from '../../core/owner-commands.js'
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
@@ -193,11 +194,11 @@ class FakeFitAddon {
 
 type PageLocation = typeof SERVED
 
-function board(location: PageLocation, status: number) {
+function board(location: PageLocation, status: number, stored: Map<string, string> | null = null) {
   const listeners = new Map<string, { listener: Listener, capture: boolean }[]>()
   const head = new Element('head')
   const { link } = PLAIN_LORE.boardTerminal
-  const block = new Element('div', { terminal: '', folder: FOLDER, needsPty: NEEDS_PTY, unreachable: PLAIN_LORE.boardTerminal.unreachable(START), shellFailed: PLAIN_LORE.boardTerminal.shellFailed(REASON_MARK), xtermMissing: PLAIN_LORE.boardTerminal.xtermMissing, offline: OFFLINE, linkLive: link.live, linkReconnecting: link.reconnecting, linkLost: link.lost(REASON_MARK), linkUnanswered: link.unanswered })
+  const block = new Element('div', { terminal: '', folder: FOLDER, needsPty: NEEDS_PTY, unreachable: PLAIN_LORE.boardTerminal.unreachable(START), shellFailed: PLAIN_LORE.boardTerminal.shellFailed(REASON_MARK), xtermMissing: PLAIN_LORE.boardTerminal.xtermMissing, offline: OFFLINE, linkLive: link.live, linkReconnecting: link.reconnecting, linkLost: link.lost(REASON_MARK), linkUnanswered: link.unanswered, linkTaken: link.taken, closeTitle: PLAIN_LORE.boardTerminal.closeTab })
   const fold = new Element('details', { tree: TERMINAL_TREE, terminalFold: '' })
   fold.setAttribute('data-terminal-fold', '')
   fold.append(block)
@@ -234,6 +235,7 @@ function board(location: PageLocation, status: number) {
     }
   }
   const timers: { run: () => void, ms: number, cancelled: boolean }[] = []
+  const mutated: (() => void)[] = []
   const setTimeout = (run: () => void, ms: number) => timers.push({ run, ms, cancelled: false })
   const clearTimeout = (handle: number) => {
     if (timers[handle - 1])
@@ -252,7 +254,7 @@ function board(location: PageLocation, status: number) {
     body: { dataset: { written: '2026-12-07T12:00:00.000Z', tickMs: '' } },
     getElementById: () => new Element('dialog'),
     querySelector: () => null,
-    querySelectorAll: () => [],
+    querySelectorAll: () => stored !== null && !block.hasAttribute('data-terminal-served') ? [block] : [],
     createElement: (tag: string) => new Element(tag),
     addEventListener: (type: string, listener: Listener, capture = false) => listeners.set(type, [...listeners.get(type) ?? [], { listener, capture }]),
   }
@@ -266,6 +268,14 @@ function board(location: PageLocation, status: number) {
     BOARD_NAMES: names,
     document,
     localStorage: { getItem: () => null, setItem: () => {} },
+    MutationObserver: class {
+      constructor(callback: () => void) {
+        mutated.push(callback)
+      }
+
+      observe(): void {}
+    },
+    ...(stored === null ? {} : { sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) } }),
     location: shown,
     history,
     URLSearchParams,
@@ -319,7 +329,7 @@ function board(location: PageLocation, status: number) {
     dispatch('toggle', { target: fold })
   }
   const screens = () => main.children[2]!.children
-  return { click, add, block, tabs, why, fetched, sockets, scripts, loaded, head, written, bubbled, shown, terminals, observers, elapse, toggle, screens, timers }
+  return { click, add, block, tabs, why, fetched, sockets, scripts, loaded, head, written, bubbled, shown, terminals, observers, elapse, toggle, screens, timers, mutated }
 }
 
 describe('the Miko block draws the terminal as the mockup does', () => {
@@ -367,6 +377,8 @@ describe('the page loads no xterm script until a shell is opened', () => {
     expect(JSON.parse(`"${RESIZE_PREFIX}"`)).toBe('\u0000resize:')
     expect(JSON.parse(`"${ALIVE_PREFIX}"`)).toBe(ALIVE_MARK)
     expect(EXIT_CLOSE_CODE).toBe(SHELL_EXIT_CODE)
+    expect(TAKEN_CLOSE_CODE).toBe(SHELL_TAKEN_CODE)
+    expect(JSON.parse(`"${CLOSE_PREFIX}"`)).toBe(CLOSE_MARK)
   })
 
   it('names the same-origin shell, its subprotocol and the token parameter of the terminal server, and the xterm routes it serves', () => {
@@ -519,5 +531,53 @@ describe('a terminal tab survives a dropped socket', () => {
     page.sockets.at(-1)!.onopen!()
     expect(label!.attributes.get('data-terminal-link')).toBe('live')
     expect(page.sockets.at(-1)!.url).toBe('ws://127.0.0.1:4100/shell/shell-1')
+  })
+})
+
+describe('one shell is held by one page, and its tab can end it', () => {
+  it('a page whose shell another page took shows it lost with that reason and does not take it back on its own', async () => {
+    const page = await live()
+    const [label] = page.tabs.children
+    page.sockets[0]!.onclose!({ code: SHELL_TAKEN_CODE, reason: '' })
+    expect(label!.attributes.get('data-terminal-link')).toBe('lost')
+    expect(label!.title).toBe(PLAIN_LORE.boardTerminal.link.lost(PLAIN_LORE.boardTerminal.link.taken))
+    expect(page.timers.filter(timer => !timer.cancelled)).toEqual([])
+    expect(page.sockets).toHaveLength(1)
+  })
+
+  it('reattaches each remembered shell once, however often the block is livened before xterm loads', async () => {
+    const stored = new Map([[TERMINAL_SHELLS_KEY, JSON.stringify(['shell-1'])]])
+    const page = board(SERVED, SHELL_OPENED, stored)
+    expect(page.block.hasAttribute('data-terminal-served')).toBe(true)
+    page.block.removeAttribute('data-terminal-served')
+    page.mutated.forEach(liven => liven())
+    expect(page.block.hasAttribute('data-terminal-served')).toBe(true)
+    await page.loaded()
+    expect(page.tabs.children.filter(child => child.className === 'tab').map(child => child.textContent)).toEqual([FOLDER])
+    expect(page.sockets.map(socket => socket.url)).toEqual(['ws://127.0.0.1:4100/shell/shell-1'])
+  })
+
+  it('the close mark on a live tab asks the server to end its shell, and the exit close drops the tab', async () => {
+    const page = await live()
+    const [label] = page.tabs.children
+    const [shut] = label!.children
+    expect([shut!.textContent, shut!.title]).toEqual([TERMINAL_CLOSE, PLAIN_LORE.boardTerminal.closeTab])
+    await page.click(shut!)
+    expect(page.sockets[0]!.sent.at(-1)).toBe(CLOSE_MARK)
+    expect(page.tabs.children.map(child => child.textContent)).toEqual([FOLDER, ''])
+    page.sockets[0]!.onclose!({ code: SHELL_EXIT_CODE, reason: '' })
+    expect(page.tabs.children.map(child => child.textContent)).toEqual([''])
+  })
+
+  it('the close mark on a tab that is not live drops it at once and ends its shell through a socket of its own', async () => {
+    const page = await live()
+    const [label] = page.tabs.children
+    page.sockets[0]!.onclose!(DROPPED)
+    await page.click(label!.children[0]!)
+    expect(page.tabs.children.map(child => child.textContent)).toEqual([''])
+    expect(page.elapse(RECONNECT_DELAYS_MS[0]!)).toBe(1)
+    expect(page.sockets).toHaveLength(2)
+    page.sockets[1]!.onopen!()
+    expect(page.sockets[1]!.sent).toEqual([CLOSE_MARK])
   })
 })

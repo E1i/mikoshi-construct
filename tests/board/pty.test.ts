@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
-import { ATTACH_WINDOW_MS, FIRST_SIZE, loadNodePty, NODE_PTY, nodePtyLoader, OwnerShells, RECENT_SCREEN_CHARS, RecentScreen, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
-import { SHELL_EXIT_CODE } from '../../src/commands/board/server.js'
+import { ATTACH_WINDOW_MS, CLOSE_MARK, FIRST_SIZE, loadNodePty, NODE_PTY, nodePtyLoader, OwnerShells, RECENT_SCREEN_CHARS, RecentScreen, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
+import { SHELL_EXIT_CODE, SHELL_TAKEN_CODE } from '../../src/commands/board/server.js'
 import { PLAIN_LORE } from '../../src/ui/lore.js'
 
 const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
@@ -276,10 +276,24 @@ describe('a socket attached to an opened shell carries its bytes both ways', () 
     const again = new FakeSocket()
     shells.attach(SHELL_ID, again)
     expect(socket.closed).toBe(true)
+    expect(socket.code).toBe(SHELL_TAKEN_CODE)
     socket.fire('close')
     pty.emit('$ ')
     expect(again.sent).toEqual(['$ '])
     expect(socket.sent).toEqual([])
+  })
+
+  it('ends the shell when its tab is closed: kills the pty, closes the socket with the exit code and forgets the id', async () => {
+    const { shells, socket, pty } = await attached()
+    socket.fire('message', CLOSE_MARK)
+    expect(pty.killed).toBe(true)
+    expect(pty.written).toEqual([])
+    expect(socket.code).toBe(SHELL_EXIT_CODE)
+    expect(shells.opened(SHELL_ID)).toBe(false)
+    pty.exit()
+    const late = new FakeSocket()
+    shells.attach(SHELL_ID, late)
+    expect(late.closed).toBe(true)
   })
 
   it('keeps only a bounded recent screen for the replay', () => {
