@@ -5,7 +5,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { build } from 'tsup'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_DB_VARIABLE } from '../scripts/core/db.js'
+import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { productBuild } from '../tsup.config.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')

@@ -358,6 +358,7 @@
     "docs/public/favicon.svg"
   ],
   "events": [
+    "scripts/core/entry-line.ts",
     "scripts/core/events.ts",
     "scripts/core/stored-event.ts"
   ],
@@ -825,6 +826,7 @@
     "scripts/tests/contract/bus-cut/witnesses-to-card.test.ts",
     "scripts/tests/contract/bus-edges/backfill-source-off-identifiers.test.ts",
     "scripts/tests/contract/bus-edges/bus-constants-leaf.test.ts",
+    "scripts/tests/contract/bus-edges/bus-fake-now-homes.test.ts",
     "scripts/tests/contract/bus-edges/card-partners-port-ladder.test.ts",
     "scripts/tests/contract/bus-edges/card-partners-port-nodes.test.ts",
     "scripts/tests/contract/bus-edges/card-partners-port-supervisor.test.ts",

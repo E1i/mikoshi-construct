@@ -1,4 +1,4 @@
-import type { Lease } from '../../core/lease.js'
+import type { BusLease } from '../../core/bus-contract.js'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -230,7 +230,7 @@ describe('the session carries the size of its card', () => {
         return L_LINE
       },
     })
-    const lease = { cardId: 7, leaseGen: 1, head: 'a'.repeat(40), pr: 3, queue: 'answer', taskKey: 'answer:7' } as unknown as Lease
+    const lease = { cardId: 7, leaseGen: 1, head: 'a'.repeat(40), pr: 3, queue: 'answer', taskKey: 'answer:7' } as unknown as BusLease<'answer'>
     const source = { kind: 'changes', findings: [], events: [], decisions: [] }
     await answerer({ card: { session: 'card-session', worktree: root, branch: 'feat/x', pr: 3 }, lease, source, widened: null } as unknown as Parameters<typeof answerer>[0])
     expect(seen[0]).toMatchObject({ [CARD_SIZE_VARIABLE]: 'L' })
