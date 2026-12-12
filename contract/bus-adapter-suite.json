@@ -17,6 +17,7 @@
   "scripts/tests/bus/restart-first-tick.test.ts",
   "scripts/tests/bus/run-unreadable-table.test.ts",
   "scripts/tests/bus/shadow-report.test.ts",
+  "scripts/tests/bus/slice-parent-at-admission.test.ts",
   "scripts/tests/bus/sqlite.test.ts",
   "scripts/tests/bus/watermark.test.ts",
   "scripts/tests/contract/bus-cut/lease-task-must-wait.test.ts",

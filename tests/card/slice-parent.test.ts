@@ -46,16 +46,6 @@ function parentsAdmitted(bus: BusFake): [number | null, unknown][] {
   return bus.all([CARD_ADMITTED]).map(row => [row.card_id, row.data?.parent ?? null])
 }
 
-function heldCardLines(bus: BusFake, except: number): { card: number, line: string }[] {
-  return [...bus.perCard({ types: [CARD_ADMITTED] })]
-    .filter(([card]) => card !== except)
-    .map(([card, admissions]) => ({ card, line: String(admissions.at(-1)!.data!.card) }))
-}
-
-function slice(id: number, line: string): CardEvent {
-  return { type: CARD_ADMITTED, cardId: id, ts: '2026-11-17T09:00:00.000Z', dedupeKey: `${CARD_ADMITTED}:${id}`, payload: { card: line } }
-}
-
 describe('the Shredder writes the parent on each slice it cuts', () => {
   it('cutting a card into two slices writes the parent number and k of n on both slices\' card.admitted', () => {
     const w = world(['scripts/core/queue.ts', 'scripts/core/inbox.ts'])
@@ -89,22 +79,6 @@ describe('the Shredder writes the parent on each slice it cuts', () => {
       { card: 91, line: '#91 twice-slice-1 [implement/runner/S/cheap/owner]' },
     ]
     expect(parentsFromCardLines([lines[1]!], lines)).toEqual({ cards: {}, unread: [91] })
-  })
-
-  it('a slice whose name and part a card the bus holds already carries is read two ways and gets no parent', () => {
-    const bus = new BusFake()
-    admit(bus, slice(90, '#90 twice-slice-1 [implement/runner/S/cheap/owner]'))
-    const own = { card: 91, line: '#91 twice-slice-1 [implement/runner/S/cheap/owner]' }
-    expect(parentsFromCardLines([own], [...heldCardLines(bus, own.card), own])).toEqual({ cards: {}, unread: [91] })
-  })
-
-  it('a slice the bus already holds is read against its siblings only, not against its own earlier line', () => {
-    const bus = new BusFake()
-    const line = (id: number, part: number): string => `#${id} again-slice-${part} [implement/runner/S/cheap/owner]`
-    admit(bus, slice(90, line(90, 1)))
-    admit(bus, slice(91, line(91, 2)))
-    const own = { card: 91, line: line(91, 2) }
-    expect(parentsFromCardLines([own], [...heldCardLines(bus, own.card), own]).cards).toEqual({ 91: { card: 90, part: 2, of: 2 } })
   })
 
   it('a card admitted whole carries no parent', () => {
