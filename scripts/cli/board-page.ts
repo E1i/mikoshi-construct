@@ -2,7 +2,6 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { WitnessField } from '../../src/card/witness-fields.js'
 import type { BusCard, BusFacts, BusMatrix, BusService, CardsAtStage, CardStage, OwnerWait } from '../../src/commands/board/bus.js'
 import type { CardMark, PlanProgress, ReleaseStage } from '../../src/commands/board/goal.js'
-import type { BoardPort } from '../../src/commands/board/index.js'
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
 import type { CheckCatalog } from '../ci/card-runs.js'
@@ -10,11 +9,11 @@ import type { EventType } from '../core/events.js'
 import type { LayerMap } from '../core/layer-map.js'
 import type { CardFields } from '../intake/card-contract.js'
 import type { WitnessRecordOnHead, WitnessTable } from '../intake/witness-fields-backfill.js'
-import type { currentDecisions } from '../policy/decisions/index.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
+import type { BoardDecisions, BoardPageBus, BoardSlice } from './board-page/bus-port.js'
 import type { ConfigReading } from './board-page/config-tree.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
-import type { CursorReads, DialogPart, Viewing } from './board-page/sections.js'
+import type { DialogPart, Viewing } from './board-page/sections.js'
 import type { AgentWords, EddiesLimits, EventSlices, Gauges, SessionView } from './board-page/session-card.js'
 import type { BoardWarning, SessionContext } from './board-warnings.js'
 import type { CardChain } from './card-chain.js'
@@ -99,37 +98,6 @@ export interface MachineLoad {
 
 export function machineLoad(): MachineLoad {
   return { load: os.loadavg()[0]!, cores: os.availableParallelism() }
-}
-
-export type BoardDecisions = Extract<ReturnType<typeof currentDecisions>, { stale: null }> | { stale: string }
-
-export interface BoardSlice {
-  id: number
-  ts: string | null
-  card: number | null
-  fields: Readonly<Record<string, unknown>>
-}
-
-export interface BoardSliceWhere {
-  card?: number
-  from?: number
-}
-
-export interface BoardBeats {
-  record: (ts: string) => boolean
-  close: () => void
-}
-
-export interface BoardPageBus {
-  board: BoardPort
-  withArchivedCards: (facts: BusFacts, db: DatabaseSync) => BusFacts
-  slices: (db: DatabaseSync, where: BoardSliceWhere, type: EventType, fields: readonly string[], take: 'all' | 'last') => BoardSlice[]
-  decisions: (db: DatabaseSync) => BoardDecisions
-  cursorReads: (db: DatabaseSync) => CursorReads
-  openReadOnly: (busPath: string) => DatabaseSync
-  openBeats: (busPath: string) => BoardBeats
-  staleTicks: number
-  version: number
 }
 
 export interface BoardPage {

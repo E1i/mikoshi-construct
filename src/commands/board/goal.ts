@@ -2,7 +2,6 @@ import type { CardReads } from '../../../scripts/core/card-reads.js'
 import type { PlanRow } from '../../../scripts/core/plan-readings.js'
 import type { Lore } from '../../ui/lore/index.js'
 import type { BusDb } from '../cost/bus.js'
-import type { BoardBusReads, OwnerWaitNeed } from './index.js'
 import { OPEN_PLAN, TERMINAL_LANES } from '../../../scripts/core/events.js'
 import { holdsPlans, plans, releases } from '../../../scripts/core/plan-readings.js'
 import { all as allPrs } from '../../../scripts/core/pr-readings.js'
@@ -25,8 +24,20 @@ export type ReleaseStage = typeof RELEASE_STAGES[number]
 export const DROPPED = 'dropped'
 export type CardMark = typeof DROPPED | ReleaseStage
 
+export type OwnerWaitNeed = 'decision' | 'merge' | 'command'
+
+export interface OpenTask {
+  card_id: number
+  queue: string
+}
+
+export interface GoalBusReads {
+  tasksInStates: (states: readonly string[]) => readonly OpenTask[]
+  stampsAmong: (ids: readonly number[]) => Map<number, string | null>
+}
+
 export interface CardPorts {
-  busReads: (db: BusDb) => BoardBusReads
+  busReads: (db: BusDb) => GoalBusReads
   cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>
 }
 
@@ -86,14 +97,14 @@ function markOf(row: CardRow): CardMark {
   return 'queued'
 }
 
-function queuesOfCards(bus: BoardBusReads): Map<number, string> {
+function queuesOfCards(bus: GoalBusReads): Map<number, string> {
   const queues = new Map<number, string>()
   for (const task of bus.tasksInStates(OPEN_TASK_STATES))
     queues.set(task.card_id, task.queue)
   return queues
 }
 
-function cardRows(db: BusDb, bus: BoardBusReads, reads: CardReads): CardRow[] {
+function cardRows(db: BusDb, bus: GoalBusReads, reads: CardReads): CardRow[] {
   const prs = new Map(allPrs(db).map(pr => [pr.pr, pr] as const))
   const queues = queuesOfCards(bus)
   const lanes = reads.lanesOfCards()
@@ -112,7 +123,7 @@ function cardRows(db: BusDb, bus: BoardBusReads, reads: CardReads): CardRow[] {
   }))
 }
 
-function cardReadings(db: BusDb, bus: BoardBusReads, reads: CardReads): Map<number, CardReading> {
+function cardReadings(db: BusDb, bus: GoalBusReads, reads: CardReads): Map<number, CardReading> {
   return new Map(cardRows(db, bus, reads).map(row => [row.id, { mark: markOf(row), at: row.at }] as const))
 }
 

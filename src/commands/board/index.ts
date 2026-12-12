@@ -8,7 +8,7 @@ import type { LivenessBus } from '../liveness.js'
 import type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
 import type { BoardBus, BusReader, BusReading, LastReducedRows } from './bus.js'
 import type { BoardGateRuns } from './gate-runs.js'
-import type { CardPorts } from './goal.js'
+import type { CardPorts, OwnerWaitNeed } from './goal.js'
 import type { BoardHeal } from './heal.js'
 import type { BrowserOpening } from './opener.js'
 import type { PrsReading } from './prs.js'
@@ -41,7 +41,7 @@ export type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
 export { PRS_FROM_STDIN } from './prs.js'
 export { STALE_HOURS }
 
-export type OwnerWaitNeed = 'decision' | 'merge' | 'command'
+export type { OwnerWaitNeed }
 
 export type EventKey = 'card_id' | 'pr' | `$.${string}`
 
@@ -191,6 +191,7 @@ export function rawSectionsAsked(flags: RawSectionFlags): boolean {
 type OnDb<Read> = Read extends (...args: infer Args) => infer Result ? (db: BusDb, ...args: Args) => Result : never
 
 export interface BoardReads extends CardPorts {
+  busReads: (db: BusDb) => BoardBusReads
   eitherJournal: EitherJournal
   events: OnDb<BoardBusReads['events']>
   latest: OnDb<BoardBusReads['latest']>

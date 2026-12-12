@@ -1,0 +1,37 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { BusFacts } from '../../../src/commands/board/bus.js'
+import type { BoardPort } from '../../../src/commands/board/index.js'
+import type { EventType } from '../../core/events.js'
+import type { currentDecisions } from '../../policy/decisions/index.js'
+import type { CursorReads } from './sections.js'
+
+export type BoardDecisions = Extract<ReturnType<typeof currentDecisions>, { stale: null }> | { stale: string }
+
+export interface BoardSlice {
+  id: number
+  ts: string | null
+  card: number | null
+  fields: Readonly<Record<string, unknown>>
+}
+
+export interface BoardSliceWhere {
+  card?: number
+  from?: number
+}
+
+export interface BoardBeats {
+  record: (ts: string) => boolean
+  close: () => void
+}
+
+export interface BoardPageBus {
+  board: BoardPort
+  withArchivedCards: (facts: BusFacts, db: DatabaseSync) => BusFacts
+  slices: (db: DatabaseSync, where: BoardSliceWhere, type: EventType, fields: readonly string[], take: 'all' | 'last') => BoardSlice[]
+  decisions: (db: DatabaseSync) => BoardDecisions
+  cursorReads: (db: DatabaseSync) => CursorReads
+  openReadOnly: (busPath: string) => DatabaseSync
+  openBeats: (busPath: string) => BoardBeats
+  staleTicks: number
+  version: number
+}
