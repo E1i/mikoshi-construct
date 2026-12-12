@@ -8,7 +8,7 @@ import { busJson, renderBoard } from '../../scripts/cli/board-page.js'
 import { CARD_ADMITTED, SLICE_PARENTS_BACKFILLED } from '../../scripts/core/events.js'
 import { busFacts } from '../../src/commands/board/index.js'
 import { screenLines, tallyLine } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-11-13T10:00:00.000Z')

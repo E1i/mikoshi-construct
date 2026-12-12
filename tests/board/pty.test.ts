@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
 import { ATTACH_WINDOW_MS, CLOSE_MARK, FIRST_SIZE, loadNodePty, NODE_PTY, nodePtyLoader, OwnerShells, RECENT_SCREEN_CHARS, RecentScreen, RESIZE_MARK, resizeOf, shellFor, TERMINAL_NAME, unrefTimeout } from '../../src/commands/board/pty.js'
 import { SHELL_EXIT_CODE, SHELL_TAKEN_CODE } from '../../src/commands/board/server.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const PTY_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/commands/board/pty.ts'), 'utf8')
 const FOLDER = '/work/vedeti-memorial'

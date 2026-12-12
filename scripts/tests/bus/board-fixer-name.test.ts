@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { printBoard } from '../../cli/board-page.js'
 

@@ -6,7 +6,7 @@ import { NO_HARNESS_READING } from '../src/commands/doctor/harness.js'
 import { DOCTOR_EXIT, doctorJson, printDoctor } from '../src/commands/doctor/index.js'
 import { CHAIN_STAGES } from '../src/model/path.js'
 import { createUi } from '../src/ui/console.js'
-import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { READS_AS_A_VERDICT } from './lore-vocabulary.js'
 

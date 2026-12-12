@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const LORE_DIR = path.join(ROOT, 'src/ui/lore')
-const LORE_ENTRY = path.join(ROOT, 'src/ui/lore.ts')
+const RETIRED_LORE = path.join(ROOT, 'src/ui/lore.ts')
 const RETIRED_EXPECT_LORE = path.join(ROOT, 'src/ui/expect-lore.ts')
 const LINE_FLOOR = 800
 
@@ -21,17 +21,10 @@ describe('the lore lives split under src/ui/lore/', () => {
     expect(files.filter(name => linesOf(path.join(LORE_DIR, name)).length > LINE_FLOOR)).toEqual([])
   })
 
-  it('src/ui/lore.ts is gone or a re-export of src/ui/lore/ within the line floor', () => {
-    if (!existsSync(LORE_ENTRY))
-      return
-    const lines = linesOf(LORE_ENTRY).filter(line => line.trim() !== '')
-
-    expect(lines.length).toBeLessThanOrEqual(LINE_FLOOR)
-    expect(lines.filter(line => !/^export (?:type )?\{[^}]*\} from '\.\/(?:lore\/|header-lore\.js)/.test(line))).toEqual([])
-  })
-
-  it('src/ui/expect-lore.ts moved under src/ui/lore/', () => {
+  it('src/ui/lore.ts and src/ui/expect-lore.ts are gone and src/ui/lore/index.ts is the entry', () => {
+    expect(existsSync(RETIRED_LORE)).toBe(false)
     expect(existsSync(RETIRED_EXPECT_LORE)).toBe(false)
+    expect(existsSync(path.join(LORE_DIR, 'index.ts'))).toBe(true)
     expect(existsSync(path.join(LORE_DIR, 'expect.ts'))).toBe(true)
   })
 

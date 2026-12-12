@@ -4847,7 +4847,7 @@
         "contract": [
           "src/ui/console.ts",
           "src/ui/limit-lore.ts",
-          "src/ui/lore.ts",
+          "src/ui/lore/index.ts",
           "src/ui/signal.ts",
           "src/ui/theme.ts"
         ],
@@ -6109,14 +6109,14 @@
           "contract": [
             "src/ui/header-lore.ts",
             "src/ui/limit-lore.ts",
-            "src/ui/lore.ts"
+            "src/ui/lore/index.ts"
           ],
           "id": "words",
           "owns": [
             "src/ui/header-lore.ts",
             "src/ui/limit-lore.ts",
-            "src/ui/lore.ts",
             "src/ui/lore/expect.ts",
+            "src/ui/lore/index.ts",
             "src/ui/lore/lore.ts",
             "src/ui/lore/plain.ts",
             "src/ui/lore/shared.ts",
@@ -7348,7 +7348,7 @@
           "MachineLimitKey": "type MachineLimitKey = keyof typeof MACHINE_LIMIT_FLAGS"
         }
       },
-      "src/ui/lore.ts": {
+      "src/ui/lore/index.ts": {
         "constants": [],
         "functions": {},
         "reexports": [

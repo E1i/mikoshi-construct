@@ -9,7 +9,7 @@ import { runInit } from '../src/commands/init.js'
 import { readManifest } from '../src/manifest.js'
 import { MODEL_FILE, parseModel } from '../src/model/schema.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const POLICY_TEST = 'scripts/tests/lint/syntax-policy.test.ts'

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { renderBoard } from '../../scripts/cli/board-page.js'
 import { boardWarnings } from '../../scripts/cli/board-warnings.js'
 import { isLive, screenLines, taskTally } from '../../src/commands/board/screens.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const AT = '2026-11-13T10:00:00.000Z'
 const CYRILLIC = /\p{Script=Cyrillic}/u

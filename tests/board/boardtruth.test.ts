@@ -21,7 +21,7 @@ import { goalOf } from '../../src/commands/board/goal.js'
 import { BOARD_BUS, LIVENESS_BUS } from '../../src/commands/board/index.js'
 import { backlogLines, boardScreens, flowLines, waitHint, waitsLines } from '../../src/commands/board/screens.js'
 import { factoryLiveness, WINDOW_SILENT_MS } from '../../src/commands/liveness.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const { RUNNING_VERSION, LOADED_VERSION } = vi.hoisted(() => ({ RUNNING_VERSION: '9.9.9-running', LOADED_VERSION: '0.0.0-loaded' }))

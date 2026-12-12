@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { ClaudeCodeCostSource, costReport, knownSteps, printCost, projectKey, readStepCache, recordedSteps, STEP_CACHE_FILE, STEPS, stepsOfRepository } from '../src/commands/cost/index.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { isolatedCostRoots } from './cost-roots.js'
 

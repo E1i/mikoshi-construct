@@ -2,7 +2,7 @@ import type { BusCard, BusFacts, OwnerWait } from '../../src/commands/board/bus.
 import { describe, expect, it } from 'vitest'
 import { renderBoard } from '../../scripts/cli/board-page.js'
 import { backlogLines, taskGroups } from '../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const AT = '2026-11-13T10:00:00.000Z'
 const TASK = 30

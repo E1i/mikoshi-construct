@@ -9,7 +9,7 @@ import { factoryHomeFor } from '../src/commands/attach/beside.js'
 import { hostWithoutFactory, remoteHostOf } from '../src/commands/attach/forge.js'
 import { readAttachRecord, runAttach } from '../src/commands/attach/index.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { useIsolatedHome } from './isolated-home.js'
 

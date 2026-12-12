@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { parseExpect } from '../scripts/ladder/expect.js'
 import { countsTowardSteps, formatRoleExpect } from '../src/commands/cost/expect.js'
 import { parseLedgerLine } from '../src/commands/cost/ledger.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { runCli } from './cli-process.js'
 
 const DASH = String.fromCharCode(8212)

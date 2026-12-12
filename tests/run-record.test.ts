@@ -8,7 +8,7 @@ import { busLadderRun } from '../scripts/intake/intake.js'
 import { LEDGER_FILE } from '../src/commands/cost/ledger.js'
 import { printRunRecord, RUN_RECORD_EXIT, runRecord } from '../src/commands/run-record.js'
 import { createUi } from '../src/ui/console.js'
-import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const NOW = new Date('2026-11-10T12:00:00.000Z')

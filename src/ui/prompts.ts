@@ -1,6 +1,6 @@
 import type { CommonOptions } from '@clack/prompts'
 import type { AiTarget, Preset, PresetId } from '../presets/index.js'
-import type { Lore } from './lore.js'
+import type { Lore } from './lore/index.js'
 import { cancel, confirm, isCancel, multiselect, select, text } from '@clack/prompts'
 import { AI_TARGET_LABELS } from '../presets/index.js'
 
