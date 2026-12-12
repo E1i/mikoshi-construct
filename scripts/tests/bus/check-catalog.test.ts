@@ -2,9 +2,9 @@ import type { Graph } from '../../ci/layers.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildCatalog, kindOf, readBriefs, RERUN_VARIABLE, rerunModeOf, writeCatalog } from '../../cli/check-catalog.js'
-import { openDatabase } from '../../core/sqlite.js'
 
 const roots: string[] = []
 
@@ -151,7 +151,7 @@ describe('the check catalog is filled mechanically from tests, briefs and the jo
   })
 
   it('writes the tables into a database and replaces them on a second write', () => {
-    const db = openDatabase(path.join(scratch(), 'bus.db'))
+    const db = new DatabaseSync(path.join(scratch(), 'bus.db'))
     writeCatalog(db, buildCatalog(sources()))
     writeCatalog(db, buildCatalog(sources()))
     expect(db.prepare('SELECT test, layer, kind FROM check_tests ORDER BY test').all().map(row => ({ ...row }))).toEqual([
@@ -163,7 +163,7 @@ describe('the check catalog is filled mechanically from tests, briefs and the jo
   })
 
   it('adds the find and replacement columns to a mutation table written before them', () => {
-    const db = openDatabase(path.join(scratch(), 'bus.db'))
+    const db = new DatabaseSync(path.join(scratch(), 'bus.db'))
     db.exec('CREATE TABLE check_mutations (card INTEGER NOT NULL, id TEXT NOT NULL, operator TEXT NOT NULL, file TEXT NOT NULL, layer TEXT NOT NULL, killed_by TEXT, judged TEXT, PRIMARY KEY (card, id))')
     writeCatalog(db, buildCatalog(sources()))
     expect(db.prepare('SELECT id, find, replacement FROM check_mutations ORDER BY id').all().map(row => ({ ...row }))).toEqual([

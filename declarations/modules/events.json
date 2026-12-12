@@ -3,7 +3,8 @@
   "layer": "core",
   "paths": [
     "scripts/core/events.ts",
-    "scripts/core/stored-event.ts"
+    "scripts/core/stored-event.ts",
+    "scripts/core/entry-line.ts"
   ],
   "exclude": [],
   "shared": []
