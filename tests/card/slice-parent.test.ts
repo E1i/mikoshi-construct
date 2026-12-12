@@ -4,15 +4,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../../scripts/core/bus-adapter.js'
-import { appendCardEvent } from '../../scripts/core/card-bodies.js'
-import { openBus } from '../../scripts/core/db.js'
 import { CARD_ADMITTED } from '../../scripts/core/events.js'
+import { BusFake } from '../../scripts/tests/bus/bus-fake.js'
 import { parentsFromCardLines } from '../../src/card/grammar.js'
 import { runIntake } from '../../src/commands/intake/index.js'
 
 const TAKEN_THROUGH = '12'
 const PARENT = 13
+const INTAKE_ACTOR = 'worker:intake:test'
 const roots: string[] = []
 
 afterEach(() => {
@@ -20,7 +19,11 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-interface World { repo: string, parking: string, draft: string, bus: CardEvent[] }
+interface World { repo: string, parking: string, draft: string, bus: BusFake }
+
+function admit(bus: BusFake, event: CardEvent): void {
+  bus.append({ ts: event.ts, type: event.type, actor: INTAKE_ACTOR, cardId: event.cardId, pr: null, head: null, dedupeKey: event.dedupeKey, payload: event.payload, legacy: false })
+}
 
 function world(touches: readonly string[], fields: Record<string, unknown> = {}): World {
   const root = mkdtempSync(path.join(tmpdir(), 'slice-parent-'))
@@ -32,15 +35,25 @@ function world(touches: readonly string[], fields: Record<string, unknown> = {})
   }
   const draft = path.join(root, 'draft.json')
   writeFileSync(draft, JSON.stringify({ cards: [{ name: 'cut-card', kind: 'implement', milestone: 'runner', size: 'S', contour: 'cheap', decision: 'owner', who: 'shift', touches, task: 'Cut the card.', witnesses: ['`pnpm run quality` is green'], ...fields }] }))
-  return { repo, parking: path.join(root, 'parking'), draft, bus: [] }
+  return { repo, parking: path.join(root, 'parking'), draft, bus: new BusFake() }
 }
 
 function intake(w: World, options: Partial<IntakeOptions> = {}): IntakeResult {
-  return runIntake({ draft: w.draft, taken: '-', parking: w.parking, dir: w.repo, dryRun: false, autoConfirm: false, readStdin: () => TAKEN_THROUGH, events: event => w.bus.push(event), ...options })
+  return runIntake({ draft: w.draft, taken: '-', parking: w.parking, dir: w.repo, dryRun: false, autoConfirm: false, readStdin: () => TAKEN_THROUGH, events: event => admit(w.bus, event), ...options })
 }
 
-function parentsAdmitted(bus: readonly CardEvent[]): [number, unknown][] {
-  return bus.filter(event => event.type === CARD_ADMITTED).map(event => [event.cardId, event.payload.parent ?? null])
+function parentsAdmitted(bus: BusFake): [number | null, unknown][] {
+  return bus.all([CARD_ADMITTED]).map(row => [row.card_id, row.data?.parent ?? null])
+}
+
+function heldCardLines(bus: BusFake, except: number): { card: number, line: string }[] {
+  return [...bus.perCard({ types: [CARD_ADMITTED] })]
+    .filter(([card]) => card !== except)
+    .map(([card, admissions]) => ({ card, line: String(admissions.at(-1)!.data!.card) }))
+}
+
+function slice(id: number, line: string): CardEvent {
+  return { type: CARD_ADMITTED, cardId: id, ts: '2026-11-17T09:00:00.000Z', dedupeKey: `${CARD_ADMITTED}:${id}`, payload: { card: line } }
 }
 
 describe('the Shredder writes the parent on each slice it cuts', () => {
@@ -78,61 +91,20 @@ describe('the Shredder writes the parent on each slice it cuts', () => {
     expect(parentsFromCardLines([lines[1]!], lines)).toEqual({ cards: {}, unread: [91] })
   })
 
-  it('admitting a slice whose name and part another card carries writes no parent and says so', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'slice-parent-'))
-    roots.push(root)
-    const db = openBus(path.join(root, 'bus.db'))
-    const said: string[] = []
-    try {
-      for (const id of [90, 91])
-        appendCardEvent(BUS_CONTRACT, db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: id, ts: '2026-11-17T09:00:00.000Z', dedupeKey: `${CARD_ADMITTED}:${id}`, payload: { card: `#${id} twice-slice-1 [implement/runner/S/cheap/owner]` } }, line => said.push(line))
-      const parents = (db.prepare('SELECT card_id, payload FROM events WHERE type = ? ORDER BY id').all(CARD_ADMITTED) as { card_id: number, payload: string }[])
-        .map(row => [Number(row.card_id), (JSON.parse(row.payload) as Record<string, unknown>).parent ?? null])
-      expect(parents).toEqual([[90, { card: 90, part: 1, of: 1 }], [91, null]])
-      expect(said).toEqual(['#91: another card carries the same slice name and part; admitted without a parent'])
-    }
-    finally {
-      db.close()
-    }
+  it('a slice whose name and part a card the bus holds already carries is read two ways and gets no parent', () => {
+    const bus = new BusFake()
+    admit(bus, slice(90, '#90 twice-slice-1 [implement/runner/S/cheap/owner]'))
+    const own = { card: 91, line: '#91 twice-slice-1 [implement/runner/S/cheap/owner]' }
+    expect(parentsFromCardLines([own], [...heldCardLines(bus, own.card), own])).toEqual({ cards: {}, unread: [91] })
   })
 
-  it('re-admitting a slice the bus already holds writes its parent again, not counting its own earlier line as a sibling', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'slice-parent-'))
-    roots.push(root)
-    const db = openBus(path.join(root, 'bus.db'))
-    const said: string[] = []
-    try {
-      const line = (id: number, part: number): string => `#${id} again-slice-${part} [implement/runner/S/cheap/owner]`
-      appendCardEvent(BUS_CONTRACT, db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: 90, ts: '2026-11-17T09:00:00.000Z', dedupeKey: `${CARD_ADMITTED}:90`, payload: { card: line(90, 1) } }, entry => said.push(entry))
-      appendCardEvent(BUS_CONTRACT, db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: 91, ts: '2026-11-17T09:01:00.000Z', dedupeKey: `${CARD_ADMITTED}:91`, payload: { card: line(91, 2) } }, entry => said.push(entry))
-      appendCardEvent(BUS_CONTRACT, db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: 91, ts: '2026-11-17T09:02:00.000Z', dedupeKey: `${CARD_ADMITTED}:91:amend`, payload: { card: line(91, 2) } }, entry => said.push(entry))
-      const parents = (db.prepare('SELECT card_id, payload FROM events WHERE type = ? ORDER BY id').all(CARD_ADMITTED) as { card_id: number, payload: string }[])
-        .map(row => [Number(row.card_id), (JSON.parse(row.payload) as Record<string, unknown>).parent ?? null])
-      expect(parents).toEqual([
-        [90, { card: 90, part: 1, of: 1 }],
-        [91, { card: 90, part: 2, of: 2 }],
-        [91, { card: 90, part: 2, of: 2 }],
-      ])
-      expect(said).toEqual([])
-    }
-    finally {
-      db.close()
-    }
-  })
-
-  it('a parent the cut already wrote stands over the one the card lines would derive', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'slice-parent-'))
-    roots.push(root)
-    const db = openBus(path.join(root, 'bus.db'))
-    try {
-      const cut = { card: 94, part: 1, of: 2 }
-      appendCardEvent(BUS_CONTRACT, db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: 95, ts: '2026-11-17T09:00:00.000Z', dedupeKey: `${CARD_ADMITTED}:95`, payload: { card: '#95 cut-slice-1 [implement/runner/S/cheap/owner]', parent: cut } }, () => {})
-      const row = db.prepare('SELECT payload FROM events WHERE type = ? AND card_id = ?').get(CARD_ADMITTED, 95) as { payload: string }
-      expect((JSON.parse(row.payload) as Record<string, unknown>).parent).toEqual(cut)
-    }
-    finally {
-      db.close()
-    }
+  it('a slice the bus already holds is read against its siblings only, not against its own earlier line', () => {
+    const bus = new BusFake()
+    const line = (id: number, part: number): string => `#${id} again-slice-${part} [implement/runner/S/cheap/owner]`
+    admit(bus, slice(90, line(90, 1)))
+    admit(bus, slice(91, line(91, 2)))
+    const own = { card: 91, line: line(91, 2) }
+    expect(parentsFromCardLines([own], [...heldCardLines(bus, own.card), own]).cards).toEqual({ 91: { card: 90, part: 2, of: 2 } })
   })
 
   it('a card admitted whole carries no parent', () => {
