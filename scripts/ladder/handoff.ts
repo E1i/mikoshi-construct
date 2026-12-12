@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { readContourSchema, violations } from '../contract/contours.js'
 import { readBudgetLines } from '../core/eddies.js'
-import { entryOf, isEntrySignal } from '../core/entry-line.js'
+import { entryOf, startedEntryOf } from '../core/entry-line.js'
 import { journalText } from '../core/journal.js'
 import { cardStartedLines, readTasksFile } from '../core/tasks.js'
 import { callsBrowserWitness } from '../core/verification.js'
@@ -193,10 +193,6 @@ function browserWitnessOf(brief: string | undefined): boolean {
 }
 
 const CARD_NUMBER = /^\d+$/
-
-function startedEntryOf(starts: readonly { task?: unknown, entry?: unknown }[], id: string): Signal | undefined {
-  return starts.flatMap(({ task, entry }) => task === id && typeof entry === 'object' && entry !== null && isEntrySignal(entry as Record<string, unknown>) ? [entry as Signal] : []).at(-1)
-}
 
 function ledgerOf(worktree: string | undefined, id: string, runs: LadderRuns): Attempt['ledger'] {
   if (worktree === undefined)

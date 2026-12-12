@@ -65,4 +65,11 @@ describe('the ladder is off the bus core', () => {
     expect(CUT_FILES.map(file => ({ file, busCore: busImportsOf(file, textOf(file), owned) })))
       .toEqual(CUT_FILES.map(file => ({ file, busCore: [] })))
   })
+
+  it('handoff.ts takes startedEntryOf from core/entry-line.ts and declares no copy of its own', () => {
+    const handoff = textOf('scripts/ladder/handoff.ts')
+    expect(handoff).not.toMatch(/function startedEntryOf\b/)
+    expect(handoff).toMatch(/import \{[^}]*\bstartedEntryOf\b[^}]*\} from '\.\.\/core\/entry-line\.js'/)
+    expect(textOf('scripts/core/entry-line.ts')).toMatch(/export function startedEntryOf\b/)
+  })
 })
