@@ -2436,6 +2436,7 @@
           "scripts/supervisor/session-view.ts",
           "scripts/supervisor/start.ts",
           "scripts/supervisor/supervisor.ts",
+          "scripts/supervisor/worker-keeper.ts",
           "scripts/window/bus-copy.ts",
           "scripts/window/card-measure.ts",
           "scripts/window/compact-start.ts",
@@ -2548,9 +2549,10 @@
         "directory": false,
         "namedIn": [
           "scripts/supervisor/start.ts",
-          "scripts/supervisor/supervisor.ts"
+          "scripts/supervisor/supervisor.ts",
+          "scripts/supervisor/worker-keeper.ts"
         ],
-        "owner": "scripts/supervisor/supervisor.ts",
+        "owner": "scripts/supervisor/worker-keeper.ts",
         "source": "owner",
         "writers": []
       },
@@ -2712,9 +2714,10 @@
         "directory": false,
         "namedIn": [
           "scripts/supervisor/start.ts",
-          "scripts/supervisor/supervisor.ts"
+          "scripts/supervisor/supervisor.ts",
+          "scripts/supervisor/worker-keeper.ts"
         ],
-        "owner": "scripts/supervisor/supervisor.ts",
+        "owner": "scripts/supervisor/worker-keeper.ts",
         "source": "owner",
         "writers": []
       },
@@ -4786,6 +4789,7 @@
           "scripts/supervisor/generation-handover.ts",
           "scripts/supervisor/liveness-judge.ts",
           "scripts/supervisor/package-generation.ts",
+          "scripts/supervisor/process-groups.ts",
           "scripts/supervisor/recorded-worker.ts",
           "scripts/supervisor/reducer-loop.ts",
           "scripts/supervisor/release-waits.ts",
@@ -4793,7 +4797,8 @@
           "scripts/supervisor/shard-term.ts",
           "scripts/supervisor/signal-sent.ts",
           "scripts/supervisor/stalled-sessions.ts",
-          "scripts/supervisor/wait-lifts.ts"
+          "scripts/supervisor/wait-lifts.ts",
+          "scripts/supervisor/worker-keeper.ts"
         ],
         "may_use": [
           "layout",
@@ -6030,6 +6035,7 @@
             "scripts/supervisor/generation-handover.ts",
             "scripts/supervisor/liveness-judge.ts",
             "scripts/supervisor/package-generation.ts",
+            "scripts/supervisor/process-groups.ts",
             "scripts/supervisor/recorded-worker.ts",
             "scripts/supervisor/reducer-loop.ts",
             "scripts/supervisor/release-waits.ts",
@@ -6038,6 +6044,7 @@
             "scripts/supervisor/signal-sent.ts",
             "scripts/supervisor/stalled-sessions.ts",
             "scripts/supervisor/wait-lifts.ts",
+            "scripts/supervisor/worker-keeper.ts",
             "scripts/supervisor/**"
           ],
           "id": "session",
@@ -6075,6 +6082,7 @@
             "scripts/supervisor/generation-handover.ts",
             "scripts/supervisor/liveness-judge.ts",
             "scripts/supervisor/package-generation.ts",
+            "scripts/supervisor/process-groups.ts",
             "scripts/supervisor/recorded-worker.ts",
             "scripts/supervisor/reducer-loop.ts",
             "scripts/supervisor/release-waits.ts",
@@ -6083,6 +6091,7 @@
             "scripts/supervisor/signal-sent.ts",
             "scripts/supervisor/stalled-sessions.ts",
             "scripts/supervisor/wait-lifts.ts",
+            "scripts/supervisor/worker-keeper.ts",
             "scripts/supervisor/**"
           ]
         },
