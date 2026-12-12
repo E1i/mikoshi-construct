@@ -2,7 +2,6 @@
   "gate:bus": 584,
   "lines-scope:non-test-code-in-scripts-and-src": 1,
   "lines:scripts/cli/board-page.ts": 1180,
-  "lines:scripts/supervisor/supervisor.ts": 989,
   "overlaps:answer-duties": 0,
   "overlaps:bus-read": 141,
   "overlaps:ci-reading": 0,
