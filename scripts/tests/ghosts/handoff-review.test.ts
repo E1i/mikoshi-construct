@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { readHandoff } from '../../ladder/handoff.js'
-import { ladderBusFake } from '../bus/bus-fake.js'
+import { ladderBusFake } from '../bus/ladder-bus-fake.js'
 
 const SHA = 'a'.repeat(64)
 const HEAD = 'c8c5d980643d31e43849b49688bef8ae84191f77'

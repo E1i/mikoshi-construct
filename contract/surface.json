@@ -2329,15 +2329,10 @@
     },
     "done:check": {
       "entries": [
-        "scripts/done/check.ts"
+        "scripts/done/check-entry.ts"
       ],
       "exits": [],
-      "flags": [
-        "args",
-        "base",
-        "map",
-        "task"
-      ],
+      "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },

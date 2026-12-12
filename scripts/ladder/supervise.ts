@@ -1,6 +1,6 @@
 import type { JournalEntry, LadderBus, RangeDiffOutcome } from '../core/journal.js'
-import type { BusEvent } from '../ports/bus-shapes.js'
 import type { StartedTree, Task } from '../core/tasks.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { SpawnSessionParams } from '../ports/session.js'
 import type { StepExpect } from './expect-sample.js'
@@ -10,15 +10,12 @@ import type { RunMark, RunSource } from './ledger.js'
 import type { MatrixLookup } from './matrix.js'
 import type { Sketch } from './sketch.js'
 import { spawn } from 'node:child_process'
-import { closeSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { ghostLinesText } from '../core/bus-history.js'
-import { defaultBusPath } from '../core/bus-path.js'
+import { builtEntry } from '../core/built-entry.js'
 import { CARD_FELL } from '../core/events.js'
-import { ladderBusAt, recordGhostLine, taskLine } from '../core/journal.js'
+import { recordGhostLine, taskLine } from '../core/journal.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { processGit } from '../ports/git.js'
 import { readResultFields } from '../ports/result.js'
@@ -296,7 +293,7 @@ export interface SupervisorPayload {
   tasks: PreparedTask[]
 }
 
-export const SUPERVISE_PATH = fileURLToPath(import.meta.url)
+export const SUPERVISE_PATH = builtEntry(new URL('./supervise-entry.ts', import.meta.url), import.meta.url).file
 
 export function resultPathOf(payloadPath: string): string {
   return `${payloadPath.replace(/\.json$/, '')}.result.json`
@@ -331,12 +328,9 @@ async function supervise(client: ClientAdapter, bus: LadderBus, payloadPath: str
 export async function runSupervisor(argv: string[], bus: LadderBus): Promise<void> {
   const [payloadPath] = argv
   if (payloadPath === undefined) {
-    console.error('usage: supervise.ts <payload.json>')
+    console.error('usage: supervise-entry.ts <payload.json>')
     process.exitCode = 1
     return
   }
   process.exitCode = await supervise(claudeAdapterWith({ shiftSettings, settingsFlag }), bus, payloadPath) ? 0 : 1
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === SUPERVISE_PATH)
-  await runSupervisor(process.argv.slice(2), ladderBusAt(defaultBusPath(), BUS_CONTRACT, ghostLinesText))

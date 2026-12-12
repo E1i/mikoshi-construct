@@ -8,7 +8,7 @@ import { readCheapTasks } from '../../../src/commands/cost/cheap.js'
 import { UNREAD_BUS } from '../../../tests/cost-roots.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { readHandoff } from '../../ladder/handoff.js'
-import { ladderBusFake } from '../bus/bus-fake.js'
+import { ladderBusFake } from '../bus/ladder-bus-fake.js'
 
 const CARD = { id: 7, name: 'n', kind: 'implement', milestone: 'ghosts', size: 'S', contour: 'cheap', decision: 'owner', depends: [], blocks: [], line: 'l' }
 const START = { event: 'path', task: '7', path: 'cheap', started: '2026-10-04T08:00:00.000Z', worktree: '/w', branch: 'b', card: CARD, ts: '2026-10-04T08:00:00.000Z' }

@@ -32,7 +32,7 @@ describe('a path moved in the factory registry', () => {
     const { OWNER_AGENT, OWNER_AGENT_FILE } = await import('../../core/bus-path.js')
     expect(TREE_PR_ENTRY).toBe(`${MOVED}/nodes/launch/tree-pr-cli`)
     expect(HEADER_FILE.endsWith(`${MOVED}/nodes/launch/header.md`)).toBe(true)
-    expect(BRIEF_FINISH_CLI).toBe(`${MOVED}/ladder/brief-finish-cli.ts`)
+    expect(BRIEF_FINISH_CLI).toBe(`${MOVED}/ladder/brief-finish-entry.ts`)
     expect(OWNER_AGENT_FILE).toBe(`${MOVED}/supervisor/launchd/${OWNER_AGENT}.plist`)
   })
 })

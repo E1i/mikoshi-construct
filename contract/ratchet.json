@@ -1,5 +1,5 @@
 {
-  "gate:bus": 606,
+  "gate:bus": 596,
   "lines-scope:non-test-code-in-scripts-and-src": 1,
   "lines:scripts/cli/board-page.ts": 1180,
   "lines:scripts/supervisor/supervisor.ts": 989,

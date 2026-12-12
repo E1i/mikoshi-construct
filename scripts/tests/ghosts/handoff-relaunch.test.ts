@@ -4,7 +4,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { readHandoff } from '../../ladder/handoff.js'
-import { ladderBusFake } from '../bus/bus-fake.js'
+import { ladderBusFake } from '../bus/ladder-bus-fake.js'
 
 const BASIC = path.join(import.meta.dirname, 'handoff-basic')
 const RELAUNCH = { repo: 'repo', status: 'status.md', out: '.', tasks: [{ id: 'alpha-2b', brief: 'brief-alpha.md', card: '#102 alpha-2 [implement/ghosts/S/ladder/owner] · depends — · blocks —' }] }

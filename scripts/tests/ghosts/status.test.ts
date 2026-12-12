@@ -135,8 +135,8 @@ describe('writeGhostRow', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'ghosts-status-'))
     const busPath = path.join(dir, 'bus.db')
 
-    writeGhostRow(ghostJournalOf(busPath),1036, 'g1', WRITING, ACTOR)
-    writeGhostRow(ghostJournalOf(busPath),1036, 'g1', FREE, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath), 1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath), 1036, 'g1', FREE, ACTOR)
 
     expect(ghostRowEvents(busPath)).toEqual([
       { card_id: 1036, payload: { id: 'g1', state: 'writing', row: WRITING } },
@@ -149,7 +149,7 @@ describe('writeGhostRow', () => {
     const handoff = mkdtempSync(path.join(tmpdir(), 'ghosts-status-'))
     const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'ghosts-bus-')), 'bus.db')
 
-    expect(() => writeGhostRow(ghostJournalOf(busPath),null, 'g1', WRITING, ACTOR)).not.toThrow()
+    expect(() => writeGhostRow(ghostJournalOf(busPath), null, 'g1', WRITING, ACTOR)).not.toThrow()
 
     expect(ghostRowEvents(busPath)).toHaveLength(1)
     expect(readdirSync(handoff)).toEqual([])
@@ -166,8 +166,8 @@ describe('writeGhostRow', () => {
   it('writing the same row twice yields one event', () => {
     const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'ghosts-bus-')), 'bus.db')
 
-    writeGhostRow(ghostJournalOf(busPath),1036, 'g1', WRITING, ACTOR)
-    writeGhostRow(ghostJournalOf(busPath),1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath), 1036, 'g1', WRITING, ACTOR)
+    writeGhostRow(ghostJournalOf(busPath), 1036, 'g1', WRITING, ACTOR)
 
     expect(ghostRowEvents(busPath)).toHaveLength(1)
   })

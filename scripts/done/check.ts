@@ -1,14 +1,9 @@
 import type { GhostJournal } from '../core/journal.js'
 import type { Shell } from '../ports/worktree.js'
 import type { GrepReading } from './evidence.js'
-import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { ghostLinesText } from '../core/bus-history.js'
-import { defaultBusPath } from '../core/bus-path.js'
-import { ghostJournalAt, recordGhostLine } from '../core/journal.js'
+import { recordGhostLine } from '../core/journal.js'
 import { gitIn, realShell, withWorktree } from '../ports/worktree.js'
 import { checkEvidence, grepWitnessEvidence } from './evidence.js'
 import { byPosition, checkedFunctions } from './functions.js'
@@ -122,6 +117,3 @@ export function runDoneCheck(argv: string[], journal: GhostJournal): void {
   process.stdout.write(`${result.lines.join('\n')}\n`)
   process.exitCode = result.passed ? 0 : 1
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  runDoneCheck(process.argv.slice(2), ghostJournalAt(defaultBusPath(), BUS_CONTRACT, ghostLinesText))
