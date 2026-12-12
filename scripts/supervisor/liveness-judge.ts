@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { CardTransitions, ProcessStartOf } from '../core/lease.js'
 import type { DetachedLaunch } from './bg.js'
 import type { ProcessBeat, VitalsReading } from './heartbeat.js'
+import process from 'node:process'
 import { busCardReads } from '../core/bus-readings.js'
 import { RUNNING_CARD } from '../core/card-automaton.js'
 import { cardReadsOf } from '../core/card-reads.js'
@@ -28,6 +29,16 @@ export interface Judgement {
 }
 
 export type ExpectedRunning = (name: string) => boolean
+
+export function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  }
+  catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
 
 export const processName = (launch: DetachedLaunch): string => launch.script
 

@@ -6469,12 +6469,7 @@
       "scripts/core/bus-path.ts": 1,
       "scripts/core/inbox.ts": 1
     },
-    "pid-liveness": {
-      "scripts/ladder/cleanup.ts": 1,
-      "scripts/quality/lock.ts": 1,
-      "scripts/scratch/run-root.ts": 1,
-      "scripts/supervisor/bg.ts": 1
-    },
+    "pid-liveness": {},
     "process-table": {},
     "window-requests": {}
   },

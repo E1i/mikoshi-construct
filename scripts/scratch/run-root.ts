@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { pidAlive } from '../supervisor/liveness-judge.js'
 
 export const RUN_ROOT_VARIABLE = 'CONSTRUCT_RUN_ROOT'
 export const RUN_ROOT_PREFIX = 'mkr-'
@@ -22,15 +23,7 @@ export interface RunRootOptions {
   isAlive?: (pid: number) => boolean
 }
 
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  }
-  catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
+export const isAlive = pidAlive
 
 export class RunRootTooLong extends Error {
   constructor(readonly root: string, readonly bytes: number) {
