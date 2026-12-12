@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusFacts } from '../../src/commands/board/bus.js'
 import type { BoardBusCore } from '../../src/commands/board/index.js'
-import type { BoardBeatWriter, BoardFiles, BoardFormat, BoardProjection, ReadOnlyBoard } from './board-page.js'
+import type { BoardBeatWriter, BoardFiles, BoardFormat, BoardProjection, BoardRequest, ReadOnlyBoard } from './board-page.js'
 import type { BoardPageBus } from './board-page/bus-port.js'
 import type { CursorReads, Viewing } from './board-page/sections.js'
 import type { MainUpToDate } from './board-warnings.js'
@@ -102,8 +102,22 @@ export function printPlan(busPath: string, release: string, now: Date, write: (t
   return page.printPlan(BOARD_PAGE_BUS, busPath, release, now, write)
 }
 
+const FORMAT_FLAGS: readonly (readonly [string, BoardFormat])[] = [['--json', 'json'], ['--html', 'html']]
+const PLAN_FLAG = '--plan'
+const ALL_FLAG = '--all'
+const LIVE_FLAG = '--live'
+
+export function boardFormatOf(args: readonly string[]): BoardFormat {
+  return FORMAT_FLAGS.find(([flag]) => args.includes(flag))?.[1] ?? 'text'
+}
+
+export function boardRequestOf(args: readonly string[]): BoardRequest {
+  const plan = args.includes(PLAN_FLAG) ? args[args.indexOf(PLAN_FLAG) + 1] ?? null : undefined
+  return { plan, all: args.includes(ALL_FLAG), format: boardFormatOf(args), live: args.includes(LIVE_FLAG) }
+}
+
 export function runBoardCli(busPath: string = defaultBusPath(), args: readonly string[] = process.argv.slice(2)): number {
-  return page.runBoardCli(BOARD_PAGE_BUS, busPath, args)
+  return page.runBoardCli(BOARD_PAGE_BUS, busPath, boardRequestOf(args))
 }
 
 export function boardProjection(db: DatabaseSync, busPath: string, tickMs: number, files?: BoardFiles, handoffFile?: string, main?: MainUpToDate, written?: () => void, viewing?: Viewing): BoardProjection {

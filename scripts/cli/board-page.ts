@@ -138,9 +138,7 @@ export const BOARD_DATA_FILE = 'board-data.js'
 const BOARD_DATA_PREFIX = 'window.BOARD = '
 const BOARD_STAMP_PREFIX = 'window.BOARD_STAMP = '
 const SNAPSHOT_PREFIXES = [BOARD_DATA_PREFIX, BOARD_STAMP_PREFIX]
-const FORMAT_FLAGS: readonly (readonly [string, BoardFormat])[] = [['--json', 'json'], ['--html', 'html']]
 const PLAN_FLAG = '--plan'
-const ALL_FLAG = '--all'
 const EXPORT_ORDER: readonly CardMark[] = ['delivered', 'in_progress', 'review', 'queued', DROPPED]
 const EVENTS_PER_CARD = 5
 const STALE_TICKS = 2
@@ -1025,9 +1023,7 @@ function writtenPage(file: string, html: string): string {
 
 export type BoardFormat = 'html' | 'json' | 'text'
 
-export function boardFormatOf(args: readonly string[]): BoardFormat {
-  return FORMAT_FLAGS.find(([flag]) => args.includes(flag))?.[1] ?? 'text'
-}
+export interface BoardRequest { plan?: string | null, all: boolean, format: BoardFormat, live: boolean }
 
 function mainUpToDateOfThisRepository(): MainUpToDate {
   return new MainUpToDate(ghApi(process.cwd()), Date.now)
@@ -1084,23 +1080,22 @@ export function printPlan(bus: BoardPageBus, busPath: string, release: string, n
   }
 }
 
-export function runBoardCli(bus: BoardPageBus, busPath: string, args: readonly string[] = process.argv.slice(2)): number {
+export function runBoardCli(bus: BoardPageBus, busPath: string, request: BoardRequest): number {
   if (!existsSync(busPath)) {
     console.error(`${PREFIX}no bus database at ${busPath}`)
     return 1
   }
-  if (args.includes(PLAN_FLAG)) {
-    const release = args[args.indexOf(PLAN_FLAG) + 1]
-    if (release === undefined) {
+  if (request.plan !== undefined) {
+    if (request.plan === null) {
       console.error(`${PREFIX}${PLAN_FLAG} takes the id of an open release`)
       return 2
     }
-    return printPlan(bus, busPath, release, new Date(), text => process.stdout.write(text))
+    return printPlan(bus, busPath, request.plan, new Date(), text => process.stdout.write(text))
   }
   const history = path.join(path.dirname(busPath), BOARD_HISTORY_FILE)
-  if (args.includes(ALL_FLAG))
+  if (request.all)
     return printBoard(bus, busPath, new Date(), html => process.stdout.write(`${writtenPage(history, html)}\n`), HANDOFF_FILE, 'html')
-  return printBoard(bus, busPath, new Date(), text => process.stdout.write(text), HANDOFF_FILE, boardFormatOf(args), EDDIES_FILE, args.includes('--live'))
+  return printBoard(bus, busPath, new Date(), text => process.stdout.write(text), HANDOFF_FILE, request.format, EDDIES_FILE, request.live)
 }
 
 export interface BoardProjection { file: string, dataFile: string, project: (now: Date) => void }

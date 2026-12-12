@@ -1752,8 +1752,14 @@
         "scripts/cli/board-root.ts"
       ],
       "exits": [],
-      "flags": [],
-      "json": false,
+      "flags": [
+        "all",
+        "html",
+        "json",
+        "live",
+        "plan"
+      ],
+      "json": true,
       "unknownFlag": "not read"
     },
     "board:bench": {
