@@ -12,8 +12,8 @@ import { payloadOf, STORED_COLUMNS, storedByKey } from '../../scripts/core/store
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { droppedLine, goalOf, planLine } from '../../src/commands/board/goal.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { goalLines } from '../../src/commands/board/screens.js'
+import { BOARD_BUS } from '../../src/program.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const NOW = new Date('2026-10-22T12:00:00.000Z')

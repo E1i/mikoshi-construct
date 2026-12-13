@@ -1,9 +1,6 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import path from 'node:path'
-import { EITHER_JOURNAL, events, lastEventId } from '../../core/events-query.js'
-import { SERVICE_EVENTS } from '../../core/every.js'
 
 export const BOARD_STAMP_FILE = 'board-stamp.js'
 export const SECTION_FILE_PREFIX = 'board-section-'
@@ -68,6 +65,18 @@ export type Viewing = (nowMs: number) => boolean
 
 export const ALWAYS_VIEWED: Viewing = () => true
 
+export interface ArrivedEvent {
+  type: string
+  card_id: number | null
+  pr: number | null
+}
+
+export interface CursorReads {
+  lastEventId: () => number
+  eventsSince: (since: number, limit: number) => readonly ArrivedEvent[]
+  serviceEvents: ReadonlySet<string>
+}
+
 export function viewedOnDisk(dir: string, stampFile: string, stat: (file: string) => { atimeMs: number, mtimeMs: number } | undefined = file => statSync(file, { throwIfNoEntry: false })): Viewing {
   return (nowMs) => {
     const marker = stat(path.join(dir, BOARD_VIEWER_FILE))
@@ -91,10 +100,10 @@ export class BuildCursor {
   private fullAt = Number.NEGATIVE_INFINITY
   private dirty = false
 
-  constructor(private readonly db: DatabaseSync, private readonly viewing: Viewing = ALWAYS_VIEWED) {}
+  constructor(private readonly reads: CursorReads, private readonly viewing: Viewing = ALWAYS_VIEWED) {}
 
   plan(nowMs: number): BuildPlan {
-    const cursor = lastEventId(this.db)
+    const cursor = this.reads.lastEventId()
     const arrived = this.seen === null || cursor === this.seen ? { kind: 'none' as const } : this.arrivedSince(this.seen)
     const minuteDue = nowMs - this.fullAt >= FULL_BUILD_MS
     const changed = this.dirty || arrived.kind !== 'none'
@@ -113,8 +122,8 @@ export class BuildCursor {
   }
 
   private arrivedSince(seen: number): Arrived {
-    const scanned = events(this.db, { since: seen, legacy: EITHER_JOURNAL, limit: SERVICE_SCAN_LIMIT + 1 })
-    const shown = scanned.filter(event => !SERVICE_EVENTS.has(event.type))
+    const scanned = this.reads.eventsSince(seen, SERVICE_SCAN_LIMIT + 1)
+    const shown = scanned.filter(event => !this.reads.serviceEvents.has(event.type))
     if (scanned.length > SERVICE_SCAN_LIMIT || shown.length > CARD_BUILD_EVENT_LIMIT)
       return { kind: 'many' }
     if (shown.length === 0)

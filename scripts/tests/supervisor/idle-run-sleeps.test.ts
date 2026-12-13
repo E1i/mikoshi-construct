@@ -6,6 +6,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BuildCursor, FULL_BUILD_MS } from '../../cli/board-page/sections.js'
+import { cursorReadsOf } from '../../cli/board-root.js'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { appendEvent, BOARD_TIMER_PERIOD_MS, openBus, openBusWait } from '../../core/db.js'
 import { BUS_PULSE, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events.js'
@@ -114,7 +115,7 @@ describe('with no new event every steady loop of bus:run sleeps', () => {
   it('the board thread with no viewer builds nothing on a minute of service events', () => {
     const bus = countedBus()
     const start = Date.parse('2026-11-28T12:00:00.000Z')
-    const cursor = new BuildCursor(bus.db, () => false)
+    const cursor = new BuildCursor(cursorReadsOf(bus.db), () => false)
     cursor.built(cursor.plan(start), start)
     for (let ms = BOARD_TIMER_PERIOD_MS; ms <= 2 * FULL_BUILD_MS; ms += BOARD_TIMER_PERIOD_MS) {
       for (const type of [SESSION_HEARTBEAT, PROCESS_HEARTBEAT, BUS_PULSE])

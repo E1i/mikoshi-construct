@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busJson, printBoard } from '../../cli/board-page.js'
 import { BuildCursor } from '../../cli/board-page/sections.js'
+import { busJson, cursorReadsOf, printBoard } from '../../cli/board-root.js'
 import { ARCHIVE_EVERY_MS, archiveClosedCards, archivedCards, archivedEventsOf, autoVacuumOf, BusArchive, CARD_TABLES, closedCardsToArchive, convertBusAtStart, reclaimSpace } from '../../core/archive.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { archivePathOf } from '../../core/bus-path.js'
@@ -230,7 +230,7 @@ describe('the live bus holds work in flight', () => {
     const live = bench(5)
     const seen: number[] = []
     const reader = watched(live.db, seen)
-    const board = new BuildCursor(reader)
+    const board = new BuildCursor(cursorReadsOf(reader))
     const first = board.plan(NOW_MS)
     board.built(first, NOW_MS)
     expect([...cardLives(reader).keys()]).toEqual(expect.arrayContaining(OPEN_CARDS))

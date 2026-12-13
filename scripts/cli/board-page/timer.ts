@@ -1,7 +1,8 @@
 import type { BoardBeatWriter } from '../board-page.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isMainThread, workerData } from 'node:worker_threads'
-import { BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, readOnlyBoardProjection } from '../board-page.js'
+import { BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX } from '../board-page.js'
+import { readOnlyBoardProjection } from '../board-root.js'
 
 export class BoardTimer {
   constructor(private readonly project: (now: Date) => void, private readonly clock: () => Date = () => new Date(), private readonly elapsedMs: () => number = () => performance.now()) {}

@@ -42,7 +42,7 @@
   },
   "scripts": {
     "approve": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ladder/approve-entry.ts",
-    "board": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/board-page.ts",
+    "board": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/board-root.ts",
     "board:bench": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/board-page/bench.ts",
     "build": "tsup",
     "bus:agent": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/supervisor/launchd/install.ts",

@@ -6,7 +6,8 @@ import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { BUS_HEAL_HELD, BUS_HEALED } from '../../scripts/core/events.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { healAt } from '../../src/commands/board/heal.js'
-import { BOARD_BUS, printBoard, readBoard } from '../../src/commands/board/index.js'
+import { printBoard, readBoard } from '../../src/commands/board/index.js'
+import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
@@ -35,7 +36,7 @@ function busWith(events: { type: string, ts: string, payload: Record<string, unk
 function boardLines(file: string): string[] {
   const lines: string[] = []
   const ui = createUi(resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
-  printBoard(ui, readBoard(path.dirname(file), { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
+  printBoard(ui, readBoard(path.dirname(file), BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
   return lines
 }
 

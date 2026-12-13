@@ -18,9 +18,9 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/window/requests/requeue.ts': ['scripts/core/events-query.ts', 'scripts/core/tasks-query.ts'],
   'scripts/window/requests/takeover.ts': ['scripts/core/events-query.ts', 'scripts/core/tasks-query.ts'],
   'scripts/owner/inbox.ts': [],
-  'scripts/cli/board-page.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/sqlite.ts', 'scripts/ports/bus-read.ts'],
+  'scripts/cli/board-page.ts': [],
   'scripts/cli/check-catalog.ts': ['scripts/core/bus-history.ts', 'scripts/core/db.ts', 'scripts/core/sqlite.ts'],
-  'scripts/cli/board-warnings.ts': ['scripts/core/events-query.ts'],
+  'scripts/cli/board-warnings.ts': [],
 }
 const IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {

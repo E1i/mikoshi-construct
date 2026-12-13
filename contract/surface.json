@@ -1749,7 +1749,7 @@
     },
     "board": {
       "entries": [
-        "scripts/cli/board-page.ts"
+        "scripts/cli/board-root.ts"
       ],
       "exits": [],
       "flags": [

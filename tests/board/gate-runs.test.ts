@@ -9,6 +9,7 @@ import { openBus } from '../../scripts/core/db.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { compareGateRuns, gateRunsLines, SMALL_SAMPLE } from '../../src/commands/board/gate-runs.js'
 import { printBoard, readBoard } from '../../src/commands/board/index.js'
+import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
@@ -46,13 +47,13 @@ function record(file: string, runs: readonly GateRun[]): void {
 }
 
 function gateRunsAt(file: string, now: Date) {
-  return readBoard(path.dirname(file), { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now, bus: busReaderAt(file, () => now) }).gateRuns ?? null
+  return readBoard(path.dirname(file), BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now, bus: busReaderAt(file, () => now) }).gateRuns ?? null
 }
 
 function boardLines(file: string): string[] {
   const lines: string[] = []
   const ui = createUi(resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
-  printBoard(ui, readBoard(path.dirname(file), { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
+  printBoard(ui, readBoard(path.dirname(file), BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
   return lines
 }
 

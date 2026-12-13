@@ -8,6 +8,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'board': [
     `${FACTORY_ROOT}/cli/board-page.ts`,
     `${FACTORY_ROOT}/cli/board-page/**`,
+    `${FACTORY_ROOT}/cli/board-root.ts`,
     `${FACTORY_ROOT}/cli/board-warnings.ts`,
     'src/commands/board/**',
   ],

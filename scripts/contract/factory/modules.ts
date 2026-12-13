@@ -454,7 +454,7 @@ const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 
 const BOARD_PARTS: readonly DrawnPart[] = [
   { id: 'command', owns: [productTree('commands/board')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'page', owns: [factory('cli/board-page.ts'), tree('cli/board-page'), factory('cli/board-warnings.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'page', owns: [factory('cli/board-page.ts'), tree('cli/board-page'), factory('cli/board-root.ts'), factory('cli/board-warnings.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const PLAN_PARTS: readonly DrawnPart[] = [
