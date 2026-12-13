@@ -1,0 +1,1 @@
+{"key":"events","value":[{"contract":["scripts/core/stored-event.ts"],"id":"stored-event","owns":["scripts/core/stored-event.ts"]},{"contract":["scripts/core/events.ts"],"id":"catalog","owns":["scripts/core/events.ts"]},{"contract":["scripts/core/entry-line.ts"],"id":"entry-line","owns":["scripts/core/entry-line.ts"]}]}

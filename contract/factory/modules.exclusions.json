@@ -1,0 +1,13 @@
+{
+  "fixtures": [],
+  "generated": [],
+  "templates": [
+    "scripts/construct/**"
+  ],
+  "tests": [
+    "scripts/tests/**"
+  ],
+  "tooling": [
+    "scripts/scratch/**"
+  ]
+}

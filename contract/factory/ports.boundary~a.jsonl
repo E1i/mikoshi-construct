@@ -1,0 +1,2 @@
+{"key":"src/atlas/index.ts","value":{"constants":["ATLAS_EXIT"],"functions":{"runAtlas":"(options: AtlasOptions): AtlasWritten"},"reexports":[],"types":{}}}
+{"key":"src/atlas/switch.ts","value":{"constants":[],"functions":{"docsFileOf":"(mapFile: string): string"},"reexports":[],"types":{}}}
