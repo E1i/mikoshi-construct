@@ -223,3 +223,26 @@ export function conceptGate(factoryText: string, recorded: ConceptFiles): { red:
     return { red: false, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ holds ${GENERATED_FILES.factory.path} concept by concept`] }
   return { red: true, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ is stale against ${GENERATED_FILES.factory.path}: run pnpm ${GENERATED_FILES.factory.rebuild.join(' ')}`, ...stale.map(line => `  red ${line}`)] }
 }
+
+export interface Gate {
+  red: boolean
+  lines: string[]
+}
+
+export interface BumpGates {
+  lines: string[]
+  weaker: string | null
+  factory: Gate
+  concepts: Gate
+  reportContract: Gate
+}
+
+export function conceptsGateAt(root: string): Gate {
+  return conceptGate(readFileSync(path.join(root, GENERATED_FILES.factory.path), 'utf8'), recordedConcepts(root))
+}
+
+export function bumpVerdict(gates: BumpGates): { exit: number, report: string } {
+  const { lines, weaker, factory, concepts, reportContract } = gates
+  const report = [...lines, ...(weaker === null ? [] : [weaker]), ...factory.lines, ...concepts.lines, ...reportContract.lines].join('\n')
+  return { exit: weaker !== null || factory.red || concepts.red || reportContract.red ? 1 : 0, report }
+}

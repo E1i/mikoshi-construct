@@ -3,8 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { bumpVerdict, conceptsGateAt } from '../../scripts/contract/bump.js'
-import { assembleConcepts, BUCKET_MARK, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, conceptGate, generatorOf, isListOfLikeRecords, NESTED_SUFFIX, recordedConcepts, RECORDS_SUFFIX, renderAssembled, ROOT_CONCEPT, sectionOf, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
+import { assembleConcepts, BUCKET_MARK, bumpVerdict, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, conceptGate, conceptsGateAt, generatorOf, isListOfLikeRecords, NESTED_SUFFIX, recordedConcepts, RECORDS_SUFFIX, renderAssembled, ROOT_CONCEPT, sectionOf, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
 import { GENERATED_FILES } from '../../scripts/core/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
@@ -152,7 +151,7 @@ describe('the factory contract, file by concept', () => {
   })
 
   it('contract:bump is red when the concept files are stale and every other gate is green', () => {
-    const gates = { lines: [], declared: 'patch' as const, required: 'patch' as const, factory: GREEN, reportContract: GREEN }
+    const gates = { lines: [], weaker: null, factory: GREEN, reportContract: GREEN }
     const current = treeWithConcepts(() => {})
     const changed = treeWithConcepts((folder) => {
       const file = Object.keys(RECORDED).find(name => name.endsWith(NESTED_SUFFIX))!
@@ -166,7 +165,7 @@ describe('the factory contract, file by concept', () => {
       expect(verdict.exit, root).toBe(1)
       expect(verdict.report).toContain(`${CONCEPT_FOLDER}/ is stale against ${GENERATED_FILES.factory.path}`)
     }
-    expect(bumpVerdict({ ...gates, declared: 'patch', required: 'minor', concepts: GREEN }).exit).toBe(1)
+    expect(bumpVerdict({ ...gates, weaker: 'declared patch is weaker than required minor', concepts: GREEN }).exit).toBe(1)
     expect(bumpVerdict({ ...gates, factory: { red: true, lines: [] }, concepts: GREEN }).exit).toBe(1)
     expect(bumpVerdict({ ...gates, reportContract: { red: true, lines: [] }, concepts: GREEN }).exit).toBe(1)
   })

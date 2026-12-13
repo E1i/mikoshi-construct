@@ -13,7 +13,7 @@ import { pnpmCommand } from '../core/owner-commands.js'
 import { processGit } from '../ports/git.js'
 import { BUMP_LEVELS, declaredLevel, headVersion } from './declared.js'
 import { factoryVerdicts } from './factory-bump.js'
-import { conceptGate, recordedConcepts } from './factory/by-concept.js'
+import { bumpVerdict, conceptsGateAt } from './factory/by-concept.js'
 import { cliArgs, cliEnv, failureLine, tagCli } from './json-samples.js'
 import { isUnbaselined, requiredChange, SECTIONS, unbaselined } from './semantic-diff.js'
 import { reportContractRefusals, SURFACE_VERSION, tagSurfaceReading } from './surface.js'
@@ -191,7 +191,7 @@ function run(root: string): number {
   lines.splice(2, 0, `declared: ${declared}`)
   const factory = factoryGate(tag, recordAt(root, tag, FACTORY_FILE), JSON.parse(readFileSync(path.join(root, FACTORY_FILE), 'utf8')) as unknown)
   const reportContract = reportGate(tag, base.reading, head)
-  const verdict = bumpVerdict({ lines, declared, required, factory, concepts: conceptsGateAt(root), reportContract })
+  const verdict = bumpVerdict({ lines, weaker: weakerLine(declared, required), factory, concepts: conceptsGateAt(root), reportContract })
   if (verdict.exit !== 0) {
     console.error(verdict.report)
     return verdict.exit
@@ -200,29 +200,8 @@ function run(root: string): number {
   return 0
 }
 
-export interface Gate {
-  red: boolean
-  lines: string[]
-}
-
-export interface BumpGates {
-  lines: string[]
-  declared: BumpLevel
-  required: BumpLevel
-  factory: Gate
-  concepts: Gate
-  reportContract: Gate
-}
-
-export function conceptsGateAt(root: string): Gate {
-  return conceptGate(readFileSync(path.join(root, FACTORY_FILE), 'utf8'), recordedConcepts(root))
-}
-
-export function bumpVerdict(gates: BumpGates): { exit: number, report: string } {
-  const { lines, declared, required, factory, concepts, reportContract } = gates
-  const weaker = isWeaker(declared, required)
-  const report = [...lines, ...(weaker ? [`declared ${declared} is weaker than required ${required}: add a changeset of level ${required} for mikoshi-construct`] : []), ...factory.lines, ...concepts.lines, ...reportContract.lines].join('\n')
-  return { exit: weaker || factory.red || concepts.red || reportContract.red ? 1 : 0, report }
+function weakerLine(declared: BumpLevel, required: BumpLevel): string | null {
+  return isWeaker(declared, required) ? `declared ${declared} is weaker than required ${required}: add a changeset of level ${required} for mikoshi-construct` : null
 }
 
 function main(): number {
