@@ -1,39 +1,35 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { WitnessField } from '../../src/card/witness-fields.js'
-import type { BusCard, BusFacts, BusMatrix, BusService, CardsAtStage, CardStage, OwnerWait } from '../../src/commands/board/bus.js'
+import type { BusCard, BusFacts, BusService, CardsAtStage, CardStage, OwnerWait } from '../../src/commands/board/bus.js'
 import type { CardMark, PlanProgress, ReleaseStage } from '../../src/commands/board/goal.js'
 import type { CardStanding } from '../../src/commands/board/screens.js'
 import type { FactoryState, TranscriptReader } from '../../src/commands/liveness.js'
 import type { CheckCatalog } from '../ci/card-runs.js'
 import type { EventType } from '../core/events.js'
-import type { LayerMap } from '../core/layer-map.js'
 import type { CardFields } from '../intake/card-contract.js'
-import type { WitnessRecordOnHead, WitnessTable } from '../intake/witness-fields-backfill.js'
+import type { WitnessTable } from '../intake/witness-fields-backfill.js'
 import type { RoundKind, RoundSample } from '../supervisor/expected-time.js'
+import type { BoardSnapshot, Handoff } from './board-page/bus-panel.js'
 import type { BoardDecisions, BoardPageBus, BoardSlice } from './board-page/bus-port.js'
 import type { ConfigReading } from './board-page/config-tree.js'
 import type { RunsGroup, RunsReading } from './board-page/runs-html.js'
 import type { DialogPart, Viewing } from './board-page/sections.js'
-import type { AgentWords, EddiesLimits, EventSlices, Gauges, SessionView } from './board-page/session-card.js'
+import type { EddiesLimits, EventSlices, Gauges, SessionView } from './board-page/session-card.js'
 import type { BoardWarning, SessionContext } from './board-warnings.js'
 import type { CardChain } from './card-chain.js'
-import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { Worker } from 'node:worker_threads'
-import { RUNS_PREFIX } from '../../src/card/grammar.js'
-import { fieldCommand } from '../../src/card/witness-fields.js'
 import { boardFacts, CARD_STAGES, latestCardEvents, openTasks } from '../../src/commands/board/bus.js'
 import { DROPPED, droppedLine, goalOf, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
 import { glanceBus } from '../../src/commands/board/index.js'
-import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally, waitAction, waitTarget } from '../../src/commands/board/screens.js'
+import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally } from '../../src/commands/board/screens.js'
 import { BOARD_FILE, boardDirectoryOf, REPO_PARAMETER } from '../../src/commands/board/server.js'
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { currentVersion } from '../../src/version.js'
-import { cardRunsOf, catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
+import { catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
 import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, TASK_LEASED } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
@@ -43,7 +39,6 @@ import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
 import { headOf, ofCard as prsOfCard } from '../core/pr-readings.js'
 import { cardContract } from '../intake/card-contract.js'
 import { recordedWitnessFieldsBackfill, witnessTableOf } from '../intake/witness-fields-backfill.js'
-import { GREEN, RED, UNCHECKED } from '../policy/policy.js'
 import { promptTokens } from '../ports/client/claude/adapter.js'
 import { ghApi } from '../ports/github.js'
 import { cardSizeIn } from '../ports/session.js'
@@ -51,23 +46,40 @@ import { cardSessionOf, expectedMinutes, roundSamples, shapeOf } from '../superv
 import { FRESH_MS, windowGauges } from '../window/board.js'
 import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
-import { busFresh, busPanel, pulseAgeMs } from './board-page/bus-panel.js'
+import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, pulseAgeMs, readHandoff, readSnapshot, renderBusDown, snapshotFileOf, waitText } from './board-page/bus-panel.js'
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
+import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_SCROLL, BOARD_DATA_FILE, BOARD_DATA_PREFIX, BOARD_ICON, BOARD_STAMP_PREFIX, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, BUS_LIVE, COLUMNS, DECISIONS_DIALOG, DIALOG_PREFIX, DRILL, DRILL_CONTENT, EVENTS_PER_CARD, FACTORY_LIVE, FLOW_META, HANDOFF_DIALOG, MODEL_FILE, NONE, OFFLINE_READING, OPEN_HINT, PACKAGE_FILE, PLAN_FLAG, PREFIX, PULL_TITLE, PULSE_ELEMENT_ID, REFRESH_IN, SETTLED_STAGES, SLOT_PREFIX, STALE_READING, STALE_TICKS, VIEW_KEY, WAIT_NEEDS, WINDOW_PLAIN_TITLE, WINDOW_ROLE } from './board-page/constants.js'
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
-import { LAYER_ENTRY, runsHtml, TOUCHED_TESTS } from './board-page/runs-html.js'
+import { cardDialog, cardDialogHtml, cardFields, cardReference, decisionsDialogHtml, dialogTemplate, handoffDialogHtml, opener, runsReadingOf, writtenEntries } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
-import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
+import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, MINUTE_MS, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, positive, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
 import { boardWarnings, MainUpToDate, openPrCountOf, openPrLimitOf, outsideTouchesStopsReadBy, overheadBusFacts, plannedStallLines, savingOff, stalePassCountOf, stallLines } from './board-warnings.js'
 import { cardChain } from './card-chain.js'
 
-export const PREFIX = '[bus:board] '
-const REPOSITORY_ROOT = repositoryRoot(path.dirname(import.meta.filename), '../..')
-export const EDDIES_FILE = path.join(REPOSITORY_ROOT, '.claude/eddies.json')
-export const MODEL_FILE = path.join(REPOSITORY_ROOT, 'construct.model.json')
-export const PACKAGE_FILE = path.join(REPOSITORY_ROOT, 'package.json')
 export const HANDOFF_FILE = mikoHandoff(defaultHandoffDir())
+export const EDDIES_FILE = path.join(repositoryRoot(import.meta.dirname, '../..'), '.claude/eddies.json')
+const NO_LIMITS: EddiesLimits = { contextLimit: null, cardContextLine: null, sessionSpend: null, agentSpend: null, warnRatio: null, modelWindows: new Map() }
+
+function positiveEntriesOf(value: unknown): ReadonlyMap<string, number> {
+  if (value === null || typeof value !== 'object')
+    return new Map()
+  return new Map(Object.entries(value).flatMap(([model, size]): [string, number][] => {
+    const window = positive(size)
+    return window === null ? [] : [[model, window]]
+  }))
+}
+
+export function readEddiesLimits(file: string = EDDIES_FILE): EddiesLimits {
+  try {
+    const config = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> | null
+    return config === null || typeof config !== 'object' ? NO_LIMITS : { contextLimit: positive(config.contextLimit), cardContextLine: positive(config.cardContextLine), cardLineBySize: positiveEntriesOf(config.cardContextLineBySize), sessionSpend: positive(config.sessionSpend), agentSpend: positive(config.agentSpend), warnRatio: positive(config.warnRatio), modelWindows: positiveEntriesOf(config.modelWindows) }
+  }
+  catch {
+    return NO_LIMITS
+  }
+}
 
 export interface BoardFiles {
   write: (file: string, text: string) => void
@@ -78,7 +90,7 @@ export interface BoardFiles {
 
 export const DISK_FILES: BoardFiles = { write: (file, text) => writeFileSync(file, text), rename: renameSync, remove: file => rmSync(file, { force: true }), list: dir => readdirSync(dir) }
 
-export { escaped }
+export { BOARD_DATA_FILE, BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX, busDownOf, escaped, FLOW_META, renderBusDown, VIEW_KEY }
 export type { EddiesLimits, Gauges, RunsGroup, RunsReading }
 
 export interface CardDetail {
@@ -88,8 +100,6 @@ export interface CardDetail {
   witnessTable: WitnessTable | null
   runs: RunsReading | null
 }
-
-export interface Handoff { file: string, text: string | null, mtimeMs?: number, tokens?: number | null }
 
 export interface MachineLoad {
   load: number
@@ -122,82 +132,10 @@ export interface BoardPage {
   busVersion?: number
 }
 
-const NO_LIMITS: EddiesLimits = { contextLimit: null, cardContextLine: null, sessionSpend: null, agentSpend: null, warnRatio: null, modelWindows: new Map() }
-const WINDOW_PLAIN_TITLE = ` title="${PLAIN_LORE.boardWindowRole} · ${PLAIN_LORE.boardWindowName}"`
-const AGENT_WORDS: AgentWords = { pulse: PLAIN_LORE.boardAgentPulse, line: PLAIN_LORE.boardAgentsLine }
 const ROUND_QUEUES: Readonly<Partial<Record<string, RoundKind>>> = { answer: 'answer', review: 'review', launch: 'launch' }
-const WINDOW_ROLE = 'window'
-const CARD_PREFIX = /^card:\s*/
-const FIELD_COUNT = 5
-const NONE = '—'
-const ALL_FILTER = 'all'
-const ENSO = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='GROUND'/><path d='M20.4 7A10 10 0 1 0 25.4 12.6' fill='none' stroke='#2de2e6' stroke-width='4.5' stroke-linecap='round' transform='translate(-1.5 0)'/><path d='M20.4 7A10 10 0 1 0 25.4 12.6' fill='none' stroke='INK' stroke-width='4.5' stroke-linecap='round'/></svg>`
-const BOARD_ICON = { id: 'board-icon', calm: `data:image/svg+xml,${encodeURIComponent(ENSO.replace('GROUND', '#07080d').replace('INK', '#ff3b5c'))}`, alarm: `data:image/svg+xml,${encodeURIComponent(ENSO.replace('GROUND', '#ff3b5c').replace('INK', '#07080d'))}` }
-const MINUTE_MS = 60_000
-export const BOARD_DATA_FILE = 'board-data.js'
-const BOARD_DATA_PREFIX = 'window.BOARD = '
-const BOARD_STAMP_PREFIX = 'window.BOARD_STAMP = '
-const SNAPSHOT_PREFIXES = [BOARD_DATA_PREFIX, BOARD_STAMP_PREFIX]
-const PLAN_FLAG = '--plan'
 const EXPORT_ORDER: readonly CardMark[] = ['delivered', 'in_progress', 'review', 'queued', DROPPED]
-const EVENTS_PER_CARD = 5
-const STALE_TICKS = 2
-const STALE_READING = 'STALE'
-export const SLOT_PREFIX = 'slot-'
-const BUS_LIVE = 'bus-live'
-const PULSE_ELEMENT_ID = 'bus-pulse'
-const REFRESH_IN = 'refresh-in'
-const OFFLINE_READING = 'bus offline'
-const FACTORY_LIVE: FactoryState = 'live'
-const BACKLOG = 'backlog'
-const DRILL = 'drill'
-const DRILL_CONTENT = 'drill-content'
-const BACKLOG_SCROLL = 'backlog-scroll'
-const DIALOG_PREFIX = 'dialog-'
-const HANDOFF_DIALOG = 'handoff'
-const DECISIONS_DIALOG = 'decisions'
-const OPEN_HINT = '<span class="open-hint">open ›</span>'
-const PULL_TITLE = 'Re-read the board now instead of at the next refresh; the bus catches the list up as it reduces'
-const CARD_REFERENCE = /(?<!&|PR )#(\d+)\b/g
-export const FLOW_META = 'live and recently ended cards by stage'
-const CODE_SPAN = /`([^`]+)`/g
-const HANDOFF_LINE = /^([^\s#:*-][^:]*):(?: (.*))?$/
-const LIST_ITEM = /^\s*[-*]\s+/
-const PUNCH_DIGITS = 16
-const SETTLED_STAGES: readonly CardStage[] = ['merged', 'dropped']
 export const PROGRESS_ORDER: readonly CardStage[] = ['merged', 'ready', 'answer/changes', 'review', 'in work', 'planned', 'stopped', 'dropped']
 export const RELEASE_PROGRESS_ORDER: readonly ReleaseStage[] = ['delivered', 'review', 'in_progress', 'queued']
-const WAIT_NEEDS: Record<OwnerWait['need'], string> = { decision: 'D', merge: 'M', command: 'C' }
-const NOT_RUN_ON_HEAD = 'not run'
-const NOT_REACHED_ON_HEAD = 'not reached'
-const COULD_NOT_CHECK_ON_HEAD = 'could not check'
-const SETTLED_ON_HEAD: Readonly<Partial<Record<string, string>>> = { [GREEN]: GREEN, [UNCHECKED]: COULD_NOT_CHECK_ON_HEAD }
-const NEGATED_RUN = /^!\s+/
-const WITNESS_ID_COLUMN = 'id'
-const WITNESS_COLUMNS = ['run', 'test', 'head/base', 'proves']
-
-function positive(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
-}
-
-function positiveEntriesOf(value: unknown): ReadonlyMap<string, number> {
-  if (value === null || typeof value !== 'object')
-    return new Map()
-  return new Map(Object.entries(value).flatMap(([model, size]): [string, number][] => {
-    const window = positive(size)
-    return window === null ? [] : [[model, window]]
-  }))
-}
-
-export function readEddiesLimits(file: string = EDDIES_FILE): EddiesLimits {
-  try {
-    const config = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown> | null
-    return config === null || typeof config !== 'object' ? NO_LIMITS : { contextLimit: positive(config.contextLimit), cardContextLine: positive(config.cardContextLine), cardLineBySize: positiveEntriesOf(config.cardContextLineBySize), sessionSpend: positive(config.sessionSpend), agentSpend: positive(config.agentSpend), warnRatio: positive(config.warnRatio), modelWindows: positiveEntriesOf(config.modelWindows) }
-  }
-  catch {
-    return NO_LIMITS
-  }
-}
 
 export function readModelVersion(file: string = MODEL_FILE): number | null {
   try {
@@ -217,33 +155,6 @@ export function readRepositoryUrl(file: string = PACKAGE_FILE): string | null {
   catch {
     return null
   }
-}
-
-export function readHandoff(file: string = HANDOFF_FILE): Handoff {
-  try {
-    return { file, mtimeMs: statSync(file).mtimeMs, text: readFileSync(file, 'utf8') }
-  }
-  catch {
-    return { file, text: null }
-  }
-}
-
-function writtenEntries(named: readonly string[], masks: readonly string[]): string[] {
-  return [...named, ...masks.map(mask => `${LAYER_ENTRY}${mask}`)]
-}
-
-function groupsOf(layers: readonly string[], tests: readonly string[], masks: readonly string[], catalog: CheckCatalog): RunsGroup[] {
-  return layers.map(layer => ({ name: layer, files: tests.filter(test => catalog.testLayers.get(test)?.includes(layer)), derived: !masks.includes(layer) }))
-}
-
-export function runsReadingOf(touches: readonly string[], named: readonly string[], masks: readonly string[], catalog: CheckCatalog, map: LayerMap): RunsReading {
-  const reading = cardRunsOf({ touches, runs: named, masks }, catalog, map)
-  if ('full' in reading)
-    return { full: reading.why, groups: [], paths: writtenEntries(named, masks) }
-  const groups = groupsOf(reading.layers, reading.tests, masks, catalog)
-  const shown = new Set([...groups.flatMap(group => group.files), ...reading.paths])
-  const touched = reading.tests.filter(test => !shown.has(test))
-  return { full: null, groups: touched.length === 0 ? groups : [...groups, { name: TOUCHED_TESTS, files: touched, derived: true }], paths: reading.paths }
 }
 
 function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept: (card: number) => CardDetail | undefined): Map<number, CardDetail> {
@@ -410,18 +321,9 @@ function goalSlot(facts: BusFacts): string {
   return goal === null ? '' : goal.plans.map(plan => planBlock(plan, goal.backlog)).join('')
 }
 
-function waitText(wait: OwnerWait): string {
-  const target = waitTarget(wait)
-  return `${wait.id}${target === null ? '' : ` ${target}`} — ${waitAction(wait, PLAIN_LORE)}`
-}
-
 function waitItem(wait: OwnerWait, page: BoardPage): string {
   const inner = `<span class="kind">${WAIT_NEEDS[wait.need]}</span><span class="what">${escaped(waitText(wait))}</span>`
   return wait.card !== null && page.details.has(wait.card) ? `<button type="button" class="ask"${opener(cardDialog(wait.card))}>${inner}${OPEN_HINT}</button>` : `<span class="ask" data-static>${inner}</span>`
-}
-
-function waitStrip(label: string, items: readonly string[]): string {
-  return items.length === 0 ? '' : `<section class="owner-strip bevel" aria-label="${label.charAt(0).toUpperCase()}${label.slice(1)}"><span class="lbl">${label}</span>${items.join('')}</section>`
 }
 
 function waitsSlot(page: BoardPage): string {
@@ -443,21 +345,6 @@ function flowSlot(page: BoardPage): string {
     '</div>',
   ].join('\n')
 }
-
-function relation(parts: string[], name: string): string {
-  return parts.find(part => part.startsWith(`${name} `))?.slice(name.length + 1).trim() || NONE
-}
-
-function cardFields(card: BusCard): string[] {
-  const parts = (card.line ?? '').replace(CARD_PREFIX, '').split(' · ')
-  const words = parts[0]!.split(' ').filter(word => !word.startsWith('#') && word !== '')
-  const tagWord = words.find(word => word.startsWith('['))
-  const tags = (tagWord ?? '').replace(/^\[|\]$/g, '').split('/')
-  const fields = Array.from({ length: FIELD_COUNT }, (_, at) => tags[at] || NONE)
-  return [words.find(word => word !== tagWord) ?? NONE, ...fields, relation(parts, 'depends'), relation(parts, 'blocks')]
-}
-
-const COLUMNS = ['card', 'slug', 'kind', 'contour', 'size', 'path', 'gate', 'depends', 'blocks', 'state', '']
 
 function cardRowOf(facts: BusFacts, standing: CardStanding): (card: BusCard) => string {
   return (card) => {
@@ -543,220 +430,6 @@ function statusSlot(facts: BusFacts): string {
   return [...readings, ...buttons, '<span>geek mode <b>--geek</b></span>', `<span class="cursor">${constructCommand('board')}</span>`].join('')
 }
 
-function opener(dialog: string): string {
-  return ` data-open="${dialog}" tabindex="0" aria-haspopup="dialog"`
-}
-
-function cardDialog(card: number): string {
-  return `card-${card}`
-}
-
-function cardReference(card: number, page: BoardPage): string {
-  return page.details.has(card) ? `<button type="button" class="cid"${opener(cardDialog(card))}>#${card} ›</button>` : `#${card}`
-}
-
-function linked(text: string, page: BoardPage): string {
-  return escaped(text).replace(CARD_REFERENCE, (_, card: string) => cardReference(Number(card), page)).replace(CODE_SPAN, '<code>$1</code>')
-}
-
-type PunchValue = string | number | null | undefined | readonly string[]
-
-function punchField(label: string, value: PunchValue, page: BoardPage, wide = false): string {
-  const empty = value === null || value === undefined || value === '' || value === NONE || (Array.isArray(value) && value.length === 0)
-  const shown = empty ? NONE : Array.isArray(value) ? value.map(item => `<span class="tag">${linked(item, page)}</span>`).join(' ') : linked(String(value), page)
-  return `<div class="pf"${wide ? ' data-wide' : ''}><span class="pf-k">${escaped(label)}</span><span class="pf-v"${empty ? ' data-none' : ''}>${shown}</span></div>`
-}
-
-function holes(sha: string): string {
-  return [...sha.slice(0, PUNCH_DIGITS)].flatMap(digit => Number.parseInt(digit, 16).toString(2).padStart(4, '0').split('')).map(bit => `<i${bit === '1' ? ' data-on' : ''}></i>`).join('')
-}
-
-function punch(label: string, sha: string, fields: string[]): string {
-  return `<div class="punch"><span class="punch-label">${escaped(label)}</span><div class="punch-holes" aria-hidden="true">${holes(sha)}</div><div class="punch-grid">${fields.join('')}</div></div>`
-}
-
-function divider(name: string): string {
-  return `<div class="divider">${name}</div>`
-}
-
-function note(html: string): string {
-  return `<p class="note">${html}</p>`
-}
-
-function paragraphs(text: string, page: BoardPage): string {
-  return text.split(/\n\s*\n/).map(part => part.trim()).filter(part => part !== '').map(part => `<p>${linked(part, page)}</p>`).join('')
-}
-
-function listed(heading: string, items: readonly string[], page: BoardPage): string {
-  return items.length === 0 ? '' : `<h3>${heading}</h3><ul>${items.map(item => `<li>${linked(item, page)}</li>`).join('')}</ul>`
-}
-
-function dialogHead(kind: string, id: string, name: string, state: string, idTitle = ''): string {
-  return `<div class="drill-head"><span class="drill-kind">${kind}</span><span class="drill-id" id="drill-title"${idTitle}>${escaped(id)}</span><span class="drill-name">${escaped(name)}</span>${state}<form method="dialog"><button class="drill-close" value="close">esc · close</button></form></div>`
-}
-
-function cardPunch(card: BusCard, detail: CardDetail, page: BoardPage): string {
-  const [slug, kind, contour, size, cardPath, gate, depends, blocks] = cardFields(card)
-  const contract = detail.contract
-  const narrow: [string, PunchValue][] = [['kind', kind], ['contour', contour], ['size', size], ['path', cardPath], ['gate', gate], ['milestone', contract?.milestone], ['decision', contract?.decision], ['who', contract?.who], ['priority', contract?.priority], ['risk', contract?.risk], ['continue', contract?.continue], ['depends', depends], ['blocks', blocks]]
-  const wide: [string, PunchValue][] = [['branch', contract?.branch], ['card line', contract?.cardLine ?? card.line], ['touches', contract?.touches], ['creates', contract?.creates]]
-  const tail: [string, PunchValue][] = [['seam', contract?.seam], ['slice', contract?.slice], ['text_sha', contract?.textSha], ['admission', contract?.admissionEventId], ['last heartbeat', contract?.lastHeartbeat?.ts]]
-  const fields = [...narrow.map(([label, value]) => punchField(label, value, page)), ...wide.map(([label, value]) => punchField(label, value, page, true)), ...tail.map(([label, value]) => punchField(label, value, page))]
-  return punch(`card · ${slug === NONE ? `#${card.id}` : slug}`, contract?.textSha ?? card.id.toString(16).padStart(PUNCH_DIGITS, '0'), fields)
-}
-
-function lastWitnessResult(field: WitnessField, record: WitnessRecordOnHead | null): string {
-  if (record === null)
-    return NOT_RUN_ON_HEAD
-  const command = fieldCommand(field).replace(NEGATED_RUN, '')
-  return SETTLED_ON_HEAD[record.verdict] ?? ([command, `! ${command}`].some(named => record.detail.includes(`\`${named}\``)) ? RED : NOT_REACHED_ON_HEAD)
-}
-
-function witnessRow(field: WitnessField, record: WitnessRecordOnHead | null, page: BoardPage): string {
-  const expected = `${escaped(field.head)}/${escaped(field.base)} · last ${lastWitnessResult(field, record)}`
-  return `<tr><th scope="row">${escaped(field.id)}</th><td><code>${escaped(field.run)}</code></td><td>${escaped(field.test ?? NONE)}</td><td>${expected}</td><td>${linked(field.proves, page)}</td></tr>`
-}
-
-function witnessTableHtml(table: WitnessTable, page: BoardPage): string {
-  const head = WITNESS_COLUMNS.map(column => `<th scope="col">${column}</th>`).join('')
-  const rows = table.witnesses.map(field => witnessRow(field, table.record, page)).join('')
-  return `<h3>Witnesses</h3><div class="mx-wrap"><table class="mx" data-witnesses><thead><tr><th scope="col">${WITNESS_ID_COLUMN}</th>${head}</tr></thead><tbody>${rows}</tbody></table></div>`
-}
-
-function withoutRunsLine(prose: string): string {
-  return prose.split('\n').filter(line => !line.trim().startsWith(RUNS_PREFIX)).join('\n')
-}
-
-function cardProse(detail: CardDetail, page: BoardPage): string {
-  const contract = detail.contract
-  if (contract === null)
-    return note('The bus holds no admitted card text for this card.')
-  const table = detail.witnessTable
-  const witnesses = `${table === null ? listed('Witnesses', contract.witnesses, page) : witnessTableHtml(table, page)}${runsHtml(detail.runs, table !== null)}`
-  return `<div class="prose">${paragraphs(withoutRunsLine(contract.prose), page)}${witnesses}${listed('Unclear', contract.unclear, page)}</div>`
-}
-
-function matrixRows(rows: [string, string][]): string {
-  return `<div class="mx-wrap"><table class="mx"><tbody>${rows.map(([key, value]) => `<tr><th scope="row">${escaped(key)}</th><td>${escaped(value)}</td></tr>`).join('')}</tbody></table></div>`
-}
-
-function pullLink(pr: number, page: BoardPage): string {
-  return page.repository === null ? `PR #${pr}` : `<a data-link href="${escaped(`${page.repository}/pull/${pr}`)}">PR #${pr} ›</a>`
-}
-
-function matrixHasData(matrix: BusMatrix): boolean {
-  return matrix.killed + matrix.survived + matrix.notRun > 0 || matrix.full !== null
-}
-
-function cardMatrix(detail: CardDetail, page: BoardPage): string {
-  const matrix: BusMatrix | undefined = page.facts.matrices.find(entry => entry.pr === detail.pr)
-  if (matrix === undefined || !matrixHasData(matrix))
-    return ''
-  const contract = detail.contract
-  const check = matrixRows([['pull request', `PR #${matrix.pr}`], ['head', matrix.head ?? NONE], ['killed', String(matrix.killed)], ['survived', String(matrix.survived)], ['not run', String(matrix.notRun)], ['full run', matrix.full ?? NONE]])
-  const risk = matrixRows([['risk', contract?.risk ?? NONE], ['seam', contract?.seam.join(', ') || NONE], ['slice', contract?.slice.join(', ') || NONE]])
-  return `${divider('matrix')}<div><p class="mx-title">check matrix · ${pullLink(matrix.pr, page)}</p>${check}</div><div><p class="mx-title">risk matrix</p>${risk}</div>`
-}
-
-function verdictText(verdict: unknown): string {
-  return typeof verdict === 'string' ? verdict : JSON.stringify(verdict) ?? NONE
-}
-
-function chainEntries(chain: CardChain): [number, string][] {
-  const entries: [number, string][] = chain.versions.map(event => [event, 'card text admitted'])
-  if (chain.verdict !== null)
-    entries.push([chain.verdict.event, `review recorded · ${verdictText(chain.verdict.verdict)}`])
-  if (chain.proof !== null)
-    entries.push([chain.proof, 'card verified'])
-  return entries.sort((a, b) => a[0] - b[0])
-}
-
-function cardChainHtml(card: BusCard, detail: CardDetail): string {
-  const command = `<code>${pnpmCommand('card', `${card.id} --chain`)}</code>`
-  if (detail.chain === null)
-    return note(`No chain: the bus holds no admitted text for this card (${command}).`)
-  const entries = chainEntries(detail.chain).map(([event, what]) => `<li><span class="when">event ${event}</span><span class="dot"></span><span class="ev">${escaped(what)}</span></li>`)
-  const decisions = detail.chain.decisions.length === 0 ? '' : note(`decisions named: ${escaped(detail.chain.decisions.join(', '))}`)
-  return `<ol class="chain">${entries.join('')}</ol>${decisions}${note(`the same fact as ${command}`)}`
-}
-
-function cardDialogHtml(card: BusCard, detail: CardDetail, page: BoardPage): string {
-  const stage = escaped(card.stage)
-  return [
-    dialogHead('card', `#${card.id}`, cardFields(card)[0]!, `<span class="st" data-stage="${stage}">${stage}</span>`),
-    '<div class="drill-body">',
-    cardPunch(card, detail, page),
-    divider('prose'),
-    cardProse(detail, page),
-    cardMatrix(detail, page),
-    divider('chain'),
-    cardChainHtml(card, detail),
-    '</div>',
-  ].join('')
-}
-
-interface HandoffParts {
-  fields: [string, string[]][]
-  prose: string[]
-}
-
-function handoffParts(text: string): HandoffParts {
-  const parts: HandoffParts = { fields: [], prose: [] }
-  let field: [string, string[]] | null = null
-  for (const line of text.split(/\r?\n/)) {
-    const labelled = HANDOFF_LINE.exec(line)
-    if (labelled !== null) {
-      field = [labelled[1]!, labelled[2] === undefined ? [] : [labelled[2]]]
-      parts.fields.push(field)
-    }
-    else if (field !== null && LIST_ITEM.test(line)) {
-      field[1].push(line.replace(LIST_ITEM, ''))
-    }
-    else if (line.trim() !== '') {
-      field = null
-      parts.prose.push(line.trim())
-    }
-  }
-  return parts
-}
-
-function handoffHead(name: string, state: string): string {
-  return dialogHead('handoff', LORE.boardWindowName, name, state, WINDOW_PLAIN_TITLE)
-}
-
-function handoffDialogHtml(page: BoardPage): string {
-  const name = path.basename(page.handoff.file)
-  if (page.handoff.text === null)
-    return `${handoffHead(name, '')}<div class="drill-body">${note(`No ${escaped(name)} to read.`)}</div>`
-  const { fields, prose } = handoffParts(page.handoff.text)
-  const status = statusLineOf(page.handoff.text)?.value
-  const punchFields = fields.map(([label, values]) => punchField(label, values.length === 1 ? values[0] : values, page, values.length > 1))
-  return [
-    handoffHead(name, status === undefined ? '' : `<span class="st">${escaped(status)}</span>`),
-    '<div class="drill-body">',
-    punch(`handoff · ${name}`, createHash('sha256').update(page.handoff.text).digest('hex'), punchFields),
-    divider('prose'),
-    prose.length === 0 ? note(`${escaped(name)} carries no prose.`) : `<div class="prose">${prose.map(line => `<p>${linked(line, page)}</p>`).join('')}</div>`,
-    '</div>',
-  ].join('')
-}
-
-function decisionsDialogHtml(page: BoardPage): string {
-  const rows = (page.decisions.stale === null ? page.decisions.rows : []).map(decision => `<div><b>D-${decision.decisionId}</b><span>${linked(decision.text, page)}</span></div>`)
-  return [
-    dialogHead('decisions', 'in force', page.decisions.stale === null ? counted(rows.length, 'owner decision') : page.decisions.stale, ''),
-    '<div class="drill-body">',
-    page.decisions.stale !== null ? note(escaped(page.decisions.stale)) : rows.length === 0 ? note('The bus holds no owner decision in force.') : `<div class="dec">${rows.join('')}</div>`,
-    '</div>',
-  ].join('')
-}
-
-function dialogTemplate(dialog: string, html: string): string {
-  return `<template id="${DIALOG_PREFIX}${dialog}">${html}</template>`
-}
-
-export const VIEW_KEY = 'construct-board:view'
-
 const PAGE_SCRIPT = path.join(import.meta.dirname, 'board-page', 'script.js')
 const SCRIPT_NAMES_GLOBAL = 'window.BOARD_NAMES'
 const SCRIPT_NAMES = { xterm: XTERM_ASSETS, terminal: TERMINAL_NAMES, drill: DRILL, drillContent: DRILL_CONTENT, backlogScroll: BACKLOG_SCROLL, viewKey: VIEW_KEY, dialogPrefix: DIALOG_PREFIX, handoffDialog: HANDOFF_DIALOG, decisionsDialog: DECISIONS_DIALOG, busLive: BUS_LIVE, offlineReading: OFFLINE_READING, pulse: PULSE_ELEMENT_ID, titlePrefix: `${constructCommand('board')} · `, slotPrefix: SLOT_PREFIX, backlog: BACKLOG, filterAttribute: FILTER_ATTRIBUTE, icon: BOARD_ICON, staleTicks: STALE_TICKS, staleReading: STALE_READING, dataFile: BOARD_DATA_FILE, stampFile: BOARD_STAMP_FILE, sectionPrefix: SECTION_FILE_PREFIX, dialogFilePrefix: DIALOG_FILE_PREFIX, refreshIn: REFRESH_IN, repoParameter: REPO_PARAMETER, round: { ...ROUND_COLOURS, ...ROUND_LABELS } }
@@ -777,8 +450,6 @@ function dialogs(templates: string): string {
     `<script>${SCRIPT}</script>`,
   ].join('\n')
 }
-
-const STYLE = `\n${readFileSync(path.join(import.meta.dirname, 'board-page', 'style.css'), 'utf8')}`
 
 export interface BoardSlots {
   kv: string
@@ -826,104 +497,6 @@ export function boardData(page: BoardPage): BoardData {
 
 export function boardDataScript(data: Omit<BoardData, 'slots'> & { slots: Partial<BoardSlots> }): string {
   return `${BOARD_DATA_PREFIX}${JSON.stringify(data)}\n`
-}
-
-export interface BoardSnapshot {
-  written: string
-  tickMs: number | null
-  pulse: string | null
-  waits: OwnerWait[]
-}
-
-export function readSnapshot(file: string): BoardSnapshot | null {
-  try {
-    const text = readFileSync(file, 'utf8')
-    const prefix = SNAPSHOT_PREFIXES.find(known => text.startsWith(known))
-    if (prefix === undefined)
-      return null
-    const data = JSON.parse(text.slice(prefix.length)) as Partial<BoardData> | null
-    if (typeof data?.written !== 'string')
-      return null
-    return { written: data.written, tickMs: positive(data.tickMs), pulse: typeof data.pulse === 'string' ? data.pulse : null, waits: Array.isArray(data.waits) ? data.waits : [] }
-  }
-  catch {
-    return null
-  }
-}
-
-function snapshotFileOf(dir: string, stamp = path.join(dir, BOARD_STAMP_FILE)): string {
-  return existsSync(stamp) ? stamp : path.join(dir, BOARD_DATA_FILE)
-}
-
-export interface BusDown {
-  at: string
-  stoppedAt: string | null
-  error: string
-  snapshot: BoardSnapshot | null
-  handoffStatus: string | null
-}
-
-function snapshotAgeMs(down: BusDown): number | null {
-  return down.snapshot === null ? null : Math.max(0, Date.parse(down.at) - Date.parse(down.snapshot.written))
-}
-
-function snapshotStale(down: BusDown): boolean {
-  const age = snapshotAgeMs(down)
-  const tick = down.snapshot?.tickMs ?? null
-  return age === null || tick === null || age > STALE_TICKS * tick
-}
-
-function ownerStatus(handoff: Handoff): string | null {
-  if (handoff.text === null)
-    return null
-  const status = statusLineOf(handoff.text)
-  return status?.status === 'OWNER' ? status.value : null
-}
-
-export function busDownOf(now: Date, error: string, snapshotFile: string, handoff: Handoff): BusDown {
-  const snapshot = readSnapshot(snapshotFile)
-  return { at: now.toISOString(), stoppedAt: snapshot?.pulse ?? snapshot?.written ?? null, error, snapshot, handoffStatus: ownerStatus(handoff) }
-}
-
-export function busDownLine(down: BusDown): string {
-  return `the bus stopped at ${down.stoppedAt ?? 'an unknown time'}: ${down.error}`
-}
-
-function snapshotLine(down: BusDown): string {
-  const age = snapshotAgeMs(down)
-  return down.snapshot === null || age === null ? 'no board snapshot to read' : `snapshot written ${down.snapshot.written} · age ${Math.round(age / MINUTE_MS)} min`
-}
-
-function busDownWaits(down: BusDown): string {
-  const items = [
-    ...(down.snapshot?.waits ?? []).map(wait => `<span class="ask" data-static><span class="kind">${WAIT_NEEDS[wait.need] ?? '?'}</span><span class="what">${escaped(waitText(wait))}</span></span>`),
-    ...(down.handoffStatus === null ? [] : [`<span class="ask" data-static><span class="kind">H</span><span class="what">${escaped(`handoff STATUS: ${down.handoffStatus}`)}</span></span>`]),
-  ]
-  return items.length === 0 ? note('No open owner wait in the last snapshot or the handoff.') : waitStrip('waits for you', items)
-}
-
-function pageHead(title: string, body: string, alarmed = false): string[] {
-  return ['<!doctype html>', '<html lang="en"><head><meta charset="utf-8">', `<link rel="icon" type="image/svg+xml" id="${BOARD_ICON.id}" href="${alarmed ? BOARD_ICON.alarm : BOARD_ICON.calm}">`, '<meta name="viewport" content="width=device-width, initial-scale=1">', `<title>${constructCommand('board')} · ${title}</title>`, `<style>${STYLE}</style></head>${body}`]
-}
-
-export function renderBusDown(down: BusDown): string {
-  return [
-    ...pageHead('bus stopped', '<body>'),
-    `<section class="panel bevel" role="alert" aria-labelledby="h-bus-down"><div class="panel-head"><h2 id="h-bus-down">bus stopped</h2></div>`,
-    `<div class="down"><p class="fail">${escaped(busDownLine(down))}</p><p><span class="live" data-snapshot${snapshotStale(down) ? ' data-stale' : ''}>${escaped(snapshotLine(down))}</span></p></div></section>`,
-    busDownWaits(down),
-    '</body></html>',
-    '',
-  ].join('\n')
-}
-
-export function busDownJson(down: BusDown): string {
-  return `${JSON.stringify({ status: 'stopped', at: down.at, line: busDownLine(down), stoppedAt: down.stoppedAt, error: down.error, snapshot: down.snapshot === null ? null : { written: down.snapshot.written, ageMs: snapshotAgeMs(down), stale: snapshotStale(down) }, waits: down.snapshot?.waits ?? [], handoffStatus: down.handoffStatus }, null, 2)}\n`
-}
-
-export function busDownText(down: BusDown): string {
-  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitText(wait)}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]
-  return `${[busDownLine(down), snapshotLine(down), ...(waits.length === 0 ? ['no open owner wait in the last snapshot or the handoff'] : waits.map(wait => `waits for you: ${wait}`))].join('\n')}\n`
 }
 
 export function busJson(bus: BoardPageBus, db: DatabaseSync, now: Date, liveOnly = false): string {
@@ -1137,9 +710,6 @@ export function boardProjection(bus: BoardPageBus, db: DatabaseSync, busPath: st
   }
 }
 
-export const BOARD_TIMER_PREFIX = '[bus:board-timer] '
-export const BOARD_TIMER_BUS_PATH = 'boardTimerBusPath'
-export const BOARD_TIMER_PERIOD = 'boardTimerPeriodMs'
 const BOARD_TIMER_ENTRY = builtEntry(new URL('./board-page/timer.ts', import.meta.url), import.meta.url).url
 
 export interface ReadOnlyBoard { projection: BoardProjection, close: () => void }
