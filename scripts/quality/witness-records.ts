@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { BusRead } from '../core/bus-read/index.js'
 import { WITNESS_RECORDED } from '../core/events.js'
-import { BusRead } from '../ports/bus-read.js'
 
 export interface WitnessRecord {
   verdict: string

@@ -41,7 +41,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/legacy-history.ts`,
     `${FACTORY_ROOT}/core/bus-history.ts`,
     `${FACTORY_ROOT}/core/archive.ts`,
-    `${FACTORY_ROOT}/ports/bus-read.ts`,
+    `${FACTORY_ROOT}/core/bus-read/index.ts`,
     `${FACTORY_ROOT}/ports/worktree-home.ts`,
   ],
   'card': [

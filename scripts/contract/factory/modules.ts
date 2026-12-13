@@ -56,8 +56,8 @@ const core = (...names: string[]): string[] => within(factory('core'), ...names)
 const supervisor = (...names: string[]): string[] => within(factory('supervisor'), ...names.map(name => `${name}.ts`))
 
 const BUS_CONTRACT = [
-  ...core('db.ts', 'sqlite.ts', 'queue.ts', 'dependency-wait.ts', 'lease.ts', 'node.ts', 'stored.ts', 'bus-readings.ts', 'bus-version.ts', 'reducer.ts', 'every.ts', 'watermark.ts', 'events-query.ts', 'tasks-query.ts', 'entry.ts', 'observations.ts', 'task-must-wait.ts', 'bus-adapter.ts', 'identifiers.ts', 'legacy-history.ts', 'bus-history.ts', 'archive.ts'),
-  ...within(factory('ports'), 'bus-read.ts', 'worktree-home.ts'),
+  ...core('db.ts', 'sqlite.ts', 'queue.ts', 'dependency-wait.ts', 'lease.ts', 'node.ts', 'stored.ts', 'bus-readings.ts', 'bus-version.ts', 'reducer.ts', 'every.ts', 'watermark.ts', 'events-query.ts', 'tasks-query.ts', 'entry.ts', 'observations.ts', 'task-must-wait.ts', 'bus-adapter.ts', 'identifiers.ts', 'legacy-history.ts', 'bus-history.ts', 'archive.ts', 'bus-read/index.ts'),
+  factory('ports/worktree-home.ts'),
 ]
 
 const SESSION_CONTRACT = [

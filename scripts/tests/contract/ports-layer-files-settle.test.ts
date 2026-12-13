@@ -28,7 +28,7 @@ const PORTS_ROWS_AT_BASE: Record<string, number> = {
   'boundary:ports->window': 1,
 }
 const MOVED_TO_LAYOUT = ['scripts/core/bus-path.ts', 'scripts/core/errors.ts']
-const DECLARED_IN_BUS = ['scripts/ports/bus-read.ts', 'scripts/ports/worktree-home.ts']
+const DECLARED_IN_BUS = ['scripts/core/bus-read/index.ts', 'scripts/ports/worktree-home.ts']
 
 describe('the ports layer files settle', () => {
   it('ports->bus and ports->events fall in the ratchet', () => {
