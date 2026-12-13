@@ -9,6 +9,7 @@ import { CARD_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session
 import { compactContextOf, sourceOf, startContextOf, WAKE_UP } from '../../window/compact-start.js'
 import { CONTINUE_PROMPT, MIKO_HANDOFF_NAME, repositoryContinuePrompt, TAB_MODE } from '../../window/loop.js'
 import { cardTreeHomes, ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
+import { busWorktreeHomeOf } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const TAB = { CLAUDE_CODE_SESSION_ID: 's-tab', [HANDOFF_DIR_VARIABLE]: '/h', [WINDOW_VARIABLE]: TAB_MODE }
@@ -79,9 +80,7 @@ describe('a tab window sets its own wake-up on every start', () => {
     for (const source of ['startup', 'resume', 'clear'])
       expect(startContextOf(claudeClient, source, TAB, handoff, '/repo', homes)).toBe(WAKE_UP)
     expect(startContextOf(claudeClient, 'compact', TAB, handoff, '/repo', homes)).toBe(`${compactContextOf(claudeClient, 'compact', TAB, handoff, '/repo')}\n\n${WAKE_UP}`)
-    const busTreeHome = homes.at(-1)!
-    expect([homes[0], busTreeHome.startsWith('/b/')]).toEqual(['/w', true])
-    for (const tree of ['/w/mc-1436', path.join(busTreeHome, '1436')])
+    for (const tree of ['/w/mc-1436', path.join(busWorktreeHomeOf('/b/bus.db'), '1436')])
       expect(startContextOf(claudeClient, 'startup', TAB, handoff, tree, homes)).toBeNull()
     expect(startContextOf(claudeClient, 'startup', { ...TAB, [CARD_VARIABLE]: '1436' }, handoff, '/repo', homes)).toBeNull()
     expect(startContextOf(claudeClient, 'startup', { ...TAB, [WINDOW_VARIABLE]: WINDOW_MARK }, handoff, '/repo', homes)).toBeNull()
