@@ -44,10 +44,10 @@ describe('the factory contract is off the bus', () => {
     const owned = busOwnedPaths()
     const sample = [
       `import type { Understood } from '../core/bus-version.js'`,
-      `import {\n  BUS_TABLES,\n} from '../ports/bus-read.js'`,
+      `import {\n  BUS_TABLES,\n} from '../core/bus-read/index.js'`,
     ].join('\n')
     const imported = importedPaths('scripts/contract/factory-bump.ts', sample)
-    expect(imported).toEqual(['scripts/core/bus-version.ts', 'scripts/ports/bus-read.ts'])
+    expect(imported).toEqual(['scripts/core/bus-version.ts', 'scripts/core/bus-read/index.ts'])
     expect(imported.every(file => ownedBy(owned, file))).toBe(true)
   })
 

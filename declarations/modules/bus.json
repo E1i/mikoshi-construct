@@ -30,7 +30,7 @@
     "scripts/core/legacy-history.ts",
     "scripts/core/bus-history.ts",
     "scripts/core/archive.ts",
-    "scripts/ports/bus-read.ts",
+    "scripts/core/bus-read/index.ts",
     "scripts/ports/worktree-home.ts"
   ],
   "exclude": [],

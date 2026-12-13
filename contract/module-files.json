@@ -159,6 +159,7 @@
     "scripts/core/archive.ts",
     "scripts/core/bus-adapter.ts",
     "scripts/core/bus-history.ts",
+    "scripts/core/bus-read/index.ts",
     "scripts/core/bus-readings.ts",
     "scripts/core/bus-version.ts",
     "scripts/core/db.ts",
@@ -184,7 +185,6 @@
     "scripts/core/task-must-wait.ts",
     "scripts/core/tasks-query.ts",
     "scripts/core/watermark.ts",
-    "scripts/ports/bus-read.ts",
     "scripts/ports/worktree-home.ts"
   ],
   "card": [
