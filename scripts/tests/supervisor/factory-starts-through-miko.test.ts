@@ -8,12 +8,11 @@ import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KEPT_BOARD_VARIABLE } from '../../../src/commands/board/opener.js'
 import { agentLabel, BUS_DB_VARIABLE, LAUNCH_AGENTS } from '../../core/bus-path.js'
-import { openBus } from '../../core/db.js'
 import { machineProcesses, machineProcessesWriter } from '../../core/machine-sessions.js'
-import { GENERATION_VARIABLE, UNHANDED } from '../../core/node.js'
+import { GENERATION_VARIABLE, UNHANDED } from '../../ports/bus-process-flags.js'
 import { StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
 import { startDetached } from '../../supervisor/bg.js'
-import { reviewLaunch } from '../../supervisor/composition.js'
+import { reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { renderAgent } from '../../supervisor/launchd/install.js'
 import { startTable } from '../../supervisor/recorded-worker.js'
 import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, RAISED_WITHIN_S, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, START_BIN, START_PREFIX, startAndHold, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
@@ -237,7 +236,7 @@ function factory(): { busDir: string, busDb: string, machine: string } {
   mkdirSync(busDir, { recursive: true })
   mkdirSync(machine, { recursive: true })
   const busDb = path.join(root, 'bus.db')
-  openBus(busDb).close()
+  SUPERVISOR_BUS.openBus(busDb).close()
   vi.stubEnv(BUS_DB_VARIABLE, busDb)
   vi.stubEnv(GENERATION_VARIABLE, UNHANDED)
   return { busDir, busDb, machine }

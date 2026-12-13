@@ -6,13 +6,17 @@ import { describe, expect, it } from 'vitest'
 import { factoryGate } from '../../scripts/contract/bump.js'
 import { factoryVerdicts, sectionVerdict, VERSIONED_SECTIONS } from '../../scripts/contract/factory-bump.js'
 import { cardSection } from '../../scripts/contract/factory/card.js'
+import { exportedNumber, exportedString } from '../../scripts/contract/factory/concepts.js'
 import { LAWS_VERSION } from '../../scripts/contract/factory/laws.js'
 import { NODES_VERSION } from '../../scripts/contract/factory/nodes.js'
 import { PORTS_VERSION } from '../../scripts/contract/factory/ports.js'
-import { CARD_VERSION, CARD_VERSION_KEY, UNRECORDED_VERSION } from '../../scripts/core/bus-version.js'
 import { CONTRACT_FIELDS, CONTRACTS } from '../../scripts/intake/card-contract.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+const VERSION_MODULE = path.join(REPO_ROOT, 'scripts', 'core', 'bus-version.ts')
+const CARD_VERSION = exportedNumber(VERSION_MODULE, 'CARD_VERSION')
+const CARD_VERSION_KEY = exportedString(VERSION_MODULE, 'CARD_VERSION_KEY')
+const UNRECORDED_VERSION = exportedNumber(VERSION_MODULE, 'UNRECORDED_VERSION')
 const RECORDED = path.join(REPO_ROOT, 'contract', 'factory.json')
 const BASE_TAG = 'v0.46.0'
 

@@ -9,11 +9,10 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { selectRun } from '../../scripts/ci/layers.js'
 import { scansATree } from '../../scripts/ci/tree-scanners.js'
 import { conceptsSection, generateFactory, renderFactory } from '../../scripts/contract/factory.js'
-import { AXES, CLIENT_LIVENESS_CONCEPT, CONCEPTS, withClientDetectors } from '../../scripts/contract/factory/concepts.js'
+import { AXES, CLIENT_LIVENESS_CONCEPT, CONCEPTS, exportedNumber, withClientDetectors } from '../../scripts/contract/factory/concepts.js'
 import { lawsSection, withLaws } from '../../scripts/contract/factory/laws.js'
 import { findSites, overlapsSection } from '../../scripts/contract/factory/overlaps.js'
 import { parsedFiles } from '../../scripts/contract/factory/walk.js'
-import { BUS_VERSION } from '../../scripts/core/bus-version.js'
 import { claudeClient } from '../../scripts/tests/client/claude-client.js'
 import { SCANNED_TREES } from '../../src/card/covering-tests.js'
 
@@ -21,6 +20,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const RECORDED = path.join(REPO_ROOT, 'contract', 'factory.json')
 const THIS_TEST = 'tests/contract/factory.test.ts'
 const GENERATION_TIMEOUT = 180_000
+const BUS_VERSION = exportedNumber(path.join(REPO_ROOT, 'scripts', 'core', 'bus-version.ts'), 'BUS_VERSION')
 const CODE_MODULE = /\.(?:ts|mts|mjs|js)$/
 const LINE_NUMBER = /:\d+/
 const SITE_LINE = /^(\S+):(\d+) (\S+) /

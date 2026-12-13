@@ -2,6 +2,8 @@ import type { StoredEvent } from '../../core/stored-event.js'
 
 const EITHER_JOURNAL = 'either'
 
+export const OWNER_WAITS_TABLE = 'owner_waits'
+
 interface PublishedBusContract {
   bus: { busVersion: number }
 }
