@@ -2288,11 +2288,10 @@
         "directory": false,
         "namedIn": [
           "scripts/cli/board-page.ts",
-          "scripts/cli/board-page/bench.ts",
-          "scripts/cli/board-page/timer.ts",
-          "scripts/supervisor/run.ts"
+          "scripts/cli/board-page/bus-panel.ts",
+          "scripts/cli/board-page/constants.ts"
         ],
-        "owner": "scripts/cli/board-page.ts",
+        "owner": "scripts/cli/board-page/constants.ts",
         "source": "owner",
         "writers": []
       },
