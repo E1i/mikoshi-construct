@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -13,6 +13,7 @@ const PORT = `${FOLDER}index.ts`
 const READ_FILE_IN_THE_FOLDER = `${FOLDER}planted.ts`
 const PORT_BEFORE_THE_FOLDER = 'scripts/ports/bus-read.ts'
 const LINES_A_FILE_HOLDS = 800
+const MODULE_FILES = 'contract/module-files.json'
 const NODE = 'scripts/nodes/planted.ts'
 const BOARD = 'src/commands/board/planted.ts'
 const KEY = 'overlaps:bus-read'
@@ -76,9 +77,10 @@ describe('the seal of the bus read', () => {
   it('the bus-read folder is sealed', () => {
     expect(BUS_READ[0]!.owner).toBe(FOLDER)
     expect(existsSync(path.join(REPO_ROOT, PORT_BEFORE_THE_FOLDER))).toBe(false)
-    const filesOverTheLimit = readdirSync(path.join(REPO_ROOT, FOLDER), { recursive: true, encoding: 'utf8' })
-      .map(file => path.join(REPO_ROOT, FOLDER, file))
-      .filter(file => statSync(file).isFile() && readFileSync(file, 'utf8').split('\n').length > LINES_A_FILE_HOLDS)
+    const { bus } = JSON.parse(readFileSync(path.join(REPO_ROOT, MODULE_FILES), 'utf8')) as { bus: string[] }
+    const folderFiles = bus.filter(file => file.startsWith(FOLDER))
+    expect(folderFiles).toContain(PORT)
+    const filesOverTheLimit = folderFiles.filter(file => readFileSync(path.join(REPO_ROOT, file), 'utf8').split('\n').length > LINES_A_FILE_HOLDS)
     expect(filesOverTheLimit).toEqual([])
     for (const [label, line] of PLANTED) {
       const root = treeWith({ [READ_FILE_IN_THE_FOLDER]: line, [PORT_BEFORE_THE_FOLDER]: line })
