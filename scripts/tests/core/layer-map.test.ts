@@ -96,6 +96,20 @@ describe('the layer map gives every source file one layer', () => {
     }
   })
 
+  it('a built package that ships contract/factory.json and no concept folder reads the global files from its globals section', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'layer-map-record-'))
+    try {
+      mkdirSync(path.join(root, 'contract'), { recursive: true })
+      writeFileSync(path.join(root, 'contract', 'factory.json'), JSON.stringify({ globals: { files: { [GLOBAL_FILE]: 'the lockfile' } } }))
+      expect(layerMap.readGlobalFiles(root)).toEqual([GLOBAL_FILE])
+      writeFileSync(path.join(root, 'contract', 'factory.json'), JSON.stringify({}))
+      expect(() => layerMap.readGlobalFiles(root)).toThrow('carries no files of the globals section')
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('a file entry wins over the folder that holds it', () => {
     expect(layersIn({ files: { 'scripts/core/queue.ts': 'core' }, folders: { 'scripts/bus/': 'bus' } }, 'scripts/core/queue.ts')).toEqual(['core'])
     expect(layersIn({ files: {}, folders: { 'scripts/release/': 'release', 'scripts/release-notes/': 'release-notes' } }, 'scripts/release-notes/render.ts')).toEqual(['release-notes'])

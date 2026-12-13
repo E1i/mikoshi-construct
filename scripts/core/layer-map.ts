@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { repositoryRoot } from './built-entry.js'
 import { FACTORY_FOLDERS, FACTORY_RUNTIME } from './factory-paths.js'
@@ -58,9 +58,22 @@ const GLOBAL_FILES_REBUILD = commandLine(GENERATED_FILES.factory.rebuild)
 
 export type ReadFile = (file: string) => string | null
 
+interface GlobalsSection { files?: Record<string, string> }
+
+function readJson<T>(file: string): T {
+  return JSON.parse(readFileSync(file, 'utf8')) as T
+}
+
+function globalsSection(root: string): GlobalsSection | undefined {
+  const concept = path.join(root, GLOBAL_FILES_CONCEPT)
+  if (existsSync(concept))
+    return readJson<GlobalsSection>(concept)
+  return readJson<{ globals?: GlobalsSection }>(path.join(root, GLOBAL_FILES_RECORD)).globals
+}
+
 export function readGlobalFiles(root: string = REPO_ROOT): string[] {
-  const globals = JSON.parse(readFileSync(path.join(root, GLOBAL_FILES_CONCEPT), 'utf8')) as { files?: Record<string, string> }
-  if (globals.files === undefined)
+  const globals = globalsSection(root)
+  if (globals?.files === undefined)
     throw new Error(`${GLOBAL_FILES_CONCEPT} carries no files of the globals section; run ${GLOBAL_FILES_REBUILD}`)
   return Object.keys(globals.files)
 }
