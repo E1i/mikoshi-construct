@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { FACTORY_FOLDERS, FACTORY_NAMED, FACTORY_ROOT, FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { knownSiteRatchet } from '../core/known-sites.js'
+import { PID_ALIVE } from '../quality/pid-alive.js'
 
 export { beatsLive, SILENT_MS } from '../core/cadence.js'
 
@@ -9,7 +10,7 @@ export const KNOWN_LIVENESS_SITES = FACTORY_RUNTIME.knownLivenessSites
 export const LIVENESS_JUDGE = FACTORY_RUNTIME.livenessJudge
 export const LIVENESS_RULE = FACTORY_NAMED.livenessSites
 export const SESSION_LIVENESS = 'scripts/ports/session-liveness.ts'
-const LIVENESS_OWNERS = new Set([LIVENESS_JUDGE, LIVENESS_RULE, SESSION_LIVENESS])
+const LIVENESS_OWNERS = new Set([LIVENESS_JUDGE, LIVENESS_RULE, SESSION_LIVENESS, PID_ALIVE])
 
 const SCANNED_ROOTS = [FACTORY_ROOT, 'src']
 const UNSCANNED = `${FACTORY_FOLDERS.tests[0]}/`

@@ -43,12 +43,6 @@ const CONCEPT_IDS = [
 ]
 
 const SITES_OF_THE_RECONNAISSANCE: Record<string, readonly string[]> = {
-  'pid-liveness': [
-    'scripts/quality/lock.ts',
-    'scripts/ladder/cleanup.ts',
-    'scripts/scratch/run-root.ts',
-    'scripts/supervisor/bg.ts',
-  ],
   'owner-decisions': [
     'scripts/core/inbox.ts',
     'scripts/core/bus-path.ts',
@@ -183,6 +177,7 @@ describe('contract/factory.json', () => {
     for (const [concept, files] of Object.entries(SITES_OF_THE_RECONNAISSANCE))
       expect(Object.keys(overlaps[concept]!), concept).toEqual(expect.arrayContaining([...files]))
     expect(overlaps['process-table']).toEqual({})
+    expect(overlaps['pid-liveness']).toEqual({})
     expect(overlaps['owner-commands']).toEqual({})
     expect(overlaps['window-requests']).toEqual({})
     expect(overlaps.layers).toEqual({})
