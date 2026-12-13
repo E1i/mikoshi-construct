@@ -193,8 +193,8 @@ export const GIT_BEYOND_THE_PORT: ReadonlySet<string> = new Set(Object.values(GI
 const SURFACE_FILE = path.resolve(import.meta.dirname, '../../..', GENERATED_FILES.surface.path)
 const GH_RUN_VERBS = new Set(['view', 'list', 'cancel', 'download', 'watch', 'rerun'])
 
-const BUS_READ_PORT = 'scripts/ports/bus-read.ts'
-const BUS_TABLES = exportedStrings(path.resolve(import.meta.dirname, '../../..', BUS_READ_PORT), 'BUS_TABLES')
+const BUS_READ_PORT = 'scripts/core/bus-read/'
+const BUS_TABLES = exportedStrings(path.resolve(import.meta.dirname, '../../..', ownerModuleOf(BUS_READ_PORT)), 'BUS_TABLES')
 const READ_OF_A_BUS_TABLE = new RegExp(`\\b(?:FROM|JOIN)\\s+"?(?:${BUS_TABLES.join('|')})\\b`)
 const SQL_WRITE = /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b/
 

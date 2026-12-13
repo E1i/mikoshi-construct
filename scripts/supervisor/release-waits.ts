@@ -1,9 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
+import { BusRead } from '../core/bus-read/index.js'
 import { OWNER_ANSWER_START } from '../core/consumer-commands.js'
 import { inTransaction, openOwnerWait, OWNER_ANSWER_LIFT } from '../core/db.js'
 import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../core/events.js'
 import { RED_CI } from '../core/order/turn.js'
-import { BusRead } from '../ports/bus-read.js'
 
 export const RELEASE_WAIT_ACTOR = 'worker:supervisor:release-run'
 export const RELEASE_WATCH_DEPTH = 3

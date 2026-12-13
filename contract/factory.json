@@ -1808,7 +1808,7 @@
     "bus-read": {
       "axis": "architecture",
       "lore": null,
-      "owner": "scripts/ports/bus-read.ts",
+      "owner": "scripts/core/bus-read/",
       "ownerExists": true,
       "ownerExport": "BusRead",
       "status": "proposed",
@@ -3588,7 +3588,7 @@
           "scripts/core/legacy-history.ts",
           "scripts/core/bus-history.ts",
           "scripts/core/archive.ts",
-          "scripts/ports/bus-read.ts",
+          "scripts/core/bus-read/index.ts",
           "scripts/ports/worktree-home.ts"
         ],
         "may_use": [
@@ -3627,7 +3627,7 @@
           "scripts/core/legacy-history.ts",
           "scripts/core/bus-history.ts",
           "scripts/core/archive.ts",
-          "scripts/ports/bus-read.ts",
+          "scripts/core/bus-read/index.ts",
           "scripts/ports/worktree-home.ts"
         ],
         "status": "decided"
@@ -4453,7 +4453,6 @@
           "src/client-record.ts",
           "src/commands/ci/state.ts",
           "src/commands/intake/command-word.ts",
-          "!scripts/ports/bus-read.ts",
           "!scripts/ports/card-tree.ts",
           "!scripts/ports/netwatch.ts",
           "!scripts/ports/prepare-tree.ts",
@@ -5032,7 +5031,7 @@
             "scripts/core/legacy-history.ts",
             "scripts/core/bus-history.ts",
             "scripts/core/archive.ts",
-            "scripts/ports/bus-read.ts",
+            "scripts/core/bus-read/index.ts",
             "scripts/ports/worktree-home.ts"
           ],
           "id": "bus",
@@ -5056,7 +5055,7 @@
             "scripts/core/legacy-history.ts",
             "scripts/core/bus-history.ts",
             "scripts/core/archive.ts",
-            "scripts/ports/bus-read.ts",
+            "scripts/core/bus-read/index.ts",
             "scripts/ports/worktree-home.ts"
           ]
         }
@@ -7436,28 +7435,6 @@
         "reexports": [],
         "technologyWords": [],
         "types": {}
-      },
-      "scripts/ports/bus-read.ts": {
-        "constants": [
-          "ANY",
-          "BUS_TABLES",
-          "SLICE_TAKES"
-        ],
-        "functions": {
-          "undeclaredFields": "(type: EventType, fields: readonly string[]): string[]"
-        },
-        "language": "technology",
-        "reexports": [],
-        "technologyWords": [
-          "database"
-        ],
-        "types": {
-          "BusRead": "class BusRead { constructor(private readonly db: DatabaseSync, private readonly filter: SliceWhere = {}); where(filter: SliceWhere): BusRead; slice<T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[], take: SliceTake = 'all'): EventSlice<T, K>[]; current<R>(projections: readonly ReadProjection[], read: () => R): Reading<R>; stale(projection: ReadProjection): StaleProjection | null }",
-          "EventSlice": "interface EventSlice<T extends EventType, K extends PayloadKey<T>> { id: number; ts: string | null; actor: string | null; card: number | null; pr: number | null; head: string | null; fields: SliceFields<T, K>; }",
-          "SliceFields": "type SliceFields<T extends EventType, K extends PayloadKey<T>> = { readonly [P in K]?: unknown; }",
-          "SliceTake": "type SliceTake = typeof SLICE_TAKES[number]",
-          "SliceWhere": "interface SliceWhere { card?: number | typeof ANY; pr?: number | typeof ANY; from?: number; actor?: string; present?: readonly string[]; legacy?: boolean; limit?: number; }"
-        }
       },
       "scripts/ports/bus-shapes.ts": {
         "constants": [

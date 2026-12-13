@@ -69,14 +69,14 @@ describe('the board reads the bus through a port its roots bind', () => {
     const sample = [
       `import type { BusCardReads } from '../../core/bus-readings.js'`,
       `export { openBus } from '../../core/db.js'`,
-      `import {\n  BusRead,\n} from '../../ports/bus-read.js'`,
+      `import {\n  BusRead,\n} from '../../core/bus-read/index.js'`,
       `import { CARD_HELD } from '../../core/events.js'`,
     ].join('\n')
-    expect(busImportsOf('scripts/cli/board-page/sample.ts', sample, busOwnedPaths())).toEqual(['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/ports/bus-read.ts'])
+    expect(busImportsOf('scripts/cli/board-page/sample.ts', sample, busOwnedPaths())).toEqual(['scripts/core/bus-read/index.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts'])
   })
 
   it('the bus section of the module ownership names the files the board used to import', () => {
-    expect(busOwnedPaths()).toEqual(expect.arrayContaining(['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/sqlite.ts', 'scripts/ports/bus-read.ts', 'scripts/core/bus-adapter.ts', 'scripts/core/events-query.ts', 'scripts/core/every.ts', 'scripts/core/bus-version.ts']))
+    expect(busOwnedPaths()).toEqual(expect.arrayContaining(['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/sqlite.ts', 'scripts/core/bus-read/index.ts', 'scripts/core/bus-adapter.ts', 'scripts/core/events-query.ts', 'scripts/core/every.ts', 'scripts/core/bus-version.ts']))
   })
 
   it('the board imports no bus-owned file', () => {

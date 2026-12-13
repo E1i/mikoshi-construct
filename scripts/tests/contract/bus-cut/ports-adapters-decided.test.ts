@@ -19,7 +19,6 @@ const ADAPTERS = [
 const CONTOUR_READER = 'scripts/contract/contours.ts'
 
 const DECLARED_IN_BUS = [
-  'scripts/ports/bus-read.ts',
   'scripts/ports/worktree-home.ts',
 ]
 

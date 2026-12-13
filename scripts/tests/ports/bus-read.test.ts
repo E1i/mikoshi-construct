@@ -3,12 +3,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { ANY, BusRead } from '../../core/bus-read/index.js'
 import { CARDS, staleLine } from '../../core/bus-readings.js'
 import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_STARTED, EVENT_PAYLOADS, SESSION_HEARTBEAT, SHARD_DECIDED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
-import { ANY, BusRead } from '../../ports/bus-read.js'
 import { busProjections, cardBusOfTheBus } from '../../supervisor/composition.js'
 import { cardGauges, shardDecisions, windowGauges } from '../../window/board.js'
 
@@ -16,7 +16,7 @@ const TS = '2026-11-09T08:00:00.000Z'
 const LATER = '2026-11-09T08:05:00.000Z'
 const CARD = 7
 const OTHER_CARD = 8
-const PORT = path.join(import.meta.dirname, '..', '..', 'ports', 'bus-read.ts')
+const PORT = path.join(import.meta.dirname, '..', '..', 'core', 'bus-read', 'index.ts')
 const SQL_WRITE = /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b/
 const opened: DatabaseSync[] = []
 const roots: string[] = []

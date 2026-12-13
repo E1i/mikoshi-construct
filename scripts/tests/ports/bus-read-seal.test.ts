@@ -1,14 +1,18 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { CONCEPTS, isOwnedBy } from '../../contract/factory/concepts.js'
 import { findSites, overlapsSection } from '../../contract/factory/overlaps.js'
 import { overlapNumbers, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
-import { BUS_TABLES } from '../../ports/bus-read.js'
+import { BUS_TABLES } from '../../core/bus-read/index.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const PORT = 'scripts/ports/bus-read.ts'
+const FOLDER = 'scripts/core/bus-read/'
+const PORT = `${FOLDER}index.ts`
+const READ_FILE_IN_THE_FOLDER = `${FOLDER}planted.ts`
+const PORT_BEFORE_THE_FOLDER = 'scripts/ports/bus-read.ts'
+const LINES_A_FILE_HOLDS = 800
 const NODE = 'scripts/nodes/planted.ts'
 const BOARD = 'src/commands/board/planted.ts'
 const KEY = 'overlaps:bus-read'
@@ -67,6 +71,19 @@ describe('the seal of the bus read', () => {
 
     expect(isOwnedBy(BUS_READ[0]!, PORT)).toBe(true)
     expect([...BUS_TABLES]).toEqual(Object.keys(bus.tables).sort())
+  })
+
+  it('the bus-read folder is sealed', () => {
+    expect(BUS_READ[0]!.owner).toBe(FOLDER)
+    expect(existsSync(path.join(REPO_ROOT, PORT_BEFORE_THE_FOLDER))).toBe(false)
+    const filesOverTheLimit = readdirSync(path.join(REPO_ROOT, FOLDER), { recursive: true, encoding: 'utf8' })
+      .map(file => path.join(REPO_ROOT, FOLDER, file))
+      .filter(file => statSync(file).isFile() && readFileSync(file, 'utf8').split('\n').length > LINES_A_FILE_HOLDS)
+    expect(filesOverTheLimit).toEqual([])
+    for (const [label, line] of PLANTED) {
+      const root = treeWith({ [READ_FILE_IN_THE_FOLDER]: line, [PORT_BEFORE_THE_FOLDER]: line })
+      expect(sitesPerFile(root), label).toEqual({ [PORT_BEFORE_THE_FOLDER]: 1 })
+    }
   })
 
   it('the bus-read concept in the ratchet only falls', { timeout: SCAN_TIMEOUT }, () => {

@@ -19,7 +19,7 @@ const LINT_MS = 300_000
 
 const READERS_OF_MODULE: Record<string, readonly string[]> = {
   'board': ['src/commands/board/bus.ts', 'src/commands/board/bus-panel.ts', 'src/commands/board/drain.ts', 'src/commands/board/heal.ts', 'scripts/cli/board-warnings.ts', 'scripts/cli/board-page.ts'],
-  'bus': ['scripts/core/lease.ts', 'scripts/core/observations.ts', 'scripts/core/dependency-wait.ts', 'scripts/core/db.ts', 'scripts/core/bus-readings.ts', 'scripts/core/tasks-query.ts', 'scripts/core/events-query.ts', 'scripts/core/queue.ts', 'scripts/ports/bus-read.ts'],
+  'bus': ['scripts/core/lease.ts', 'scripts/core/observations.ts', 'scripts/core/dependency-wait.ts', 'scripts/core/db.ts', 'scripts/core/bus-readings.ts', 'scripts/core/tasks-query.ts', 'scripts/core/events-query.ts', 'scripts/core/queue.ts', 'scripts/core/bus-read/index.ts'],
   'card': ['scripts/core/card-automaton.ts', 'scripts/core/card-hold.ts', 'scripts/supervisor/card-waits.ts'],
   'decisions': ['scripts/core/inbox.ts', 'scripts/core/card-decisions.ts', 'scripts/policy/decisions/index.ts'],
   'intake': ['scripts/intake/intake.ts'],

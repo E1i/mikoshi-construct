@@ -1,8 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EventData, EventRow, EventsQuery, Reading, ReadProjection, StaleProjection } from '../core/events-query.js'
-import type { EventType, PayloadKey } from '../core/events.js'
-import { BY_CARD, EITHER_JOURNAL, events, lastPer, readCurrent, staleProjection } from '../core/events-query.js'
-import { EVENT_PAYLOADS } from '../core/events.js'
+import type { EventData, EventRow, EventsQuery, Reading, ReadProjection, StaleProjection } from '../events-query.js'
+import type { EventType, PayloadKey } from '../events.js'
+import { BY_CARD, EITHER_JOURNAL, events, lastPer, readCurrent, staleProjection } from '../events-query.js'
+import { EVENT_PAYLOADS } from '../events.js'
 
 export const BUS_TABLES = ['card_bodies', 'card_releases', 'cards', 'chains', 'decisions', 'events', 'heartbeats', 'mains', 'node_cursors', 'owner_waits', 'plan_items', 'plans', 'projection_watermarks', 'prs', 'roles', 'tasks'] as const
 
