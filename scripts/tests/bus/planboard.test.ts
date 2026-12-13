@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { RatchetReading } from '../../../src/commands/board/goal.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -17,6 +18,7 @@ import { busProjections } from '../../supervisor/composition.js'
 
 const RELEASE = 'factory-0.45.2'
 const GATE = 'VEDETIRUN'
+const RATCHET_AT_ZERO: RatchetReading = { status: 'read', rows: { 'threshold': 800, 'gate:bus': 0 } }
 const SESSION = 'planboard-test'
 const NOW = new Date('2026-11-03T12:00:00.000Z')
 const roots: string[] = []
@@ -69,7 +71,7 @@ function releaseBench(states: Record<number, string>): DatabaseSync {
 }
 
 function releaseOf(db: DatabaseSync): NonNullable<ReturnType<typeof goalOf>>['plans'][number] {
-  const release = goalOf(db, NOW, BOARD_BUS)?.plans.find(plan => plan.id === RELEASE)
+  const release = goalOf(db, NOW, { ...BOARD_BUS, ratchet: () => RATCHET_AT_ZERO })?.plans.find(plan => plan.id === RELEASE)
   expect(release).toBeDefined()
   return release!
 }
@@ -106,13 +108,13 @@ describe('the release board is a filter of cards by their release', () => {
     const db = releaseBench({ 911: 'merged', 912: 'running', 913: 'in_review', 914: 'queued', 915: 'queued' })
     const release = releaseOf(db)
     expect(release).toMatchObject({ delivered: 1, total: 5, remainder: 4, stages: { delivered: 1, in_progress: 1, review: 1, queued: 2 } })
-    expect(planLine(release, 0)).toBe(`Factory 0.45.2: merged 1 of 5 · in work 1 · review 1 · queue 2 · remainder 4 · gate ${GATE}: ${GATE_OPEN} · +1 in 24 h · backlog: 0`)
+    expect(planLine(release, 0)).toBe(`Factory 0.45.2: merged 1 of 5 · in work 1 · review 1 · queue 2 · remainder 4 · gate ${GATE}: ${GATE_OPEN} · ratchet: every row 0 · +1 in 24 h · backlog: 0`)
     db.close()
   })
 
   it('the gate is the exit criterion: open while the remainder holds a card, due once it is empty', () => {
     const db = releaseBench({ 921: 'merged', 922: 'dropped' })
-    expect(releaseOf(db).gate).toEqual({ word: GATE, status: GATE_DUE })
+    expect(releaseOf(db).gate).toEqual({ word: GATE, status: GATE_DUE, ratchet: { status: 'read', violations: [] } })
     const ungated = openBus(path.join(scratch(), 'bus.db'))
     openRelease(ungated, null)
     reduce(ungated, 'pending', busProjections())
@@ -124,7 +126,7 @@ describe('the release board is a filter of cards by their release', () => {
   it('plan.md is an export of the release from the bus, grouped by stage', () => {
     const db = releaseBench({ 931: 'merged', 932: 'running', 933: 'dropped' })
     const text = exportedPlan(db, RELEASE, NOW)!
-    expect(text.split('\n').slice(0, 5)).toEqual(['# Factory 0.45.2', '', 'vedeti runs without the owner', '', planLine(releaseOf(db), 0)])
+    expect(text.split('\n').slice(0, 5)).toEqual(['# Factory 0.45.2', '', 'vedeti runs without the owner', '', planLine(goalOf(db, NOW, BOARD_BUS)!.plans.find(plan => plan.id === RELEASE)!, 0)])
     expect(text.indexOf('## merged (1)\n\n- #931\n')).toBeLessThan(text.indexOf('## in work (1)\n\n- #932\n'))
     expect(text.indexOf('## in work (1)\n\n- #932\n')).toBeLessThan(text.indexOf('## dropped (1)\n\n- #933\n'))
     expect(text).not.toContain('## review')

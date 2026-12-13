@@ -46,7 +46,7 @@ const EVERY_BLOCK: BusFacts = {
       remainder: 3,
       stages: { queued: 1, in_progress: 1, review: 1, delivered: 1 },
       cards: [{ card: 10, mark: 'queued' }, { card: 11, mark: 'in_progress' }, { card: 12, mark: 'review' }, { card: 16, mark: 'delivered' }, { card: 17, mark: 'dropped' }],
-      gate: { word: 'release', status: 'due' },
+      gate: { word: 'release', status: 'due', ratchet: { status: 'read', violations: [] } },
       deliveredRecently: 1,
     }],
     backlog: 2,

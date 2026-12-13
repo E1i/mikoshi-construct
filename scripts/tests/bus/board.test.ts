@@ -677,7 +677,7 @@ describe('the factory board', () => {
     const written: string[] = []
     expect(printBoard(bench.db.location()!, bench.clock.now(), text => written.push(text), undefined, 'html')).toBe(0)
     const page = written.join('')
-    expect(page).toContain('<div class="goal" id="slot-goal"><div class="goal-top"><span class="goal-k">release</span><span class="goal-name">Plan 0.45: merged 1 of 2 · in work 0 · review 0 · queue 1 · remainder 1 · gate VEDETIRUN: open · +1 in 24 h · backlog: 0</span></div>')
+    expect(page).toMatch(/<div class="goal" id="slot-goal"><div class="goal-top"><span class="goal-k">release<\/span><span class="goal-name">Plan 0\.45: merged 1 of 2 · in work 0 · review 0 · queue 1 · remainder 1 · gate VEDETIRUN: open · ratchet: [^<]+ · \+1 in 24 h · backlog: 0<\/span><\/div>/)
     expect(page).toContain('<div class="bar" role="img" aria-label="Release cards by stage"><i class="sw" data-stage="delivered" style="--_n: 1" title="delivered: 1"></i><i class="sw" data-stage="queued" style="--_n: 1" title="queued: 1"></i></div><div class="goal-dropped">dropped 1: #932</div>')
     expect(page).toContain(`<h2 id="h-flow">Flow</h2><span class="meta">${FLOW_META}</span></div>`)
     planEvent(bench, PLAN_CLOSED, { plan: 'p-045' })

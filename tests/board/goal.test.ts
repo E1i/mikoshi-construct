@@ -1,8 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { StoredEvent } from '../../scripts/core/stored.js'
-import { mkdtempSync } from 'node:fs'
+import type { RatchetReading } from '../../src/commands/board/goal.js'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { byId } from '../../scripts/core/events-query.js'
@@ -11,7 +13,9 @@ import { OWNER } from '../../scripts/core/inbox.js'
 import { payloadOf, STORED_COLUMNS, storedByKey } from '../../scripts/core/stored.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
-import { droppedLine, goalOf, planLine } from '../../src/commands/board/goal.js'
+import { busReaderAt } from '../../src/commands/board/bus.js'
+import { droppedLine, goalOf, planLine, RATCHET_FILE, ratchetAt } from '../../src/commands/board/goal.js'
+import { readBoard } from '../../src/commands/board/index.js'
 import { goalLines } from '../../src/commands/board/screens.js'
 import { BOARD_BUS } from '../../src/program.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
@@ -19,6 +23,17 @@ import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 const NOW = new Date('2026-10-22T12:00:00.000Z')
 const HOUR = 3_600_000
 const PLAN = 'p-045'
+const AT_ZERO: RatchetReading = { status: 'read', rows: { 'threshold': 800, 'lines-scope:non-test-code-in-scripts-and-src': 120000, 'gate:bus': 0 } }
+const ABOVE_ZERO: RatchetReading = { status: 'read', rows: { 'threshold': 800, 'gate:bus': 3, 'overlaps:bus-read': 0, 'lines-scope:non-test-code-in-scripts-and-src': 120000, 'lines:scripts/cli/board-page.ts': 1900, 'parts-undeclared': 2 } }
+
+function repositoryWith(ratchet: string | null): string {
+  const root = mkdtempSync(path.join(tmpdir(), 'construct-board-ratchet-'))
+  if (ratchet !== null) {
+    mkdirSync(path.join(root, 'contract'))
+    writeFileSync(path.join(root, RATCHET_FILE), ratchet)
+  }
+  return root
+}
 
 interface SeedCard {
   state: string | null
@@ -40,7 +55,8 @@ function ago(milliseconds: number): string {
 }
 
 class Bench {
-  readonly db = openBus(path.join(mkdtempSync(path.join(tmpdir(), 'construct-board-goal-')), 'bus.db'))
+  readonly file = path.join(mkdtempSync(path.join(tmpdir(), 'construct-board-goal-')), 'bus.db')
+  readonly db = openBus(this.file)
   private sequence = 0
 
   constructor() {
@@ -81,8 +97,8 @@ class Bench {
     return this
   }
 
-  goal(): NonNullable<ReturnType<typeof goalOf>> {
-    const goal = goalOf(this.db, NOW, BOARD_BUS)
+  goal(ratchet: RatchetReading = AT_ZERO): NonNullable<ReturnType<typeof goalOf>> {
+    const goal = goalOf(this.db, NOW, { ...BOARD_BUS, ratchet: () => ratchet })
     expect(goal).not.toBeNull()
     return goal!
   }
@@ -137,7 +153,67 @@ describe('the release on the board', () => {
       .card(6, { state: 'changes' })
       .card(9, { state: 'queued' })
     const goal = bench.open('VEDETIRUN').planned(1, 2, 3, 4, 5, 6).goal()
-    expect(planLine(goal.plans[0]!, goal.backlog)).toBe('Plan 0.45: merged 2 of 6 · in work 1 · review 2 · queue 1 · remainder 4 · gate VEDETIRUN: open · +1 in 24 h · backlog: 1')
+    expect(planLine(goal.plans[0]!, goal.backlog)).toBe('Plan 0.45: merged 2 of 6 · in work 1 · review 2 · queue 1 · remainder 4 · gate VEDETIRUN: open · ratchet: every row 0 · +1 in 24 h · backlog: 1')
+  })
+
+  it('plan line lists every ratchet violation row above zero and leaves threshold and lines-scope out', () => {
+    const goal = new Bench().card(1, { state: 'merged' }).open('RATCHET').planned(1).goal(ABOVE_ZERO)
+    expect(goal.plans[0]!.gate).toEqual({ word: 'RATCHET', status: 'open', ratchet: { status: 'read', violations: [{ row: 'gate:bus', value: 3 }, { row: 'lines:scripts/cli/board-page.ts', value: 1900 }, { row: 'parts-undeclared', value: 2 }] } })
+    expect(planLine(goal.plans[0]!, goal.backlog)).toBe('Plan 0.45: merged 1 of 1 · in work 0 · review 0 · queue 0 · remainder 0 · gate RATCHET: open · ratchet: gate:bus 3, lines:scripts/cli/board-page.ts 1900, parts-undeclared 2 · +0 in 24 h · backlog: 0')
+  })
+
+  it('the gate is due only when no card is left and every violation row is 0', () => {
+    const merged = new Bench().card(1, { state: 'merged' }).open('RATCHET').planned(1)
+    expect(merged.goal(AT_ZERO).plans[0]!.gate?.status).toBe('due')
+    expect(merged.goal(ABOVE_ZERO).plans[0]!.gate?.status).toBe('open')
+    const left = new Bench().card(1, { state: 'running' }).open('RATCHET').planned(1)
+    expect(left.goal(AT_ZERO).plans[0]!.gate?.status).toBe('open')
+  })
+
+  it('a missing or unreadable ratchet reads as such on the line and the gate stays open', () => {
+    const bench = new Bench().card(1, { state: 'merged' }).open('RATCHET').planned(1)
+    const absent = bench.goal(ratchetAt(repositoryWith(null)))
+    expect(absent.plans[0]!.gate?.status).toBe('open')
+    expect(planLine(absent.plans[0]!, absent.backlog)).toContain('gate RATCHET: open · ratchet: contract/ratchet.json absent · ')
+    const broken = bench.goal(ratchetAt(repositoryWith('{ not json')))
+    expect(broken.plans[0]!.gate?.status).toBe('open')
+    expect(planLine(broken.plans[0]!, broken.backlog)).toMatch(/gate RATCHET: open · ratchet: contract\/ratchet\.json unreadable \(.+\) · /)
+    expect(ratchetAt(repositoryWith('[1, 2]'))).toEqual({ status: 'unreadable', reason: 'not an object of rows' })
+    expect(ratchetAt(repositoryWith('{"gate:bus": "3"}'))).toEqual({ status: 'unreadable', reason: 'row gate:bus is not a number' })
+    expect(ratchetAt(repositoryWith('{"threshold": 800, "gate:bus": 0}'))).toEqual({ status: 'read', rows: { 'threshold': 800, 'gate:bus': 0 } })
+  })
+
+  it('a plan with no gate word reads gate not set and reads no ratchet', () => {
+    const bench = new Bench().card(1, { state: 'merged' }).open().planned(1)
+    const unread = (): RatchetReading => {
+      throw new Error('the ratchet is read for no gate')
+    }
+    const goal = goalOf(bench.db, NOW, { ...BOARD_BUS, ratchet: unread })!
+    expect(planLine(goal.plans[0]!, goal.backlog)).toContain('· gate: not set ·')
+  })
+
+  it('the board reads the ratchet of the repository it reads, not of the folder it runs in', () => {
+    const bench = new Bench().card(1, { state: 'merged' }).open('RATCHET').planned(1)
+    const repository = repositoryWith('{"threshold": 800, "lines-scope:all": 9, "gate:bus": 0, "overlaps:bus-read": 4}')
+    const reading = readBoard(repository, BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(bench.file, () => NOW) })
+    expect(reading.bus?.status).toBe('read')
+    const goal = reading.bus?.status === 'read' ? reading.bus.facts.goal : null
+    expect(goal?.plans[0]?.gate).toEqual({ word: 'RATCHET', status: 'open', ratchet: { status: 'read', violations: [{ row: 'overlaps:bus-read', value: 4 }] } })
+    expect(BOARD_BUS.ratchet?.()).toEqual(ratchetAt(process.cwd()))
+  })
+
+  it('the ratchet is read once for every open plan', () => {
+    const bench = new Bench().card(1, { state: 'merged' }).card(2, { state: 'merged' })
+    bench.plan(PLAN_OPENED, { id: 'p-044', title: 'Plan 0.44', goal: 'earlier', plan_file: '/plans/0.44.md', gate: 'FIRST' })
+    bench.plan(CARD_PLANNED, { release: 'p-044' }, 2)
+    let reads = 0
+    const counted = (): RatchetReading => {
+      reads += 1
+      return AT_ZERO
+    }
+    const goal = goalOf(bench.open('SECOND').planned(1).db, NOW, { ...BOARD_BUS, ratchet: counted })!
+    expect(goal.plans.map(plan => plan.gate?.status)).toEqual(['due', 'due'])
+    expect(reads).toBe(1)
   })
 
   it('a bus without the release tables has no goal', () => {
