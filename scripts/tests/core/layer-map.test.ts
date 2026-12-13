@@ -103,7 +103,7 @@ describe('the layer map gives every source file one layer', () => {
       writeFileSync(path.join(root, 'contract', 'factory.json'), JSON.stringify({ globals: { files: { [GLOBAL_FILE]: 'the lockfile' } } }))
       expect(layerMap.readGlobalFiles(root)).toEqual([GLOBAL_FILE])
       writeFileSync(path.join(root, 'contract', 'factory.json'), JSON.stringify({}))
-      expect(() => layerMap.readGlobalFiles(root)).toThrow('carries no files of the globals section')
+      expect(() => layerMap.readGlobalFiles(root)).toThrow(/^contract\/factory\.json carries no files of the globals section/)
     }
     finally {
       rmSync(root, { recursive: true, force: true })
