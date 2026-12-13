@@ -1,6 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { HoldReads } from '../../core/card-hold.js'
-import type { EventRow } from '../../core/events-query.js'
 import type { RequestKind, RequestTools } from '../../window/window-requests.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,15 +7,14 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { isWidenAnswer, pathsStillOutsideOn } from '../../core/card-hold.js'
-import { appendEvent, BUS_DB_VARIABLE, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
-import { reduce } from '../../core/reducer.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
-import { busProjections, cardReadsOfTheBus, cardStatesOfTheBus, openComposedBus, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, cardStatesOfTheBus, openComposedBus, SUPERVISOR_BUS, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
 import { endingShardsText, renewalOf, renewedShardAnswer, SHARD_TERM_ACTOR, ShardTerm } from '../../supervisor/shard-term.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { ownerWaits } from '../../window/handoff-write.js'
@@ -34,6 +32,14 @@ const WINDOW_REQUESTS = path.resolve(import.meta.dirname, '../../window/window-r
 const SHARED_REQUEST_FILES = ['context.ts', 'general-decision.ts', 'index.ts', 'limit.ts', 'owner-move.ts', 'reach.ts', 'request.ts']
 const ASKED = 7
 const SEEDED = { kind: 'seeded' }
+const { appendEvent, reduce } = SUPERVISOR_BUS
+const NO_CLOSED_WAITS: readonly string[] = []
+
+type HoldEvent = ReturnType<HoldReads['events']>[number]
+
+function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: Parameters<ReturnType<typeof busContract>['openOwnerWait']>[4]): string {
+  return busContract().openOwnerWait(db, NO_CLOSED_WAITS, ts, actor, ask)
+}
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -127,7 +133,7 @@ describe('a widen answer applies itself', () => {
 
   it('a wait closed with a widen is no answer to the stop while its paths stay outside the touches; another answer is', () => {
     const closes = (answer: string): HoldReads => ({
-      events: (query?: { ids?: readonly number[] }) => (query?.ids ?? []).map((id: number) => ({ id, data: { answer } }) as unknown as EventRow),
+      events: (query?: { ids?: readonly number[] }) => (query?.ids ?? []).map((id: number) => ({ id, data: { answer } }) as unknown as HoldEvent),
       closedWaitsOfCard: () => [{ id: 'Q1', event_id: 9, type: OWNER_WAIT_CLOSED }],
       pathsOutsideTheBody: () => [WIDENED],
     }) as unknown as HoldReads

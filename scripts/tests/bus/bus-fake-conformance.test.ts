@@ -10,7 +10,8 @@ import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from
 import { CARD_PULSE, CARD_STARTED, GATE_RUN, REJECTED } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
 import { reject, Rejection } from '../../core/stored.js'
-import { BusFake } from './bus-fake.js'
+import { busWorktreeHome } from '../../ports/worktree-home.js'
+import { BusFake, busWorktreeHomeOf } from './bus-fake.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const WORKER = 'worker:launch:s1'
@@ -233,6 +234,11 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
       real.close()
       fake.close()
     }
+  })
+
+  it('the fake names the bus worktree home the real bus names for every bus path', () => {
+    const busPaths = ['/b/bus.db', '/Users/someone/.construct/bus.db', 'relative/bus.db', '/bus.db', 'bus.db']
+    expect(busPaths.map(busWorktreeHomeOf)).toEqual(busPaths.map(busWorktreeHome))
   })
 
   it('the fake imports no bus file but the types of its contract', () => {

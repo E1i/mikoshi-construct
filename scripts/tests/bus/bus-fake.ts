@@ -2,6 +2,17 @@ import type { StoredEvent } from '../../core/stored-event.js'
 
 const EITHER_JOURNAL = 'either'
 
+export const OWNER_WAITS_TABLE = 'owner_waits'
+
+const BUS_DIR_BESIDE_THE_DB = 'bus'
+const BUS_WORKTREES_DIR = 'worktrees'
+
+export function busWorktreeHomeOf(busPath: string): string {
+  const slash = busPath.lastIndexOf('/')
+  const besideTheDb = slash < 0 ? '' : busPath.slice(0, slash + 1)
+  return `${besideTheDb}${BUS_DIR_BESIDE_THE_DB}/${BUS_WORKTREES_DIR}`
+}
+
 interface PublishedBusContract {
   bus: { busVersion: number }
 }
