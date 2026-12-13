@@ -6749,7 +6749,7 @@
         "reexports": [],
         "types": {
           "CardMark": "type CardMark = typeof DROPPED | ReleaseStage",
-          "CardPorts": "interface CardPorts { busReads: (db: BusDb) => GoalBusReads; cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>; }",
+          "CardPorts": "interface CardPorts { busReads: (db: BusDb) => GoalBusReads; cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>; ratchet?: () => RatchetReading; }",
           "Goal": "interface Goal { plans: PlanProgress[]; backlog: number; }",
           "PlanProgress": "interface PlanProgress { id: string; title: string; goal: string; delivered: number; total: number; remainder: number; stages: Record<ReleaseStage, number>; cards: ReleaseCard[]; gate: ReleaseGate | null; deliveredRecently: number; }",
           "ReleaseStage": "type ReleaseStage = typeof RELEASE_STAGES[number]"
