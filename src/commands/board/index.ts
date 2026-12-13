@@ -26,6 +26,7 @@ import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
 import { drainLines, drainsAt } from './drain.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
+import { ratchetAt } from './goal.js'
 import { healAt, healLines } from './heal.js'
 import { ladderItems, prItems } from './items.js'
 import { browserFor, openBrowser } from './opener.js'
@@ -236,6 +237,7 @@ export function boardBusOf(core: BoardBusCore): BoardPort {
     cardsWithTheirLines: db => cardReads(db).cardsWithTheirLines(),
     busReads: core.busReads,
     cardReads,
+    ratchet: () => ratchetAt(process.cwd()),
     exists: existsSync,
     readOnly: livenessBusOf(core),
     inOrderMark: core.inOrderMark,
@@ -253,7 +255,7 @@ export function readBoard(dir: string, board: BoardPort, options: BoardOptions):
   const ledger = readLedger(dir, board)
   const prs = readPrs(options.prs, options.readStdin)
   const items = [...ladderItems(ledger.entries), ...(prs.status === 'read' ? prItems(prs.prs) : [])]
-  const bus = options.bus?.(board)
+  const bus = options.bus?.({ ...board, ratchet: () => ratchetAt(dir) })
   return {
     header: options.version === undefined ? undefined : { version: options.version, mode: options.mode },
     geek: options.geek ?? false,
