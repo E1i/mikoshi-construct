@@ -1,4 +1,6 @@
 import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { cardRunsOf } from '../../ci/card-runs.js'
@@ -76,6 +78,23 @@ describe('the layer map gives every source file one layer', () => {
     expect(fullRunReason(['tsconfig.json'], graph, text, map)).toBe(layerMap.globalRunReason(map, 'tsconfig.json'))
     expect(cardRunsOf({ touches: ['tsconfig.json'], runs: [], masks: [] }, catalog, map)).toEqual({ full: true, why: layerMap.globalRunReason(map, 'tsconfig.json') })
   }, 120_000)
+
+  it('the global files are read from the globals concept file under contract/factory/', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'layer-map-globals-'))
+    try {
+      mkdirSync(path.join(root, 'contract', 'factory'), { recursive: true })
+      writeFileSync(path.join(root, 'contract', 'factory', 'globals.json'), JSON.stringify({ files: { [GLOBAL_FILE]: 'the lockfile' } }))
+      expect(existsSync(path.join(root, 'contract', 'factory.json'))).toBe(false)
+      const globals = layerMap.readGlobalFiles(root)
+      expect(globals).toEqual([GLOBAL_FILE])
+      expect(layerMap.globalRunReason({ files: {}, folders: {}, globals }, GLOBAL_FILE)).toBe(`${GLOBAL_FILE} is a global file of contract/factory.json, which takes the full run`)
+      writeFileSync(path.join(root, 'contract', 'factory', 'globals.json'), JSON.stringify({}))
+      expect(() => layerMap.readGlobalFiles(root)).toThrow('contract/factory/globals.json carries no files of the globals section')
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 
   it('a file entry wins over the folder that holds it', () => {
     expect(layersIn({ files: { 'scripts/core/queue.ts': 'core' }, folders: { 'scripts/bus/': 'bus' } }, 'scripts/core/queue.ts')).toEqual(['core'])
