@@ -12,7 +12,10 @@ description: >-
   session, then `startBoardTerminal` starts the terminal server on 127.0.0.1 only, outside the read and
   render loop. The server refuses a request that carries a window or card session's marks, admits one only
   with the owner token in `~/.construct-owner`, and asks the shell port for a shell only on an admitted
-  `POST /shell`; the port the board wires reports no shell until the pty lands.
+  `POST /shell`; the port the board wires reports no shell until the pty lands. The board imports no
+  bus-owned file but one: `src/commands/board/bus-binding.ts` binds the bus reads once, as
+  `BOARD_BUS = boardBusOf(core)`, and `src/program.ts` hands that port to `readBoard`. `pnpm board` starts
+  at `scripts/cli/board-root.ts`, which takes the same `BOARD_BUS` and binds the page port around it.
 doc: architecture/board.md
 boundaries:
   - id: entry
@@ -30,8 +33,16 @@ nodes:
     label: construct board (citty) · refuses a bad flag, loops under --every
     path: src/program.ts
     boundary: entry
+  - id: port
+    label: BOARD_BUS = boardBusOf(core) · the bus reads bound once, injected
+    path: src/commands/board/bus-binding.ts
+    boundary: entry
+  - id: page
+    label: pnpm board → board-root · binds the page port around BOARD_BUS
+    path: scripts/cli/board-root.ts
+    boundary: entry
   - id: run
-    label: readBoard(dir, options)
+    label: readBoard(dir, board, options)
     path: src/commands/board/index.ts
     boundary: entry
   - id: ledger
@@ -68,6 +79,8 @@ nodes:
     boundary: terminal
 edges:
   - {from: cli, to: run, kind: sequence}
+  - {from: port, to: run, kind: wires}
+  - {from: port, to: page, kind: wires}
   - {from: run, to: ledger, kind: sequence}
   - {from: run, to: prs, kind: sequence}
   - {from: ledger, to: items, kind: fan-in}

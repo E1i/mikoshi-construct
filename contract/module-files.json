@@ -136,6 +136,7 @@
     "scripts/cli/board-page/ui-version.json",
     "scripts/cli/board-root.ts",
     "scripts/cli/board-warnings.ts",
+    "src/commands/board/bus-binding.ts",
     "src/commands/board/bus-panel.ts",
     "src/commands/board/bus.ts",
     "src/commands/board/drain.ts",

@@ -6709,6 +6709,14 @@
         "reexports": [],
         "types": {}
       },
+      "src/commands/board/bus-binding.ts": {
+        "constants": [
+          "BOARD_BUS"
+        ],
+        "functions": {},
+        "reexports": [],
+        "types": {}
+      },
       "src/commands/board/bus.ts": {
         "constants": [],
         "functions": {
@@ -6757,12 +6765,10 @@
           "BY_CARD"
         ],
         "functions": {
-          "boardBusOf": "(core: BoardBusCore): BoardPort",
           "glanceBus": "(busPath: string, glance: (db: BusDb) => BusGlanceRow, read: ReadOnlyBus = readOnlyBus): BusGlance"
         },
         "reexports": [],
         "types": {
-          "BoardBusCore": "interface BoardBusCore { busReads: (db: BusDb) => BoardBusReads; eitherJournal: EitherJournal; inOrderMark: string; eventsWhere: EventsWhere; newestOfType: (db: BusDb, type: EventType) => string | null; lastReducedCards: <T>(db: BusDb, read: () => T) => LastReducedRows<T>; lastReducedOwnerWaits: <T>(db: BusDb, read: () => T) => LastReducedRows<T>; currentLane: (db: BusDb, card: number) => string | null; }",
           "BoardPort": "type BoardPort = BoardBus & { readOnly: LivenessBus; glance: (db: BusDb) => BusGlanceRow; }"
         }
       },

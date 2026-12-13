@@ -1137,7 +1137,6 @@ export function boardProjection(bus: BoardPageBus, db: DatabaseSync, busPath: st
   }
 }
 
-export const BOARD_PERIOD_MS = 10_000
 export const BOARD_TIMER_PREFIX = '[bus:board-timer] '
 export const BOARD_TIMER_BUS_PATH = 'boardTimerBusPath'
 export const BOARD_TIMER_PERIOD = 'boardTimerPeriodMs'
@@ -1155,7 +1154,7 @@ export interface StartedBoardTimer { file: string, dataFile: string, stop: () =>
 
 export type BoardTimerSpawn = (entry: URL, workerData: Record<string, unknown>) => { on: ((event: 'error', listener: (error: Error) => void) => unknown) & ((event: 'exit', listener: (code: number) => void) => unknown), terminate: () => Promise<unknown> }
 
-export function startBoardTimer(busPath: string, periodMs: number = BOARD_PERIOD_MS, spawn: BoardTimerSpawn = (entry, workerData) => new Worker(entry, { workerData }), ended: (cause: string) => void = () => {}): StartedBoardTimer {
+export function startBoardTimer(busPath: string, periodMs: number, spawn: BoardTimerSpawn = (entry, workerData) => new Worker(entry, { workerData }), ended: (cause: string) => void = () => {}): StartedBoardTimer {
   let cause: string | null = null
   const worker = spawn(BOARD_TIMER_ENTRY, { [BOARD_TIMER_BUS_PATH]: busPath, [BOARD_TIMER_PERIOD]: periodMs })
   worker.on('error', (error) => {

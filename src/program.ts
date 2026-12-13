@@ -1,5 +1,5 @@
 import type { ArgsDef, CommandDef, CommandMeta } from 'citty'
-import type { BoardBusCore, BoardReading } from './commands/board/index.js'
+import type { BoardReading } from './commands/board/index.js'
 import type { AdmitOptions } from './commands/intake/admit.js'
 import type { CardAdmissionsPort, CardEventPort, CardHistoryPort, CardStatesPort } from './commands/intake/index.js'
 import type { MachineLimitPort } from './commands/limit.js'
@@ -11,13 +11,13 @@ import process from 'node:process'
 import { isTTY } from '@clack/prompts'
 import { defineCommand, showUsage } from 'citty'
 import { busExpected, busPathOf } from '../scripts/core/bus-path.js'
-import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, eventsWhere, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../scripts/core/bus-readings.js'
 import { constructCommand, pnpmCommand } from '../scripts/core/owner-commands.js'
 import { invokerOf, OWNER_CHANNEL_HOME, ownerChannelOfBus, refuseWithoutOwnerIdentity, sayToOwnerChannel } from '../scripts/owner/channel.js'
 import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
+import { BOARD_BUS } from './commands/board/bus-binding.js'
 import { busReaderAt } from './commands/board/bus.js'
-import { BOARD_EXIT, boardBusOf, boardJson, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
+import { BOARD_EXIT, boardJson, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
 import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
@@ -45,25 +45,7 @@ import { createClackPrompter } from './ui/prompts.js'
 import { resolveTheme } from './ui/theme.js'
 import { VERSION } from './version.js'
 
-function lastReducedAsLine(projection: typeof CARDS | typeof OWNER_WAITS): BoardBusCore['lastReducedCards'] {
-  return (db, read) => {
-    const reading = readLastReduced(db, [projection], read)
-    return { rows: reading.rows, behind: reading.behind === null ? null : behindLine(reading.behind) }
-  }
-}
-
-const BOARD_BUS_CORE: BoardBusCore = {
-  busReads: busCardReads,
-  eitherJournal: EITHER_JOURNAL,
-  inOrderMark: IN_ORDER_MARK,
-  eventsWhere,
-  newestOfType: (db, type) => latestOfEachType(db, [type])[0]?.at ?? null,
-  lastReducedCards: lastReducedAsLine(CARDS),
-  lastReducedOwnerWaits: lastReducedAsLine(OWNER_WAITS),
-  currentLane,
-}
-
-export const BOARD_BUS = boardBusOf(BOARD_BUS_CORE)
+export { BOARD_BUS }
 
 export const LIVENESS_BUS = BOARD_BUS.readOnly
 

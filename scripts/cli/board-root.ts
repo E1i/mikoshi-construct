@@ -1,42 +1,23 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusFacts } from '../../src/commands/board/bus.js'
-import type { BoardBusCore } from '../../src/commands/board/index.js'
 import type { BoardBeatWriter, BoardFiles, BoardFormat, BoardProjection, BoardRequest, ReadOnlyBoard } from './board-page.js'
 import type { BoardPageBus } from './board-page/bus-port.js'
 import type { CursorReads, Viewing } from './board-page/sections.js'
 import type { MainUpToDate } from './board-warnings.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
+import { BOARD_BUS } from '../../src/commands/board/bus-binding.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
-import { boardBusOf } from '../../src/commands/board/index.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { behindLine, busCardReads, CARDS, currentLane, eventsWhere, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced, staleLine } from '../core/bus-readings.js'
+import { staleLine } from '../core/bus-readings.js'
 import { BUS_VERSION } from '../core/bus-version.js'
-import { appendEvent, BOARD_STALE_TICKS, BUSY_TIMEOUT_MS, defaultBusPath, openBoardBeatWriter, openBus, recordBoardBeat } from '../core/db.js'
+import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS, defaultBusPath, openBoardBeatWriter, openBus, recordBoardBeat } from '../core/db.js'
 import { EITHER_JOURNAL, events, lastEventId } from '../core/events-query.js'
 import { SERVICE_EVENTS } from '../core/every.js'
 import { openDatabase } from '../core/sqlite.js'
 import { currentDecisions } from '../policy/decisions/index.js'
 import { BusRead } from '../ports/bus-read.js'
 import * as page from './board-page.js'
-
-function lastReducedAsLine(projection: typeof CARDS | typeof OWNER_WAITS): BoardBusCore['lastReducedCards'] {
-  return (db, read) => {
-    const reading = readLastReduced(db, [projection], read)
-    return { rows: reading.rows, behind: reading.behind === null ? null : behindLine(reading.behind) }
-  }
-}
-
-const BOARD_BUS = boardBusOf({
-  busReads: busCardReads,
-  eitherJournal: EITHER_JOURNAL,
-  inOrderMark: IN_ORDER_MARK,
-  eventsWhere,
-  newestOfType: (db, type) => latestOfEachType(db, [type])[0]?.at ?? null,
-  lastReducedCards: lastReducedAsLine(CARDS),
-  lastReducedOwnerWaits: lastReducedAsLine(OWNER_WAITS),
-  currentLane,
-})
 
 function openReadOnly(busPath: string): DatabaseSync {
   return openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
@@ -65,6 +46,7 @@ export const BOARD_PAGE_BUS: BoardPageBus = {
     return { record: ts => recordBoardBeat(beats, ts), close: () => beats.close() }
   },
   staleTicks: BOARD_STALE_TICKS,
+  periodMs: BOARD_TIMER_PERIOD_MS,
   version: BUS_VERSION,
 }
 

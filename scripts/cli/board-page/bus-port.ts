@@ -33,5 +33,6 @@ export interface BoardPageBus {
   openReadOnly: (busPath: string) => DatabaseSync
   openBeats: (busPath: string) => BoardBeats
   staleTicks: number
+  periodMs: number
   version: number
 }
