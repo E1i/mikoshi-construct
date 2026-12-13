@@ -2,7 +2,7 @@ import type { BusService } from '../../../src/commands/board/bus.js'
 import type { SeedEvent } from '../../../tests/board/bus-fixture.js'
 import type { MikoPanelParts, MikoPresence } from '../../cli/board-page/miko-panel.js'
 import type { SessionCardParts, SessionView } from '../../cli/board-page/session-card.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -14,10 +14,12 @@ import { escaped } from '../../cli/board-page.js'
 import { mikoPanel } from '../../cli/board-page/miko-panel.js'
 import { ROUND_COLOURS, roundColour, sessionCard, terminalOf } from '../../cli/board-page/session-card.js'
 import { printBoard } from '../../cli/board-root.js'
-import { BUS_VERSION } from '../../core/bus-version.js'
 import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
+import { GENERATED_FILES } from '../../core/generated-files.js'
 import { promptTokens } from '../../ports/client/claude/adapter.js'
+import { busVersionOfTheContract } from './bus-fake.js'
 
+const BUS_VERSION = busVersionOfTheContract(readFileSync(path.resolve(import.meta.dirname, '../../..', GENERATED_FILES.factory.path), 'utf8'))
 const NOW = new Date('2026-10-20T08:00:00.000Z')
 const CARD = 861
 const EXPECTED_MS = 20 * 60_000

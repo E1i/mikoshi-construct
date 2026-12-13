@@ -75,6 +75,7 @@ import { plans } from '../core/plan-readings.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
 import { keyOf, TASK_FOLDS, taskRow, TASKS_PROJECTION, unmergedDependenciesOf } from '../core/queue.js'
+import { reduce } from '../core/reducer.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
 import { busHeldCards } from '../intake/bus-intake.js'
@@ -126,7 +127,7 @@ import { FACTORY_MODES } from './workers.js'
 
 export type { HolderProcess, ProcessStartOf } from '../core/lease.js'
 
-export const SUPERVISOR_BUS = { openBus, defaultBusPath, appendEvent, events, latest, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } as const
+export const SUPERVISOR_BUS = { openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } as const
 export type SupervisorBus = typeof SUPERVISOR_BUS
 
 export const REVIEW_PREFIX = '[bus:review:bg] '

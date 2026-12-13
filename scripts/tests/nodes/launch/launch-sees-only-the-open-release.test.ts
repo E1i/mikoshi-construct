@@ -4,14 +4,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../../src/card/text-sha.js'
-import { appendEvent, openBus, openOwnerWait } from '../../../core/db.js'
 import { CARD_ADMITTED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, PLAN_OPENED, PR_OBSERVED } from '../../../core/events.js'
 import { MachineSessions } from '../../../core/machine-sessions.js'
-import { reduce } from '../../../core/reducer.js'
 import { busCardEvents } from '../../../intake/bus-intake.js'
 import { layLanes, liveLanes, OWNER_MERGE, stalledCards } from '../../../nodes/launch/lane-assign.js'
 import { launchCandidates, startableCards } from '../../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../../supervisor/composition.js'
+import { busContract, busProjections, SUPERVISOR_BUS } from '../../../supervisor/composition.js'
+
+const { appendEvent, openBus, reduce } = SUPERVISOR_BUS
 
 const TS = '2026-11-29T10:00:00.000Z'
 const OLD_HEAD = 'a'.repeat(40)
@@ -165,7 +165,7 @@ class Bench {
 
   waitForOwnerMerge(): this {
     this.append(CARD_STOPPED, null, { reason: 'merge.owner' }, null)
-    openOwnerWait(this.db, TS, 'policy', { need: 'merge', text: `PR #${PR} is an owner-merged kind`, card: CARD, pr: PR })
+    busContract().openOwnerWait(this.db, [], TS, 'policy', { need: 'merge', text: `PR #${PR} is an owner-merged kind`, card: CARD, pr: PR })
     reduce(this.db, 'pending', busProjections())
     return this
   }

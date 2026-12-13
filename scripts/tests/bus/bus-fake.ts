@@ -2,6 +2,14 @@ import type { StoredEvent } from '../../core/stored-event.js'
 
 const EITHER_JOURNAL = 'either'
 
+interface PublishedBusContract {
+  bus: { busVersion: number }
+}
+
+export function busVersionOfTheContract(factoryContractText: string): number {
+  return (JSON.parse(factoryContractText) as PublishedBusContract).bus.busVersion
+}
+
 interface BusEvent {
   ts: string | null
   type: string
