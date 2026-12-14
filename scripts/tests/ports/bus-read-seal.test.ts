@@ -145,6 +145,17 @@ describe('the seal of the bus read', () => {
     expect(edgeSites).toEqual([])
   })
 
+  it('events-query reads only through bus-read', { timeout: SCAN_TIMEOUT }, () => {
+    const EVENTS_QUERY = 'scripts/core/events-query.ts'
+    const readsOfTheBusOwnTables = 'export const sql = \'SELECT e.id FROM events e JOIN tasks t ON t.id = e.id\''
+    const readOfAForeignTable = 'export const sql = \'SELECT id FROM plans\''
+
+    expect(readFileSync(path.join(REPO_ROOT, EVENTS_QUERY), 'utf8')).toMatch(/\bFROM events\b/)
+    expect(sitesPerFile(REPO_ROOT)[EVENTS_QUERY]).toBeUndefined()
+    expect(sitesPerFile(treeWith({ [EVENTS_QUERY]: readsOfTheBusOwnTables }))).toEqual({})
+    expect(sitesPerFile(treeWith({ [EVENTS_QUERY]: readOfAForeignTable }))).toEqual({ [EVENTS_QUERY]: 1 })
+  })
+
   it('the bus-read concept in the ratchet only falls', { timeout: SCAN_TIMEOUT }, () => {
     const recorded = readRatchet(REPO_ROOT)
     const now = overlapNumbers({ 'bus-read': sitesPerFile(REPO_ROOT) })
