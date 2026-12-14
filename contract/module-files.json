@@ -1325,6 +1325,7 @@
     "scripts/tests/policy/foreign-table-sql-closed.test.ts",
     "scripts/tests/policy/merge-rights-live-path.test.ts",
     "scripts/tests/policy/no-foreign-table-sql.test.ts",
+    "scripts/tests/policy/placement-concepts.test.ts",
     "scripts/tests/policy/placement-growth.test.ts",
     "scripts/tests/policy/touch-scope.test.ts",
     "scripts/tests/ports/bus-read-seal.test.ts",
