@@ -61,6 +61,10 @@ function treeWith(files: Record<string, string>): string {
   return root
 }
 
+function interpolated(expression: string): string {
+  return `\${${expression}}`
+}
+
 function sitesPerFile(root: string): SitesPerFile {
   return overlapsSection(findSites(root, BUS_READ), BUS_READ)['bus-read']!
 }
@@ -94,6 +98,24 @@ describe('the seal of the bus read', () => {
       const root = treeWith({ [READ_FILE_IN_THE_FOLDER]: line, [PORT_BEFORE_THE_FOLDER]: line })
       expect(sitesPerFile(root), label).toEqual({ [PORT_BEFORE_THE_FOLDER]: 1 })
     }
+  })
+
+  it('an owner reading only its own tables is not a site, a read of a foreign table is', () => {
+    const PLAN_OWNER = 'scripts/window/plan-folds.ts'
+    const own: readonly (readonly [string, string])[] = [
+      ['its own table', 'export const sql = \'SELECT id FROM plans\''],
+      ['a join of its own tables', 'export const sql = \'SELECT * FROM plans JOIN plan_items ON plan_items.plan = plans.id\''],
+      ['its own table by a named constant', `const TABLE = 'card_releases'\nexport const sql = \`SELECT * FROM plans JOIN ${interpolated('TABLE')} ON 1\``],
+    ]
+    const foreign: readonly (readonly [string, string])[] = [
+      ['a foreign table', 'export const sql = \'SELECT id FROM events\''],
+      ['its own table joined to a foreign one', 'export const sql = \'SELECT * FROM plans JOIN cards ON cards.card_id = plans.card\''],
+      ['its own table joined to one it cannot name', `export const sql = \`SELECT * FROM plans JOIN ${interpolated('tableOf()')} ON 1\``],
+    ]
+    for (const [label, line] of own)
+      expect(sitesPerFile(treeWith({ [PLAN_OWNER]: line })), label).toEqual({})
+    for (const [label, line] of foreign)
+      expect(sitesPerFile(treeWith({ [PLAN_OWNER]: line })), label).toEqual({ [PLAN_OWNER]: 1 })
   })
 
   it('the edge modules read only through bus-read', { timeout: SCAN_TIMEOUT }, () => {

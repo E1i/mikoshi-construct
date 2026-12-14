@@ -202,6 +202,90 @@ export function readsABusTable(text: string): boolean {
   return READ_OF_A_BUS_TABLE.test(text) && !SQL_WRITE.test(text)
 }
 
+const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
+const TABLE_OWNERS_FILE = 'scripts/quality/table-owners.json'
+const MODULE_FILES_FILE = 'contract/module-files.json'
+const TABLE_READ = /\b(?:FROM|JOIN)\s+"?([a-z_]\w*|\$\{\d+\})/gi
+const SPAN = /^\$\{(\d+)\}$/
+const RELATIVE_SPECIFIER = /^\.\.?\//
+
+let tableOwners: ReadonlyMap<string, string> | undefined
+let moduleOfFile: ReadonlyMap<string, string> | undefined
+
+function tableOwnerOf(table: string): string | undefined {
+  tableOwners ??= new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, TABLE_OWNERS_FILE), 'utf8')) as Record<string, string>))
+  return tableOwners.get(table)
+}
+
+function moduleOf(file: string): string | undefined {
+  moduleOfFile ??= new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, MODULE_FILES_FILE), 'utf8')) as Record<string, string[]>)
+    .flatMap(([module, files]) => files.map(each => [each, module] as const)))
+  return moduleOfFile.get(file)
+}
+
+function stringInitializer(initializer: ts.Expression | undefined): string | undefined {
+  return initializer !== undefined && ts.isStringLiteralLike(initializer) ? initializer.text : undefined
+}
+
+function importedString(source: ts.SourceFile, name: string): string | undefined {
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !RELATIVE_SPECIFIER.test(statement.moduleSpecifier.text))
+      continue
+    const bindings = statement.importClause?.namedBindings
+    const named = bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements.find(element => element.name.text === name) : undefined
+    if (named === undefined)
+      continue
+    const target = path.resolve(path.dirname(source.fileName), statement.moduleSpecifier.text.replace(/\.js$/, '.ts'))
+    try {
+      return exportedString(target, (named.propertyName ?? named.name).text)
+    }
+    catch {
+      return undefined
+    }
+  }
+  return undefined
+}
+
+function stringOf(expression: ts.Expression, source: ts.SourceFile): string | undefined {
+  if (ts.isStringLiteralLike(expression))
+    return expression.text
+  if (!ts.isIdentifier(expression))
+    return undefined
+  const local = source.statements
+    .filter(ts.isVariableStatement)
+    .flatMap(statement => [...statement.declarationList.declarations])
+    .find(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === expression.text)
+  return local === undefined ? importedString(source, expression.text) : stringInitializer(local.initializer)
+}
+
+function sqlWithSpansMarked(node: ts.Node): { text: string, spans: readonly ts.Expression[] } | null {
+  if (ts.isStringLiteralLike(node))
+    return { text: node.text, spans: [] }
+  if (!ts.isTemplateExpression(node))
+    return null
+  return {
+    text: [node.head.text, ...node.templateSpans.map((span, at) => `\${${at}}${span.literal.text}`)].join(''),
+    spans: node.templateSpans.map(span => span.expression),
+  }
+}
+
+export function readsOnlyTablesItsModuleOwns(node: ts.Node, file: string): boolean {
+  const module = moduleOf(file)
+  const sql = module === undefined ? null : sqlWithSpansMarked(node)
+  if (sql === null)
+    return false
+  const source = node.getSourceFile()
+  const tables = [...sql.text.matchAll(TABLE_READ)].map(([, named]) => {
+    const span = SPAN.exec(named!)
+    return span === null ? named! : stringOf(sql.spans[Number(span[1])]!, source)
+  })
+  return tables.length > 0 && tables.every(table => table !== undefined && (!BUS_TABLES.includes(table) || tableOwnerOf(table) === module))
+}
+
+function exceptOwnersOwnTables(detector: Detector): Detector {
+  return (node, file) => readsOnlyTablesItsModuleOwns(node, file) ? null : detector(node, file)
+}
+
 const RUNNING_FUNCTION = /^(?:exec|spawn|run|shell)/
 const RUNNING_METHOD = /^(?:exec|spawn|shell)/
 
@@ -422,7 +506,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExport: 'BusRead',
     axis: 'architecture',
     lore: null,
-    detectors: [literal(readsABusTable, 'SQL reading a bus table')],
+    detectors: [exceptOwnersOwnTables(literal(readsABusTable, 'SQL reading a bus table'))],
   },
   {
     id: 'window-requests',
