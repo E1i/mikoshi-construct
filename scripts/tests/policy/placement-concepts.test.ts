@@ -59,6 +59,17 @@ describe('the placement graph reads from the concept files of the factory contra
     expect(placementGraphOfConcepts(withoutExclusions)).toBeNull()
   })
 
+  it('two concept files that set the same key read as null, as the contract assembler refuses them', () => {
+    const clash = { ...SMALL_SECTION, 'modules.composition_roots.json': JSON.stringify(['src/other.ts']) }
+    expect(placementGraphOfConcepts(clash)).toBeNull()
+  })
+
+  it('a section root listed after the records under its object key keeps those records', () => {
+    const { 'modules.json': _root, ...rest } = SMALL_SECTION
+    const rootLast = { ...rest, 'modules.json': JSON.stringify({ composition_roots: ['src/cli.ts'], modules: { c: OTHER } }) }
+    expect(Object.keys(placementGraphOfConcepts(rootLast)?.modules ?? {}).sort()).toEqual(['a', 'b', 'c'])
+  })
+
   it('a nested file that holds a list sits under its key as the list', () => {
     const concepts = { ...SMALL_SECTION, 'modules.json': JSON.stringify({}), 'modules.composition_roots.json': JSON.stringify(['src/cli.ts']) }
     expect(placementGraphOfConcepts(concepts)?.composition_roots).toEqual(['src/cli.ts'])

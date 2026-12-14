@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { BUS_CORE, GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
 import { constructCommand, movingRefRefusal } from '../../../scripts/core/owner-commands.js'
-import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOf, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
+import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FACTORY_CONCEPT_FOLDER, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOfConcepts, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
 import { CONTOURS, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { RISK_LEVELS, riskOf, riskReading, touchedOrCreated } from '../../card/risk.js'
@@ -656,15 +656,26 @@ function readerOf(repository: RepositoryFacts): RecordReader | undefined {
 
 const WITNESS_FILE = /\.(?:test|spec)\.ts$/
 
+function conceptTextsOf(repository: RepositoryFacts, read: RecordReader): Record<string, string> | null {
+  const list = (repository as Partial<{ filesUnder: unknown }>).filesUnder
+  const files = typeof list === 'function' ? (list as (directory: string) => string[]).call(repository, FACTORY_CONCEPT_FOLDER) : []
+  const texts = files.map(file => [path.posix.basename(file), read(file)] as const)
+  const readable = texts.filter((entry): entry is readonly [string, string] => entry[1] !== null)
+  return texts.length === 0 || readable.length < texts.length ? null : Object.fromEntries(readable)
+}
+
 function placementRecords(card: DraftCard, repository: RepositoryFacts) {
   const read = readerOf(repository)
-  const texts = card.imports === undefined || card.imports.length === 0 || read === undefined ? [null] : [read(GENERATED_FILES.factory.path), read(RATCHET_FILE.path)]
-  return texts.includes(null) ? null : { graph: placementGraphOf(texts[0]!), recorded: boundaryRowsOf(texts[1]!) }
+  if (card.imports === undefined || card.imports.length === 0 || read === undefined)
+    return null
+  const concepts = conceptTextsOf(repository, read)
+  const ratchet = read(RATCHET_FILE.path)
+  return concepts === null || ratchet === null ? null : { graph: placementGraphOfConcepts(concepts), recorded: boundaryRowsOf(ratchet) }
 }
 
 function placementUnclear(card: DraftCard, repository: RepositoryFacts): UnclearField[] {
   const records = placementRecords(card, repository)
-  return records === null || (records.graph !== null && records.recorded !== null) ? [] : [{ field: 'touches', reason: `the imports of this card's placement cannot be measured: ${records.graph === null ? `${GENERATED_FILES.factory.path} holds no module graph` : `${RATCHET_FILE.path} is not a JSON object`}; a person places the card` }]
+  return records === null || (records.graph !== null && records.recorded !== null) ? [] : [{ field: 'touches', reason: `the imports of this card's placement cannot be measured: ${records.graph === null ? `${FACTORY_CONCEPT_FOLDER} holds no module graph` : `${RATCHET_FILE.path} is not a JSON object`}; a person places the card` }]
 }
 
 function nearestHome(graph: Parameters<typeof placementGrowth>[1], row: string, to: string): string {

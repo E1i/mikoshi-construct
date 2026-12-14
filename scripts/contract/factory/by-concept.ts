@@ -1,37 +1,18 @@
+import type { ConceptFiles, ConceptObject as JsonObject, ConceptJson as JsonValue } from '../../core/generated-files.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { FACTORY_CONCEPT_FOLDER, GENERATED_FILES } from '../../core/generated-files.js'
+import { assembleConcepts, BUCKET_MARK, byCodePoint, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, isConceptObject as isObject, NESTED_SUFFIX, RECORDS_SUFFIX, ROOT_CONCEPT, sectionOf } from '../../core/generated-files.js'
 
-type JsonValue = string | number | boolean | null | JsonValue[] | JsonObject
-interface JsonObject { [key: string]: JsonValue }
-
-export interface ConceptLine {
-  key: string
-  value: JsonValue
-}
-
-export type ConceptFiles = Readonly<Record<string, string>>
+export type { ConceptFiles, ConceptLine } from '../../core/generated-files.js'
+export { assembleConcepts, BUCKET_MARK, NESTED_SUFFIX, RECORDS_SUFFIX, ROOT_CONCEPT, sectionOf } from '../../core/generated-files.js'
 
 export const CONCEPT_FILE_LIMIT = 20 * 1024
 export const CONCEPT_FOLDER = FACTORY_CONCEPT_FOLDER
-export const ROOT_CONCEPT = 'index'
-export const NESTED_SUFFIX = '.json'
-export const RECORDS_SUFFIX = '.jsonl'
 export const SECTION_GENERATORS_FOLDER = 'scripts/contract/factory'
-
-export const BUCKET_MARK = '~'
 
 const SEGMENT = /^[\w-]+$/
 const SAFE_LABEL_CHAR = /^[a-z\d_-]$/
-
-function byCodePoint(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0
-}
-
-function isObject(value: JsonValue | undefined): value is JsonObject {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
 
 function sortedKeys(value: JsonValue): JsonValue {
   if (Array.isArray(value))
@@ -142,60 +123,8 @@ export function conceptFiles(factory: object): ConceptFiles {
   return Object.fromEntries(files.sort(([left], [right]) => byCodePoint(left, right)))
 }
 
-function parsedConcept(file: string, text: string): JsonValue {
-  if (file.endsWith(RECORDS_SUFFIX)) {
-    const lines = text.split('\n').filter(line => line !== '')
-    return Object.fromEntries(lines.map((line) => {
-      const { key, value } = JSON.parse(line) as ConceptLine
-      return [key, value]
-    }))
-  }
-  return JSON.parse(text) as JsonValue
-}
-
-function conceptPath(file: string): string[] {
-  const name = file.endsWith(RECORDS_SUFFIX) ? file.slice(0, -RECORDS_SUFFIX.length).split(BUCKET_MARK)[0]! : file.slice(0, -NESTED_SUFFIX.length)
-  return name === ROOT_CONCEPT ? [] : name.split('.')
-}
-
-function placed(target: JsonObject, segments: readonly string[], value: JsonValue, file: string): void {
-  const [head, ...rest] = segments
-  if (head === undefined) {
-    if (!isObject(value))
-      throw new Error(`${CONCEPT_FOLDER}/${file} is not an object, so it cannot sit at the root of the contract`)
-    Object.assign(target, value)
-    return
-  }
-  if (rest.length === 0 && !(isObject(target[head]) && isObject(value))) {
-    if (head in target)
-      throw new Error(`${CONCEPT_FOLDER}/${file} sets ${head}, which another concept file already set`)
-    target[head] = value
-    return
-  }
-  if (!(head in target))
-    target[head] = {}
-  const next = target[head]
-  if (!isObject(next))
-    throw new Error(`${CONCEPT_FOLDER}/${file} nests under ${head}, which another concept file set to a value that is not an object`)
-  if (rest.length === 0)
-    Object.assign(next, value)
-  else
-    placed(next, rest, value, file)
-}
-
-export function assembleConcepts(files: ConceptFiles): JsonObject {
-  const contract: JsonObject = {}
-  for (const file of Object.keys(files).sort((left, right) => conceptPath(left).length - conceptPath(right).length || byCodePoint(left, right)))
-    placed(contract, conceptPath(file), parsedConcept(file, files[file]!), file)
-  return contract
-}
-
 export function renderAssembled(files: ConceptFiles): string {
   return nestedText(assembleConcepts(files))
-}
-
-export function sectionOf(file: string): string | null {
-  return conceptPath(file)[0] ?? null
 }
 
 export function generatorOf(file: string): string | null {
