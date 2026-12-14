@@ -106,6 +106,8 @@ describe('the seal of the bus read', () => {
     const own: readonly (readonly [string, string])[] = [
       ['its own table', 'export const sql = \'SELECT id FROM plans\''],
       ['a join of its own tables', 'export const sql = \'SELECT * FROM plans JOIN plan_items ON plan_items.plan = plans.id\''],
+      ['its own table beside a table-valued function nested three deep', 'export const sql = \'SELECT j.value FROM plans, json_each(coalesce(plans.items, ?, f(g(?)))) AS j\''],
+      ['its own tables joined, then comma-joined to another of its own', 'export const sql = \'SELECT * FROM plans JOIN plan_items ON plan_items.plan = plans.id, card_releases WHERE 1\''],
       ['its own table beside a table-valued function', 'export const sql = \'SELECT named.value FROM plans, json_each(coalesce(plans.items, ?)) AS named\''],
       ['its own table by a named constant', `const TABLE = 'card_releases'\nexport const sql = \`SELECT * FROM plans JOIN ${interpolated('TABLE')} ON 1\``],
     ]
@@ -115,6 +117,9 @@ describe('the seal of the bus read', () => {
       ['its own table joined to one it cannot name', `export const sql = \`SELECT * FROM plans JOIN ${interpolated('tableOf()')} ON 1\``],
       ['its own table comma-joined to a foreign one', 'export const sql = \'SELECT * FROM plans, cards WHERE cards.card_id = plans.card\''],
       ['its own table comma-joined to a foreign one by an alias', 'export const sql = \'SELECT * FROM plans AS p, cards AS c WHERE c.card_id = p.card\''],
+      ['its own tables joined, then comma-joined to a foreign one', 'export const sql = \'SELECT * FROM plans JOIN plan_items ON plan_items.plan = plans.id, cards WHERE cards.card_id = plans.card\''],
+      ['its own tables joined by USING, then comma-joined to a foreign one', 'export const sql = \'SELECT * FROM plans JOIN plan_items USING (id), cards\''],
+      ['its own tables comma-joined, then joined to a foreign one', 'export const sql = \'SELECT * FROM plans, plan_items JOIN cards ON 1\''],
       ['its own table comma-joined to a subquery', 'export const sql = \'SELECT * FROM plans, (SELECT card_id FROM card_releases) AS r\''],
     ]
     for (const [label, line] of own)

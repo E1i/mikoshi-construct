@@ -210,7 +210,7 @@ const SPAN = /^\$\{(\d+)\}$/
 const RELATIVE_SPECIFIER = /^\.\.?\//
 const FROM_LIST = /\bFROM\s+/gi
 const INNERMOST_GROUP = /\([^()]*\)/g
-const END_OF_THE_LIST = /\b(?:WHERE|GROUP|ORDER|LIMIT|JOIN|ON|USING|UNION|HAVING|WINDOW|RETURNING|INNER|LEFT|RIGHT|CROSS|FULL|NATURAL)\b|[;)]/i
+const END_OF_THE_FROM_CLAUSE = /\b(?:WHERE|GROUP|ORDER|LIMIT|UNION|EXCEPT|INTERSECT|HAVING|WINDOW|RETURNING)\b|[;)]/i
 const LIST_ITEM = /^\s*"?([a-z_]\w*|\$\{\d+\})"?\s*(\()?/i
 
 const TABLE_OWNERS: ReadonlyMap<string, string> = new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, TABLE_OWNERS_FILE), 'utf8')) as Record<string, string>))
@@ -267,7 +267,7 @@ function tableOfAListItem(item: string): (string | undefined)[] {
 function tablesAfterTheFirstOfAList(sql: string): (string | undefined)[] {
   return [...sql.matchAll(FROM_LIST)].flatMap(({ index, 0: from }) => {
     const rest = withGroupsEmptied(sql.slice(index + from.length))
-    const end = END_OF_THE_LIST.exec(rest)
+    const end = END_OF_THE_FROM_CLAUSE.exec(rest)
     const itemsAfterTheFirst = rest.slice(0, end === null ? undefined : end.index).split(',').slice(1)
     return itemsAfterTheFirst.flatMap(tableOfAListItem)
   })
