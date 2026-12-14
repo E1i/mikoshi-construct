@@ -17,6 +17,7 @@ import { NOT_MINE, notMine } from '../../core/card-automaton.js'
 import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { closedWaitIds } from '../../core/card-reads.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, MERGE_DONE, POLICY_ALLOWED, POLICY_DENIED, SHARD_USED } from '../../core/events.js'
+import { admittedBySource } from '../../core/generated-files.js'
 import { ofPr } from '../../core/pr-readings.js'
 import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'
 import { cardContract } from '../../intake/card-contract.js'
@@ -160,6 +161,13 @@ function entriesOnlyRemovedByThePatch(meter: Meter, patched: readonly PatchedFil
   }
 }
 
+function twinAsOnMain(meter: Meter, head: string): (file: string) => boolean {
+  return (file) => {
+    const atHead = contentAt(meter, file, head)
+    return atHead !== null && atHead === contentAt(meter, file, MAIN_BRANCH)
+  }
+}
+
 function compositionRecordsOfTheCheckout(): CompositionRecord[] {
   try {
     return loadCompositionModels().map(loaded => loaded.model)
@@ -297,7 +305,8 @@ export class MergeExecutor {
     const touches = [...card.touches, ...widened]
     const meter = new Meter(this.parts.gitHub, () => this.parts.clock().getTime())
     const reach = { touches, added: new Set(patched.filter(file => (file as AddedFile).status === 'added').map(file => file.filename)), compositionRecords: compositionRecordsOfTheCheckout(), entriesOnlyRemoved: entriesOnlyRemovedByThePatch(meter, patched, lease.head!) }
-    const outside = pathsOutside(touches, card.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach))
+    const regeneratedOnMain = twinAsOnMain(meter, lease.head!)
+    const outside = pathsOutside(touches, card.creates, patched.map(file => file.filename)).filter(file => !followsTouches(file, reach) && !admittedBySource(file, touches, regeneratedOnMain))
     if (outside.length === 0)
       return null
     return { kind: 'technical', reason: HEAD_OUTSIDE_TOUCHES, detail: `#${lease.pr} changes ${outside.join(', ')}, outside the touches and creates card #${lease.cardId} was admitted with; it merges once an amend of the card covers them or the head drops them` }

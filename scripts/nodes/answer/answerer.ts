@@ -46,7 +46,7 @@ import { conceptWidening } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
-import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes } from './stream-edits.js'
+import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes, twinsAdmittedBySource } from './stream-edits.js'
 
 export const PREFIX = '[bus:answer] '
 export const ANSWER_BEAT_MS = 60_000
@@ -623,16 +623,16 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const probeWatch = new ProbeWatch(tools.probeTree?.(card), cardBody)
     const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: string[], outside: string[], probes: string[] } => {
       const pending = tools.pending?.(card) ?? []
-      const outside = request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? []
+      const { bySource, outside } = twinsAdmittedBySource(request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? [], request.concept?.touches ?? [])
       if (outside.length === 0)
-        return { followed: [], widened: [], outside: [], probes: [] }
+        return { followed: bySource, widened: [], outside: [], probes: [] }
       const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), undefined, undefined, request.allowances)
       const concept = request.concept
       const within = concept === undefined || concept === null
         ? { widened: [], outside: touched.outside }
         : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
       const probes = probeWatch.probes(within.outside)
-      return { followed: touched.followed, widened: within.widened, outside: within.outside.filter(file => !probes.includes(file)), probes }
+      return { followed: [...bySource, ...touched.followed], widened: within.widened, outside: within.outside.filter(file => !probes.includes(file)), probes }
     }
     const edits = new EditWatch(card.worktree, () => tools.pending?.(card) ?? [])
     const editedOutside: string[] = []

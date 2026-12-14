@@ -28,15 +28,16 @@ const LIST_FIELDS = ['rebuild', 'check', 'seamSources', 'followSources'] as cons
 type ListField = typeof LIST_FIELDS[number]
 
 const ROWS_THE_CODE_NAMES = {
-  earlierCarriers: ['rebuild', 'check'],
-  surface: ['rebuild', 'followSources'],
-  factory: ['rebuild', 'followSources'],
-  model: ['rebuild'],
-  addPopulation: ['followSources'],
-  selfHostingDrift: ['followSources'],
-  knownViolations: ['rebuild', 'followSources'],
-  moduleFiles: ['rebuild'],
-  moduleOwns: ['rebuild'],
+  'earlierCarriers': ['rebuild', 'check'],
+  'surface': ['rebuild', 'followSources'],
+  'factory': ['rebuild', 'followSources'],
+  'model': ['rebuild'],
+  'addPopulation': ['followSources'],
+  'selfHostingDrift': ['followSources'],
+  'knownViolations': ['rebuild', 'followSources'],
+  'moduleFiles': ['rebuild'],
+  'moduleOwns': ['rebuild'],
+  'ui-version': ['followSources'],
 } as const satisfies Record<string, readonly ListField[]>
 
 export const SCRIPTS_THE_ROWS_RUN: readonly string[] = ['scripts/attach/earlier-carriers.ts']
@@ -148,7 +149,9 @@ export const RATCHET_FILE = {
 
 export const NAMED_BY_THEIR_READERS: readonly string[] = [GENERATED_FILES.knownViolations.path]
 
-export const GENERATED_PATHS: readonly string[] = ROWS.map(row => row.path).filter(file => !NAMED_BY_THEIR_READERS.includes(file))
+export const NAMED_BY_AN_UNMOVED_READER: readonly string[] = [GENERATED_FILES['ui-version'].path]
+
+export const GENERATED_PATHS: readonly string[] = ROWS.map(row => row.path).filter(file => !NAMED_BY_THEIR_READERS.includes(file) && !NAMED_BY_AN_UNMOVED_READER.includes(file))
 
 export const REBUILT_ON_UPDATE: readonly { path: string, rebuild: readonly string[] }[] = [
   ...ROWS.flatMap(row => row.rebuiltOnUpdate && row.rebuild !== null ? [{ path: row.path, rebuild: row.rebuild }] : []),
@@ -176,6 +179,60 @@ export function pathCovers(spec: string, file: string): boolean {
 
 export function twinOf(file: string): string {
   return REBUILT_FOLDERS.find(row => pathCovers(row.path, file))?.twin ?? file
+}
+
+export interface GeneratorOfFile {
+  twin: string
+  inputs: readonly string[]
+}
+
+const ENTRY_GLOB_TAIL = /\/(?:\*\*?)?$/
+
+const ADMITTED_ONLY_BY_THE_OWNER: readonly string[] = [GENERATED_FILES.knownViolations.path]
+
+function inputsOfRow(row: GeneratedRow): string[] {
+  return [...new Set([...row.followSources ?? [], ...row.seamSources ?? []])]
+}
+
+function inputsOfTwin(twin: string): string[] {
+  const row = ROWS.find(each => each.path === twin)
+  return row === undefined ? [] : inputsOfRow(row)
+}
+
+export const GENERATORS_OF_FILES: readonly GeneratorOfFile[] = [
+  ...ROWS.filter(row => !ADMITTED_ONLY_BY_THE_OWNER.includes(row.path)).map(row => ({ twin: row.path, inputs: inputsOfRow(row) })),
+  ...REBUILT_FOLDERS.map(folder => ({ twin: folder.path, inputs: inputsOfTwin(folder.twin) })),
+]
+
+export function generatorOf(file: string): GeneratorOfFile | null {
+  return GENERATORS_OF_FILES.find(entry => pathCovers(entry.twin, file)) ?? null
+}
+
+export function judgedBySource(file: string): boolean {
+  return (generatorOf(file)?.inputs.length ?? 0) > 0
+}
+
+function scopeOfEntry(entry: string): string {
+  return entry.replace(ENTRY_GLOB_TAIL, '')
+}
+
+function entriesMeet(touch: string, input: string): boolean {
+  const touched = scopeOfEntry(touch)
+  const source = scopeOfEntry(input)
+  return touched === source || touched.startsWith(`${source}/`) || source.startsWith(`${touched}/`)
+}
+
+export function sourcesOf(entries: readonly string[]): string[] {
+  return entries.filter(entry => generatorOf(scopeOfEntry(entry)) === null)
+}
+
+export function sourceTouched(file: string, touches: readonly string[]): boolean {
+  const generator = generatorOf(file)
+  return generator !== null && sourcesOf(touches).some(touch => generator.inputs.some(input => entriesMeet(touch, input)))
+}
+
+export function admittedBySource(file: string, touches: readonly string[], regeneratedOnMain: (file: string) => boolean = () => false): boolean {
+  return generatorOf(file) !== null && (sourceTouched(file, touches) || regeneratedOnMain(file))
 }
 
 export const APPEND_ONLY_LOGS: readonly string[] = ['scripts/ci/sandbox-failing.jsonl']
