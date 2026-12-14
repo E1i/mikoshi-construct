@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import ts from 'typescript'
 import { afterAll, describe, expect, it } from 'vitest'
-import { CONCEPTS, isOwnedBy } from '../../contract/factory/concepts.js'
+import { CONCEPTS, isOwnedBy, readsOnlyTablesItsModuleOwns } from '../../contract/factory/concepts.js'
 import { findSites, overlapsSection } from '../../contract/factory/overlaps.js'
 import { overlapNumbers, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
 import { BUS_TABLES } from '../../core/bus-read/index.js'
@@ -105,17 +106,31 @@ describe('the seal of the bus read', () => {
     const own: readonly (readonly [string, string])[] = [
       ['its own table', 'export const sql = \'SELECT id FROM plans\''],
       ['a join of its own tables', 'export const sql = \'SELECT * FROM plans JOIN plan_items ON plan_items.plan = plans.id\''],
+      ['its own table beside a table-valued function', 'export const sql = \'SELECT named.value FROM plans, json_each(coalesce(plans.items, ?)) AS named\''],
       ['its own table by a named constant', `const TABLE = 'card_releases'\nexport const sql = \`SELECT * FROM plans JOIN ${interpolated('TABLE')} ON 1\``],
     ]
     const foreign: readonly (readonly [string, string])[] = [
       ['a foreign table', 'export const sql = \'SELECT id FROM events\''],
       ['its own table joined to a foreign one', 'export const sql = \'SELECT * FROM plans JOIN cards ON cards.card_id = plans.card\''],
       ['its own table joined to one it cannot name', `export const sql = \`SELECT * FROM plans JOIN ${interpolated('tableOf()')} ON 1\``],
+      ['its own table comma-joined to a foreign one', 'export const sql = \'SELECT * FROM plans, cards WHERE cards.card_id = plans.card\''],
+      ['its own table comma-joined to a foreign one by an alias', 'export const sql = \'SELECT * FROM plans AS p, cards AS c WHERE c.card_id = p.card\''],
+      ['its own table comma-joined to a subquery', 'export const sql = \'SELECT * FROM plans, (SELECT card_id FROM card_releases) AS r\''],
     ]
     for (const [label, line] of own)
       expect(sitesPerFile(treeWith({ [PLAN_OWNER]: line })), label).toEqual({})
     for (const [label, line] of foreign)
       expect(sitesPerFile(treeWith({ [PLAN_OWNER]: line })), label).toEqual({ [PLAN_OWNER]: 1 })
+  })
+
+  it('an owner reading its own table through an aliased imported constant is exempt', () => {
+    const PLAN_OWNER = 'scripts/window/plan-folds.ts'
+    const text = `import { RELEASES as TABLE } from './plan-table.js'\nexport const sql = \`SELECT * FROM plans JOIN ${interpolated('TABLE')} ON 1\``
+    const root = treeWith({ 'scripts/window/plan-table.ts': 'export const RELEASES = \'card_releases\'', [PLAN_OWNER]: text })
+    const source = ts.createSourceFile(path.join(root, PLAN_OWNER), text, ts.ScriptTarget.Latest, true)
+    const sql = source.statements.filter(ts.isVariableStatement).flatMap(statement => [...statement.declarationList.declarations])[0]!.initializer!
+
+    expect(readsOnlyTablesItsModuleOwns(sql, PLAN_OWNER)).toBe(true)
   })
 
   it('the edge modules read only through bus-read', { timeout: SCAN_TIMEOUT }, () => {

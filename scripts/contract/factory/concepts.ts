@@ -208,20 +208,14 @@ const MODULE_FILES_FILE = 'contract/module-files.json'
 const TABLE_READ = /\b(?:FROM|JOIN)\s+"?([a-z_]\w*|\$\{\d+\})/gi
 const SPAN = /^\$\{(\d+)\}$/
 const RELATIVE_SPECIFIER = /^\.\.?\//
+const FROM_LIST = /\bFROM\s+/gi
+const INNERMOST_GROUP = /\([^()]*\)/g
+const END_OF_THE_LIST = /\b(?:WHERE|GROUP|ORDER|LIMIT|JOIN|ON|USING|UNION|HAVING|WINDOW|RETURNING|INNER|LEFT|RIGHT|CROSS|FULL|NATURAL)\b|[;)]/i
+const LIST_ITEM = /^\s*"?([a-z_]\w*|\$\{\d+\})"?\s*(\()?/i
 
-let tableOwners: ReadonlyMap<string, string> | undefined
-let moduleOfFile: ReadonlyMap<string, string> | undefined
-
-function tableOwnerOf(table: string): string | undefined {
-  tableOwners ??= new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, TABLE_OWNERS_FILE), 'utf8')) as Record<string, string>))
-  return tableOwners.get(table)
-}
-
-function moduleOf(file: string): string | undefined {
-  moduleOfFile ??= new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, MODULE_FILES_FILE), 'utf8')) as Record<string, string[]>)
-    .flatMap(([module, files]) => files.map(each => [each, module] as const)))
-  return moduleOfFile.get(file)
-}
+const TABLE_OWNERS: ReadonlyMap<string, string> = new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, TABLE_OWNERS_FILE), 'utf8')) as Record<string, string>))
+const MODULE_OF_FILE: ReadonlyMap<string, string> = new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, MODULE_FILES_FILE), 'utf8')) as Record<string, string[]>)
+  .flatMap(([module, files]) => files.map(each => [each, module] as const)))
 
 function stringInitializer(initializer: ts.Expression | undefined): string | undefined {
   return initializer !== undefined && ts.isStringLiteralLike(initializer) ? initializer.text : undefined
@@ -258,6 +252,27 @@ function stringOf(expression: ts.Expression, source: ts.SourceFile): string | un
   return local === undefined ? importedString(source, expression.text) : stringInitializer(local.initializer)
 }
 
+function withGroupsEmptied(text: string): string {
+  const emptied = text.replace(INNERMOST_GROUP, '<>')
+  return emptied === text ? text : withGroupsEmptied(emptied)
+}
+
+function tableOfAListItem(item: string): (string | undefined)[] {
+  const read = LIST_ITEM.exec(item.replaceAll('<>', '()'))
+  if (read === null)
+    return [undefined]
+  return read[2] === undefined ? [read[1]!] : []
+}
+
+function tablesAfterTheFirstOfAList(sql: string): (string | undefined)[] {
+  return [...sql.matchAll(FROM_LIST)].flatMap(({ index, 0: from }) => {
+    const rest = withGroupsEmptied(sql.slice(index + from.length))
+    const end = END_OF_THE_LIST.exec(rest)
+    const itemsAfterTheFirst = rest.slice(0, end === null ? undefined : end.index).split(',').slice(1)
+    return itemsAfterTheFirst.flatMap(tableOfAListItem)
+  })
+}
+
 function sqlWithSpansMarked(node: ts.Node): { text: string, spans: readonly ts.Expression[] } | null {
   if (ts.isStringLiteralLike(node))
     return { text: node.text, spans: [] }
@@ -270,16 +285,17 @@ function sqlWithSpansMarked(node: ts.Node): { text: string, spans: readonly ts.E
 }
 
 export function readsOnlyTablesItsModuleOwns(node: ts.Node, file: string): boolean {
-  const module = moduleOf(file)
+  const module = MODULE_OF_FILE.get(file)
   const sql = module === undefined ? null : sqlWithSpansMarked(node)
   if (sql === null)
     return false
   const source = node.getSourceFile()
-  const tables = [...sql.text.matchAll(TABLE_READ)].map(([, named]) => {
-    const span = SPAN.exec(named!)
-    return span === null ? named! : stringOf(sql.spans[Number(span[1])]!, source)
+  const named = [...[...sql.text.matchAll(TABLE_READ)].map(([, table]) => table!), ...tablesAfterTheFirstOfAList(sql.text)]
+  const tables = named.map((table) => {
+    const span = table === undefined ? null : SPAN.exec(table)
+    return span === null ? table : stringOf(sql.spans[Number(span[1])]!, source)
   })
-  return tables.length > 0 && tables.every(table => table !== undefined && (!BUS_TABLES.includes(table) || tableOwnerOf(table) === module))
+  return tables.length > 0 && tables.every(table => table !== undefined && (!BUS_TABLES.includes(table) || TABLE_OWNERS.get(table) === module))
 }
 
 function exceptOwnersOwnTables(detector: Detector): Detector {
