@@ -13,6 +13,7 @@ const OTHER_PORT = 'scripts/ports/git.ts'
 const PORTS_DIR = 'scripts/ports'
 const BRANCH = 'feat/port'
 const CONCEPT_FILE = `${FACTORY_CONCEPT_FOLDER}/ports.jsonl`
+const ROOT_CONCEPT_FILE = `${FACTORY_CONCEPT_FOLDER}/index.json`
 
 const roots: string[] = []
 
@@ -255,6 +256,22 @@ describe('the bus rebuilds the factory contract in the card tree', () => {
       throw new Error('no rebuild is expected in a tree without the twin')
     }, []), { ...CARD, touches: [PORT, FACTORY_TWIN] }, tree, null)
     expect(outcome.kind).toBe('pr')
+  })
+
+  it('a tree that carries the root concept file of the factory contract is rebuilt even without contract/factory.json', () => {
+    const tree = cardTree()
+    git(tree, ['rm', '-q', FACTORY_TWIN])
+    write(tree, ROOT_CONCEPT_FILE, '{}\n')
+    write(tree, PORT, 'export const port = 9\n')
+    let calls = 0
+    const counted: TwinRebuild = (cwd, args) => {
+      calls += 1
+      return regenerate(cwd, args)
+    }
+    const outcome = treePr(ports(counted, []), { ...CARD, touches: [PORT, FACTORY_TWIN, ROOT_CONCEPT_FILE] }, tree, null)
+    expect(calls).toBe(1)
+    expect(outcome.kind).toBe('pr')
+    expect(git(tree, ['show', `origin/${BRANCH}:${FACTORY_TWIN}`])).toBe(contractText('export const port = 9', 'export const other = 1'))
   })
 
   it('without a rebuild port the shift commits the tree as the session left it', () => {
