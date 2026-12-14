@@ -77,7 +77,7 @@ function modulesUnderPorts(): string[] {
 
 function printedSites(): string[] {
   const script = path.join(REPO_ROOT, 'scripts', 'contract', 'overlaps.ts')
-  return execFileSync(process.execPath, ['--import', 'tsx', script], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).trim().split('\n')
+  return execFileSync(process.execPath, ['--import', 'tsx', script], { cwd: REPO_ROOT, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).split('\n').filter(line => line.trim() !== '')
 }
 
 describe('contract/factory.json', () => {
