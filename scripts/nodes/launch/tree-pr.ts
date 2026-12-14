@@ -16,7 +16,7 @@ import { admittedReachOf, COMPANION_TABLE, FOLLOWING_REASON, PACKAGE_MANIFEST, p
 import { readShiftGate } from '../../../src/manifest.js'
 import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
 import { parseCompositionModel } from '../../composition/model.js'
-import { commandLine, GENERATED_FILES, pathCovers, pathsRebuiltBy, twinOf } from '../../core/generated-files.js'
+import { commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, pathCovers, pathsRebuiltBy, twinOf } from '../../core/generated-files.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { growthToAsk } from '../../policy/derived-files.js'
 import { classify, MorseRefusal } from '../../policy/morse/rules.js'
@@ -469,11 +469,16 @@ export type Pushed = { kind: 'pushed' } | { kind: 'clean' } | ({ kind: 'conflict
 
 const FACTORY_TWIN = GENERATED_FILES.factory
 const FACTORY_TWIN_PATHS = pathsRebuiltBy(FACTORY_TWIN.rebuild)
+const FACTORY_ROOT_CONCEPT = `${FACTORY_CONCEPT_FOLDER}/index.json`
 
 class TwinUnbuilt extends Error {}
 
+function carriesFactoryContract(worktree: string): boolean {
+  return existsSync(path.join(worktree, FACTORY_ROOT_CONCEPT)) || existsSync(path.join(worktree, FACTORY_TWIN.path))
+}
+
 function rebuildFactoryTwin(git: TreePrPorts['git'], worktree: string, rebuild: TwinRebuild | undefined): boolean {
-  if (rebuild === undefined || !existsSync(path.join(worktree, FACTORY_TWIN.path)))
+  if (rebuild === undefined || !carriesFactoryContract(worktree))
     return false
   const result = rebuild(worktree, FACTORY_TWIN.rebuild)
   if (result.status !== 0)
