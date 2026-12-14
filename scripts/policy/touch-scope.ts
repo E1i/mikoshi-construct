@@ -1,11 +1,73 @@
 import type { DerivedReading, DerivedRegistry, DerivedVerdict } from './derived-files.js'
+import type { PlacementGraph } from './placement-growth.js'
 import { FACTORY_FOLDERS, FACTORY_NAMED, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
 import { UNREGISTERED_TWINS } from '../core/generated-files.js'
 import { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, isDerived, judgeDerived, removesEntriesOnly, unallowedGrowth } from './derived-files.js'
+import { placementGraphOf } from './placement-growth.js'
 
 export type { DerivedReading, GrownDerived, RefusedDerived } from './derived-files.js'
 export { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, removesEntriesOnly, unallowedGrowth }
 export { boundaryRowsOf, placementGraphOf, placementGrowth } from './placement-growth.js'
+
+export type ConceptTexts = Readonly<Record<string, string>>
+
+const PLACEMENT_SECTION = 'modules'
+const CONCEPT_FILE = /^(?<name>[\w.-]+?)(?:~[^.]*)?\.(?<kind>jsonl?)$/
+const RECORDS_KIND = 'jsonl'
+
+type ConceptObject = Record<string, unknown>
+
+function isConceptObject(value: unknown): value is ConceptObject {
+  return value != null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function conceptValue(kind: string, text: string): unknown {
+  if (kind !== RECORDS_KIND)
+    return JSON.parse(text)
+  const lines = text.split('\n').filter(line => line !== '')
+  return Object.fromEntries(lines.map((line) => {
+    const { key, value } = JSON.parse(line) as { key: string, value: unknown }
+    return [key, value]
+  }))
+}
+
+function sectionConcepts(concepts: ConceptTexts, section: string): Array<{ segments: string[], value: unknown }> {
+  return Object.entries(concepts).flatMap(([file, text]) => {
+    const groups = CONCEPT_FILE.exec(file)?.groups
+    const [head, ...segments] = groups?.name?.split('.') ?? []
+    return groups === undefined || head !== section ? [] : [{ segments, value: conceptValue(groups.kind!, text) }]
+  }).sort((left, right) => left.segments.length - right.segments.length)
+}
+
+function placeConcept(target: ConceptObject, segments: readonly string[], value: unknown): void {
+  const [head, ...rest] = segments
+  if (head === undefined) {
+    if (!isConceptObject(value))
+      throw new TypeError('a concept file at the root of its section holds no object')
+    Object.assign(target, value)
+    return
+  }
+  if (rest.length === 0 && !isConceptObject(value)) {
+    target[head] = value
+    return
+  }
+  const held = target[head]
+  const next = isConceptObject(held) ? held : {}
+  target[head] = next
+  placeConcept(next, rest, value)
+}
+
+export function placementGraphOfConcepts(concepts: ConceptTexts): PlacementGraph | null {
+  const section: ConceptObject = {}
+  try {
+    for (const { segments, value } of sectionConcepts(concepts, PLACEMENT_SECTION))
+      placeConcept(section, segments, value)
+  }
+  catch {
+    return null
+  }
+  return placementGraphOf(JSON.stringify({ [PLACEMENT_SECTION]: section }))
+}
 
 export const PREFIX_SUFFIX = '/**'
 export const CHANGESET_COMPANION = `.changeset${PREFIX_SUFFIX}`
