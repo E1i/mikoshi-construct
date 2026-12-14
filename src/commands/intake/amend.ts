@@ -1,17 +1,21 @@
 import type { Card } from '../../card/grammar.js'
 import type { WitnessField } from '../../card/witness-fields.js'
-import type { AdmitOptions, AdmitResult } from './admit.js'
+import type { AdmitOptions, AdmitResult, JournalledIntake } from './admit.js'
 import type { CardAdmissionsPort } from './index.js'
+import type { SlicedCard } from './slice.js'
 import process from 'node:process'
+import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { cardLine, parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
-import { PRIORITIES, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
+import { parseParkingFile, PRIORITIES, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
 import { RISK_PREFIX, riskLines, riskReading } from '../../card/risk.js'
+import { priorityLineOf } from '../../card/text-sha.js'
 import { parseWitnessList, replaceWitnessFieldsLine, runsFieldOf, witnessesOf, witnessFieldsOf } from '../../card/witness-fields.js'
-import { admittedCardFile, blocksTail, CARD_HEADER, runAdmit, withRunsLine } from './admit.js'
+import { admittedCardFile, AMEND_SOURCE, blocksTail, CARD_HEADER, runAdmit, withRunsLine } from './admit.js'
 import { CARD_REFERENCE } from './check.js'
-import { TOUCHES_HEADER } from './confirm.js'
+import { bodySha, confirmationOf, isConfirmation, TOUCHES_HEADER, windowShard } from './confirm.js'
 import { exportRefusalReason, runExport } from './export.js'
 import { DirectoryFacts } from './facts.js'
+import { admittedRecord, recordIntake } from './index.js'
 import { CARD_NUMBER } from './move.js'
 
 export interface AmendFlags {
@@ -343,6 +347,32 @@ function withoutStaleRuns(before: string, after: string, dir: string): string {
   return withRunsLine(after, runsFieldOf(after).filter(entry => !stale.includes(entry)))
 }
 
+function namesPriorityAlone(flags: AmendFlags): boolean {
+  return flags.priority !== undefined && fieldEditsOf(flags).length + noteEditsOf(flags).length === 0
+}
+
+function journalledPriority(options: AmendOptions, card: SlicedCard): number | null | undefined {
+  if (options.events === undefined || options.admissions === undefined)
+    return null
+  const latest: JournalledIntake | null = options.admissions(card.id)
+  return latest !== null && latest.card === card.line && latest.bodySha === bodySha(card.text) && priorityLineOf(latest.text ?? '') === priorityLineOf(card.text) && typeof latest.event === 'number' ? latest.event : undefined
+}
+
+function priorityAmend(options: AmendOptions, id: number, text: string, now: () => Date): AdmitResult {
+  const parsed = parseParkingFile(`${id}.md`, text)
+  if (parsed.kind === 'refused')
+    return { status: 'refused', why: `#${id}: ${parsed.reason}` }
+  const card: SlicedCard = { id, file: `${id}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }
+  const base = { file: `#${id}`, card, autoConfirm: options.autoConfirm, source: AMEND_SOURCE as typeof AMEND_SOURCE, inBus: options.events !== undefined, event: null, windowShard: windowShard() }
+  if (options.dryRun)
+    return { ...base, status: 'dryRun' }
+  const recorded = options.admissions?.(id)?.confirmation
+  const confirmation = isConfirmation(recorded) ? recorded : confirmationOf(card, options.autoConfirm)
+  recordIntake([admittedRecord(card, confirmation, now(), AMEND_SOURCE)], options.events)
+  const event = journalledPriority(options, card)
+  return event === undefined ? { status: 'refused', why: `#${id} is not amended: after the write the journal holds no ${CARD_ADMITTED} with this card and text; read the journal and run --amend again` } : { ...base, status: 'admitted', event }
+}
+
 export function runAmend(options: AmendOptions, now: () => Date = () => new Date()): AdmitResult {
   const { card, flags, admissions, ...admit } = options
   const exported = runExport({ card, admissions: admissions ?? (() => null) })
@@ -352,6 +382,8 @@ export function runAmend(options: AmendOptions, now: () => Date = () => new Date
   const edited = amendedText(exported.text, flags)
   if (edited.kind === 'refused')
     return { status: 'refused', why: `#${id}: ${edited.why}` }
+  if (namesPriorityAlone(flags))
+    return priorityAmend(options, id, edited.text, now)
   const body = flags.touches === undefined ? edited.text : withoutStaleRuns(exported.text, edited.text, admit.dir)
   const result = runAdmit({ ...admit, file: admittedCardFile(id, admit.parkingRoot), body, writeRuns: flags.touches !== undefined, priorityEdited: flags.priority !== undefined, admissions }, now)
   return 'file' in result ? { ...result, file: `#${id}` } : result
