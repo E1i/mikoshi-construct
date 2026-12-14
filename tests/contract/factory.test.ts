@@ -42,13 +42,6 @@ const CONCEPT_IDS = [
   'answer-duties',
 ]
 
-const SITES_OF_THE_RECONNAISSANCE: Record<string, readonly string[]> = {
-  'owner-decisions': [
-    'scripts/core/inbox.ts',
-    'scripts/core/bus-path.ts',
-  ],
-}
-
 let generatedFactory: FactoryWithLaws | undefined
 
 function generated(): FactoryWithLaws {
@@ -171,11 +164,10 @@ describe('contract/factory.json', () => {
       expect(concept, concept.id).not.toHaveProperty('status')
   }, GENERATION_TIMEOUT)
 
-  it('overlaps lists a site for each duplicate A to F of the reconnaissance', () => {
+  it('overlaps lists no site left of the duplicates A to F of the reconnaissance', () => {
     const { overlaps } = generated()
 
-    for (const [concept, files] of Object.entries(SITES_OF_THE_RECONNAISSANCE))
-      expect(Object.keys(overlaps[concept]!), concept).toEqual(expect.arrayContaining([...files]))
+    expect(overlaps['owner-decisions']).toEqual({})
     expect(overlaps['process-table']).toEqual({})
     expect(overlaps['pid-liveness']).toEqual({})
     expect(overlaps['owner-commands']).toEqual({})

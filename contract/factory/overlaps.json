@@ -10,10 +10,7 @@
   "layers": {},
   "live-session": {},
   "owner-commands": {},
-  "owner-decisions": {
-    "scripts/core/bus-path.ts": 1,
-    "scripts/core/inbox.ts": 1
-  },
+  "owner-decisions": {},
   "pid-liveness": {},
   "process-table": {},
   "window-requests": {}

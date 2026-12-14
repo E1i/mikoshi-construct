@@ -2841,14 +2841,16 @@
         "derived": true,
         "directory": false,
         "namedIn": [
-          "scripts/core/bus-path.ts",
           "scripts/policy/decisions/decisions.ts",
           "scripts/policy/decisions/index.ts",
+          "scripts/policy/decisions/projection.ts",
+          "scripts/policy/decisions/read.ts",
           "src/commands/attach/index.ts"
         ],
         "owner": "scripts/policy/decisions/index.ts",
         "source": "table:decisions",
         "writers": [
+          "scripts/policy/decisions/projection.ts",
           "src/commands/attach/index.ts"
         ]
       },
@@ -6436,10 +6438,7 @@
     "layers": {},
     "live-session": {},
     "owner-commands": {},
-    "owner-decisions": {
-      "scripts/core/bus-path.ts": 1,
-      "scripts/core/inbox.ts": 1
-    },
+    "owner-decisions": {},
     "pid-liveness": {},
     "process-table": {},
     "window-requests": {}
