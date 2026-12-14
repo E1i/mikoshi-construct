@@ -10,7 +10,7 @@
   "overlaps:layers": 0,
   "overlaps:live-session": 0,
   "overlaps:owner-commands": 0,
-  "overlaps:owner-decisions": 2,
+  "overlaps:owner-decisions": 0,
   "overlaps:pid-liveness": 0,
   "overlaps:process-table": 0,
   "overlaps:window-requests": 0,
