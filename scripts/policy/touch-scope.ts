@@ -1,11 +1,30 @@
 import type { DerivedReading, DerivedRegistry, DerivedVerdict } from './derived-files.js'
+import type { PlacementGraph } from './placement-growth.js'
 import { FACTORY_FOLDERS, FACTORY_NAMED, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
-import { UNREGISTERED_TWINS } from '../core/generated-files.js'
+import { assembleConcepts, sectionOf, UNREGISTERED_TWINS } from '../core/generated-files.js'
 import { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, isDerived, judgeDerived, removesEntriesOnly, unallowedGrowth } from './derived-files.js'
+import { placementGraphOf } from './placement-growth.js'
 
-export type { DerivedReading, GrownDerived, RefusedDerived } from './derived-files.js'
+export { FACTORY_CONCEPT_FOLDER } from '../core/generated-files.js'
 export { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, removesEntriesOnly, unallowedGrowth }
+export type { DerivedReading, GrownDerived, RefusedDerived } from './derived-files.js'
 export { boundaryRowsOf, placementGraphOf, placementGrowth } from './placement-growth.js'
+
+export type ConceptTexts = Readonly<Record<string, string>>
+
+const PLACEMENT_SECTION = 'modules'
+
+export function placementGraphOfConcepts(concepts: ConceptTexts): PlacementGraph | null {
+  const section = Object.fromEntries(Object.entries(concepts).filter(([file]) => sectionOf(file) === PLACEMENT_SECTION))
+  if (Object.keys(section).length === 0)
+    return null
+  try {
+    return placementGraphOf(JSON.stringify(assembleConcepts(section)))
+  }
+  catch {
+    return null
+  }
+}
 
 export const PREFIX_SUFFIX = '/**'
 export const CHANGESET_COMPANION = `.changeset${PREFIX_SUFFIX}`

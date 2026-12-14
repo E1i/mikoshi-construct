@@ -273,3 +273,78 @@ export function rebuildsOf(files: readonly string[]): (readonly string[])[] {
   const selected = REBUILT_PATHSPECS.filter(row => files.some(file => pathCovers(row.path, file))).map(row => row.rebuild)
   return [...new Map(selected.map(rebuild => [commandLine(rebuild), rebuild])).values()]
 }
+
+export type ConceptJson = string | number | boolean | null | ConceptJson[] | ConceptObject
+export interface ConceptObject { [key: string]: ConceptJson }
+
+export interface ConceptLine {
+  key: string
+  value: ConceptJson
+}
+
+export type ConceptFiles = Readonly<Record<string, string>>
+
+export const ROOT_CONCEPT = 'index'
+export const NESTED_SUFFIX = '.json'
+export const RECORDS_SUFFIX = '.jsonl'
+export const BUCKET_MARK = '~'
+
+export function byCodePoint(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+export function isConceptObject(value: ConceptJson | undefined): value is ConceptObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function parsedConcept(file: string, text: string): ConceptJson {
+  if (file.endsWith(RECORDS_SUFFIX)) {
+    const lines = text.split('\n').filter(line => line !== '')
+    return Object.fromEntries(lines.map((line) => {
+      const { key, value } = JSON.parse(line) as ConceptLine
+      return [key, value]
+    }))
+  }
+  return JSON.parse(text) as ConceptJson
+}
+
+function conceptPath(file: string): string[] {
+  const name = file.endsWith(RECORDS_SUFFIX) ? file.slice(0, -RECORDS_SUFFIX.length).split(BUCKET_MARK)[0]! : file.slice(0, -NESTED_SUFFIX.length)
+  return name === ROOT_CONCEPT ? [] : name.split('.')
+}
+
+function placed(target: ConceptObject, segments: readonly string[], value: ConceptJson, file: string): void {
+  const [head, ...rest] = segments
+  if (head === undefined) {
+    if (!isConceptObject(value))
+      throw new Error(`${FACTORY_CONCEPT_FOLDER}/${file} is not an object, so it cannot sit at the root of the contract`)
+    Object.assign(target, value)
+    return
+  }
+  if (rest.length === 0 && !(isConceptObject(target[head]) && isConceptObject(value))) {
+    if (head in target)
+      throw new Error(`${FACTORY_CONCEPT_FOLDER}/${file} sets ${head}, which another concept file already set`)
+    target[head] = value
+    return
+  }
+  if (!(head in target))
+    target[head] = {}
+  const next = target[head]
+  if (!isConceptObject(next))
+    throw new Error(`${FACTORY_CONCEPT_FOLDER}/${file} nests under ${head}, which another concept file set to a value that is not an object`)
+  if (rest.length === 0)
+    Object.assign(next, value)
+  else
+    placed(next, rest, value, file)
+}
+
+export function assembleConcepts(files: ConceptFiles): ConceptObject {
+  const contract: ConceptObject = {}
+  for (const file of Object.keys(files).sort((left, right) => conceptPath(left).length - conceptPath(right).length || byCodePoint(left, right)))
+    placed(contract, conceptPath(file), parsedConcept(file, files[file]!), file)
+  return contract
+}
+
+export function sectionOf(file: string): string | null {
+  return conceptPath(file)[0] ?? null
+}
