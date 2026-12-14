@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardBus, CardReads } from '../core/card-reads.js'
+import type { Invoker } from '../owner/channel.js'
 import type { ClosedPr, Pull } from '../ports/snapshot.js'
 import type { DeliveredFacts, PullReading } from './delivered-close.js'
 import type { WindowRequestBus } from './requests/context.js'
@@ -21,6 +22,7 @@ import { machineDir } from '../core/machine-sessions.js'
 import { WINDOW_ACTOR } from '../core/node.js'
 import { prClosed, reopeningOf } from '../core/observations.js'
 import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
+import { invokerOf, ownerChannelOfBus, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { closedPrOf } from '../ports/snapshot.js'
@@ -28,7 +30,7 @@ import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close
 import { heldCardIn, RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
 import { applyLimit, LIMIT_REQUEST, LIMIT_USAGE, limitEventKey, limitGivenOf } from './requests/limit.js'
-import { ANSWER_SOURCE, appendEvent, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, inTransaction, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openBus, openOwnerWait, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, storedByKey, WINDOW_REQUEST } from './requests/reach.js'
+import { ANSWER_SOURCE, appendEvent, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, inTransaction, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openBus, openOwnerWait, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, storedByKey, WINDOW_REQUEST } from './requests/reach.js'
 import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, liveTaskOf, OWNER_ANSWER_USAGE, PLAN_OPS, text, unknownRequestKind } from './requests/request.js'
 
 export { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
@@ -316,7 +318,26 @@ function runLimitRequest(argv: readonly string[], db: DatabaseSync, now: Date, s
   return 0
 }
 
-export function runRequest(argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void): number {
+export interface RequestInvocation {
+  invoker: Invoker
+  ownerChannel: string
+}
+
+function ownerMoveSaid(request: RequestPayload, invocation: RequestInvocation | null, now: Date, out: (line: string) => void): void {
+  const kind = request.kind
+  const target = request.task_key ?? request.card
+  if (invocation === null || !isOwnerMoveRequest(kind) || (typeof target !== 'string' && typeof target !== 'number'))
+    return
+  const command = ownerMoveCommand(ownerMoveOf(kind), target)
+  const refusal = ownerIdentityRefusal(command, invocation.invoker)
+  if (refusal !== null) {
+    out(`${PREFIX}${refusal}`)
+    return
+  }
+  out(`${PREFIX}the owner's word "${command}" written to ${sayToOwnerChannel(invocation.ownerChannel, command, now)}`)
+}
+
+export function runRequest(argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void, invocation: RequestInvocation | null = null): number {
   if (argv[0] === LIMIT_REQUEST)
     return runLimitRequest(argv.slice(1), db, now, session, out)
   const request = requestOf(argv)
@@ -324,6 +345,7 @@ export function runRequest(argv: readonly string[], db: DatabaseSync, now: Date,
     printUsage(out)
     return 2
   }
+  ownerMoveSaid(request, invocation, now, out)
   const id = requestFromWindow(db, now.toISOString(), session, request)
   out(`${PREFIX}${WINDOW_REQUEST} ${id} (${String(request.kind)}) written; bus:run answers it with ${REQUEST_DONE} or ${REQUEST_REFUSED} on its next tick`)
   return 0
@@ -343,9 +365,12 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     printUsage(line => console.log(line))
   }
   else {
-    const db = openBus(defaultBusPath())
+    const busPath = defaultBusPath()
+    const db = openBus(busPath)
     try {
-      process.exitCode = runRequest(argv, db, new Date(), requestSession(claudeAdapterWith({ shiftSettings, settingsFlag }), process.env), line => console.log(line))
+      const client = claudeAdapterWith({ shiftSettings, settingsFlag })
+      const invocation = { invoker: invokerOf(process.env, text(client.ownSession(process.env))), ownerChannel: ownerChannelOfBus(os.homedir(), busPath) }
+      process.exitCode = runRequest(argv, db, new Date(), requestSession(client, process.env), line => console.log(line), invocation)
     }
     finally {
       db.close()
