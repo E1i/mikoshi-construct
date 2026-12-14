@@ -1,5 +1,6 @@
 import type { DerivedReading, DerivedRegistry, DerivedVerdict } from './derived-files.js'
 import { FACTORY_FOLDERS, FACTORY_NAMED, GENERATED_FILES, RATCHET_FILE } from '../core/factory-paths.js'
+import { UNREGISTERED_TWINS } from '../core/generated-files.js'
 import { allowancesOf, cardAllowancesIn, derivedGrowthLine, derivedRefusalLine, isDerived, judgeDerived, removesEntriesOnly, unallowedGrowth } from './derived-files.js'
 
 export type { DerivedReading, GrownDerived, RefusedDerived } from './derived-files.js'
@@ -374,6 +375,7 @@ export const FOLLOWING_TABLE: readonly FollowingRow[] = [
     const copy = rootCopyOf(touch)
     return copy !== null && entryCovers(copy, file)
   }) },
+  { kind: 'an unregistered twin of a reached source', follows: (file, reach) => UNREGISTERED_TWINS.some(twin => entryCovers(twin.path, file) && reachesAny(reach.touches, twin.sources)) },
   { kind: 'a composition record and its document', follows: reachedRecordFollows },
   { kind: 'a test or a generated file', follows: (file, reach) => isTestOrGenerated(file) && !neverFollows(file, reach) },
 ]

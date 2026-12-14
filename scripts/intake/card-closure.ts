@@ -1,13 +1,13 @@
 import type { CardEvent } from '../../src/card/grammar.js'
-import type { GeneratedRow } from '../core/generated-files.js'
+import type { GeneratedRow, Twin } from '../core/generated-files.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { importersOf, TestCoverage } from '../../src/card/covering-tests.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { RISK_PREFIX } from '../../src/card/risk.js'
 import { CARD_ADMITTED } from '../core/events.js'
-import { GENERATED_FILES, GENERATED_ROWS, RATCHET_FILE } from '../core/generated-files.js'
-import { CHANGESET_COMPANION, createdPaths, isRegisteredDerived, neverFollows, pathsOutside, PREFIX_SUFFIX, reaches, withinTouches } from '../policy/touch-scope.js'
+import { GENERATED_FILES, GENERATED_ROWS, RATCHET_FILE, UNREGISTERED_TWINS } from '../core/generated-files.js'
+import { CHANGESET_COMPANION, createdPaths, isRegisteredDerived, neverFollows, pathsOutside, reaches, withinTouches } from '../policy/touch-scope.js'
 import { portGit } from '../ports/git.js'
 
 export const OWNER_PLANS = ['owner-patch', 'owner-merge'] as const
@@ -35,17 +35,7 @@ export interface ClosureRepository {
   read: (file: string) => string | null
 }
 
-export interface Twin {
-  path: string
-  sources: readonly string[]
-}
-
 export const NEVER_IN_A_CLOSURE: readonly string[] = [RATCHET_FILE.path, GENERATED_FILES.knownViolations.path]
-
-export const UNREGISTERED_TWINS: readonly Twin[] = [
-  { path: 'scripts/cli/board-page/ui-version.json', sources: ['scripts/cli/board-page', 'scripts/cli/board-page.ts'] },
-  { path: `tests/fixtures/cli-help${PREFIX_SUFFIX}`, sources: ['src/program.ts', 'src/commands'] },
-]
 
 export const PARITY_GROUPS: readonly (readonly string[])[] = [
   ['.claude/hooks', 'scripts/construct', 'templates/ai/claude/scripts/construct'],
