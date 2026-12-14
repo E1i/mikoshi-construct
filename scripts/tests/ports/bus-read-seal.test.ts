@@ -156,6 +156,19 @@ describe('the seal of the bus read', () => {
     expect(sitesPerFile(treeWith({ [EVENTS_QUERY]: readOfAForeignTable }))).toEqual({ [EVENTS_QUERY]: 1 })
   })
 
+  it('the lease reads only through bus-read', { timeout: SCAN_TIMEOUT }, () => {
+    const LEASE = 'scripts/core/lease.ts'
+    const readsOfTheBusOwnTables = 'export const sql = \'SELECT tasks.task_key FROM tasks JOIN events AS leased ON leased.card_id = tasks.card_id\''
+    const readOfAForeignTable = 'export const sql = \'SELECT tasks.task_key FROM tasks JOIN plans ON plans.card = tasks.card_id\''
+    const leaseText = readFileSync(path.join(REPO_ROOT, LEASE), 'utf8')
+
+    expect(leaseText).toMatch(/\bFROM tasks\b/)
+    expect(leaseText).toMatch(/\bFROM events\b/)
+    expect(sitesPerFile(REPO_ROOT)[LEASE]).toBeUndefined()
+    expect(sitesPerFile(treeWith({ [LEASE]: readsOfTheBusOwnTables }))).toEqual({})
+    expect(sitesPerFile(treeWith({ [LEASE]: readOfAForeignTable }))).toEqual({ [LEASE]: 1 })
+  })
+
   it('the bus-read concept in the ratchet only falls', { timeout: SCAN_TIMEOUT }, () => {
     const recorded = readRatchet(REPO_ROOT)
     const now = overlapNumbers({ 'bus-read': sitesPerFile(REPO_ROOT) })
