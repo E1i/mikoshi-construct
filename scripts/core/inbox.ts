@@ -34,12 +34,6 @@ function sameOrBothAbsent(value: unknown, wanted: number | null): boolean {
   return wanted === null ? value === undefined || value === null : sameNumber(value, wanted)
 }
 
-const A_DECISION_NAMING_THE_CARD_AFTER = `SELECT 1 FROM decisions AS answer, json_each(answer.scope) AS named WHERE answer.event_id > ? AND named.value = ? LIMIT 1`
-
-export function decidedOnTheCardAfter(db: DatabaseSync, eventId: number, cardId: number): boolean {
-  return db.prepare(A_DECISION_NAMING_THE_CARD_AFTER).get(eventId, cardId) !== undefined
-}
-
 export type InboxBus = Pick<CardBus, 'events' | 'admittedBodyOf' | 'waitClosedBefore' | 'decidedOnTheCardAfter' | 'blocksOfCardLine'>
 
 export type OwnerInboxBus = InboxBus & Pick<CardBus, 'staleLineOf'>

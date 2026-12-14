@@ -9,7 +9,6 @@
     "scripts/core/db.ts": 3,
     "scripts/core/dependency-wait.ts": 3,
     "scripts/core/events-query.ts": 30,
-    "scripts/core/inbox.ts": 1,
     "scripts/core/lease.ts": 18,
     "scripts/core/legacy-history.ts": 1,
     "scripts/core/node.ts": 3,
@@ -28,7 +27,7 @@
     "scripts/nodes/restart/role-readings.ts": 1,
     "scripts/nodes/restart/role.ts": 4,
     "scripts/nodes/review/pr-close.ts": 1,
-    "scripts/policy/decisions/index.ts": 8,
+    "scripts/policy/decisions/index.ts": 9,
     "scripts/policy/decisions/wait-folds.ts": 1,
     "scripts/ports/worktree-home.ts": 1,
     "scripts/supervisor/card-waits.ts": 2,
@@ -42,10 +41,7 @@
   "layers": {},
   "live-session": {},
   "owner-commands": {},
-  "owner-decisions": {
-    "scripts/core/bus-path.ts": 1,
-    "scripts/core/inbox.ts": 1
-  },
+  "owner-decisions": {},
   "pid-liveness": {},
   "process-table": {},
   "window-requests": {}

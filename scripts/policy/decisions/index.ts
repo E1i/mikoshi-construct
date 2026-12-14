@@ -3,7 +3,6 @@ import type { Reading } from '../../core/bus-readings.js'
 import type { EventPayload } from '../../core/events.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
 import type { DecisionRow, DecisionsPort, OwnerWords } from './decisions.js'
-import { DECISIONS_FILE } from '../../core/bus-path.js'
 import { busCardReads, DECISIONS, readCurrent } from '../../core/bus-readings.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, DECISION_ARCHIVED, DECISION_IN_FORCE } from '../../core/db.js'
@@ -11,7 +10,7 @@ import { DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJ
 import { OWNER } from '../../core/inbox.js'
 import { NETWATCH } from '../../core/observations.js'
 import { payloadOf, reject, Rejection } from '../../core/stored.js'
-import { termOf, withoutSource } from './decisions.js'
+import { DECISIONS_FILE, termOf, withoutSource } from './decisions.js'
 
 export interface InForceDecision {
   decisionId: number
@@ -275,6 +274,12 @@ interface DecisionTableRow {
   supersedes: string | null
   event_id: number
   ts: string
+}
+
+const A_DECISION_NAMING_THE_CARD_AFTER = `SELECT 1 FROM decisions AS answer, json_each(answer.scope) AS named WHERE answer.event_id > ? AND named.value = ? LIMIT 1`
+
+export function decidedOnTheCardAfter(db: DatabaseSync, eventId: number, cardId: number): boolean {
+  return db.prepare(A_DECISION_NAMING_THE_CARD_AFTER).get(eventId, cardId) !== undefined
 }
 
 export function decisionRecordedAfter(db: DatabaseSync, decisionId: number, eventId: number): boolean {

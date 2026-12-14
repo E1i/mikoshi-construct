@@ -1,7 +1,8 @@
 import path from 'node:path'
-import { DECISIONS_FILE } from '../../core/bus-path.js'
 import { consumerDecisionCommand } from '../../core/consumer-commands.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
+
+export const DECISIONS_FILE = 'owner-decisions.md'
 
 export function decisionsFileOf(busPath: string): string {
   return path.join(path.dirname(busPath), DECISIONS_FILE)
