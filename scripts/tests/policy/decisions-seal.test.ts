@@ -22,10 +22,7 @@ interface Carrier {
   reason: string
 }
 
-const CARRIERS: readonly Carrier[] = [
-  { path: 'scripts/core/bus-path.ts', reason: 'names the file of the projection beside the bus; the folder imports the name from here' },
-  { path: 'scripts/core/inbox.ts', reason: 'the inbox closes a wait a later decision answers; moves to decisionAnswersTheStop in a later slice of P2' },
-]
+const CARRIERS: readonly Carrier[] = []
 
 const roots: string[] = []
 

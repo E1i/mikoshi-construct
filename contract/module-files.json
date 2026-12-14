@@ -981,6 +981,7 @@
     "scripts/tests/contract/one-writer-per-table.test.ts",
     "scripts/tests/contract/overlaps-handoff-status.test.ts",
     "scripts/tests/contract/overlaps-liveness-judge.test.ts",
+    "scripts/tests/contract/overlaps-owner-decisions.test.ts",
     "scripts/tests/contract/overlaps-pid-liveness.test.ts",
     "scripts/tests/contract/owner-commands-detector.test.ts",
     "scripts/tests/contract/owner-reads/board.test.ts",
