@@ -19,6 +19,14 @@ const BOARD = 'src/commands/board/planted.ts'
 const KEY = 'overlaps:bus-read'
 const SCAN_TIMEOUT = 180_000
 const BUS_READ = [CONCEPTS.find(concept => concept.id === 'bus-read')!]
+const EDGE_MODULES = [
+  'scripts/policy/',
+  'scripts/nodes/',
+  'scripts/window/',
+  'scripts/supervisor/',
+  'scripts/intake/',
+  'scripts/ports/worktree-home.ts',
+]
 
 type SitesPerFile = Record<string, number>
 
@@ -86,6 +94,13 @@ describe('the seal of the bus read', () => {
       const root = treeWith({ [READ_FILE_IN_THE_FOLDER]: line, [PORT_BEFORE_THE_FOLDER]: line })
       expect(sitesPerFile(root), label).toEqual({ [PORT_BEFORE_THE_FOLDER]: 1 })
     }
+  })
+
+  it('the edge modules read only through bus-read', { timeout: SCAN_TIMEOUT }, () => {
+    const sites = sitesPerFile(REPO_ROOT)
+    const edgeSites = Object.keys(sites).filter(file => EDGE_MODULES.some(edge => file.startsWith(edge)))
+
+    expect(edgeSites).toEqual([])
   })
 
   it('the bus-read concept in the ratchet only falls', { timeout: SCAN_TIMEOUT }, () => {
