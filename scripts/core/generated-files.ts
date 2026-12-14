@@ -151,6 +151,18 @@ export const NAMED_BY_THEIR_READERS: readonly string[] = [GENERATED_FILES.knownV
 
 export const NAMED_BY_AN_UNMOVED_READER: readonly string[] = [GENERATED_FILES['ui-version'].path]
 
+export interface Twin {
+  path: string
+  sources: readonly string[]
+}
+
+const EVERY_FILE_UNDER = '/**'
+
+export const UNREGISTERED_TWINS: readonly Twin[] = [
+  { path: GENERATED_FILES['ui-version'].path, sources: GENERATED_FILES['ui-version'].followSources },
+  { path: `tests/fixtures/cli-help${EVERY_FILE_UNDER}`, sources: ['src/program.ts', 'src/commands'] },
+]
+
 export const GENERATED_PATHS: readonly string[] = ROWS.map(row => row.path).filter(file => !NAMED_BY_THEIR_READERS.includes(file) && !NAMED_BY_AN_UNMOVED_READER.includes(file))
 
 export const REBUILT_ON_UPDATE: readonly { path: string, rebuild: readonly string[] }[] = [
