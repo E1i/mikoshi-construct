@@ -656,21 +656,10 @@ function readerOf(repository: RepositoryFacts): RecordReader | undefined {
 
 const WITNESS_FILE = /\.(?:test|spec)\.ts$/
 
-function conceptTextsOf(repository: RepositoryFacts, read: RecordReader): Record<string, string> | null {
-  const list = (repository as Partial<{ filesUnder: unknown }>).filesUnder
-  const files = typeof list === 'function' ? (list as (directory: string) => string[]).call(repository, FACTORY_CONCEPT_FOLDER) : []
-  const texts = files.map(file => [path.posix.basename(file), read(file)] as const)
-  const readable = texts.filter((entry): entry is readonly [string, string] => entry[1] !== null)
-  return texts.length === 0 || readable.length < texts.length ? null : Object.fromEntries(readable)
-}
-
 function placementRecords(card: DraftCard, repository: RepositoryFacts) {
-  const read = readerOf(repository)
-  if (card.imports === undefined || card.imports.length === 0 || read === undefined)
-    return null
-  const concepts = conceptTextsOf(repository, read)
-  const ratchet = read(RATCHET_FILE.path)
-  return concepts === null || ratchet === null ? null : { graph: placementGraphOfConcepts(concepts), recorded: boundaryRowsOf(ratchet) }
+  const [read, listed] = [readerOf(repository), (repository as Partial<{ filesUnder: (directory: string) => string[] }>).filesUnder?.call(repository, FACTORY_CONCEPT_FOLDER) ?? []]
+  const texts = card.imports === undefined || card.imports.length === 0 || read === undefined || listed.length === 0 ? [null] : [read(RATCHET_FILE.path), ...listed.map(file => read(file))]
+  return texts.includes(null) ? null : { graph: placementGraphOfConcepts(Object.fromEntries(listed.map((file, at) => [path.posix.basename(file), texts[at + 1]!]))), recorded: boundaryRowsOf(texts[0]!) }
 }
 
 function placementUnclear(card: DraftCard, repository: RepositoryFacts): UnclearField[] {
