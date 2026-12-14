@@ -34,6 +34,7 @@ const GRAPH = {
 const RECORDS: Readonly<Record<string, string>> = {
   [`${FACTORY_CONCEPT_FOLDER}/modules.json`]: JSON.stringify(GRAPH),
   [RATCHET_FILE.path]: JSON.stringify({ [GROWN_ROW]: 6, threshold: 800 }),
+  'contract/modules.modules.json': JSON.stringify(['outside the concept folder']),
 }
 
 const repository: RepositoryFacts & { read: (relative: string) => string | null, filesUnder: (directory: string) => string[] } = {
@@ -123,6 +124,13 @@ describe('intake refuses a placement that grows a ratchet row and names the near
     const imports = [{ from: CHECK, to: NEW_RULE }]
     const assembledOnly = { ...repository, filesUnder: () => [], read: (relative: string) => relative === GENERATED_FILES.factory.path ? JSON.stringify({ modules: GRAPH }) : RECORDS[relative] ?? null }
     expect(placementRefusals({ ...draft, imports }, assembledOnly)).toEqual([])
+    expect(checkDraft([{ ...draft, imports }], [7], { ...facts, repository: assembledOnly })[0]!.unclear).toEqual([])
     expect(placementRefusals({ ...draft, imports }, repository)).not.toEqual([])
+  })
+
+  it('a modules file outside the concept folder does not enter the graph', () => {
+    const imports = [{ from: CHECK, to: NEW_RULE }]
+    expect(checkDraft([{ ...draft, imports }], [7], { ...facts, repository })[0]!.unclear).toEqual([])
+    expect(placementRefusals({ ...draft, imports }, repository)).toHaveLength(1)
   })
 })

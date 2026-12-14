@@ -3,8 +3,8 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { assembleConcepts, BUCKET_MARK, bumpVerdict, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, conceptGate, conceptsGateAt, generatorOf, isListOfLikeRecords, NESTED_SUFFIX, recordedConcepts, RECORDS_SUFFIX, renderAssembled, ROOT_CONCEPT, sectionOf, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
-import { GENERATED_FILES } from '../../scripts/core/generated-files.js'
+import { bumpVerdict, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, conceptGate, conceptsGateAt, generatorOf, isListOfLikeRecords, recordedConcepts, renderAssembled, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
+import { assembleConcepts, BUCKET_MARK, GENERATED_FILES, NESTED_SUFFIX, RECORDS_SUFFIX, ROOT_CONCEPT, sectionOf } from '../../scripts/core/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const FACTORY_TEXT = readFileSync(path.join(REPO_ROOT, GENERATED_FILES.factory.path), 'utf8')

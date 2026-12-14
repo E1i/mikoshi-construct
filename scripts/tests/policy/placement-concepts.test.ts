@@ -47,6 +47,12 @@ describe('the placement graph reads from the concept files of the factory contra
     })
   })
 
+  it('a section that would not assemble beside the modules section leaves the graph readable', () => {
+    const broken = { ...SMALL_SECTION, 'ports.json': JSON.stringify({ a: 1 }), 'ports.a.json': JSON.stringify(['clash']) }
+    expect(placementGraphOfConcepts(broken)).toEqual(placementGraphOfConcepts(SMALL_SECTION))
+    expect(placementGraphOfConcepts(broken)).not.toBeNull()
+  })
+
   it('no concept file of the section, a file that does not parse or a root that is no object reads as null', () => {
     expect(placementGraphOfConcepts({})).toBeNull()
     expect(placementGraphOfConcepts({ 'index.json': '{}' })).toBeNull()

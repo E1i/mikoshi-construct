@@ -4,9 +4,6 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { assembleConcepts, BUCKET_MARK, byCodePoint, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, isConceptObject as isObject, NESTED_SUFFIX, RECORDS_SUFFIX, ROOT_CONCEPT, sectionOf } from '../../core/generated-files.js'
 
-export type { ConceptFiles, ConceptLine } from '../../core/generated-files.js'
-export { assembleConcepts, BUCKET_MARK, NESTED_SUFFIX, RECORDS_SUFFIX, ROOT_CONCEPT, sectionOf } from '../../core/generated-files.js'
-
 export const CONCEPT_FILE_LIMIT = 20 * 1024
 export const CONCEPT_FOLDER = FACTORY_CONCEPT_FOLDER
 export const SECTION_GENERATORS_FOLDER = 'scripts/contract/factory'
