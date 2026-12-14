@@ -9,7 +9,7 @@ import { WEIGHTS_PATH } from '../ci/weights-law.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { mergeRecordOf, ofCard } from '../core/events-query.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
-import { GENERATED_FILES } from '../core/generated-files.js'
+import { GENERATED_FILES, judgedBySource } from '../core/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { listEntriesAddedBy } from './derived-files.js'
 import { matchGlob } from './shredder/glob.js'
@@ -340,7 +340,7 @@ function newCommandCallIn(patch: string): CommandCall | undefined {
 function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
   const weightsTableOnly = facts.files.length === 1 && facts.files[0] === WEIGHTS_PATH && WEIGHTS_TABLE.test(facts.weightsAtHead ?? '')
   for (const { filename, patch, additions } of facts.patched) {
-    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || (weightsTableOnly && filename === WEIGHTS_PATH))
+    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || judgedBySource(filename) || (weightsTableOnly && filename === WEIGHTS_PATH))
       continue
     if (patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
       return denied('unsandboxed_command', `GitHub gives no patch for ${filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)

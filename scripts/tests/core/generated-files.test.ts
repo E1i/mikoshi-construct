@@ -14,7 +14,7 @@ import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { RATCHET_RECORD } from '../../contract/ratchet.js'
 import { GENERATED_FILES as REEXPORTED } from '../../core/factory-paths.js'
-import { APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, isRebuiltOnUpdate, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, SHARED_APPEND_PATHS, twinOf } from '../../core/generated-files.js'
+import { admittedBySource, APPEND_ONLY_LOGS, commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, GENERATED_PATHS, generatorOf, GENERATORS_OF_FILES, isRebuiltOnUpdate, judgedBySource, pathCovers, pathsRebuiltBy, RATCHET_FILE, rebuildsOf, REBUILT_FOLDER_PATHS, REBUILT_ON_UPDATE, SHARED_APPEND_PATHS, sourceTouched, twinOf } from '../../core/generated-files.js'
 import { readLayerMap, recordsOf } from '../../core/layer-map.js'
 import { orderDeclarationsAt } from '../../core/order/overlap.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
@@ -260,6 +260,35 @@ describe('an update on a card that carries a generated file', () => {
     expect(git(tree, ['show', `HEAD:${concept}`])).toBe(REBUILT_TEXT.trim())
     expect(git(tree, ['status', '--porcelain'])).toBe('')
     expect(git(origin, ['rev-parse', `refs/heads/${branch}`])).toBe(merged)
+  })
+})
+
+describe('the registry of generated files, their generators and inputs', () => {
+  const REQUIRED = ['scripts/cli/board-page/ui-version.json', 'contract/factory/files.entries~+7e.jsonl', FACTORY, GENERATED_FILES.moduleFiles.path, GENERATED_FILES.surface.path, 'scripts/core/events.ts', 'scripts/core/factory-paths.ts', 'scripts/core/layer-map.json']
+
+  it('names a generator with inputs for every twin the law admits by its source', () => {
+    for (const file of REQUIRED) {
+      expect(generatorOf(file), file).not.toBeNull()
+      expect(generatorOf(file)!.inputs.length, file).toBeGreaterThan(0)
+      expect(judgedBySource(file), file).toBe(true)
+    }
+    expect(generatorOf('scripts/core/generated-files.ts')).toBeNull()
+    expect(judgedBySource('architecture/composition/init.yaml')).toBe(false)
+  })
+
+  it('admits a twin when a touch reaches an input of its generator, in either direction', () => {
+    expect(admittedBySource('scripts/core/events.ts', ['declarations/events/card.admitted.json'])).toBe(true)
+    expect(admittedBySource(GENERATED_FILES.moduleFiles.path, ['declarations/**'])).toBe(true)
+    expect(admittedBySource(GENERATED_FILES.surface.path, ['src/commands/doctor/'])).toBe(true)
+    expect(admittedBySource(FACTORY, ['docs/cli.md'])).toBe(false)
+    expect(sourceTouched(FACTORY, ['scripts/core/events.ts'])).toBe(false)
+  })
+
+  it('admits a twin whose head text is the one on main, and nothing that no generator writes', () => {
+    expect(admittedBySource(FACTORY, ['docs/cli.md'], () => true)).toBe(true)
+    expect(admittedBySource('docs/cli.md', ['docs/**'], () => true)).toBe(false)
+    expect(admittedBySource(GENERATED_FILES.knownViolations.path, ['scripts/**'], () => true)).toBe(false)
+    expect(GENERATORS_OF_FILES.map(entry => entry.twin)).toEqual(expect.arrayContaining([`${FACTORY_CONCEPT_FOLDER}/`]))
   })
 })
 
