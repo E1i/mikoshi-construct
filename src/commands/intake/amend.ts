@@ -8,7 +8,6 @@ import { CARD_ADMITTED } from '../../../scripts/core/events.js'
 import { cardLine, parseCard, WITNESSES_HEADING } from '../../card/grammar.js'
 import { parseParkingFile, PRIORITIES, SHIFT_WHO, WINDOW_WHO } from '../../card/parking.js'
 import { RISK_PREFIX, riskLines, riskReading } from '../../card/risk.js'
-import { priorityLineOf } from '../../card/text-sha.js'
 import { parseWitnessList, replaceWitnessFieldsLine, runsFieldOf, witnessesOf, witnessFieldsOf } from '../../card/witness-fields.js'
 import { admittedCardFile, AMEND_SOURCE, blocksTail, CARD_HEADER, runAdmit, withRunsLine } from './admit.js'
 import { CARD_REFERENCE } from './check.js'
@@ -351,11 +350,16 @@ function namesPriorityAlone(flags: AmendFlags): boolean {
   return flags.priority !== undefined && fieldEditsOf(flags).length + noteEditsOf(flags).length === 0
 }
 
-function journalledPriority(options: AmendOptions, card: SlicedCard): number | null | undefined {
+function journalledEventOf(options: AmendOptions, id: number): unknown {
+  const latest: JournalledIntake | null | undefined = options.admissions?.(id)
+  return latest?.event
+}
+
+function journalledPriority(options: AmendOptions, card: SlicedCard, before: unknown): number | null | undefined {
   if (options.events === undefined || options.admissions === undefined)
     return null
   const latest: JournalledIntake | null = options.admissions(card.id)
-  return latest !== null && latest.card === card.line && latest.bodySha === bodySha(card.text) && priorityLineOf(latest.text ?? '') === priorityLineOf(card.text) && typeof latest.event === 'number' ? latest.event : undefined
+  return latest !== null && latest.bodySha === bodySha(card.text) && typeof latest.event === 'number' && latest.event !== before ? latest.event : undefined
 }
 
 function priorityAmend(options: AmendOptions, id: number, text: string, now: () => Date): AdmitResult {
@@ -368,8 +372,9 @@ function priorityAmend(options: AmendOptions, id: number, text: string, now: () 
     return { ...base, status: 'dryRun' }
   const recorded = options.admissions?.(id)?.confirmation
   const confirmation = isConfirmation(recorded) ? recorded : confirmationOf(card, options.autoConfirm)
+  const before = journalledEventOf(options, id)
   recordIntake([admittedRecord(card, confirmation, now(), AMEND_SOURCE)], options.events)
-  const event = journalledPriority(options, card)
+  const event = journalledPriority(options, card, before)
   return event === undefined ? { status: 'refused', why: `#${id} is not amended: after the write the journal holds no ${CARD_ADMITTED} with this card and text; read the journal and run --amend again` } : { ...base, status: 'admitted', event }
 }
 
