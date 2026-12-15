@@ -1,5 +1,4 @@
-import type { HeavyRun } from '../core/identifiers.js'
-import type { CardTransitions } from '../core/lease.js'
+import type { BusCardTransitions } from '../core/bus-contract.js'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
@@ -7,13 +6,14 @@ import { constants } from 'node:os'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { appendedOnCard } from '../core/card-automaton.js'
-import { defaultBusPath, openBus } from '../core/db.js'
-import { HEAVY_RUNS } from '../core/identifiers.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
+import { cardTransitions, SESSION_BUS } from '../supervisor/composition.js'
 import { PREFIX, SlotScheduler, slotsOf } from '../supervisor/scheduler.js'
+
+const { HEAVY_RUNS, openBus } = SESSION_BUS
+type HeavyRun = typeof HEAVY_RUNS[number]
 
 export const CARD_FLAG = '--card'
 const SEPARATOR = '--'
@@ -62,7 +62,7 @@ export interface SlotRun {
   clock: () => Date
   pause: (ms: number) => Promise<unknown>
   spawn: (command: string[]) => Promise<number>
-  cards: CardTransitions
+  cards: BusCardTransitions
 }
 
 export async function runSlot(argv: string[], run: SlotRun): Promise<number> {
@@ -89,6 +89,6 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     clock: () => new Date(),
     pause: sleep,
     spawn: spawnInherited,
-    cards: { appendedOnCard: (db, event) => appendedOnCard(BUS_CONTRACT, db, event) },
+    cards: cardTransitions(),
   })
 }

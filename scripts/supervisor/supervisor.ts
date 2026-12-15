@@ -29,7 +29,7 @@ import { BusSnapshot } from './bus-snapshot.js'
 import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, reviewLaunch, SUPERVISOR_BUS } from './composition.js'
 import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
 import { DRAIN_LIMIT_MS, DRAIN_WHY, GenerationHandover, recordRestarted, RETIRING_WORKERS } from './generation-handover.js'
-import { HOST_VITALS, ownStart, retiredRowsLines, retirePreviousGeneration } from './heartbeat.js'
+import { HOST_VITALS, ownStart, retiredRowsLines } from './heartbeat.js'
 import { expectedRunning, LivenessJudge } from './liveness-judge.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
@@ -589,7 +589,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
   const start = (launch: DetachedLaunch): BgResult => nodes.started(launch, starts.node(launch, busDir, generationEnv(generation), processes))
   const wanted = (): DetachedLaunch[] => nodes.held() ? [] : wantedLaunches(busDir, reviewOfTheBus, inForceDecisions(db))
   recordOwnStart(db, 'supervisor')
-  foreignBusLines(groupedPsList(table)(), ownPackage()).concat(retiredRowsLines(PREFIX, retirePreviousGeneration(db, ownStart().started, new Date().toISOString(), pid => !recordedPidLives(pid)))).forEach(line => console.log(line))
+  foreignBusLines(groupedPsList(table)(), ownPackage()).concat(retiredRowsLines(PREFIX, SUPERVISOR_BUS.retirePreviousGeneration(db, ownStart().started, new Date().toISOString(), pid => !recordedPidLives(pid)))).forEach(line => console.log(line))
   recordStarted(db, new Date().toISOString(), code, line => console.log(line))
   const supervisor = new BusSupervisor({
     known: busLaunches(reviewOfTheBus),
