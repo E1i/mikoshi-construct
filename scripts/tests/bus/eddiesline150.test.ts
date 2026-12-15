@@ -188,7 +188,7 @@ describe('the 150k line of a launch session', () => {
     writeFileSync(eddiesFileIn(tree), JSON.stringify(without))
     hookOn(tree, 's-old', transcriptAt(tree, 's-old', AT_THE_LINE), '1812')
     expect(reachedContextLine(tree, 's-old')).toBe(false)
-    expect(realExitReadings(claudeClient, { CONSTRUCT_CARD: '1812' }, tree, tree, path.join(tree, 'bus.db')).contextWarn).toBe(without.contextLimit * without.warnRatio)
+    expect(realExitReadings(claudeClient, { CONSTRUCT_CARD: '1812' }, tree, tree, path.join(tree, 'bus.db'), () => null).contextWarn).toBe(without.contextLimit * without.warnRatio)
   })
 })
 
@@ -251,8 +251,8 @@ describe('the 150k line of an answer session', () => {
 
   it('the coordinating window keeps contextLimit times warnRatio', () => {
     const root = treeWithLimits()
-    const withCard = realExitReadings(claudeClient, { CONSTRUCT_CARD: '1' }, root, root, path.join(root, 'bus.db'))
-    const asWindow = realExitReadings(claudeClient, {}, root, root, path.join(root, 'bus.db'))
+    const withCard = realExitReadings(claudeClient, { CONSTRUCT_CARD: '1' }, root, root, path.join(root, 'bus.db'), () => null)
+    const asWindow = realExitReadings(claudeClient, {}, root, root, path.join(root, 'bus.db'), () => null)
     expect(withCard.contextWarn).toBe(CARD_LINE)
     expect(asWindow.contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
   })

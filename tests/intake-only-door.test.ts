@@ -7,10 +7,10 @@ import { TASK_START_FLAGS } from '../scripts/cli/task-start.js'
 import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
 import { openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED } from '../scripts/core/events.js'
-import { cardStartedLines } from '../scripts/core/tasks.js'
 import { busCardEvents } from '../scripts/intake/bus-intake.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
 import { journalInBus } from '../scripts/tests/ghosts/card-started-bus.js'
+import { ghostJournalOf } from '../scripts/tests/ghosts/own-bus.js'
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#61 door-card [implement/ghosts/S/cheap/owner] · depends — · blocks —'
@@ -41,7 +41,7 @@ function world(journal: string[], admitted?: string): World {
     admitInBus(bus, admitted)
   const gitCalls: string[][] = []
   return {
-    starts: () => cardStartedLines(bus),
+    starts: () => ghostJournalOf(bus).cardStarts(),
     gitCalls,
     deps: {
       contract: BUS_CONTRACT,

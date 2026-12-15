@@ -343,10 +343,11 @@ function handoffTargets(handoffDir: string, repoRoot: string, bus: LadderBus): {
 function tasksTargets(tasksData: TasksFile, ghostJournal: GhostJournal): { targets: Target[], untracked: string[] } {
   const journalPath = path.join(tasksData.out, 'ghosts.jsonl')
   const journal = journalText(journalPath, ghostJournal)
+  const cardStarts = ghostJournal.cardStarts()
   const targets: Target[] = []
   const untracked: string[] = []
   for (const task of tasksData.tasks) {
-    const tree = startedTree(journal, task.card)
+    const tree = startedTree(journal, task.card, cardStarts)
     if (tree === undefined)
       untracked.push(`ghost-${task.id} kept: card #${task.card.id} has no task:start line in ${journalPath}`)
     else

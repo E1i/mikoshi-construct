@@ -72,7 +72,7 @@ function hookOn(root: string, session: string, context: number, size: string | n
 }
 
 function warnOf(root: string, size: string | null): unknown {
-  return realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db')).contextWarn
+  return realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db'), () => null).contextWarn
 }
 
 function cardLine(id: number, size: string): string {
@@ -133,14 +133,14 @@ describe('the line follows the size of the card', () => {
 
   it('the source of the line names the size it was read for', () => {
     const root = treeWithLimits()
-    const source = (size: string | null): unknown => realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db')).contextWarnSource
+    const source = (size: string | null): unknown => realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db'), () => null).contextWarnSource
     expect(source('L')).toBe('.claude/eddies.json cardContextLineBySize.L')
     expect(source(null)).toBe('.claude/eddies.json cardContextLine')
   })
 
   it('the coordinating window ignores a size in its environment', () => {
     const root = treeWithLimits()
-    expect(realExitReadings(claudeClient, { [CARD_SIZE_VARIABLE]: 'L' }, root, root, path.join(root, 'bus.db')).contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
+    expect(realExitReadings(claudeClient, { [CARD_SIZE_VARIABLE]: 'L' }, root, root, path.join(root, 'bus.db'), () => null).contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
   })
 })
 

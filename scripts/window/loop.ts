@@ -29,7 +29,7 @@ import { beatsLive, SILENT_MS } from '../supervisor/liveness-sites.js'
 import { coreVersionIn, LOADED_CORE_VARIABLE, UNKNOWN } from './eddies-measure.js'
 import { ancestors, chainRowsOf, exitRootOf } from './exit.js'
 import { windowEndObserver } from './role-end.js'
-import { lastLoopBeats, LOOP_PROCESS } from './window-heartbeat.js'
+import { LOOP_PROCESS, loopBeatsOn } from './window-heartbeat.js'
 
 export const PREFIX = '[miko] '
 export const HANDOFF_VARIABLE = 'CONSTRUCT_HANDOFF'
@@ -159,7 +159,7 @@ function loopActor(pid: number): string {
 
 export function liveLoop(db: DatabaseSync, pid: number, nowMs: number): LiveLoop | null {
   const own = loopProcess(pid)
-  const live = lastLoopBeats(db).find(beat => beat.name !== own && beatsLive(beat.ts, nowMs))
+  const live = loopBeatsOn(db).find(beat => beat.name !== own && beatsLive(beat.ts, nowMs))
   return live === undefined ? null : { process: live.name, lastBeat: live.ts }
 }
 

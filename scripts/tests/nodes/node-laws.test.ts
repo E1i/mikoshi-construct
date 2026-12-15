@@ -55,6 +55,7 @@ import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIREC
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
 import { RestartWorker } from '../../nodes/restart/restart-worker.js'
+import { CHAIN_LOG } from '../../nodes/restart/role.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { dryRun, ReviewNode } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
@@ -1529,7 +1530,7 @@ function restartTakesTheWindowDrop(): void {
       appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${card}` }, legacy: false })
     made.tick()
     for (const card of [DROPPED_CARD_BY_THE_WINDOW, OPEN_CARD_BESIDE_IT])
-      observeChain(made.db, ts(), 'worker:chain:shift-1', { dir: `/shift/z3-${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('1'), pid: card, leader: null, boundary: true, state: 'running' })
+      observeChain(made.db, ts(), 'worker:chain:shift-1', { dir: `/shift/z3-${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('1'), pid: card, leader: null, boundary: true, state: 'running' }, CHAIN_LOG)
     underTheWindowShard(made.db, made.clock.now())
     appendEvent(made.db, { ts: ts(), type: CARD_DROPPED, actor: 'worker:window:z3', cardId: DROPPED_CARD_BY_THE_WINDOW, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:z3-${DROPPED_CARD_BY_THE_WINDOW}`, payload: { request: 1, reason: 'the window dropped it under its shard' }, legacy: false })
     made.tick()
@@ -1612,7 +1613,7 @@ function restartWaitsForTheBoundary(): void {
     const dir = `/shift/z4-${BOUNDARY_CARD}`
     appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: BOUNDARY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${BOUNDARY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${BOUNDARY_CARD}` }, legacy: false })
     made.tick()
-    const chainAt = (boundary: boolean): boolean => observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: BOUNDARY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary, state: 'running' })
+    const chainAt = (boundary: boolean): boolean => observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: BOUNDARY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary, state: 'running' }, CHAIN_LOG)
     chainAt(false)
     queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: BOUNDARY_CARD, head: NEW_MAIN })
     const signalled: number[] = []
@@ -1959,7 +1960,7 @@ async function restartHandsTheDirtyTreeToLaunch(): Promise<void> {
     appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DIRTY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DIRTY_CARD}` }, legacy: false })
     appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DIRTY_CARD}`, payload: { session: 'card-session-1', worktree: dir, branch: `feat/card-${DIRTY_CARD}`, base: OLD_MAIN }, legacy: false })
     made.tick()
-    observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: DIRTY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary: true, state: 'running' })
+    observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: DIRTY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary: true, state: 'running' }, CHAIN_LOG)
     queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: DIRTY_CARD, head: NEW_MAIN })
     const signalled: number[] = []
     const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z6' })

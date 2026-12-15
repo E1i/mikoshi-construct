@@ -5,9 +5,9 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { TASK_START_FLAGS } from '../../cli/task-start.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { cardStartedLines } from '../../core/tasks.js'
 import { runTaskStart } from '../../ports/task-start.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
+import { ghostJournalOf } from './own-bus.js'
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#41 entry-card [implement/ghosts/M/cheap/owner] · depends — · blocks —'
@@ -23,7 +23,7 @@ function world(bodies?: Record<number, string>): { deps: TaskStartDeps, starts: 
   admitCards(bus, [CARD])
   const read: number[] = []
   return {
-    starts: () => cardStartedLines(bus),
+    starts: () => ghostJournalOf(bus).cardStarts(),
     read,
     deps: {
       contract: BUS_CONTRACT,

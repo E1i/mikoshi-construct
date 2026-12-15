@@ -14,7 +14,7 @@ import { readContourSchema, violations } from '../contract/contours.js'
 import { readBudgetLines } from '../core/eddies.js'
 import { entryOf, startedEntryOf } from '../core/entry-line.js'
 import { journalText } from '../core/journal.js'
-import { cardStartedLines, readTasksFile } from '../core/tasks.js'
+import { readTasksFile } from '../core/tasks.js'
 import { callsBrowserWitness } from '../core/verification.js'
 import { readLadderStage, runSourceOf } from './ledger.js'
 import { lookupMatrixRow } from './matrix.js'
@@ -255,7 +255,7 @@ export function readHandoff(dir: string, bus: LadderBus, repoRoot?: string): Han
   const warnings: string[] = []
   const journalPath = path.join(dir, 'ghosts.jsonl')
   const { lines: journal, text: journalBody } = readJournal(journalPath, bus.journal, warnings)
-  const starts = cardStartedLines(bus.busPath) as unknown as PathEvent[]
+  const starts = bus.journal.cardStarts() as unknown as PathEvent[]
   const tasksFiles = readTasksFiles(dir, warnings)
   const statusPath = path.join(dir, 'status.md')
   const statusText = existsSync(statusPath) ? readFileSync(statusPath, 'utf8') : undefined

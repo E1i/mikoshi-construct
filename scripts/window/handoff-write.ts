@@ -26,6 +26,7 @@ import { stopReasonOf } from './exit.js'
 import { BLOCKED_LABEL, handoffBytes, handoffRefusals, IN_FLIGHT_LABEL, labelsOf, NO_PREV, PREV_LABEL, STATE_LABELS } from './handoff-check.js'
 import { HANDOFF_VARIABLE, MIKO_HANDOFF_NAME } from './loop.js'
 import { noWindowRefusal } from './tab.js'
+import { busActivitySince } from './window-heartbeat.js'
 import { openWindowQuestion, requestSession } from './window-requests.js'
 import { windowOf } from './window.js'
 
@@ -563,7 +564,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
     openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
     openWaits: () => busOpenWaits(defaultBusPath()),
-    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath()),
+    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), busActivitySince),
     stopReason: stopReasonOf,
     now: () => new Date(),
     home: os.homedir(),

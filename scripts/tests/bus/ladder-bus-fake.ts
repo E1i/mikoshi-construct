@@ -14,6 +14,7 @@ export function ladderBusFake(busPath: string): LadderBusFake {
     journal: {
       append: event => void appended.push(event),
       ghostLines: () => appended.filter(event => event.type === GHOST_LINE).map(event => `${JSON.stringify(event.payload)}\n`).join(''),
+      cardStarts: () => [],
     },
     runs: { lastEventId: () => appended.length, lastRun: () => null },
   }

@@ -5,8 +5,6 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { repositoryRoot } from '../core/built-entry.js'
 import { contextLimitsOf, positive, stopReasonOf, UNKNOWN, WINDOW_CONTEXT_LINE } from '../core/eddies.js'
-import { eventsSince } from '../core/events-query.js'
-import { openDatabase } from '../core/sqlite.js'
 import { cardLineOfConfig, EDDIES_CONFIG_FILE, eddiesConfigIn, findTranscript, measuredSession, measuredSpent, measuredSubagents, spendBasis, transcriptContext, transcriptCounters, transcriptModel } from '../ports/client/claude/adapter.js'
 import { GAUGE_UNREAD } from '../ports/client/contract.js'
 import { CARD_SIZE_VARIABLE, CARD_VARIABLE } from '../ports/session.js'
@@ -160,17 +158,15 @@ function coreReadings(env: NodeJS.ProcessEnv, root: string): { coreLoaded: Readi
   return { coreLoaded: attempt(() => positive(Number(env[LOADED_CORE_VARIABLE]))), coreOnMain: coreVersionIn(root) }
 }
 
-function busSince(busPath: string, startedAt: string): { cards: number, busEvents: number } | null {
-  if (!existsSync(busPath))
-    return null
-  const db = openDatabase(busPath, { readOnly: true })
-  try {
-    const since = eventsSince(db, startedAt)
-    return { cards: since.cards, busEvents: since.events }
-  }
-  finally {
-    db.close()
-  }
+export interface BusActivity {
+  cards: number
+  busEvents: number
+}
+
+export type BusActivityReader = (busPath: string, startedAt: string) => BusActivity | null
+
+export interface NoOwnSession {
+  ownSession: () => null
 }
 
 function budgetWarnedOf(root: string, session: string): Reading<boolean> {
@@ -178,7 +174,9 @@ function budgetWarnedOf(root: string, session: string): Reading<boolean> {
   return attempt(() => existsSync(journal) && journalLinesOf(readFileSync(journal, 'utf8')).some(line => line.event === BUDGET_WARN_EVENT && line.level === SESSION_CONTEXT_LEVEL && line.session_id === session))
 }
 
-export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string): ExitReadings {
+export function realExitReadings(client: NoOwnSession, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string): ExitReadings
+export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string, busActivitySince: BusActivityReader): ExitReadings
+export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env: NodeJS.ProcessEnv, home: string, root: string, busPath: string, busActivitySince: BusActivityReader = () => null): ExitReadings {
   const limits = { ...limitsOf(root, env), ...coreReadings(env, root) }
   const session = client.ownSession(env)
   if (session === null || !PLAIN_ID.test(session))
@@ -190,7 +188,7 @@ export function realExitReadings(client: Pick<ClientAdapter, 'ownSession'>, env:
   const text = attempt(() => readFileSync(transcript, 'utf8'))
   const counters = text === UNKNOWN ? { start: null, end: null, startedAt: null } : transcriptCounters(text)
   const startedAt = counters.startedAt
-  const bus = startedAt === null ? UNKNOWN : attempt(() => busSince(busPath, startedAt))
+  const bus = startedAt === null ? UNKNOWN : attempt(() => busActivitySince(busPath, startedAt))
   const context = text === UNKNOWN ? UNKNOWN : transcriptContext(text) ?? UNKNOWN
   return {
     sessionId: session,

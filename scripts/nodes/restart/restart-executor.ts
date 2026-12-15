@@ -14,6 +14,7 @@ import { EITHER_JOURNAL, events } from '../../core/events-query.js'
 import { CARD_STOPPED, CHAIN_OBSERVED, CHAIN_RESTARTED, POLICY_DENIED } from '../../core/events.js'
 import { assertHeld, completeTask, failTask, releaseTask, StaleLease } from '../../core/lease.js'
 import { chainProcess, stopChain } from './chain-process.js'
+import { CHAIN_LOG } from './role.js'
 
 export type RestartReason = 'no_chain' | 'chain_current' | 'chain_dead' | 'launch_off' | 'stop_failed'
 export type RestartWait = 'not_at_boundary'
@@ -138,7 +139,7 @@ export class RestartExecutor {
   }
 
   private observeAs(actor: string, chain: ChainRow, state: ChainState): void {
-    observeChain(this.parts.db, this.ts(), actor, { dir: chain.dir, parking: chain.parking, cardId: chain.card_id, sha: chain.sha, pid: chain.pid, leader: chain.leader, boundary: chain.boundary === 1, state })
+    observeChain(this.parts.db, this.ts(), actor, { dir: chain.dir, parking: chain.parking, cardId: chain.card_id, sha: chain.sha, pid: chain.pid, leader: chain.leader, boundary: chain.boundary === 1, state }, CHAIN_LOG)
   }
 
   private cardRunning(cardId: number): boolean {
