@@ -362,17 +362,19 @@ describe('a factory installed from the packed package', () => {
       .map(row => ({ type: row.type, ...(JSON.parse(row.payload) as Omit<Start, 'type'>) })))
   }
 
+  function killedPid(pid: number): boolean {
+    try {
+      process.kill(pid, 'SIGKILL')
+      return true
+    }
+    catch {
+      return false
+    }
+  }
+
   function killed(start: Start): boolean {
     const targets = [...start.pgid === start.pid && typeof start.pgid === 'number' ? [-start.pgid] : [], ...typeof start.pid === 'number' ? [start.pid] : []]
-    return targets.map((target) => {
-      try {
-        process.kill(target, 'SIGKILL')
-        return true
-      }
-      catch {
-        return false
-      }
-    }).some(Boolean)
+    return targets.map(killedPid).some(Boolean)
   }
 
   function commandOf(pid: unknown): string {
@@ -390,8 +392,15 @@ describe('a factory installed from the packed package', () => {
     return startsSince(bus, after).filter(ofThisFixture)
   }
 
+  function pidsRunningUnderTheFixtureRoot(): number[] {
+    const listed = boundedSpawn('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'command='], { encoding: 'utf8' })
+    expect(listed.status, listed.stderr).toBe(0)
+    return listed.stdout.split('\n').filter(line => line.includes(`${foreign.root}${path.sep}`)).map(line => Number.parseInt(line, 10))
+  }
+
   async function stopEverythingStartedSince(after: number): Promise<void> {
-    await waitFor(() => !fixtureStartsSince(foreign.bus, after).map(killed).some(Boolean), () => `every process this fixture started on ${foreign.bus} since event ${after} gone`, STOPPED_WITHIN_MS)
+    const stoppedNow = (): boolean[] => [...fixtureStartsSince(foreign.bus, after).map(killed), ...pidsRunningUnderTheFixtureRoot().map(killedPid)]
+    await waitFor(() => !stoppedNow().some(Boolean), () => `every process this fixture started on ${foreign.bus} since event ${after}, and every one running under ${foreign.root}, gone`, STOPPED_WITHIN_MS)
   }
 
   function diskLowSince(bus: string, after: number): boolean {
@@ -513,6 +522,23 @@ describe('a factory installed from the packed package', () => {
       expect(ofThisFixture({ type: WORKER_STARTED, worker: `worker:${LAUNCH_WORKER}:handed`, generation: installedVersion(), pid: outsideTheFixture, pgid: outsideTheFixture })).toBe(true)
       expect(ofThisFixture({ type: WORKER_STARTED, worker: `${adoptedPrefix}${outsideTheFixture}`, generation: installedVersion(), pid: outsideTheFixture, pgid: outsideTheFixture })).toBe(false)
     })
+
+    it('a factory process that has not recorded its start yet does not outlive the fixture\'s stop [needs ps]', async () => {
+      const entry = path.join(foreign.root, `${freshName('still-booting')}.mjs`)
+      writeFileSync(entry, ANOTHER_TESTS_BUS_RUN)
+      const booting = spawn(process.execPath, [entry], { cwd: foreign.root, stdio: 'ignore' })
+      const signalled = new Promise<unknown>(resolve => booting.once('exit', (_code, signal) => resolve(signal)))
+      try {
+        await waitFor(() => commandOf(booting.pid).includes(entry), () => `${entry} listed`, STARTED_WITHIN_MS)
+        const after = lastEventId(foreign.bus)
+        await stopEverythingStartedSince(after)
+        expect(startsSince(foreign.bus, after)).toEqual([])
+        expect(await signalled).toBe('SIGKILL')
+      }
+      finally {
+        booting.kill('SIGKILL')
+      }
+    }, STARTED_WITHIN_MS * 2)
 
     it('a bus:run another test started is never adopted [needs ps]', async () => {
       const elsewhere = realpathSync(mkdtempSync(path.join(tmpdir(), 'another-test-')))
