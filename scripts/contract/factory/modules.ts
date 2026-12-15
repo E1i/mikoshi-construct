@@ -526,6 +526,14 @@ const BUS_PARTS: readonly DrawnPart[] = [
   { id: 'bus', owns: (MODULE_OWNS.bus ?? []).filter(glob => !BUS_PRIMITIVES.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
 ]
 
+const CONTRACT_COMMANDS = within(factory('contract'), 'action-inputs-fetch.ts', 'action-inputs.ts', 'bump.ts', 'declared.ts', 'factory-bump.ts', 'help.ts', 'json-samples.ts', 'overlaps.ts', 'ratchet.ts', 'semantic-diff.ts', 'surface.ts', 'target-closed-symbols.ts', 'target-closed.ts', 'update.ts')
+
+const CONTRACT_GENERATOR_PARTS: readonly DrawnPart[] = [
+  { id: 'factory', owns: [tree('contract/factory'), factory('contract/factory.ts'), factory('nodes/laws.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'module-graph', owns: [tree('contract/module-graph')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'commands', owns: CONTRACT_COMMANDS, contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   'bus': BUS_PARTS,
   'card': CARD_PARTS,
@@ -539,6 +547,7 @@ export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
   'quality': QUALITY_PARTS,
   'project': PROJECT_PARTS,
   'cli': CLI_PARTS,
+  'contract-generator': CONTRACT_GENERATOR_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
