@@ -1,8 +1,9 @@
 import type { Site } from '../../contract/factory/overlaps.js'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
 import { ADMIT_COMMAND, constructCommand, isOwnerMoveRequest, movingRefRefusal, npxConstructCommand, OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, pnpmCommand, QUALITY_COMMAND } from '../../core/owner-commands.js'
@@ -13,7 +14,6 @@ const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const CONCEPT_ID = 'owner-commands'
 const OWNER = 'scripts/core/owner-commands.ts'
 const RETIRED_PENDING_TABLE = path.join(import.meta.dirname, 'owner-commands-pending.json')
-const FACTORY_FILE = path.join(REPO_ROOT, 'contract', 'factory.json')
 const TOLD_TO_THE_OWNER = `export const told = 'run pnpm lint yourself'\n`
 
 const concept = CONCEPTS.find(candidate => candidate.id === CONCEPT_ID)!
@@ -121,7 +121,7 @@ describe('the owner-commands seal', () => {
   })
 
   it('the factory contract records no overlap of the concept', () => {
-    const factory = JSON.parse(readFileSync(FACTORY_FILE, 'utf8')) as { overlaps: Record<string, Record<string, number>> }
+    const factory = recordedFactory(REPO_ROOT) as { overlaps: Record<string, Record<string, number>> }
 
     expect(factory.overlaps[CONCEPT_ID]).toEqual({})
   })

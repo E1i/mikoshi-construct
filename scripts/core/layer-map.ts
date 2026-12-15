@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { repositoryRoot } from './built-entry.js'
 import { FACTORY_FOLDERS, FACTORY_RUNTIME } from './factory-paths.js'
@@ -52,30 +52,21 @@ const IMPORT_SPECIFIER = /\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]|\bimport\s*(?:\(\s*
 const NAMED_MODULE = /\b(?:scripts|src)\/[\w./-]+\.ts\b/g
 const COMPILED_MODULE = /\.js$/
 const RECORD_FOLDER = 'contract/'
-const GLOBAL_FILES_RECORD = GENERATED_FILES.factory.path
-const GLOBAL_FILES_CONCEPT = `${FACTORY_CONCEPT_FOLDER}/globals.json`
+const GLOBAL_FILES_RECORD = `${FACTORY_CONCEPT_FOLDER}/globals.json`
 const GLOBAL_FILES_REBUILD = commandLine(GENERATED_FILES.factory.rebuild)
 
 export type ReadFile = (file: string) => string | null
 
 interface GlobalsSection { files?: Record<string, string> }
 
-interface GlobalsReading { file: string, globals: GlobalsSection | undefined }
-
 function readJson<T>(file: string): T {
   return JSON.parse(readFileSync(file, 'utf8')) as T
 }
 
-function readGlobalsSection(root: string): GlobalsReading {
-  if (existsSync(path.join(root, GLOBAL_FILES_CONCEPT)))
-    return { file: GLOBAL_FILES_CONCEPT, globals: readJson<GlobalsSection>(path.join(root, GLOBAL_FILES_CONCEPT)) }
-  return { file: GLOBAL_FILES_RECORD, globals: readJson<{ globals?: GlobalsSection }>(path.join(root, GLOBAL_FILES_RECORD)).globals }
-}
-
 export function readGlobalFiles(root: string = REPO_ROOT): string[] {
-  const { file, globals } = readGlobalsSection(root)
-  if (globals?.files === undefined)
-    throw new Error(`${file} carries no files of the globals section; run ${GLOBAL_FILES_REBUILD}`)
+  const globals = readJson<GlobalsSection>(path.join(root, GLOBAL_FILES_RECORD))
+  if (globals.files === undefined)
+    throw new Error(`${GLOBAL_FILES_RECORD} carries no files of the globals section; run ${GLOBAL_FILES_REBUILD}`)
   return Object.keys(globals.files)
 }
 

@@ -271,10 +271,12 @@ describe('what the factory build reaches from its entries', () => {
   it('takes a generated record a module reads from its own location as an asset, and never a generated source or a record named without that anchor', () => {
     expect(generatedRecordsReadBy('const ROOT = path.resolve(import.meta.dirname, \'..\', \'..\')\nconst RECORD = GENERATED_FILES.factory.path\nconst OWNS = GENERATED_FILES.moduleOwns.path')).toEqual(['contract/factory.json'])
     expect(generatedRecordsReadBy('export function read(tree: string) { return path.join(tree, GENERATED_FILES.factory.path) }')).toEqual([])
+    expect(generatedRecordsReadBy('const ROOT = path.resolve(import.meta.dirname, \'..\')\nconst GLOBALS = path.posix.join(FACTORY_CONCEPT_FOLDER, \'globals.json\')')).toEqual(['contract/factory'])
+    expect(generatedRecordsReadBy('export function read(tree: string) { return path.join(tree, FACTORY_CONCEPT_FOLDER) }')).toEqual([])
   })
 
-  it('ships contract/factory.json and builds the review planner worker, the two files a consumer opened and could not find', () => {
-    expect(factoryAssets()).toContain('contract/factory.json')
+  it('ships the concept files of contract/factory/ and builds the review planner worker, the files a consumer opened and could not find', () => {
+    expect(factoryAssets()).toContain('contract/factory')
     expect(factoryGraph()).toContain('scripts/nodes/review/review-planner-worker.ts')
   })
 

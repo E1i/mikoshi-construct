@@ -1,9 +1,8 @@
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
-const FACTORY_CONTRACT = path.join(REPO_ROOT, 'contract/factory.json')
 
 interface Layer {
   modules: readonly string[]
@@ -27,7 +26,7 @@ interface RecordedModule {
   status: string
 }
 
-const MODULES = (JSON.parse(readFileSync(FACTORY_CONTRACT, 'utf8')) as { modules: { modules: Record<string, RecordedModule> } }).modules.modules
+const MODULES = (recordedFactory(REPO_ROOT) as { modules: { modules: Record<string, RecordedModule> } }).modules.modules
 
 const PLACES = new Map(TARGET_LAYERS.flatMap(({ modules, ordered }, layer) => modules.map((id, position) => [id, { layer, position, ordered }] as const)))
 

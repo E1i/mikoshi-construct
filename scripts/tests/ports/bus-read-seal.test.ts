@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import ts from 'typescript'
 import { afterAll, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { CONCEPTS, isOwnedBy, readsOnlyTablesItsModuleOwns } from '../../contract/factory/concepts.js'
 import { findSites, overlapsSection } from '../../contract/factory/overlaps.js'
 import { overlapNumbers, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
@@ -82,7 +83,7 @@ describe('the seal of the bus read', () => {
   })
 
   it('the port is the owner the concept names, and its tables are the tables of the bus section', () => {
-    const { bus } = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract', 'factory.json'), 'utf8')) as { bus: { tables: Record<string, string[]> } }
+    const { bus } = recordedFactory(REPO_ROOT) as { bus: { tables: Record<string, string[]> } }
 
     expect(isOwnedBy(BUS_READ[0]!, PORT)).toBe(true)
     expect([...BUS_TABLES]).toEqual(Object.keys(bus.tables).sort())

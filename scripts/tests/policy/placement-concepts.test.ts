@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { FACTORY_CONCEPT_FOLDER, GENERATED_FILES } from '../../core/generated-files.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
+import { FACTORY_CONCEPT_FOLDER } from '../../core/generated-files.js'
 import { placementGraphOf, placementGraphOfConcepts } from '../../policy/touch-scope.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -35,7 +36,7 @@ describe('the placement graph reads from the concept files of the factory contra
   it('the committed concept files give the graph the assembled contract gives', () => {
     const graph = placementGraphOfConcepts(committedConcepts())
     expect(graph).not.toBeNull()
-    expect(graph).toEqual(placementGraphOf(read(GENERATED_FILES.factory.path)))
+    expect(graph).toEqual(placementGraphOf(JSON.stringify(recordedFactory(REPO_ROOT))))
   })
 
   it('the bucketed records, the nested files and the section root land in one modules section, and another section is not read', () => {

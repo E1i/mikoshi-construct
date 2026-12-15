@@ -1,4 +1,5 @@
 import type { ConceptFiles, ConceptObject as JsonObject, ConceptJson as JsonValue } from '../../core/generated-files.js'
+import type { GitRunner } from '../../ports/git.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -120,19 +121,32 @@ export function conceptFiles(factory: object): ConceptFiles {
   return Object.fromEntries(files.sort(([left], [right]) => byCodePoint(left, right)))
 }
 
-export function renderAssembled(files: ConceptFiles): string {
-  return nestedText(assembleConcepts(files))
-}
-
 export function generatorOf(file: string): string | null {
   const section = sectionOf(file)
   return section === null ? null : `${SECTION_GENERATORS_FOLDER}/${section}.ts`
 }
 
+export interface FactoryIndex {
+  index: Record<string, string[]>
+}
+
+export function factoryIndex(files: ConceptFiles): FactoryIndex {
+  const index: Record<string, string[]> = {}
+  for (const file of Object.keys(files).sort(byCodePoint)) {
+    const section = sectionOf(file) ?? ROOT_CONCEPT
+    index[section] = [...index[section] ?? [], `${CONCEPT_FOLDER}/${file}`]
+  }
+  return { index }
+}
+
+export function renderFactoryIndex(files: ConceptFiles): string {
+  return nestedText({ ...factoryIndex(files) })
+}
+
 export function staleConceptFiles(expected: ConceptFiles, recorded: ConceptFiles): string[] {
   const missing = Object.keys(expected).filter(file => !(file in recorded)).map(file => `${CONCEPT_FOLDER}/${file} is missing`)
-  const changed = Object.keys(expected).filter(file => file in recorded && recorded[file] !== expected[file]).map(file => `${CONCEPT_FOLDER}/${file} differs from ${GENERATED_FILES.factory.path}`)
-  const extra = Object.keys(recorded).filter(file => !(file in expected)).map(file => `${CONCEPT_FOLDER}/${file} is no concept of ${GENERATED_FILES.factory.path}`)
+  const changed = Object.keys(expected).filter(file => file in recorded && recorded[file] !== expected[file]).map(file => `${CONCEPT_FOLDER}/${file} is not in the form its generator writes`)
+  const extra = Object.keys(recorded).filter(file => !(file in expected)).map(file => `${CONCEPT_FOLDER}/${file} is no concept of the factory contract`)
   return [...missing, ...changed, ...extra].sort()
 }
 
@@ -143,11 +157,34 @@ export function recordedConcepts(root: string): ConceptFiles {
   return Object.fromEntries(readdirSync(folder).sort().map(file => [file, readFileSync(path.join(folder, file), 'utf8')]))
 }
 
-export function conceptGate(factoryText: string, recorded: ConceptFiles): { red: boolean, lines: string[] } {
-  const stale = staleConceptFiles(conceptFiles(JSON.parse(factoryText) as object), recorded)
+export function recordedFactory(root: string): unknown {
+  const concepts = recordedConcepts(root)
+  return Object.keys(concepts).length > 0 ? assembleConcepts(concepts) : JSON.parse(readFileSync(path.join(root, GENERATED_FILES.factory.path), 'utf8'))
+}
+
+export function factoryAtRef(git: Pick<GitRunner, 'read' | 'readOrNull'>, root: string, ref: string): unknown {
+  const listed = (git.readOrNull(root, ['ls-tree', '--name-only', ref, `${CONCEPT_FOLDER}/`]) ?? '').split('\n').filter(file => file !== '')
+  if (listed.length > 0)
+    return assembleConcepts(Object.fromEntries(listed.map(file => [path.posix.basename(file), git.read(root, ['show', `${ref}:${file}`])])))
+  const whole = git.readOrNull(root, ['show', `${ref}:${GENERATED_FILES.factory.path}`])
+  return whole === null ? null : JSON.parse(whole)
+}
+
+function staleLines(recorded: ConceptFiles, indexText: string): string[] {
+  try {
+    const stale = staleConceptFiles(conceptFiles(assembleConcepts(recorded)), recorded)
+    return indexText === renderFactoryIndex(recorded) ? stale : [...stale, `${GENERATED_FILES.factory.path} is not the index of the files in ${CONCEPT_FOLDER}/`]
+  }
+  catch (error) {
+    return [error instanceof Error ? error.message : String(error)]
+  }
+}
+
+export function conceptGate(recorded: ConceptFiles, indexText: string): Gate {
+  const stale = staleLines(recorded, indexText)
   if (stale.length === 0)
-    return { red: false, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ holds ${GENERATED_FILES.factory.path} concept by concept`] }
-  return { red: true, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ is stale against ${GENERATED_FILES.factory.path}: run pnpm ${GENERATED_FILES.factory.rebuild.join(' ')}`, ...stale.map(line => `  red ${line}`)] }
+    return { red: false, lines: [`[contract:bump] ${GENERATED_FILES.factory.path} is the index of ${CONCEPT_FOLDER}/, concept by concept`] }
+  return { red: true, lines: [`[contract:bump] ${CONCEPT_FOLDER}/ or its index ${GENERATED_FILES.factory.path} is stale: run pnpm ${GENERATED_FILES.factory.rebuild.join(' ')}`, ...stale.map(line => `  red ${line}`)] }
 }
 
 export interface Gate {
@@ -164,7 +201,7 @@ export interface BumpGates {
 }
 
 export function conceptsGateAt(root: string): Gate {
-  return conceptGate(readFileSync(path.join(root, GENERATED_FILES.factory.path), 'utf8'), recordedConcepts(root))
+  return conceptGate(recordedConcepts(root), readFileSync(path.join(root, GENERATED_FILES.factory.path), 'utf8'))
 }
 
 export function bumpVerdict(gates: BumpGates): { exit: number, report: string } {
