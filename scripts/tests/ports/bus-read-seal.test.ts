@@ -204,6 +204,33 @@ describe('the seal of the bus read', () => {
     expect(sitesPerFile(treeWith({ [PR_READINGS]: readOfATableOfTheBus, [CARD_READS]: readOfATableOfTheBus }))).toEqual({ [PR_READINGS]: 1, [CARD_READS]: 1 })
   })
 
+  it('the remaining core reads go only through bus-read', { timeout: SCAN_TIMEOUT }, () => {
+    const CORE = 'scripts/core/'
+    const READ_BY_THEIR_OWN_WITNESS = ['events-query.ts', 'lease.ts', 'queue.ts'].map(file => `${CORE}${file}`)
+    const OWN_TABLE_OF_READER: Record<string, string> = {
+      'scripts/core/dependency-wait.ts': 'events',
+      'scripts/core/node.ts': 'tasks',
+      'scripts/core/observations.ts': 'events',
+      'scripts/core/stored.ts': 'events',
+      'scripts/core/tasks-query.ts': 'tasks',
+      'scripts/core/plan-readings.ts': 'plans',
+      'scripts/core/chain.ts': 'chains',
+    }
+    const readOf = (table: string): string => `export const sql = 'SELECT 1 FROM ${table}'`
+    const modules = JSON.parse(readFileSync(path.join(REPO_ROOT, MODULE_FILES), 'utf8')) as Record<string, string[]>
+    const otherModules = Object.keys(modules).filter(module => module !== 'pr' && module !== 'card')
+    const remaining = otherModules.flatMap(module => modules[module]!).filter(file => file.startsWith(CORE) && !file.startsWith(FOLDER) && !READ_BY_THEIR_OWN_WITNESS.includes(file))
+    const sites = sitesPerFile(REPO_ROOT)
+
+    expect(remaining).toEqual(expect.arrayContaining(Object.keys(OWN_TABLE_OF_READER)))
+    expect(remaining.filter(file => sites[file] !== undefined)).toEqual([])
+    for (const [file, table] of Object.entries(OWN_TABLE_OF_READER)) {
+      expect(readFileSync(path.join(REPO_ROOT, file), 'utf8'), file).toMatch(new RegExp(`\\bFROM ${table}\\b`))
+      expect(sitesPerFile(treeWith({ [file]: readOf(table) })), file).toEqual({})
+      expect(sitesPerFile(treeWith({ [file]: readOf('decisions') })), file).toEqual({ [file]: 1 })
+    }
+  })
+
   it('no read of the bus is left outside its owner and the row is 0', { timeout: SCAN_TIMEOUT }, () => {
     expect(sitesPerFile(REPO_ROOT)).toEqual({})
     expect(readRatchet(REPO_ROOT)[KEY]).toBe(FLOOR)
