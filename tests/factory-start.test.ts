@@ -37,8 +37,7 @@ const SYSTEM_BIN_DIRS = ['/usr/bin', '/bin']
 const UID = 501
 const USER_PATH = '/opt/user/bin:/usr/bin:/bin'
 const SECURITY_INVARIANTS = path.join(REPOSITORY, 'architecture', 'security-invariants.md')
-const FACTORY_SPAWNS = ['launchctl', 'nohup', 'ps', 'gh']
-const FACTORY_GH_ARGUMENTS = ['api user', 'api repos/<slug>']
+const FACTORY_SPAWNS = ['launchctl', 'nohup', 'ps']
 const PACKED_REPOSITORY_SLUG = 'acme/shop'
 const LAUNCHCTL_SUBCOMMANDS = ['print', 'bootout', 'bootstrap']
 const SPAWN_BOUNDARY_TEST = 'construct-factory spawns only launchctl and the supervisor the package ships'
@@ -138,7 +137,6 @@ describe('the construct-factory spawn boundary', () => {
     expect(row, 'a row starting | `construct-factory` inside the discovery block').toBeDefined()
     const [invariant, enforcedBy] = row!.split(' | ')
     expect(listAfter(invariant!, 'Spawns only: ')).toEqual(FACTORY_SPAWNS)
-    expect(listAfter(invariant!, '`gh` arguments only: ')).toEqual(FACTORY_GH_ARGUMENTS)
     expect(listAfter(invariant!, '`launchctl` subcommands only: ')).toEqual(LAUNCHCTL_SUBCOMMANDS)
     expect(listAfter(invariant!, 'Never spawned: ')).toEqual(NEVER_SPAWNED)
     for (const entry of NOHUP_ENTRIES)
@@ -326,6 +324,26 @@ describe('the github account of the keep-alive', () => {
     expect(seen).toEqual(['chosen'])
     expect(result.stdout[0]).toContain('under the chosen gh account chosen')
     expect(USAGE).toContain('--gh-account <login>')
+  })
+
+  it('a start after the account was chosen on an installed keep-alive leaves the agent loaded and its file as it is', async () => {
+    for (const login of ['chosen', 'none']) {
+      const home = tempRoot('factory-home-')
+      const repository = tempRoot('factory-user-')
+      const calls: string[][] = []
+      const parts = () => keepAliveParts(home, (args) => {
+        calls.push(args)
+        return { status: 0, stderr: '' }
+      })
+      await runStart(repository, REPOSITORY, parts(), fresh)
+      expect(chooseAccount(repository, REPOSITORY, login, parts()).exitCode).toBe(0)
+      const plist = path.join(home, LAUNCH_AGENTS, `${agentLabel(repository)}.plist`)
+      const recorded = readFileSync(plist, 'utf8')
+      calls.length = 0
+      await runStart(repository, REPOSITORY, parts(), fresh)
+      expect(calls, login).toEqual([['print', `gui/${UID}/${agentLabel(repository)}`]])
+      expect(readFileSync(plist, 'utf8'), login).toBe(recorded)
+    }
   })
 
   it('the command itself takes --gh-account, and refuses where the owner checkout has no agent to record it in', () => {
@@ -780,7 +798,6 @@ describe('the start command in the published package', () => {
     for (const directory of [bin, out, home, path.join(user, '.git')])
       mkdirSync(directory, { recursive: true })
     writeFileSync(path.join(user, '.git', 'config'), `[remote "origin"]\n\turl = git@github.com:${PACKED_REPOSITORY_SLUG}.git\n`)
-    stub(bin, 'gh', `[ "$*" = "api user" ] && { printf '{"login":"worker"}'; exit 0; }\n[ "$*" = "api repos/${PACKED_REPOSITORY_SLUG}" ] && { printf '{"permissions":{"push":true}}'; exit 0; }\nexit 1`)
     stub(bin, 'ps', 'exit 0')
     stub(bin, 'nohup', 'printf \'%s\\n\' "$*" >> "$STUB_OUT/nohup.argv"')
     stub(bin, 'launchctl', 'printf \'%s\\n\' "$*" >> "$STUB_OUT/launchctl.argv"\n[ "$1" = print ] && exit 1\nexit 0')
@@ -836,7 +853,6 @@ describe('the start command in the published package', () => {
     const ps = spawns.filter(spawn => spawn.command === 'ps')
     expect(ps.length > 0).toBe(true)
     expect(ps.filter(spawn => !spawn.args[0]?.startsWith('-'))).toEqual([])
-    expect(spawns.filter(spawn => spawn.command === 'gh')).toEqual([])
   })
 
   it.runIf(process.platform === KEEP_ALIVE_PLATFORM)('the published command loads a keep-alive that reruns the installed starter in the user repository', () => {

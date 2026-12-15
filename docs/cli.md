@@ -2541,7 +2541,9 @@ before choosing an account, and `pnpm bus:agent --apply` keeps the choice. `none
 an earlier version recorded by itself counts as chosen until you clear it. Where no launchd exists
 nothing is recorded: start the factory with `CONSTRUCT_GH_ACCOUNT` in its environment.
 
-Every `gh` call of the factory then carries the token `gh` holds for that account. When it holds none,
+Every `gh` call the factory makes itself then carries the token `gh` holds for that account, and so do
+the launch, answer, review and ladder sessions it starts. Resumed card sessions and the `git` pushes of
+the nodes do not: they still follow the active account. When `gh` holds no token of the chosen account,
 the call fails with `gh holds no token of <login>; gh auth login as <login>` and is not made under
 another account. A write GitHub answers with 404 names the account it ran under and this flag.
 

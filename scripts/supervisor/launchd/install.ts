@@ -36,7 +36,7 @@ export const NO_ACCOUNT = 'none'
 
 const PLIST = '.plist'
 const PLIST_ACCOUNT = new RegExp(`(<key>${GH_ACCOUNT_VARIABLE}</key>\\s*<string>)([^<]*)(?=</string>)`)
-const PLIST_ENVIRONMENT = /<key>EnvironmentVariables<\/key>\s*<dict>\n/
+const PLIST_ENVIRONMENT = /<key>EnvironmentVariables<\/key>\s*<dict>\n(?:(?!\t*<\/dict>).*\n)*/
 const PLIST_ROOT = /<plist[^>]*>\s*<dict>\n/
 
 export function failed(lines: string[]): BgResult {
@@ -105,7 +105,7 @@ export function keepAliveFileOf(repository: string, home: string): string {
 }
 
 export function keepAlivePlist(agent: KeepAliveAgent): string {
-  return [
+  return withAccountInPlist([
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
     '<plist version="1.0">',
@@ -124,7 +124,6 @@ export function keepAlivePlist(agent: KeepAliveAgent): string {
     `\t\t${plistString(agent.path)}`,
     `\t\t<key>${BUS_DB_VARIABLE}</key>`,
     `\t\t${plistString(agent.busDb)}`,
-    ...(agent.account === null ? [] : [`\t\t<key>${GH_ACCOUNT_VARIABLE}</key>`, `\t\t${plistString(agent.account)}`]),
     '\t</dict>',
     '\t<key>StandardOutPath</key>',
     `\t${plistString(agent.log)}`,
@@ -145,7 +144,7 @@ export function keepAlivePlist(agent: KeepAliveAgent): string {
     '</dict>',
     '</plist>',
     '',
-  ].join('\n')
+  ].join('\n'), agent.account)
 }
 
 export function readOrNull(file: string): string | null {

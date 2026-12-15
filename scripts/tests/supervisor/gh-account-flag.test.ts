@@ -214,7 +214,7 @@ describe('the --gh-account flag', () => {
     expect(launchctl.map(([verb]) => verb)).toEqual(['bootout', 'bootstrap', 'bootout', 'bootstrap'])
     const entry = `\t\t<key>${GH_ACCOUNT_VARIABLE}</key>\n\t\t<string>${CHOSEN}</string>\n`
     const text = readFileSync(attachedPlist(), 'utf8')
-    expect(text).toContain(`<key>EnvironmentVariables</key>\n\t<dict>\n${entry}`)
+    expect(text).toContain(`</string>\n${entry}\t</dict>\n\t<key>StandardOutPath</key>`)
     expect(text.replace(entry, '')).toBe(before)
 
     const cleared = chooseAccount(attached, INSTALLED, NO_ACCOUNT, partsOf())
@@ -224,6 +224,19 @@ describe('the --gh-account flag', () => {
     expect(env[GH_ACCOUNT_VARIABLE]).toBe('')
     expect(printed).toContain('under the active gh account')
     expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe('')
+  })
+
+  it('writes the same keep-alive as an install with that account, so the start that follows only finds it loaded', () => {
+    for (const login of [CHOSEN, NO_ACCOUNT]) {
+      rmSync(attachedPlist(), { force: true })
+      installKeepAlive(attached, INSTALLED, partsOf())
+      chooseAccount(attached, INSTALLED, login, partsOf())
+      const recorded = readFileSync(attachedPlist(), 'utf8')
+      launchctl = []
+      environmentOfTheStart(attached)
+      expect(launchctl, login).toEqual([['print', `${DOMAIN}/${agentLabel(attached)}`]])
+      expect(readFileSync(attachedPlist(), 'utf8'), login).toBe(recorded)
+    }
   })
 
   it('leaves the rest of the owner agent as it was rendered', () => {
