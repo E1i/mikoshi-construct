@@ -186,6 +186,24 @@ describe('the seal of the bus read', () => {
     expect(sitesPerFile(treeWith({ [PR_READINGS]: joinOntoASourceFromTheCaller }))).toEqual({ [PR_READINGS]: 1 })
   })
 
+  it('core pr and card read only through bus-read', { timeout: SCAN_TIMEOUT }, () => {
+    const CORE = 'scripts/core/'
+    const PR_READINGS = 'scripts/core/pr-readings.ts'
+    const CARD_READS = 'scripts/core/card-reads.ts'
+    const readsOfThePrTables = 'export const sql = \'SELECT prs.pr FROM prs JOIN mains ON mains.sha = prs.head\''
+    const readsOfTheCardTables = 'export const sql = \'SELECT cards.card_id FROM cards JOIN owner_waits ON owner_waits.card_id = cards.card_id\''
+    const readOfATableOfTheBus = 'export const sql = \'SELECT id FROM events\''
+    const modules = JSON.parse(readFileSync(path.join(REPO_ROOT, MODULE_FILES), 'utf8')) as { pr: string[], card: string[] }
+    const coreFiles = [...modules.pr, ...modules.card].filter(file => file.startsWith(CORE))
+    const sites = sitesPerFile(REPO_ROOT)
+
+    expect(coreFiles).toEqual(expect.arrayContaining([PR_READINGS, CARD_READS]))
+    expect(coreFiles.filter(file => sites[file] !== undefined)).toEqual([])
+    expect(sitesPerFile(treeWith({ [PR_READINGS]: readsOfThePrTables, [CARD_READS]: readsOfTheCardTables }))).toEqual({})
+    expect(sitesPerFile(treeWith({ [PR_READINGS]: readsOfTheCardTables, [CARD_READS]: readsOfThePrTables }))).toEqual({ [PR_READINGS]: 1, [CARD_READS]: 1 })
+    expect(sitesPerFile(treeWith({ [PR_READINGS]: readOfATableOfTheBus, [CARD_READS]: readOfATableOfTheBus }))).toEqual({ [PR_READINGS]: 1, [CARD_READS]: 1 })
+  })
+
   it('no read of the bus is left outside its owner and the row is 0', { timeout: SCAN_TIMEOUT }, () => {
     expect(sitesPerFile(REPO_ROOT)).toEqual({})
     expect(readRatchet(REPO_ROOT)[KEY]).toBe(FLOOR)
