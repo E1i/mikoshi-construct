@@ -75,22 +75,6 @@ function picked<T extends EventType, K extends PayloadKey<T>>(payload: Record<st
   return Object.fromEntries(fields.filter(field => Object.hasOwn(payload, field)).map(field => [field, payload[field]])) as SliceFields<T, K>
 }
 
-export interface StopsWithTheirPr {
-  stopsWithTheirCard: string
-  prJoin: string
-  prNoneOrOpen: string
-}
-
-export function latestQuestionStops({ stopsWithTheirCard, prJoin, prNoneOrOpen }: StopsWithTheirPr, columns: string, condition: string): string {
-  return `
-  SELECT ${columns} FROM ${stopsWithTheirCard}
-  ${prJoin}
-  WHERE ${prNoneOrOpen}
-    AND ${condition}
-  ORDER BY stop.card_id
-`
-}
-
 export class BusRead {
   constructor(private readonly db: DatabaseSync, private readonly filter: SliceWhere = {}) {}
 

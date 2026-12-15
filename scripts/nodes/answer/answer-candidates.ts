@@ -2,12 +2,11 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { NobodyHoldsBus } from '../../core/cards-nobody-holds.js'
 import type { BoundDecision } from '../../core/identifiers.js'
 import type { Candidate, CandidateRules, QuestionAnswered, QueuedTask, QueueSource } from '../../core/queue.js'
-import { latestQuestionStops } from '../../core/bus-read/index.js'
 import { aDowngradeWaitOpenOn, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-reads.js'
 import { eventsWhere, latestEventIdWhere } from '../../core/events-query.js'
 import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
 import { A_RERUN_DUE } from '../../core/observations.js'
-import { noneOrOpenPrOf, openPrsWhere } from '../../core/pr-readings.js'
+import { latestQuestionStops, openPrsWhere } from '../../core/pr-readings.js'
 import { A_LAUNCH_STOP_WITH_NO_PULL_REQUEST, anOpenQuestion, answerCardBodyOf, candidateRows, cardBodyShaOf, everyRow, HELD_BY_A_DEPENDENCY, keyOf, latestTurnOf, LEASED, MERGE_REFUSED, openCandidates, THE_WINDOW_AMENDS_THE_CARD_FIRST } from '../../core/queue.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
@@ -57,9 +56,8 @@ function anOpenQuestionStandsLast(answered: QuestionAnswered): string {
 }
 
 function questionCandidates(notAWindowCard: (card: string) => string): string {
-  const { join, noneOrOpen } = noneOrOpenPrOf('coalesce(stop.pr, cards.pr)')
   return latestQuestionStops(
-    { stopsWithTheirCard: latestQuestionStopsWithTheirCard(latestTurnOf, eventsWhere), prJoin: join, prNoneOrOpen: noneOrOpen },
+    latestQuestionStopsWithTheirCard(latestTurnOf, eventsWhere),
     `stop.card_id, coalesce(stop.pr, cards.pr) AS pr, coalesce(prs.head, stop.head) AS head, stop.id AS stop, ${cardBodyShaOf('stop.card_id')} AS card_body`,
     `NOT ${THE_WINDOW_AMENDS_THE_CARD_FIRST} AND NOT ${A_LAUNCH_STOP_WITH_NO_PULL_REQUEST} AND ${notAWindowCard('stop.card_id')} AND NOT ${downgradeWaitOpenOn('stop.card_id')}
     AND (prs.pr IS NULL OR NOT ${HELD_BY_A_DEPENDENCY})`,

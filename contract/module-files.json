@@ -312,7 +312,7 @@
     "contract/factory/modules.parts~u.jsonl",
     "contract/factory/modules.parts~w.jsonl",
     "contract/factory/nodes.json",
-    "contract/factory/overlaps.jsonl",
+    "contract/factory/overlaps.json",
     "contract/factory/ports.boundary~a.jsonl",
     "contract/factory/ports.boundary~ca.jsonl",
     "contract/factory/ports.boundary~cl.jsonl",

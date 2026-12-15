@@ -171,24 +171,32 @@ describe('the seal of the bus read', () => {
 
   it('the queue reads only through bus-read', { timeout: SCAN_TIMEOUT }, () => {
     const QUEUE = 'scripts/core/queue.ts'
+    const ANSWER_CANDIDATES = 'scripts/nodes/answer/answer-candidates.ts'
+    const PR_READINGS = 'scripts/core/pr-readings.ts'
+    const SITES_LEFT_TO_THE_ANSWER_READ = 1
     const readsOfTheBusOwnTables = 'export const sql = \'SELECT tasks.task_key FROM tasks JOIN events ON events.card_id = tasks.card_id\''
     const readOfAForeignTable = 'export const sql = \'SELECT tasks.task_key FROM tasks JOIN plans ON plans.card = tasks.card_id\''
-    const sites = sitesPerFile(REPO_ROOT)
+    const fragmentOfAJoin = `export const joinOf = (prOf: string) => \`LEFT JOIN prs ON prs.pr = ${interpolated('prOf')}\``
+    const joinOntoASourceFromTheCaller = `export const sqlOf = (stops: string) => \`SELECT stop.card_id FROM ${interpolated('stops')} LEFT JOIN prs ON prs.pr = stop.pr\``
+    const { [PR_READINGS]: answerRead = 0, ...elsewhere } = sitesPerFile(REPO_ROOT)
 
-    expect(sites[QUEUE]).toBeUndefined()
-    expect(sites).toEqual({})
-    expect(readRatchet(REPO_ROOT)[KEY]).toBe(0)
+    expect(elsewhere).toEqual({})
+    expect(answerRead).toBeLessThanOrEqual(SITES_LEFT_TO_THE_ANSWER_READ)
+    expect(readRatchet(REPO_ROOT)[KEY]).toBe(answerRead)
     expect(sitesPerFile(treeWith({ [QUEUE]: readsOfTheBusOwnTables }))).toEqual({})
     expect(sitesPerFile(treeWith({ [QUEUE]: readOfAForeignTable }))).toEqual({ [QUEUE]: 1 })
+    expect(sitesPerFile(treeWith({ [QUEUE]: fragmentOfAJoin, [ANSWER_CANDIDATES]: fragmentOfAJoin, [PORT]: fragmentOfAJoin }))).toEqual({ [QUEUE]: 1, [ANSWER_CANDIDATES]: 1 })
+    expect(sitesPerFile(treeWith({ [PR_READINGS]: joinOntoASourceFromTheCaller }))).toEqual({ [PR_READINGS]: 1 })
   })
 
-  it('the bus-read concept in the ratchet holds its floor', { timeout: SCAN_TIMEOUT }, () => {
+  it('the bus-read concept in the ratchet only falls', { timeout: SCAN_TIMEOUT }, () => {
     const recorded = readRatchet(REPO_ROOT)
     const now = overlapNumbers({ 'bus-read': sitesPerFile(REPO_ROOT) })
     const held = recorded[KEY]
 
-    expect(held).toBe(0)
+    expect(held).toBeGreaterThan(0)
     expect(now[KEY]).toBe(held)
     expect(ratchetBreaks({ [KEY]: held! }, { [KEY]: held! + 1 })).toEqual([expect.stringContaining(`${KEY} grew from ${held} to ${held! + 1}`)])
+    expect(ratchetBreaks({ [KEY]: held! }, { [KEY]: held! - 1 })).toEqual([expect.stringContaining(`${KEY} went down from ${held}`)])
   })
 })
