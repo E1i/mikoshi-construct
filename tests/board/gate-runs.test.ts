@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { modeOfArgs } from '../../scripts/ci/gate-runs.js'
 import { ciArgs, recordGateRun } from '../../scripts/ci/prepush.js'
+import { BUS_CONTRACT } from '../../scripts/core/bus-adapter.js'
 import { openBus } from '../../scripts/core/db.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { compareGateRuns, gateRunsLines, SMALL_SAMPLE } from '../../src/commands/board/gate-runs.js'
@@ -43,7 +44,7 @@ function run(source: GateRun['source'], args: readonly string[], seconds: number
 }
 
 function record(file: string, runs: readonly GateRun[]): void {
-  runs.forEach((each, index) => recordGateRun(each, at(runs.length - index), file))
+  runs.forEach((each, index) => recordGateRun(each, at(runs.length - index), BUS_CONTRACT, file))
 }
 
 function gateRunsAt(file: string, now: Date) {

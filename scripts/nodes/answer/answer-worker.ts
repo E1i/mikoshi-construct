@@ -18,6 +18,8 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
+import { busCheckCatalog } from '../../ci/card-runs.js'
+import { greenGateOfCard } from '../../ci/prepush.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { defaultBusDir } from '../../core/bus-path.js'
 import { busCardReads } from '../../core/bus-readings.js'
@@ -269,7 +271,12 @@ async function main(): Promise<number> {
   const cwds = clientCwdsOf(client.processes)
   return runAnswerWorker(process.argv.slice(2), {
     busPath,
-    answerer: claudeAnswerer(ANSWERS_DIR, { ...tools, cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody) }),
+    answerer: claudeAnswerer(ANSWERS_DIR, {
+      ...tools,
+      cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody),
+      greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, BUS_CONTRACT, busPath),
+      catalog: () => busCheckCatalog(BUS_CONTRACT, busPath),
+    }),
     pushPolicy: tools.pushPolicy,
     liveSession: card => liveSessionIn(card, cwds),
     ownerMerges: () => readFileSync(path.join(cwd, OWNER_MERGES), 'utf8'),

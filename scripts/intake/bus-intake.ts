@@ -81,7 +81,7 @@ export function busCardAdmissions(db: DatabaseSync): CardAdmissionsPort {
     if (admission === undefined)
       return null
     const text = admittedBodyText(BUS_CONTRACT, db, cardId)
-    return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(db, cardId))
+    return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(query => BUS_CONTRACT.events(db, query), cardId))
   }
 }
 

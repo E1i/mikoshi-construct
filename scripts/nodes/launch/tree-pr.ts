@@ -14,7 +14,7 @@ import { importersOf, TestCoverage } from '../../../src/card/covering-tests.js'
 import { CARD_PATH_REASON, COVERING_REASON, layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { admittedReachOf, COMPANION_TABLE, FOLLOWING_REASON, PACKAGE_MANIFEST, publishedRootsOf } from '../../../src/commands/intake/check.js'
 import { readShiftGate } from '../../../src/manifest.js'
-import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
+import { cardReadingOf } from '../../ci/card-runs.js'
 import { parseCompositionModel } from '../../composition/model.js'
 import { commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, pathCovers, pathsRebuiltBy, twinOf } from '../../core/generated-files.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
@@ -111,7 +111,7 @@ export interface TreeCard {
   cardBody?: string
 }
 
-export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog = busCheckCatalog()): TreeCard {
+export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog): TreeCard {
   const { runs, fullReading } = cardReadingOf(task.touches, runsOf(task.body), layerMasksOf(task.body), catalog)
   return {
     branch: task.branch,
@@ -316,7 +316,7 @@ function admittedMasksOf(cardBody: string | null, reach: AdmittedReach): string[
   return reach.touches.length === 0 && reach.runs.length === 0 ? [] : layerMasksOf(cardBody ?? '')
 }
 
-export function answerFollowed(git: TreePrPorts['git'], worktree: string, outside: readonly string[], cardId: number, cardBody: string | null, coverage: TestCoverage, catalog: BusCatalog = busCheckCatalog(), run: TreeRun = pnpmRerun, allowances: readonly string[] = []): TouchesFollowed {
+export function answerFollowed(git: TreePrPorts['git'], worktree: string, outside: readonly string[], cardId: number, cardBody: string | null, coverage: TestCoverage, catalog: BusCatalog, run: TreeRun = pnpmRerun, allowances: readonly string[] = []): TouchesFollowed {
   const reach = admittedReachOf(cardId, cardBody)
   const { runs } = cardReadingOf(reach.touches, reach.runs, admittedMasksOf(cardBody, reach), catalog)
   const unrun = outside.filter(file => !runsCover(file, runs))

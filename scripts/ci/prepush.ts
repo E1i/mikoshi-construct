@@ -2,7 +2,7 @@ import type { SpawnSyncReturns } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
 import type { MatrixMutation, RunTest } from '../cli/check-matrix.js'
 import type { LayerMap } from '../core/layer-map.js'
-import type { BranchCardRuns, BranchTests, CardLayers } from './card-runs.js'
+import type { BranchCardRuns, BranchTests, BusReader, BusWriter, CardLayers, QualityBus } from './card-runs.js'
 import type { MutationGate, MutationRunner, MutationsOfChange } from './gate-mutations.js'
 import type { GateMode, GateRun } from './gate-runs.js'
 import type { BaseText, Graph, LayeredRun, Run } from './layers.js'
@@ -19,13 +19,11 @@ import { readBodyCard } from '../../src/card/grammar.js'
 import { testFoldersOfLayers } from '../cli/check-catalog.js'
 import { busMatrix, holdSignalsUntilRestored, MutationGuard, runMatrix, vitestRun } from '../cli/check-matrix.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../core/built-entry.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { cardBodyText } from '../core/card-bodies.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
-import { events } from '../core/events-query.js'
 import { GATE_RUN } from '../core/events.js'
 import { readLayerMap } from '../core/layer-map.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { openDatabase } from '../core/sqlite.js'
 import { withinTouches } from '../policy/touch-scope.js'
 import { GhCiRuns } from '../ports/ci-reading.js'
 import { processGit } from '../ports/git.js'
@@ -74,12 +72,12 @@ function sizeOfCardIn(db: DatabaseSync, card: number): string | undefined {
   return parsed?.kind === 'card' ? parsed.card.size : undefined
 }
 
-export function cardSizeOf(card: number, busPath: string = defaultBusPath()): string | undefined {
+export function cardSizeOf(card: number, bus: BusReader, busPath: string = defaultBusPath()): string | undefined {
   if (!existsSync(busPath))
     return undefined
   let db: DatabaseSync | undefined
   try {
-    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    db = bus.openReadOnly(busPath)
     return sizeOfCardIn(db, card)
   }
   catch {
@@ -90,11 +88,11 @@ export function cardSizeOf(card: number, busPath: string = defaultBusPath()): st
   }
 }
 
-export function cardOfBranch(read: Git, graph: Graph, busPath: string = defaultBusPath()): BranchCard | null {
-  const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), busPath, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
+export function cardOfBranch(read: Git, graph: Graph, bus: BusReader, busPath: string = defaultBusPath()): BranchCard | null {
+  const found = branchCardRuns(read(['rev-parse', '--abbrev-ref', 'HEAD']).trim(), bus, busPath, testsOfBranch(graph, testFoldersOfLayers(readLayerMap())))
   if (found.kind === 'unreadable')
     console.log(`prepush: the card of the branch could not be read, the selection stays the changed paths': ${found.why}`)
-  return found.kind === 'card' ? { ...found, size: cardSizeOf(found.card, busPath) } : null
+  return found.kind === 'card' ? { ...found, size: cardSizeOf(found.card, bus, busPath) } : null
 }
 
 export function ciArgs(run: Run): string[] {
@@ -402,19 +400,19 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function drainGateRuns(spool: string, busPath?: string): number {
+export function drainGateRuns(spool: string, bus: BusWriter, busPath?: string): number {
   const waiting = spooledGateRuns(spool)
   for (const event of waiting)
-    appendBusEvent(event, busPath)
+    appendBusEvent(event, bus, busPath)
   dropSpool(spool)
   return waiting.length
 }
 
-function drainedNote(spool: string | null, busPath: string | undefined): string {
+function drainedNote(spool: string | null, bus: BusWriter, busPath: string | undefined): string {
   if (spool === null)
     return ''
   try {
-    const drained = drainGateRuns(spool, busPath)
+    const drained = drainGateRuns(spool, bus, busPath)
     return drained === 0 ? '' : `; ${drained} earlier run${drained === 1 ? '' : 's'} kept in ${GATE_RUN_SPOOL} recorded with it`
   }
   catch (error) {
@@ -422,11 +420,11 @@ function drainedNote(spool: string | null, busPath: string | undefined): string 
   }
 }
 
-export function recordGateRun(run: GateRun, ts: string, busPath?: string, spool: string | null = null): string {
+export function recordGateRun(run: GateRun, ts: string, bus: BusWriter, busPath?: string, spool: string | null = null): string {
   const event = gateRunEvent(run, ts)
   try {
-    appendBusEvent(event, busPath)
-    return `prepush: ${GATE_RUN} recorded on the bus — ${run.source}, ${run.mode}, ${run.seconds} s${drainedNote(spool, busPath)}`
+    appendBusEvent(event, bus, busPath)
+    return `prepush: ${GATE_RUN} recorded on the bus — ${run.source}, ${run.mode}, ${run.seconds} s${drainedNote(spool, bus, busPath)}`
   }
   catch (error) {
     if (error instanceof NoBusFile)
@@ -439,37 +437,37 @@ export function recordGateRun(run: GateRun, ts: string, busPath?: string, spool:
   }
 }
 
-export function busGateRunPayloads(cardId: number | null, busPath: string = defaultBusPath()): unknown[] {
+export function busGateRunPayloads(cardId: number | null, bus: Pick<QualityBus, 'openReadOnly' | 'events'>, busPath: string = defaultBusPath()): unknown[] {
   if (cardId === null || !existsSync(busPath))
     return []
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+  const db = bus.openReadOnly(busPath)
   try {
-    return events(db, { card: cardId, types: [GATE_RUN] }).map(row => row.data)
+    return bus.events(db, { card: cardId, types: [GATE_RUN] }).map(row => row.data)
   }
   finally {
     db.close()
   }
 }
 
-function drainedBeforeReading(worktree: string, busPath: string | undefined): void {
+function drainedBeforeReading(worktree: string, bus: BusWriter, busPath: string | undefined): void {
   try {
-    drainGateRuns(path.join(worktree, GATE_RUN_SPOOL), busPath)
+    drainGateRuns(path.join(worktree, GATE_RUN_SPOOL), bus, busPath)
   }
   catch {}
 }
 
-export function greenGateOfCard(worktree: string, cardId: number | null, busPath?: string): string | null {
-  drainedBeforeReading(worktree, busPath)
-  return greenGateOn(worktree, () => busGateRunPayloads(cardId, busPath))
+export function greenGateOfCard(worktree: string, cardId: number | null, bus: QualityBus, busPath?: string): string | null {
+  drainedBeforeReading(worktree, bus, busPath)
+  return greenGateOn(worktree, () => busGateRunPayloads(cardId, bus, busPath))
 }
 
 export function recordedGreenLine(tree: string): string {
   return `prepush: green — a green gate is already recorded on this tree (${tree}); the gate does not run again on the same tree, and the push may go.`
 }
 
-export function sessionRecord(log: (line: string) => void, root: string = REPO_ROOT, busPath?: string): (run: GateRun) => void {
+export function sessionRecord(log: (line: string) => void, root: string, bus: BusWriter, busPath?: string): (run: GateRun) => void {
   const spool = path.join(root, GATE_RUN_SPOOL)
-  return run => log(recordGateRun(run, new Date().toISOString(), busPath, spool))
+  return run => log(recordGateRun(run, new Date().toISOString(), bus, busPath, spool))
 }
 
 export interface PrepushParts {
@@ -484,6 +482,7 @@ export interface PrepushParts {
   suite: Omit<Suite, 'log' | 'record'>
   log: (line: string) => void
   root: string
+  bus: BusWriter
   busPath?: string
   map?: LayerMap
   mutations?: MutationsOfChange
@@ -503,11 +502,11 @@ export function guardedRunner(root: string, runTest: RunTest = vitestRun, guard:
   }
 }
 
-export async function processMutationGate(changed: readonly string[], graph: Graph, witnesses: readonly string[], seconds: number | null, testText: (test: string) => string, root: string): Promise<MutationGate> {
+export async function processMutationGate(changed: readonly string[], graph: Graph, witnesses: readonly string[], seconds: number | null, testText: (test: string) => string, root: string, bus: BusReader): Promise<MutationGate> {
   const guard = new MutationGuard()
   holdSignalsUntilRestored(guard)
   const budget = seconds === null ? {} : { budget: { seconds, weights: readTestWeights(root) } }
-  return mutationGate({ matrix: () => busMatrix(changed, graph, testText), run: guardedRunner(root, vitestRun, guard), witnesses, changed, root, ...budget })
+  return mutationGate({ matrix: () => busMatrix(changed, graph, testText, bus), run: guardedRunner(root, vitestRun, guard), witnesses, changed, root, ...budget })
 }
 
 export async function prepush(parts: PrepushParts): Promise<number> {
@@ -548,7 +547,7 @@ export async function prepush(parts: PrepushParts): Promise<number> {
     parts.log(recordedGreenLine(tree))
     return 0
   }
-  const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.busPath), tree)
+  const record = gateRecorder(round, head, card, sessionRecord(parts.log, parts.root, parts.bus, parts.busPath), tree)
   const ran: GateOutcome[] = []
   const tested = await testStep(selection, { ...parts.suite, log: parts.log, record: outcome => ran.push(outcome) })
   const code = tested === 0 ? await mutationStep(selection.changed, graph, card, parts, selection.skipped?.budget) : tested
@@ -574,25 +573,26 @@ function recordedGreenOn(parts: Pick<PrepushParts, 'recordedGreen'>, tree: strin
   }
 }
 
-export function recordedGreenOfTree(busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
-  return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, busPath), tree)
+export function recordedGreenOfTree(bus: Pick<QualityBus, 'openReadOnly' | 'events'>, busPath?: string): NonNullable<PrepushParts['recordedGreen']> {
+  return (tree, card) => greenOnTree(busGateRunPayloads(card?.card ?? null, bus, busPath), tree)
 }
 
-export function processParts(queue: Queue): PrepushParts {
+export function processParts(queue: Queue, bus: QualityBus): PrepushParts {
   return {
     argv: process.argv.slice(2),
     git,
     ci: new GhCiRuns(),
     cruise,
-    card: cardOfBranch,
+    card: (read, graph) => cardOfBranch(read, graph, bus),
     testText: readTest,
     exists: existsSync,
     lint: eslint,
     suite: { vitest: args => runVitest(args), liveness: sandboxLiveness, queue },
     log: line => console.log(line),
     root: REPO_ROOT,
-    mutations: (changed, graph, witnesses, seconds) => processMutationGate(changed, graph, witnesses, seconds, readTest, REPO_ROOT),
+    bus,
+    mutations: (changed, graph, witnesses, seconds) => processMutationGate(changed, graph, witnesses, seconds, readTest, REPO_ROOT, bus),
     tree: () => workingTreeHash(REPO_ROOT),
-    recordedGreen: recordedGreenOfTree(),
+    recordedGreen: recordedGreenOfTree(bus),
   }
 }

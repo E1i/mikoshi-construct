@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionCardRunsOf } from '../../ci/card-runs.js'
 import { modeOfArgs, sourceOf, touchesModuleFiles } from '../../ci/gate-runs.js'
 import { gateRecorder, recordGateRun, sessionSelection, testStep } from '../../ci/prepush.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { openBus } from '../../core/db.js'
 import { GATE_RUN } from '../../core/events.js'
 import { GENERATED_FILES } from '../../core/generated-files.js'
@@ -80,8 +81,8 @@ describe('every session gate and prepush run leaves one gate.run event', () => {
     expect(gateRuns[0]!.mode).toBe('layered')
     expect(prepushRuns).toEqual([{ ...gateRuns[0]!, source: 'prepush', mode: modeOfArgs(prepushArgs), seconds: expect.any(Number) }])
 
-    recordGateRun(gateRuns[0]!, AT, busPath)
-    recordGateRun(prepushRuns[0]!, LATER, busPath)
+    recordGateRun(gateRuns[0]!, AT, BUS_CONTRACT, busPath)
+    recordGateRun(prepushRuns[0]!, LATER, BUS_CONTRACT, busPath)
     const events = eventsOf(busPath)
     expect(events.map(event => [event.payload.source, event.payload.mode, event.payload.round, event.payload.moduleFiles, event.card_id, event.head])).toEqual([
       ['gate', 'layered', ROUND, true, CARD, ROUND],
@@ -104,7 +105,7 @@ describe('every session gate and prepush run leaves one gate.run event', () => {
     const root = dir()
     const busPath = path.join(root, 'absent', 'bus.db')
     const run: GateRun = { source: 'prepush', mode: 'layered', reason: 'the layers the change reaches', seconds: 3, round: ROUND, card: null, moduleFiles: false, tests: 0 }
-    const line = recordGateRun(run, AT, busPath)
+    const line = recordGateRun(run, AT, BUS_CONTRACT, busPath)
     expect(line).toContain(`${GATE_RUN} not recorded, no bus is reachable from here`)
     expect(JSON.parse(line.slice(line.indexOf('{')))).toMatchObject({ source: 'prepush', mode: 'layered', round: ROUND })
     expect(existsSync(busPath)).toBe(false)
