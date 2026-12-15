@@ -2524,6 +2524,27 @@ the same command is `pnpm factory:start`, and it starts each process as `pnpm --
 
 To remove the agent: `launchctl bootout gui/$(id -u)/<label>` and delete its file.
 
+### The GitHub account
+
+By default the factory writes to GitHub under the active `gh` account, and follows `gh auth switch`.
+Choose an account to keep it on one, whichever is active:
+
+```bash
+construct-factory --gh-account <login>
+construct-factory --gh-account none
+```
+
+The choice is recorded as `CONSTRUCT_GH_ACCOUNT` in the keep-alive agent of the repository you run it
+in, and the agent is reloaded, so a running factory restarts on it; a factory that was not started
+stays stopped. In the checkout of mikoshi-construct the agent is the one its owner installs: install it
+before choosing an account, and `pnpm bus:agent --apply` keeps the choice. `none` clears it. An account
+an earlier version recorded by itself counts as chosen until you clear it. Where no launchd exists
+nothing is recorded: start the factory with `CONSTRUCT_GH_ACCOUNT` in its environment.
+
+Every `gh` call of the factory then carries the token `gh` holds for that account. When it holds none,
+the call fails with `gh holds no token of <login>; gh auth login as <login>` and is not made under
+another account. A write GitHub answers with 404 names the account it ran under and this flag.
+
 ### Modes
 
 The factory runs in one of two modes, and the same command switches between them by writing
@@ -2557,8 +2578,8 @@ A worker's queue goes live the same way: `--live <worker>` needs an unused owner
 `allow-live <worker>` from `construct say`, and `--shadow <worker>` returns it to shadow without one.
 
 Exit `0` when the factory was started or was already running and the keep-alive is in place or does
-not apply, or when the mode or queue was switched; `1` when a process did not start, `launchctl`
-refused the agent, a switch found no unused owner word, or `bus/workers.json` could not be read or
+not apply, or when the mode or queue was switched or the GitHub account recorded; `1` when a process
+did not start, `launchctl` refused the agent, there was no keep-alive to record the account in, a switch found no unused owner word, or `bus/workers.json` could not be read or
 written, naming which; `2` when an argument is not
 one of the forms above.
 

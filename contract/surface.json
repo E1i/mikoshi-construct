@@ -2355,6 +2355,7 @@
         2
       ],
       "flags": [
+        "gh-account",
         "hold",
         "hours",
         "live",

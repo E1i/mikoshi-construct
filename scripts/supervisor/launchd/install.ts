@@ -10,7 +10,7 @@ import { parseArgs } from 'node:util'
 import { busDirOf, OWNER_AGENT } from '../../core/bus-path.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { printBg } from '../bg.js'
-import { factoryBusOf, LAUNCH_AGENTS, startedMarkOf } from '../start.js'
+import { accountInPlist, factoryBusOf, LAUNCH_AGENTS, startedMarkOf, withAccountInPlist } from '../start.js'
 
 export const AGENT_COMMAND_PREFIX = '[bus:agent] '
 export const FACTORY_DIR_FLAG = 'factory-dir'
@@ -110,8 +110,9 @@ export function runAgentCommand(command: AgentCommand, parts: AgentParts): BgRes
   const refusals = refusalsOf(command)
   if (refusals.length > 0)
     return refused(refusals)
-  const rendered = renderAgent(parts.template, { ...command, startedMark: parts.startedMarkOf(command.factoryDir) })
   const installed = path.join(parts.home, LAUNCH_AGENTS, `${OWNER_AGENT}.plist`)
+  const chosenAccount = existsSync(installed) ? accountInPlist(readFileSync(installed, 'utf8')) : null
+  const rendered = withAccountInPlist(renderAgent(parts.template, { ...command, startedMark: parts.startedMarkOf(command.factoryDir) }), chosenAccount)
   const diff = parts.diff(installed, rendered)
   if (diff.status > DIFF_FOUND_CHANGES)
     return refused([`diff could not compare ${installed} (exit ${diff.status}): ${diff.stderr.trim()}`])

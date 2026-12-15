@@ -1,0 +1,293 @@
+import type { GhSpawned } from '../../ports/gh.js'
+import type { KeepAliveParts, LaunchctlRun } from '../../supervisor/start.js'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { agentLabel, GH_ACCOUNT_VARIABLE, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE } from '../../core/bus-path.js'
+import { accountToken, GhBudgetWindow, InMemoryGh, writesToGitHub } from '../../ports/gh.js'
+import { ghStatusPublisher, REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
+import { ghApi, ghApiPost } from '../../ports/github.js'
+import { BUS_FLAG, stampedOtherwise } from '../../supervisor/bg.js'
+import { renderAgent } from '../../supervisor/launchd/install.js'
+import { accountChoiceOf, accountInPlist, chooseAccount, installKeepAlive, NO_ACCOUNT, runStart, USAGE, withAccountInPlist } from '../../supervisor/start.js'
+
+const CHECKOUT = path.resolve(import.meta.dirname, '../../..')
+const INSTALLED = '/installed/package'
+const UID = 501
+const DOMAIN = `gui/${UID}`
+const CHOSEN = 'octo-owner'
+const ACTIVE = 'work-account'
+const STATUS = { commit: 'abc1234', state: 'success', context: REVIEW_STATUS_CONTEXT, description: 'review verdict pass' } as const
+const NOT_FOUND: GhSpawned = { status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)' }
+const NO_TOKEN: GhSpawned = { status: 1, stdout: '', stderr: 'no oauth token found' }
+const POINTS_TO_THE_FLAG = 'construct-factory --gh-account <login>'
+
+let root: string
+let home: string
+let attached: string
+let launchctl: string[][]
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), 'gh-account-'))
+  home = path.join(root, 'home')
+  attached = path.join(root, 'shop')
+  mkdirSync(attached)
+  mkdirSync(path.join(home, LAUNCH_AGENTS), { recursive: true })
+  launchctl = []
+})
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true })
+})
+
+function partsOf(overrides: Partial<KeepAliveParts> = {}): KeepAliveParts {
+  const busDir = path.join(home, '.construct', 'bus')
+  return {
+    platform: 'darwin',
+    home,
+    uid: UID,
+    path: '/usr/bin:/bin',
+    busDb: path.join(home, '.construct', 'bus.db'),
+    busDir,
+    env: {},
+    launchctl: (args): LaunchctlRun => {
+      launchctl.push(args)
+      return { status: 0, stderr: '' }
+    },
+    ...overrides,
+  }
+}
+
+const ownerPlist = (): string => path.join(home, LAUNCH_AGENTS, `${OWNER_AGENT}.plist`)
+const attachedPlist = (): string => path.join(home, LAUNCH_AGENTS, `${agentLabel(attached)}.plist`)
+
+function installOwnerAgent(): string {
+  const text = renderAgent(readFileSync(path.join(CHECKOUT, OWNER_AGENT_FILE), 'utf8'), { factoryDir: CHECKOUT, tokenSource: 'gh auth token', startedMark: '/mark' })
+  writeFileSync(ownerPlist(), text)
+  return text
+}
+
+async function environmentOfTheStart(repository: string, env: NodeJS.ProcessEnv = {}): Promise<{ env: NodeJS.ProcessEnv, printed: string }> {
+  const seen: NodeJS.ProcessEnv[] = []
+  const result = await runStart(repository, INSTALLED, partsOf({ env }), async () => {
+    seen.push({ ...env })
+    return { stdout: [], stderr: [], exitCode: 0 }
+  })
+  return { env: seen[0]!, printed: result.stdout.join('\n') }
+}
+
+function ghHolding(...accounts: string[]): InMemoryGh {
+  return new InMemoryGh((args) => {
+    if (args[0] !== 'auth')
+      return '{}'
+    return accounts.includes(args[3]!) ? `token-of-${args[3]}\n` : NO_TOKEN
+  })
+}
+
+describe('the account the owner chose for the factory', () => {
+  it('in the owner checkout a status is written with the token of the account chosen by the flag while another account is active', async () => {
+    installOwnerAgent()
+    const chosen = chooseAccount(CHECKOUT, null, CHOSEN, partsOf())
+    expect(chosen.exitCode, chosen.stderr.join('\n')).toBe(0)
+    expect(launchctl).toEqual([['bootout', `${DOMAIN}/${OWNER_AGENT}`], ['bootstrap', DOMAIN, ownerPlist()]])
+
+    const { env, printed } = await environmentOfTheStart(CHECKOUT, { GH_TOKEN: `token-of-${ACTIVE}` })
+    const gh = ghHolding(CHOSEN, ACTIVE)
+    ghStatusPublisher(CHECKOUT, gh.port({ environment: env }))(STATUS)
+
+    const post = gh.calls.find(call => call.args.includes('POST'))!
+    expect(post.options.env?.GH_TOKEN).toBe(`token-of-${CHOSEN}`)
+    expect(printed).toContain(`under the chosen gh account ${CHOSEN}`)
+  })
+
+  it('without the flag an attached repository records no account and writes under the active one', async () => {
+    mkdirSync(path.join(attached, '.git'))
+    writeFileSync(path.join(attached, '.git', 'config'), '[remote "origin"]\n\turl = git@github.com:acme/shop.git\n')
+    const { env, printed } = await environmentOfTheStart(attached)
+    const gh = ghHolding(ACTIVE)
+    ghStatusPublisher(attached, gh.port({ environment: env }))(STATUS)
+
+    expect(readFileSync(attachedPlist(), 'utf8')).not.toContain(GH_ACCOUNT_VARIABLE)
+    expect(env[GH_ACCOUNT_VARIABLE]).toBeUndefined()
+    expect(gh.calls.map(call => call.options.env)).toEqual([undefined])
+    expect(printed).toContain('under the active gh account')
+    expect(printed).toContain(POINTS_TO_THE_FLAG)
+  })
+
+  it('a chosen account gh holds no token of fails with a line that names the account', () => {
+    const gh = ghHolding(ACTIVE)
+    const port = gh.port({ environment: { [GH_ACCOUNT_VARIABLE]: CHOSEN } })
+    const line = `gh holds no token of ${CHOSEN}; gh auth login as ${CHOSEN}`
+
+    expect(() => ghStatusPublisher(CHECKOUT, port)(STATUS)).toThrow(line)
+    expect(ghApiPost('.', port)('repos/o/r/statuses/abc', {}).body).toEqual({ message: `gh api repos/o/r/statuses/abc: ${line}` })
+    expect(gh.calls.every(call => call.args[0] === 'auth')).toBe(true)
+  })
+
+  it('a gh that did not run is not reported as a missing token', () => {
+    const failed = accountToken(CHOSEN, { spawn: () => ({ status: null, stdout: '', stderr: '', error: new Error('spawnSync gh ENOENT') }) })
+    expect(failed).toMatchObject({ kind: 'failed', reason: `gh could not be asked for the token of ${CHOSEN}: spawnSync gh ENOENT` })
+  })
+})
+
+describe('a write GitHub answers with 404', () => {
+  const refusing = (login: GhSpawned | string): InMemoryGh => new InMemoryGh((args) => {
+    if (args[0] === 'auth')
+      return `token-of-${args[3]}`
+    return args[1] === 'user' ? login : NOT_FOUND
+  })
+
+  it('names the account the call ran under and points to the flag', () => {
+    const active = refusing(`${ACTIVE}\n`).port().call(['api', '--method', 'POST', 'repos/o/r/statuses/abc'])
+    expect(active).toMatchObject({ kind: 'failed', stderr: NOT_FOUND.stderr, reason: expect.stringContaining(`HTTP 404); the call ran under the active gh account ${ACTIVE}; ${POINTS_TO_THE_FLAG}`) })
+
+    const chosen = refusing(`${ACTIVE}\n`).port({ environment: { [GH_ACCOUNT_VARIABLE]: CHOSEN } }).call(['pr', 'create'])
+    expect(chosen).toMatchObject({ kind: 'failed', reason: expect.stringContaining(`the call ran under the chosen gh account ${CHOSEN}; ${POINTS_TO_THE_FLAG}`) })
+  })
+
+  it('reads the active account with the token and directory of the call it explains', () => {
+    const gh = refusing(ACTIVE)
+    gh.port({ timeoutSeconds: 3 }).call(['pr', 'create'], { cwd: '/repo', env: { GH_TOKEN: 'handed' }, input: 'body' })
+    expect(gh.calls[1]).toEqual({ args: ['api', 'user', '--jq', '.login'], options: { cwd: '/repo', env: { GH_TOKEN: 'handed' }, timeoutMs: 3000 } })
+  })
+
+  it('names the active account without a login when gh does not say it or the budget is spent', () => {
+    const unnamed = 'the call ran under the active gh account; '
+    const unreadable: (GhSpawned | string)[] = ['{}', { status: 1, stdout: ACTIVE, stderr: '' }, { status: 0, stdout: ACTIVE, stderr: '', error: new Error('late') }]
+    for (const answer of unreadable)
+      expect(refusing(answer).port().call(['pr', 'create'])).toMatchObject({ reason: expect.stringContaining(unnamed) })
+    const gh = refusing(ACTIVE)
+    expect(gh.port({ budget: new GhBudgetWindow({ calls: 1, windowMs: 1000 }, () => 0) }).call(['pr', 'create'])).toMatchObject({ reason: expect.stringContaining(unnamed) })
+    expect(gh.calls).toHaveLength(1)
+  })
+
+  it('leaves a read, and a write refused for another reason, as they came', () => {
+    const read = refusing(ACTIVE)
+    expect(read.port().call(['pr', 'view', '9'])).toMatchObject({ reason: 'gh pr view 9: gh: Not Found (HTTP 404)' })
+    expect(read.calls).toHaveLength(1)
+    const invalid = new InMemoryGh(() => ({ status: 1, stdout: '', stderr: 'HTTP 422' }))
+    expect(invalid.port().call(['pr', 'create'])).toMatchObject({ reason: 'gh pr create: HTTP 422' })
+    expect(invalid.calls).toHaveLength(1)
+  })
+
+  it('carries the account in the message of the response the nodes read', () => {
+    const responding = (body: string): InMemoryGh => new InMemoryGh(args => args[1] === 'user' ? ACTIVE : { ...NOT_FOUND, stdout: `HTTP/2.0 404 Not Found\n\n${body}` })
+    const ranUnder = `the call ran under the active gh account ${ACTIVE}; ${POINTS_TO_THE_FLAG} chooses the account the factory writes under`
+    const post = (body: string): unknown => ghApiPost('.', responding(body).port())('repos/o/r/statuses/abc', { state: 'success' })
+    expect(post('{"message":"Not Found","status":"404"}')).toEqual({ status: 404, headers: {}, body: { message: `Not Found; ${ranUnder}`, status: '404' } })
+    expect(post('')).toEqual({ status: 404, headers: {}, body: { message: ranUnder } })
+    expect(post('gone')).toEqual({ status: 404, headers: {}, body: { message: ranUnder } })
+    expect(ghApi('.', responding('{"message":"Not Found"}').port())('repos/o/r').body).toEqual({ message: 'Not Found' })
+  })
+
+  it('tells a write of gh from a read by its arguments', () => {
+    for (const write of [['api', '--method', 'POST', 'x'], ['api', '-X', 'DELETE', 'x'], ['api', 'x', '-f', 'a=b'], ['api', 'x', '-F', 'a=1'], ['api', 'x', '--raw-field', 'a=b'], ['api', 'x', '--field', 'a=1'], ['api', 'x', '--input', '-'], ['pr', 'create'], ['issue', 'close', '4']])
+      expect(writesToGitHub(write), write.join(' ')).toBe(true)
+    for (const read of [['api', 'x'], ['api', '--method', 'GET', 'x', '-f', 'a=b'], ['--version'], ...['checks', 'diff', 'download', 'list', 'status', 'token', 'view', 'watch'].map(verb => ['pr', verb])])
+      expect(writesToGitHub(read), read.join(' ')).toBe(false)
+  })
+})
+
+describe('the --gh-account flag', () => {
+  it('takes exactly one login or none', () => {
+    expect(accountChoiceOf(['--gh-account', CHOSEN])).toBe(CHOSEN)
+    expect(accountChoiceOf(['--gh-account', NO_ACCOUNT])).toBe(NO_ACCOUNT)
+    for (const argv of [[], ['--gh-account'], ['--gh-account', ''], ['--gh-account', '--miko'], ['--gh-account', 'a b'], ['--gh-account', CHOSEN, 'extra'], ['--mode', 'window']])
+      expect(accountChoiceOf(argv), argv.join(' ')).toBeNull()
+    expect(USAGE).toContain('--gh-account <login>')
+  })
+
+  it('installs the keep-alive of an attached repository that has none, and a later start keeps the choice', async () => {
+    const result = chooseAccount(attached, INSTALLED, CHOSEN, partsOf())
+    expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    expect(result.stdout.at(-1)).toContain(`under the gh account ${CHOSEN}`)
+    expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe(CHOSEN)
+
+    const { env } = await environmentOfTheStart(attached, { [GH_ACCOUNT_VARIABLE]: 'stale' })
+    expect(env[GH_ACCOUNT_VARIABLE]).toBe(CHOSEN)
+    expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe(CHOSEN)
+  })
+
+  it('changes only the account of an installed keep-alive, reloads it, and none clears the choice for the next start', async () => {
+    installKeepAlive(attached, INSTALLED, partsOf())
+    const before = readFileSync(attachedPlist(), 'utf8')
+    launchctl = []
+    chooseAccount(attached, INSTALLED, 'first', partsOf({ path: '/other/bin' }))
+    chooseAccount(attached, INSTALLED, CHOSEN, partsOf())
+    expect(launchctl.map(([verb]) => verb)).toEqual(['bootout', 'bootstrap', 'bootout', 'bootstrap'])
+    const entry = `\t\t<key>${GH_ACCOUNT_VARIABLE}</key>\n\t\t<string>${CHOSEN}</string>\n`
+    const text = readFileSync(attachedPlist(), 'utf8')
+    expect(text).toContain(`<key>EnvironmentVariables</key>\n\t<dict>\n${entry}`)
+    expect(text.replace(entry, '')).toBe(before)
+
+    const cleared = chooseAccount(attached, INSTALLED, NO_ACCOUNT, partsOf())
+    expect(cleared.stdout.join('\n')).toContain('cleared')
+    expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe('')
+    const { env, printed } = await environmentOfTheStart(attached, { [GH_ACCOUNT_VARIABLE]: CHOSEN })
+    expect(env[GH_ACCOUNT_VARIABLE]).toBe('')
+    expect(printed).toContain('under the active gh account')
+    expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe('')
+  })
+
+  it('leaves the rest of the owner agent as it was rendered', () => {
+    const before = installOwnerAgent()
+    chooseAccount(CHECKOUT, null, CHOSEN, partsOf())
+    const added = `\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>${GH_ACCOUNT_VARIABLE}</key>\n\t\t<string>${CHOSEN}</string>\n\t</dict>\n`
+    const text = readFileSync(ownerPlist(), 'utf8')
+    expect(text).toContain(`<dict>\n${added}\t<key>Label</key>`)
+    expect(text.replace(added, '')).toBe(before)
+  })
+
+  it('does not reload a loaded keep-alive that already records the account, and loads one that is not loaded', () => {
+    writeFileSync(ownerPlist(), withAccountInPlist(installOwnerAgent(), CHOSEN))
+    expect(chooseAccount(CHECKOUT, null, CHOSEN, partsOf()).stdout.join('\n')).toContain(CHOSEN)
+    expect(launchctl).toEqual([['print', `${DOMAIN}/${OWNER_AGENT}`]])
+    const verbs: string[] = []
+    const unloaded = chooseAccount(CHECKOUT, null, CHOSEN, partsOf({ launchctl: ([verb]) => {
+      verbs.push(verb!)
+      return { status: verb === 'print' ? 113 : 0, stderr: '' }
+    } }))
+    expect(unloaded.exitCode).toBe(0)
+    expect(verbs).toEqual(['print', 'bootout', 'bootstrap'])
+  })
+
+  it('refuses, naming why, where the account cannot be recorded', () => {
+    const noAgent = chooseAccount(CHECKOUT, null, CHOSEN, partsOf())
+    expect(noAgent.exitCode).toBe(1)
+    expect(noAgent.stderr.join('\n')).toContain('pnpm bus:agent --apply')
+    expect(existsSync(ownerPlist())).toBe(false)
+
+    const noLaunchd = chooseAccount(attached, INSTALLED, CHOSEN, partsOf({ platform: 'linux' }))
+    expect(noLaunchd.exitCode).toBe(1)
+    expect(noLaunchd.stderr.join('\n')).toContain(`${GH_ACCOUNT_VARIABLE}=${CHOSEN}`)
+
+    const fromSource = chooseAccount(attached, null, CHOSEN, partsOf())
+    expect(fromSource.exitCode).toBe(1)
+    expect(fromSource.stdout).toEqual([])
+    expect(existsSync(attachedPlist())).toBe(false)
+
+    writeFileSync(ownerPlist(), 'bplist00')
+    const unreadable = chooseAccount(CHECKOUT, null, CHOSEN, partsOf())
+    expect(unreadable.exitCode).toBe(1)
+    expect(unreadable.stderr.join('\n')).toContain('not a property list')
+    expect(readFileSync(ownerPlist(), 'utf8')).toBe('bplist00')
+    expect(launchctl).toEqual([])
+  })
+
+  it('says so when launchctl refuses the reload', () => {
+    installOwnerAgent()
+    const result = chooseAccount(CHECKOUT, null, CHOSEN, partsOf({ launchctl: ([verb]) => ({ status: verb === 'bootstrap' ? 5 : 0, stderr: 'Input/output error' }) }))
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr.join('\n')).toContain('Input/output error')
+  })
+
+  it('a running process stamped with an account restarts once the choice is cleared, and not for a start that knows of no choice', () => {
+    const stamped = { pid: 1, args: `node supervisor.js --agent-env.${GH_ACCOUNT_VARIABLE}.${CHOSEN} ${BUS_FLAG} /x/bus.db` }
+    const unstamped = { pid: 2, args: `node supervisor.js ${BUS_FLAG} /x/bus.db` }
+    expect(stampedOtherwise(stamped, { [GH_ACCOUNT_VARIABLE]: '' })).toBe(true)
+    expect(stampedOtherwise(unstamped, { [GH_ACCOUNT_VARIABLE]: '' })).toBe(false)
+    expect(stampedOtherwise(stamped, {})).toBe(false)
+    expect(stampedOtherwise(stamped, { [GH_ACCOUNT_VARIABLE]: CHOSEN })).toBe(false)
+  })
+})

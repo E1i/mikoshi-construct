@@ -1,6 +1,5 @@
 import type { WindowShard } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
-import type { GhCaller } from '../ports/gh.js'
 import type { BgResult, ProcessList, RunningProcess } from './bg.js'
 import type { SupervisorBus } from './composition.js'
 import type { BusWorker, FactoryMode } from './workers.js'
@@ -13,15 +12,15 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
-import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus, remoteUrlOf, repoSlugOfUrl } from '../core/bus-path.js'
+import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus } from '../core/bus-path.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
-import { ghostProtocolWord, MODE_FLAG, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
+import { ghostProtocolWord, MODE_FLAG, pnpmCommand, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
 import { consumeOwnerWord, ownerChannelOfBus, USED_WORD } from '../owner/channel.js'
 import { inForceInText, OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { decisionsAdderOpeningTheBus, projectionText } from '../policy/decisions/projection.js'
 import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { activeWindowShards, DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
-import { ghPort, readGhJson, recordedAccount } from '../ports/gh.js'
+import { GH_ACCOUNT_FLAG, GH_LOGIN, recordedAccount } from '../ports/gh.js'
 import { installedPackage, instancesOf, printBg, provenOnBus, psList } from './bg.js'
 import { DECISION_EVENT_READS, SUPERVISOR_BUS } from './composition.js'
 import { startBus, SUPERVISOR_LAUNCH } from './supervisor.js'
@@ -42,19 +41,22 @@ export const STARTED_MARK = 'factory.started'
 export const HOLD_CHECK_MS = RAISED_WITHIN_S * 1000
 export const BOOT_READ_SLACK_MS = 5_000
 export const KEEP_ALIVE_PROGRAM = ['/usr/bin/env', START_BIN, HOLD_FLAG]
+export const NO_ACCOUNT = 'none'
 export const HOURS_FLAG = '--hours'
 export const LIVE_SWITCH = '--live'
 export const SHADOW_SWITCH = '--shadow'
 export const MODE_SHARD_SCOPE = DECISIONS_SCOPE
 export const SHARD_DECIDES_LIVE: readonly BusWorker[] = ['merge', 'update']
-export const USAGE = `usage: ${MIKO_START} — the one way the factory starts: Miko runs ${START_BIN} ${MIKO_FLAG}, which marks the factory started, starts it for the git repository in the current directory and installs its keep-alive; ${START_BIN} ${HOLD_FLAG} — what the keep-alive runs: once ${MIKO_START} has marked the factory started in this boot of the machine, it restarts the factory and stays up while the supervisor of its bus runs, exiting once it is gone; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[0]} | ${MODE_FLAG} ${FACTORY_MODES[1]} [${HOURS_FLAG} <n>] | ${LIVE_SWITCH} <worker> | ${SHADOW_SWITCH} <worker> — switches its mode or a worker's queue and writes bus/workers.json`
+export const USAGE = `usage: ${MIKO_START} — the one way the factory starts: Miko runs ${START_BIN} ${MIKO_FLAG}, which marks the factory started, starts it for the git repository in the current directory and installs its keep-alive; ${START_BIN} ${HOLD_FLAG} — what the keep-alive runs: once ${MIKO_START} has marked the factory started in this boot of the machine, it restarts the factory and stays up while the supervisor of its bus runs, exiting once it is gone; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[0]} | ${MODE_FLAG} ${FACTORY_MODES[1]} [${HOURS_FLAG} <n>] | ${LIVE_SWITCH} <worker> | ${SHADOW_SWITCH} <worker> — switches its mode or a worker's queue and writes bus/workers.json; ${START_BIN} ${GH_ACCOUNT_FLAG} <login> | ${GH_ACCOUNT_FLAG} ${NO_ACCOUNT} — records in the keep-alive the gh account the factory writes to GitHub under, or clears it, so the active one is used`
 
 const HOUR_MS = 3_600_000
 const DECISION_TERM_LENGTH = 19
 const MODE_SHARD_ACTOR = 'owner'
 const MODE_ACTOR = 'policy'
-const GITHUB_REMOTE = /github\.com[:/]/
-const NO_ACCESS = /HTTP 40[34]/
+const PLIST = '.plist'
+const PLIST_ACCOUNT = new RegExp(`(<key>${GH_ACCOUNT_VARIABLE}</key>\\s*<string>)([^<]*)(?=</string>)`)
+const PLIST_ENVIRONMENT = /<key>EnvironmentVariables<\/key>\s*<dict>\n/
+const PLIST_ROOT = /<plist[^>]*>\s*<dict>\n/
 
 export interface LaunchctlRun {
   status: number
@@ -70,7 +72,6 @@ export interface KeepAliveParts {
   busDir: string
   launchctl: (args: string[]) => LaunchctlRun
   env: NodeJS.ProcessEnv
-  gh: GhCaller
 }
 
 export interface KeepAliveAgent {
@@ -97,6 +98,25 @@ function plistString(value: string): string {
 
 export function startedMarkOf(busDir: string): string {
   return path.join(busDir, STARTED_MARK)
+}
+
+export function accountInPlist(text: string): string | null {
+  return PLIST_ACCOUNT.exec(text)?.[2] ?? null
+}
+
+export function withAccountInPlist(text: string, account: string | null): string {
+  if (account === null)
+    return text
+  if (PLIST_ACCOUNT.test(text))
+    return text.replace(PLIST_ACCOUNT, (_found, key: string) => `${key}${escaped(account)}`)
+  const entry = `\t\t<key>${GH_ACCOUNT_VARIABLE}</key>\n\t\t${plistString(account)}\n`
+  if (PLIST_ENVIRONMENT.test(text))
+    return text.replace(PLIST_ENVIRONMENT, opened => `${opened}${entry}`)
+  return text.replace(PLIST_ROOT, opened => `${opened}\t<key>EnvironmentVariables</key>\n\t<dict>\n${entry}\t</dict>\n`)
+}
+
+function keepAliveFileOf(repository: string, home: string): string {
+  return path.join(home, LAUNCH_AGENTS, `${isOwnerCheckout(repository) ? OWNER_AGENT : agentLabel(repository)}${PLIST}`)
 }
 
 export function keepAlivePlist(agent: KeepAliveAgent): string {
@@ -152,6 +172,13 @@ function readOrNull(file: string): string | null {
   }
 }
 
+function reloadAgent(label: string, plist: string, parts: KeepAliveParts): BgResult | null {
+  const domain = `gui/${parts.uid}`
+  parts.launchctl(['bootout', `${domain}/${label}`])
+  const loaded = parts.launchctl(['bootstrap', domain, plist])
+  return loaded.status === 0 ? null : failed([`wrote ${plist}, but launchctl bootstrap ${domain} refused it (exit ${loaded.status}): ${loaded.stderr.trim()}`])
+}
+
 export function installKeepAlive(repository: string, installed: string | null, parts: KeepAliveParts): BgResult {
   if (isOwnerCheckout(repository))
     return { stdout: [`${START_PREFIX}${repository} is the factory's own checkout; its keep-alive is the agent ${OWNER_AGENT} in ${OWNER_AGENT_FILE}, installed by its owner, so no keep-alive is installed`], stderr: [], exitCode: 0 }
@@ -160,64 +187,56 @@ export function installKeepAlive(repository: string, installed: string | null, p
   if (parts.platform !== KEEP_ALIVE_PLATFORM)
     return { stdout: [`${START_PREFIX}the keep-alive is a launchd agent, which only macOS has, so none is installed on ${parts.platform}; the factory runs detached and survives closing the terminal, and after a restart of the machine run construct-factory in ${repository} again`], stderr: [], exitCode: 0 }
   const label = agentLabel(repository)
-  const plist = path.join(parts.home, LAUNCH_AGENTS, `${label}.plist`)
-  const domain = `gui/${parts.uid}`
-  const text = keepAlivePlist({ label, repository, path: parts.path, busDb: parts.busDb, log: path.join(parts.busDir, AGENT_LOG), account: recordedAccount(parts.env), startedMark: startedMarkOf(parts.busDir) })
-  if (readOrNull(plist) === text && parts.launchctl(['print', `${domain}/${label}`]).status === 0)
+  const plist = keepAliveFileOf(repository, parts.home)
+  const text = keepAlivePlist({ label, repository, path: parts.path, busDb: parts.busDb, log: path.join(parts.busDir, AGENT_LOG), account: parts.env[GH_ACCOUNT_VARIABLE] ?? null, startedMark: startedMarkOf(parts.busDir) })
+  if (readOrNull(plist) === text && parts.launchctl(['print', `gui/${parts.uid}/${label}`]).status === 0)
     return { stdout: [`${START_PREFIX}the keep-alive ${label} for ${repository} is already installed and loaded (${plist})`], stderr: [], exitCode: 0 }
   mkdirSync(path.dirname(plist), { recursive: true })
   mkdirSync(parts.busDir, { recursive: true })
   writeFileSync(plist, text)
-  parts.launchctl(['bootout', `${domain}/${label}`])
-  const loaded = parts.launchctl(['bootstrap', domain, plist])
-  if (loaded.status !== 0)
-    return { stdout: [], stderr: [`${START_PREFIX}wrote ${plist}, but launchctl bootstrap ${domain} refused it (exit ${loaded.status}): ${loaded.stderr.trim()}`], exitCode: 1 }
+  const refused = reloadAgent(label, plist, parts)
+  if (refused !== null)
+    return refused
   return { stdout: [`${START_PREFIX}installed the keep-alive ${label} for ${repository}: it starts nothing by itself; while ${startedMarkOf(parts.busDir)}, which ${MIKO_START} writes, exists, the starter it runs stays up while the supervisor of the bus runs, and launchd reruns it within ${RAISED_WITHIN_S} s once it exits (${plist})`], stderr: [], exitCode: 0 }
 }
 
-function sameLogin(one: string, other: string): boolean {
-  return one.toLowerCase() === other.toLowerCase()
+function recallAccount(repository: string, parts: KeepAliveParts): string {
+  const kept = accountInPlist(readOrNull(keepAliveFileOf(repository, parts.home)) ?? '')
+  if (kept !== null)
+    parts.env[GH_ACCOUNT_VARIABLE] = kept
+  const account = recordedAccount(parts.env)
+  return account === null
+    ? `${START_PREFIX}the factory writes to GitHub under the active gh account; ${START_BIN} ${GH_ACCOUNT_FLAG} <login> chooses another one`
+    : `${START_PREFIX}the factory writes to GitHub under the chosen gh account ${account}, whichever is active; ${START_BIN} ${GH_ACCOUNT_FLAG} ${NO_ACCOUNT} clears the choice`
 }
 
-export function accountOfRepository(slug: string, gh: GhCaller): { account: string | null, because: string } {
-  const owner = slug.split('/')[0]!
-  const active = readGhJson<{ login?: string }>(gh, ['api', 'user'])
-  if (active.kind === 'failed')
-    return { account: null, because: `the active gh account could not be read: ${active.reason}` }
-  const login = active.value.login
-  if (login === undefined || login === '')
-    return { account: null, because: 'the active gh account could not be read: gh api user named no login' }
-  if (sameLogin(login, owner))
-    return { account: login, because: `the gh account that started it owns ${slug}` }
-  const access = readGhJson<{ permissions?: { push?: boolean } }>(gh, ['api', `repos/${slug}`])
-  if (access.kind === 'read' && access.value.permissions?.push === true)
-    return { account: login, because: `the gh account that started it can push to ${slug}` }
-  if (access.kind === 'read' || NO_ACCESS.test(access.reason))
-    return { account: owner, because: `the gh account that started it, ${login}, cannot push to ${slug}, so its owner wins` }
-  return { account: null, because: `the access of ${login} to ${slug} could not be read: ${access.reason}` }
+export function accountChoiceOf(argv: readonly string[]): string | null {
+  const [flag, login, ...rest] = argv
+  return flag === GH_ACCOUNT_FLAG && login !== undefined && GH_LOGIN.test(login) && rest.length === 0 ? login : null
 }
 
-function installedAccount(repository: string, home: string): string | null {
-  const plist = readOrNull(path.join(home, LAUNCH_AGENTS, `${agentLabel(repository)}.plist`))
-  return plist === null ? null : new RegExp(`<key>${GH_ACCOUNT_VARIABLE}</key>\\s*<string>([^<]+)</string>`).exec(plist)?.[1] ?? null
-}
-
-export function recordAccount(repository: string, parts: KeepAliveParts): string[] {
-  if (isOwnerCheckout(repository) || recordedAccount(parts.env) !== null)
-    return []
-  const url = remoteUrlOf(repository)
-  const slug = url === null || !GITHUB_REMOTE.test(url) ? null : repoSlugOfUrl(url)
-  if (slug === null)
-    return []
-  const found = accountOfRepository(slug, parts.gh)
-  const account = found.account ?? installedAccount(repository, parts.home)
-  if (account !== null)
+export function chooseAccount(repository: string, installed: string | null, login: string, parts: KeepAliveParts): BgResult {
+  const account = login === NO_ACCOUNT ? '' : login
+  if (parts.platform !== KEEP_ALIVE_PLATFORM)
+    return failed([`the account is recorded in the keep-alive, a launchd agent, which ${parts.platform} does not have; nothing was recorded. Start the factory with ${GH_ACCOUNT_VARIABLE}=${account} in its environment`])
+  const plist = keepAliveFileOf(repository, parts.home)
+  const label = path.basename(plist, PLIST)
+  const chosen = `${START_PREFIX}${account === '' ? 'the choice of a gh account is cleared: the factory writes to GitHub under the active one' : `the factory writes to GitHub under the gh account ${account}, whichever is active`} (${plist}); a factory already running restarts on it`
+  const text = readOrNull(plist)
+  if (text === null && isOwnerCheckout(repository))
+    return failed([`no keep-alive is installed at ${plist} to record the account in; nothing was recorded. Install it with ${pnpmCommand('bus:agent')} --apply, then run this again`])
+  if (text === null) {
     parts.env[GH_ACCOUNT_VARIABLE] = account
-  if (found.account !== null)
-    return [`${START_PREFIX}the factory runs as the GitHub account ${account}: ${found.because}`]
-  return [account === null
-    ? `${START_PREFIX}no GitHub account is recorded, so the factory follows the active gh account: ${found.because}; run ${START_BIN} again once gh answers`
-    : `${START_PREFIX}the factory keeps the GitHub account ${account} its keep-alive records: ${found.because}`]
+    const kept = installKeepAlive(repository, installed, parts)
+    return kept.exitCode === 0 ? { ...kept, stdout: [...kept.stdout, chosen] } : kept
+  }
+  const changed = withAccountInPlist(text, account)
+  if (accountInPlist(changed) !== account)
+    return failed([`${plist} is not a property list this command can read, so the account was not recorded`])
+  if (changed === text && parts.launchctl(['print', `gui/${parts.uid}/${label}`]).status === 0)
+    return { stdout: [chosen], stderr: [], exitCode: 0 }
+  writeFileSync(plist, changed)
+  return reloadAgent(label, plist, parts) ?? { stdout: [chosen], stderr: [], exitCode: 0 }
 }
 
 export type BootTime = () => Date | null
@@ -260,7 +279,7 @@ export function restartRefusal(busDir: string, booted: BootTime = bootTime): BgR
 }
 
 export function leftToKeepAlive(repository: string, home: string, env: NodeJS.ProcessEnv): BgResult | null {
-  const plist = path.join(home, LAUNCH_AGENTS, `${isOwnerCheckout(repository) ? OWNER_AGENT : agentLabel(repository)}.plist`)
+  const plist = keepAliveFileOf(repository, home)
   const inherited = `${START_PREFIX}${MIKO_START} runs inside a sandbox, and every process it starts inherits it: a supervisor started here could not read the process table and would write no snapshot, so nothing starts here`
   if ((env[SANDBOX_SIGNAL] ?? '') === '')
     return null
@@ -270,12 +289,12 @@ export function leftToKeepAlive(repository: string, home: string, env: NodeJS.Pr
 }
 
 export async function runStart(repository: string, installed: string | null, parts: KeepAliveParts, start: () => Promise<BgResult> = () => startBus(parts.busDir)): Promise<BgResult> {
-  const account = recordAccount(repository, parts)
+  const account = recallAccount(repository, parts)
   const mode = startingMode(parts.busDir)
   const fresh = mode === null ? [] : [`${START_PREFIX}a fresh factory starts in mode ${mode}: ${MODE_WORKERS[mode].join(', ')} switched on, merge off, a human merges; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[1]} switches to ${FACTORY_MODES[1]} on the owner's word`]
   const started = await start()
   const kept = installKeepAlive(repository, installed, parts)
-  return { stdout: [...account, ...fresh, ...started.stdout, ...kept.stdout], stderr: [...started.stderr, ...kept.stderr], exitCode: Math.max(started.exitCode, kept.exitCode) }
+  return { stdout: [account, ...fresh, ...started.stdout, ...kept.stdout], stderr: [...started.stderr, ...kept.stderr], exitCode: Math.max(started.exitCode, kept.exitCode) }
 }
 
 export interface HoldParts {
@@ -621,13 +640,29 @@ export function busDecisionsAdder(busDb: string, now: () => Date): ModeParts['ad
 }
 
 async function main(): Promise<void> {
-  const command = startCommandOf(process.argv.slice(2))
-  if (command === null) {
+  const argv = process.argv.slice(2)
+  const login = accountChoiceOf(argv)
+  const command = login === null ? startCommandOf(argv) : null
+  if (login === null && command === null) {
     console.error(USAGE)
     process.exitCode = 2
     return
   }
   const busDb = factoryBusOf(process.env, os.homedir(), process.cwd())
+  const keepAlive: KeepAliveParts = {
+    platform: process.platform,
+    home: os.homedir(),
+    uid: process.getuid?.() ?? 0,
+    path: process.env.PATH ?? '',
+    busDb,
+    busDir: busDirOf(busDb),
+    launchctl: systemLaunchctl,
+    env: process.env,
+  }
+  if (command === null) {
+    printBg(chooseAccount(realpathSync(process.cwd()), installedPackage(), login!, keepAlive))
+    return
+  }
   if (command.kind !== 'start') {
     printBg(runMode(command, {
       busDir: busDirOf(busDb),
@@ -641,17 +676,7 @@ async function main(): Promise<void> {
     }))
     return
   }
-  const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), {
-    platform: process.platform,
-    home: os.homedir(),
-    uid: process.getuid?.() ?? 0,
-    path: process.env.PATH ?? '',
-    busDb,
-    busDir: busDirOf(busDb),
-    launchctl: systemLaunchctl,
-    env: process.env,
-    gh: args => ghPort({ attempts: 1 }).call(args),
-  })
+  const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), keepAlive)
   const busDir = busDirOf(busDb)
   if (!command.hold) {
     printBg(await startThroughMiko(busDir, new Date(), async () => leftToKeepAlive(realpathSync(process.cwd()), os.homedir(), process.env) ?? start()))
