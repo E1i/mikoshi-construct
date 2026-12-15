@@ -1,20 +1,17 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
-import type { Projections } from './reducer.js'
 import { Buffer } from 'node:buffer'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { busProjections, pullRequests } from '../supervisor/composition.js'
-import { BUS_CONTRACT } from './bus-adapter.js'
+import { busProjections, pullRequests, SESSION_BUS } from '../supervisor/composition.js'
+import { defaultBusPath } from './bus-path.js'
 import { CARD_FOLDED_ON_APPEND } from './card-automaton.js'
-import { defaultBusPath, openBus } from './db.js'
-import { EITHER_JOURNAL, eventLog, events } from './events-query.js'
 import { BUS_PULSE, CHAIN_OBSERVED, REDUCED, REJECTED, TASK_ENQUEUED, TASK_SUPERSEDED } from './events.js'
-import { LEASE_FOLDS } from './lease.js'
-import { TASK_FOLDS } from './queue.js'
-import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from './reducer.js'
-import * as tasks from './tasks-query.js'
-import { watermarkOf } from './watermark.js'
+
+const { allTasks, archivedInState, EITHER_JOURNAL, eventLog, events, LEASE_FOLDS, openBus, projectionDump, projectionKeys, reduce, reducedThrough, TASK_FOLDS, watermarkOf } = SESSION_BUS
+const PROJECTION_KEYS = projectionKeys()
+
+type Projections = ReturnType<typeof busProjections>
 
 export const PREFIX = '[bus:report] '
 
@@ -97,7 +94,7 @@ function latencyLine(period: Period): string {
 
 function supersededLine(db: DatabaseSync, period: Period): string {
   const heads = new Map(pullRequests(db).map(row => [row.pr, row.head]))
-  const stale = tasks.all(db).filter((task) => {
+  const stale = allTasks(db).filter((task) => {
     const head = task.pr === null ? undefined : heads.get(task.pr)
     return task.state === 'queued' && typeof head === 'string' && task.head !== null && task.head !== head
   }).map(task => task.task_key).sort()
@@ -227,7 +224,7 @@ interface ReplayInput {
 }
 
 function replayInputOf(db: DatabaseSync, snapshot: Snapshot): ReplayInput {
-  const archived: ReadonlySet<number> = new Set(BUS_CONTRACT.archivedInState(db))
+  const archived: ReadonlySet<number> = new Set(archivedInState(db))
   if (archived.size === 0)
     return { liveDump: snapshot.liveDump, log: snapshot.events, comparable: dump => dump }
   const live = JSON.parse(snapshot.liveDump) as Projection

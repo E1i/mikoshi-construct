@@ -58,13 +58,13 @@ import { cardDecisionReads, reviewedUnderTheCardDecision, reviewsTheCardDecision
 import { cardReadsOf } from '../core/card-reads.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
-import { appendEvent, currentHeadOf, defaultBusPath, inTransaction, openBus, openBusWait, OWNER_ANSWER_LIFT } from '../core/db.js'
-import { byId, cardIdsInEvents, EITHER_JOURNAL, events, lastMainSha, lastPrLifecycleEvent, latest, openPrsAmong, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
+import { appendEvent, currentHeadOf, defaultBusPath, inTransaction, openBus, openBusWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
+import { BY_CARD, byId, cardIdsInEvents, EITHER_JOURNAL, eventLog, events, lastMainSha, lastPer, lastPrLifecycleEvent, latest, openPrsAmong, processBeats, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
 import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, RATCHET_THRESHOLD_SET, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
-import { generationOfKey, prOf } from '../core/identifiers.js'
+import { generationOfKey, HEAVY_RUNS, prOf } from '../core/identifiers.js'
 import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../core/inbox.js'
-import { closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } from '../core/lease.js'
+import { closeDrain, judgeHolders, LEASE_FOLDS, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } from '../core/lease.js'
 import { foreignVersion, instanceOf, provenIdentity, recordWorkerIdentity, SWITCH_FLAG, UNHANDED } from '../core/node.js'
 import { prClosed, previousObservationOf } from '../core/observations.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
@@ -75,7 +75,7 @@ import { plans } from '../core/plan-readings.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
 import { keyOf, TASK_FOLDS, taskRow, TASKS_PROJECTION, unmergedDependenciesOf } from '../core/queue.js'
-import { reduce } from '../core/reducer.js'
+import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
 import { busHeldCards } from '../intake/bus-intake.js'
@@ -125,9 +125,10 @@ import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
 import { UnrecordedMerges, WaitLifts } from './wait-lifts.js'
 import { FACTORY_MODES } from './workers.js'
 
-export type { HolderProcess, ProcessStartOf } from '../core/lease.js'
+export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.js'
 
-export const SUPERVISOR_BUS = { openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } as const
+export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
+export const SUPERVISOR_BUS = { openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
 export type SupervisorBus = typeof SUPERVISOR_BUS
 
 export const REVIEW_PREFIX = '[bus:review:bg] '

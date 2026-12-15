@@ -16,7 +16,11 @@
     "scripts/nodes/witness/witness-worker.ts",
     "scripts/nodes/launch/launch-root.ts",
     "scripts/window/handoff-write.ts",
-    "scripts/owner/inbox.ts"
+    "scripts/owner/inbox.ts",
+    "scripts/supervisor/heartbeat.ts",
+    "scripts/cli/slot.ts",
+    "scripts/intake/witness-fields-backfill.ts",
+    "scripts/window/handoff-check.ts"
   ],
   "scripts/window/window-door.ts": [
     "scripts/policy/decisions/add.ts",
