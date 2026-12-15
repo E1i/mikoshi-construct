@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { bumpVerdict, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, conceptGate, conceptsGateAt, generatorOf, isListOfLikeRecords, recordedConcepts, renderAssembled, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
+import { bumpVerdict, CONCEPT_FILE_LIMIT, CONCEPT_FOLDER, conceptFiles, conceptGate, conceptsGateAt, factoryAtRef, generatorOf, isListOfLikeRecords, recordedConcepts, recordedFactory, renderFactoryIndex, staleConceptFiles } from '../../scripts/contract/factory/by-concept.js'
 import { assembleConcepts, BUCKET_MARK, GENERATED_FILES, NESTED_SUFFIX, RECORDS_SUFFIX, ROOT_CONCEPT, sectionOf } from '../../scripts/core/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
@@ -47,6 +47,24 @@ function treeWithConcepts(edit: (folder: string) => void): string {
   return root
 }
 
+function gitHolding(blobs: Record<string, string>): Parameters<typeof factoryAtRef>[0] {
+  const readOrNull = (_root: string, args: readonly string[]): string | null => {
+    if (args[0] === 'show')
+      return blobs[args[1]!] ?? null
+    const [, , ref, folder] = args
+    return Object.keys(blobs).filter(name => name.startsWith(`${ref}:${folder}`)).map(name => `${name.slice(`${ref}:`.length)}\n`).join('')
+  }
+  return {
+    readOrNull,
+    read: (root, args) => {
+      const text = readOrNull(root, args)
+      if (text === null)
+        throw new Error(`no such blob: ${args.join(' ')}`)
+      return text
+    },
+  }
+}
+
 describe('the factory contract, file by concept', () => {
   it('every concept file of the factory contract is at most 20 KB', () => {
     expect(Object.keys(RECORDED).length).toBeGreaterThan(1)
@@ -55,9 +73,33 @@ describe('the factory contract, file by concept', () => {
     expect(over).toEqual([])
   })
 
-  it('the concept files assemble to the whole factory contract', () => {
-    expect(renderAssembled(RECORDED), `${CONCEPT_FOLDER}/ is stale: run \`pnpm contract:update\``).toBe(FACTORY_TEXT)
-    expect(staleConceptFiles(conceptFiles(JSON.parse(FACTORY_TEXT) as object), RECORDED)).toEqual([])
+  it('factory.json is only the index of the concept files', () => {
+    const index = JSON.parse(FACTORY_TEXT) as { index: Record<string, string[]> }
+
+    expect(FACTORY_TEXT, `${GENERATED_FILES.factory.path} is stale: run \`pnpm contract:update\``).toBe(renderFactoryIndex(RECORDED))
+    expect(Object.keys(index)).toEqual(['index'])
+    expect(Object.values(index.index).flat().sort()).toEqual(readdirSync(path.join(REPO_ROOT, CONCEPT_FOLDER)).map(file => `${CONCEPT_FOLDER}/${file}`).sort())
+  })
+
+  it('the concept files assemble to the whole factory contract and split back into themselves', () => {
+    expect(staleConceptFiles(conceptFiles(assembleConcepts(RECORDED)), RECORDED), `${CONCEPT_FOLDER}/ is stale: run \`pnpm contract:update\``).toEqual([])
+  })
+
+  it('the recorded factory is read from the concept files, and from the whole file where no concept folder exists', () => {
+    const whole = treeWithConcepts(folder => rmSync(folder, { recursive: true }))
+    writeFileSync(path.join(whole, GENERATED_FILES.factory.path), JSON.stringify(LARGE))
+
+    expect(recordedFactory(treeWithConcepts(() => {}))).toEqual(assembleConcepts(RECORDED))
+    expect(recordedFactory(whole)).toEqual(LARGE)
+  })
+
+  it('the factory at a ref is its concept files, else its whole file, else null', () => {
+    const indexOnly = { [`main:${GENERATED_FILES.factory.path}`]: renderFactoryIndex(conceptFiles(LARGE)) }
+    const concepts = Object.fromEntries(Object.entries(conceptFiles(LARGE)).map(([file, text]) => [`main:${CONCEPT_FOLDER}/${file}`, text]))
+
+    expect(factoryAtRef(gitHolding({ ...indexOnly, ...concepts }), '/repo', 'main')).toEqual(LARGE)
+    expect(factoryAtRef(gitHolding({ [`main:${GENERATED_FILES.factory.path}`]: JSON.stringify(LARGE) }), '/repo', 'main')).toEqual(LARGE)
+    expect(factoryAtRef(gitHolding({}), '/repo', 'main')).toBeNull()
   })
 
   it('a concept that is a list of like records is JSONL with one record per line and a nested concept is JSON', () => {
@@ -132,8 +174,8 @@ describe('the factory contract, file by concept', () => {
 
     expect(staleConceptFiles(expected, { 'b.json': '{"x":2}\n', 'c.json': '{}\n' })).toEqual([
       `${CONCEPT_FOLDER}/a.json is missing`,
-      `${CONCEPT_FOLDER}/b.json differs from ${GENERATED_FILES.factory.path}`,
-      `${CONCEPT_FOLDER}/c.json is no concept of ${GENERATED_FILES.factory.path}`,
+      `${CONCEPT_FOLDER}/b.json is not in the form its generator writes`,
+      `${CONCEPT_FOLDER}/c.json is no concept of the factory contract`,
     ])
   })
 
@@ -142,12 +184,12 @@ describe('the factory contract, file by concept', () => {
   })
 
   it('the concept gate is green on the recorded files and red on an extra or a missing folder', () => {
-    expect(conceptGate(FACTORY_TEXT, RECORDED).red).toBe(false)
-    const stale = conceptGate(FACTORY_TEXT, { ...RECORDED, 'extra.json': '{}\n' })
+    expect(conceptGate(RECORDED, FACTORY_TEXT).red).toBe(false)
+    const stale = conceptGate({ ...RECORDED, 'extra.json': '{}\n' }, FACTORY_TEXT)
 
     expect(stale.red).toBe(true)
-    expect(stale.lines.join('\n')).toContain(`${CONCEPT_FOLDER}/extra.json is no concept`)
-    expect(conceptGate(FACTORY_TEXT, {}).red).toBe(true)
+    expect(stale.lines.join('\n')).toContain(`${GENERATED_FILES.factory.path} is not the index of the files in ${CONCEPT_FOLDER}/`)
+    expect(conceptGate({}, FACTORY_TEXT).red).toBe(true)
   })
 
   it('contract:bump is red when the concept files are stale and every other gate is green', () => {
@@ -163,7 +205,7 @@ describe('the factory contract, file by concept', () => {
     for (const root of [changed, removed]) {
       const verdict = bumpVerdict({ ...gates, concepts: conceptsGateAt(root) })
       expect(verdict.exit, root).toBe(1)
-      expect(verdict.report).toContain(`${CONCEPT_FOLDER}/ is stale against ${GENERATED_FILES.factory.path}`)
+      expect(verdict.report).toContain(`${CONCEPT_FOLDER}/ or its index ${GENERATED_FILES.factory.path} is stale`)
     }
     expect(bumpVerdict({ ...gates, weaker: 'declared patch is weaker than required minor', concepts: GREEN }).exit).toBe(1)
     expect(bumpVerdict({ ...gates, factory: { red: true, lines: [] }, concepts: GREEN }).exit).toBe(1)

@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { selectRun } from '../../scripts/ci/layers.js'
 import { scansATree } from '../../scripts/ci/tree-scanners.js'
 import { conceptsSection, generateFactory, renderFactory } from '../../scripts/contract/factory.js'
+import { conceptFiles, recordedConcepts, recordedFactory, renderFactoryIndex } from '../../scripts/contract/factory/by-concept.js'
 import { AXES, CLIENT_LIVENESS_CONCEPT, CONCEPTS, exportedNumber, withClientDetectors } from '../../scripts/contract/factory/concepts.js'
 import { lawsSection, withLaws } from '../../scripts/contract/factory/laws.js'
 import { findSites, overlapsSection } from '../../scripts/contract/factory/overlaps.js'
@@ -17,7 +18,6 @@ import { claudeClient } from '../../scripts/tests/client/claude-client.js'
 import { SCANNED_TREES } from '../../src/card/covering-tests.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
-const RECORDED = path.join(REPO_ROOT, 'contract', 'factory.json')
 const THIS_TEST = 'tests/contract/factory.test.ts'
 const GENERATION_TIMEOUT = 180_000
 const BUS_VERSION = exportedNumber(path.join(REPO_ROOT, 'scripts', 'core', 'bus-version.ts'), 'BUS_VERSION')
@@ -81,12 +81,15 @@ function printedSites(): string[] {
 }
 
 describe('contract/factory.json', () => {
-  it('contract/factory.json matches the generated file byte for byte; the test compares and never writes', () => {
-    expect(renderFactory(generated()), 'contract/factory.json is stale: run `pnpm contract:update` and put its diff in the pull request').toBe(readFileSync(RECORDED, 'utf8'))
+  it('contract/factory/ and its index match the generated contract byte for byte; the test compares and never writes', () => {
+    const concepts = conceptFiles(JSON.parse(renderFactory(generated())) as object)
+
+    expect(concepts, 'contract/factory/ is stale: run `pnpm contract:update` and put its diff in the pull request').toEqual(recordedConcepts(REPO_ROOT))
+    expect(renderFactoryIndex(concepts), 'contract/factory.json is stale: run `pnpm contract:update` and put its diff in the pull request').toBe(readFileSync(path.join(REPO_ROOT, 'contract', 'factory.json'), 'utf8'))
   }, GENERATION_TIMEOUT)
 
-  it('contract/factory.json carries the laws registry scripts/nodes/laws.ts declares', () => {
-    const { laws } = JSON.parse(readFileSync(RECORDED, 'utf8')) as FactoryWithLaws
+  it('the factory contract carries the laws registry scripts/nodes/laws.ts declares', () => {
+    const { laws } = recordedFactory(REPO_ROOT) as FactoryWithLaws
 
     expect(laws).toEqual(JSON.parse(JSON.stringify(lawsSection())))
     expect(new Set(Object.keys(laws.laws))).toEqual(new Set(['Z1', 'Z2', 'Z3', 'Z4', 'Z5', 'Z6', 'Z7', 'Z8', 'Z9', 'Z10']))
@@ -224,7 +227,7 @@ describe('contract/factory.json', () => {
   })
 
   it('the committed overlaps hold each file with a count and no line number, and contract:overlaps prints as many file:line sites as that count', () => {
-    const committed = JSON.parse(readFileSync(RECORDED, 'utf8')) as Factory
+    const committed = recordedFactory(REPO_ROOT) as Factory
     const printed = printedSites().map(line => SITE_LINE.exec(line))
     const counted: Record<string, Record<string, number>> = Object.fromEntries(Object.keys(committed.overlaps).map(concept => [concept, {}]))
 

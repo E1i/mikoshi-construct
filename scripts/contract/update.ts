@@ -6,7 +6,7 @@ import { GENERATED_FILES } from '../core/generated-files.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { generateFactory, renderFactory } from './factory.js'
-import { CONCEPT_FOLDER, conceptFiles } from './factory/by-concept.js'
+import { CONCEPT_FOLDER, conceptFiles, renderFactoryIndex } from './factory/by-concept.js'
 import { withLaws } from './factory/laws.js'
 import { generateSurface, renderSurface } from './surface.js'
 
@@ -19,9 +19,9 @@ const client = claudeAdapterWith({ shiftSettings, settingsFlag })
 writeFileSync(SURFACE_FILE, renderSurface(generateSurface()))
 console.warn(`[contract] ${path.relative(process.cwd(), SURFACE_FILE)}`)
 const factoryText = renderFactory(withLaws(generateFactory({ id: client.id, isClient: client.processes.isClient })))
-writeFileSync(FACTORY_FILE, factoryText)
-console.warn(`[contract] ${path.relative(process.cwd(), FACTORY_FILE)}`)
 const concepts = conceptFiles(JSON.parse(factoryText) as object)
+writeFileSync(FACTORY_FILE, renderFactoryIndex(concepts))
+console.warn(`[contract] ${path.relative(process.cwd(), FACTORY_FILE)}`)
 mkdirSync(CONCEPTS_DIR, { recursive: true })
 for (const file of readdirSync(CONCEPTS_DIR).filter(file => !(file in concepts)))
   rmSync(path.join(CONCEPTS_DIR, file), { recursive: true, force: true })

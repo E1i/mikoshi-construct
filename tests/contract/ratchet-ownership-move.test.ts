@@ -5,11 +5,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { carvedOut, FACTORY_CONTRACT, MODULE_GRAPH, modulesSection } from '../../scripts/contract/factory/modules.js'
+import { CONCEPT_FOLDER, conceptFiles, renderFactoryIndex } from '../../scripts/contract/factory/by-concept.js'
+import { carvedOut, MODULE_GRAPH, modulesSection } from '../../scripts/contract/factory/modules.js'
 import { boundaryNumbers, boundaryReport } from '../../scripts/contract/module-graph/boundary.js'
 import { checkRatchet, specInTree } from '../../scripts/contract/ratchet.js'
+import { GENERATED_FILES } from '../../scripts/core/generated-files.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
+const FACTORY_CONTRACT = GENERATED_FILES.factory.path
 const SPEC_FILE = 'spec.json'
 const MOVED_ROW = 'boundary:app->adapters'
 const PORTS_ROW = 'boundary:app->ports'
@@ -176,7 +179,19 @@ describe('the boundary ratchet under an ownership move', () => {
     expect(specInTree(REPO_ROOT)).toEqual(JSON.parse(JSON.stringify(MODULE_GRAPH)))
   })
 
-  it('the base spec is read from contract/factory.json of the unpacked tree', () => {
+  it('the base spec is read from the concept files of the unpacked tree, not from the index beside them', () => {
+    const tree = mkdtempSync(path.join(tmpdir(), 'ratchet-spec-'))
+    roots.push(tree)
+    mkdirSync(path.join(tree, CONCEPT_FOLDER), { recursive: true })
+    const concepts = conceptFiles({ modules: modulesSection(MOVED, []) })
+    for (const [file, text] of Object.entries(concepts))
+      writeFileSync(path.join(tree, CONCEPT_FOLDER, file), text)
+    writeFileSync(path.join(tree, FACTORY_CONTRACT), renderFactoryIndex(concepts))
+
+    expect(specInTree(tree)).toEqual(MOVED)
+  })
+
+  it('the base spec of a tree that holds no concept files is read from its whole contract/factory.json', () => {
     const tree = mkdtempSync(path.join(tmpdir(), 'ratchet-spec-'))
     roots.push(tree)
     mkdirSync(path.join(tree, 'contract'))

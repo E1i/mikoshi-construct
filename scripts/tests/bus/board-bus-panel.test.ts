@@ -1,5 +1,5 @@
 import type { BusSeed, SeedEvent } from '../../../tests/board/bus-fixture.js'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -7,11 +7,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { BOARD_DATA_FILE } from '../../cli/board-page.js'
 import { printBoard } from '../../cli/board-root.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { BUS_PULSE, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PROCESS_HEARTBEAT, SESSION_HEARTBEAT } from '../../core/events.js'
-import { GENERATED_FILES } from '../../core/generated-files.js'
 import { busVersionOfTheContract } from './bus-fake.js'
 
-const BUS_VERSION = busVersionOfTheContract(readFileSync(path.resolve(import.meta.dirname, '../../..', GENERATED_FILES.factory.path), 'utf8'))
+const BUS_VERSION = busVersionOfTheContract(JSON.stringify(recordedFactory(path.resolve(import.meta.dirname, '../../..'))))
 
 const NOW = new Date('2026-11-17T08:00:00.000Z')
 const MINUTE_MS = 60_000

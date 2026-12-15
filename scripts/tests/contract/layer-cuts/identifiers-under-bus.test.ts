@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../../contract/factory/by-concept.js'
 import * as shapes from '../../../ports/identifier-shapes.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
@@ -28,7 +29,7 @@ function holdersOf(file: string): string[] {
 
 describe('the identifiers sit under the bus and their shapes in ports', () => {
   it('core/identifiers.ts is owned by and contracted to bus, identifier-shapes.ts to ports', () => {
-    const drawn = readJson<DrawnModules>('contract/factory.json').modules.modules
+    const drawn = (recordedFactory(ROOT) as DrawnModules).modules.modules
     expect(holdersOf(IDENTIFIERS)).toEqual(['bus'])
     expect(holdersOf(SHAPES)).toEqual(['ports'])
     expect(drawn.bus!.contract).toContain(IDENTIFIERS)

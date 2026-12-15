@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { cardMeasure, categoryOf, findingsOf, measureLines, runCardMeasure } from '../../window/card-measure.js'
@@ -159,7 +160,7 @@ describe('sessions and tokens per merged card', () => {
     const lines: string[] = []
     runCardMeasure([], file, line => lines.push(line))
     expect(lines[0]).toMatch(/^usage: card:measure /)
-    const { overlaps } = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract', 'factory.json'), 'utf8')) as { overlaps: Record<string, Record<string, number>> }
+    const { overlaps } = recordedFactory(REPO_ROOT) as { overlaps: Record<string, Record<string, number>> }
     expect(Object.keys(overlaps['owner-commands']!)).not.toContain('scripts/window/card-measure.ts')
   })
 })
