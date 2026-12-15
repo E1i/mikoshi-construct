@@ -134,6 +134,10 @@ describe('the ratchet', () => {
     expect(readRatchet(REPO_ROOT)[PARTS_UNDECLARED_KEY]).toBe(partsUndeclaredNumbers(REPO_ROOT)[PARTS_UNDECLARED_KEY])
   })
 
+  it('no module with more than one file is left without declared parts', () => {
+    expect(partsUndeclaredNumbers(REPO_ROOT)).toEqual({ [PARTS_UNDECLARED_KEY]: 0 })
+  })
+
   it('a record without a threshold is refused', () => {
     expect(() => thresholdOf({})).toThrow('holds no threshold')
   })
