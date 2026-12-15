@@ -8,7 +8,7 @@ const COMPOSITION = 'scripts/supervisor/composition.ts'
 const REACH = 'scripts/window/requests/reach.ts'
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
   'scripts/window/watch.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/lease.ts', 'scripts/core/stored.ts'],
-  'scripts/window/handoff-check.ts': ['scripts/core/db.ts'],
+  'scripts/window/handoff-check.ts': [],
   'scripts/window/handoff-write.ts': ['scripts/core/db.ts', 'scripts/core/events-query.ts'],
   'scripts/window/takeover-push-release.ts': [],
   [REACH]: ['scripts/core/db.ts', 'scripts/core/identifiers.ts', 'scripts/core/legacy-history.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts'],
@@ -46,7 +46,8 @@ const BARE_BUS = /^\s*(?:(?:this|context)\.)?(?:db|busPath|defaultBusPath\(\))\s
 const REQUEST_PORT_BOUND_AT_THE_ROOT = /export function windowRequestBus\(\)[^\n]*\{\n\s*return \{ \.\.\.BUS_CONTRACT, holdsOf: cardBusOfTheBus \}/
 const PUSH_PORT_BOUND_AT_THE_ROOT = /releasingTakeoverOnPush\(busPrFolds\(\), \[PR_OBSERVED, PR_OPENED\], db => new BusRead\(db\), cardBusOfTheBus\)/
 const INBOX_PORT_BOUND_AT_THE_ROOT = /runInboxOn\(cardBusOfTheBus\(db\), cardId => INBOX_PR_READINGS\.mergedAt\(db, cardId\),/
-const HANDOFF_CHECK_PORT_READ_ONLY = /parked: \(\) => parkedDependsOf\(readOnlyBusPortAt\(defaultBusPath\(\)\)\)/
+const HANDOFF_CHECK_TAKES_THE_ROOT_PORT = /parked: \(\) => parkedDependsOf\(busPortAt\(defaultBusPath\(\)\)\)/
+const ROOT_PORT_READ_ONLY = /export function busPortAt\(busPath: string\): BusPort \{\n\s*return readOnlyBusAt\(busPath, BUS_CONTRACT\.openReadOnly\)/
 const OPENS_THE_BUS_FOR_WRITING = /\bopenBus\b/
 
 interface PartnerCall {
@@ -122,7 +123,8 @@ describe('the window, owner and cli importers bind the bus port at their roots',
 
   it('the handoff check entry binds the read-only bus port of the parking reads and never opens the bus for writing', () => {
     const handoffCheck = textOf('scripts/window/handoff-check.ts')
-    expect(HANDOFF_CHECK_PORT_READ_ONLY.test(handoffCheck)).toBe(true)
+    expect(HANDOFF_CHECK_TAKES_THE_ROOT_PORT.test(handoffCheck)).toBe(true)
+    expect(ROOT_PORT_READ_ONLY.test(textOf(COMPOSITION))).toBe(true)
     expect(OPENS_THE_BUS_FOR_WRITING.test(handoffCheck)).toBe(false)
   })
 
