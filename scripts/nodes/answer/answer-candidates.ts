@@ -1,10 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { QuestionPr } from '../../core/card-reads.js'
 import type { NobodyHoldsBus } from '../../core/cards-nobody-holds.js'
 import type { BoundDecision } from '../../core/identifiers.js'
 import type { Candidate, CandidateRules, QuestionAnswered, QueuedTask, QueueSource } from '../../core/queue.js'
+import type { QuestionPr } from './question-candidates.js'
 import { busCardReads } from '../../core/bus-readings.js'
-import { aDowngradeWaitOpenOn, cardReadsOf, notACardOf, questionCandidatesOn } from '../../core/card-reads.js'
+import { aDowngradeWaitOpenOn, cardReadsOf, notACardOf } from '../../core/card-reads.js'
 import { eventsWhere, latestEventIdWhere } from '../../core/events-query.js'
 import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
 import { A_RERUN_DUE } from '../../core/observations.js'
@@ -14,6 +14,7 @@ import { ofQueue } from '../../core/tasks-query.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
 import { answerActionOf } from './answer-action.js'
 import { strandedAnswers } from './duties/index.js'
+import { questionCandidatesOn } from './question-candidates.js'
 
 export interface CardSqlParts {
   cardBody: (card: string) => string

@@ -2015,6 +2015,7 @@
     "scripts/nodes/answer/duties/source.ts",
     "scripts/nodes/answer/duties/stale-question.ts",
     "scripts/nodes/answer/duties/tree.ts",
+    "scripts/nodes/answer/question-candidates.ts",
     "scripts/nodes/answer/stream-edits.ts",
     "scripts/nodes/answer/twin-widen.ts",
     "scripts/ports/card-tree.ts"

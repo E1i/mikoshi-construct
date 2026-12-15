@@ -1,7 +1,7 @@
-import type { QuestionPr, QuestionReads } from '../../core/card-reads.js'
+import type { QuestionPr, QuestionReads } from '../../nodes/answer/question-candidates.js'
 import { describe, expect, it } from 'vitest'
-import { questionCandidatesOn } from '../../core/card-reads.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT, UPDATE_DONE } from '../../core/events.js'
+import { questionCandidatesOn } from '../../nodes/answer/question-candidates.js'
 import { BusFake } from './bus-fake.js'
 
 const TS = '2026-12-15T08:00:00.000Z'
@@ -147,6 +147,10 @@ const REMOVED: readonly Scene[] = [
     bus.asks()
     bus.say(UPDATE_DONE, { payload: { clean: true, to: PR_HEAD } })
   }],
+  ['a clean update after the stop, clean kept as 1', (bus) => {
+    bus.asks()
+    bus.say(UPDATE_DONE, { payload: { clean: 1, to: PR_HEAD } })
+  }],
   ['the window amends first: a widen', bus => bus.asks({ payload: ASKED_WITH_A_WIDEN })],
   ['the window amends first: a widen of one path', bus => bus.asks({ payload: { ...QUESTION, widen: 'scripts/a.ts' } })],
   ['the window amends first: a widen admitted only before the stop', (bus) => {
@@ -160,6 +164,14 @@ const REMOVED: readonly Scene[] = [
   ['the window amends first: no detail twice', (bus) => {
     bus.asks({ payload: { reason: QUESTION_AGENT } })
     bus.asks({ payload: { reason: QUESTION_AGENT } })
+  }],
+  ['the window amends first: a null detail, then no detail', (bus) => {
+    bus.asks({ payload: { reason: QUESTION_AGENT, detail: null } })
+    bus.asks({ payload: { reason: QUESTION_AGENT } })
+  }],
+  ['the window amends first: one structured detail twice', (bus) => {
+    bus.asks({ payload: { ...QUESTION, detail: { asks: ['which one'] } } })
+    bus.asks({ payload: { ...QUESTION, detail: { asks: ['which one'] } } })
   }],
   ['a launch stop with no pull request', bus => bus.asks({ key: `${LAUNCH_STOP_KEY}1` })],
   ['a window card', (bus) => {
