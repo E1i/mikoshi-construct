@@ -6428,9 +6428,7 @@
   },
   "overlaps": {
     "answer-duties": {},
-    "bus-read": {
-      "scripts/core/pr-readings.ts": 1
-    },
+    "bus-read": {},
     "ci-reading": {},
     "generated-files": {},
     "git": {},

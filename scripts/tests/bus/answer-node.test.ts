@@ -209,8 +209,8 @@ const KEPT_BY_THE_OWNER: Record<string, string[]> = {
   'ratchet-growth': ['may the boundary row grow in contract/ratchet.json?'],
 }
 
-function admitted(made: MergeBench, cardId: number): void {
-  const text = `card: #${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: scripts/a.ts\ncontinue: stop\nwho: shift\n\nAnswer it.\n`
+function admitted(made: MergeBench, cardId: number, who = 'shift'): void {
+  const text = `card: #${cardId} card-${cardId} [implement/netwatch/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: scripts/a.ts\ncontinue: stop\nwho: ${who}\n\nAnswer it.\n`
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${cardId}`, payload: { card: `#${cardId}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
 }
 
@@ -419,6 +419,17 @@ describe('the answer node', () => {
     await once(node)
     expect(eventsOf(made.db, NODE_EQUIVALENCE)).toEqual([{ same: keys, only_node: [], only_derive: [], event_id: expect.any(Number) as unknown }])
     expect(keys.map(key => enqueuedOf(made, key))).toEqual(enqueued)
+  })
+
+  it('a question of a window card stays with the window while the same question of a shift card is a candidate', () => {
+    const made = bench()
+    admitted(made, 905, 'window')
+    admitted(made, 906, 'shift')
+    stopped(made, 905)
+    stopped(made, 906)
+    reduce(made.db, 'pending', busProjections())
+
+    expect(answerCandidates(made.db, made.clock.now().toISOString(), answerParts()).map(task => task.cardId)).toEqual([906])
   })
 
   it('i1: in live mode the node and deriveQueues detect one key, and there is one task row and one task.enqueued', async () => {

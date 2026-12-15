@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from './events.js'
+import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from './events.js'
 
 export interface CardWithItsLine {
   id: number
@@ -510,7 +510,7 @@ function stateEventsAmong(db: DatabaseSync, state: string, cardIds: readonly num
   return new Map([...stateEventsOfCardsIn(db, [state])].filter(([card]) => wanted.has(card)))
 }
 
-const CARD_TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
+export const CARD_TURNS = [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED]
 
 function standingStopOf(events: CardEventReads, cardId: number): StandingStop | null {
   const turn = events.latest({ card: cardId, types: CARD_TURNS })
@@ -590,10 +590,4 @@ export function aCardInStates(card: string, states: readonly string[]): string {
 
 export function notACardOf(who: string): (card: string) => string {
   return card => `NOT EXISTS (SELECT 1 FROM ${CARD_BODIES} AS body WHERE body.card_id = ${card} AND body.who = '${who}')`
-}
-
-export function latestQuestionStopsWithTheirCard(latestTurnOf: (card: string) => string, eventsWhere: EventsWhere): string {
-  const stops = eventsWhere('stop', '*', `stop.type = '${CARD_STOPPED}' AND stop.legacy = 0 AND stop.card_id IS NOT NULL
-    AND json_extract(stop.payload, '$.reason') = '${QUESTION_AGENT}' AND stop.id = ${latestTurnOf('stop.card_id')}`)
-  return `(${stops}) AS stop LEFT JOIN (${cardsWhere('card_id, pr')}) AS cards ON cards.card_id = stop.card_id`
 }
