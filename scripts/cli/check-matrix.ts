@@ -273,4 +273,4 @@ export async function checkMatrix(args: readonly string[], bus: QualityBus): Pro
 }
 
 if (process.argv[1] === import.meta.filename)
-  process.exitCode = await startBoundCheck(MATRIX_CHECK, process.argv.slice(2))
+  void startBoundCheck(MATRIX_CHECK, process.argv.slice(2))

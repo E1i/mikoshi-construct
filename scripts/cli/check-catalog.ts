@@ -4,7 +4,7 @@ import type { Graph } from '../ci/layers.js'
 import type { LayerMap } from '../core/layer-map.js'
 import type { CardBody } from '../intake/parking-reads.js'
 import type { Meter } from '../ports/meter.js'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, symlinkSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -456,16 +456,10 @@ export function ghostJournalOf(busPath: string, reads: GhostJournalReads): strin
 export const CATALOG_CHECK = 'checks:catalog'
 export const MATRIX_CHECK = 'checks:matrix'
 
-const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
-
-export function startBoundCheck(check: string, args: readonly string[]): Promise<number> {
+export async function startBoundCheck(check: string, args: readonly string[]): Promise<void> {
   const entry = builtEntry(new URL('../ci/prepush-entry.ts', import.meta.url), import.meta.url)
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...entry.loader, entry.file, check, ...args], { stdio: 'inherit' })
-    FORWARDED_SIGNALS.forEach(signal => process.on(signal, () => child.kill(signal)))
-    child.once('error', reject)
-    child.once('close', (status, killedBy) => resolve(status ?? 128 + os.constants.signals[killedBy!]))
-  })
+  process.argv = [process.execPath, entry.file, check, ...args]
+  await import(entry.url.href)
 }
 
 export function fillCatalog(bus: Pick<QualityBus, 'open'>, reads: GhostJournalReads): void {
@@ -485,4 +479,4 @@ export function fillCatalog(bus: Pick<QualityBus, 'open'>, reads: GhostJournalRe
 }
 
 if (process.argv[1] === import.meta.filename)
-  process.exitCode = await startBoundCheck(CATALOG_CHECK, process.argv.slice(2))
+  void startBoundCheck(CATALOG_CHECK, process.argv.slice(2))
