@@ -104,7 +104,7 @@ export const FACTORY_PATHS = generatedPathOf(FACTORY_PATHS_ROW)
 export const LAYER_MAP_ROW = 'layer-map'
 export const ASSEMBLED_LAYER_MAP = generatedPathOf(LAYER_MAP_ROW)
 export const INTERNAL_MODULES_FILE = 'internal-modules.json'
-export const COMPOSITION_ROOTS_RECORD = generatedPathOf('factory')
+export const COMPOSITION_ROOTS_RECORD = `${generatedPathOf('factory').slice(0, -DECLARATION_SUFFIX.length)}/modules.json`
 
 const SOURCE_ROOT = 'src'
 const SOURCE_SUFFIX = '.ts'
@@ -492,7 +492,7 @@ export function readDeclarations(root: string = REPO_ROOT): Declarations {
   }
   const internalModules = kinds.includes(MAY_USE_KIND) ? internalModulesAt(root, text => problems.push(text)) : []
   const rootsRecord = path.join(root, COMPOSITION_ROOTS_RECORD)
-  const compositionRoots: unknown = existsSync(rootsRecord) ? (JSON.parse(readFileSync(rootsRecord, 'utf8')) as { modules?: { composition_roots?: unknown } }).modules?.composition_roots : []
+  const compositionRoots: unknown = existsSync(rootsRecord) ? (JSON.parse(readFileSync(rootsRecord, 'utf8')) as { composition_roots?: unknown }).composition_roots : []
   return { modules, contention, generated, mayUse, workers, entries, events, readings, internalModules, compositionRoots: isTextList(compositionRoots) ? compositionRoots : [], problems }
 }
 

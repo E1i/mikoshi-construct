@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { NODE_DECLARATIONS, nodesSection } from '../../contract/factory/nodes.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_RECORD, busVersionOf, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_KEY, cardVersionIn, stampBusVersion, UNRECORDED_VERSION } from '../../core/bus-version.js'
@@ -106,7 +107,7 @@ async function runOnce(node: Node<NodeStep>): Promise<void> {
 describe('the node versions', () => {
   it('every node declares its subscription and the versions it understands', async () => {
     const files = workerFiles()
-    const recorded = (JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract', 'factory.json'), 'utf8')) as Factory).nodes
+    const recorded = (recordedFactory(REPO_ROOT) as Factory).nodes
 
     expect(files.length).toBe(NODE_DECLARATIONS.length)
     for (const file of files) {

@@ -1,7 +1,13 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 
-const FACTORY_CONTRACT = new URL('./contract/factory.json', import.meta.url)
-const GRAPH = JSON.parse(readFileSync(FACTORY_CONTRACT, 'utf8')).modules
+const MODULES_CONCEPT = new URL('./contract/factory/modules.json', import.meta.url)
+
+function modulesPart(key) {
+  const own = new URL(`./modules.${key}.json`, MODULES_CONCEPT)
+  return existsSync(own) ? JSON.parse(readFileSync(own, 'utf8')) : JSON.parse(readFileSync(MODULES_CONCEPT, 'utf8'))[key]
+}
+
+const GRAPH = { exclusions: modulesPart('exclusions'), composition_imports: modulesPart('composition_imports') }
 
 function exactly(file) {
   return `^${file.replaceAll('.', '\\.')}$`

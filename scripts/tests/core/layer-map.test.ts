@@ -73,7 +73,7 @@ describe('the layer map gives every source file one layer', () => {
     const catalog = { testLayers: new Map([['scripts/tests/ci/layers.test.ts', ['ci']]]), moduleLayers: new Map([['scripts/ci/layers.ts', ['ci']]]) }
     expect(cardRunsOf({ touches: [ROOT_CONFIG], runs: [], masks: [] }, catalog, map)).toEqual({ layers: ['ci'], paths: [], tests: ['scripts/tests/ci/layers.test.ts'] })
     const why = layerMap.globalRunReason(map, GLOBAL_FILE)
-    expect(why).toBe(`${GLOBAL_FILE} is a global file of contract/factory.json, which takes the full run`)
+    expect(why).toBe(`${GLOBAL_FILE} is a global file of contract/factory/globals.json, which takes the full run`)
     expect(cardRunsOf({ touches: [GLOBAL_FILE], runs: [], masks: [] }, catalog, map)).toEqual({ full: true, why })
     expect(fullRunReason(['tsconfig.json'], graph, text, map)).toBe(layerMap.globalRunReason(map, 'tsconfig.json'))
     expect(cardRunsOf({ touches: ['tsconfig.json'], runs: [], masks: [] }, catalog, map)).toEqual({ full: true, why: layerMap.globalRunReason(map, 'tsconfig.json') })
@@ -87,23 +87,9 @@ describe('the layer map gives every source file one layer', () => {
       expect(existsSync(path.join(root, 'contract', 'factory.json'))).toBe(false)
       const globals = layerMap.readGlobalFiles(root)
       expect(globals).toEqual([GLOBAL_FILE])
-      expect(layerMap.globalRunReason({ files: {}, folders: {}, globals }, GLOBAL_FILE)).toBe(`${GLOBAL_FILE} is a global file of contract/factory.json, which takes the full run`)
+      expect(layerMap.globalRunReason({ files: {}, folders: {}, globals }, GLOBAL_FILE)).toBe(`${GLOBAL_FILE} is a global file of contract/factory/globals.json, which takes the full run`)
       writeFileSync(path.join(root, 'contract', 'factory', 'globals.json'), JSON.stringify({}))
       expect(() => layerMap.readGlobalFiles(root)).toThrow('contract/factory/globals.json carries no files of the globals section')
-    }
-    finally {
-      rmSync(root, { recursive: true, force: true })
-    }
-  })
-
-  it('a built package that ships contract/factory.json and no concept folder reads the global files from its globals section', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'layer-map-record-'))
-    try {
-      mkdirSync(path.join(root, 'contract'), { recursive: true })
-      writeFileSync(path.join(root, 'contract', 'factory.json'), JSON.stringify({ globals: { files: { [GLOBAL_FILE]: 'the lockfile' } } }))
-      expect(layerMap.readGlobalFiles(root)).toEqual([GLOBAL_FILE])
-      writeFileSync(path.join(root, 'contract', 'factory.json'), JSON.stringify({}))
-      expect(() => layerMap.readGlobalFiles(root)).toThrow(/^contract\/factory\.json carries no files of the globals section/)
     }
     finally {
       rmSync(root, { recursive: true, force: true })

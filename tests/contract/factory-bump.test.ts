@@ -1,10 +1,10 @@
 import type { VersionedSection } from '../../scripts/contract/factory-bump.js'
 import type { FactoryWithLaws as Factory } from '../../scripts/contract/factory/laws.js'
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { factoryGate } from '../../scripts/contract/bump.js'
 import { factoryVerdicts, sectionVerdict, VERSIONED_SECTIONS } from '../../scripts/contract/factory-bump.js'
+import { recordedFactory as factoryOfTheConcepts } from '../../scripts/contract/factory/by-concept.js'
 import { cardSection } from '../../scripts/contract/factory/card.js'
 import { exportedNumber, exportedString } from '../../scripts/contract/factory/concepts.js'
 import { LAWS_VERSION } from '../../scripts/contract/factory/laws.js'
@@ -17,7 +17,6 @@ const VERSION_MODULE = path.join(REPO_ROOT, 'scripts', 'core', 'bus-version.ts')
 const CARD_VERSION = exportedNumber(VERSION_MODULE, 'CARD_VERSION')
 const CARD_VERSION_KEY = exportedString(VERSION_MODULE, 'CARD_VERSION_KEY')
 const UNRECORDED_VERSION = exportedNumber(VERSION_MODULE, 'UNRECORDED_VERSION')
-const RECORDED = path.join(REPO_ROOT, 'contract', 'factory.json')
 const BASE_TAG = 'v0.46.0'
 
 const CLIENT_CONTRACT_MODULE = 'scripts/ports/client/contract.ts'
@@ -25,7 +24,7 @@ const CLIENT_ADAPTER_AT_THE_BASE_OF_PR_1405 = 'interface ClientAdapter { readonl
 const CLIENT_ADAPTER_AT_THE_HEAD_OF_PR_1405 = 'interface ClientAdapter { readonly id: string; readonly capabilities: Capabilities; invocation: (spec: SessionSpec) => Invocation | Refusal; reading: (place: SessionPlace) => SessionReading; readBudget: (place: SessionPlace) => ReadBudget; models: () => ModelOffer[] | null; modelFor: (role: Role, effort: Effort | null, wanted: ModelChoice) => ModelPick | Refusal; processes: ClientProcesses; ownSession: (env: NodeJS.ProcessEnv) => string | null; }'
 
 function recordedFactory(): Factory {
-  return JSON.parse(readFileSync(RECORDED, 'utf8')) as Factory
+  return factoryOfTheConcepts(REPO_ROOT) as Factory
 }
 
 function portsEntryOfPr1405(clientAdapter: string): Record<string, unknown> {

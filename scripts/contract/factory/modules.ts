@@ -558,8 +558,6 @@ export interface ModulesSection extends Omit<ModuleGraphSpec, 'modules'> {
   modules: Record<string, FactoryModule>
 }
 
-export const FACTORY_CONTRACT = 'contract/factory.json'
-
 const FOLDER_ENTRY = 'index.ts'
 
 function ownerFile(owner: string): string {

@@ -1,12 +1,12 @@
 import type { Factory } from '../../contract/factory.js'
 import type { Concept } from '../../contract/factory/concepts.js'
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { conceptsSection } from '../../contract/factory.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { assertNoLoreConflict, CONCEPTS, loreConflicts } from '../../contract/factory/concepts.js'
 
-const RECORDED = path.resolve(import.meta.dirname, '../../..', 'contract', 'factory.json')
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 
 function concept(id: string, lore: string | null): Concept {
   return { id, title: id, owner: `scripts/${id}.ts`, ownerExists: false, ownerExport: null, axis: 'interface', lore, detectors: [] }
@@ -46,7 +46,7 @@ describe('the lore name column of the concepts table', () => {
   })
 
   it('every concept recorded in contract/factory.json carries its lore column', () => {
-    const { concepts } = JSON.parse(readFileSync(RECORDED, 'utf8')) as Factory
+    const { concepts } = recordedFactory(REPO_ROOT) as Factory
 
     for (const { id, lore } of CONCEPTS)
       expect(concepts[id], id).toHaveProperty('lore', lore)

@@ -1,11 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { WaitKind } from '../../core/events.js'
 import type { CardWait } from '../../window/board.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { cardSection } from '../../contract/factory/card.js'
 import { CARDS, copyEvent, IN_ORDER_MARK, OWNER_WAITS, readCurrent } from '../../core/bus-readings.js'
 import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
@@ -127,7 +128,7 @@ describe('card wait states', () => {
     expect(waits.get(STOPPED_CARD_ID)!.event).toBe(events.stopped)
     expect(waits.get(OWNER_CARD)!.event).toBe(events.owner)
 
-    const contract = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/factory.json'), 'utf8')) as { card: { waits: unknown } }
+    const contract = recordedFactory(REPO_ROOT) as { card: { waits: unknown } }
     expect(cardSection(REPO_ROOT).waits).toEqual(CARD_WAITS)
     expect(contract.card.waits).toEqual(JSON.parse(JSON.stringify(CARD_WAITS)))
     expect(Object.values(CARD_WAITS).every(term => term.deadlineMinutes > 0)).toBe(true)
