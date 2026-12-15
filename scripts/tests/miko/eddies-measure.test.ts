@@ -2,11 +2,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { appendExitLine, contextOfCounters, exitLineOf, GAUGES_UNREAD, LOADED_CORE_VARIABLE, NO_TRANSCRIPT, projectRoot, realExitReadings, sessionGauges, UNKNOWN, UNREAD } from '../../window/eddies-measure.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const SESSION = 'session-972'
+const NO_BUS = (): null => null
 const LIMITS = { contextLimit: 250000, sessionSpend: 3000000, agentSpend: 2000000, runSpend: 3000000, warnRatio: 0.8 }
 
 const roots: string[] = []
@@ -45,7 +45,7 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
     const agent = path.join(file.replace(/\.jsonl$/, ''), 'subagents', 'agent-a1.jsonl')
     mkdirSync(path.dirname(agent), { recursive: true })
     writeFileSync(agent, `${usageLine('2026-10-15T00:00:30.000Z', 'a1', { input: 50 })}\n`)
-    expect(realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'))).toEqual({
+    expect(realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)).toEqual({
       sessionId: SESSION,
       start: { input: 100, cache_write: 1000, cache_read: 0 },
       end: { input: 10, cache_write: 200, cache_read: 1100 },
@@ -69,9 +69,9 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
       usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 100, cacheWrite: 59900, cacheRead: 0 }),
       usageLine('2026-10-15T00:01:00.000Z', 'r2', { input: 10, cacheWrite: 200, cacheRead: 149790 }),
     ])
-    const readings = () => realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION, MIKO_WINDOW: '1' }, dir, dir, path.join(dir, 'bus.db'))
+    const readings = () => realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION, MIKO_WINDOW: '1' }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
     expect(readings()).toMatchObject({ context: 150000, contextWarn: 160000, contextWarnSource: '.claude/eddies.json start 60000 + windowContextLine' })
-    expect(realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION, MIKO_WINDOW: '1', CONSTRUCT_CARD: '2767' }, dir, dir, path.join(dir, 'bus.db'))).toMatchObject({ contextWarn: LIMITS.contextLimit * LIMITS.warnRatio })
+    expect(realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION, MIKO_WINDOW: '1', CONSTRUCT_CARD: '2767' }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)).toMatchObject({ contextWarn: LIMITS.contextLimit * LIMITS.warnRatio })
   })
 
   it('counts the context of a usage reading as input plus cache write plus cache read, and no reading as none', () => {
@@ -83,7 +83,7 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
     const dir = scratch()
     mkdirSync(path.join(dir, 'architecture'))
     writeFileSync(path.join(dir, 'architecture', 'window-core.md'), '# Window core\n\nwindow-core v7\n\nwindow-core v9\n')
-    const readings = (variable: string | undefined) => realExitReadings(claudeClient, { [LOADED_CORE_VARIABLE]: variable }, dir, dir, path.join(dir, 'bus.db'))
+    const readings = (variable: string | undefined) => realExitReadings(claudeClient, { [LOADED_CORE_VARIABLE]: variable }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
     expect(readings('6')).toMatchObject({ coreLoaded: 6, coreOnMain: 7 })
     expect(readings(undefined)).toMatchObject({ coreLoaded: UNKNOWN, coreOnMain: 7 })
     expect(readings('')).toMatchObject({ coreLoaded: UNKNOWN })
@@ -92,19 +92,21 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
     expect(readings('6')).toMatchObject({ coreLoaded: 6, coreOnMain: UNKNOWN })
   })
 
-  it('counts the bus events and their distinct cards from the first line of the session on', () => {
+  it('asks the injected reader for the bus activity from the first line of the session on, and reads a reader that throws as unknown', () => {
     const dir = scratch()
-    transcript(dir, [usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 1 })])
+    transcript(dir, [usageLine('2026-10-15T00:00:00.000Z', 'r1', { input: 1 }), usageLine('2026-10-15T00:01:00.000Z', 'r2', { input: 2 })])
     const busPath = path.join(dir, 'bus.db')
-    const db = openBus(busPath)
-    try {
-      for (const [n, ts, card] of [[1, '2026-10-14T23:59:59.000Z', 7], [2, '2026-10-15T00:00:00.000Z', 970], [3, '2026-10-15T00:05:00.000Z', 972], [4, '2026-10-15T00:06:00.000Z', 972], [5, '2026-10-15T00:07:00.000Z', null]] as const)
-        appendEvent(db, { ts, type: 'note', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `note:${n}`, payload: {}, legacy: false })
-    }
-    finally {
-      db.close()
-    }
-    expect(realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, busPath)).toMatchObject({ busEvents: 4, cards: 2 })
+    const asked: string[][] = []
+    const readings = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, busPath, (bus, startedAt) => {
+      asked.push([bus, startedAt])
+      return { busEvents: 4, cards: 2 }
+    })
+    expect(readings).toMatchObject({ busEvents: 4, cards: 2 })
+    expect(asked).toEqual([[busPath, '2026-10-15T00:00:00.000Z']])
+    const unread = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, busPath, () => {
+      throw new Error('database is locked')
+    })
+    expect(unread).toMatchObject({ busEvents: UNKNOWN, cards: UNKNOWN })
   })
 
   it.each([
@@ -112,13 +114,13 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
     { name: 'a session id that is not a plain id', env: { CLAUDE_CODE_SESSION_ID: '../x' } },
   ])('with $name reads nothing of the session and keeps the limits', ({ env }) => {
     const dir = scratch()
-    expect(realExitReadings(claudeClient, env, dir, dir, path.join(dir, 'bus.db'))).toEqual({ ...UNREAD, contextWarn: LIMITS.contextLimit * LIMITS.warnRatio, contextWarnSource: '.claude/eddies.json contextLimit × warnRatio', spendWarn: LIMITS.sessionSpend * LIMITS.warnRatio })
+    expect(realExitReadings(claudeClient, env, dir, dir, path.join(dir, 'bus.db'), NO_BUS)).toEqual({ ...UNREAD, contextWarn: LIMITS.contextLimit * LIMITS.warnRatio, contextWarnSource: '.claude/eddies.json contextLimit × warnRatio', spendWarn: LIMITS.sessionSpend * LIMITS.warnRatio })
   })
 
   it('in the loop window with no card takes the window line of the config as the context warn, not contextLimit × warnRatio', () => {
     const windowLine = 100000
     const dir = scratch({ ...LIMITS, windowContextLine: windowLine })
-    expect(realExitReadings(claudeClient, { MIKO_WINDOW: '1' }, dir, dir, path.join(dir, 'bus.db'))).toMatchObject({ contextWarn: windowLine, contextWarnSource: '.claude/eddies.json windowContextLine' })
+    expect(realExitReadings(claudeClient, { MIKO_WINDOW: '1' }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)).toMatchObject({ contextWarn: windowLine, contextWarnSource: '.claude/eddies.json windowContextLine' })
   })
 
   it.each([
@@ -126,7 +128,7 @@ describe('realExitReadings reads the session the way Eddies reads it', () => {
     { name: 'a session spend of zero', limits: { ...LIMITS, sessionSpend: 0 }, read: { ...UNREAD, contextWarn: LIMITS.contextLimit * LIMITS.warnRatio, contextWarnSource: '.claude/eddies.json contextLimit × warnRatio' } },
   ])('reads limits it cannot validate as unknown, never as zero: $name', ({ limits, read }) => {
     const dir = scratch(limits)
-    expect(realExitReadings(claudeClient, {}, dir, dir, path.join(dir, 'bus.db'))).toEqual(read)
+    expect(realExitReadings(claudeClient, {}, dir, dir, path.join(dir, 'bus.db'), NO_BUS)).toEqual(read)
   })
 })
 
@@ -142,7 +144,7 @@ describe('sessionGauges measures a session from its transcript by the hook funct
     writeFileSync(agent, `${usageLine('2026-10-15T00:00:30.000Z', 'a1', { input: 50 })}\n`)
     const gauges = sessionGauges(dir, dir, SESSION)
     expect(gauges).toEqual({ context: 1310, spent: 100 + 10 + 50 + (1000 + 200) * 1.25 + 1100 * 0.1, subagents: [{ name: 'agent-a1', context: 50, spent: 50, at: expect.any(String) as string }] })
-    const exit = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'))
+    const exit = realExitReadings(claudeClient, { CLAUDE_CODE_SESSION_ID: SESSION }, dir, dir, path.join(dir, 'bus.db'), NO_BUS)
     expect(gauges).toMatchObject({ context: exit.context, spent: exit.spent })
   })
 

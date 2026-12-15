@@ -16,7 +16,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
 import { launchSwitchedOn, restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-worker.js'
-import { observeRoleStop } from '../../nodes/restart/role.js'
+import { CHAIN_LOG, observeRoleStop } from '../../nodes/restart/role.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchWorker } from '../../supervisor/workers.js'
@@ -63,7 +63,7 @@ function restartBench() {
       launchOn = on
     },
     observe: (chain: Partial<ChainObservation> = {}): void => {
-      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain })
+      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, CHAIN_LOG)
     },
     stopRole: (stop: Omit<RoleStop, 'raised'>, raised = false): void => {
       observeRoleStop(bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })

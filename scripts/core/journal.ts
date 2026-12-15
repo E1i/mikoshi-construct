@@ -1,12 +1,14 @@
 import type { Expect } from '../ladder/expect.js'
 import type { LadderOutcome, LadderRunParts, LadderRuns } from '../ladder/ledger.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
+import type { CardStartRow, StartRecord } from './tasks.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { ladderRunsOf } from '../ladder/ledger.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
-import { declaredPayload, GHOST_LINE } from './events.js'
+import { CARD_STARTED, declaredPayload, GHOST_LINE } from './events.js'
+import { cardStartedLines } from './tasks.js'
 
 export type RangeDiffOutcome = 'identical' | 'equal' | 'regenerated'
 
@@ -39,6 +41,7 @@ export interface JournalEntry {
 export interface GhostJournal {
   readonly append: (event: BusEvent) => void
   readonly ghostLines: () => string
+  readonly cardStarts: () => StartRecord[]
 }
 
 interface ClosableBus {
@@ -48,6 +51,20 @@ interface ClosableBus {
 export interface GhostBusParts<Db extends ClosableBus> {
   readonly open: (busPath: string) => Db
   readonly appendEvent: (db: Db, event: BusEvent) => unknown
+  readonly openReadOnly: (busPath: string) => Db
+  readonly events: (db: Db, query: { types: readonly string[] }) => readonly CardStartRow[]
+}
+
+function cardStartsAt<Db extends ClosableBus>(busPath: string, parts: GhostBusParts<Db>): StartRecord[] {
+  if (!existsSync(busPath))
+    return []
+  const db = parts.openReadOnly(busPath)
+  try {
+    return cardStartedLines(parts.events(db, { types: [CARD_STARTED] }))
+  }
+  finally {
+    db.close()
+  }
 }
 
 export function ghostJournalAt<Db extends ClosableBus>(busPath: string, parts: GhostBusParts<Db>, ghostLinesText: (busPath: string) => string): GhostJournal {
@@ -62,6 +79,7 @@ export function ghostJournalAt<Db extends ClosableBus>(busPath: string, parts: G
       }
     },
     ghostLines: () => ghostLinesText(busPath),
+    cardStarts: () => cardStartsAt(busPath, parts),
   }
 }
 

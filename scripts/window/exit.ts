@@ -23,6 +23,7 @@ import { realRoleStopObserver } from './role-bus.js'
 import { windowEndObserver } from './role-end.js'
 import { tabWindowOf } from './tab.js'
 import { dirtyOpenCardTrees, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn } from './window-agents.js'
+import { busActivitySince } from './window-heartbeat.js'
 import { SESSION_VARIABLE } from './window-requests.js'
 
 export { ownerMessagesOf, stopReasonOf }
@@ -310,7 +311,7 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
       writeFileSync(request, `${sessionClaudeOf(client.processes, table, process.pid) ?? ''}\n`)
     },
     err: line => console.error(line),
-    readings: () => realExitReadings(client, process.env, os.homedir(), root, defaultBusPath()),
+    readings: () => realExitReadings(client, process.env, os.homedir(), root, defaultBusPath(), busActivitySince),
     recordExit: line => appendExitLine(root, line),
     handoff,
     status: () => statusOfFile(handoff) ?? null,

@@ -2,16 +2,16 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { WindowMode } from '../ports/session.js'
 import type { SessionMeasure } from '../supervisor/heartbeat.js'
-import type { SessionGauges } from './eddies-measure.js'
+import type { BusActivity, SessionGauges } from './eddies-measure.js'
 import type { WindowCrawler } from './window-agents.js'
 import os from 'node:os'
 import process from 'node:process'
 import { beatsLive } from '../core/cadence.js'
-import { appendEvent, openBus } from '../core/db.js'
-import { events } from '../core/events-query.js'
+import { appendEvent, openBus, readOnlyBusPortAt } from '../core/db.js'
+import { events, eventsSince, processBeats } from '../core/events-query.js'
 import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { WINDOW_ACTOR } from '../core/node.js'
-import { jsonText, newestFirst } from '../core/window-live.js'
+import { jsonText, lastLoopBeats, newestFirst } from '../core/window-live.js'
 import { windowModeOf } from '../ports/session.js'
 import { measureSession } from '../supervisor/heartbeat.js'
 import { agentsMarkOf } from './agents-journal.js'
@@ -19,7 +19,7 @@ import { scheduledBeat } from './beat-schedule.js'
 import { LOADED_CORE_VARIABLE } from './eddies-measure.js'
 import { windowPresenceOf } from './window-agents.js'
 
-export { lastLoopBeats, LOOP_PROCESS } from '../core/window-live.js'
+export { LOOP_PROCESS } from '../core/window-live.js'
 export { WINDOW_BEAT_MS } from './beat-schedule.js'
 
 const PROJECT_VARIABLE = 'CLAUDE_PROJECT_DIR'
@@ -38,6 +38,17 @@ function liveWindowBeats(db: DatabaseSync, root: string, ownSession: string): { 
       latest.set(String(session), beat.ts)
   }
   return [...latest].map(([session, ts]) => ({ session, ts })).sort(newestFirst)
+}
+
+export function loopBeatsOn(db: DatabaseSync): { name: string, ts: string }[] {
+  return lastLoopBeats(db, { events, processBeats })
+}
+
+export function busActivitySince(busPath: string, startedAt: string): BusActivity | null {
+  return readOnlyBusPortAt(busPath)<BusActivity | null>(null, (db) => {
+    const since = eventsSince(db, startedAt)
+    return { cards: since.cards, busEvents: since.events }
+  })
 }
 
 export interface WindowSession {

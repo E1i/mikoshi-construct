@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { ChainLog } from '../../core/chain.js'
 import type { BusEvent } from '../../core/db.js'
 import type { EventStamp, Signs } from '../../core/events-query.js'
 import type { EventPayload } from '../../core/events.js'
@@ -7,14 +8,16 @@ import type { IncrementalProjection } from '../../core/watermark.js'
 import { closedWaitIds } from '../../core/card-reads.js'
 import { MIKO_START } from '../../core/consumer-commands.js'
 import { appendEvent, inTransaction, openBusWait, OWNER_ANSWER_LIFT } from '../../core/db.js'
-import { EITHER_JOURNAL, events, signStampsSince } from '../../core/events-query.js'
+import { EITHER_JOURNAL, events, lastEventId, processBeats, signStampsSince } from '../../core/events-query.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_RETURNED, ROLE_STOPPED, ROLE_TO_OWNER, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { LEASE_MS } from '../../core/lease.js'
 import { WINDOW_ACTOR } from '../../core/node.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { payloadOf, reject } from '../../core/stored.js'
-import { reduceProjection } from '../../core/watermark.js'
+import { markReduced, reduceProjection, watermarkOf } from '../../core/watermark.js'
 import { windowLive } from '../../core/window-live.js'
+
+export const CHAIN_LOG: ChainLog = { appendEvent, inTransaction, lastEventId, watermarkOf, markReduced, reduceProjection }
 
 export const ROLES = ['operator', 'miko'] as const
 export const RAISED_STATUS = 'CONTINUE'
@@ -282,7 +285,7 @@ export function roleToOwner(db: DatabaseSync, ts: string, actor: string, thresho
     closeStartWaitsAWindowBeatAnswered(db, ts, actor)
     const stopped = db.prepare(stoppedAtAThreshold(thresholds)).all(...thresholds) as unknown as RoleRow[]
     const startable = stopped.some(each => ROLE_STARTS[each.role] !== null)
-    const live = startable && windowLive(db, Date.parse(ts), lastWindowEnd(db))
+    const live = startable && windowLive(db, Date.parse(ts), lastWindowEnd(db), { events, processBeats })
     const row = stopped.find(each => !live || ROLE_STARTS[each.role] === null)
     if (row === undefined)
       return null

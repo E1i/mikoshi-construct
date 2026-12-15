@@ -195,6 +195,7 @@ async function prepareAndPreflight(repo: string, statusPath: string, out: string
   const statusText = existsSync(statusPath) ? await readFile(statusPath, 'utf8') : undefined
   const journalPath = journalPathOf(out)
   const journal = journalText(journalPath, ghostJournal)
+  const cardStarts = ghostJournal.cardStarts()
   const prepared: PreparedTask[] = []
   const byMorse = new Set<string>()
   const events = journalEvents(journalPath, ghostJournal)
@@ -239,7 +240,7 @@ async function prepareAndPreflight(repo: string, statusPath: string, out: string
       continue
     }
 
-    const tree = startedTree(journal, task.card)
+    const tree = startedTree(journal, task.card, cardStarts)
     const startSha = sketchCheck.refusals.length > 0 ? undefined : sketch.kind === 'branch' ? sketch.sha : baseSha
     const refusal = treeRefusal(task, tree, journalPath, startSha, baseSha)
     if (refusal !== undefined)

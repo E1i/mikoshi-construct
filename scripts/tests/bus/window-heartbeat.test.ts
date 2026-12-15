@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
+import { appendEvent, openBus } from '../../core/db.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
 import { WINDOW_ACTOR } from '../../core/node.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { LOADED_CORE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
 import { productionDeps } from '../../window/watch.js'
-import { lookAtWindow, recordWindowHeartbeat, WINDOW_BEAT_MS, windowBeat, windowOf, windowSessionOf } from '../../window/window-heartbeat.js'
+import { busActivitySince, lookAtWindow, recordWindowHeartbeat, WINDOW_BEAT_MS, windowBeat, windowOf, windowSessionOf } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const START = Date.parse('2026-10-20T10:00:00.000Z')
@@ -63,6 +63,22 @@ function lockedBusError(file: string): unknown {
     holder.close()
   }
 }
+
+describe('the bus activity of a session', () => {
+  it('counts the bus events and their distinct cards from the start of the session on, and reads an absent bus as none', () => {
+    const file = busFile()
+    expect(busActivitySince(file, '2026-10-15T00:00:00.000Z')).toBeNull()
+    const db = openBus(file)
+    try {
+      for (const [n, ts, card] of [[1, '2026-10-14T23:59:59.000Z', 7], [2, '2026-10-15T00:00:00.000Z', 970], [3, '2026-10-15T00:05:00.000Z', 972], [4, '2026-10-15T00:06:00.000Z', 972], [5, '2026-10-15T00:07:00.000Z', null]] as const)
+        appendEvent(db, { ts, type: 'note', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `note:${n}`, payload: {}, legacy: false })
+    }
+    finally {
+      db.close()
+    }
+    expect(busActivitySince(file, '2026-10-15T00:00:00.000Z')).toEqual({ busEvents: 4, cards: 2 })
+  })
+})
 
 describe('the window heartbeat', () => {
   it('a session the tab launcher marked records a window.heartbeat carrying mode tab', () => {

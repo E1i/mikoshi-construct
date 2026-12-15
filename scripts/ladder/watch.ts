@@ -1,5 +1,5 @@
 import type { LadderBus } from '../core/journal.js'
-import type { Task, TasksFile } from '../core/tasks.js'
+import type { StartRecord, Task, TasksFile } from '../core/tasks.js'
 import type { ProcessSnapshot } from '../ports/process-table.js'
 import type { SessionMarker } from '../ports/session-liveness.js'
 import type { LadderRuns } from './ledger.js'
@@ -61,18 +61,18 @@ function stageField(worktree: string, card: number, runs: LadderRuns): string {
   return stage.kind === 'writing' ? 'ledger: writing' : `stage ${stage.status} ${stage.run}`
 }
 
-export function treeStageField(task: Task, journalText: string, runs: LadderRuns): string {
-  const tree = startedTree(journalText, task.card)
+export function treeStageField(task: Task, journalText: string, cardStarts: readonly StartRecord[], runs: LadderRuns): string {
+  const tree = startedTree(journalText, task.card, cardStarts)
   return tree === undefined ? `stage no task:start line for card #${task.card.id}` : stageField(tree.worktree, task.card.id, runs)
 }
 
-function taskLine(client: SessionMarker, task: Task, out: string, journalText: string, statusText: string | undefined, processes: ProcessSnapshot, runs: LadderRuns): string {
+function taskLine(client: SessionMarker, task: Task, out: string, journalText: string, cardStarts: readonly StartRecord[], statusText: string | undefined, processes: ProcessSnapshot, runs: LadderRuns): string {
   const reportPath = path.join(out, `ghost-${task.id}.jsonl`)
   const reportField = reportAgeField(reportPath)
   const tool = lastToolName(reportPath)
   const toolField = `tool ${tool ?? 'none'}`
 
-  const ledgerField = treeStageField(task, journalText, runs)
+  const ledgerField = treeStageField(task, journalText, cardStarts, runs)
   const sessionId = statusText === undefined ? undefined : ghostRowSessionId(statusText, task.id)
 
   return `ghost-${task.id} | ${reportField} | ${toolField} | ${ledgerField} | ${processField(client, sessionId, processes)}`
@@ -83,8 +83,9 @@ function drawFrame(client: SessionMarker, tasksData: TasksFile, bus: LadderBus):
   const statusText = existsSync(tasksData.status) ? readFileSync(tasksData.status, 'utf8') : undefined
   const journalPath = path.join(tasksData.out, 'ghosts.jsonl')
   const journal = journalText(journalPath, bus.journal)
+  const cardStarts = bus.journal.cardStarts()
   const processes = new OsProcessTable().snapshot()
-  const lines = tasksData.tasks.map(task => taskLine(client, task, tasksData.out, journal, statusText, processes, bus.runs))
+  const lines = tasksData.tasks.map(task => taskLine(client, task, tasksData.out, journal, cardStarts, statusText, processes, bus.runs))
   print(`frame ${at}`)
   for (const line of lines)
     print(line)

@@ -164,7 +164,10 @@ describe('the run record of the /implement ladder', () => {
     runRecord(JSON.stringify(STEP_FOUR), { dir: tree, env, home, now: () => NOW }, busLadderRun)
     const journal = `${JSON.stringify({ event: 'path', task: String(CARD), worktree: tree, branch: 'feat/ladder-run-event-writer' })}\n`
 
-    expect(treeStageField({ id: 'g1', brief: 'brief.md', card: cardOfLine(CARD) }, journal, ladderBusOf(busPath).runs)).toBe('stage done wf_1750')
+    const task = { id: 'g1', brief: 'brief.md', card: cardOfLine(CARD) }
+    expect(treeStageField(task, journal, [], ladderBusOf(busPath).runs)).toBe('stage done wf_1750')
+    expect(treeStageField(task, '', [], ladderBusOf(busPath).runs)).toBe(`stage no task:start line for card #${CARD}`)
+    expect(treeStageField(task, '', [{ event: 'path', task: String(CARD), worktree: tree, branch: 'feat/ladder-run-event-writer' }], ladderBusOf(busPath).runs)).toBe('stage done wf_1750')
   })
 
   it('handoff reads the ledger stage of an attempt from the run the bus holds for its card', () => {

@@ -25,6 +25,7 @@ import { payloadOf, storedByKey } from '../../core/stored.js'
 import { markReduced } from '../../core/watermark.js'
 import { importJournal } from '../../intake/import.js'
 import { answerLeaseOrder } from '../../nodes/answer/answer-worker.js'
+import { CHAIN_LOG } from '../../nodes/restart/role.js'
 import { busReviewPulse } from '../../nodes/review/review-worker.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { windowShardEnded } from '../../policy/shards.js'
@@ -381,7 +382,7 @@ describe('the factory board', () => {
     expect(before.ready.map(card => card.card)).toEqual(['850'])
     expect(before.execution).toEqual([])
     const takenAt = bench.ts()
-    observeChain(bench.db, takenAt, 'worker:shift:s1', { dir: '/trees/mc-850', parking: '/parking/lane-1', cardId: 850, sha: sha('c'), pid: 99, leader: null, boundary: false, state: 'running' })
+    observeChain(bench.db, takenAt, 'worker:shift:s1', { dir: '/trees/mc-850', parking: '/parking/lane-1', cardId: 850, sha: sha('c'), pid: 99, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
     const after = [bench.tick(), bench.tick()]
     expect(after.some(board => board.ready.length === 0 && board.execution[0]?.card === 850)).toBe(true)
     expect(after[1]!.execution.find(row => row.card === 850)).toMatchObject({ pr: null, stage: 'writing', since: takenAt })
@@ -529,7 +530,7 @@ describe('the factory board', () => {
   it('silence counts only for the card in work, and a card blocked waiting on #N raises no alarm', () => {
     const working = boardBench()
     appendEvent(working.db, { ts: working.ts(), type: CARD_STARTED, actor: 'policy', cardId: 850, pr: null, head: null, dedupeKey: `${CARD_STARTED}:850`, payload: {}, legacy: false })
-    observeChain(working.db, working.ts(), 'worker:chain:1', { dir: '/trees/lane-1', parking: '/parking/lane-1', cardId: 850, sha: sha('c'), pid: 99, leader: null, boundary: false, state: 'running' })
+    observeChain(working.db, working.ts(), 'worker:chain:1', { dir: '/trees/lane-1', parking: '/parking/lane-1', cardId: 850, sha: sha('c'), pid: 99, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
     const busyElsewhere = (minute: number): void => {
       appendEvent(working.db, { ts: working.ts(), type: CARD_ADMITTED, actor: 'policy', cardId: 900 + minute, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${900 + minute}`, payload: {}, legacy: false })
     }
@@ -542,7 +543,7 @@ describe('the factory board', () => {
 
     const blocked = boardBench()
     admitCard(blocked, 852, 'lane-2', [849])
-    observeChain(blocked.db, blocked.ts(), 'worker:chain:2', { dir: '/trees/lane-2', parking: '/parking/lane-2', cardId: 852, sha: sha('d'), pid: 98, leader: null, boundary: true, state: 'waiting', waitingOn: [849] })
+    observeChain(blocked.db, blocked.ts(), 'worker:chain:2', { dir: '/trees/lane-2', parking: '/parking/lane-2', cardId: 852, sha: sha('d'), pid: 98, leader: null, boundary: true, state: 'waiting', waitingOn: [849] }, CHAIN_LOG)
     for (let minute = 0; minute < 40; minute++)
       blocked.tick()
     const quiet = blocked.tick()
@@ -635,7 +636,7 @@ describe('the factory board', () => {
     for (const card of [916, 917]) {
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { lane: 'lane-1', depends: [] }, legacy: false })
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_STARTED, actor: 'worker:launch:s1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}`, payload: {}, legacy: false })
-      observeChain(bench.db, bench.ts(), 'worker:chain:1', { dir: `/trees/${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('e'), pid: card, leader: null, boundary: false, state: 'running' })
+      observeChain(bench.db, bench.ts(), 'worker:chain:1', { dir: `/trees/${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('e'), pid: card, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
     }
     expect(bench.tick().execution.map(row => row.card)).toEqual([916, 917])
     appendEvent(bench.db, { ts: bench.ts(), type: CARD_MOVED, actor: 'worker:intake:by-hand', cardId: 916, pr: null, head: null, dedupeKey: `${CARD_MOVED}:916`, payload: { lane: DROPPED_LANE }, legacy: false })
@@ -648,7 +649,7 @@ describe('the factory board', () => {
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_ADMITTED, actor: 'policy', cardId: 916, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:916`, payload: { lane: 'lane-1', depends: [] }, legacy: false })
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_STARTED, actor: 'worker:launch:s1', cardId: 916, pr: null, head: null, dedupeKey: `${CARD_STARTED}:916`, payload: {}, legacy: false })
       if (withChain)
-        observeChain(bench.db, bench.ts(), 'worker:chain:1', { dir: '/trees/916', parking: '/parking/lane-1', cardId: 916, sha: sha('e'), pid: 916, leader: null, boundary: false, state: 'running' })
+        observeChain(bench.db, bench.ts(), 'worker:chain:1', { dir: '/trees/916', parking: '/parking/lane-1', cardId: 916, sha: sha('e'), pid: 916, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_MOVED, actor: 'worker:intake:by-hand', cardId: 916, pr: null, head: null, dedupeKey: `${CARD_MOVED}:916`, payload: { lane: DROPPED_LANE }, legacy: false })
       for (let minute = 0; minute < 31; minute++)
         bench.tick()
@@ -809,14 +810,14 @@ describe('the window board reads each surviving mutation of card #2139 as a beha
   it('a waiting chain whose waitingOn changed reads the last waiting observation', () => {
     const db = freshBus()
     for (const [minute, waitingOn] of [[1, [849]], [2, [850]]] as const)
-      observeChain(db, minuteTs(minute), 'worker:chain:1', { dir: '/trees/852', parking: '/parking/lane-1', cardId: 852, sha: sha('c'), pid: 98, leader: null, boundary: true, state: 'waiting', waitingOn: [...waitingOn] })
+      observeChain(db, minuteTs(minute), 'worker:chain:1', { dir: '/trees/852', parking: '/parking/lane-1', cardId: 852, sha: sha('c'), pid: 98, leader: null, boundary: true, state: 'waiting', waitingOn: [...waitingOn] }, CHAIN_LOG)
     expect(executionOf(db, 852)?.stage).toBe('waiting on #850')
   })
 
   it('a chain observed twice writes since its first observation', () => {
     const db = freshBus()
     for (const minute of [1, 3])
-      observeChain(db, minuteTs(minute), 'worker:chain:1', { dir: '/trees/853', parking: '/parking/lane-1', cardId: 853, sha: sha('c'), pid: 97, leader: null, boundary: false, state: 'running' })
+      observeChain(db, minuteTs(minute), 'worker:chain:1', { dir: '/trees/853', parking: '/parking/lane-1', cardId: 853, sha: sha('c'), pid: 97, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
     expect(executionOf(db, 853)).toMatchObject({ stage: 'writing', since: minuteTs(1) })
   })
 
