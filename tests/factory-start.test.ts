@@ -20,6 +20,7 @@ import { sayToOwnerChannel, USED_WORD } from '../scripts/owner/channel.js'
 import { activeWindowShards } from '../scripts/policy/shards.js'
 import { BUS_FLAG, BUS_RUN_LAUNCH, carriesMarker, installedPackage, launchArgv, runBusBg } from '../scripts/supervisor/bg.js'
 import { reviewLaunch } from '../scripts/supervisor/composition.js'
+import { chooseAccount } from '../scripts/supervisor/launchd/install.js'
 import { AGENT_LOG, agentLabel, factoryBusOf, ghostProtocolWord, HOLD_CHECK_MS, HOLD_FLAG, holdWhileSupervised, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, LAUNCH_AGENTS, MIKO_FLAG, RAISED_WITHIN_S, runMode, runStart, sayCommand, START_BIN, startAndHold, startCommandOf, startedMarkOf, USAGE } from '../scripts/supervisor/start.js'
 import { startUnderAgentEnv, SUPERVISE_FLAG, SUPERVISOR_LAUNCH } from '../scripts/supervisor/supervisor.js'
 import { liveWorkers, MODE_WORKERS, modeOf, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches, WORKERS, WORKERS_FILE } from '../scripts/supervisor/workers.js'
@@ -309,6 +310,22 @@ describe('the github account of the keep-alive', () => {
     const repository = tempRoot('factory-user-')
     await runStart(repository, REPOSITORY, { ...keepAliveParts(home, recordingLaunchctl().run), env: { [GH_ACCOUNT_VARIABLE]: 'recorded' } }, fresh)
     expect(plistValue(readFileSync(path.join(home, LAUNCH_AGENTS, `${agentLabel(repository)}.plist`), 'utf8'), GH_ACCOUNT_VARIABLE)).toBe('recorded')
+  })
+
+  it('a start hands the processes it starts the account its keep-alive records, over the one in its own environment', async () => {
+    const home = tempRoot('factory-home-')
+    const repository = tempRoot('factory-user-')
+    const env: NodeJS.ProcessEnv = { [GH_ACCOUNT_VARIABLE]: 'stale' }
+    const parts = { ...keepAliveParts(home, recordingLaunchctl().run), env }
+    expect(chooseAccount(repository, REPOSITORY, 'chosen', { ...parts, env: {} }).exitCode).toBe(0)
+    const seen: (string | undefined)[] = []
+    const result = await runStart(repository, REPOSITORY, parts, async () => {
+      seen.push(env[GH_ACCOUNT_VARIABLE])
+      return { stdout: [], stderr: [], exitCode: 0 }
+    })
+    expect(seen).toEqual(['chosen'])
+    expect(result.stdout[0]).toContain('under the chosen gh account chosen')
+    expect(USAGE).toContain('--gh-account <login>')
   })
 
   it('the command itself takes --gh-account, and refuses where the owner checkout has no agent to record it in', () => {
@@ -789,7 +806,7 @@ describe('the start command in the published package', () => {
     expect(launched.filter(line => line.includes('pnpm'))).toEqual([])
     const built = (source: string): string => path.join(packed.installed, OUT_DIR, 'scripts', 'supervisor', source)
     expect(launched.filter(line => line.includes(GH_ACCOUNT_VARIABLE))).toEqual([])
-    const launchTail = ` ${BUS_FLAG}${path.join(packed.root, 'bus.db')}`
+    const launchTail = ` ${BUS_FLAG} ${path.join(packed.root, 'bus.db')}`
     expect(launched.filter(line => !line.endsWith(launchTail))).toEqual([])
     const targets = launched.map(line => line.slice(line.indexOf(' ') + 1, -launchTail.length))
     expect(targets).toContain(built('run.js'))

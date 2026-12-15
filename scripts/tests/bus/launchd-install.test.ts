@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { OWNER_AGENT } from '../../core/bus-path.js'
-import { agentCommandOf, FACTORY_DIR_VARIABLE, renderAgent, runAgentCommand, systemDiff, TOKEN_SOURCE_VARIABLE } from '../../supervisor/launchd/install.js'
-import { accountInPlist, LAUNCH_AGENTS, withAccountInPlist } from '../../supervisor/start.js'
+import { accountInPlist, agentCommandOf, FACTORY_DIR_VARIABLE, renderAgent, runAgentCommand, systemDiff, TOKEN_SOURCE_VARIABLE, withAccountInPlist } from '../../supervisor/launchd/install.js'
+import { LAUNCH_AGENTS } from '../../supervisor/start.js'
 
 const TEMPLATE = readFileSync(path.resolve(import.meta.dirname, '../../supervisor/launchd/dev.mikoshi.bus.plist'), 'utf8')
 const FACTORY_DIR = '/factory/checkout'

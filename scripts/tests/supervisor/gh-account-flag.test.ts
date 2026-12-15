@@ -1,5 +1,5 @@
 import type { GhSpawned } from '../../ports/gh.js'
-import type { KeepAliveParts, LaunchctlRun } from '../../supervisor/start.js'
+import type { KeepAliveParts, LaunchctlRun } from '../../supervisor/launchd/install.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -9,8 +9,7 @@ import { accountToken, GhBudgetWindow, InMemoryGh, writesToGitHub } from '../../
 import { ghStatusPublisher, REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { ghApi, ghApiPost } from '../../ports/github.js'
 import { BUS_FLAG, stampedOtherwise } from '../../supervisor/bg.js'
-import { renderAgent } from '../../supervisor/launchd/install.js'
-import { accountChoiceOf, accountInPlist, chooseAccount, installKeepAlive, NO_ACCOUNT, runStart, USAGE, withAccountInPlist } from '../../supervisor/start.js'
+import { accountChoiceOf, accountInPlist, chooseAccount, installKeepAlive, NO_ACCOUNT, recallAccount, renderAgent, withAccountInPlist } from '../../supervisor/launchd/install.js'
 
 const CHECKOUT = path.resolve(import.meta.dirname, '../../..')
 const INSTALLED = '/installed/package'
@@ -68,13 +67,11 @@ function installOwnerAgent(): string {
   return text
 }
 
-async function environmentOfTheStart(repository: string, env: NodeJS.ProcessEnv = {}): Promise<{ env: NodeJS.ProcessEnv, printed: string }> {
-  const seen: NodeJS.ProcessEnv[] = []
-  const result = await runStart(repository, INSTALLED, partsOf({ env }), async () => {
-    seen.push({ ...env })
-    return { stdout: [], stderr: [], exitCode: 0 }
-  })
-  return { env: seen[0]!, printed: result.stdout.join('\n') }
+function environmentOfTheStart(repository: string, env: NodeJS.ProcessEnv = {}): { env: NodeJS.ProcessEnv, printed: string } {
+  const parts = partsOf({ env })
+  const printed = recallAccount(repository, parts)
+  expect(installKeepAlive(repository, INSTALLED, parts).exitCode).toBe(0)
+  return { env, printed }
 }
 
 function ghHolding(...accounts: string[]): InMemoryGh {
@@ -86,13 +83,13 @@ function ghHolding(...accounts: string[]): InMemoryGh {
 }
 
 describe('the account the owner chose for the factory', () => {
-  it('in the owner checkout a status is written with the token of the account chosen by the flag while another account is active', async () => {
+  it('in the owner checkout a status is written with the token of the account chosen by the flag while another account is active', () => {
     installOwnerAgent()
     const chosen = chooseAccount(CHECKOUT, null, CHOSEN, partsOf())
     expect(chosen.exitCode, chosen.stderr.join('\n')).toBe(0)
     expect(launchctl).toEqual([['bootout', `${DOMAIN}/${OWNER_AGENT}`], ['bootstrap', DOMAIN, ownerPlist()]])
 
-    const { env, printed } = await environmentOfTheStart(CHECKOUT, { GH_TOKEN: `token-of-${ACTIVE}` })
+    const { env, printed } = environmentOfTheStart(CHECKOUT, { GH_TOKEN: `token-of-${ACTIVE}` })
     const gh = ghHolding(CHOSEN, ACTIVE)
     ghStatusPublisher(CHECKOUT, gh.port({ environment: env }))(STATUS)
 
@@ -101,10 +98,10 @@ describe('the account the owner chose for the factory', () => {
     expect(printed).toContain(`under the chosen gh account ${CHOSEN}`)
   })
 
-  it('without the flag an attached repository records no account and writes under the active one', async () => {
+  it('without the flag an attached repository records no account and writes under the active one', () => {
     mkdirSync(path.join(attached, '.git'))
     writeFileSync(path.join(attached, '.git', 'config'), '[remote "origin"]\n\turl = git@github.com:acme/shop.git\n')
-    const { env, printed } = await environmentOfTheStart(attached)
+    const { env, printed } = environmentOfTheStart(attached)
     const gh = ghHolding(ACTIVE)
     ghStatusPublisher(attached, gh.port({ environment: env }))(STATUS)
 
@@ -195,21 +192,20 @@ describe('the --gh-account flag', () => {
     expect(accountChoiceOf(['--gh-account', NO_ACCOUNT])).toBe(NO_ACCOUNT)
     for (const argv of [[], ['--gh-account'], ['--gh-account', ''], ['--gh-account', '--miko'], ['--gh-account', 'a b'], ['--gh-account', CHOSEN, 'extra'], ['--mode', 'window']])
       expect(accountChoiceOf(argv), argv.join(' ')).toBeNull()
-    expect(USAGE).toContain('--gh-account <login>')
   })
 
-  it('installs the keep-alive of an attached repository that has none, and a later start keeps the choice', async () => {
+  it('installs the keep-alive of an attached repository that has none, and a later start keeps the choice', () => {
     const result = chooseAccount(attached, INSTALLED, CHOSEN, partsOf())
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     expect(result.stdout.at(-1)).toContain(`under the gh account ${CHOSEN}`)
     expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe(CHOSEN)
 
-    const { env } = await environmentOfTheStart(attached, { [GH_ACCOUNT_VARIABLE]: 'stale' })
+    const { env } = environmentOfTheStart(attached, { [GH_ACCOUNT_VARIABLE]: 'stale' })
     expect(env[GH_ACCOUNT_VARIABLE]).toBe(CHOSEN)
     expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe(CHOSEN)
   })
 
-  it('changes only the account of an installed keep-alive, reloads it, and none clears the choice for the next start', async () => {
+  it('changes only the account of an installed keep-alive, reloads it, and none clears the choice for the next start', () => {
     installKeepAlive(attached, INSTALLED, partsOf())
     const before = readFileSync(attachedPlist(), 'utf8')
     launchctl = []
@@ -224,7 +220,7 @@ describe('the --gh-account flag', () => {
     const cleared = chooseAccount(attached, INSTALLED, NO_ACCOUNT, partsOf())
     expect(cleared.stdout.join('\n')).toContain('cleared')
     expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe('')
-    const { env, printed } = await environmentOfTheStart(attached, { [GH_ACCOUNT_VARIABLE]: CHOSEN })
+    const { env, printed } = environmentOfTheStart(attached, { [GH_ACCOUNT_VARIABLE]: CHOSEN })
     expect(env[GH_ACCOUNT_VARIABLE]).toBe('')
     expect(printed).toContain('under the active gh account')
     expect(accountInPlist(readFileSync(attachedPlist(), 'utf8'))).toBe('')
