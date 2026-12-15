@@ -1,13 +1,15 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { QuestionPr } from '../../core/card-reads.js'
 import type { NobodyHoldsBus } from '../../core/cards-nobody-holds.js'
 import type { BoundDecision } from '../../core/identifiers.js'
 import type { Candidate, CandidateRules, QuestionAnswered, QueuedTask, QueueSource } from '../../core/queue.js'
-import { aDowngradeWaitOpenOn, latestQuestionStopsWithTheirCard, notACardOf } from '../../core/card-reads.js'
+import { busCardReads } from '../../core/bus-readings.js'
+import { aDowngradeWaitOpenOn, cardReadsOf, notACardOf, questionCandidatesOn } from '../../core/card-reads.js'
 import { eventsWhere, latestEventIdWhere } from '../../core/events-query.js'
 import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, POLICY_DENIED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
 import { A_RERUN_DUE } from '../../core/observations.js'
-import { latestQuestionStops, openPrsWhere } from '../../core/pr-readings.js'
-import { A_LAUNCH_STOP_WITH_NO_PULL_REQUEST, anOpenQuestion, answerCardBodyOf, candidateRows, cardBodyShaOf, everyRow, HELD_BY_A_DEPENDENCY, keyOf, latestTurnOf, LEASED, MERGE_REFUSED, openCandidates, THE_WINDOW_AMENDS_THE_CARD_FIRST } from '../../core/queue.js'
+import { ofPr, openPrsWhere } from '../../core/pr-readings.js'
+import { anOpenQuestion, answerCardBodyOf, candidateRows, cardBodyShaOf, cardBodyShaOfCard, dependencyUpdateDueOn, everyRow, HELD_BY_A_DEPENDENCY, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, MERGE_REFUSED, openCandidates, unmergedDependenciesOf } from '../../core/queue.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { MAIN_BRANCH } from '../../ports/identifier-shapes.js'
 import { answerActionOf } from './answer-action.js'
@@ -55,13 +57,20 @@ function anOpenQuestionStandsLast(answered: QuestionAnswered): string {
     AND stop.type = '${CARD_STOPPED}' AND ${anOpenQuestion(answered)} AND NOT ${TAKEN_OVER_AND_RELEASED_SINCE_THE_STOP}`)
 }
 
-function questionCandidates(notAWindowCard: (card: string) => string): string {
-  return latestQuestionStops(
-    latestQuestionStopsWithTheirCard(latestTurnOf, eventsWhere),
-    `stop.card_id, coalesce(stop.pr, cards.pr) AS pr, coalesce(prs.head, stop.head) AS head, stop.id AS stop, ${cardBodyShaOf('stop.card_id')} AS card_body`,
-    `NOT ${THE_WINDOW_AMENDS_THE_CARD_FIRST} AND NOT ${A_LAUNCH_STOP_WITH_NO_PULL_REQUEST} AND ${notAWindowCard('stop.card_id')} AND NOT ${downgradeWaitOpenOn('stop.card_id')}
-    AND (prs.pr IS NULL OR NOT ${HELD_BY_A_DEPENDENCY})`,
-  )
+function heldByADependency(db: DatabaseSync, merged: readonly number[], { pr, card_id: card, head }: QuestionPr): boolean {
+  return card !== null && (unmergedDependenciesOf(db, merged, card).length > 0 || (head !== null && dependencyUpdateDueOn(db, merged, { card, pr, head })))
+}
+
+function questionCandidates(db: DatabaseSync, windowWho: string, merged: readonly number[]): Candidate[] {
+  const journal = busCardReads(db)
+  return questionCandidatesOn({
+    ...cardReadsOf(db, journal),
+    events: journal.events,
+    lastPer: journal.lastPer,
+    prOf: pr => ofPr(db, pr),
+    heldByADependency: pr => heldByADependency(db, merged, pr),
+    cardBodyOf: card => cardBodyShaOfCard(db, card),
+  }, { windowWho, launchStopKey: LAUNCH_STOP_WITH_NO_PULL_REQUEST })
 }
 
 const THE_CHANGES_VERDICT_ANSWERED = `CASE WHEN verdict_on_head = 'changes' THEN ${latestEventIdWhere('verdict', `verdict.type = '${REVIEW_RECORDED}' AND verdict.legacy = 0 AND verdict.pr = prs.pr AND verdict.head = prs.head
@@ -77,7 +86,6 @@ function answerCandidatesWhere(condition: string, parts: AnswerParts, { answered
 
 function answerQueries(parts: AnswerParts): readonly string[] {
   return [
-    questionCandidates(notACardOf(parts.windowWho)),
     answerCandidatesWhere(`verdict_on_head = 'changes'`, parts),
     answerCandidatesWhere(`ci = 'red' AND NOT ${A_RERUN_DUE}`, parts, { answeredPastAnUnmergedDependency: true }),
     answerCandidatesWhere(`base = '${MAIN_BRANCH}' AND mergeable = 'dirty' AND draft = 0 AND ${anEvent('refused', `refused.type = '${POLICY_DENIED}' AND refused.legacy = 0 AND refused.pr = prs.pr AND refused.head = prs.head
@@ -105,7 +113,8 @@ export function answerCandidates(db: DatabaseSync, ts: string, parts: AnswerPart
   const answering = new Set(leased.map(row => row.card_id))
   const leasedKeys = new Set(leased.map(row => row.task_key))
   const merged = rules.mergedCards(db)
-  const rows = [...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged).map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(db, parts)]
+  const acted = [questionCandidates(db, parts.windowWho, merged), ...answerQueries(parts).map(query => candidateRows(db, query, everyRow, merged))]
+  const rows = [...acted.map(found => found.map(row => ({ ...row, action: answerActionOf((row as { verdict?: unknown }).verdict) }))), strandedAnswerCandidates(db, parts)]
   const planned = rows.flatMap(found => openCandidates(db, ts, 'answer', found, rules)).filter(task => !answering.has(task.cardId) || leasedKeys.has(keyOf(task)))
   return parts.continuations(db, planned, { decisions: rules.decisionsAt(db, ts), sql: { cardBody: cardBodyShaOf, latestTurn: latestTurnOf, notAWindowCard: notACardOf(parts.windowWho), downgradeWaitOpenOn }, pastTheLimit: (pr, head) => rules.outOfRounds(db, 'answer', pr) && rules.mergeDecided(db, ts, pr, head) === null, cardBodyOf: answerCardBodyOf })
 }
