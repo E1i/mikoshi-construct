@@ -10,6 +10,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TestCoverage } from '../../../src/card/covering-tests.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
@@ -140,7 +141,7 @@ function launchGrown(from: number, to: number, allowances: readonly string[], cl
 }
 
 function answerOutside(from: number, to: number, allowances: readonly string[]): string[] {
-  return answerFollowed(baseGit(from), treeGrownTo(to), [RATCHET], CARD, cardText(CARD), new TestCoverage(() => [], () => null), undefined, reproduces, allowances).outside
+  return answerFollowed(baseGit(from), treeGrownTo(to), [RATCHET], CARD, cardText(CARD), new TestCoverage(() => [], () => null), EMPTY_CATALOG, reproduces, allowances).outside
 }
 
 function gitIn(cwd: string, args: string[]): string {

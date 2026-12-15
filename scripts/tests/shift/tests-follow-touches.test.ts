@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { shiftTreeCard, treePr } from '../../nodes/launch/tree-pr.js'
 
 const roots: string[] = []
@@ -107,7 +108,7 @@ describe('the shift gate lets the tests that cover the touched files follow the 
 
   it('a card read from its parking file runs what its Runs: line names', () => {
     const parsed = parseParkingFile('1128.md', parkingFileText({ card: CARD.cardLine, branch: CARD.branch, touches: CARD.touches, continue: 'stop', who: 'shift', body: `Do it.\n\n${runsLine(['scripts/tests/bus/**'])}` }))
-    expect(parsed.kind === 'parked' && shiftTreeCard(parsed.parked.task).runs).toEqual(['scripts/tests/bus/**'])
+    expect(parsed.kind === 'parked' && shiftTreeCard(parsed.parked.task, EMPTY_CATALOG).runs).toEqual(['scripts/tests/bus/**'])
   })
 
   it('an edit of code outside touches still stops the card', () => {

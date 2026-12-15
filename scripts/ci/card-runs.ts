@@ -1,18 +1,25 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from '../core/db.js'
+import type { BusContract } from '../core/bus-contract.js'
 import type { LayerMap } from '../core/layer-map.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import { existsSync } from 'node:fs'
 import { layerMasksOf, runsOf } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { CARD_BODIES, cardBodyText, cardOfBranch } from '../core/card-bodies.js'
-import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
 import { messageOf } from '../core/errors.js'
 import { globalRunReason, layersOfEntry, readLayerMap } from '../core/layer-map.js'
-import { openDatabase } from '../core/sqlite.js'
 import { isTest, withinTouches } from '../policy/touch-scope.js'
 import { CHANGESET_READERS, declaredReadersOf, isChangesetNote } from './layers.js'
 
 export const NO_LAYER = 'none'
+
+export interface QualityBus extends Pick<BusContract, 'appendEvent' | 'events' | 'openReadOnly'> {
+  open: (file: string) => DatabaseSync
+}
+
+export type BusReader = Pick<QualityBus, 'openReadOnly'>
+export type BusWriter = Pick<QualityBus, 'open' | 'appendEvent'>
 
 type LayersByFile = ReadonlyMap<string, readonly string[]>
 
@@ -205,12 +212,12 @@ export function withBranchTests<T extends CheckCatalog>(catalog: T, { tests, fol
   return { ...catalog, testLayers }
 }
 
-export function branchCardRuns(branch: string, busPath: string = defaultBusPath(), branchTests: BranchTests = NO_BRANCH_TESTS): BranchCardRuns {
+export function branchCardRuns(branch: string, bus: BusReader, busPath: string = defaultBusPath(), branchTests: BranchTests = NO_BRANCH_TESTS): BranchCardRuns {
   if (!existsSync(busPath))
     return { kind: 'no-card' }
   let db: DatabaseSync | undefined
   try {
-    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    db = bus.openReadOnly(busPath)
     const row = cardRowOfBranch(db, branch)
     const source = row === null ? null : runsSourceOf(row)
     if (row === null || source === null)
@@ -235,28 +242,30 @@ export class NoBusFile extends Error {
   }
 }
 
-export function appendBusEvent(event: BusEvent, busPath: string = defaultBusPath()): void {
+export function appendBusEvent(event: BusEvent, bus: BusWriter, busPath: string = defaultBusPath()): void {
   if (!existsSync(busPath))
     throw new NoBusFile(busPath)
-  const db = openDatabase(busPath, { timeout: BUSY_TIMEOUT_MS })
+  const db = bus.open(busPath)
   try {
-    appendEvent(db, event)
+    bus.appendEvent(db, event)
   }
   finally {
     db.close()
   }
 }
 
-export function busCheckCatalog(busPath: string = defaultBusPath()): BusCatalog {
+export const EMPTY_CATALOG: BusCatalog = { testLayers: new Map(), moduleLayers: new Map() }
+
+export function busCheckCatalog(bus: BusReader, busPath: string = defaultBusPath()): BusCatalog {
   if (!existsSync(busPath))
-    return { testLayers: new Map(), moduleLayers: new Map() }
+    return EMPTY_CATALOG
   let db: DatabaseSync | undefined
   try {
-    db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    db = bus.openReadOnly(busPath)
     return { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
   }
   catch (error) {
-    return { testLayers: new Map(), moduleLayers: new Map(), unreadable: `the check catalog could not be read: ${messageOf(error)}` }
+    return { ...EMPTY_CATALOG, unreadable: `the check catalog could not be read: ${messageOf(error)}` }
   }
   finally {
     db?.close()

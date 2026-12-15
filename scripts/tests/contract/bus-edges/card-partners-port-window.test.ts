@@ -19,7 +19,7 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/window/requests/takeover.ts': ['scripts/core/events-query.ts', 'scripts/core/tasks-query.ts'],
   'scripts/owner/inbox.ts': [],
   'scripts/cli/board-page.ts': [],
-  'scripts/cli/check-catalog.ts': ['scripts/core/bus-history.ts', 'scripts/core/db.ts', 'scripts/core/sqlite.ts'],
+  'scripts/cli/check-catalog.ts': [],
   'scripts/cli/board-warnings.ts': [],
 }
 const IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)

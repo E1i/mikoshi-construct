@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { JOURNAL_HISTORY_ENDS } from '../../../src/card/closed.js'
 import { admittedRecord, recordIntake } from '../../../src/commands/intake/index.js'
 import { ghostJournalOf } from '../../cli/check-catalog.js'
+import { busHistory, ghostLinesText } from '../../core/bus-history.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { GHOST_LINE, REVIEW_RECORDED, SHARD_ISSUED } from '../../core/events.js'
 import { runShard } from '../../policy/shard.js'
@@ -46,7 +47,7 @@ describe('the readers and writers of ghosts.jsonl outside the ladder use the bus
       const judged = JSON.stringify({ event: 'mutation-judged', card: '616', id: 'M1', outcome: 'named-red', matched: true })
       appendEvent(db, { ts: '2026-10-22T10:00:00.000Z', type: GHOST_LINE, actor: 'worker:test:1', cardId: 616, pr: null, head: null, dedupeKey: 'ghost.line:1', payload: judged, legacy: false })
       appendEvent(db, { ts: '2026-10-22T10:01:00.000Z', type: REVIEW_RECORDED, actor: 'worker:review:1', cardId: 616, pr: null, head: null, dedupeKey: 'review.recorded:1', payload: '{}', legacy: false })
-      expect(ghostJournalOf(file)).toBe(`${judged}\n`)
+      expect(ghostJournalOf(file, { busHistory, ghostLinesText })).toBe(`${judged}\n`)
     }
     finally {
       db.close()
@@ -61,7 +62,7 @@ describe('the readers and writers of ghosts.jsonl outside the ladder use the bus
       const after = JSON.stringify({ event: 'mutation-judged', card: '616', id: 'M1', outcome: 'named-red', matched: true })
       appendEvent(db, { ts: '2026-10-22T10:00:00.000Z', type: GHOST_LINE, actor: 'worker:test:1', cardId: 616, pr: null, head: null, dedupeKey: 'ghost.line:1', payload: after, legacy: false })
       appendEvent(db, { ts: before.ts, type: 'mutation-judged', actor: 'journal', cardId: 600, pr: null, head: null, dedupeKey: 'legacy:mutation-judged:600', payload: before, legacy: true })
-      expect(ghostJournalOf(file)).toBe(`${JSON.stringify(before)}\n${after}\n`)
+      expect(ghostJournalOf(file, { busHistory, ghostLinesText })).toBe(`${JSON.stringify(before)}\n${after}\n`)
     }
     finally {
       db.close()

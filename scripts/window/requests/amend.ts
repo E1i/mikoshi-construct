@@ -32,7 +32,7 @@ function latestAdmissionOf(db: DatabaseSync): CardAdmissionsPort {
     const { card, bodySha, confirmation, source } = row.data as { card: string, bodySha: unknown, confirmation: unknown, source: unknown }
     const body = cardBodyText(db, cardId)
     const admission = { card, bodySha, ts: row.ts, confirmation, source, event: row.id }
-    return withWitnessRecords(body === null ? admission : { ...admission, text: body }, witnessRecordsOf(db, cardId))
+    return withWitnessRecords(body === null ? admission : { ...admission, text: body }, witnessRecordsOf(query => events(db, query), cardId))
   }
 }
 

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mutationJudgedLine } from '../../../src/commands/mutate/journal.js'
 import { ghostJournalOf } from '../../cli/check-catalog.js'
 import { busMutationJudged } from '../../cli/mutate.js'
+import { busHistory, ghostLinesText } from '../../core/bus-history.js'
 import { openBus } from '../../core/db.js'
 
 const roots: string[] = []
@@ -25,7 +26,7 @@ describe('pnpm mutate judge --card records its verdict in the bus', () => {
 
     const db = openBus(bus)
     try {
-      expect(ghostJournalOf(bus)).toBe(`${JSON.stringify(line)}\n`)
+      expect(ghostJournalOf(bus, { busHistory, ghostLinesText })).toBe(`${JSON.stringify(line)}\n`)
       expect(db.prepare('SELECT card_id FROM events WHERE type = \'ghost.line\'').all()).toEqual([{ card_id: 616 }])
     }
     finally {

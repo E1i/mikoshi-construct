@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusReader, BusWriter, QualityBus } from '../ci/card-runs.js'
 import type { Graph } from '../ci/layers.js'
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -9,12 +10,10 @@ import { parseArgs } from 'node:util'
 import { selectRun } from '../ci/layers.js'
 import { cruise } from '../ci/select.js'
 import { repositoryRoot } from '../core/built-entry.js'
-import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus } from '../core/db.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { CHECKS_MATRIX_EVENT } from '../core/events.js'
-import { prOf } from '../core/identifiers.js'
-import { openDatabase } from '../core/sqlite.js'
-import { isFullSha } from '../ports/identifier-shapes.js'
-import { missingMutationColumns } from './check-catalog.js'
+import { isFullSha, prOf } from '../ports/identifier-shapes.js'
+import { MATRIX_CHECK, missingMutationColumns, startBoundCheck } from './check-catalog.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '..', '..')
 const HELD_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const
@@ -85,10 +84,10 @@ export function buildMatrix(changed: readonly string[], graph: Graph, testText: 
   return { full: null, layers, skipped }
 }
 
-export function busMatrix(changed: readonly string[], graph: Graph, testText: (test: string) => string, busPath: string = defaultBusPath()): Matrix {
+export function busMatrix(changed: readonly string[], graph: Graph, testText: (test: string) => string, bus: BusReader, busPath: string = defaultBusPath()): Matrix {
   if (!existsSync(busPath))
     throw new Error(`no bus at ${busPath}`)
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+  const db = bus.openReadOnly(busPath)
   try {
     return buildMatrix(changed, graph, testText, db)
   }
@@ -237,9 +236,9 @@ export function matrixCounts(results: readonly MatrixResult[]): Record<MutationO
   return { 'killed': count('killed'), 'survived': count('survived'), 'not-run': count('not-run') }
 }
 
-export function appendMatrix(db: DatabaseSync, target: MatrixTarget, matrix: Matrix, results: readonly MatrixResult[], ts: string, session = String(process.pid)): boolean {
+export function appendMatrix(bus: Pick<BusWriter, 'appendEvent'>, db: DatabaseSync, target: MatrixTarget, matrix: Matrix, results: readonly MatrixResult[], ts: string, session = String(process.pid)): boolean {
   const counts = matrixCounts(results)
-  return appendEvent(db, {
+  return bus.appendEvent(db, {
     ts,
     type: CHECKS_MATRIX_EVENT,
     actor: `${CHECKS_MATRIX_ACTOR_PREFIX}${session}`,
@@ -252,23 +251,21 @@ export function appendMatrix(db: DatabaseSync, target: MatrixTarget, matrix: Mat
   })
 }
 
-async function main(): Promise<void> {
-  const { changed, target } = matrixArguments(process.argv.slice(2))
-  const db = openDatabase(defaultBusPath(), { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  const matrix = buildMatrix(changed, cruise(), test => readFileSync(path.join(REPO_ROOT, test), 'utf8'), db)
-  db.close()
+export async function checkMatrix(args: readonly string[], bus: QualityBus): Promise<void> {
+  const { changed, target } = matrixArguments(args)
+  const matrix = busMatrix(changed, cruise(), test => readFileSync(path.join(REPO_ROOT, test), 'utf8'), bus)
   const guard = new MutationGuard()
   holdSignalsUntilRestored(guard)
   const results = await runMatrix(matrix, REPO_ROOT, vitestRun, guard)
   const summary = matrixSummary(matrix, results)
   console.log(summary)
   if (target !== null) {
-    const bus = openBus(defaultBusPath())
+    const db = bus.open(defaultBusPath())
     try {
-      appendMatrix(bus, target, matrix, results, new Date().toISOString())
+      appendMatrix(bus, db, target, matrix, results, new Date().toISOString())
     }
     finally {
-      bus.close()
+      db.close()
     }
   }
   if (process.env.GITHUB_STEP_SUMMARY)
@@ -276,4 +273,4 @@ async function main(): Promise<void> {
 }
 
 if (process.argv[1] === import.meta.filename)
-  await main()
+  process.exitCode = await startBoundCheck(MATRIX_CHECK, process.argv.slice(2))

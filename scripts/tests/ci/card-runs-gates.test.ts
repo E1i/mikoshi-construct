@@ -229,11 +229,11 @@ it('the card of a branch is read from the bus, and a missing card, bus or databa
   expect(runsSourceOfBranch(db, 'feat/no-card')).toBeNull()
   db.close()
 
-  expect(branchCardRuns(BRANCH, file)).toMatchObject({ kind: 'card', reading: { layers: ['core'], tests: [CORE_TEST] } })
-  expect(branchCardRuns('feat/no-card', file)).toEqual({ kind: 'no-card' })
-  expect(branchCardRuns(BRANCH, path.join(path.dirname(file), 'no-such.db'))).toEqual({ kind: 'no-card' })
+  expect(branchCardRuns(BRANCH, BUS_CONTRACT, file)).toMatchObject({ kind: 'card', reading: { layers: ['core'], tests: [CORE_TEST] } })
+  expect(branchCardRuns('feat/no-card', BUS_CONTRACT, file)).toEqual({ kind: 'no-card' })
+  expect(branchCardRuns(BRANCH, BUS_CONTRACT, path.join(path.dirname(file), 'no-such.db'))).toEqual({ kind: 'no-card' })
 
   const garbage = path.join(path.dirname(file), 'garbage.db')
   writeFileSync(garbage, 'not a database at all, and long enough to be read as one')
-  expect(branchCardRuns(BRANCH, garbage).kind).toBe('unreadable')
+  expect(branchCardRuns(BRANCH, BUS_CONTRACT, garbage).kind).toBe('unreadable')
 })
