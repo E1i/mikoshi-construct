@@ -1,7 +1,7 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { Executed, RequestPayload } from './request.js'
 import { heldLiftOf, holdEndOf, holdRefusalOf, releaseHoldAndQueueAgainOn } from '../../core/card-hold.js'
-import { appendEvent, CARD_HELD, CARD_RELEASED, cardIdOf, holdThatStaysOn, inTransaction, QUEUE_ACTOR, withdrawQueuedTasksOfHeldCardOn } from './reach.js'
+import { CARD_HELD, CARD_RELEASED, cardIdOf, holdThatStaysOn, QUEUE_ACTOR, withdrawQueuedTasksOfHeldCardOn } from './reach.js'
 import { text } from './request.js'
 
 export function holdFor(context: RequestContext, request: number, payload: RequestPayload, type: typeof CARD_HELD | typeof CARD_RELEASED): Executed {
@@ -15,10 +15,10 @@ export function holdFor(context: RequestContext, request: number, payload: Reque
   const ts = context.now()
   const dedupeKey = `${type}:request-${request}`
   const holds = context.holds()
-  const { requeued, withdrawn } = inTransaction(context.db, () => {
+  const { requeued, withdrawn } = context.port.inTransaction(context.db, () => {
     if (type === CARD_RELEASED)
       return { requeued: releaseHoldAndQueueAgainOn(holds, ts, cardId, { dedupeKey, reason, request, after: `request-${request}` }).requeued, withdrawn: [] }
-    appendEvent(context.db, { ts, type, actor: QUEUE_ACTOR, cardId, pr: null, head: null, dedupeKey, payload: { request, ...(reason === null ? {} : { reason }), ...heldLiftOf(cardIdOf(payload.untilMerged), holdEndOf(payload.until)) }, legacy: false })
+    context.port.appendEvent(context.db, { ts, type, actor: QUEUE_ACTOR, cardId, pr: null, head: null, dedupeKey, payload: { request, ...(reason === null ? {} : { reason }), ...heldLiftOf(cardIdOf(payload.untilMerged), holdEndOf(payload.until)) }, legacy: false })
     return { requeued: [], withdrawn: withdrawQueuedTasksOfHeldCardOn(holds, ts, cardId, request) }
   })
   const stays = type === CARD_RELEASED ? holdThatStaysOn(holds, cardId) : null

@@ -16,11 +16,12 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
 import { factoryMode } from '../../core/card-bodies.js'
 import { cardHoldOn } from '../../core/card-hold.js'
-import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
+import { appendEvent, closeOwnerWait, openBus, openOwnerWait, readOnlyBusPortAt } from '../../core/db.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
+import { REVIEW_ROUNDS, taskKey } from '../../core/identifiers.js'
 import { OWNER } from '../../core/inbox.js'
 import { failTask, leaseNext } from '../../core/lease.js'
+import { WINDOW_ACTOR } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask, withdrawTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
@@ -37,7 +38,7 @@ import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardBusOfTheBus, cardTransitions, DECISION_EVENT_READS, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
@@ -415,7 +416,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       executor.launch(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:worker-1')!)
     bench.tick()
     expect(taskState(bench.db, key).state).toBe('stopped')
-    const { causeHolds } = realRequestTools(bench.db, bench.busPath, repo, { [WORKTREE_HOME_VARIABLE]: home }, busProjections(), DECISION_EVENT_READS)
+    const { causeHolds } = realRequestTools(windowRequestBus(), bench.db, bench.busPath, repo, { [WORKTREE_HOME_VARIABLE]: home }, busProjections(), DECISION_EVENT_READS)
 
     const plain = ask(made, { kind: 'requeue', task_key: key })
     expect(made.requests({ causeHolds }).run()[0]).toMatchObject({ kind: 'done', request: plain, detail: expect.stringContaining(`${CONTINUED_FROM_THE_TREE}: the card tree ${tree} has uncommitted changes`) })
@@ -550,7 +551,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
   it('the real tools read the count line from the report in the launch directory of the bus', () => {
     const made = room()
     const report = path.join(busDirOf(made.bench.busPath), 'launch', `report-${CARD}.md`)
-    expect(realRequestTools(made.bench.db, made.bench.busPath, process.cwd(), {}, busProjections(), DECISION_EVENT_READS).appendCountLine!(PR, CARD)).toEqual({ done: false, why: `card #${CARD} has no report at ${report}, so no count line to append to PR #${PR}` })
+    expect(realRequestTools(windowRequestBus(), made.bench.db, made.bench.busPath, process.cwd(), {}, busProjections(), DECISION_EVENT_READS).appendCountLine!(PR, CARD)).toEqual({ done: false, why: `card #${CARD} has no report at ${report}, so no count line to append to PR #${PR}` })
   })
 
   it('pnpm bus:request pr.body takes a --pr', () => {
@@ -1094,8 +1095,19 @@ describe('a hold withdraws every queued task of the card', () => {
 })
 
 describe('the window takes the bus contract from the composition root', () => {
-  it('the composition root hands out the bus contract and binds the hold port to the card bus', () => {
-    expect(windowRequestBus()).toEqual({ ...BUS_CONTRACT, holdsOf: cardBusOfTheBus })
+  it('the composition root hands out the bus contract, binds the hold port to the card bus and the card port to the card reads', () => {
+    expect(windowRequestBus()).toMatchObject({ ...BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus })
+  })
+
+  it('the request port carries the limits and the writes of the bus itself, never a copy of them', () => {
+    expect(windowRequestBus()).toMatchObject({ reviewRounds: REVIEW_ROUNDS, failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_ACTOR, queueTask, askOwner: openOwnerWait, closeOwnerWait })
+  })
+
+  it('a request context composed without the bus port refuses a card read and a task read alike', () => {
+    const made = room()
+    const bare = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, null)
+    expect(() => bare.cards).toThrow(NO_REQUEST_BUS)
+    expect(() => bare.liveTask(CARD)).toThrow(NO_REQUEST_BUS)
   })
 
   it('an amend on a request runner composed without the contract is refused and says why', () => {
