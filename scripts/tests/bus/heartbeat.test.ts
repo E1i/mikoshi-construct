@@ -22,7 +22,7 @@ import { UpdateNode } from '../../nodes/update/update-worker.js'
 import { measuredSpent } from '../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
-import { boardReadsOfTheBus, cardTransitions } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, cardTransitions, REVIEW_BUS } from '../../supervisor/composition.js'
 import { busSessionPulse, HEAD_VARIABLE, heartbeatEnv, heartbeatOf, lastHeartbeat, lastProcessBeats, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, recordHeartbeat, recordProcessHeartbeat, runHeartbeat, STEP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { GAUGES_UNREAD, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
@@ -448,7 +448,7 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { root, transcript } = sessionTree('reviewer-1', [replyLine('r1', 2_000, 30_000)])
     const gauges = reviewSessionGauges(claudeClient, root, 'reviewer-1')
     expect(gauges).toEqual({ model: REPLY_MODEL, spent: measuredSpent(root, transcript) })
-    expect(recordReviewSessionBegan(db, at(1), lease, 'reviewer-1', gauges)).toBe(true)
+    expect(recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-1', gauges)).toBe(true)
     expect(reviewBeganPayload(db)).toEqual({ step: 'review', session: 'reviewer-1', task_key: lease.taskKey, lease_gen: lease.leaseGen, model: REPLY_MODEL, spent: gauges.spent })
     db.close()
   })
@@ -479,7 +479,7 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { root } = emptyClientHome()
     for (const client of [null, codexAdapter, claudeClient])
       expect(reviewSessionGauges(client, root, 'reviewer-none')).toEqual({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
-    recordReviewSessionBegan(db, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'))
+    recordReviewSessionBegan(REVIEW_BUS, db, at(1), lease, 'reviewer-none', reviewSessionGauges(null, root, 'reviewer-none'))
     expect(reviewBeganPayload(db)).toMatchObject({ model: GAUGES_UNREAD, spent: GAUGES_UNREAD })
     db.close()
   })

@@ -693,7 +693,12 @@ interface Repo {
 }
 
 const ENTRIES = ['scripts/supervisor/supervisor.ts', ...busLaunches(NO_REVIEW_PREFLIGHT).map(launch => entryOf(launch)!)]
-const SHARED_IMPORTS = `import './db.js'\nimport { LEASE_MS } from './lease.js'\nexport * from './queue.js'\n`
+
+function sharedImportsOf(entry: string): string {
+  const core = path.posix.relative(path.posix.dirname(entry), 'scripts/core')
+  return `import '${core}/db.js'\nimport { LEASE_MS } from '${core}/lease.js'\nexport * from '${core}/queue.js'\n`
+}
+
 const SHARED_FILE = 'scripts/core/db.ts'
 
 function repo(): Repo {
@@ -703,7 +708,7 @@ function repo(): Repo {
   let n = 0
   const write = (file: string): void => {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
-    writeFileSync(path.join(dir, file), `${ENTRIES.includes(file) ? SHARED_IMPORTS : ''}export const version = ${n++}\n`)
+    writeFileSync(path.join(dir, file), `${ENTRIES.includes(file) ? sharedImportsOf(file) : ''}export const version = ${n++}\n`)
   }
   const commit = (file: string): string => {
     write(file)

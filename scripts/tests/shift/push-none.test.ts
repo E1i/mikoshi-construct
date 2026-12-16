@@ -14,7 +14,7 @@ import { PrCloser, RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { ghNotePr } from '../../nodes/review/review-worker.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { GhBudgetWindow, ghPort } from '../../ports/gh.js'
-import { busContract, candidateRules, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, planOfCard, requiredCheckAt, updateParts } from '../../supervisor/composition.js'
+import { busContract, candidateRules, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, planOfCard, requiredCheckAt, REVIEW_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { benchOverlaps, liveBench, mainMovesPastEveryPr, mergeBench } from '../bus/merge-bench.js'
@@ -161,7 +161,7 @@ describe('push policy none', () => {
     try {
       made.gitHub.open({ number: 980, head: sha('a'), ref: 'feat/card-1080', body: cardBody(980) })
       made.tick()
-      const outcome = new PrCloser(made.db, made.gitHub.client, made.gitHub.patch, made.clock.now, () => policy).close({ attempt: 'a', pr: 980, cardId: 1080, reason: 'cut anew', by: 'window' })
+      const outcome = new PrCloser(REVIEW_BUS, made.db, made.gitHub.client, made.gitHub.patch, made.clock.now, () => policy).close({ attempt: 'a', pr: 980, cardId: 1080, reason: 'cut anew', by: 'window' })
 
       expect({ closes: made.gitHub.closes.length, kind: outcome.kind }).toEqual({ closes, kind })
     }
@@ -178,7 +178,7 @@ describe('push policy none', () => {
         writes.push(endpoint)
         throw new Error('written')
       }
-      const recutter = new RoundLimitRecutter({ db: made.db, gitHub: made.gitHub.client, post: record, patch: record, clock: made.clock.now, cardStates: () => cardStatesOfTheBus(made.db), closedWaits: () => cardReadsOfTheBus(made.db).closedWaitIds(), planOfCard, pushPolicy: () => policy })
+      const recutter = new RoundLimitRecutter({ bus: REVIEW_BUS, db: made.db, gitHub: made.gitHub.client, post: record, patch: record, clock: made.clock.now, cardStates: () => cardStatesOfTheBus(made.db), closedWaits: () => cardReadsOfTheBus(made.db).closedWaitIds(), planOfCard, pushPolicy: () => policy })
       const outcome = recutter.recut({ cardId: 1080, pr: 980, head: sha('a'), findings: [] })
 
       expect(writes).toEqual([])

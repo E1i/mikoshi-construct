@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
 import type { MachineGate } from '../../core/machine-sessions.js'
 import type { ClientAdapter, ReportedGauges, SessionReading } from '../../ports/client/contract.js'
 import type { GitCommand } from '../../ports/git.js'
@@ -7,6 +6,7 @@ import type { ProcessRow, ProcessTable } from '../../ports/process-table.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
+import type { AppendBus, Lease, ReviewChildLog, ReviewStartBus } from './depth-sources.js'
 import type { VerdictWord } from './record-verdict.js'
 import type { ReviewPlan, VisualReading } from './review-depth.js'
 import { randomUUID } from 'node:crypto'
@@ -14,11 +14,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'nod
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
 import { BOARD_ALARM, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
-import { RENEW_MS, renewLease, StaleLease } from '../../core/lease.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
-import { busWriteAt, ChildLog } from '../../core/node.js'
 import { readGauges, reportedGauges, UNREAD_GAUGES } from '../../ports/client/contract.js'
 import { processGit, syncThroughPort } from '../../ports/git.js'
 import { failureOf, prepareTree } from '../../ports/prepare-tree.js'
@@ -496,7 +493,7 @@ export interface ReviewStart {
   leaveWorkers: (tree: string) => void
   descendants?: SessionDescendants
   verdictPollMs?: number
-  children?: ChildLog
+  children?: ReviewChildLog
   atCeiling?: (lease: Lease, session: string) => void
   began?: (lease: Lease, session: string) => void
   ceilingMs?: number
@@ -509,8 +506,8 @@ export function missedBeganLine(session: string, error: unknown): string {
   return `${PREFIX}the start of review session ${session} was not recorded on its lease, the review goes on: ${error instanceof Error ? error.message : String(error)}`
 }
 
-export function recordReviewSessionBegan(db: DatabaseSync, ts: string, lease: Lease, session: string, gauges: ReportedGauges): boolean {
-  return appendEvent(db, { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...reportedGauges(gauges) }, legacy: false })
+export function recordReviewSessionBegan(bus: AppendBus, db: DatabaseSync, ts: string, lease: Lease, session: string, gauges: ReportedGauges): boolean {
+  return bus.appendEvent(db, { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${session}`, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${REVIEW_SESSION_BEGAN}:${lease.taskKey}:${lease.leaseGen}:${session}`, payload: { step: lease.queue, session, task_key: lease.taskKey, lease_gen: lease.leaseGen, ...reportedGauges(gauges) }, legacy: false })
 }
 
 export function reviewSessionGauges(client: Pick<ClientAdapter, 'readBudget'> | null, cwd: string, session: string): ReportedGauges {
@@ -530,12 +527,12 @@ export function missedCeilingAlarmLine(session: string, error: unknown): string 
   return `${PREFIX}the ceiling alarm of review session ${session} was not recorded, the review goes on: ${error instanceof Error ? error.message : String(error)}`
 }
 
-export function raiseCeilingAlarm(db: DatabaseSync, ts: string, lease: Lease, session: string): boolean {
+export function raiseCeilingAlarm(bus: AppendBus, db: DatabaseSync, ts: string, lease: Lease, session: string): boolean {
   const mark = `${REVIEW_AT_CEILING}:${lease.taskKey}:${lease.leaseGen}`
   const detail = `the review session ${session} of card #${lease.cardId} on PR #${lease.pr ?? '-'} at head ${lease.head ?? '-'} reached its ${REVIEW_CEILING_MINUTES}-minute ceiling with no verdict; the session runs on and is not stopped: the ceiling ends no review session, it runs until it exits`
-  const stalled = appendEvent(db, { ts, type: SESSION_STALLED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_STALLED}:${mark}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, queue: 'review', session, life: 'live', since: ts, reason: detail }, legacy: false })
+  const stalled = bus.appendEvent(db, { ts, type: SESSION_STALLED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_STALLED}:${mark}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, queue: 'review', session, life: 'live', since: ts, reason: detail }, legacy: false })
   if (stalled)
-    appendEvent(db, { ts, type: BOARD_ALARM, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${mark}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, reason: REVIEW_AT_CEILING, detail }, legacy: false })
+    bus.appendEvent(db, { ts, type: BOARD_ALARM, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${mark}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, reason: REVIEW_AT_CEILING, detail }, legacy: false })
   return stalled
 }
 
@@ -685,21 +682,21 @@ async function watchingDescendants<T>(run: () => Promise<T>, session: string, pa
   }
 }
 
-function renewedWhileHeld(busPath: string, now: () => number = Date.now): (lease: Lease) => boolean {
+function renewedWhileHeld(bus: ReviewStartBus, busPath: string, now: () => number = Date.now): (lease: Lease) => boolean {
   const renewedAt = new Map<string, number>()
   return (lease) => {
     const at = now()
     const key = `${lease.taskKey}:${lease.leaseGen}`
-    if (at - (renewedAt.get(key) ?? 0) < RENEW_MS)
+    if (at - (renewedAt.get(key) ?? 0) < bus.RENEW_MS)
       return true
     renewedAt.set(key, at)
-    const db = openBus(busPath)
+    const db = bus.open(busPath)
     try {
-      renewLease(db, new Date(at).toISOString(), lease)
+      bus.renewLease(db, new Date(at).toISOString(), lease)
       return true
     }
     catch (error) {
-      if (error instanceof StaleLease)
+      if (bus.isStaleLease(error))
         return false
       throw error
     }
@@ -709,14 +706,15 @@ function renewedWhileHeld(busPath: string, now: () => number = Date.now): (lease
   }
 }
 
-export function realReviewStart(busPath: string = defaultBusPath(), client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
-  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => busWriteAt(busPath)(db => raiseCeilingAlarm(db, new Date().toISOString(), lease, session)), began: (lease, session) => {
+export function realReviewStart(bus: ReviewStartBus, busPath: string = bus.defaultPath(), client: Pick<ClientAdapter, 'readBudget'> | null = null): ReviewStart {
+  const write = bus.busWriteAt(busPath)
+  return { gate: machineGate(busNameOf(busPath), 'review', { machine: machineSessions(isAlive) }), keep: renewedWhileHeld(bus, busPath), joinWorkers: joinReviewTree, leaveWorkers: leaveReviewTree, descendants: osDescendants(), children: new bus.ChildLog(write, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env), atCeiling: (lease, session) => write(db => raiseCeilingAlarm(bus, db, new Date().toISOString(), lease, session)), began: (lease, session) => {
     const gauges = reviewSessionGauges(client, process.cwd(), session)
-    busWriteAt(busPath)(db => recordReviewSessionBegan(db, new Date().toISOString(), lease, session, gauges))
+    write(db => recordReviewSessionBegan(bus, db, new Date().toISOString(), lease, session, gauges))
   } }
 }
 
-export function claudeReviewer(client: ClientAdapter, trees: ReviewTrees, spawn: (params: SpawnSessionParams) => Promise<number> = sessionSpawner(client), pulse: SessionPulse = () => {}, beatMs = REVIEW_BEAT_MS, prBodyOf: PrBodyOf = NO_PR_BODY, start: ReviewStart = realReviewStart(defaultBusPath(), client)): Reviewer {
+export function claudeReviewer(client: ClientAdapter, trees: ReviewTrees, start: ReviewStart, spawn: (params: SpawnSessionParams) => Promise<number> = sessionSpawner(client), pulse: SessionPulse = () => {}, beatMs = REVIEW_BEAT_MS, prBodyOf: PrBodyOf = NO_PR_BODY): Reviewer {
   const review = reviewerOfTree(client, trees, spawn, pulse, beatMs, prBodyOf, start)
   return async (lease, plan, card = null, proven = [], decisions = []) => {
     if (!await start.gate.start(lease.cardId, () => start.keep(lease)))

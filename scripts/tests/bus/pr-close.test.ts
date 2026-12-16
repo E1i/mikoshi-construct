@@ -8,7 +8,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { queueTask } from '../../core/queue.js'
 import { latestGitHubNumber, PrCloser } from '../../nodes/review/pr-close.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardTransitions, REVIEW_BUS } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
@@ -38,7 +38,7 @@ function benchWithOpenPr(pull: { body?: string, ref?: string } = {}): MergeBench
 }
 
 function requests(bench: MergeBench): WindowRequests {
-  const closer = new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const closer = new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
   return new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: request => closer.close(request), closeDropped: () => closer.closeDropped() })
 }
 
@@ -151,7 +151,7 @@ describe('the bus closes a card pull request without merge, only through the clo
     queueTask(bench.db, bench.clock.now().toISOString(), { queue: 'merge', cardId: CARD, pr: PR, head: HEAD, prBody: prBodySha(cardBody(PR)) })
     const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'merge', 'worker:merge:worker-1')!
     dropCard(bench)
-    const closer = new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+    const closer = new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
     expect(closer.closeDropped()).toMatchObject([{ kind: 'denied', pr: PR }])
     expect(closer.closeDropped()).toMatchObject([{ kind: 'denied', pr: PR }])
     expect(deniedRules(bench)).toEqual([['close', 'merge_leased']])
@@ -167,7 +167,7 @@ describe('the bus closes a card pull request without merge, only through the clo
     const bench = benchWithOpenPr()
     dropCard(bench)
     bench.gitHub.close(PR, false)
-    const closer = new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+    const closer = new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
     expect(closer.closeDropped()).toMatchObject([{ kind: 'denied', pr: PR }])
     expect(closer.closeDropped()).toEqual([])
     expect(deniedRules(bench)).toEqual([['close', 'not_open']])

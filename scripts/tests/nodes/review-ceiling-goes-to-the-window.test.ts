@@ -78,7 +78,7 @@ function ungated(descendants: SessionDescendants): ReviewStart {
 
 function reviewerOver(spawn: (params: SpawnSessionParams) => Promise<number>, descendants: SessionDescendants = osDescendants(new InMemoryProcessTable({}))): Reviewer {
   const trees = new ReviewTrees(temporary('review-ceiling-repo-'), temporary('review-ceiling-trees-'), { git: () => {}, worktrees: () => [], ...cleanTree })
-  return claudeReviewer(claudeClient, trees, spawn, () => {}, 60_000, () => null, ungated(descendants))
+  return claudeReviewer(claudeClient, trees, ungated(descendants), spawn)
 }
 
 function leasesOf(bench: MergeBench): number {

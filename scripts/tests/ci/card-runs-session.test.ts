@@ -148,7 +148,7 @@ function reviewNotes(body: string, catalog: BusCatalog, files: string[]): string
 function reviewPlan(body: string, catalog: BusCatalog, files: string[]) {
   const text = cardText(body)
   const sources = {
-    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', () => text, () => '', () => catalog),
+    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', () => text, () => catalog, () => ''),
     base: () => 'base',
     predict: (task: string, base: string, head: string) => ({ prediction: { task, base, head, verdict: 'cheap' as const, rule: 'docs-only' as const, why: files }, files, added: [] }),
   }

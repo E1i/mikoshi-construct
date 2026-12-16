@@ -13,7 +13,7 @@ import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
 import { PR_BODY_NOTES_LINE, reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { mutationOnlyFindings, TAIL_ACTOR, TAIL_PRIORITY } from '../../nodes/review/tail-card.js'
-import { cardReadsOfTheBus, cardStatesOfTheBus } from '../../supervisor/composition.js'
+import { cardReadsOfTheBus, cardStatesOfTheBus, REVIEW_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench } from '../bus/merge-bench.js'
@@ -59,7 +59,7 @@ async function reviewed(findings: string[], marks: Marks, returned: 'pass' | 'ch
     throw new Error(parsed.reason)
   appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', admittedRecord({ id: CARD, file: `${CARD}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', bench.clock.now()))
   bench.tick()
-  const tail = new BusTailIntake({ db: bench.db, gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), unstartedTails: busUnstartedTails(bench.db) })
+  const tail = new BusTailIntake({ bus: REVIEW_BUS, db: bench.db, gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), unstartedTails: busUnstartedTails(REVIEW_BUS, bench.db) })
   const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: withIssues(bench.gitHub.client), publish: bench.gitHub.publish, reviewer: async () => ({ verdict: returned, findings, ...marks, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', tail })
   bench.gitHub.open({ number: PR, head: sha('c'), ref: `feat/card-${CARD}`, body: cardBody(PR) })
   bench.tick()

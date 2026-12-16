@@ -21,7 +21,7 @@ import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, osDescendants, raiseCeilingAlarm, REVIEW_AT_CEILING, reviewSession, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, REVIEW_BUS } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
@@ -164,7 +164,7 @@ describe('a live session is warned on silence or over time and only the owner st
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
     }
-    const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), pastTheCeiling, () => {}, 60_000, () => null, {
+    const review = await claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), {
       gate: { start: async () => true, release: () => {} },
       keep: () => true,
       joinWorkers: () => 1,
@@ -173,10 +173,10 @@ describe('a live session is warned on silence or over time and only the owner st
       verdictPollMs: 10,
       ceilingMs: 20,
       atCeiling: (leased, session) => {
-        raiseCeilingAlarm(db, new Date().toISOString(), leased, session)
+        raiseCeilingAlarm(REVIEW_BUS, db, new Date().toISOString(), leased, session)
         ceilingAlarmed()
       },
-    })(again, fullReview('plan'))
+    }, pastTheCeiling)(again, fullReview('plan'))
 
     expect(review.verdict).toBe('pass')
     expect(signals).toEqual([])
