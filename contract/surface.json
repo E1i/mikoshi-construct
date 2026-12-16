@@ -2815,7 +2815,16 @@
         "scripts/cli/shard-root.ts"
       ],
       "exits": [],
-      "flags": [],
+      "flags": [
+        "by",
+        "card",
+        "hours",
+        "pr",
+        "scope",
+        "stop",
+        "under",
+        "window"
+      ],
       "json": false,
       "unknownFlag": "not read"
     },

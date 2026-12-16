@@ -6,9 +6,7 @@ import { isWindowScope, WINDOW_SHARD_HOURS, windowShardEnded } from './shards.js
 
 export const PREFIX = '[shard] '
 export const USAGE = `usage: ${pnpmCommand('shard', '--card <n> | --pr <n> [--under D-<id>] | --window [--hours <n>] [--scope merge|merge+decisions] | --stop [--by <name>]')}`
-const VALUED_FLAGS = ['--by', '--card', '--pr', '--under', '--hours', '--scope']
-const WINDOW_FLAG = '--window'
-const STOP_FLAG = '--stop'
+export const STOP_FLAG = '--stop'
 const DECISION_ID = /^D-([1-9]\d*)$/
 const HOUR_MS = 3_600_000
 
@@ -23,6 +21,19 @@ export interface ShardDeps {
   err: (line: string) => void
 }
 
+export interface ShardRequest {
+  by: string | undefined
+  card: string | undefined
+  pr: string | undefined
+  under: string | undefined
+  hours: string | undefined
+  scope: string | undefined
+  window: boolean
+  stop: boolean
+  positional: readonly string[]
+  valueMissing: boolean
+}
+
 interface ShardTarget {
   card: number | null
   pr: number | null
@@ -33,11 +44,11 @@ function positiveInteger(value: string | undefined): number | null {
   return value !== undefined && Number.isInteger(number) && number > 0 ? number : null
 }
 
-function targetOf(rest: string[], card: string | undefined, pr: string | undefined): ShardTarget | null {
+function targetOf({ positional, card, pr }: ShardRequest): ShardTarget | null {
   if (card === undefined && pr === undefined)
     return null
   const target = { card: positiveInteger(card), pr: positiveInteger(pr) }
-  if (rest.length > 0 || (card !== undefined && target.card === null) || (pr !== undefined && target.pr === null))
+  if (positional.length > 0 || (card !== undefined && target.card === null) || (pr !== undefined && target.pr === null))
     return null
   return target
 }
@@ -95,16 +106,10 @@ function revokeWindows(deps: ShardDeps): number {
   return 0
 }
 
-export function runShard(argv: string[], deps: ShardDeps): number {
-  const ats = VALUED_FLAGS.map(flag => argv.indexOf(flag))
-  const [byArg, cardArg, prArg, underArg, hoursArg, scopeArg] = ats.map(at => at === -1 ? undefined : argv[at + 1])
-  const taken = ats.filter(at => at !== -1).flatMap(at => [at, at + 1])
-  const rest = argv.filter((_, index) => !taken.includes(index))
-  if (ats.some(at => at !== -1 && (argv[at + 1] === undefined || argv[at + 1]!.startsWith('-'))))
+export function runShard(request: ShardRequest, deps: ShardDeps): number {
+  const { by: byArg, card: cardArg, pr: prArg, under: underArg, hours: hoursArg, scope: scopeArg, window, stop, positional } = request
+  if (request.valueMissing)
     return usage(deps)
-  const window = rest.includes(WINDOW_FLAG)
-  const stop = rest.includes(STOP_FLAG)
-  const positional = rest.filter(arg => arg !== WINDOW_FLAG && arg !== STOP_FLAG)
   const aimed = cardArg !== undefined || prArg !== undefined || underArg !== undefined || positional.length > 0
   if (stop)
     return window || aimed || hoursArg !== undefined || scopeArg !== undefined ? usage(deps) : revokeWindows(deps)
@@ -115,7 +120,7 @@ export function runShard(argv: string[], deps: ShardDeps): number {
     const issuer = issuerOf(deps, byArg)
     return issuer === null ? 1 : issueWindow(deps, issuer, order)
   }
-  const target = targetOf(rest, cardArg, prArg)
+  const target = targetOf(request)
   const under = underArg === undefined ? null : Number(DECISION_ID.exec(underArg)?.[1] ?? Number.NaN)
   if (target === null || Number.isNaN(under) || hoursArg !== undefined || scopeArg !== undefined)
     return usage(deps)
