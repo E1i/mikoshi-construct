@@ -4,24 +4,27 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { OWNER_WAIT_NEEDS } from '../../core/bus-readings.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
-import { openOwnerWait } from '../../core/db.js'
 import { WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { OWNER_MOVE_REQUESTS, OWNER_MOVES, ownerMergeLine, ownerMoveCommand, ownerWaitCommand } from '../../core/owner-commands.js'
-import { reduce } from '../../core/reducer.js'
+import { OWNER_WAIT_NEEDS, Rejection } from '../../core/stored-event.js'
 import { answerWord, runOwnerAnswer } from '../../owner/answer.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench } from '../bus/merge-bench.js'
+
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 interface Room {
   bench: MergeBench

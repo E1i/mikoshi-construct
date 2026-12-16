@@ -7,6 +7,11 @@ import type { BACKFILL_SOURCE } from '../../ports/identifier-shapes.js'
 const EITHER_JOURNAL = 'either'
 
 export const OWNER_WAITS_TABLE = 'owner_waits'
+export const HEARTBEATS = 'heartbeats'
+export const NODE_CURSORS = 'node_cursors'
+export const BUS_VERSION_RECORD = 'PRAGMA application_id'
+export const UNRECORDED_VERSION = 1
+const NO_APPLICATION_ID = 0
 
 const STORE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS events (
@@ -188,7 +193,34 @@ export function busVersionOfTheContract(factoryContractText: string): number {
   return (JSON.parse(factoryContractText) as PublishedBusContract).bus.busVersion
 }
 
-interface BusEvent {
+export type DetectionMode = 'shadow' | 'live'
+
+export interface DetectionScope {
+  pr?: number
+  cardId?: number
+}
+
+export interface NodeStep {
+  kind: string
+  taskKey?: string
+}
+
+export function latestStoredEvent(db: DatabaseSync): StoredEvent {
+  return db.prepare('SELECT id, ts, type, card_id, pr, head, dedupe_key, payload FROM events ORDER BY id DESC LIMIT 1').get() as unknown as StoredEvent
+}
+
+export function busVersionOf(db: DatabaseSync): number {
+  const { application_id: stamped } = db.prepare(BUS_VERSION_RECORD).get() as { application_id: number }
+  return stamped === NO_APPLICATION_ID ? UNRECORDED_VERSION : stamped
+}
+
+export function stampBusVersion(db: DatabaseSync, version: number): void {
+  if (!positiveInteger(version))
+    throw new Error(`a bus version is a positive integer, not ${version}`)
+  db.exec(`${BUS_VERSION_RECORD} = ${version}`)
+}
+
+export interface BusEvent {
   ts: string | null
   type: string
   actor: string | null

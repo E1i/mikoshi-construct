@@ -4,18 +4,22 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBusWait } from '../../core/db.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { liveBench } from '../bus/merge-bench.js'
+
+const { openOwnerWait: openBusWait } = busContract()
+const { reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1943
 const PR = 1717

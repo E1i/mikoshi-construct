@@ -1,15 +1,18 @@
 import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, QUESTION_AGENT } from '../../core/events.js'
-import { failTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { mergeBench } from './merge-bench.js'
+
+const { appendEvent, failTask, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 906
 const HOLD_REASON = 'the owner reads the witness downgrade'

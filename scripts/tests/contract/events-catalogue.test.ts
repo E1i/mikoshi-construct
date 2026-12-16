@@ -1,26 +1,27 @@
 import type { ParsedFile } from '../../contract/factory/walk.js'
-import type { Fold } from '../../core/stored.js'
+import type { Fold } from '../../core/stored-event.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import ts from 'typescript'
 import { afterAll, describe, expect, it } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { catalogueOf, typedReading, writtenEvents } from '../../contract/factory/payloads.js'
 import { parsedFiles } from '../../contract/factory/walk.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { CARD_VERSION } from '../../core/bus-version.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STOPPED, declaredPayload, EVENT_PAYLOADS } from '../../core/events.js'
-import { LAUNCH_STOP_WITH_NO_PULL_REQUEST } from '../../core/queue.js'
-import { reducedTypes, reducedTypesOf } from '../../core/reducer.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { CARD_ADMITTED, CARD_STOPPED, declaredPayload, EVENT_PAYLOADS, TASK_LEASED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract, busProjections, SESSION_BUS } from '../../supervisor/composition.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
+import { busOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST } from '../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
+const BUS_CONTRACT = busContract()
+const CARD_VERSION = BUS_CONTRACT.cardVersion.current
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const ROOT = process.cwd()
 const EVENTS_MODULE = 'scripts/core/events.ts'
 const CORE_EVENTS = ['card.admitted', 'card.started', 'task.leased', 'task.completed', 'window.request', 'owner.wait.opened', 'review.recorded']
@@ -132,15 +133,23 @@ describe('the typed catalogue of bus events', () => {
   })
 
   it('folds no type the catalogue does not declare', () => {
-    const fold: Fold = () => {}
-    expect(reducedTypesOf({ 'task.leased': fold })).toEqual(['task.leased'])
-    expect(() => reducedTypesOf({ 'task.leased': fold, 'stray.event': fold })).toThrow('stray.event declares no payload in EVENT_PAYLOADS')
+    const folded: string[] = []
+    const fold: Fold = (_db, event) => void folded.push(event.type)
+    const db = openBus(':memory:')
+    for (const type of [TASK_LEASED, 'stray.event'])
+      appendEvent(db, { ts: '2026-11-22T10:00:00.000Z', type, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: type, payload: {}, legacy: false })
+    expect(() => SESSION_BUS.reduce(db, 'pending', { folds: [{ 'task.leased': fold, 'stray.event': fold }], incremental: [] })).toThrow('stray.event declares no payload in EVENT_PAYLOADS')
+    expect(folded).toEqual([])
+    expect(SESSION_BUS.reduce(db, 'pending', { folds: [{ 'task.leased': fold }], incremental: [] })).toEqual({ applied: 1, rejected: 0 })
+    expect(folded).toEqual(['task.leased'])
+    db.close()
   })
 
   it('folds in the reducer only types the catalogue declares', () => {
-    expect(reducedTypes(busProjections()).length).toBeGreaterThan(0)
-    expect(reducedTypes(busProjections()).filter(type => !Object.hasOwn(EVENT_PAYLOADS, type))).toEqual([])
-    expect(reducedTypes(busProjections())).toEqual(expect.arrayContaining(['card.admitted', 'owner.wait.opened', 'pr.observed', 'main.advanced']))
+    const reducedTypes = [...new Set(busProjections().folds.flatMap(folds => Object.keys(folds)))]
+    expect(reducedTypes.length).toBeGreaterThan(0)
+    expect(reducedTypes.filter(type => !Object.hasOwn(EVENT_PAYLOADS, type))).toEqual([])
+    expect(reducedTypes).toEqual(expect.arrayContaining(['card.admitted', 'owner.wait.opened', 'pr.observed', 'main.advanced']))
   })
 
   it('counts a write of an undeclared type as outside the catalogue', () => {

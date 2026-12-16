@@ -1,15 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Poll } from '../../ports/netwatch.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { PR_OBSERVED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { busPrFolds } from '../../supervisor/composition.js'
 import { BusTick } from '../../supervisor/run.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
 import { NO_PR_HISTORY } from '../bus/net-watch-bench.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 52
 const HEAD = 'b'.repeat(40)
