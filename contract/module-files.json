@@ -3182,6 +3182,7 @@
     "templates/ai/claude/scripts/construct/eddies-measure.mjs",
     "templates/ai/claude/scripts/construct/eddies.mjs",
     "templates/ai/claude/scripts/construct/environment-print.mjs",
+    "templates/ai/claude/scripts/construct/geometry-witness.mjs",
     "templates/ai/claude/scripts/construct/implement.workflow",
     "templates/ai/claude/scripts/construct/shell-parser.mjs",
     "templates/ai/claude/scripts/construct/window-heartbeat.mjs",
