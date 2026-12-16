@@ -1,21 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { EventRow } from '../../core/events-query.js'
+import type { CardBusEvent } from '../../core/card-reads.js'
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { RequestPayload } from './request.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import { EITHER_JOURNAL, events } from '../../core/events-query.js'
 import { plans } from '../../core/plan-readings.js'
-import { appendEvent, CARD_PLANNED, CARD_UNPLANNED, cardIdOf, MAIN_REF, OWNER, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_OPENED, VERSION_PR_REF } from './reach.js'
+import { EITHER_JOURNAL } from './context.js'
+import { CARD_PLANNED, CARD_UNPLANNED, cardIdOf, MAIN_REF, OWNER, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_OPENED, VERSION_PR_REF } from './reach.js'
 import { PLAN_OPS, text } from './request.js'
 
-function ownerEventsOf(db: DatabaseSync, type: string): EventRow[] {
-  return events(db, { types: [type], valid: true, legacy: EITHER_JOURNAL }).filter(row => row.actor === OWNER)
+function ownerEventsOf({ port, db }: RequestContext, type: string): CardBusEvent[] {
+  return port.events(db, { types: [type], valid: true, legacy: EITHER_JOURNAL }).filter(row => row.actor === OWNER)
 }
 
-function releaseOpenInTheLog(db: DatabaseSync, plan: string): boolean {
-  const opened = ownerEventsOf(db, PLAN_OPENED).find(row => row.data?.id === plan)
-  return opened !== undefined && !ownerEventsOf(db, PLAN_CLOSED).some(row => row.id > opened.id && row.data?.plan === plan)
+function releaseOpenInTheLog(context: RequestContext, plan: string): boolean {
+  const opened = ownerEventsOf(context, PLAN_OPENED).find(row => row.data?.id === plan)
+  return opened !== undefined && !ownerEventsOf(context, PLAN_CLOSED).some(row => row.id > opened.id && row.data?.plan === plan)
 }
 
 function planEventPayload(context: RequestContext, type: string, plan: string, payload: RequestPayload): RequestPayload | string {
@@ -44,7 +43,7 @@ function planEventPayload(context: RequestContext, type: string, plan: string, p
     return `${type} needs a --card`
   if (type === CARD_UNPLANNED)
     return { card }
-  if (!releaseOpenInTheLog(context.db, plan))
+  if (!releaseOpenInTheLog(context, plan))
     return `${type}: release ${plan} is not open`
   return { release: plan, card }
 }
@@ -58,6 +57,6 @@ export const execute: RequestExecutor = (context, request, payload) => {
   if (typeof event === 'string')
     return { done: false, why: event }
   const cardId = cardIdOf(payload.card)
-  appendEvent(context.db, { ts: context.now(), type, actor: OWNER, cardId: type === CARD_PLANNED || type === CARD_UNPLANNED ? cardId : null, pr: null, head: null, dedupeKey: `${type}:request-${request}`, payload: { ...event, request }, legacy: false })
+  context.port.appendEvent(context.db, { ts: context.now(), type, actor: OWNER, cardId: type === CARD_PLANNED || type === CARD_UNPLANNED ? cardId : null, pr: null, head: null, dedupeKey: `${type}:request-${request}`, payload: { ...event, request }, legacy: false })
   return { done: true, why: `${type}${plan === null ? '' : ` ${plan}`}${cardId === null ? '' : ` #${cardId}`}` }
 }

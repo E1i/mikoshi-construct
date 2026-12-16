@@ -3,8 +3,8 @@ import type { Executed } from './request.js'
 import { OWNER_SAY_COMMAND } from '../../core/owner-commands.js'
 import { execute as amend } from './amend.js'
 import { backToTheQueue } from './owner-launch.js'
-import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, appendEvent, ASKED_SEPARATOR, BOARD_ALARM, cardBodyShaOfCard, closeOwnerWait, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, inTransaction, OPEN_OWNER_STOP_OF_CARD, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerAnswerOnADowngrade, ownerWordAwaited, QUEUE_ACTOR, queueTask, queueTaskWithin, reviewInputOf, SHARD_DECIDED, stopKindOf } from './reach.js'
-import { flagsOf, liveTaskOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
+import { activeDecisionsShard, allowMergeOfPrAtHead, ANSWER_SOURCE, ASKED_SEPARATOR, BOARD_ALARM, consumeOwnerWordClosing, deciderUnderAShard, decisionOnAWait, OPEN_WAIT, OWNER_DECIDES, OWNER_SOURCE, OWNER_WORD_NOT_FOUND, ownerAnswerOnADowngrade, ownerWordAwaited, QUEUE_ACTOR, SHARD_DECIDED, stopKindOf } from './reach.js'
+import { flagsOf, messageOf, OWNER_ANSWER_USAGE, OWNER_WORD_NEEDED, text, unreleasedWord } from './request.js'
 
 interface WaitToClose {
   state: string
@@ -69,8 +69,8 @@ function answerRoundOnARefusedMerge(context: RequestContext, id: string, cardId:
   const { line: bound, decision } = bindingToTheCard(context, id, cardId, answer)
   if (decision === null)
     return `${bound}; no answer round is queued without the decision that carries the answer`
-  const cardBody = cardBodyShaOfCard(context.db, cardId) ?? undefined
-  const queued = queueTask(context.db, context.now(), { queue: 'answer', cardId, pr, head: observed.head, cardBody, decision })
+  const cardBody = context.port.cardBodyShaOfCard(context.db, cardId) ?? undefined
+  const queued = context.port.queueTask(context.db, context.now(), { queue: 'answer', cardId, pr, head: observed.head, cardBody, decision })
   return `${bound}; ${queued ? 'queued' : 'already queued'} the answer round on PR #${pr} at ${observed.head} carrying D-${decision}: a merge wait closed while its PR is open refuses the merge`
 }
 
@@ -128,12 +128,12 @@ function deadEndWithin(context: RequestContext, at: Answered): string {
   const { cardId } = at
   if (at.wait.need === MERGE_NEED || at.stop !== null || context.routeOf(cardId, true) !== null)
     return ''
-  if (liveTaskOf(context.db, cardId) !== null || context.openSessionOf(cardId) !== null)
+  if (context.liveTask(cardId) !== null || context.openSessionOf(cardId) !== null)
     return ''
   if (at.asked !== null)
     return `the owner's answer to ${at.id} is recorded on the witness downgrade of card #${cardId} it asked: the next intake --admit reads it, and the answer round the wait parked is queued again once it closes`
   const detail = `the owner's answer to ${at.id} names no node action and card #${cardId} has no queued or leased task and no live session`
-  appendEvent(context.db, { ts: context.now(), type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId, pr: at.wait.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END_ALARM}:${cardId}:${at.request}`, payload: { reason: DEAD_END_ALARM, detail }, legacy: false })
+  context.port.appendEvent(context.db, { ts: context.now(), type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId, pr: at.wait.pr, head: null, dedupeKey: `${BOARD_ALARM}:${DEAD_END_ALARM}:${cardId}:${at.request}`, payload: { reason: DEAD_END_ALARM, detail }, legacy: false })
   return `raised ${BOARD_ALARM} ${DEAD_END_ALARM}: ${detail}`
 }
 
@@ -160,7 +160,7 @@ function mergeMove(context: RequestContext, at: Answered): Move | Binding {
   const prBody = open.bodySha ?? undefined
   return {
     within: () => {
-      const queued = queueTaskWithin(context.db, context.now(), { queue: 'merge', cardId: at.cardId, pr: open.pr, head: open.head, prBody, decision })
+      const queued = context.port.queueTaskWithin(context.db, context.now(), { queue: 'merge', cardId: at.cardId, pr: open.pr, head: open.head, prBody, decision })
       return `${binding.line}; ${queued ? 'queued' : 'already queued'} the merge task on PR #${open.pr} at ${open.head} carrying D-${decision}: the merge node runs its own checks, only the round limit is answered`
     },
     after: NOTHING_AFTER,
@@ -171,10 +171,10 @@ function reviewMove(context: RequestContext, at: Answered): Move {
   const open = openHeadOf(context, at.wait.pr)
   if (typeof open === 'string')
     return noActionMove(context, at, `${open}, so no review task is queued`)
-  const input = reviewInputOf(open.bodySha, cardBodyShaOfCard(context.db, at.cardId))
+  const input = context.port.reviewInputOf(open.bodySha, context.port.cardBodyShaOfCard(context.db, at.cardId))
   return {
     within: () => {
-      const queued = queueTaskWithin(context.db, context.now(), { queue: 'review', cardId: at.cardId, pr: open.pr, head: open.head, input })
+      const queued = context.port.queueTaskWithin(context.db, context.now(), { queue: 'review', cardId: at.cardId, pr: open.pr, head: open.head, input })
       return `${queued ? 'queued' : 'already queued'} the review task on PR #${open.pr} at ${open.head}`
     },
     after: NOTHING_AFTER,
@@ -189,9 +189,9 @@ function launchMove(context: RequestContext, at: Answered): Move {
       if (session !== null)
         return `card #${at.cardId} runs the session started at event ${session}, so no launch task is queued`
       const queued = backToTheQueue(context, at.cardId, at.request, context.now())
-      if (liveTaskOf(context.db, at.cardId)?.queue === 'launch')
+      if (context.liveTask(at.cardId)?.queue === 'launch')
         return `${queued}card #${at.cardId} has a launch task queued already`
-      const added = queueTaskWithin(context.db, context.now(), { queue: 'launch', cardId: at.cardId, generation })
+      const added = context.port.queueTaskWithin(context.db, context.now(), { queue: 'launch', cardId: at.cardId, generation })
       return `${queued}${added ? 'queued' : 'already queued'} the launch task launch:${at.cardId}:${generation}`
     },
     after: NOTHING_AFTER,
@@ -224,12 +224,12 @@ function widened(context: RequestContext, at: Answered, stop: string | null): Wi
 }
 
 function widenOnOwnerWord(context: RequestContext, at: Answered, word: { file: string, release: () => boolean }): Executed {
-  const stop = context.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(at.cardId) as { id: number, payload: string } | undefined
+  const stop = context.openOwnerStop(at.cardId)
   const result = widened(context, at, stop?.payload ?? null)
   if (typeof result === 'string')
     return { done: false, why: `${at.id} stays open: ${result}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` }
   const closedByTheAmend = at.wait.need === DECISION_NEED
-  const shut = closedByTheAmend || inTransaction(context.db, () => closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, at.id, at.answer, at.request))
+  const shut = closedByTheAmend || context.port.inTransaction(context.db, () => context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, at.id, at.answer, at.request))
   const closing = closedByTheAmend ? `the amend's admission closes ${at.id}` : shut ? `closed ${at.id}` : `${at.id} was closed already`
   return { done: true, why: `widened the touches of card #${at.cardId} by ${result.paths.join(', ')} with the owner's words on ${word.file}: ${result.amended.why}; ${closing}` }
 }
@@ -255,8 +255,8 @@ const CLOSE_ONLY: Move = { within: () => '', after: NOTHING_AFTER }
 
 function closedWith(context: RequestContext, request: number, id: string, answer: string, move: Move): { closed: false, refusal: string } | { closed: true, within: string } {
   try {
-    return inTransaction(context.db, () => {
-      if (!closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, id, answer, request))
+    return context.port.inTransaction(context.db, () => {
+      if (!context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, id, answer, request))
         return { closed: false as const, refusal: `${id} is closed already` }
       return { closed: true as const, within: move.within() }
     })
@@ -283,7 +283,7 @@ function closeWaitOnOwnerWord(context: RequestContext, request: number, id: stri
   const outcome = closedWith(context, request, id, answer, move)
   if (!outcome.closed)
     return left(outcome.refusal)
-  const stillOpen = context.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(wait.card_id) as { id: number } | undefined
+  const stillOpen = context.openOwnerStop(wait.card_id)
   const closed = stop === null || stillOpen?.id === stop ? `closed ${id} on the owner's word ${word.file}: ${answer}` : `closed ${id} and lifted the card #${wait.card_id} stop ${stop} on the owner's word ${word.file}: ${answer}`
   return { done: true, why: [closed, outcome.within, move.after()].filter(line => line !== '').join('; ') }
 }
@@ -300,7 +300,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const wait: WaitToClose | null = context.cards.ownerWaitOf(id)
   if (wait === null)
     return { done: false, why: `${id} is not an owner wait the bus has reduced` }
-  const stop = wait.card_id === null ? undefined : db.prepare(OPEN_OWNER_STOP_OF_CARD).get(wait.card_id) as { id: number, payload: string } | undefined
+  const stop = context.openOwnerStop(wait.card_id)
   if (from !== null || answer === null)
     return closeWaitOnOwnerWord(context, request, id, wait, stop?.id ?? null)
   const shard = stop === undefined ? null : activeDecisionsShard(db, context.clock())
@@ -309,10 +309,10 @@ export const execute: RequestExecutor = (context, request, payload) => {
   if (reserved !== null)
     return { done: false, why: `${id} answers the card #${wait.card_id} stop ${stop!.id} on ${reserved}, which stays the owner's under any shard` }
   const ts = context.now()
-  const closed = shard !== null && wait.state === OPEN_WAIT && inTransaction(db, () => {
-    if (!closeOwnerWait(db, ts, QUEUE_ACTOR, id, answer, request))
+  const closed = shard !== null && wait.state === OPEN_WAIT && context.port.inTransaction(db, () => {
+    if (!context.port.ownerWaits.closeOwnerWait(db, ts, QUEUE_ACTOR, id, answer, request))
       return false
-    appendEvent(db, { ts, type: SHARD_DECIDED, actor: QUEUE_ACTOR, cardId: wait.card_id, pr: null, head: null, dedupeKey: `${SHARD_DECIDED}:${stop!.id}:${request}`, payload: { shard: shard.id, stop: stop!.id, wait: id, question, answer, ground: `the window's answer to ${id} under shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${shard.until})` }, legacy: false })
+    context.port.appendEvent(db, { ts, type: SHARD_DECIDED, actor: QUEUE_ACTOR, cardId: wait.card_id, pr: null, head: null, dedupeKey: `${SHARD_DECIDED}:${stop!.id}:${request}`, payload: { shard: shard.id, stop: stop!.id, wait: id, question, answer, ground: `the window's answer to ${id} under shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${shard.until})` }, legacy: false })
     return true
   })
   if (!closed)

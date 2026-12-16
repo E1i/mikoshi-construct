@@ -536,8 +536,8 @@ describe('the readings the window requests take from bus, card and plan', () => 
     const db = bus()
     const event = append(db, { type: WINDOW_REQUEST, key: 't0' })
     db.prepare(`INSERT INTO tasks (task_key, queue, card_id, state, event_id) VALUES ('answer:old', 'answer', ?, 'queued', ?), ('launch:new', 'launch', ?, 'leased', ?), ('review:done', 'review', ?, 'done', ?), ('answer:other', 'answer', ?, 'done', ?)`).run(CARD, event, CARD, event, CARD, event, OTHER_CARD, event)
-    expect(liveTaskOf(db, CARD)).toMatchObject({ task_key: 'launch:new', queue: 'launch', state: 'leased' })
-    expect(liveTaskOf(db, OTHER_CARD)).toBeNull()
+    expect(liveTaskOf(tasks.ofCard(db, CARD))).toMatchObject({ task_key: 'launch:new', queue: 'launch', state: 'leased' })
+    expect(liveTaskOf(tasks.ofCard(db, OTHER_CARD))).toBeNull()
   })
 
   it('card answers a wait by its id and the open waits of a card in the order they opened', () => {

@@ -1,9 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { TaskRow } from '../../core/tasks-query.js'
+import type { CardBusTask } from '../../core/card-reads.js'
 import type { CloseOutcome, CloseRequest, DryRunRecord } from './reach.js'
 import path from 'node:path'
 import { BUS_REQUEST_COMMAND } from '../../core/owner-commands.js'
-import { ofCard as tasksOfCard } from '../../core/tasks-query.js'
 import { ANSWER_SOURCE, CARD_PLANNED, CARD_UNPLANNED, CLOSED_CARD, DROPPED_CARD, LEASED, MERGED_CARD, OWNER_MOVE_REQUESTS, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_OPENED, prOf, QUEUED, USED_WORD } from './reach.js'
 
 export const REQUEST_KINDS = ['tree.cut', 'amend', 'allow-merge', 'close-pr', 'reopen-pr', 'pr.body', 'ci.rerun', 'requeue', 'mode', 'plan', 'owner.wait', 'owner.wait.close', 'decisions:add', 'hold', 'release', 'takeover', 'drop', 'numbers.foreign', 'owner.answer', 'order.move', 'contention.suspend', ...OWNER_MOVE_REQUESTS] as const
@@ -20,18 +18,22 @@ export const OWNER_ANSWER_USAGE = `an owner's word from the channel closes a wai
 export const ENDED_CARDS: ReadonlySet<string | null | undefined> = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
 const LIVE_STATES: ReadonlySet<string> = new Set([QUEUED, LEASED])
 
-function liveTasksOf(db: DatabaseSync, cardId: number): TaskRow[] {
-  return tasksOfCard(db, cardId).filter(task => LIVE_STATES.has(task.state))
+export interface RequestTask extends CardBusTask {
+  id: number
 }
 
-export function liveTaskOf(db: DatabaseSync, cardId: number): TaskRow | null {
-  return liveTasksOf(db, cardId).reduce<TaskRow | null>((newest, task) => newest === null || task.id > newest.id ? task : newest, null)
+function liveAmong(tasksOfTheCard: readonly RequestTask[]): RequestTask[] {
+  return tasksOfTheCard.filter(task => LIVE_STATES.has(task.state))
+}
+
+export function liveTaskOf(tasksOfTheCard: readonly RequestTask[]): RequestTask | null {
+  return liveAmong(tasksOfTheCard).reduce<RequestTask | null>((newest, task) => newest === null || task.id > newest.id ? task : newest, null)
 }
 
 const NEVER_LEASED = 0
 
-export function launchNobodyTookOf(db: DatabaseSync, cardId: number): TaskRow | null {
-  const live = liveTasksOf(db, cardId)
+export function launchNobodyTookOf(tasksOfTheCard: readonly RequestTask[]): RequestTask | null {
+  const live = liveAmong(tasksOfTheCard)
   const only = live.length === 1 ? live[0]! : null
   return only?.queue === 'launch' && only.state === QUEUED && only.lease_gen === NEVER_LEASED ? only : null
 }

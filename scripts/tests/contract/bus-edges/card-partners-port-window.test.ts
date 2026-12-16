@@ -11,12 +11,12 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/window/handoff-check.ts': [],
   'scripts/window/handoff-write.ts': [],
   'scripts/window/takeover-push-release.ts': [],
-  [REACH]: ['scripts/core/db.ts', 'scripts/core/identifiers.ts', 'scripts/core/legacy-history.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts'],
-  'scripts/window/requests/context.ts': ['scripts/core/bus-readings.ts', 'scripts/core/events-query.ts'],
+  [REACH]: [],
+  'scripts/window/requests/context.ts': [],
   'scripts/window/requests/hold.ts': [],
-  'scripts/window/requests/amend.ts': ['scripts/core/events-query.ts'],
-  'scripts/window/requests/requeue.ts': ['scripts/core/events-query.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/window/requests/takeover.ts': ['scripts/core/events-query.ts', 'scripts/core/tasks-query.ts'],
+  'scripts/window/requests/amend.ts': [],
+  'scripts/window/requests/requeue.ts': [],
+  'scripts/window/requests/takeover.ts': [],
   'scripts/owner/inbox.ts': [],
   'scripts/cli/board-page.ts': [],
   'scripts/cli/check-catalog.ts': [],
@@ -43,7 +43,7 @@ const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\
 const JS_SUFFIX = /\.js$/
 const TYPE_PREFIX = /^type\s+/
 const BARE_BUS = /^\s*(?:(?:this|context)\.)?(?:db|busPath|defaultBusPath\(\))\s*[,)]/
-const REQUEST_PORT_BOUND_AT_THE_ROOT = /export function windowRequestBus\(\)[^\n]*\{\n\s*return \{ \.\.\.BUS_CONTRACT, holdsOf: cardBusOfTheBus \}/
+const REQUEST_PORT_BOUND_AT_THE_ROOT = /export function windowRequestBus\(\)[^\n]*\{\n\s*return \{ \.\.\.BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus, \.\.\.REQUEST_READS, \.\.\.REQUEST_WRITES \}/
 const PUSH_PORT_BOUND_AT_THE_ROOT = /releasingTakeoverOnPush\(busPrFolds\(\), \[PR_OBSERVED, PR_OPENED\], db => new BusRead\(db\), cardBusOfTheBus\)/
 const INBOX_PORT_BOUND_AT_THE_ROOT = /runInboxOn\(cardBusOfTheBus\(db\), cardId => INBOX_PR_READINGS\.mergedAt\(db, cardId\),/
 const HANDOFF_CHECK_TAKES_THE_ROOT_PORT = /parked: \(\) => parkedDependsOf\(busPortAt\(defaultBusPath\(\)\)\)/

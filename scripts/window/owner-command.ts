@@ -4,14 +4,12 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { busCardReads } from '../core/bus-readings.js'
-import { cardReadsOf } from '../core/card-reads.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { OWNER_COMMAND_COMMAND } from '../core/owner-commands.js'
-import { openDatabase } from '../core/sqlite.js'
 import { cardContract } from '../intake/card-contract.js'
 import { withinTouches } from '../policy/touch-scope.js'
 import { processGit } from '../ports/git.js'
+import { busContract, cardReadsOfTheBus } from '../supervisor/composition.js'
 
 export const PREFIX = '[owner:command] '
 export const USAGE = `usage: ${OWNER_COMMAND_COMMAND} --tree <worktree> --card <id> --message <commit message>`
@@ -98,9 +96,9 @@ function busTouches(busPath: string): OwnerCommandPorts['touches'] {
   return (cardId) => {
     if (!existsSync(busPath))
       return null
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    const db = busContract().openReadOnly(busPath)
     try {
-      return cardContract(db, cardReadsOf(db, busCardReads(db)), cardId)?.touches ?? null
+      return cardContract(db, cardReadsOfTheBus(db), cardId)?.touches ?? null
     }
     finally {
       db.close()

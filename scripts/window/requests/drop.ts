@@ -1,6 +1,6 @@
 import type { RequestExecutor } from './context.js'
 import { INTAKE_COMMAND } from '../../core/owner-commands.js'
-import { appendEvent, CARD_DROPPED, cardBodyText, cardIdOf, DROPPED_CARD } from './reach.js'
+import { CARD_DROPPED, cardBodyText, cardIdOf, DROPPED_CARD } from './reach.js'
 import { ENDED_CARDS, text } from './request.js'
 
 export const execute: RequestExecutor = (context, request, payload) => {
@@ -15,6 +15,6 @@ export const execute: RequestExecutor = (context, request, payload) => {
     return { done: false, why: `card #${cardId} is ${card.state}; there is nothing to drop` }
   if (cardBodyText(context.db, cardId) !== null)
     return { done: false, why: `card #${cardId} has an admitted body; it drops with ${INTAKE_COMMAND} --move '#${cardId}' --to ${DROPPED_CARD}` }
-  appendEvent(context.db, { ts: context.now(), type: CARD_DROPPED, actor: context.actorOf(request), cardId, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:request-${request}`, payload: { request, reason }, legacy: false })
+  context.port.appendEvent(context.db, { ts: context.now(), type: CARD_DROPPED, actor: context.actorOf(request), cardId, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:request-${request}`, payload: { request, reason }, legacy: false })
   return { done: true, why: `${CARD_DROPPED} #${cardId}: ${reason}` }
 }
