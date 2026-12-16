@@ -7,7 +7,6 @@ import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { RISK_LEVELS } from '../../../src/card/risk.js'
 import { cardRiskOf } from '../../../src/commands/intake/check.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
@@ -17,9 +16,12 @@ import { ADVICE_LINE, ESCAPED_MUTATIONS_LINE, REVIEW_BAR_LINE, reviewOf, reviewP
 import { mutationOnlyFindings } from '../../nodes/review/tail-card.js'
 import { classify } from '../../policy/morse/rules.js'
 import { followsTouches, neverFollows } from '../../policy/touch-scope.js'
+import { busContract } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench } from './merge-bench.js'
+
+const BUS_CONTRACT = busContract()
 
 const CARD_ID = 1688
 const HEAD = 'a'.repeat(40)

@@ -9,7 +9,6 @@ import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { BOARD_ALARM, REVIEW_RECORDED, TASK_FAILED, TASK_LEASED } from '../../core/events.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
@@ -18,10 +17,13 @@ import { ReviewWorker } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, osDescendants, REVIEW_CEILING, ReviewFailed, reviewPrompt, ReviewTrees, VERDICT_ENDS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { clientCommand, sessionSpawner } from '../../ports/session.js'
+import { busContract } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const BUS_CONTRACT = busContract()
 
 const PR = 1586
 const CARD = PR + 100

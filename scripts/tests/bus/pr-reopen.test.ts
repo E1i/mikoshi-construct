@@ -1,14 +1,18 @@
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_DROPPED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
-import { closedKey, reopeningOf } from '../../core/observations.js'
+import { Rejection } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { PrReopener } from '../../nodes/review/pr-reopen.js'
 import { REVIEW_BUS } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { closedKey, reopeningOf } = REVIEW_BUS
 
 const PR = 990
 const CARD = PR + 100

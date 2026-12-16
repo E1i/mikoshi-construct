@@ -1,20 +1,25 @@
 import type { TestSource } from '../../nodes/review/depth-sources.js'
 import type { ProvenWitness, Reviewer } from '../../nodes/review/reviewer.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullTestNames } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
 import { ISOLATION_GAP, provenWitnessLine, reviewPrompt, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
+import { busContract } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { liveBench } from '../bus/merge-bench.js'
+
+const BUS_CONTRACT = busContract()
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 1940
 const CARD = PR + 100
