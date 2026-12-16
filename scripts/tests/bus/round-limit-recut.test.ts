@@ -17,7 +17,7 @@ import { repeatStopLine } from '../../nodes/review/review-executor.js'
 import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
 import { LIMIT_CHOICES, limitChoiceLine } from '../../nodes/review/tail-card.js'
 import { changesRoundsOf, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
-import { cardReadsOfTheBus, cardStatesOfTheBus, planOfCard } from '../../supervisor/composition.js'
+import { cardReadsOfTheBus, cardStatesOfTheBus, planOfCard, RULE_READS } from '../../supervisor/composition.js'
 import { RECUT_GRACE_MS } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from './github-fake.js'
@@ -216,7 +216,7 @@ describe('the re-cut of a pull request at the review round limit', () => {
     }
 
     expect(eventsOf(fixed.bench.db, REVIEW_RECORDED)).toHaveLength(3)
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(1)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(1)
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([])
     expect(fixed.outcomes).toEqual([])
     untouched(fixed)
@@ -393,7 +393,7 @@ describe('the re-cut of a pull request at the review round limit', () => {
       await reviewHead(fixed, head)
     }
 
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(3)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(3)
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toHaveLength(1)
   })
 

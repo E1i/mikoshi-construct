@@ -36,7 +36,7 @@ import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { answerParts, busProjections, candidateRules, cardTransitions, witnessParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, candidateRules, cardTransitions, RULE_READS, witnessParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -340,7 +340,7 @@ describe('the review loop', () => {
     made.tick()
     made.tick()
 
-    expect(changesRoundsOf(made.db, 1062)).toBe(0)
+    expect(changesRoundsOf(made.db, RULE_READS, 1062)).toBe(0)
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([])
     expect(mergeCandidates(made.db, made.clock.now().toISOString(), candidateRules()).filter(task => task.pr === 1062)).toMatchObject([{ queue: 'merge', pr: 1062, cardId: 1162 }])
     made.close()

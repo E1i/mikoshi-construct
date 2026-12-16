@@ -6,15 +6,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { JOURNAL_HISTORY_ENDS } from '../../../src/card/closed.js'
 import { admittedRecord, recordIntake } from '../../../src/commands/intake/index.js'
 import { ghostJournalOf } from '../../cli/check-catalog.js'
+import { runShardCli } from '../../cli/shard-root.js'
 import { busHistory, ghostLinesText } from '../../core/bus-history.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { GHOST_LINE, REVIEW_RECORDED, SHARD_ISSUED } from '../../core/events.js'
-import { runShard } from '../../policy/shard.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const JOURNAL_NAMES = /ghosts\.jsonl|GHOST_JOURNAL|journalOf\(/
 const READERS = ['scripts/policy/decisions/read.ts', 'scripts/policy/decisions/add.ts', 'scripts/window/watch.ts', 'scripts/cli/check-catalog.ts']
-const WRITERS = ['scripts/done/check.ts', 'scripts/policy/shard.ts', 'src/commands/mutate/journal.ts', 'src/commands/intake/index.ts']
+const WRITERS = ['scripts/done/check.ts', 'scripts/policy/shard.ts', 'scripts/cli/shard-root.ts', 'src/commands/mutate/journal.ts', 'src/commands/intake/index.ts']
 const FILE_APPENDS = /appendFileSync/
 const AFTER_THE_CUTOFF = new Date(Date.parse(JOURNAL_HISTORY_ENDS) + 86_400_000)
 
@@ -76,7 +76,7 @@ describe('the readers and writers of ghosts.jsonl outside the ladder use the bus
     }
 
     const recorded: string[] = []
-    const shard = runShard(['--card', '726', '--by', 'Eli'], { record: event => recorded.push(event.type), activeWindows: () => [], inForce: () => false, now: () => AFTER_THE_CUTOFF, uuid: () => 'shard-1', by: () => '', out: () => {}, err: () => {} })
+    const shard = runShardCli(['--card', '726', '--by', 'Eli'], { record: event => recorded.push(event.type), activeWindows: () => [], inForce: () => false, now: () => AFTER_THE_CUTOFF, uuid: () => 'shard-1', by: () => '', out: () => {}, err: () => {} })
     expect(shard).toBe(0)
     expect(recorded).toEqual([SHARD_ISSUED])
 

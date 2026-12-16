@@ -28,7 +28,7 @@ import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.j
 import { appendCardEvent, laid } from '../core/card-bodies.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent, defaultBusPath, inTransaction, openBus } from '../core/db.js'
-import { cardIdsInEvents } from '../core/events-query.js'
+import { cardIdsInEvents, unendedWindowShardRows } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, LADDER_RUN, PR_OPENED } from '../core/events.js'
 import { machineDir } from '../core/machine-sessions.js'
 import { constructCommand, pnpmCommand } from '../core/owner-commands.js'
@@ -226,7 +226,7 @@ function intakeBusPath(): string | null {
 export function windowShardOfRun(client: SessionOwner, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
   if (windowSessionOf(client, env) === null && tabWindowOf(client, env) === null)
     return null
-  return activeWindowShards(db, now)[0]?.id ?? null
+  return activeWindowShards(db, { unendedWindowShardRows }, now)[0]?.id ?? null
 }
 
 export const busLadderRun: LadderRunPort = (busPath, event) => {

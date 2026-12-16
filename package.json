@@ -125,7 +125,7 @@
     "quality": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/quality/lock.ts node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/scratch/run.ts pnpm run quality:steps",
     "quality:steps": "pnpm composition:check && pnpm model:check && pnpm privacy:check && pnpm layers:check && pnpm lint && pnpm typecheck && pnpm test && pnpm docs:build && pnpm docs:pending && pnpm docs:anchors",
     "release": "pnpm build && node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/release/stage-publish.ts && changeset tag",
-    "shard": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/policy/shard.ts",
+    "shard": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/shard-root.ts",
     "release:evidence": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/release/evidence.ts",
     "release-notes:render": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/release-notes/sync-docs.ts",
     "release:verify": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/release/verify-published.ts",

@@ -70,7 +70,7 @@ import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { answerParts, busProjections, cardTransitions, nodeSupply, recordDecision, reviewLaunch, updateParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, cardTransitions, nodeSupply, recordDecision, reviewLaunch, RULE_READS, updateParts } from '../../supervisor/composition.js'
 import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -1380,7 +1380,7 @@ const WINDOW_AMENDS = 'worker:intake:window'
 function underTheWindowShard(db: DatabaseSync, now: Date): void {
   const until = new Date(now.getTime() + WINDOW_SHARD_HOURS * 3_600_000).toISOString()
   appendEvent(db, { ts: now.toISOString(), type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:ws-z3`, payload: { id: 'ws-z3', by: 'window', run: null, window: true, scope: DECISIONS_SCOPE, until }, legacy: false })
-  if (activeDecisionsShard(db, now) === null)
+  if (activeDecisionsShard(db, RULE_READS, now) === null)
     throw new Error('the window holds no merge+decisions shard to decide under')
 }
 

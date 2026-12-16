@@ -27,13 +27,13 @@ export const execute: RequestExecutor = (context, _request, payload) => {
     return { done: false, why: `PR #${pr} names no card; the version pull request stays the owner's` }
   if (row.head !== head)
     return { done: false, why: `PR #${pr} is at ${row.head ?? 'no head'}, not ${head}` }
-  const rounds = changesRoundsOf(context.db, pr)
+  const rounds = changesRoundsOf(context.db, context.port, pr)
   const { reviewRounds } = context.port
   if (rounds < reviewRounds)
     return { done: false, why: `PR #${pr} has ${rounds} of ${reviewRounds} review rounds, not past the round limit` }
   const dryRun = context.tools.dryRunOf(session)
-  const cleanUpdates = cleanUpdatesOf(context.db, pr)
-  if (dryRun?.pr !== pr || !dryRunHoldsAt(dryRun.head, head, observedHeadsOnTheBus(context.db, pr), cleanUpdates))
+  const cleanUpdates = cleanUpdatesOf(context.db, context.port, pr)
+  if (dryRun?.pr !== pr || !dryRunHoldsAt(dryRun.head, head, observedHeadsOnTheBus(context.db, context.port, pr), cleanUpdates))
     return { done: false, why: `the dry run ${session} is not of PR #${pr} at ${head}` }
   const decided = roundLimitDecisionOf(inForce, pr, head, cleanUpdates)
   if (decided !== null)

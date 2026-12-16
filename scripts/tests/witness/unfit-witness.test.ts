@@ -15,7 +15,7 @@ import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { GREEN, RED, witnessDenial } from '../../policy/policy.js'
 import { cardScopeOfAdmitted, namedOutsideTheCard, redOnMainProposal, witnessesFindingNoTest } from '../../ports/witnesses.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 
 const CARD = 1759
@@ -120,7 +120,7 @@ describe('the witness node tells unfit from green and red on the base', () => {
     expect(stopped).toMatchObject({ reason: QUESTION_AGENT, code: WITNESS_UNFIT, paths: [ADDED_TEST] })
     expect(String(stopped!.detail)).toContain('ran no test on the base')
     expect(String(stopped!.detail)).toContain(`--witness W1=${JSON.stringify(REPLACEMENT).slice(0, -1)}`)
-    expect(witnessDenial(w.db, CARD, w.head, w.base)).not.toBeNull()
+    expect(witnessDenial(w.db, RULE_READS, CARD, w.head, w.base)).not.toBeNull()
   })
 
   it('a witness naming a file outside the touches that the head does not write is unfit, and nothing runs', async () => {

@@ -2812,7 +2812,7 @@
     },
     "shard": {
       "entries": [
-        "scripts/policy/shard.ts"
+        "scripts/cli/shard-root.ts"
       ],
       "exits": [],
       "flags": [

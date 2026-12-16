@@ -303,7 +303,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const stop = context.openOwnerStop(wait.card_id)
   if (from !== null || answer === null)
     return closeWaitOnOwnerWord(context, request, id, wait, stop?.id ?? null)
-  const shard = stop === undefined ? null : activeDecisionsShard(db, context.clock())
+  const shard = stop === undefined ? null : activeDecisionsShard(db, context.port, context.clock())
   const question = stop === undefined ? '' : String((JSON.parse(stop.payload) as Record<string, unknown>).detail ?? '')
   const reserved = shard !== null && deciderUnderAShard(question) === OWNER_DECIDES ? stopKindOf(question) : null
   if (reserved !== null)

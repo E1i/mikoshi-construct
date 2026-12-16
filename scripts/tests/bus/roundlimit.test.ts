@@ -10,7 +10,7 @@ import { queueTask } from '../../core/queue.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
 import { closedByRounds, pushedAfterContinueFixes } from '../../policy/round-limit-decision.js'
-import { cardTransitions, recordDecision } from '../../supervisor/composition.js'
+import { cardTransitions, recordDecision, RULE_READS } from '../../supervisor/composition.js'
 import { sha } from './github-fake.js'
 import { liveBench } from './merge-bench.js'
 
@@ -66,7 +66,7 @@ describe('continue-fixes past the review round limit', () => {
 
     expect(queued(bench)).toEqual([{ queue: 'answer', head: HEAD }])
     expect(answerSourceOf(bench.db, leaseOf(bench))).toMatchObject({ kind: 'changes', findings: [FINDING] })
-    expect(closedByRounds(bench.db, bench.clock.now().toISOString(), 'merge', PR, HEAD)).toBe(true)
+    expect(closedByRounds(bench.db, RULE_READS, bench.clock.now().toISOString(), 'merge', PR, HEAD)).toBe(true)
   })
 
   it('the push after a continue gets a review, and merges only after a pass on it', () => {
@@ -77,8 +77,8 @@ describe('continue-fixes past the review round limit', () => {
     bench.tick()
     const ts = (): string => bench.clock.now().toISOString()
 
-    expect(closedByRounds(bench.db, ts(), 'review', PR, PUSHED)).toBe(false)
-    expect(closedByRounds(bench.db, ts(), 'answer', PR, PUSHED)).toBe(true)
+    expect(closedByRounds(bench.db, RULE_READS, ts(), 'review', PR, PUSHED)).toBe(false)
+    expect(closedByRounds(bench.db, RULE_READS, ts(), 'answer', PR, PUSHED)).toBe(true)
     expect(queued(bench).filter(task => task.queue === 'merge')).toEqual([])
 
     review(bench, PUSHED, 'pass', 'after-continue')
@@ -100,8 +100,8 @@ describe('continue-fixes past the review round limit', () => {
     const ts = bench.clock.now().toISOString()
 
     for (const queue of ['review', 'answer', 'merge'] as const)
-      expect(closedByRounds(bench.db, ts, queue, PR, sha('c')), queue).toBe(true)
-    expect(closedByRounds(bench.db, ts, 'answer', PR, PUSHED)).toBe(true)
+      expect(closedByRounds(bench.db, RULE_READS, ts, queue, PR, sha('c')), queue).toBe(true)
+    expect(closedByRounds(bench.db, RULE_READS, ts, 'answer', PR, PUSHED)).toBe(true)
   })
 
   it('a decision on another head or PR, or under allow-merge, continues nothing', () => {
@@ -143,7 +143,7 @@ describe('continue-fixes past the review round limit', () => {
     const decided = roundLimited()
     recordDecision(decided.db, { ts: decided.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] })
     decided.tick()
-    expect(closedByRounds(decided.db, decided.clock.now().toISOString(), 'answer', PR, HEAD)).toBe(true)
+    expect(closedByRounds(decided.db, RULE_READS, decided.clock.now().toISOString(), 'answer', PR, HEAD)).toBe(true)
     expect(faulted(decided, `${plain}:decision-${DECISION}`)).toBe('queued')
 
     const undecided = roundLimited()
@@ -176,7 +176,7 @@ describe('continue-fixes past the review round limit', () => {
     bench.tick()
     bench.tick()
 
-    expect(closedByRounds(bench.db, bench.clock.now().toISOString(), 'answer', PR, HEAD)).toBe(true)
+    expect(closedByRounds(bench.db, RULE_READS, bench.clock.now().toISOString(), 'answer', PR, HEAD)).toBe(true)
     expect(queued(bench)).toEqual([])
   })
 
