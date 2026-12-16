@@ -2,10 +2,9 @@ import type { BusGlance } from '../../core/bus-path.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_PICKER_MARK, LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { BUS_LIST_ID, BUS_PICKER_ATTRIBUTES, BUS_PICKER_SCRIPT, busChoiceOf, subtitleSlot } from '../../cli/board-page/bus-picker.js'
+import { BUS_LIST_ID, BUS_PICKER_ATTRIBUTES, busChoiceOf, subtitleSlot } from '../../cli/board-page/bus-picker.js'
 import { escaped } from '../../cli/board-page/session-card.js'
 import { BUS_FILE, BUS_FOLDER_FILE, BUS_LIVE_MS, HOME_BUS_ID, machineBuses, machineBusPath, OWNER_AGENT_FILE, repoHome } from '../../core/bus-path.js'
 
@@ -49,15 +48,16 @@ describe('the board header picks the bus it shows', () => {
     expect(slot).not.toContain(BUS_PICKER_MARK)
   })
 
-  it('puts [v] into the subtitle with two live buses, and a native list with each bus\'s open owner waits', () => {
+  it('puts [v] into the subtitle with two live buses, and a folded tree with each bus\'s open owner waits', () => {
     const slot = subtitleSlot(VERSION, { current: BETA, rows: [{ id: ALPHA, label: 'own/alpha', waits: 0 }, { id: BETA, label: 'own/beta', waits: 3 }], folderKnown: true })
     expect(LORE.subtitle(VERSION, true)).toBe('--- CONSTRUCT ENGINE v1.2.3 // [v] ARASAKA SUB-NET ---')
     expect(slot).toContain(`--- CONSTRUCT ENGINE v1.2.3 // <button type="button" class="bus-open" ${BUS_PICKER_ATTRIBUTES.open}`)
     expect(slot).toContain(`>${BUS_PICKER_MARK}</button> ARASAKA SUB-NET ---`)
-    expect(slot).toContain(`<select class="bus-list" id="${BUS_LIST_ID}" ${BUS_PICKER_ATTRIBUTES.list} size="2"`)
-    expect(slot).toContain(`<option value="${ALPHA}">${escaped(PLAIN_LORE.boardBusPicker.row('own/alpha', 0, false))}</option>`)
-    expect(slot).toContain(`<option value="${BETA}" class="bus-waits" selected>${escaped(PLAIN_LORE.boardBusPicker.row('own/beta', 3, true))}</option>`)
-    expect(PLAIN_LORE.boardBusPicker.row('own/beta', 3, true)).toContain('3 owner waits')
+    expect(slot).toContain(`<span class="bus-tree dtree" id="${BUS_LIST_ID}" hidden><span class="daemon-rows" role="radiogroup"`)
+    expect(slot).toContain(`${BUS_PICKER_ATTRIBUTES.row}="${ALPHA}" aria-checked="false" tabindex="-1"><span class="bus-mark" aria-hidden="true">○</span><span class="bus-name">own/alpha</span><span class="bus-waits">0 owner waits</span>`)
+    expect(slot).toContain(`${BUS_PICKER_ATTRIBUTES.row}="${BETA}" aria-checked="true" tabindex="0"><span class="bus-mark" aria-hidden="true">●</span><span class="bus-name">own/beta</span><span class="bus-waits" data-waiting>3 owner waits</span>`)
+    expect(PLAIN_LORE.boardBusPicker.waits(1)).toBe('1 owner wait')
+    expect(slot).not.toMatch(/<select|<option|<ul|<li|<div/)
   })
 
   it('says so in the header when the folder of the shown repository is not known', () => {
@@ -104,22 +104,5 @@ describe('the board header picks the bus it shows', () => {
     }, at)?.rows
     expect(glanced).toEqual([machineBusPath(at), path.join(repoHome(at, BETA), BUS_FILE)])
     expect(rows?.find(row => row.id === ALPHA)?.waits).toBe(2)
-  })
-
-  it('[v] shows and hides the list, and a pick keeps every other address parameter and sets ?repo', () => {
-    const listeners = new Map<string, (event: { target: unknown }) => void>()
-    const list = { hidden: true, value: BETA, focused: 0, focus() {
-      this.focused += 1
-    }, closest: (selector: string) => selector === `[${BUS_PICKER_ATTRIBUTES.list}]` ? list : null }
-    const button = { getAttribute: () => BUS_LIST_ID, closest: (selector: string) => selector === `[${BUS_PICKER_ATTRIBUTES.open}]` ? button : null }
-    const location = { search: '?token=t&repo=own--alpha' }
-    const document = { getElementById: (id: string) => id === BUS_LIST_ID ? list : null, addEventListener: (type: string, listener: (event: { target: unknown }) => void) => listeners.set(type, listener) }
-    vm.runInNewContext(BUS_PICKER_SCRIPT, { document, location, URLSearchParams })
-    listeners.get('click')!({ target: button })
-    expect([list.hidden, list.focused]).toEqual([false, 1])
-    listeners.get('click')!({ target: button })
-    expect(list.hidden).toBe(true)
-    listeners.get('change')!({ target: list })
-    expect(location.search).toBe(`?token=t&repo=${BETA}`)
   })
 })
