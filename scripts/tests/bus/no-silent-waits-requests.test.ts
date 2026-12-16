@@ -1,29 +1,32 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { MergeVerdict } from '../../policy/policy.js'
 import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { OPEN_OWNER_STOP_OF_CARD } from '../../core/bus-readings.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { cardHoldOn } from '../../core/card-hold.js'
-import { appendEvent, BUS_DB_VARIABLE, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, QUESTION_AGENT, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { mergePolicy } from '../../policy/policy.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, composeBus, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { mergeBench } from './merge-bench.js'
+
+const { openOwnerWait: openBusWait } = busContract()
+const { openOwnerStopOf } = windowRequestBus()
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { appendEvent, completeTask, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1731
 const HOLD_REASON = 'the owner reads the tree'
@@ -107,7 +110,7 @@ function amendWorld(): AmendWorld {
   const bus = path.join(root, 'bus.db')
   vi.stubEnv(BUS_DB_VARIABLE, bus)
   vi.stubEnv('HOME', root)
-  const db = openComposedBus(bus)
+  const db = composeBus(openBus(bus))
   const body = `card: #${CARD} stopped-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${TOUCH}\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nwitnesses: ${JSON.stringify([{ id: 'W1', run: 'pnpm exec vitest run scripts/tests/w1.test.ts', test: 'the W1 test', head: 'pass', base: 'fail', proves: 'what W1 proves' }])}\n`
   const admitted = runAdmit({ file: path.join(root, `${CARD}.md`), body, dir: repo, dryRun: false, autoConfirm: true, events: busCardEvents(db), admissions: busCardAdmissions(db), cardStates: () => cardStatesOfTheBus(db) }, () => NOW)
   expect(admitted.status).toBe('admitted')
@@ -192,7 +195,7 @@ describe('no silent waits: window requests, the owner channel, the answer node a
   it('an amend that widens the touches of a stopped card requeues its answer', () => {
     const w = amendWorld()
     stoppedOutsideTouches(w)
-    expect(w.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(CARD)).toBeDefined()
+    expect(openOwnerStopOf(w.db, CARD)).toBeDefined()
     expect(answerStatesOf(w.db)).toEqual(['completed'])
 
     const answer = amended(w, `+${REFUSED}`)
@@ -200,7 +203,7 @@ describe('no silent waits: window requests, the owner channel, the answer node a
     expect(answer.type).toBe(REQUEST_DONE)
     expect(answer.detail).toContain('is settled: its answer')
     expect(answerStatesOf(w.db)).toEqual(['queued'])
-    expect(w.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(CARD)).toBeUndefined()
+    expect(openOwnerStopOf(w.db, CARD)).toBeUndefined()
     w.db.close()
   })
 

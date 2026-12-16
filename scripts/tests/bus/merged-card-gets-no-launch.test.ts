@@ -1,26 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { GhCall, GhCaller, PullRequestState } from '../../ports/gh.js'
 import type { RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { releaseHoldAndQueueAgainOn } from '../../core/card-hold.js'
-import { appendEvent, inTransaction } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CARD_TAKEOVER, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, REJECTED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext, releaseTask } from '../../core/lease.js'
-import { prClosed } from '../../core/observations.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { mergeOfTheCard } from '../../ports/gh.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, deadEndParts, openComposedBus, waitLiftsTick, windowRequestBus } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, composeBus, deadEndParts, waitLiftsTick, windowRequestBus } from '../../supervisor/composition.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { MERGES_ASKED_PER_STEP } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { inTransaction } = busContract()
+const { closedPrEvent } = windowRequestBus()
+const { appendEvent, leaseNext, openBus, queueTask, reduce, releaseTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 4537
 const PR = 4337
@@ -65,7 +65,7 @@ function gitHubWith(pulls: readonly PullRequestState[]): GhCaller & { asked: str
 }
 
 function bus(): DatabaseSync {
-  const db = openComposedBus(':memory:')
+  const db = composeBus(openBus(':memory:'))
   benches.push({ close: () => db.close() })
   return db
 }
@@ -164,7 +164,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
   it('an open merge wait whose pull request is merged closes on the next tick', () => {
     const recorded = bus()
     const recordedWait = legacyMergeWait(recorded)
-    appendEvent(recorded, prClosed(MERGED_AT, { pr: PR, cardId: CARD, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
+    appendEvent(recorded, closedPrEvent(recorded, MERGED_AT, { pr: PR, cardId: CARD, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
     const quiet = gitHubWith([])
     expect(tick(recorded, quiet)).toEqual([expect.stringContaining(`${recordedWait} #${CARD} lifted: pull request #${PR} merged`)])
     expect(stillOpen(recorded, recordedWait)).toBe(false)
@@ -185,7 +185,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
   it('an unmerged pr.closed for a pull request the bus never observed is still rejected', () => {
     const db = bus()
     admittedCard(db)
-    appendEvent(db, prClosed(MERGED_AT, { pr: PR, cardId: CARD, branch: BRANCH, merged: false, commit: null, mergedBy: null, mergedAt: null }))
+    appendEvent(db, closedPrEvent(db, MERGED_AT, { pr: PR, cardId: CARD, branch: BRANCH, merged: false, commit: null, mergedBy: null, mergedAt: null }))
     reduce(db, 'pending', busProjections())
 
     expect(db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all().map(row => ({ ...row }))).toEqual([{ reason: `pr ${PR} was never observed` }])
@@ -196,7 +196,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
   it('a merged pr.closed for a pull request the bus never observed binds to the card by the event\'s card only, never by its branch', () => {
     const db = bus()
     admittedCard(db)
-    appendEvent(db, prClosed(MERGED_AT, { pr: PR, cardId: null, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
+    appendEvent(db, closedPrEvent(db, MERGED_AT, { pr: PR, cardId: null, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
     reduce(db, 'pending', busProjections())
 
     expect(db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all().map(row => ({ ...row }))).toEqual([{ reason: `pr ${PR} was never observed` }])
@@ -208,7 +208,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
     const db = bus()
     const id = 'Q5'
     appendEvent(db, { ts: ADMITTED_AT, type: OWNER_WAIT_OPENED, actor: 'policy', cardId: null, pr: PR, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:${id}`, payload: { id, need: 'merge', text: 'changes .github/workflows/ci.yml, which stays the owner\'s', card: null, pr: PR }, legacy: false })
-    appendEvent(db, prClosed(MERGED_AT, { pr: PR, cardId: null, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
+    appendEvent(db, closedPrEvent(db, MERGED_AT, { pr: PR, cardId: null, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
     reduce(db, 'pending', busProjections())
 
     expect(pullRequests(db).map(pull => pull.pr)).not.toContain(PR)

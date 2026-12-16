@@ -7,15 +7,17 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { archivedInState } from '../../core/archive.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import * as versionModule from '../../core/bus-version.js'
+import { appendEvent, HEARTBEATS, openBus } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_OWNER, REJECTED, RESTARTED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, WORKER_RETIRING } from '../../core/events.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
 import * as leaseModule from '../../core/lease.js'
+import { NODE_CURSORS, nodeProcess } from '../../core/node.js'
 import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
-import { reject, Rejection } from '../../core/stored.js'
+import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { busWorktreeHome } from '../../ports/worktree-home.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
@@ -480,6 +482,37 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
       real.close()
       fake.close()
     }
+  })
+
+  it('a bus version is stamped, read and refused as the real bus does', () => {
+    const answersOf = (versions: Pick<typeof versionModule, 'busVersionOf' | 'stampBusVersion'>): unknown[] => {
+      const db = new DatabaseSync(':memory:')
+      const stamped = [null, versionModule.BUS_VERSION, 0, -1, 1.5].map((version) => {
+        const refusal = version === null ? undefined : attempt(() => versions.stampBusVersion(db, version))
+        return [refusal, versions.busVersionOf(db)]
+      })
+      db.exec(`${versionModule.BUS_VERSION_RECORD} = -1`)
+      const answers = [...stamped, versions.busVersionOf(db)]
+      db.close()
+      return answers
+    }
+    expect(answersOf(fakeModule)).toEqual(answersOf(versionModule))
+    expect(() => versionModule.stampBusVersion(new DatabaseSync(':memory:'), 0)).toThrow('positive integer')
+    expect(() => fakeModule.stampBusVersion(new DatabaseSync(':memory:'), 0)).toThrow('positive integer')
+    expect([fakeModule.BUS_VERSION_RECORD, fakeModule.UNRECORDED_VERSION]).toEqual([versionModule.BUS_VERSION_RECORD, versionModule.UNRECORDED_VERSION])
+  })
+
+  it('the fake names the tables a node and a process beat write as the real bus names them', () => {
+    expect([fakeModule.HEARTBEATS, fakeModule.NODE_CURSORS]).toEqual([HEARTBEATS, NODE_CURSORS])
+    expect(nodeProcess('merge')).toBe('bus:merge')
+  })
+
+  it('the latest stored event of the fake is the last event under the columns the real bus stores', () => {
+    const db = openBus(':memory:')
+    for (const id of [1, 2])
+      appendEvent(db, decision(id, []))
+    expect(fakeModule.latestStoredEvent(db)).toEqual(storedByKey(db, `${DECISION_RECORDED}:2`))
+    db.close()
   })
 
   it('the fake names the bus worktree home the real bus names for every bus path', () => {

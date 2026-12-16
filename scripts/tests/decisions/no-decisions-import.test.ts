@@ -1,18 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { NODE_DECLARATIONS, nodesSection } from '../../contract/factory/nodes.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
 import { DECISION_RECORDED, DECISIONS_IMPORTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { inForceDecisions } from '../../policy/decisions/index.js'
 import { recordDecision } from '../../supervisor/composition.js'
 import { composeBusTick } from '../../supervisor/run.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const NODES_WOKEN_BY_A_DECISION = ['answer', 'merge']

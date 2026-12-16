@@ -6,19 +6,23 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { cardRunsOf } from '../../ci/card-runs.js'
 import { selectRun } from '../../ci/layers.js'
 import { rebuildCatalogAt, writeCatalog } from '../../cli/check-catalog.js'
 import { findSites } from '../../contract/factory/overlaps.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, MERGE_DONE, REVIEW_RECORDED } from '../../core/events.js'
 import { DOCS_LAYER, isCheckPipeline, isTestInfrastructure, layersInOf } from '../../core/layer-map.js'
+import { Rejection } from '../../core/stored-event.js'
 import { CATALOG_REBUILD_FAILED, MergeNode } from '../../nodes/merge/merge-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, MAIN_2, sha } from '../bus/github-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 
