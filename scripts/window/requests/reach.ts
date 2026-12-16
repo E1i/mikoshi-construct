@@ -16,7 +16,7 @@ export { isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, type OwnerWaitNeed, paylo
 export { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 export { type AmendedStop, answerToResumeAfterAmend } from '../../nodes/answer/answer-executor.js'
 export { draftHoldOf, openPrOfCard } from '../../nodes/answer/answer-source.js'
-export { launchWaitsOf, layLanes, repositoryLanes } from '../../nodes/launch/lane-assign.js'
+export { type LaunchReads, launchWaitsOf, layLanes, repositoryLanes } from '../../nodes/launch/lane-assign.js'
 export type { DryRunRecord } from '../../nodes/review/dry-run-record.js'
 export type { CloseOutcome, CloseRequest } from '../../nodes/review/pr-close.js'
 export { consumeOwnerWord, consumeOwnerWordClosing, decisionOnAWait, OWNER_WORD_NOT_FOUND, ownerChannelOf, ownerMoveUnsaid, ownerWordAwaited, sameDecisionWords, USED_WORD } from '../../owner/channel.js'

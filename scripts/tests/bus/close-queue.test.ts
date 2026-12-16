@@ -20,7 +20,7 @@ import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { CloseNode, closingVerification, runCloseWorker } from '../../nodes/close/close-worker.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections, cardTransitions, deriveQueuesOfTheBus } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, deriveQueuesOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { read } from '../core/gh-fake.js'
 import { detectClose } from './close-detection.js'
@@ -177,7 +177,7 @@ describe('the close queue', () => {
     admitted(1123)
     bench.tick()
     expect(bench.db.prepare('SELECT state FROM cards WHERE card_id = 1121').get()).toEqual({ state: 'running' })
-    expect(launchCandidates(bench.db, () => false).map(candidate => candidate.cardId)).not.toContain(1123)
+    expect(launchCandidates(LAUNCH_BUS, bench.db, () => false).map(candidate => candidate.cardId)).not.toContain(1123)
     const parked = bench.park(1121)
     appendEvent(bench.db, { ts, type: CARD_VERIFIED, actor: 'worker:task-close:window', cardId: 1121, pr: 1020, head: null, dedupeKey: `${CARD_VERIFIED}:1121:1020`, payload: { path: 'cheap', pr: 1020, sharedBy: 'D-189', verification: 'code-reading' }, legacy: false })
     bench.merged(1020)
@@ -190,7 +190,7 @@ describe('the close queue', () => {
       expect.objectContaining({ kind: 'closed', taskKey: shared, verification: 'code-reading', cycle: expect.objectContaining({ cardFile: 'moved' }) }),
     ]))
     expect(bench.db.prepare(`SELECT card_id, pr FROM events WHERE type = '${CARD_CLOSED}' ORDER BY card_id`).all()).toEqual([{ card_id: 1120, pr: 1020 }, { card_id: 1121, pr: 1020 }])
-    expect(launchCandidates(bench.db, () => false).map(candidate => candidate.cardId)).toContain(1123)
+    expect(launchCandidates(LAUNCH_BUS, bench.db, () => false).map(candidate => candidate.cardId)).toContain(1123)
     expect(existsSync(parked)).toBe(false)
     expect(existsSync(path.join(bench.parking, 'archive', '1121.md'))).toBe(true)
     bench.close()

@@ -16,6 +16,7 @@ import { syncThroughPort } from '../../ports/git.js'
 import { ghApi } from '../../ports/github.js'
 import { HOST_DEGRADED, HOST_FAILURES } from '../../ports/host-fault.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
+import { LAUNCH_BUS } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat, SUPERVISOR_BEAT } from '../../supervisor/heartbeat.js'
 import { sampleVitals } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_PROCESS } from '../../supervisor/liveness-judge.js'
@@ -74,7 +75,7 @@ function passwdLookupFailed(): Error {
 function launchGate(made: MergeBench): HostGate {
   const dir = mkdtempSync(path.join(tmpdir(), 'host-vitals-machine-'))
   roots.push(dir)
-  return new HostGate(made.db, new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), 'worker:launch:node-1', () => made.clock.now().toISOString())
+  return new HostGate(LAUNCH_BUS, made.db, new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), 'worker:launch:node-1', () => made.clock.now().toISOString())
 }
 
 const beat = (made: MergeBench, busy: number, thermal: ThermalLevel = 'nominal'): boolean => recordProcessHeartbeat(made.db, made.clock.now().toISOString(), SUPERVISOR_BEAT, undefined, () => sampleVitals(probe(busy, thermal)))

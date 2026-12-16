@@ -7,8 +7,8 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, OWNER_WAIT_OPENED, PR_OBSERVED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
-import { chooseLane, currentLane, layLanes, ownerMergeHolders } from '../../nodes/launch/lane-assign.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
+import { chooseLane, layLanes, ownerMergeHolders } from '../../nodes/launch/lane-assign.js'
+import { busContract, busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -38,7 +38,7 @@ class Bench {
   admit(id: number, touches: string): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, this.lanes, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'worker:launch:s1', id)
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -53,7 +53,7 @@ class Bench {
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): void {
@@ -67,7 +67,7 @@ describe('a lane held by an owner merge', () => {
     const bench = new Bench(2).admit(1, 'src/a.ts').admit(2, 'src/b.ts')
     expect([bench.lane(1), bench.lane(2)]).toEqual(['lane-1', 'lane-2'])
     bench.waitForOwnerMerge(1)
-    expect([...ownerMergeHolders(bench.db)]).toEqual([1])
+    expect([...ownerMergeHolders(LAUNCH_BUS, bench.db)]).toEqual([1])
     bench.admit(3, 'src/c.ts')
     expect(bench.lane(3)).toBe('lane-2')
     expect(busContract().latest(bench.db, { types: [LANE_ASSIGNED], card: 3 })?.data?.reason).toBe('least-loaded')

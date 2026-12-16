@@ -24,7 +24,7 @@ import { CLIENT_DENIED_WRITES, CLIENT_DIR, INSTALL_COMMAND, OWNER_PATCH_PLAN, SA
 import { importsReorderedOnly, sessionResult } from '../../nodes/launch/session-journal.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { HTTPS_ORIGIN_ENV } from '../../ports/tree-publish.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
@@ -666,7 +666,7 @@ function launchOnTheBus(closure: string[], ownerPlan: OwnerPlanned[]) {
     admissionOf: busAdmission(bench.busPath),
   }
   const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), treePr: 'true' }, ports)
-  const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomyDisk, isolation: fullySandboxed })
+  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomyDisk, isolation: fullySandboxed })
   const text = admittedCardText(cardId)
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'netwatch', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text), closure, ownerPlan }, legacy: false })
   bench.tick()

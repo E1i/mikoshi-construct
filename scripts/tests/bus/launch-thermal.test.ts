@@ -14,10 +14,10 @@ import { idleLoad, MachineSessions, setMachineLimit } from '../../core/machine-s
 import { DERIVE_EVERY_TICKS } from '../../core/node.js'
 import { reduce } from '../../core/reducer.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { fixedThermal, HOST_HOT, thermalFree } from '../../ports/host-thermal.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
 
@@ -106,7 +106,7 @@ describe('thermal pressure as a launch input', () => {
     }
     reduce(counted.db, 'pending', busProjections())
     const twoFree: MachineReader = { free: () => 2, held: () => null, waiting: () => [] }
-    const candidatesAt = (thermal: ThermalLevel): number => launchCandidates(counted.db, () => false, () => counted.clock.now().getTime(), () => {}, [], () => 8, twoFree, fixedThermal(thermal)).length
+    const candidatesAt = (thermal: ThermalLevel): number => launchCandidates(LAUNCH_BUS, counted.db, () => false, () => counted.clock.now().getTime(), () => {}, [], () => 8, twoFree, fixedThermal(thermal)).length
     expect([candidatesAt('nominal'), candidatesAt('moderate'), candidatesAt('heavy'), candidatesAt('unknown')]).toEqual([2, 1, 0, 2])
     const { made, node, starter, level } = rig(2)
     admit(made, 2401, 'lane-a')

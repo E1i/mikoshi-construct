@@ -7,8 +7,8 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, LANE_ASSIGNED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
-import { currentLane, layLanes } from '../../nodes/launch/lane-assign.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { layLanes } from '../../nodes/launch/lane-assign.js'
+import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -40,20 +40,20 @@ class CycleLanes {
   admit(id: number, depends: readonly number[], priority: string | null = null): this {
     const text = cardText(id, depends, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [...depends], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     this.lay()
     return this
   }
 
   lay(): number {
     reduce(this.db, 'pending', busProjections())
-    const laid = layLanes(this.db, LANES, TS, 'policy')
+    const laid = layLanes(LAUNCH_BUS, this.db, LANES, TS, 'policy')
     reduce(this.db, 'pending', busProjections())
     return laid
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   after(id: number): number[] {

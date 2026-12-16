@@ -9,6 +9,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
 import { waitsLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
+import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
 import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
@@ -19,9 +20,9 @@ import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates, reportedWindowQuestions, startHold } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
 
@@ -63,7 +64,7 @@ class Bench {
   admit(id: number, touches = SHARED): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -100,12 +101,12 @@ class Bench {
   }
 
   holdOf(id: number): string | null {
-    const hold = startHold(this.db, id, LANES, this.machine(), Date.parse(TS), [])
+    const hold = startHold(LAUNCH_BUS, this.db, id, LANES, this.machine(), Date.parse(TS), [])
     return hold === null ? null : holdReason(hold)
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId)
   }
 
   private machine(): MachineSessions {
@@ -113,7 +114,7 @@ class Bench {
   }
 
   linesAfter(minutes: number): string[] {
-    return plannedStallLines(BOARD_BUS, this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
+    return plannedStallLines(BOARD_BUS, LAUNCH_STALLS, this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
   }
 
   private reduced(): this {

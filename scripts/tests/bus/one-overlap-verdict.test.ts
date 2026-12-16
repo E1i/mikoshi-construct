@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
+import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { boardWarnings, plannedStallLines } from '../../cli/board-warnings.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_HELD, CARD_STARTED, LANE_ASSIGNED, LANE_OVERLAP, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
@@ -17,7 +18,7 @@ import { assignMovedLane, laneOverlapRecorder, layLanes } from '../../nodes/laun
 import { holdReason, launchCandidates, startHold, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { openPrWarnings } from '../../nodes/launch/overlap.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 
 const TS = '2026-11-26T09:37:00.000Z'
 const LATER_MS = Date.parse(TS) + 20 * 60_000
@@ -53,12 +54,12 @@ class Bench {
   admit(id: number, touches: readonly string[], priority = 'p1'): this {
     const text = cardText(id, touches, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
   moveTo(id: number, lane: string): this {
-    assignMovedLane(this.db, id, lane, LANES, TS, 'policy')
+    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, TS, 'policy')
     return this.reduced()
   }
 
@@ -79,12 +80,12 @@ class Bench {
   }
 
   startHold(id: number): StartableHold | null {
-    return startHold(this.db, id, LANES, this.machine(), LATER_MS, [])
+    return startHold(LAUNCH_BUS, this.db, id, LANES, this.machine(), LATER_MS, [])
   }
 
   tick(): Tick {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const started = launchCandidates(this.db, () => false, () => LATER_MS, laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+    const started = launchCandidates(LAUNCH_BUS, this.db, () => false, () => LATER_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
     const skips = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     const overlaps = (this.db.prepare(`SELECT card_id FROM events WHERE type = '${LANE_OVERLAP}'`).all() as { card_id: number }[]).map(row => row.card_id)
@@ -187,7 +188,7 @@ class SchedulerBench {
   admit(id: number, touches: readonly string[], shape: Shape = {}): this {
     const text = shapedCardText(id, touches, shape)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: SCHEDULER_TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: shape.depends ?? [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, SCHEDULER_TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, SCHEDULER_TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -219,7 +220,7 @@ class SchedulerBench {
   }
 
   moveTo(id: number, lane: string): this {
-    assignMovedLane(this.db, id, lane, LANES, SCHEDULER_TS, 'policy')
+    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, SCHEDULER_TS, 'policy')
     return this.reduced()
   }
 
@@ -229,19 +230,19 @@ class SchedulerBench {
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => Date.parse(SCHEDULER_TS), () => {}, this.shared, () => LANES, this.machine()).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(SCHEDULER_TS), () => {}, this.shared, () => LANES, this.machine()).map(candidate => candidate.cardId)
   }
 
   loggedSkips(): string[] {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    launchCandidates(this.db, () => false, () => Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS, laneOverlapRecorder(this.db, SCHEDULER_TS, 'policy'), this.shared, () => LANES, this.machine())
+    launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, SCHEDULER_TS, 'policy'), this.shared, () => LANES, this.machine())
     const lines = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     return lines
   }
 
   boardLines(): string[] {
-    return plannedStallLines(BOARD_BUS, this.db, new Date(Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS))
+    return plannedStallLines(BOARD_BUS, LAUNCH_STALLS, this.db, new Date(Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS))
   }
 
   private machine(): MachineSessions {
