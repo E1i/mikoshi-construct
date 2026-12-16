@@ -1,12 +1,16 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
-import { latest } from '../../core/events-query.js'
 import { CARD_STARTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract } from '../../supervisor/composition.js'
 import { windowOpenPrs } from '../../window/window-prs.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { latest } = busContract()
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 

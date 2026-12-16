@@ -1,14 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { StoredEvent } from '../../core/stored.js'
+import type { StoredEvent } from '../../core/stored-event.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent, backfillSliceParents, foldCardBody, SLICE_PARENTS_BUS_ACTOR } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, SLICE_PARENTS_BACKFILLED } from '../../core/events.js'
-import { deriveQueuesOfTheBus, openComposedBus, sliceParentsOnce } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract, composeBus, deriveQueuesOfTheBus, sliceParentsOnce } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const BUS_CONTRACT = busContract()
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-17T09:00:00.000Z'
 const LATER = '2026-11-17T10:00:00.000Z'
@@ -22,7 +26,7 @@ afterEach(() => {
 function bus(): DatabaseSync {
   const root = mkdtempSync(path.join(tmpdir(), 'slice-parent-backfill-step-'))
   roots.push(root)
-  return openComposedBus(path.join(root, 'bus.db'))
+  return composeBus(openBus(path.join(root, 'bus.db')))
 }
 
 function admitBeforeTheField(db: DatabaseSync, id: number, name: string): void {

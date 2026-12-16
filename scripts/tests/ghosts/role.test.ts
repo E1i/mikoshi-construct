@@ -1,22 +1,24 @@
-import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
+import type { SQLInputValue } from 'node:sqlite'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { REJECTED, ROLE_RETURNED } from '../../core/events.js'
-import { LEASE_MS } from '../../core/lease.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
-import { reduceProjection } from '../../core/watermark.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cloudOn } from '../../ladder/cloud-key.js'
 import { roleOutcome } from '../../ladder/role.js'
 import { observeRoleStop, returnEndedRole, returnSilentRole, ROLES_PROJECTION, roleToOwner, WINDOW_ENDS } from '../../nodes/restart/role.js'
-import { busProjections, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busContract, busProjections, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { windowEndObserver } from '../../window/role-end.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../window/window-requests.js'
+import { busOnFakeStore, LEASE_MS } from '../bus/bus-fake.js'
+
+const { reduceProjection } = busContract()
+const { openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 describe('ghosts:role', () => {
   it('ghosts:role with CONSTRUCT_CLOUD unset launches the role locally, as today', () => {

@@ -1,16 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BUS_PULSE, CARD_HELD, CARD_RELEASED, PR_OPENED } from '../../core/events.js'
-import { prClosed } from '../../core/observations.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
 import { productionDeps, STALL_MS } from '../../window/watch.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { closedPrEvent } = windowRequestBus()
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1631
 const PR = 1405
@@ -32,7 +34,7 @@ function opened(db: DatabaseSync, pr: number): void {
 }
 
 function closed(db: DatabaseSync, pr: number): void {
-  appendEvent(db, prClosed(LONG_AGO, { pr, cardId: CARD, merged: false, commit: null, mergedBy: null, mergedAt: null }))
+  appendEvent(db, closedPrEvent(db, LONG_AGO, { pr, cardId: CARD, merged: false, commit: null, mergedBy: null, mergedAt: null }))
 }
 
 function held(db: DatabaseSync): void {

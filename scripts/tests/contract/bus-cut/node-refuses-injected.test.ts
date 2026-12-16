@@ -1,14 +1,18 @@
-import type { Lease } from '../../../core/lease.js'
+import type { Lease } from '../../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { CARD_VERSION_KEY } from '../../../core/bus-version.js'
-import { appendEvent, openBus } from '../../../core/db.js'
-import { UNDERSTOOD_NOW } from '../../../core/node.js'
-import { nodeSupply, refusesForeignCard } from '../../../supervisor/composition.js'
+import { Rejection } from '../../../core/stored-event.js'
+import { nodeSupply, refusesForeignCard, REVIEW_BUS } from '../../../supervisor/composition.js'
+import { busOnFakeStore } from '../../bus/bus-fake.js'
 
+const { UNDERSTOOD_NOW } = REVIEW_BUS
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+
+const CARD_VERSION_KEY = 'cardVersion'
 const NODE = 'scripts/core/node.ts'
 const CARD_BODIES = 'scripts/core/card-bodies.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
