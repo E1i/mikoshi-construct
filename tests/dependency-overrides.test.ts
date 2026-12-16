@@ -15,6 +15,10 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+$/
 const SAME_MAJOR_FLOOR = /^\^\d+\.\d+\.\d+$/
 const DOMPURIFY_FIXED_IN = [3, 5, 0]
 const LOCKED_DOMPURIFY = /^ {2}dompurify@(\d+\.\d+\.\d+)(?:\([^)]*\))*:/gm
+const VITE_FLOOR = [8, 3, 7]
+const LOCKED_VITE = /^ {2}vite@(\d+\.\d+\.\d+)(?:\([^)]*\))*:/gm
+const FRONTEND_TEMPLATE = 'templates/presets/node-frontend/baseline/package.json.eta'
+const TEMPLATE_VITE_RANGE = /"vite": "(\^\d+\.\d+\.\d+)"/
 
 function versionOf(text: string): number[] {
   const match = /(\d+)\.(\d+)\.(\d+)/.exec(text)
@@ -28,9 +32,9 @@ function atLeast(version: number[], floor: number[]): boolean {
   return differing === -1 || version[differing]! > floor[differing]!
 }
 
-function lockedDompurifyVersions(): string[] {
+function lockedVersions(entry: RegExp): string[] {
   const lockfile = readFileSync(new URL('pnpm-lock.yaml', root), 'utf8')
-  return [...lockfile.matchAll(LOCKED_DOMPURIFY)].map(match => match[1]!)
+  return [...lockfile.matchAll(entry)].map(match => match[1]!)
 }
 
 describe('dependency overrides', () => {
@@ -48,8 +52,23 @@ describe('dependency overrides', () => {
     const override = workspaceOverrides.dompurify
     expect(override).toBeDefined()
     expect(atLeast(versionOf(override!), DOMPURIFY_FIXED_IN)).toBe(true)
-    const locked = lockedDompurifyVersions()
+    const locked = lockedVersions(LOCKED_DOMPURIFY)
     expect(locked.length).toBeGreaterThan(0)
     expect(locked.filter(version => !atLeast(versionOf(version), DOMPURIFY_FIXED_IN))).toEqual([])
+  })
+
+  it('the vite override and every locked vite stay at or above the patched floor', () => {
+    const override = workspaceOverrides.vite
+    expect(override).toBeDefined()
+    expect(atLeast(versionOf(override!), VITE_FLOOR)).toBe(true)
+    const locked = lockedVersions(LOCKED_VITE)
+    expect(locked.length).toBeGreaterThan(0)
+    expect(locked.filter(version => !atLeast(versionOf(version), VITE_FLOOR))).toEqual([])
+  })
+
+  it('a generated frontend project starts at or above the patched vite floor', () => {
+    const range = TEMPLATE_VITE_RANGE.exec(readFileSync(new URL(FRONTEND_TEMPLATE, root), 'utf8'))?.[1]
+    expect(range).toBeDefined()
+    expect(atLeast(versionOf(range!), VITE_FLOOR)).toBe(true)
   })
 })
