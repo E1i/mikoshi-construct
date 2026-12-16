@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { BusAfterFailure, BusCardTransitions, BusEventDraft } from '../../core/bus-contract.js'
+import type { BusAfterFailure, BusCardTransitions, BusEventDraft, BusEventRow } from '../../core/bus-contract.js'
 import type { WaitLiftKind } from '../../core/stored-event.js'
 import type { CardFields } from '../../intake/card-contract.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
@@ -17,7 +17,6 @@ import { messageOf } from '../../core/errors.js'
 import { CI_RERUN_REQUESTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, QUESTION_OWNER, REVIEW_RECORDED, UPDATE_DONE } from '../../core/events.js'
 import { ofPr } from '../../core/pr-readings.js'
 import { KEPT_BY_PUSH_POLICY } from '../../core/push-policy.js'
-import { recordedVerdictIn } from '../../core/report.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { growthAskedBefore } from '../../policy/derived-files.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
@@ -27,9 +26,6 @@ import { Meter } from '../../ports/meter.js'
 import { CANCELLED, MAIN_BRANCH, MERGEABLE_OF_STATE, verdictOf } from '../../ports/snapshot.js'
 import { pollHead } from './head-poll.js'
 import { updateCandidates } from './update-candidates.js'
-
-export type { RecordedVerdict } from '../../core/report.js'
-export { recordedVerdictOn } from '../../core/report.js'
 
 export const UPDATED_STATUS = 202
 export const STALE_HEAD_ON_UPDATE = 422
@@ -127,6 +123,24 @@ export interface ManualUpdate {
   pr: number
   from: string
   to: string
+}
+
+export interface RecordedVerdict {
+  verdict: string
+  rulesVersion: number | null
+}
+
+function recordsAVerdictOn(head: string): (row: BusEventRow) => boolean {
+  return row => row.type === REVIEW_RECORDED ? row.head === head : row.data?.to === head && row.data.carried !== undefined && row.data.carried !== null
+}
+
+export function recordedVerdictOn(bus: Pick<UpdateBus, 'events'>, db: DatabaseSync, pr: number, head: string): RecordedVerdict | null {
+  const row = bus.events(db, { types: [REVIEW_RECORDED, UPDATE_DONE], pr, newestFirst: true }).find(recordsAVerdictOn(head))
+  if (row === undefined)
+    return null
+  const payload = JSON.parse(row.payload) as { verdict?: unknown, carried?: unknown, rules_version?: unknown }
+  const verdict = row.type === REVIEW_RECORDED ? payload.verdict : payload.carried
+  return typeof verdict === 'string' ? { verdict, rulesVersion: typeof payload.rules_version === 'number' ? payload.rules_version : null } : null
 }
 
 export const MANUAL_UPDATE_WHY = 'a manual update-branch the window checked clean'
@@ -473,7 +487,7 @@ export class UpdateExecutor {
   }
 
   private carriedRulesVersion(lease: Lease, verdict: VerdictOnHead): number | null {
-    const recorded = recordedVerdictIn(this.bus.events(this.parts.db, { types: [REVIEW_RECORDED, UPDATE_DONE], pr: lease.pr!, newestFirst: true }), lease.head!)
+    const recorded = recordedVerdictOn(this.bus, this.parts.db, lease.pr!, lease.head!)
     return recorded?.verdict === verdict ? recorded.rulesVersion : null
   }
 

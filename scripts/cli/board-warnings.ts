@@ -14,6 +14,7 @@ import { REVIEW_RULES_VERSION } from '../nodes/review/review-executor.js'
 import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
 import { MAIN_BRANCH } from '../ports/snapshot.js'
+import { SESSION_BUS } from '../supervisor/composition.js'
 import { slotsOf, slotsVariable } from '../supervisor/scheduler.js'
 import { overheadReadingOf, overheadWarningLines } from '../window/board.js'
 import { holdsReadBy, IN_FLIGHT_CARDS, stalledOf, stallLine } from '../window/watch.js'
@@ -100,7 +101,7 @@ export function outsideTouchesStopsReadBy(db: DatabaseSync, stops: readonly Stop
 }
 
 export function stalePassCountOf(db: DatabaseSync): number {
-  return readOr(() => openPassHeads(db).filter(row => underOlderRules(recordedVerdictOn(db, row.pr, row.head))).length, 0)
+  return readOr(() => openPassHeads(db).filter(row => underOlderRules(recordedVerdictOn(SESSION_BUS, db, row.pr, row.head))).length, 0)
 }
 
 export function boardWarnings(readings: WarningReadings): BoardWarning[] {

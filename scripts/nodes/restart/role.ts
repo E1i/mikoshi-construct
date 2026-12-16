@@ -37,7 +37,8 @@ export interface RoleReads {
   events: (db: DatabaseSync, query: RoleEventsQuery) => BusEventRow[]
 }
 
-export interface RoleWrites extends Pick<BusContract, 'appendEvent' | 'reduceProjection'> {
+export interface RoleWrites extends Pick<BusContract, 'appendEvent'> {
+  reduceRoles: (db: DatabaseSync) => void
   inTransaction: <T>(db: DatabaseSync, work: () => T) => T
   leaseMs: number
 }
@@ -266,7 +267,7 @@ export function rolesProjection(leaseMs: number): BusProjection {
 
 function reduced(bus: RoleWrites, db: DatabaseSync, event: BusEventDraft): boolean {
   const appended = bus.appendEvent(db, event)
-  bus.reduceProjection(db, rolesProjection(bus.leaseMs))
+  bus.reduceRoles(db)
   return appended
 }
 

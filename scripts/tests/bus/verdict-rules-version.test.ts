@@ -13,7 +13,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_RULES_FILE, REVIEW_RULES_SHA, REVIEW_RULES_VERSION, ReviewExecutor, reviewRulesSha, SPAWNS_NO_SESSION } from '../../nodes/review/review-executor.js'
 import { recordedVerdictOn, UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { cardTransitions, requiredCheckAt, REVIEW_BUS, updateParts } from '../../supervisor/composition.js'
+import { cardTransitions, requiredCheckAt, REVIEW_BUS, SESSION_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { projectedScript } from '../cli/projected-board.js'
 import { sha } from './github-fake.js'
@@ -61,7 +61,7 @@ describe('the version of the review rules on a verdict', () => {
 
     expect(await executor.review(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:worker-1')!)).toMatchObject({ kind: 'recorded', verdict: 'pass' })
     expect(eventsOf(bench.db, REVIEW_RECORDED)).toMatchObject([{ verdict: 'pass', rules_version: REVIEW_RULES_VERSION }])
-    expect(recordedVerdictOn(bench.db, 1701, sha('a'))).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION })
+    expect(recordedVerdictOn(SESSION_BUS, bench.db, 1701, sha('a'))).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION })
     bench.close()
   })
 
@@ -77,7 +77,7 @@ describe('the version of the review rules on a verdict', () => {
     recordedVerdict(versioned, 1702, sha('a'), { verdict: 'pass', rules_version: REVIEW_RULES_VERSION - 1 })
 
     expect(updated(versioned)).toMatchObject([{ from: sha('a'), to: NEW_HEAD, carried: 'pass', rules_version: REVIEW_RULES_VERSION - 1 }])
-    expect(recordedVerdictOn(versioned.db, 1702, NEW_HEAD)).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION - 1 })
+    expect(recordedVerdictOn(SESSION_BUS, versioned.db, 1702, NEW_HEAD)).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION - 1 })
     versioned.close()
 
     const unversioned = liveBench()

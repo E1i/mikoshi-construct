@@ -137,7 +137,7 @@ export const LAUNCH_BUS = { ...BUS_CONTRACT, BY_CARD, EITHER_JOURNAL, LEASED, CO
 export const MERGE_BUS = { Node, runNode, understands: UNDERSTOOD_NOW, appendEvent, defaultBusPath } as const
 export const UPDATE_BUS = { Node, runNode, understands: UNDERSTOOD_NOW, cardTree, defaultBusPath } as const
 export const WITNESS_BUS = { ...BUS_CONTRACT, Node, runNode, understands: UNDERSTOOD_NOW, baseOfKey, instanceOf, recordChildStarted, recordChildEnded, witnessBudgetMs: LEASE_MS - RENEW_MS } as const
-export const ROLE_BUS = { ...BUS_CONTRACT, processBeats, signStampsSince, windowActor: WINDOW_ACTOR, ownerAnswerLift: OWNER_ANSWER_LIFT, leaseMs: LEASE_MS } as const
+export const ROLE_BUS = { ...BUS_CONTRACT, processBeats, signStampsSince, windowActor: WINDOW_ACTOR, ownerAnswerLift: OWNER_ANSWER_LIFT, leaseMs: LEASE_MS, reduceRoles } as const
 export const RESTART_BUS = { ...ROLE_BUS, cardReads: busCardReads, expireLeases, leaseNext, recordWorkerIdentity } as const
 
 export const REVIEW_PREFIX = '[bus:review:bg] '
@@ -478,6 +478,11 @@ export function busProjections(): Projections {
     folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db), cardBusOfTheBus), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, roles.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), planFolds(), cardWaitFolds(cardWaitParts())],
     incremental: [roles, TASKS_PROJECTION, CHAINS_PROJECTION, CARDS_PROJECTION],
   }
+}
+
+function reduceRoles(db: DatabaseSync): void {
+  for (const projection of busProjections().incremental.filter(each => each.table === 'roles'))
+    BUS_CONTRACT.reduceProjection(db, projection)
 }
 
 const decisionsAt = (db: DatabaseSync, ts: string): InForceDecision[] => decisionsInForceAt(db, new Date(ts))

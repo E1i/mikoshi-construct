@@ -22,7 +22,7 @@ import { UNFIT } from '../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { answerParts, busProjections, candidateRules, mergeParts, witnessParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, candidateRules, mergeParts, SESSION_BUS, witnessParts } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody } from './github-fake.js'
@@ -361,7 +361,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'changes')
     reviewed(db, HEAD, 'pass')
 
-    expect(recordedVerdictOn(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is not a newer review on another head', () => {
@@ -369,7 +369,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'pass')
     reviewed(db, OLD_HEAD, 'changes')
 
-    expect(recordedVerdictOn(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is not an update onto the head that carried nothing', () => {
@@ -377,7 +377,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'pass')
     appendEvent(db, manualUpdateDone({ ts: TS, session: 'window', cardId: CARD, pr: READS_PR, from: OLD_HEAD, to: HEAD }))
 
-    expect(recordedVerdictOn(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is the verdict an update onto the head carried', () => {
@@ -385,7 +385,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'changes')
     recorded(db, UPDATE_DONE, { cardId: CARD, pr: READS_PR, head: OLD_HEAD, payload: { from: OLD_HEAD, to: HEAD, carried: 'pass' } })
 
-    expect(recordedVerdictOn(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 })
 

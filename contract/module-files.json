@@ -1664,6 +1664,7 @@
     "declarations/entries/busCardReads.json",
     "declarations/entries/busCloseExecutor.json",
     "declarations/entries/busComposition.json",
+    "declarations/entries/busContract.json",
     "declarations/entries/busDatabase.json",
     "declarations/entries/busErrors.json",
     "declarations/entries/busEventsQuery.json",
