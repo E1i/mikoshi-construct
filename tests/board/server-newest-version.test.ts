@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { invokerOf } from '../../scripts/owner/channel.js'
-import { BOARD_EXIT, exitOnceYielded } from '../../src/commands/board/index.js'
+import { exitOnceYielded } from '../../src/commands/board/index.js'
 import { ALIVE_PATH, answersAsOwner, BEARER, inAWindowOrCardSession, NO_SHELL, olderVersion, openOwnerTerminal, OWNER_PORT_FILE, ownerTokenOf, PAGE_COOKIE, startTerminalServer, STOP_PATH } from '../../src/commands/board/server.js'
 import { createUi } from '../../src/ui/console.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
@@ -161,8 +161,7 @@ describe('the stop route of the board server', () => {
     const exited = exitOnceYielded(ui, first, code => exits.push(code))
     await opening(directory, NEWER)
     await exited
-    expect(exits).toEqual([BOARD_EXIT.yielded])
-    expect(BOARD_EXIT.yielded).toBe(0)
+    expect(exits).toEqual([0])
     expect(lines).toEqual([PLAIN_LORE.boardTerminal.yielded])
   })
 })

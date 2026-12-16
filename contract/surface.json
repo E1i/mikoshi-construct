@@ -455,8 +455,7 @@
     },
     "board": {
       "failed": 1,
-      "shown": 0,
-      "yielded": 0
+      "shown": 0
     },
     "cost": {
       "empty": 0,

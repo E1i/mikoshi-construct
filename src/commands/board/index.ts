@@ -146,7 +146,8 @@ export interface BoardBusCore {
 
 export type BoardPort = BoardBus & { readOnly: LivenessBus, glance: (db: BusDb) => BusGlanceRow }
 
-export const BOARD_EXIT = { shown: 0, yielded: 0 }
+export const BOARD_EXIT = { shown: 0 }
+export const YIELDED_EXIT = 0
 export const BOARD_FORMAT = 'user-board/1'
 export const BOARD_JSON_SCHEMA_VERSION = 1
 export const IMPLEMENT_SKILL = '.claude/skills/implement/SKILL.md'
@@ -377,7 +378,7 @@ export async function exitOnceYielded(ui: Ui, opening: TerminalOpening, exit: (c
     return
   await opening.server.yielded
   ui.line(ui.lore.boardTerminal.yielded)
-  exit(BOARD_EXIT.yielded)
+  exit(YIELDED_EXIT)
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {

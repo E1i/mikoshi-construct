@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest'
 import { TOKEN_PARAMETER } from '../../../src/commands/board/server.js'
 import { LORE } from '../../../src/ui/lore/index.js'
 import { mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from '../../cli/board-page/miko-panel.js'
-import { opener } from '../../cli/board-page/runs-html.js'
 
 const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
 const HANDOFF = 'handoff'
@@ -188,7 +187,7 @@ function board() {
     presence: PRESENCE,
     now: '2026-12-09T12:00:00.000Z',
     words: { role: 'FIXER', name: 'MIKO', plainTitle: '', tree: LORE.boardMikoTree },
-    opener: `${opener(HANDOFF)} role="button"`,
+    opener: ` data-open="${HANDOFF}" tabindex="0" role="button"`,
     hint: '',
     idle: null,
     bay: { mode: { hijacked: false, path: '~' }, daemons: { daemons: [DAEMON], reader: 'r', loadedIn: 'l' }, lore: LORE, config: CONFIG },
