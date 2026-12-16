@@ -144,6 +144,34 @@ describe('the readings behind the plan', () => {
     expect(changedLinesOf('diff --git a/x b/x\nindex 1111111..2222222 160000\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-Subproject commit 1\n+Subproject commit 2')).toBeNull()
   })
 
+  it('reads a regular file replaced by a symlink or a submodule as unreadable, so its diff takes the ordinary review', () => {
+    const repo = temporary()
+    git(repo, 'init', '-q', '-b', 'main')
+    const base = committed(repo, { [STYLE]: 'a {}\n' })
+    rmSync(path.join(repo, STYLE))
+    symlinkSync('../server/pay.ts', path.join(repo, STYLE))
+    const linked = committed(repo, {})
+    rmSync(path.join(repo, STYLE))
+    git(repo, 'update-index', '--cacheinfo', `160000,${base},${STYLE}`)
+    git(repo, 'commit', '-q', '-m', 'submodule')
+    const submodule = git(repo, 'rev-parse', 'HEAD')
+    const sources = gitVisualSources(repo, () => true, () => repo, (cwd, args) => git(cwd, ...args))
+    for (const head of [linked, submodule]) {
+      expect(sources.lines(base, head, STYLE)).toBeNull()
+      expect(visualOf(planReview(lease, null, sourcesOf({ lines: (_base, _head, file) => sources.lines(base, head, file) }, [STYLE])))).toBeUndefined()
+    }
+  })
+
+  it('reads the lines of a deleted regular file', () => {
+    const repo = temporary()
+    git(repo, 'init', '-q', '-b', 'main')
+    const base = committed(repo, { [STYLE]: 'a {}\n', [PAGE]: '<p>\n' })
+    rmSync(path.join(repo, STYLE))
+    const head = committed(repo, {})
+    const sources = gitVisualSources(repo, () => true, () => repo, (cwd, args) => git(cwd, ...args))
+    expect(sources.lines(base, head, STYLE)).toEqual(['a {}'])
+  })
+
   it('reads a symlink, a mode change and a binary file as unreadable', () => {
     const repo = temporary()
     git(repo, 'init', '-q', '-b', 'main')

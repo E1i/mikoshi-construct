@@ -164,12 +164,15 @@ function firstReview(lease: ReviewedTask, head: string, sources: DepthSources): 
 
 const HUNK_START = '@@'
 
+const PATCH_START = 'diff --git '
+
 const REGULAR_FILE = /^(?:index \S+|(?:new|deleted) file mode) 100644$/
 
 export function changedLinesOf(patch: string): string[] | null {
   const lines = patch.split('\n')
   const first = lines.findIndex(line => line.startsWith(HUNK_START))
-  if (first === -1 || !lines.slice(0, first).some(line => REGULAR_FILE.test(line)))
+  const patches = lines.filter(line => line.startsWith(PATCH_START)).length
+  if (first === -1 || patches !== 1 || !lines.slice(0, first).some(line => REGULAR_FILE.test(line)))
     return null
   return lines.slice(first).filter(line => line.startsWith('+') || line.startsWith('-')).map(line => line.slice(1))
 }
