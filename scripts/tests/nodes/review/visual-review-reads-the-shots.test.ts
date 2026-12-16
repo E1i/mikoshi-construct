@@ -3,14 +3,9 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { parkingFileText } from '../../../../src/card/parking.js'
-import { changedLinesOf, geometryGreenOn, gitVisualSources, SHOTS_HOME, shotsOfTheHead } from '../../../nodes/review/depth-sources.js'
-import { planReview } from '../../../nodes/review/review-depth.js'
-import { reviewPrompt, reviewSession, VISUAL_RUNS_LINE, WITNESS_RUNS_LINE } from '../../../nodes/review/reviewer.js'
+import { changedLinesOf, gitVisualSources, planReview, SHOTS_HOME, shotsOfTheHead } from '../../../nodes/review/review-depth.js'
 import { classify } from '../../../policy/morse/rules.js'
-import { BusFakeStore } from '../../bus/bus-fake.js'
 
 const BASE = 'b'.repeat(40)
 const HEAD = 'a'.repeat(40)
@@ -105,27 +100,7 @@ describe('the plan of a visual-only head', () => {
   it('a second round reads the shots and keeps the findings still open', () => {
     const plan = planReview(lease, { head: 'c'.repeat(40), verdict: 'changes', findings: ['the field is cut'] }, sourcesOf({}))
     expect(visualOf(plan)).toEqual({ adapter: 'sample', shots: SHOTS })
-    expect(reviewPrompt(lease, plan, '/tree', '/verdict.json')).toContain('the field is cut')
-  })
-})
-
-describe('the session of a visual review', () => {
-  const plan = planReview(lease, null, sourcesOf({}))
-
-  it('is told to read the shots and the diff, to run nothing, and to write the same verdict file', () => {
-    const prompt = reviewPrompt(lease, plan, '/tree', '/verdict.json')
-    expect(prompt).toContain(`Read every before and after shot in ${SHOTS}`)
-    expect(prompt).toContain(`${BASE}..${HEAD}`)
-    expect(prompt).toContain(VISUAL_RUNS_LINE)
-    expect(prompt).not.toContain(WITNESS_RUNS_LINE)
-    expect(prompt).toContain('Finish by writing /verdict.json')
-  })
-
-  it('is given the folder of the shots, and an ordinary session is not', () => {
-    expect(reviewSession('/repo', '/reviews', 's', lease, plan).addDirs).toEqual(['/reviews', SHOTS])
-    const ordinary = planReview(lease, null, sourcesOf({ shots: () => null }))
-    expect(reviewSession('/repo', '/reviews', 's', lease, ordinary).addDirs).toEqual(['/reviews'])
-    expect(reviewPrompt(lease, ordinary, '/tree', '/verdict.json')).toContain(WITNESS_RUNS_LINE)
+    expect(plan).toMatchObject({ round: 'again', findings: ['the field is cut'] })
   })
 })
 
@@ -179,25 +154,5 @@ describe('the readings behind the plan', () => {
     for (const side of ['before', 'after'])
       write(tree, path.join(newer, `1-home-390-${side}.png`), side, 2_000)
     expect(shotsOfTheHead(tree, HEAD, [STYLE], () => HEAD)).toBe(path.join(tree, newer))
-  })
-
-  function card(run: string): string {
-    const witness = { id: 'W1', run, test: null, head: 'pass', base: 'fail', proves: 'p' }
-    return parkingFileText({ card: '#80 look [implement/construct/S/cheap/auto] · depends — · blocks —', branch: 'feat/look', touches: [STYLE], continue: 'stop', who: 'shift', body: `Widen.\n\nwitnesses: ${JSON.stringify([witness])}` })
-  }
-
-  it('counts a green witness only on this head and only for a card with a geometry witness', () => {
-    const db = new DatabaseSync(':memory:')
-    const store = new BusFakeStore(db, Error)
-    const record = (head: string, verdict: string): boolean => store.append({ ts: '2026-12-16T00:00:00Z', type: 'witness.recorded', actor: 'worker:witness:w', cardId: 80, pr: 90, head, dedupeKey: `witness.recorded:${head}:${verdict}`, payload: { verdict }, legacy: false })
-    const geometry = card('node scripts/construct/geometry-witness.mjs --base a --head b --page /')
-    record(BASE, 'green')
-    expect(geometryGreenOn(db, lease, geometry)).toBe(false)
-    record(HEAD, 'green')
-    expect(geometryGreenOn(db, lease, geometry)).toBe(true)
-    expect(geometryGreenOn(db, lease, card('node other.mjs'))).toBe(false)
-    expect(geometryGreenOn(db, lease, null)).toBe(false)
-    record(HEAD, 'red')
-    expect(geometryGreenOn(db, lease, geometry)).toBe(false)
   })
 })

@@ -2,9 +2,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
-import { gitDepthSources, gitReviewPlanner, NOTHING_WIDENED } from '../../nodes/review/depth-sources.js'
+import { geometryGreenOn, gitDepthSources, gitReviewPlanner, NOTHING_WIDENED } from '../../nodes/review/depth-sources.js'
+import { BusFakeStore } from './bus-fake.js'
 
 const roots: string[] = []
 
@@ -125,5 +127,23 @@ describe('git depth sources', () => {
 
     expect(() => gitReviewPlanner('/nowhere', '/nowhere/morse.jsonl', () => null, run, NOTHING_WIDENED)({ taskKey: 'review:1:2:x', queue: 'review', cardId: 1, pr: 2, head: 'abc', leaseGen: 1, actor: 'worker:review:x' }, null)).toThrow('could not read from remote')
     expect(fetches).toBe(1)
+  })
+
+  it('counts a green witness only on this head and only for a card with a geometry witness', () => {
+    const [head, other] = ['a'.repeat(40), 'b'.repeat(40)]
+    const lease = { taskKey: `review:80:90:${head}`, queue: 'review' as const, cardId: 80, pr: 90, head, leaseGen: 1, actor: 'worker:review:w' }
+    const card = (run: string): string => `witnesses: ${JSON.stringify([{ id: 'W1', run, test: null, head: 'pass', base: 'fail', proves: 'p' }])}`
+    const geometry = card('node scripts/construct/geometry-witness.mjs --base a --head b --page /')
+    const db = new DatabaseSync(':memory:')
+    const store = new BusFakeStore(db, Error)
+    const record = (at: string, verdict: string): boolean => store.append({ ts: '2026-12-16T00:00:00Z', type: 'witness.recorded', actor: 'worker:witness:w', cardId: 80, pr: 90, head: at, dedupeKey: `witness.recorded:${at}:${verdict}`, payload: { verdict }, legacy: false })
+    record(other, 'green')
+    expect(geometryGreenOn(db, lease, geometry)).toBe(false)
+    record(head, 'green')
+    expect(geometryGreenOn(db, lease, geometry)).toBe(true)
+    expect(geometryGreenOn(db, lease, card('node other.mjs'))).toBe(false)
+    expect(geometryGreenOn(db, lease, null)).toBe(false)
+    record(head, 'red')
+    expect(geometryGreenOn(db, lease, geometry)).toBe(false)
   })
 })

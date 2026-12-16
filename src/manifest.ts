@@ -11,6 +11,7 @@ import { SUCCESSORS } from './presets/index.js'
 import { RecordAheadOfReader } from './record-ahead.js'
 
 export const MANIFEST_FILE = 'construct.json'
+export const ATTACH_RECORD_FILE = '.construct/attach.json'
 export const MANIFEST_VERSION = 6
 export const DEFAULT_LANES = 3
 
@@ -367,6 +368,19 @@ export function upgradeManifest(raw: unknown): Manifest {
     visual: upgradeVisual(manifest.visual),
     client: upgradeClient(manifest.client),
   }
+}
+
+function visualIn(text: string | null, recordOf: (raw: unknown) => unknown): VisualRecord | null {
+  try {
+    return text === null ? null : upgradeManifest(recordOf(JSON.parse(text))).visual ?? null
+  }
+  catch {
+    return null
+  }
+}
+
+export function declaredVisual(read: (file: string) => string | null): VisualRecord | null {
+  return visualIn(read(MANIFEST_FILE), raw => raw) ?? visualIn(read(ATTACH_RECORD_FILE), raw => ({ visual: (raw as { visual?: unknown } | null)?.visual }))
 }
 
 export function readAtlasRecord(root: string): AtlasRecord | undefined {

@@ -1,8 +1,8 @@
 import type { ServeRecord, VisualRecord } from '../../src/presets/index.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { ATTACH_RECORD_FILE, declaredVisual, readAttachRecord } from '../../src/commands/attach/record.js'
-import { MANIFEST_FILE, upgradeManifest } from '../../src/manifest.js'
+import { readAttachRecord } from '../../src/commands/attach/record.js'
+import { ATTACH_RECORD_FILE, declaredVisual, MANIFEST_FILE, upgradeManifest } from '../../src/manifest.js'
 import { gitIn } from './worktree.js'
 
 function orNull<T>(read: () => T): T | null {

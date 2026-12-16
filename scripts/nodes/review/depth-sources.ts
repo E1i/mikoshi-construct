@@ -4,12 +4,11 @@ import type { Lease } from '../../core/lease.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { Backoff } from '../../ports/git.js'
 import type { CardDiffSource } from './carried-verdict.js'
-import type { CardScope, DepthSources, ReviewPlanner, VisualSources } from './review-depth.js'
+import type { CardScope, DepthSources, ReviewedTask, ReviewPlanner, VisualSources } from './review-depth.js'
 import type { ProvenWitness } from './reviewer.js'
 import type { UnstartedTail, UnstartedTails } from './tail-card.js'
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, statSync } from 'node:fs'
-import path from 'node:path'
+import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { parseParkingFile } from '../../../src/card/parking.js'
@@ -25,9 +24,8 @@ import { openDatabase } from '../../core/sqlite.js'
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
-import { visualRecordAtBase } from '../../ports/serve-record.js'
 import { cardTree } from '../../ports/worktree-home.js'
-import { planReview } from './review-depth.js'
+import { gitVisualSources, planReview } from './review-depth.js'
 import { TAIL_ACTOR, TAIL_SOURCE } from './tail-card.js'
 
 const MAIN = 'origin/main'
@@ -85,7 +83,7 @@ function cardWitnesses(card: string | null): ProvenWitness[] {
   }
 }
 
-function witnessGreenOnHead(db: DatabaseSync, lease: Lease): boolean {
+function witnessGreenOnHead(db: DatabaseSync, lease: ReviewedTask): boolean {
   if (lease.head === null)
     return false
   const latest = new BusRead(db).where({ card: lease.cardId }).slice(WITNESS_RECORDED, ['verdict', 'cardBody']).filter(event => event.head === lease.head).at(-1)
@@ -254,50 +252,11 @@ export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyR
   }
 }
 
-const HUNK_START = '@@'
-
-const REGULAR_FILE_ONLY = /^(?:(?:new|deleted) file mode (?!100644$)|old mode |new mode )/
-
-export function changedLinesOf(patch: string): string[] | null {
-  const lines = patch.split('\n')
-  const first = lines.findIndex(line => line.startsWith(HUNK_START))
-  if (first === -1 || lines.slice(0, first).some(line => REGULAR_FILE_ONLY.test(line)))
-    return null
-  return lines.slice(first).filter(line => line.startsWith('+') || line.startsWith('-')).map(line => line.slice(1))
-}
-
-export const SHOTS_HOME = path.join('.construct', 'browser')
-
-const BEFORE_SHOT = '-before.png'
-
-const AFTER_SHOT = '-after.png'
-
-function pairedShots(run: string): string[] {
-  const names = readdirSync(run)
-  const before = names.filter(name => name.endsWith(BEFORE_SHOT))
-  const pairs = before.map(name => [name, `${name.slice(0, -BEFORE_SHOT.length)}${AFTER_SHOT}`])
-  return pairs.every(([, after]) => names.includes(after!)) ? pairs.flat().map(name => path.join(run, name)) : []
-}
-
-export function shotsOfTheHead(tree: string, head: string, files: readonly string[], headOf: (tree: string) => string): string | null {
-  const home = path.join(tree, SHOTS_HOME)
-  if (!existsSync(home) || headOf(tree) !== head)
-    return null
-  const run = readdirSync(home).sort().map(name => path.join(home, name)).filter(each => statSync(each).isDirectory()).at(-1)
-  const shots = run === undefined ? [] : pairedShots(run)
-  if (run === undefined || shots.length === 0)
-    return null
-  const lastEdit = Math.max(...files.map(file => statSync(path.join(tree, file)).mtimeMs))
-  return shots.every(shot => statSync(shot).mtimeMs >= lastEdit) ? run : null
-}
-
-export type GeometryGreen = (lease: Lease) => boolean
-
-export function geometryGreenOn(db: DatabaseSync, lease: Lease, card: string | null): boolean {
+export function geometryGreenOn(db: DatabaseSync, lease: ReviewedTask, card: string | null): boolean {
   return card !== null && geometryWitnessOf(witnessesOf(card)) !== null && witnessGreenOnHead(db, lease)
 }
 
-function busGeometryGreen(busPath: string, bodyOf: CardBodyReader): GeometryGreen {
+function busGeometryGreen(busPath: string, bodyOf: CardBodyReader): VisualSources['geometryGreen'] {
   return (lease) => {
     if (!existsSync(busPath))
       return false
@@ -308,15 +267,6 @@ function busGeometryGreen(busPath: string, bodyOf: CardBodyReader): GeometryGree
     finally {
       db.close()
     }
-  }
-}
-
-export function gitVisualSources(repo: string, geometryGreen: GeometryGreen, treeOf: (cardId: number) => string, run: GitRun = git): VisualSources {
-  return {
-    adapter: base => visualRecordAtBase(repo, base),
-    geometryGreen,
-    lines: (base, head, file) => changedLinesOf(run(repo, ['diff', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', base, head, '--', file])),
-    shots: (cardId, head, files) => shotsOfTheHead(treeOf(cardId), head, files, tree => run(tree, ['rev-parse', 'HEAD']).trim()),
   }
 }
 

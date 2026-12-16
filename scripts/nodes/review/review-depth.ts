@@ -1,14 +1,15 @@
 import type { VisualAdapter } from '../../../src/card/visual-only.js'
-import type { Lease } from '../../core/lease.js'
 import type { Prediction, RuleId } from '../../policy/morse/rules.js'
 import type { CompositionRecord, FollowingReach } from '../../policy/touch-scope.js'
-import { readFileSync } from 'node:fs'
+import type { GitCommand } from '../../ports/git.js'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { TestCoverage } from '../../../src/card/covering-tests.js'
 import { visualOnly, visualPaths } from '../../../src/card/visual-only.js'
 import { loadCompositionModels } from '../../composition/files.js'
 import { COMPOSITION_ROOT, followsTouches, isTestOrGenerated, neverFollows, removesEntriesOnly, runsCover, withinTouches } from '../../policy/touch-scope.js'
+import { visualRecordAtBase } from '../../ports/serve-record.js'
 import { gitIn } from '../../ports/worktree.js'
 
 export const REVIEW_DEPTHS = ['full', 'diff'] as const
@@ -16,6 +17,16 @@ export const REVIEW_DEPTHS = ['full', 'diff'] as const
 export type ReviewDepth = typeof REVIEW_DEPTHS[number]
 
 export const FULL_DEPTH_RULE: RuleId = 'instructions'
+
+export interface ReviewedTask {
+  taskKey: string
+  queue: string
+  cardId: number
+  pr: number | null
+  head: string | null
+  leaseGen: number
+  actor: string
+}
 
 export interface VisualReading {
   adapter: string
@@ -49,7 +60,7 @@ export interface DepthSources {
 
 export interface VisualSources {
   adapter: (base: string) => VisualAdapter | null
-  geometryGreen: (lease: Lease) => boolean
+  geometryGreen: (lease: ReviewedTask) => boolean
   lines: (base: string, head: string, file: string) => string[] | null
   shots: (cardId: number, head: string, files: readonly string[]) => string | null
 }
@@ -65,7 +76,7 @@ function fullReadingLine(why: string): string {
   return `Runs read in full: ${why}, so only the paths the card names count as its runs`
 }
 
-export type ReviewPlanner = (lease: Lease, earlier: EarlierVerdict | null) => ReviewPlan
+export type ReviewPlanner = (lease: ReviewedTask, earlier: EarlierVerdict | null) => ReviewPlan
 
 export function fullReview(why: string, prediction: Prediction | null = null): ReviewPlan {
   return { depth: 'full', why, prediction }
@@ -141,7 +152,7 @@ function touchReading(cardId: number, base: string, head: string, { files, added
   return { touchFindings: outside.map(line), touchNotes: named.filter(file => !outside.includes(file) && isTestOrGenerated(file)).map(line) }
 }
 
-function firstReview(lease: Lease, head: string, sources: DepthSources): ReviewPlan {
+function firstReview(lease: ReviewedTask, head: string, sources: DepthSources): ReviewPlan {
   const base = sources.base(head)
   const predicted = sources.predict(lease.taskKey, base, head)
   const { prediction } = predicted
@@ -151,7 +162,53 @@ function firstReview(lease: Lease, head: string, sources: DepthSources): ReviewP
   return { depth: 'diff', round: 'first', why: `${rule}, and only the ${FULL_DEPTH_RULE} rule takes the full review`, since: base, ...touchReading(lease.cardId, base, head, predicted, sources) }
 }
 
-function visualReading(lease: Lease, head: string, base: string, sources: DepthSources): VisualReading | null {
+const HUNK_START = '@@'
+
+const REGULAR_FILE_ONLY = /^(?:(?:new|deleted) file mode (?!100644$)|old mode |new mode )/
+
+export function changedLinesOf(patch: string): string[] | null {
+  const lines = patch.split('\n')
+  const first = lines.findIndex(line => line.startsWith(HUNK_START))
+  if (first === -1 || lines.slice(0, first).some(line => REGULAR_FILE_ONLY.test(line)))
+    return null
+  return lines.slice(first).filter(line => line.startsWith('+') || line.startsWith('-')).map(line => line.slice(1))
+}
+
+export const SHOTS_HOME = path.join('.construct', 'browser')
+
+const BEFORE_SHOT = '-before.png'
+
+const AFTER_SHOT = '-after.png'
+
+function pairedShots(run: string): string[] {
+  const names = readdirSync(run)
+  const before = names.filter(name => name.endsWith(BEFORE_SHOT))
+  const pairs = before.map(name => [name, `${name.slice(0, -BEFORE_SHOT.length)}${AFTER_SHOT}`])
+  return pairs.every(([, after]) => names.includes(after!)) ? pairs.flat().map(name => path.join(run, name)) : []
+}
+
+export function shotsOfTheHead(tree: string, head: string, files: readonly string[], headOf: (tree: string) => string): string | null {
+  const home = path.join(tree, SHOTS_HOME)
+  if (!existsSync(home) || headOf(tree) !== head)
+    return null
+  const run = readdirSync(home).sort().map(name => path.join(home, name)).filter(each => statSync(each).isDirectory()).at(-1)
+  const shots = run === undefined ? [] : pairedShots(run)
+  if (run === undefined || shots.length === 0)
+    return null
+  const lastEdit = Math.max(...files.map(file => statSync(path.join(tree, file)).mtimeMs))
+  return shots.every(shot => statSync(shot).mtimeMs >= lastEdit) ? run : null
+}
+
+export function gitVisualSources(repo: string, geometryGreen: VisualSources['geometryGreen'], treeOf: (cardId: number) => string, run: GitCommand): VisualSources {
+  return {
+    adapter: base => visualRecordAtBase(repo, base),
+    geometryGreen,
+    lines: (base, head, file) => changedLinesOf(run(repo, ['diff', '--no-renames', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=0', base, head, '--', file])),
+    shots: (cardId, head, files) => shotsOfTheHead(treeOf(cardId), head, files, tree => run(tree, ['rev-parse', 'HEAD']).trim()),
+  }
+}
+
+function visualReading(lease: ReviewedTask, head: string, base: string, sources: DepthSources): VisualReading | null {
   const { visual } = sources
   const adapter = visual?.adapter(base) ?? null
   if (visual === undefined || adapter === null || !visual.geometryGreen(lease))
@@ -164,14 +221,14 @@ function visualReading(lease: Lease, head: string, base: string, sources: DepthS
   return shots === null ? null : { adapter: adapter.name, shots }
 }
 
-function withVisualReading(plan: ReviewPlan, lease: Lease, head: string, sources: DepthSources): ReviewPlan {
+function withVisualReading(plan: ReviewPlan, lease: ReviewedTask, head: string, sources: DepthSources): ReviewPlan {
   if (plan.depth === 'full')
     return plan
   const visual = orNull(() => visualReading(lease, head, plan.since, sources))
   return visual === null ? plan : { ...plan, visual, why: `${plan.why}; the diff is visual-only by the ${visual.adapter} adapter and the geometry witness is green on this head, so the review reads the shots in ${visual.shots}` }
 }
 
-export function planReview(lease: Lease, earlier: EarlierVerdict | null, sources: DepthSources): ReviewPlan {
+export function planReview(lease: ReviewedTask, earlier: EarlierVerdict | null, sources: DepthSources): ReviewPlan {
   if (lease.head === null)
     return fullReview('the lease names no head')
   const plan = earlier === null ? firstReview(lease, lease.head, sources) : reReview(lease.head, earlier, sources)

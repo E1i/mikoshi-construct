@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { geometryWitnessOf, NO_VISUAL_ADAPTER, visualLineOf, visualOnly, visualPaths, withVisualLine } from '../../src/card/visual-only.js'
-import { declaredVisual } from '../../src/commands/attach/record.js'
-import { upgradeManifest } from '../../src/manifest.js'
+import { declaredVisual, upgradeManifest } from '../../src/manifest.js'
 
 const ADAPTER = { name: 'sample', styles: ['look/**'], markup: ['pages/**/*.tpl'], logic: ['\\{\\{', '\\bif=', '\\bon[a-z]+='] }
 const STYLE = { path: 'look/forms/field.css', lines: ['color: red;', 'color: blue;'] }
