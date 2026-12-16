@@ -1,19 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { LockReading } from '../../core/db.js'
-import type { Lease } from '../../core/lease.js'
 import type { ReviewPlan } from '../../nodes/review/review-depth.js'
 import type { HeldLease } from '../../supervisor/heartbeat.js'
 import type { SessionGauges } from '../../window/eddies-measure.js'
+import type { Lease } from './bus-fake.js'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HEARTBEATS, openBus, watchLocks } from '../../core/db.js'
 import { PROCESS_HEARTBEAT, SESSION_HEARTBEAT, TASK_EXPIRED } from '../../core/events.js'
-import { expireLeases, LEASE_MS, leaseWhileFree, RENEW_MS, renewLease } from '../../core/lease.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardFields } from '../../intake/card-contract.js'
 import { AnswerNode } from '../../nodes/answer/answer-worker.js'
 import { CloseNode } from '../../nodes/close/close-worker.js'
@@ -31,6 +29,13 @@ import { GAUGES_UNREAD, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies
 import { cardGauges } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
+import { busOnFakeStore, LEASE_MS, RENEW_MS } from './bus-fake.js'
+
+const { expireLeases, leaseWhileFree, openBus, renewLease } = busOnFakeStore(DatabaseSync, Rejection)
+
+const LOCK_STATEMENT = /^(?:BEGIN|COMMIT|ROLLBACK)(?! TO)/
+
+const HEARTBEATS = 'heartbeats'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const HOOK = path.join(REPO_ROOT, '.claude', 'hooks', 'heartbeat.mjs')
@@ -294,8 +299,7 @@ describe('a session holds its lease by the heartbeat its hook writes on every tu
     const { db } = bus()
     const lease = reviewLease(db)
     const { home, root } = sessionTree('session-1', Array.from({ length: LONG_TRANSCRIPT_TURNS }, (_, turn) => usageLine(`r${turn}`, { input: 3_000 + turn, cacheRead: 40_000 })))
-    const readings: LockReading[] = []
-    watchLocks(db, { now: () => performance.now(), observe: reading => readings.push(reading) })
+    const executed = vi.spyOn(db, 'exec')
     const lockHeldAtRead: boolean[] = []
     recordHeartbeat(db, at(60_000), { card: lease.cardId, pr: lease.pr, head: lease.head, step: lease.queue, session: 'session-1', lease: heldBy(lease) }, (session) => {
       lockHeldAtRead.push(db.isTransaction)
@@ -303,7 +307,7 @@ describe('a session holds its lease by the heartbeat its hook writes on every tu
     })
 
     expect(lockHeldAtRead).toEqual([false])
-    expect(readings.map(reading => reading.outcome)).toEqual(['commit'])
+    expect(executed.mock.calls.map(([sql]) => sql).filter(sql => LOCK_STATEMENT.test(sql))).toEqual(['BEGIN IMMEDIATE', 'COMMIT'])
     expect(taskState(db, lease).lease_until).not.toBeNull()
     expect(lastHeartbeat(db, lease.cardId)?.ts).toBe(at(60_000))
   })

@@ -1,25 +1,32 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeContext, NodeStep } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/bg.js'
+import type { Lease, QueuedTask } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { CARD_ANSWERED, TASK_EXPIRED, TASK_FAILED, TASK_RELEASED } from '../../core/events.js'
-import { completeTask, leaseWhileFree, recordWorkerStarted, RESTART_CUT } from '../../core/lease.js'
-import { ChildLog, INSTANCE_VARIABLE, Node } from '../../core/node.js'
-import { keyOf, queueTaskWithin } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerOutcomes } from '../../nodes/answer/duties/outcomes.js'
+import { INSTANCE_VARIABLE } from '../../ports/bus-process-flags.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { RESTART_WHY, signalLog } from '../../supervisor/signal-sent.js'
 import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, keyOf, RESTART_CUT } from '../bus/bus-fake.js'
+
+const { ChildLog, Node } = LAUNCH_BUS
+const { completeTask, leaseWhileFree, openBus, queueTaskWithin, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
+
+type NodeContext = Parameters<InstanceType<typeof Node>['run']>[0]
+
+interface NodeStep {
+  kind: string
+  taskKey?: string
+}
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)

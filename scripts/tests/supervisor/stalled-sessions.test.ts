@@ -1,22 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BudgetLine } from '../../core/eddies.js'
-import type { Lease } from '../../core/lease.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { SessionLife } from '../../supervisor/recorded-worker.js'
+import type { Lease, QueuedTask } from '../bus/bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, CARD_SESSION_ENDED, CARD_STARTED, PR_OPENED, SESSION_HEARTBEAT, SESSION_STALLED } from '../../core/events.js'
-import { leaseQueued } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { REVIEW_CEILING_MS } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { UNMEASURED_REVIEW_ROUND_MS } from '../../supervisor/review-round.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
+import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
+
+const { appendEvent, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 

@@ -1,25 +1,26 @@
-import type { BusEvent } from '../../core/db.js'
-import type { Lease } from '../../core/lease.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
+import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { OPEN_OWNER_STOP_OF_CARD } from '../../core/bus-readings.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_OWNER, REJECTED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1843
 const PR = 1601
@@ -154,7 +155,7 @@ async function stoppedOutsideTheTouches(refused: readonly string[]) {
 
 function openStopOn(made: MergeBench): number | null {
   reduce(made.db, 'pending', busProjections())
-  return (made.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(STOPPED_CARD) as { id: number } | undefined)?.id ?? null
+  return windowRequestBus().openOwnerStopOf(made.db, STOPPED_CARD)?.id ?? null
 }
 
 function waitStatesOf(made: MergeBench): string[] {

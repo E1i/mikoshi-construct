@@ -1,14 +1,14 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
 import type { CardStart, CardStarter, LaunchOutcome, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { StarterPlaces, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { Lease } from './bus-fake.js'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
@@ -18,13 +18,9 @@ import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runIntake } from '../../../src/commands/intake/index.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { CARD_DECISIONS_HEADING } from '../../core/card-decisions.js'
-import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { importJournal } from '../../intake/import.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
@@ -43,14 +39,17 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { sessionEnv } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
-import { busProjections, cardStatesOfTheBus, cardTransitions, LAUNCH_BUS, nodeSupply, recordDecision, reviewLaunch, windowRequestBus } from '../../supervisor/composition.js'
+import { busPortAt, busProjections, cardStatesOfTheBus, cardTransitions, LAUNCH_BUS, nodeSupply, recordDecision, reviewLaunch, windowRequestBus } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
+import { busOnFakeStore, FAILURES_TO_STOP, taskKey } from './bus-fake.js'
 import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
@@ -814,9 +813,9 @@ describe('the launch queue', () => {
     it('the card body reader on a read-only bus port reads the body from a real bus file and returns null without one', () => {
       const root = tempRoot()
       const busPath = busWithBody(root)
-      expect(cardBodyReaderOf(readOnlyBusPortAt(busPath))(931)).toBe(BUS_TEXT)
-      expect(cardBodyReaderOf(readOnlyBusPortAt(busPath))(932)).toBeNull()
-      expect(cardBodyReaderOf(readOnlyBusPortAt(path.join(root, 'no-bus.db')))(931)).toBeNull()
+      expect(cardBodyReaderOf(busPortAt(busPath))(931)).toBe(BUS_TEXT)
+      expect(cardBodyReaderOf(busPortAt(busPath))(932)).toBeNull()
+      expect(cardBodyReaderOf(busPortAt(path.join(root, 'no-bus.db')))(931)).toBeNull()
       expect(existsSync(path.join(root, 'no-bus.db'))).toBe(false)
     })
 

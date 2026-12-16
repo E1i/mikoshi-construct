@@ -1,29 +1,29 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { IsolationReader } from '../../ports/isolation.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, REVIEW_RECORDED, TASK_SUPERSEDED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { cardBodyShaOfCard, FAILURES_TO_STOP, keyOf as mergeKeyOf, queueTask, supersedeTask } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf as mergeKeyOf, taskKey } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
 import { benchOrderTick } from './merge-bench.js'
 import { detectMerge } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
+
+const { cardBodyShaOfCard } = windowRequestBus()
+const { appendEvent, completeTask, leaseNext, openBus, projectionDump, queueTask, reduce, supersedeTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 vi.mock('node:child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:child_process')>()

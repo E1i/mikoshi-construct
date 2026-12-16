@@ -1,27 +1,29 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent, OwnerWaitNeed } from '../../core/db.js'
-import type { QueuedTask } from '../../core/queue.js'
+import type { OwnerWaitNeed } from '../../core/stored-event.js'
 import type { CardStarter } from '../../nodes/launch/launch-executor.js'
+import type { BusEvent } from '../../ports/bus-shapes.js'
+import type { QueuedTask } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, closeOwnerWait, openBus, openOwnerWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, LANE_OVERLAP, POLICY_DENIED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { failTask, leaseQueued } from '../../core/lease.js'
-import { queueTask, supersedeTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { busIntakePorts } from '../../intake/intake.js'
 import { chainLaneNumber, DEFAULT_LANE_COUNT, laneCount, laneOverlapRecorder, layLanes, liveLanes, OWNER_MERGE, repositoryLanes, STALLED } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
-import { busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, taskKey } from './bus-fake.js'
+
+const { closeOwnerWait } = windowRequestBus().ownerWaits
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { appendEvent, failTask, leaseQueued, openBus, queueTask, reduce, supersedeTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-10-22T10:00:00.000Z'
 const HEAD = 'a'.repeat(40)

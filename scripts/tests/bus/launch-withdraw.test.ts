@@ -1,23 +1,32 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { QueuedTask, QueueSource, RequeueRow } from '../../core/queue.js'
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
+import type { QueuePass } from '../../supervisor/derive-queues.js'
+import type { Lease, QueuedTask } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, POLICY_DENIED, TASK_REQUEUED, TASK_WITHDRAWN } from '../../core/events.js'
-import { failTask, leaseNext, leaseQueued } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { appendedAndReduced, deriveQueues, FAILURES_TO_STOP, keyOf, LEASED, QUEUE_ACTOR, QUEUED, queueTask, queueTaskWithin, replacingAdmission, STALE_ADMISSION, STOPPED, WITHDRAWN, withdrawTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { QUEUE_ACTOR, QUEUED, Rejection, WITHDRAWN } from '../../core/stored-event.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { runWithdrawLegacy } from '../../nodes/launch/launch-root.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
-import { busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, queuePass } from '../../supervisor/composition.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASED, STALE_ADMISSION, STOPPED } from './bus-fake.js'
 import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { replacingAdmission } = LAUNCH_BUS
+const { appendEvent, appendedAndReduced, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, reduce, withdrawTask } = busOnFakeStore(DatabaseSync, Rejection)
+
+type QueueSource = QueuePass['sources'][number]
+type RequeueRow = ReturnType<NonNullable<QueueSource['requeue']>>[number]
+
+function deriveQueues(db: DatabaseSync, ts: string, sources: readonly QueueSource[], mayRequeue: QueuePass['mayRequeue']): void {
+  derivedQueues(db, ts, { ...queuePass(), sources, mayRequeue })
+}
 
 const TS = '2026-10-19T09:00:00.000Z'
 const roots: string[] = []

@@ -1,25 +1,27 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, QUESTION_AGENT } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { QUEUE_ACTOR } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { heldSessionStop } from '../../nodes/launch/launch-worker.js'
 import { sameDecisionWords, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections, cardTransitions, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { closeOwnerWait } = windowRequestBus().ownerWaits
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { appendEvent, completeTask, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1784
 const PR = 1684

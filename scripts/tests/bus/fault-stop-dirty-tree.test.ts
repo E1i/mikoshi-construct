@@ -2,13 +2,11 @@ import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/laun
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
@@ -16,7 +14,10 @@ import { cardTransitions, LAUNCH_BUS, windowRequestBus } from '../../supervisor/
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore, FAILURES_TO_STOP, taskKey } from './bus-fake.js'
 import { mergeBench, taskState } from './merge-bench.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })

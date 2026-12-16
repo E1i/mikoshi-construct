@@ -1,21 +1,33 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease, PullHead } from '../../core/lease.js'
-import type { NodeStep, ProcessIdentity, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
+import type { pullRequests, witnessChildIdentity } from '../../supervisor/composition.js'
+import type { Lease, QueuedTask } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BusRead } from '../../core/bus-read/index.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, GENERATION_ENDED, TASK_LEASED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { leaseNext, QUEUE_HELD, slotsHeldInHandover } from '../../core/lease.js'
-import { GENERATION_VARIABLE, Node, NodeRefused, QueueHeld } from '../../core/node.js'
-import { QUEUE_ACTOR, queueTask } from '../../core/queue.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
+import { GENERATION_VARIABLE } from '../../ports/bus-process-flags.js'
+import { LAUNCH_BUS, nodeSupply, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { recordRestarted } from '../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, QUEUE_HELD } from '../bus/bus-fake.js'
+
+const { Node } = LAUNCH_BUS
+const { appendEvent, leaseNext, openBus, queueTask, slotsHeldInHandover } = busOnFakeStore(DatabaseSync, Rejection)
+
+type PullHead = ReturnType<typeof pullRequests>[number]
+type ProcessIdentity = NonNullable<ReturnType<ReturnType<typeof witnessChildIdentity>>>
+
+interface NodeStep {
+  kind: string
+  taskKey?: string
+}
+
+interface Scope {
+  pr?: number
+  cardId?: number
+}
 
 const HOLDER_STARTED = '2026-11-29T15:00:00.000Z'
 const NOW = Date.parse('2026-11-29T17:38:00.000Z')
@@ -73,8 +85,15 @@ async function start(node: MergeNode): Promise<void> {
   await node.run({ signal: controller.signal, pause: async () => controller.abort() })
 }
 
-function holderRunning(db: DatabaseSync, generation = OLD_GENERATION): void {
-  recordWorkerIdentity(db, HOLDER_STARTED, { worker: HOLDER, pid: HOLDER_PID, started: HOLDER_STARTED, instance: 'holder', generation, pgid: HOLDER_PID, lstart: HOLDER_STARTED })
+function holderRunning(db: DatabaseSync, generation = OLD_GENERATION, worker = HOLDER): void {
+  appendEvent(db, { ts: HOLDER_STARTED, type: WORKER_STARTED, actor: worker, cardId: null, pr: null, head: null, dedupeKey: `${WORKER_STARTED}:${worker}`, payload: { worker, pid: HOLDER_PID, started: HOLDER_STARTED, instance: 'holder', generation, pgid: HOLDER_PID, lstart: HOLDER_STARTED }, legacy: false })
+}
+
+function classesOf(error: unknown): string[] {
+  const classes: string[] = []
+  for (let prototype: unknown = Object.getPrototypeOf(error); prototype !== Object.prototype; prototype = Object.getPrototypeOf(prototype))
+    classes.push((prototype as object).constructor.name)
+  return classes
 }
 
 function holderRetiring(db: DatabaseSync): void {
@@ -82,11 +101,11 @@ function holderRetiring(db: DatabaseSync): void {
 }
 
 function leasedBy(db: DatabaseSync): string[] {
-  return new BusRead(db).slice(TASK_LEASED, ['task_key']).map(each => String(each.actor))
+  return WINDOW_SESSION_BUS.slicesOf(db).slice(TASK_LEASED, ['task_key']).map(each => String(each.actor))
 }
 
 function startedWorkers(db: DatabaseSync): string[] {
-  return new BusRead(db).slice(WORKER_STARTED, ['worker']).map(each => String(each.fields.worker))
+  return WINDOW_SESSION_BUS.slicesOf(db).slice(WORKER_STARTED, ['worker']).map(each => String(each.fields.worker))
 }
 
 describe('a node refuses to start while another live process holds its queue', () => {
@@ -96,10 +115,10 @@ describe('a node refuses to start while another live process holds its queue', (
     recordRestarted(db, REUSED_START, NEW_GENERATION)
     const starter = new MergeNode(db, 'second', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION)
 
-    await expect(start(starter)).rejects.toThrow(QueueHeld)
-    expect(QueueHeld.prototype).toBeInstanceOf(NodeRefused)
+    const refused = await start(starter).catch((error: unknown) => error)
+    expect(classesOf(refused)).toEqual(['QueueHeld', 'NodeRefused', 'Error'])
     expect(startedWorkers(db)).toEqual([HOLDER])
-    expect(new BusRead(db).slice(BOARD_ALARM, ['reason', 'worker', 'cause', 'ref']).map(each => each.fields)).toEqual([{ reason: QUEUE_HELD, worker: HOLDER, cause: NEW_GENERATION, ref: 'worker:merge:second' }])
+    expect(WINDOW_SESSION_BUS.slicesOf(db).slice(BOARD_ALARM, ['reason', 'worker', 'cause', 'ref']).map(each => each.fields)).toEqual([{ reason: QUEUE_HELD, worker: HOLDER, cause: NEW_GENERATION, ref: 'worker:merge:second' }])
   })
 
   it('a second start of the same generation is refused as well', async () => {
@@ -128,7 +147,7 @@ describe('a node refuses to start while another live process holds its queue', (
 
   it('a holder of another node does not hold the merge queue', async () => {
     const db = bus()
-    recordWorkerIdentity(db, HOLDER_STARTED, { worker: 'worker:update:holder', pid: HOLDER_PID, started: HOLDER_STARTED, instance: 'holder', generation: OLD_GENERATION, pgid: HOLDER_PID, lstart: HOLDER_STARTED })
+    holderRunning(db, OLD_GENERATION, 'worker:update:holder')
     await start(new MergeNode(db, 'alone', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION))
     expect(startedWorkers(db)).toEqual(['worker:update:holder', 'worker:merge:alone'])
   })
