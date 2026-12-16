@@ -1,12 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { CatalogRebuilt } from '../../cli/check-catalog.js'
-import type { Lease } from '../../core/lease.js'
-import type { DetectionMode, NodeDeclaration, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { StoredEvent } from '../../core/stored.js'
+import type { BusLease, BusStoredEvent } from '../../core/bus-contract.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
+import type { QueuedMerge } from './merge-candidates.js'
 import type { MainOverlap, MergeOutcome } from './merge-executor.js'
 import type { VersionSmoke } from './version-smoke.js'
 import type { DriftWatch } from './weights-drift.js'
@@ -16,31 +14,36 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
-import { appendEvent, defaultBusPath } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { BOARD_ALARM, CARD_ADMITTED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
-import { Node, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
 import { firstLiveVerdict, NoLiveVerdict } from '../../core/pr-live-verdict.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPut } from '../../ports/github.js'
 import { Meter } from '../../ports/meter.js'
-import { busContract, candidateRules, cardBusOfTheBus, mainOverlapAt, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { busContract, candidateRules, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { mergeCandidates } from './merge-candidates.js'
 import { MergeExecutor } from './merge-executor.js'
 import { VERSION_SMOKE_DUTY, VersionHeadWatch, versionSmokeOnTheMachine } from './version-smoke.js'
 import { driftLine } from './weights-drift.js'
 
+const { Node, runNode, appendEvent, defaultBusPath } = MERGE_BUS
+
 export const CATALOG_REBUILD_FAILED = 'catalog_rebuild_failed'
 export const MERGE_ON = [REDUCED, PR_OBSERVED, PR_CLOSED, PR_OPENED, PR_GROUPS, CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, DECISION_RECORDED] as const
 
-export const MERGE_NODE: NodeDeclaration = { kind: 'merge', on: MERGE_ON, understands: UNDERSTOOD_NOW }
+export const MERGE_NODE = { kind: 'merge', on: MERGE_ON, understands: MERGE_BUS.understands } as const
 
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED, PR_GROUPS, MERGE_DONE, DECISION_RECORDED])
 
 export type MergeStep = MergeOutcome
+
+export interface MergeScope {
+  pr?: number
+  cardId?: number
+}
 
 export type CatalogRebuild = (ref: string) => CatalogRebuilt | void
 
@@ -60,12 +63,12 @@ export interface MergeWorkerParts {
 }
 
 export interface MergeNodeParts extends MergeWorkerParts {
-  mode: DetectionMode
+  mode: 'shadow' | 'live'
   env: NodeJS.ProcessEnv
   silentMs: number
 }
 
-function scopeOf(event: StoredEvent): Scope | undefined {
+function scopeOf(event: BusStoredEvent): MergeScope | undefined {
   if (WHOLE_QUEUE_ON.has(event.type))
     return undefined
   return { pr: event.pr ?? undefined, cardId: event.card_id ?? undefined }
@@ -96,11 +99,11 @@ export class MergeNode extends Node<MergeStep> {
       this.rebuildAt(MAIN_TIP)
   }
 
-  protected candidates(scope: Scope = {}): QueuedTask[] {
+  protected candidates(scope: MergeScope = {}): QueuedMerge[] {
     return mergeCandidates(this.db, this.ts(), candidateRules()).filter(task => (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId))
   }
 
-  protected override derivedCandidates(ts: string): QueuedTask[] {
+  protected override derivedCandidates(ts: string): QueuedMerge[] {
     this.smokeVersionHeads(ts)
     return mergeCandidates(this.db, ts, candidateRules())
   }
@@ -117,7 +120,7 @@ export class MergeNode extends Node<MergeStep> {
     }
   }
 
-  protected handle(lease: Lease): MergeStep {
+  protected handle(lease: BusLease): MergeStep {
     const step = this.executor.merge(lease)
     if (step.kind === 'merged') {
       this.refreshCatalog(step.commit, lease)
@@ -137,7 +140,7 @@ export class MergeNode extends Node<MergeStep> {
     }
   }
 
-  private refreshCatalog(commit: string, lease: Lease): void {
+  private refreshCatalog(commit: string, lease: BusLease): void {
     if (this.rebuildCatalog === undefined)
       return
     try {
