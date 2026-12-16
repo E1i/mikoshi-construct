@@ -1,18 +1,20 @@
-import type { Lease } from '../../core/lease.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STOPPED, REVIEW_RECORDED } from '../../core/events.js'
-import { REVIEW_ROUNDS, taskKey } from '../../core/identifiers.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
 import { closedByRounds, pushedAfterContinueFixes } from '../../policy/round-limit-decision.js'
 import { cardTransitions, recordDecision, RULE_READS } from '../../supervisor/composition.js'
+import { busOnFakeStore, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { liveBench } from './merge-bench.js'
+
+const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_ROUNDS = RULE_READS.reviewRounds
 
 const PR = 971
 const CARD = PR + 100

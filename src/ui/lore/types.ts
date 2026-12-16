@@ -1,7 +1,7 @@
 import type { BUS_PICKER_LORE } from '../header-lore.js'
 import type { LimitLore } from '../limit-lore.js'
 import type { ExpectLore } from './expect.js'
-import type { LEDGER_LORE, MIKO_TREE_LORE } from './shared.js'
+import type { LEDGER_LORE, MIKO_TREE_LORE, QUEUE_LORE } from './shared.js'
 
 export interface Notice {
   what: string
@@ -396,6 +396,7 @@ export interface Lore extends Omit<ExpectLore, 'expectRoleForecast'>, LimitLore 
   boardMikoChip: string
   boardMikoWhere: (hijacked: boolean, path: string) => string
   boardMikoTree: typeof MIKO_TREE_LORE
+  boardQueue: typeof QUEUE_LORE
   boardDaemonsHead: { title: string, installed: (count: number) => string, loaded: (count: number) => string }
   boardDaemonState: (loaded: boolean) => string
   boardBusRestarting: (sha: string | null, elapsed: string) => string

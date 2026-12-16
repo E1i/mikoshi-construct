@@ -1,22 +1,24 @@
 import type { WaitGround, WindowDecisionOf } from '../../core/bus-contract.js'
-import type { Lease } from '../../core/lease.js'
 import type { Answered } from '../../nodes/answer/answerer.js'
+import type { Lease } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_OPENED, QUESTION_AGENT, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor, scopeWideningAsked } from '../../nodes/answer/answer-executor.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1881
 const TOUCHED = 'scripts/nodes/answer/answer-executor.ts'

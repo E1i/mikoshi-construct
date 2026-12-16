@@ -21,10 +21,12 @@ export const confirmedByLine = (autoConfirm: boolean, windowShard: string | null
 export const andMore = (rest: readonly string[]): string => rest.length === 0 ? '' : `, and ${rest.length} more ${rest.length === 1 ? 'fact' : 'facts'}`
 export const SYNC_WRITE_EFFECT = { [BLOCK_REPLACED_WHOLE]: 'the construct block is replaced whole \u2014 edits between the delimiters do not survive; the discovery marker bodies are carried over' }
 export const MIKO_TREE_LORE = { where: 'where', window: 'window', shard: 'shard', ctx: 'ctx', spent: 'spent', skills: 'skills', task: 'task', crawlers: 'CRAWLERS', handoff: 'handoff', tokens: (count: string) => `${count} tok`, ends: 'ends', left: (span: string) => `${span} left`, noHandoff: 'NONE', noShard: 'NO SHARD', noShardLine: 'every merge outside the shard waits on you', noSkills: 'none loaded', liveCrawlers: (count: number) => `LIVE · ${count}`, flatlined: 'FLATLINED' }
+export const QUEUE_LORE = { title: 'QUEUE', left: (count: number) => `${count} left`, slots: (used: number, total: number | null) => `slots ${used}${total === null ? '' : `/${total}`}`, running: (count: number) => `\u25B6 running ${count}`, stopped: (count: number) => `\u2715 stopped ${count}`, waits: (on: string) => `waits ${on}`, every: (count: number) => `all ${count}`, times: (lane: string, count: number) => `${lane} \u00D7${count}`, behind: (card: string) => `next after ${card}`, empty: 'no open card has a launch lane', marks: { runs: '\u25CF', waits: '\u25CB', stopped: '\u2715' } }
 
 export const BOARD_TABS_LORE = {
   boardBusPicker: BUS_PICKER_LORE,
   boardMikoTree: MIKO_TREE_LORE,
+  boardQueue: QUEUE_LORE,
   boardTabFlow: 'Flow',
   boardHeaderReadings: { model: 'ghost protocol', ui: 'board', refresh: 'refresh in' },
   boardTabBacklog: 'Backlog',

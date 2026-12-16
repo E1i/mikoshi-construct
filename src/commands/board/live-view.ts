@@ -32,6 +32,14 @@ export function isRunning(card: LiveViewCard): boolean {
   return isLive(card) && RUNNING_STAGES.includes(card.stage)
 }
 
+export type LaneMark = 'runs' | 'waits' | 'stopped'
+
+export function laneMark(card: Pick<LiveViewCard, 'stage'>): LaneMark {
+  if (card.stage === 'stopped')
+    return 'stopped'
+  return RUNNING_STAGES.includes(card.stage) ? 'runs' : 'waits'
+}
+
 export function isUnsettled(card: LiveViewCard): boolean {
   return !card.closed && !SETTLED_STAGES.includes(card.stage)
 }
