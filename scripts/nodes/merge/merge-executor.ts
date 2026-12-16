@@ -31,10 +31,10 @@ import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { isFullSha } from '../../ports/identifier-shapes.js'
 import { Meter, RateLimited, retryAfterSeconds } from '../../ports/meter.js'
 import { MAIN_BRANCH, MERGEABLE_OF_STATE, OPEN_PULLS_PAGE, verdictOf } from '../../ports/snapshot.js'
-import { mergeCandidates } from './merge-candidates.js'
+import { MERGE_KIND, mergeCandidates } from './merge-candidates.js'
 
 export const MERGE_METHOD = 'squash'
-export const MERGE_QUEUE = 'merge'
+export const MERGE_QUEUE = MERGE_KIND
 type Queue = ReturnType<typeof mergeCandidates>[number]['queue']
 export const STALE_HEAD_STATUS = 409
 export const NOT_ALLOWED_STATUS = 405
@@ -53,6 +53,10 @@ const REPO = 'repos/{owner}/{repo}'
 export type MergeTechnicalReason = TechnicalReason | 'not_mergeable' | 'no_pass_on_head' | 'version_pr_open' | 'wrong_base' | 'not_a_candidate' | 'not_mine' | typeof HELD_FOR_OWNER | typeof HEAD_OUTSIDE_TOUCHES | BusQuestionOpen | typeof WITNESS_REASON | BusNeedsUpdate | typeof KEPT_BY_PUSH_POLICY
 
 type Lease = BusLease<Queue>
+
+function mergeLeaseOf(held: BusLease): Lease {
+  return { ...held, queue: MERGE_KIND }
+}
 
 type MergeRules = Parameters<typeof mergeCandidates>[2]
 
@@ -196,7 +200,8 @@ export class MergeExecutor {
     return cardContract(this.parts.db, MERGE_READS_NO_HEARTBEAT, cardId)
   }
 
-  merge(lease: Lease): MergeOutcome {
+  merge(held: BusLease): MergeOutcome {
+    const lease = mergeLeaseOf(held)
     try {
       this.parts.bus.assertHeld(this.parts.db, lease)
       if (this.parts.pushPolicy?.() === 'none')
