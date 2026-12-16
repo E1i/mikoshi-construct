@@ -1,16 +1,19 @@
 import type { CheckCatalog } from '../../ci/card-runs.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, readOnlyBusPortAt } from '../../core/db.js'
 import { CARD_ADMITTED, SCOPE_WIDENED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { busWidenedPaths, gitDepthSources } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
-import { busProjections, cardReadsOfTheBus, REVIEW_BUS } from '../../supervisor/composition.js'
+import { busPortAt, busProjections, cardReadsOfTheBus, REVIEW_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { mergeBench } from './merge-bench.js'
+
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1778
 const TOUCHED = 'src/a.ts'
@@ -42,7 +45,7 @@ function widen(made: MergeBench): void {
 
 function touchFindings(made: MergeBench): string[] {
   const sources = {
-    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardBodyReaderOf(readOnlyBusPortAt(made.busPath)), () => EMPTY, () => '', busWidenedPaths(REVIEW_BUS, made.busPath)),
+    ...gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardBodyReaderOf(busPortAt(made.busPath)), () => EMPTY, () => '', busWidenedPaths(REVIEW_BUS, made.busPath)),
     base: () => 'base',
     predict: (task: string, base: string, head: string) => ({ prediction: { task, base, head, verdict: 'cheap' as const, rule: 'docs-only' as const, why: CHANGED }, files: CHANGED, added: [] }),
   }

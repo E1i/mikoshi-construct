@@ -1,26 +1,27 @@
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { Reviewer } from '../../nodes/review/reviewer.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NODE_DETECTED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { detectionMode } from '../../core/node.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewNode } from '../../nodes/review/review-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, nodeSupply, REVIEW_BUS, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
+const { reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const MODE_READ = 'the mode of the launch was read'
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 
 const benches: MergeBench[] = []
@@ -48,7 +49,7 @@ class ProbedReviewNode extends ReviewNode {
 
   protected override before(): void {}
 
-  protected override candidates(scope?: Scope): QueuedTask[] {
+  protected override candidates(scope?: DetectionScope): QueuedTask[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -69,6 +70,17 @@ function nodeOf(made: MergeBench, mode: DetectionMode = 'live'): ProbedReviewNod
 async function once(node: ReviewNode): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+async function modeOfTheReviewLaunch(root: string): Promise<DetectionMode> {
+  const { args } = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:review')!
+  const modes: DetectionMode[] = []
+  const started = REVIEW_BUS.runNode(args, 'review', path.join(root, 'bus.db'), (_db, mode) => {
+    modes.push(mode)
+    throw new Error(MODE_READ)
+  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  await expect(started).rejects.toThrow(MODE_READ)
+  return modes[0]!
 }
 
 function observedWithoutDeriveQueues(made: MergeBench): void {
@@ -181,19 +193,20 @@ describe('review live', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-review-switch-'))
     try {
       switchWorker(root, 'review', true)
-      const reviewMode = (): DetectionMode => detectionMode(wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:review')!.args)
       expect(switchDetection(root, 'review', true)).toEqual(['review'])
-      expect(reviewMode()).toBe('live')
+      const switchedOn = await modeOfTheReviewLaunch(root)
+      expect(switchedOn).toBe('live')
 
       const made = bench()
       openGreen(made, 980)
       observedWithoutDeriveQueues(made)
-      await once(nodeOf(made, reviewMode()))
+      await once(nodeOf(made, switchedOn))
       expect(detectedOf(made, 980).map(payload => payload.outcome)).toEqual(['queued'])
 
       expect(switchDetection(root, 'review', false)).toEqual([])
-      expect(reviewMode()).toBe('shadow')
-      const shadow = nodeOf(made, reviewMode())
+      const switchedBack = await modeOfTheReviewLaunch(root)
+      expect(switchedBack).toBe('shadow')
+      const shadow = nodeOf(made, switchedBack)
       openGreen(made, 981)
       observedWithoutDeriveQueues(made)
       await once(shadow)
