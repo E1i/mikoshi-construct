@@ -467,6 +467,7 @@ export class BusFakeStore {
     const count: ReduceCount = { applied: 0, rejected: 0 }
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      this.dropTheRealReducersSnapshot()
       this.clearProjections()
       const journal = this.db.prepare('SELECT id, ts, type, card_id, pr, head, dedupe_key, payload FROM events WHERE id <= ? AND legacy = 0 ORDER BY id').all(target) as unknown as StoredEvent[]
       for (const event of journal.filter(each => Object.hasOwn(folds, each.type))) {
@@ -485,6 +486,11 @@ export class BusFakeStore {
       this.db.exec('ROLLBACK')
       throw error
     }
+  }
+
+  private dropTheRealReducersSnapshot(): void {
+    for (const table of Object.keys(PROJECTION_ORDER))
+      this.db.exec(`DROP TABLE IF EXISTS ${table}_snapshot;`)
   }
 
   private clearProjections(): void {

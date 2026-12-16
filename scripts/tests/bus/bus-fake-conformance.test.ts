@@ -1,6 +1,6 @@
 import type { BusEvent } from '../../core/db.js'
 import type { EventRow, EventsQuery } from '../../core/events-query.js'
-import type { ReduceCount, ReduceScope } from '../../core/reducer.js'
+import type { Projections, ReduceCount, ReduceScope } from '../../core/reducer.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
 import type { FakeFold } from './bus-fake.js'
 import { readFileSync } from 'node:fs'
@@ -220,18 +220,18 @@ const SCENARIOS: Readonly<Record<string, Scenario>> = {
 interface StoreSubject {
   db: DatabaseSync
   append: (event: BusEvent) => boolean
-  reduce: (scope: ReduceScope) => ReduceCount
+  reduce: (scope: ReduceScope, projections?: Projections) => ReduceCount
   dump: () => string
 }
 
 function realStore(): StoreSubject {
   const db = openBus(':memory:')
-  return { db, append: event => appendEvent(db, event), reduce: scope => reduce(db, scope, busProjections()), dump: () => projectionDump(db) }
+  return { db, append: event => appendEvent(db, event), reduce: (scope, projections = busProjections()) => reduce(db, scope, projections), dump: () => projectionDump(db) }
 }
 
 function fakeStore(): StoreSubject {
   const store = new BusFakeStore(new DatabaseSync(':memory:'), Rejection)
-  return { db: store.db, append: event => store.append(event), reduce: scope => store.reduce(scope, busProjections()), dump: () => store.dump() }
+  return { db: store.db, append: event => store.append(event), reduce: (scope, projections = busProjections()) => store.reduce(scope, projections), dump: () => store.dump() }
 }
 
 const DECIDED_CARD = 7
@@ -334,6 +334,77 @@ describe('the projection store of the fake holds the tables of the real bus, fol
         subject.append(decision(1, []))
         subject.reduce('pending')
       }
+      expect(fake.dump()).toBe(real.dump())
+    })
+  })
+
+  it('a real reduce after a reduce of the store on one database keeps every decision', () => {
+    onBoth((real, fake) => {
+      const reduceFakeForReal = (): ReduceCount => reduce(fake.db, 'pending', busProjections())
+      for (const [id, reduceFake] of [[1, reduceFakeForReal], [2, () => fake.reduce('pending')], [3, reduceFakeForReal]] as const) {
+        real.append(decision(id, []))
+        fake.append(decision(id, []))
+        real.reduce('pending')
+        reduceFake()
+        expect(fake.dump(), `after decision ${id}`).toBe(real.dump())
+      }
+      expect(fake.db.prepare('SELECT decision_id FROM decisions ORDER BY decision_id').all().map(row => row.decision_id)).toEqual([1, 2, 3])
+    })
+  })
+
+  it('a repeated dedupe key is refused and the first event stays', () => {
+    onBoth((real, fake) => {
+      for (const subject of [real, fake])
+        expect([subject.append(decision(1, [])), subject.append(decision(1, [DECIDED_CARD])), subject.append(decision(2, []))]).toEqual([true, false, true])
+      expect(storedEvents(fake.db)).toEqual(storedEvents(real.db))
+    })
+  })
+
+  it('what a fold wrote before it rejected its event does not stay', () => {
+    const writesThenRejects: Projections = {
+      folds: [{
+        [CARD_STARTED]: (db, stored) => {
+          db.prepare('INSERT INTO cards (card_id, state, event_id) VALUES (?, ?, ?)').run(stored.card_id, 'running', stored.id)
+          if (stored.card_id === DECIDED_CARD)
+            reject('refused after the write')
+        },
+      }],
+      incremental: [],
+    }
+    onBoth((real, fake) => {
+      for (const subject of [real, fake]) {
+        subject.append(event({ dedupeKey: 'rejected', cardId: DECIDED_CARD }))
+        subject.append(event({ dedupeKey: 'kept', cardId: 8 }))
+        expect(subject.reduce('pending', writesThenRejects)).toEqual({ applied: 1, rejected: 1 })
+        expect(subject.db.prepare('SELECT card_id FROM cards').all().map(row => row.card_id)).toEqual([8])
+      }
+      expect(fake.dump()).toBe(real.dump())
+    })
+  })
+
+  it('a reduce with no new event folds nothing, so a row written past the journal is still there', () => {
+    onBoth((real, fake) => {
+      for (const subject of [real, fake]) {
+        ADMISSION_AND_TASK.forEach(subject.append)
+        subject.reduce('pending')
+        subject.db.prepare('UPDATE cards SET state = NULL').run()
+        expect(subject.reduce('pending')).toEqual({ applied: 0, rejected: 0 })
+        expect(subject.db.prepare('SELECT DISTINCT state FROM cards').all().map(row => row.state)).toEqual([null])
+      }
+      expect(fake.dump()).toBe(real.dump())
+    })
+  })
+
+  it('a legacy event is stored as legacy and folds into no projection', () => {
+    onBoth((real, fake) => {
+      for (const subject of [real, fake]) {
+        subject.append({ ...decision(1, []), legacy: true })
+        subject.append(event({ dedupeKey: 'unsigned', type: CARD_ADMITTED, cardId: DECIDED_CARD, legacy: true, actor: null, ts: null }))
+        subject.append(decision(2, []))
+        expect(subject.reduce('pending')).toEqual({ applied: 1, rejected: 0 })
+        expect(subject.db.prepare('SELECT dedupe_key FROM events WHERE legacy = 1 ORDER BY id').all().map(row => row.dedupe_key)).toEqual([`${DECISION_RECORDED}:1`, 'unsigned'])
+      }
+      expect(storedEvents(fake.db)).toEqual(storedEvents(real.db))
       expect(fake.dump()).toBe(real.dump())
     })
   })
