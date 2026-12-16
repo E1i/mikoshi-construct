@@ -15,7 +15,7 @@ const EXACT_VERSION = /^\d+\.\d+\.\d+$/
 const SAME_MAJOR_FLOOR = /^\^\d+\.\d+\.\d+$/
 const DOMPURIFY_FIXED_IN = [3, 5, 0]
 const LOCKED_DOMPURIFY = /^ {2}dompurify@(\d+\.\d+\.\d+)(?:\([^)]*\))*:/gm
-const VITE_FLOOR = [8, 3, 7]
+const VITE_FIXED_IN = [8, 3, 7]
 const LOCKED_VITE = /^ {2}vite@(\d+\.\d+\.\d+)(?:\([^)]*\))*:/gm
 const FRONTEND_TEMPLATE = 'templates/presets/node-frontend/baseline/package.json.eta'
 const TEMPLATE_VITE_RANGE = /"vite": "(\^\d+\.\d+\.\d+)"/
@@ -57,18 +57,18 @@ describe('dependency overrides', () => {
     expect(locked.filter(version => !atLeast(versionOf(version), DOMPURIFY_FIXED_IN))).toEqual([])
   })
 
-  it('the vite override and every locked vite stay at or above the patched floor', () => {
+  it('the vite override and every locked vite clear GHSA-p4f5-76q4-ffq7', () => {
     const override = workspaceOverrides.vite
     expect(override).toBeDefined()
-    expect(atLeast(versionOf(override!), VITE_FLOOR)).toBe(true)
+    expect(atLeast(versionOf(override!), VITE_FIXED_IN)).toBe(true)
     const locked = lockedVersions(LOCKED_VITE)
     expect(locked.length).toBeGreaterThan(0)
-    expect(locked.filter(version => !atLeast(versionOf(version), VITE_FLOOR))).toEqual([])
+    expect(locked.filter(version => !atLeast(versionOf(version), VITE_FIXED_IN))).toEqual([])
   })
 
-  it('a generated frontend project starts at or above the patched vite floor', () => {
+  it('the vite range of the node-frontend template clears GHSA-p4f5-76q4-ffq7', () => {
     const range = TEMPLATE_VITE_RANGE.exec(readFileSync(new URL(FRONTEND_TEMPLATE, root), 'utf8'))?.[1]
     expect(range).toBeDefined()
-    expect(atLeast(versionOf(range!), VITE_FLOOR)).toBe(true)
+    expect(atLeast(versionOf(range!), VITE_FIXED_IN)).toBe(true)
   })
 })
