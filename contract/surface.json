@@ -1798,6 +1798,8 @@
       "flags": [
         "apply",
         "factory-dir",
+        "gh-account",
+        "hold",
         "label",
         "token-source"
       ],
@@ -2355,6 +2357,7 @@
         2
       ],
       "flags": [
+        "gh-account",
         "hold",
         "hours",
         "live",

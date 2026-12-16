@@ -13,7 +13,7 @@ import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-p
 import { OsProcessTable, rowsOf } from '../ports/process-table.js'
 import { REVIEW_MODEL_VARIABLE } from '../ports/session.js'
 import { pidAlive } from '../quality/pid-alive.js'
-import { agentEnvStamp, STAMP_ENV } from './stamp.js'
+import { AGENT_ENV_FLAG, agentEnvStamp, STAMP_ENV } from './stamp.js'
 
 export const PREFIX = '[bus:bg] '
 export const SHADOW_LOG = 'shadow.log'
@@ -150,7 +150,9 @@ export function flagsInArgs(args: string): string[] {
 
 export function stampedOtherwise(candidate: RunningProcess, env: NodeJS.ProcessEnv): boolean {
   const flags = flagsInArgs(candidate.args)
+  const accountCleared = env[GH_ACCOUNT_VARIABLE] === ''
   return agentEnvStamp(AGENT_ENV, env).some(stamp => !flags.includes(stamp))
+    || (accountCleared && flags.some(flag => flag.startsWith(`${AGENT_ENV_FLAG}.${GH_ACCOUNT_VARIABLE}.`)))
 }
 
 export function busInArgs(args: string): string | undefined {
