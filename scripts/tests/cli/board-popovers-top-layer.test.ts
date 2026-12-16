@@ -32,6 +32,14 @@ const PRESENCE = { model: null, core: null, status: null, handoffBytes: null, ha
 const PANEL: MikoPanelParts = { windows: [], bars: () => ({ ctx: '', spent: '' }), presence: PRESENCE, now: NOW, words: { role: 'FIXER', name: 'MIKO', plainTitle: '', tree: LORE.boardMikoTree }, opener: '', hint: '', idle: null }
 const SKILL = 'browser-lab'
 const PAGE_NAMES = { drill: 'drill', drillContent: 'drill-content', backlogScroll: 'backlog-scroll', viewKey: 'board-popovers-probe', round: {} }
+const SKILL_DESCRIPTION = 'Bring up a real browser lab to observe a browser extension, a page or a UI whose result cannot be read from code, with scripts/construct/browser-lab.mjs.'
+const ROWS_ABOVE = ['ADAPTER_A', 'ADAPTER_B', 'ADAPTER_C']
+const MUTATIONS = ['amo', 'chrome', 'edge', 'firefox', 'opera', 'safari']
+const STACKING_BEFORE_THE_TOP_LAYER = `
+.daemon-pane { z-index: 30; }
+.svc:has(.daemon-slot[data-pop]) { z-index: 5; }
+.dtree summary:has(.daemon-slot[data-pop]) { position: relative; z-index: 40; }`
+const NO_TOP_LAYER_SCRIPT = '<script>delete HTMLElement.prototype.togglePopover</script>'
 const roots: string[] = []
 
 afterAll(() => {
@@ -82,10 +90,16 @@ function hoverProbe(): string {
 }
 
 function daemonBay(root: string): MikoPanelParts['bay'] {
-  mkdirSync(path.join(root, '.claude/skills', SKILL), { recursive: true })
-  writeFileSync(path.join(root, '.claude/skills', SKILL, 'SKILL.md'), `---\nname: ${SKILL}\ndaemon: ${DAEMON}\ndaemon-sketch: hex-iris\n---\n`)
+  for (const [skill, daemon] of [...ROWS_ABOVE.map(name => [name.toLowerCase(), name]), [SKILL, DAEMON]] as [string, string][]) {
+    mkdirSync(path.join(root, '.claude/skills', skill), { recursive: true })
+    writeFileSync(path.join(root, '.claude/skills', skill, 'SKILL.md'), `---\nname: ${skill}\ndescription: ${SKILL_DESCRIPTION}\ndaemon: ${daemon}\ndaemon-sketch: hex-iris\n---\n`)
+  }
+  for (const mutation of MUTATIONS) {
+    mkdirSync(path.join(root, '.construct/daemon', mutation), { recursive: true })
+    writeFileSync(path.join(root, '.construct/daemon', mutation, 'adapter.json'), '{}')
+  }
   const commands = daemonCatalog(root, undefined, '').flatMap(entry => entry.commands)
-  return mikoBay(root, [SKILL], LORE, existsSync, '', { allow: new Set(commands.map(allowRule)), excluded: new Set(commands) })
+  return { ...mikoBay(root, [SKILL], LORE, existsSync, '', { allow: new Set(commands.map(allowRule)), excluded: new Set(commands) }, []), config: undefined }
 }
 
 function mkdtempRoot(): string {
@@ -94,7 +108,11 @@ function mkdtempRoot(): string {
   return root
 }
 
-function probedBoard(): string {
+function withoutTheTopLayer(page: string): string {
+  return page.replaceAll(' popover="manual"', '').replace('</style></head>', () => `${STACKING_BEFORE_THE_TOP_LAYER}</style>${NO_TOP_LAYER_SCRIPT}</head>`)
+}
+
+function probedBoard(shown: (page: string) => string = page => page): string {
   const root = mkdtempRoot()
   const panel = mikoPanel({ ...PANEL, bay: daemonBay(root), terminal: mikoTerminal(root, PLAIN_LORE.boardTerminal, 'construct board --terminal 0') })
   const page = [
@@ -108,8 +126,16 @@ function probedBoard(): string {
     '</body></html>',
   ].join('\n')
   const probe = path.join(root, PROBE_FILE)
-  writeFileSync(probe, page)
+  writeFileSync(probe, shown(page))
   return probe
+}
+
+async function readingIn(probe: string): Promise<Reading> {
+  const run = await lab('page', pathToFileURL(probe).href, '--profile', path.join(path.dirname(probe), 'profile'), '--viewport', VIEWPORT, '--wait', `[data-daemon-slot="${DAEMON}"]`, '--prefix', PROBE_PREFIX, '--for', SETTLE_MS)
+  expect(run.stderr).toBe('')
+  expect(run.status).toBe(0)
+  expect(run.json.errors).toEqual([])
+  return readingOf(run)
 }
 
 function readingOf(run: LabRun): Reading {
@@ -192,7 +218,9 @@ function scriptedPage(bays: Record<string, Bay>, scroll = { x: 0, y: 0 }, viewpo
   }
   class FakeObserver {
     constructor(private readonly observed: Observed) {}
-    observe(_root: unknown, { attributeFilter }: { attributeFilter: string[] }): void {
+    observe(_root: unknown, { attributeFilter, subtree = false }: { attributeFilter: string[], subtree?: boolean }): void {
+      if (!subtree)
+        return
       slots.forEach((slot) => {
         slot.changed = name => attributeFilter.includes(name) && this.observed([{ target: slot }])
       })
@@ -303,12 +331,7 @@ describe('every board popover lives in the top layer', () => {
   })
 
   it.runIf(LAB_RUNS)('the daemon hover card is fully visible and topmost at its centre', async () => {
-    const probe = probedBoard()
-    const run = await lab('page', pathToFileURL(probe).href, '--profile', path.join(path.dirname(probe), 'profile'), '--viewport', VIEWPORT, '--wait', `[data-daemon-slot="${DAEMON}"]`, '--prefix', PROBE_PREFIX, '--for', SETTLE_MS)
-    expect(run.stderr).toBe('')
-    expect(run.status).toBe(0)
-    expect(run.json.errors).toEqual([])
-    const reading = readingOf(run)
+    const reading = await readingIn(probedBoard())
     expect(reading).toMatchObject({ found: true, terminal: true, open: true })
     const { pane, viewport } = reading as Required<Reading>
     expect(pane.width).toBeGreaterThan(0)
@@ -318,5 +341,9 @@ describe('every board popover lives in the top layer', () => {
     expect(pane.right).toBeLessThanOrEqual(viewport.width)
     expect(pane.bottom).toBeLessThan(viewport.height)
     expect(reading.topmost).toBe(true)
+  }, 2 * LAB_RUN_MS)
+
+  it.runIf(LAB_RUNS)('the same board without the top layer opens the card under the Miko terminal panel', async () => {
+    expect(await readingIn(probedBoard(withoutTheTopLayer))).toMatchObject({ found: true, terminal: true, open: true, topmost: false })
   }, 2 * LAB_RUN_MS)
 })
