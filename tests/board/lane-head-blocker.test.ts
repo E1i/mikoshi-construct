@@ -14,6 +14,7 @@ import { busProjections, LAUNCH_BUS } from '../../scripts/supervisor/composition
 import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
+import { laneTree } from '../../src/commands/board/lane-chains.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { BOARD_BUS } from '../../src/program.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
@@ -100,8 +101,8 @@ function expectedHeads(bus: FixtureBus): { lane: string, card: number, reason: s
   return heads.map(([card, hold]) => ({ lane: LAUNCH_BUS.currentLane(bus.db, card)!, card, reason: holdReason(hold) }))
 }
 
-describe('the board prints no lane head, though the bus still reads what holds each one', () => {
-  it('the facts carry the held heads while the text board and the page JSON print none', () => {
+describe('the board prints no lane head outside QUEUE, though the bus still reads what holds each one', () => {
+  it('the facts carry the held heads, the QUEUE tree reads the card and the file from the launch node\'s own reason, and the text board and the page JSON print none', () => {
     const bus = heldBus()
     const expected = expectedHeads(bus)
     expect(new Set(expected.map(head => head.lane)).size).toBe(2)
@@ -116,6 +117,9 @@ describe('the board prints no lane head, though the bus still reads what holds e
     expect(text.filter(line => line.includes('lane head'))).toEqual([])
     for (const head of expected)
       expect(text.filter(line => line.includes(head.lane))).toEqual([])
+
+    const waits = laneTree(reading.facts, { priorityOf: () => null, cardOfPr: pr => pr === OPEN_PR ? PR_CARD : null }).chains.flatMap(chain => chain.rows).filter(row => row.card.id === PR_HELD).map(row => row.wait)
+    expect(waits).toEqual([{ kind: 'card', card: PR_CARD, file: SHARED_PATH }])
 
     const json = JSON.parse(busJson(bus.db, NOW)) as { laneHeads?: unknown }
     expect(json.laneHeads).toBeUndefined()

@@ -5,11 +5,12 @@ import type { BoardReads, BusDb, OwnerWait, EventRow as QueriedEvent, TaskRow } 
 import type { Ledger, OverheadSplit } from './ledger-reading.js'
 import type { CardStage } from './live-view.js'
 import type { QueuedStanding, TranscriptReader } from './sessions.js'
-import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
+import { BOARD_ALARM, BOARD_ALARM_CLEARED, BUS_PULSE, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHECKS_MATRIX_EVENT, GATE_RUN, LANE_ASSIGNED, LANE_HELD, NETWATCH_SKIPPED, PR_GROUPS, PROCESS_HEARTBEAT, RESTARTED, REVIEW_DRIP, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, SLICE_PARENTS_BACKFILLED, TASK_RENEWED, TERMINAL_LANES, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../../scripts/core/events.js'
 import { PLAIN_LORE } from '../../ui/lore/index.js'
 import { busPanelFacts, panelSince, payloadOf, RECENT_EVENTS, text } from './bus-panel.js'
 import { gateRunFacts } from './gate-runs.js'
 import { goalOf } from './goal.js'
+import { isUnsettled } from './live-view.js'
 import { clientTranscriptReader, sessionRowTime } from './sessions.js'
 
 export interface LastReducedRows<T> {
@@ -171,6 +172,7 @@ export interface BusFacts {
   tails?: BusTail[]
   queued?: QueuedStanding[]
   laneHeads?: LaneHead[]
+  laneAfter?: LaneAfter[]
   window?: BusWindow
   panel?: BusPanelFacts
   restart?: BusRestart
@@ -186,6 +188,11 @@ export interface LaneHead {
   lane: string
   card: number
   reason: string
+}
+
+export interface LaneAfter {
+  card: number
+  after: number[]
 }
 
 export interface BusTail {
@@ -249,7 +256,7 @@ function windowRoles(bus: BoardBus, db: BusDb): BusService[] {
 
 const SESSION_STARTS = [CARD_STARTED, CARD_CONTINUED]
 const SESSION_ENDS = [CARD_STOPPED, CARD_SESSION_ENDED]
-const BOARD_EVENT_TYPES = [WINDOW_SUBAGENT_EVENT, SESSION_HEARTBEAT, CARD_PULSE, ...SESSION_STARTS, CARD_SESSION_ENDED, CARD_FELL, CARD_STOPPED, CARD_VERIFIED, PR_GROUPS, REVIEW_DRIP, GATE_RUN, LANE_HELD]
+const BOARD_EVENT_TYPES = [WINDOW_SUBAGENT_EVENT, SESSION_HEARTBEAT, CARD_PULSE, ...SESSION_STARTS, CARD_SESSION_ENDED, CARD_FELL, CARD_STOPPED, CARD_VERIFIED, PR_GROUPS, REVIEW_DRIP, GATE_RUN, LANE_ASSIGNED, LANE_HELD]
 
 interface BoardEvents {
   of: (type: string) => EventRow[]
@@ -687,6 +694,13 @@ function laneHeadFacts(events: BoardEvents, cards: readonly BusCard[]): Pick<Bus
   return heads.length === 0 ? {} : { laneHeads: heads }
 }
 
+function laneAfterFacts(events: BoardEvents, cards: readonly BusCard[]): Pick<BusFacts, 'laneAfter'> {
+  const latest = new Map(events.of(LANE_ASSIGNED).filter(row => row.legacy === 0).map(row => [row.card_id, row.payload] as const))
+  const laned = cards.filter(card => card.lane !== null && isUnsettled(card))
+  const turns = laned.map(card => ({ card: card.id, after: numbers(payloadOf(latest.get(card.id) ?? '').after) ?? [] })).filter(turn => turn.after.length > 0)
+  return turns.length === 0 ? {} : { laneAfter: turns }
+}
+
 function queuedFacts(bus: BoardBus, db: BusDb): Pick<BusFacts, 'queued'> {
   const queued = queuedStandings(bus, db)
   return queued.length === 0 ? {} : { queued }
@@ -740,6 +754,7 @@ export function boardFacts(bus: BoardBus, db: BusDb, now: Date, transcripts: Tra
     ...tailFacts(events),
     ...queuedFacts(bus, db),
     ...laneHeadFacts(events, cards),
+    ...laneAfterFacts(events, cards),
     ...lastRestart(bus, db),
     ...bus.overhead === undefined ? {} : { overhead: bus.overhead(db, now) },
     panel,
