@@ -87,7 +87,7 @@ describe('the account the owner chose for the factory', () => {
     installOwnerAgent()
     const chosen = chooseAccount(CHECKOUT, null, CHOSEN, partsOf())
     expect(chosen.exitCode, chosen.stderr.join('\n')).toBe(0)
-    expect(launchctl).toEqual([['bootout', `${DOMAIN}/${OWNER_AGENT}`], ['bootstrap', DOMAIN, ownerPlist()]])
+    expect(launchctl).toEqual([['enable', `${DOMAIN}/${OWNER_AGENT}`], ['bootout', `${DOMAIN}/${OWNER_AGENT}`], ['bootstrap', DOMAIN, ownerPlist()]])
 
     const { env, printed } = environmentOfTheStart(CHECKOUT, { GH_TOKEN: `token-of-${ACTIVE}` })
     const gh = ghHolding(CHOSEN, ACTIVE)
@@ -211,7 +211,7 @@ describe('the --gh-account flag', () => {
     launchctl = []
     chooseAccount(attached, INSTALLED, 'first', partsOf({ path: '/other/bin' }))
     chooseAccount(attached, INSTALLED, CHOSEN, partsOf())
-    expect(launchctl.map(([verb]) => verb)).toEqual(['bootout', 'bootstrap', 'bootout', 'bootstrap'])
+    expect(launchctl.map(([verb]) => verb)).toEqual(['enable', 'bootout', 'bootstrap', 'enable', 'bootout', 'bootstrap'])
     const entry = `\t\t<key>${GH_ACCOUNT_VARIABLE}</key>\n\t\t<string>${CHOSEN}</string>\n`
     const text = readFileSync(attachedPlist(), 'utf8')
     expect(text).toContain(`</string>\n${entry}\t</dict>\n\t<key>StandardOutPath</key>`)
@@ -258,7 +258,7 @@ describe('the --gh-account flag', () => {
       return { status: verb === 'print' ? 113 : 0, stderr: '' }
     } }))
     expect(unloaded.exitCode).toBe(0)
-    expect(verbs).toEqual(['print', 'bootout', 'bootstrap'])
+    expect(verbs).toEqual(['print', 'enable', 'bootout', 'bootstrap'])
   })
 
   it('refuses, naming why, where the account cannot be recorded', () => {
@@ -289,6 +289,69 @@ describe('the --gh-account flag', () => {
     const result = chooseAccount(CHECKOUT, null, CHOSEN, partsOf({ launchctl: ([verb]) => ({ status: verb === 'bootstrap' ? 5 : 0, stderr: 'Input/output error' }) }))
     expect(result.exitCode).toBe(1)
     expect(result.stderr.join('\n')).toContain('Input/output error')
+    expect(result.stderr.join('\n')).not.toContain('launchctl enable')
+  })
+
+  function launchd(state: { disabled: boolean, loaded: boolean }, enableRefused = false): (args: string[]) => LaunchctlRun {
+    return (args) => {
+      launchctl.push(args)
+      const [verb] = args
+      if (verb === 'enable') {
+        if (enableRefused)
+          return { status: 1, stderr: 'Operation not permitted\n' }
+        state.disabled = false
+      }
+      if (verb === 'bootout') {
+        if (!state.loaded)
+          return { status: 3, stderr: 'No such process' }
+        state.loaded = false
+      }
+      if (verb === 'bootstrap') {
+        if (state.disabled || state.loaded)
+          return { status: 5, stderr: 'Input/output error\n' }
+        state.loaded = true
+      }
+      return { status: 0, stderr: '' }
+    }
+  }
+
+  it('a disabled agent is enabled before it is booted out and bootstrapped', () => {
+    installOwnerAgent()
+    const state = { disabled: true, loaded: false }
+    const result = chooseAccount(CHECKOUT, null, CHOSEN, partsOf({ launchctl: launchd(state) }))
+    expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    expect(launchctl.map(([verb]) => verb)).toEqual(['enable', 'bootout', 'bootstrap'])
+    expect(state).toEqual({ disabled: false, loaded: true })
+    expect(result.stdout[0]).toBe(`[factory:start] reloaded the agent ${OWNER_AGENT}: enabled, bootstrapped`)
+  })
+
+  it('a loaded agent is booted out and bootstrapped, and one line says what was done', () => {
+    installOwnerAgent()
+    const state = { disabled: false, loaded: true }
+    const result = chooseAccount(CHECKOUT, null, CHOSEN, partsOf({ launchctl: launchd(state) }))
+    expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    expect(state.loaded).toBe(true)
+    expect(result.stdout).toHaveLength(2)
+    expect(result.stdout[0]).toBe(`[factory:start] reloaded the agent ${OWNER_AGENT}: enabled, booted out the loaded one, bootstrapped`)
+  })
+
+  it('a keep-alive installed for the first time says it was enabled and bootstrapped', () => {
+    const result = installKeepAlive(attached, INSTALLED, partsOf({ launchctl: launchd({ disabled: true, loaded: false }) }))
+    expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    expect(result.stdout[0]).toBe(`[factory:start] reloaded the agent ${agentLabel(attached)}: enabled, bootstrapped`)
+  })
+
+  it('a refused enable does not stop the reload, and a bootstrap refused after it names both reasons in one line', () => {
+    const refusal = `launchctl enable ${DOMAIN}/${OWNER_AGENT} was refused (exit 1): Operation not permitted`
+    installOwnerAgent()
+    const reloaded = chooseAccount(CHECKOUT, null, CHOSEN, partsOf({ launchctl: launchd({ disabled: false, loaded: true }, true) }))
+    expect(reloaded.exitCode, reloaded.stderr.join('\n')).toBe(0)
+    expect(reloaded.stdout[0]).toBe(`[factory:start] reloaded the agent ${OWNER_AGENT}: booted out the loaded one, bootstrapped; ${refusal}`)
+
+    installOwnerAgent()
+    const refused = chooseAccount(CHECKOUT, null, CHOSEN, partsOf({ launchctl: launchd({ disabled: true, loaded: false }, true) }))
+    expect(refused.exitCode).toBe(1)
+    expect(refused.stderr).toEqual([`[factory:start] wrote ${ownerPlist()}, but launchctl bootstrap ${DOMAIN} refused it (exit 5): Input/output error; ${refusal}`])
   })
 
   it('a running process stamped with an account restarts once the choice is cleared, and not for a start that knows of no choice', () => {
