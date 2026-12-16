@@ -1,3 +1,4 @@
+import type { VisualAdapter } from '../../../src/card/visual-only.js'
 import type { Lease } from '../../core/lease.js'
 import type { Prediction, RuleId } from '../../policy/morse/rules.js'
 import type { CompositionRecord, FollowingReach } from '../../policy/touch-scope.js'
@@ -5,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { TestCoverage } from '../../../src/card/covering-tests.js'
+import { visualOnly, visualPaths } from '../../../src/card/visual-only.js'
 import { loadCompositionModels } from '../../composition/files.js'
 import { COMPOSITION_ROOT, followsTouches, isTestOrGenerated, neverFollows, removesEntriesOnly, runsCover, withinTouches } from '../../policy/touch-scope.js'
 import { gitIn } from '../../ports/worktree.js'
@@ -15,10 +17,15 @@ export type ReviewDepth = typeof REVIEW_DEPTHS[number]
 
 export const FULL_DEPTH_RULE: RuleId = 'instructions'
 
+export interface VisualReading {
+  adapter: string
+  shots: string
+}
+
 export type ReviewPlan
   = | { depth: 'full', why: string, prediction: Prediction | null }
-    | { depth: 'diff', round: 'first', why: string, since: string, touchFindings: string[], touchNotes: string[] }
-    | { depth: 'diff', round: 'again', why: string, since: string, reviewed: string, findings: string[] }
+    | { depth: 'diff', round: 'first', why: string, since: string, touchFindings: string[], touchNotes: string[], visual?: VisualReading }
+    | { depth: 'diff', round: 'again', why: string, since: string, reviewed: string, findings: string[], visual?: VisualReading }
 
 export interface EarlierVerdict {
   head: string
@@ -37,6 +44,14 @@ export interface DepthSources {
   changed: (from: string, to: string) => string[]
   predict: (task: string, base: string, head: string) => Predicted
   scope: (cardId: number) => CardScope | null
+  visual?: VisualSources
+}
+
+export interface VisualSources {
+  adapter: (base: string) => VisualAdapter | null
+  geometryGreen: (lease: Lease) => boolean
+  lines: (base: string, head: string, file: string) => string[] | null
+  shots: (cardId: number, head: string, files: readonly string[]) => string | null
 }
 
 export interface CardScope {
@@ -80,7 +95,7 @@ function compositionRecords(): CompositionRecord[] {
   }
 }
 
-function orNull(read: () => string): string | null {
+function orNull<T>(read: () => T): T | null {
   try {
     return read()
   }
@@ -136,8 +151,29 @@ function firstReview(lease: Lease, head: string, sources: DepthSources): ReviewP
   return { depth: 'diff', round: 'first', why: `${rule}, and only the ${FULL_DEPTH_RULE} rule takes the full review`, since: base, ...touchReading(lease.cardId, base, head, predicted, sources) }
 }
 
+function visualReading(lease: Lease, head: string, base: string, sources: DepthSources): VisualReading | null {
+  const { visual } = sources
+  const adapter = visual?.adapter(base) ?? null
+  if (visual === undefined || adapter === null || !visual.geometryGreen(lease))
+    return null
+  const changed = sources.changed(base, head)
+  if (visualPaths(adapter, changed).kind === 'ordinary')
+    return null
+  const verdict = visualOnly(adapter, changed.map(file => ({ path: file, lines: visual.lines(base, head, file) })))
+  const shots = verdict.kind === 'visual' ? visual.shots(lease.cardId, head, verdict.paths) : null
+  return shots === null ? null : { adapter: adapter.name, shots }
+}
+
+function withVisualReading(plan: ReviewPlan, lease: Lease, head: string, sources: DepthSources): ReviewPlan {
+  if (plan.depth === 'full')
+    return plan
+  const visual = orNull(() => visualReading(lease, head, plan.since, sources))
+  return visual === null ? plan : { ...plan, visual, why: `${plan.why}; the diff is visual-only by the ${visual.adapter} adapter and the geometry witness is green on this head, so the review reads the shots in ${visual.shots}` }
+}
+
 export function planReview(lease: Lease, earlier: EarlierVerdict | null, sources: DepthSources): ReviewPlan {
   if (lease.head === null)
     return fullReview('the lease names no head')
-  return earlier === null ? firstReview(lease, lease.head, sources) : reReview(lease.head, earlier, sources)
+  const plan = earlier === null ? firstReview(lease, lease.head, sources) : reReview(lease.head, earlier, sources)
+  return withVisualReading(plan, lease, lease.head, sources)
 }

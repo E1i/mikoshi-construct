@@ -1,7 +1,7 @@
 import type { ClientRecord, ClientRole } from './client-record.js'
 import type { FileOp } from './materialize/plan.js'
 import type { TemplateVariant } from './materialize/templates.js'
-import type { AiTarget, PresetId, ReviewProvider, ServeRecord, TemplateVars, WorkspaceImports } from './presets/index.js'
+import type { AiTarget, PresetId, ReviewProvider, ServeRecord, TemplateVars, VisualRecord, WorkspaceImports } from './presets/index.js'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -97,6 +97,7 @@ export interface Manifest {
   lanes?: number
   shift?: ShiftRecord
   serve?: ServeRecord
+  visual?: VisualRecord
   client?: ClientRecord
 }
 
@@ -159,6 +160,7 @@ export function buildManifest(input: {
     policy: input.policy == null ? input.previous?.policy ?? null : { workspaceImports: input.policy },
     lanes: input.lanes ?? input.previous?.lanes,
     serve: input.previous?.serve ?? input.serve,
+    visual: input.previous?.visual,
     client: input.previous?.client,
   }
 }
@@ -251,6 +253,32 @@ function upgradeServe(raw: unknown): ServeRecord | undefined {
   return { command, url, readyTimeoutMs: value.readyTimeoutMs }
 }
 
+function declaredTexts(value: unknown): string[] | undefined {
+  if (value === undefined)
+    return []
+  return Array.isArray(value) && value.every(entry => declaredText(entry) !== undefined) ? [...value] as string[] : undefined
+}
+
+function compiles(pattern: string): boolean {
+  try {
+    return new RegExp(pattern) instanceof RegExp
+  }
+  catch {
+    return false
+  }
+}
+
+function upgradeVisual(raw: unknown): VisualRecord | undefined {
+  const value = (raw ?? {}) as Partial<Record<keyof VisualRecord, unknown>>
+  const name = declaredText(value.name)
+  const [styles, markup, logic] = [value.styles, value.markup, value.logic].map(declaredTexts)
+  if (name === undefined || styles === undefined || markup === undefined || logic === undefined || !logic.every(compiles))
+    return undefined
+  const namesNoPath = styles.length + markup.length === 0
+  const markupWithNoLogicPattern = markup.length > 0 && logic.length === 0
+  return namesNoPath || markupWithNoLogicPattern ? undefined : { name, styles, markup, logic }
+}
+
 function upgradeClientRoles(raw: unknown): Partial<Record<ClientRole, string>> | undefined {
   const value = (raw ?? {}) as Partial<Record<ClientRole, unknown>>
   const entries = CLIENT_ROLES.flatMap((role) => {
@@ -336,6 +364,7 @@ export function upgradeManifest(raw: unknown): Manifest {
     lanes: isLaneCount(manifest.lanes) ? manifest.lanes : undefined,
     shift: upgradeShift(manifest.shift),
     serve: upgradeServe(manifest.serve),
+    visual: upgradeVisual(manifest.visual),
     client: upgradeClient(manifest.client),
   }
 }

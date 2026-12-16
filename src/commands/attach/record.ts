@@ -1,8 +1,9 @@
-import type { ServeRecord } from '../../presets/index.js'
+import type { ServeRecord, VisualRecord } from '../../presets/index.js'
 import type { FactoryBeside } from './beside.js'
 import type { SettingsHook } from './settings.js'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { MANIFEST_FILE, upgradeManifest } from '../../manifest.js'
 
 export const ATTACH_RECORD_FILE = '.construct/attach.json'
 export const ATTACH_LEDGER_DIR = '.construct'
@@ -34,6 +35,7 @@ export interface AttachRecord {
   factoryBeside?: FactoryBeside
   push?: PushPolicy
   serve?: ServeRecord
+  visual?: VisualRecord
 }
 
 function isHttpUrl(url: string): boolean {
@@ -57,6 +59,19 @@ export function readAttachRecord(root: string): AttachRecord | null {
   if (!existsSync(file))
     return null
   return JSON.parse(readFileSync(file, 'utf8')) as AttachRecord
+}
+
+function visualIn(text: string | null, recordOf: (raw: unknown) => unknown): VisualRecord | null {
+  try {
+    return text === null ? null : upgradeManifest(recordOf(JSON.parse(text))).visual ?? null
+  }
+  catch {
+    return null
+  }
+}
+
+export function declaredVisual(read: (file: string) => string | null): VisualRecord | null {
+  return visualIn(read(MANIFEST_FILE), raw => raw) ?? visualIn(read(ATTACH_RECORD_FILE), raw => ({ visual: (raw as Partial<AttachRecord> | null)?.visual }))
 }
 
 export type CarriersReading = 'current' | 'stale' | 'ahead' | 'unknown'
