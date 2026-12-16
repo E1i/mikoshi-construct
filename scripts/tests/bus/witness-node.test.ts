@@ -17,7 +17,7 @@ import { gitWitnessTrees, realTimedShell, WitnessExecutor } from '../../nodes/wi
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { GREEN, RED, witnessDenial, witnessRecordOf, witnessSubjectOf } from '../../policy/policy.js'
 import { gitInAsync, SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { busProjections, cardTransitions, RULE_READS } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, RULE_READS, WITNESS_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { waitFor } from '../wait-for.js'
 import { busOnFakeStore, keyOf } from './bus-fake.js'
@@ -420,7 +420,7 @@ describe('the steps the witness node records', () => {
     queueTask(w.db, '2026-10-21T10:02:00.000Z', task)
     const lease = leaseQueued(w.db, '2026-10-21T10:02:00.000Z', keyOf(task), 'worker:witness:on-main')!
     const turns = new SetupTurns()
-    const outcome = await new WitnessExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: w.db, clock: () => new Date('2026-10-21T10:02:00.000Z'), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.head, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
+    const outcome = await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: w.db, clock: () => new Date('2026-10-21T10:02:00.000Z'), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.head, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
 
     expect(outcome).toEqual(expect.objectContaining({ kind: 'recorded', verdict: GREEN, base: w.head }))
     expect(phasesOf(w)).toEqual(['W1 head', 'W2 head'])

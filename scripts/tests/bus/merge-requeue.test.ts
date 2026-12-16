@@ -398,7 +398,7 @@ function witnessRecorded(db: DatabaseSync, cardId: number, head: string, payload
 }
 
 function requeuedOnAWitness(db: DatabaseSync): string[] {
-  return witnessSource().requeue!(db, TS).map(row => row.task_key)
+  return witnessSource(witnessParts()).requeue!(db, TS).map(row => row.task_key)
 }
 
 const CLOSE_KEY = `close:${CARD}:-:${HEAD}`

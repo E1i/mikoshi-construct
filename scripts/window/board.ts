@@ -564,7 +564,7 @@ function componentHealth(bus: BoardReads, signs: ReadonlyMap<string, string>, no
 }
 
 function roleHealth(bus: BoardReads, now: Date, role: string, name: string): ComponentHealth {
-  const reading = roleReadings(bus.db).find(row => row.role === role)
+  const reading = roleReadings(bus).find(row => row.role === role)
   if (reading === undefined)
     return { name, health: 'unknown', lastSign: null, why: 'no role record in bus.db' }
   if (reading.lease_until !== null && reading.lease_until > now.toISOString())

@@ -1,4 +1,5 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
+import type { BusEventRow } from './bus-contract.js'
 import { Buffer } from 'node:buffer'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
@@ -6,12 +7,36 @@ import { fileURLToPath } from 'node:url'
 import { busProjections, pullRequests, SESSION_BUS } from '../supervisor/composition.js'
 import { defaultBusPath } from './bus-path.js'
 import { CARD_FOLDED_ON_APPEND } from './card-automaton.js'
-import { BUS_PULSE, CHAIN_OBSERVED, REDUCED, REJECTED, TASK_ENQUEUED, TASK_SUPERSEDED } from './events.js'
+import { BUS_PULSE, CHAIN_OBSERVED, REDUCED, REJECTED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_SUPERSEDED, UPDATE_DONE } from './events.js'
 
 const { allTasks, archivedInState, EITHER_JOURNAL, eventLog, events, LEASE_FOLDS, openBus, projectionDump, projectionKeys, reduce, reducedThrough, TASK_FOLDS, watermarkOf } = SESSION_BUS
 const PROJECTION_KEYS = projectionKeys()
 
 type Projections = ReturnType<typeof busProjections>
+
+export interface RecordedVerdict {
+  verdict: string
+  rulesVersion: number | null
+}
+
+type VerdictRow = Pick<BusEventRow, 'type' | 'head' | 'payload' | 'data'>
+
+function recordsAVerdictOn(head: string): (row: VerdictRow) => boolean {
+  return row => row.type === REVIEW_RECORDED ? row.head === head : row.data?.to === head && row.data.carried !== undefined && row.data.carried !== null
+}
+
+export function recordedVerdictIn(newestFirst: readonly VerdictRow[], head: string): RecordedVerdict | null {
+  const row = newestFirst.find(recordsAVerdictOn(head))
+  if (row === undefined)
+    return null
+  const payload = JSON.parse(row.payload) as { verdict?: unknown, carried?: unknown, rules_version?: unknown }
+  const verdict = row.type === REVIEW_RECORDED ? payload.verdict : payload.carried
+  return typeof verdict === 'string' ? { verdict, rulesVersion: typeof payload.rules_version === 'number' ? payload.rules_version : null } : null
+}
+
+export function recordedVerdictOn(db: DatabaseSync, pr: number, head: string): RecordedVerdict | null {
+  return recordedVerdictIn(events(db, { types: [REVIEW_RECORDED, UPDATE_DONE], pr, newestFirst: true }), head)
+}
 
 export const PREFIX = '[bus:report] '
 

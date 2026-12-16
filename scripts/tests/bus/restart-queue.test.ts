@@ -16,8 +16,8 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
 import { launchSwitchedOn, restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-worker.js'
-import { CHAIN_LOG, observeRoleStop } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { observeRoleStop } from '../../nodes/restart/role.js'
+import { busProjections, cardTransitions, RESTART_BUS, ROLE_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchWorker } from '../../supervisor/workers.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
@@ -47,7 +47,7 @@ function restartBench() {
     signalGroup: leader => signalled.push(leader),
   }
   const launchSwitchedOn = (): boolean => launchOn()
-  const executor = new RestartExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now })
+  const executor = new RestartExecutor({ bus: RESTART_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now })
   return {
     ...bench,
     signalled,
@@ -63,10 +63,10 @@ function restartBench() {
       launchOn = on
     },
     observe: (chain: Partial<ChainObservation> = {}): void => {
-      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, CHAIN_LOG)
+      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, ROLE_BUS)
     },
     stopRole: (stop: Omit<RoleStop, 'raised'>, raised = false): void => {
-      observeRoleStop(bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
+      observeRoleStop(ROLE_BUS, bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
     },
     advanceMain: (files: string[]): void => {
       bench.gitHub.mainFiles = { [MAIN_2]: files }
