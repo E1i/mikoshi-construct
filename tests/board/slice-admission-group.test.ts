@@ -1,25 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { StoredEvent } from '../../scripts/core/stored.js'
 import type { BusFacts } from '../../src/commands/board/bus.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { renderBoard } from '../../scripts/cli/board-page.js'
 import { busFacts, busJson } from '../../scripts/cli/board-root.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
-import { byId } from '../../scripts/core/events-query.js'
 import { CARD_ADMITTED, CARD_PLANNED, PLAN_OPENED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
-import { reduce } from '../../scripts/core/reducer.js'
-import { payloadOf, STORED_COLUMNS, storedByKey } from '../../scripts/core/stored.js'
+import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { busIntakePorts } from '../../scripts/intake/intake.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
-import { busProjections } from '../../scripts/supervisor/composition.js'
+import { busContract, busProjections, SESSION_BUS } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
+
+const { byId } = busContract()
+const { storedByKey } = SESSION_BUS
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AT = new Date('2026-11-17T09:00:00.000Z')
 const NOW = new Date('2026-11-17T10:00:00.000Z')
@@ -61,7 +62,7 @@ function admit(w: World, id: number, part: number, minute: number): void {
 function planEvent(db: DatabaseSync, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(db, { ts: AT.toISOString(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(db, db.prepare(`SELECT ${STORED_COLUMNS} FROM events WHERE id = ?`).get(storedByKey(db, dedupeKey).id) as unknown as StoredEvent, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (read, event) => byId(read, event.id)?.actor ?? null })
+  foldPlanEvent(db, storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (read, event) => byId(read, event.id)?.actor ?? null })
 }
 
 function admittedBus(): World {

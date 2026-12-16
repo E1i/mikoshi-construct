@@ -1,10 +1,10 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardData, BoardFiles } from '../../cli/board-page.js'
 import { Buffer } from 'node:buffer'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { currentVersion } from '../../../src/version.js'
@@ -12,8 +12,11 @@ import { DISK_FILES, renderShell } from '../../cli/board-page.js'
 import { BOARD_HISTORY_FILE, liveCardsOf, MERGED_SHOWN_HOURS } from '../../cli/board-page/live-cards.js'
 import { BoardTimer, boardTimerLine, runBoardTimer } from '../../cli/board-page/timer.js'
 import { boardProjection, runBoardCli } from '../../cli/board-root.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-17T12:00:00.000Z')
 const HOUR_MS = 3_600_000

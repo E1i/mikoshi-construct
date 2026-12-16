@@ -1,23 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { StoredEvent } from '../../scripts/core/stored.js'
 import type { BusFacts } from '../../src/commands/board/bus.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PROGRESS_ORDER } from '../../scripts/cli/board-page.js'
 import { printBoard } from '../../scripts/cli/board-root.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
-import { byId } from '../../scripts/core/events-query.js'
 import { CARD_PLANNED, CARD_UNPLANNED, PLAN_OPENED, RESTARTED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
-import { payloadOf, STORED_COLUMNS, storedByKey } from '../../scripts/core/stored.js'
+import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
+import { busContract, SESSION_BUS } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt, CARD_STAGES, FLOW_STAGES, openLineCards } from '../../src/commands/board/bus.js'
 import { backlogLines, flowLines, isQueued, QUEUE_STAGE } from '../../src/commands/board/screens.js'
 import { BOARD_BUS } from '../../src/program.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
+
+const { byId } = busContract()
+const { storedByKey } = SESSION_BUS
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-27T12:00:00.000Z')
 const OPEN_LINE = 'factory-0.48.0'
@@ -54,7 +57,7 @@ class Bench {
 
   plan(type: string, payload: Record<string, unknown>, cardId: number | null = null): this {
     const id = this.event(type, payload, cardId)
-    foldPlanEvent(this.db, this.db.prepare(`SELECT ${STORED_COLUMNS} FROM events WHERE id = ?`).get(id) as unknown as StoredEvent, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+    foldPlanEvent(this.db, byId(this.db, id)!, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
     return this
   }
 

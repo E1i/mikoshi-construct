@@ -174,7 +174,8 @@ CREATE TABLE IF NOT EXISTS heartbeats (
 `
 
 const PROJECTION_ORDER: Readonly<Record<string, string>> = { prs: 'pr', cards: 'card_id', tasks: 'task_key', mains: 'sha', chains: 'dir', roles: 'role', decisions: 'decision_id', card_bodies: 'card_id', plans: 'plan_id', card_releases: 'card_id', plan_items: 'plan_id, item_id', [OWNER_WAITS_TABLE]: 'id' }
-const REDUCED_IN_ORDER_MARKS = ['snapshot', 'decisions', OWNER_WAITS_TABLE]
+export const IN_ORDER_MARK = 'snapshot'
+const REDUCED_IN_ORDER_MARKS = [IN_ORDER_MARK, 'decisions', OWNER_WAITS_TABLE]
 
 const BUS_DIR_BESIDE_THE_DB = 'bus'
 const BUS_WORKTREES_DIR = 'worktrees'

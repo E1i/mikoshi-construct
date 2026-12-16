@@ -1,15 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { FILTER_ATTRIBUTE, filterRule, LIVE_FILTER, ownerHolds } from '../../cli/board-page/live-cards.js'
 import { boardProjection, printBoard } from '../../cli/board-root.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, OPEN_PLAN } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { projectedBoard } from './projected-board.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-18T12:00:00.000Z')
 const TICK_MS = 10_000

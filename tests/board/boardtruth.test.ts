@@ -1,4 +1,3 @@
-import type { StoredEvent } from '../../scripts/core/stored.js'
 import type { BusCard, BusFacts, OwnerWait } from '../../src/commands/board/bus.js'
 import type { SeedEvent } from './bus-fixture.js'
 import { spawnSync } from 'node:child_process'
@@ -9,12 +8,12 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { printBoard } from '../../scripts/cli/board-root.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
-import { byId } from '../../scripts/core/events-query.js'
 import { CARD_MOVED, CARD_PLANNED, LANE_ASSIGNED, PLAN_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
-import { payloadOf, STORED_COLUMNS, storedByKey } from '../../scripts/core/stored.js'
+import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
+import { busContract, SESSION_BUS } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { goalOf } from '../../src/commands/board/goal.js'
@@ -23,6 +22,10 @@ import { factoryLiveness, WINDOW_SILENT_MS } from '../../src/commands/liveness.j
 import { BOARD_BUS, LIVENESS_BUS } from '../../src/program.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
+
+const { byId } = busContract()
+const { storedByKey } = SESSION_BUS
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const { RUNNING_VERSION, LOADED_VERSION } = vi.hoisted(() => ({ RUNNING_VERSION: '9.9.9-running', LOADED_VERSION: '0.0.0-loaded' }))
 
@@ -107,7 +110,7 @@ function greeting(template: string, busFile: string): string {
 function planEvent(db: DatabaseSync, type: string, payload: Record<string, unknown>, cardId: number | null = null): void {
   const dedupeKey = `${type}:${cardId}:${JSON.stringify(payload)}`
   appendEvent(db, { ts: NOW.toISOString(), type, actor: OWNER, cardId, pr: null, head: null, dedupeKey, payload, legacy: false })
-  foldPlanEvent(db, db.prepare(`SELECT ${STORED_COLUMNS} FROM events WHERE id = ?`).get(storedByKey(db, dedupeKey).id) as unknown as StoredEvent, { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
+  foldPlanEvent(db, storedByKey(db, dedupeKey), { owner: OWNER, recut: RECUT_ACTOR, payloadOf, actorOf: (db, event) => byId(db, event.id)?.actor ?? null })
 }
 
 function seedCard(db: DatabaseSync, card: number, lane: string): void {

@@ -1,22 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { StartableHold } from '../../scripts/nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busJson } from '../../scripts/cli/board-root.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED } from '../../scripts/core/events.js'
-import { reduce } from '../../scripts/core/reducer.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
 import { busCardEvents } from '../../scripts/intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../scripts/nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates } from '../../scripts/nodes/launch/launch-candidates.js'
 import { busProjections, LAUNCH_BUS } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { BOARD_BUS } from '../../src/program.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-17T10:00:00.000Z'
 const NOW = new Date(TS)

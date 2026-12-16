@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { archivedInState } from '../../core/archive.js'
+import { IN_ORDER_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
 import { appendEvent, HEARTBEATS, openBus } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
@@ -505,6 +506,10 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
   it('the fake names the tables a node and a process beat write as the real bus names them', () => {
     expect([fakeModule.HEARTBEATS, fakeModule.NODE_CURSORS]).toEqual([HEARTBEATS, NODE_CURSORS])
     expect(nodeProcess('merge')).toBe('bus:merge')
+  })
+
+  it('the fake names the in-order mark of a reduce as the real bus names it', () => {
+    expect(fakeModule.IN_ORDER_MARK).toBe(IN_ORDER_MARK)
   })
 
   it('the latest stored event of the fake is the last event under the columns the real bus stores', () => {
