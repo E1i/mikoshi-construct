@@ -1,9 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
@@ -11,20 +11,22 @@ import { waitsLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
-import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { prClosed } from '../../core/observations.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates, reportedWindowQuestions, startHold } from '../../nodes/launch/launch-candidates.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, LAUNCH_BUS, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { ownerWait: openOwnerWait } = LAUNCH_BUS
+const { closedPrEvent } = windowRequestBus()
 
 const TS = '2026-11-12T08:48:00.000Z'
 const MINUTE_MS = 60_000
@@ -91,7 +93,7 @@ class Bench {
   }
 
   closeUnmerged(id: number): this {
-    appendEvent(this.db, prClosed(TS, { pr: id + PR_OFFSET, cardId: id, merged: false, commit: null, mergedBy: null, mergedAt: null }))
+    appendEvent(this.db, closedPrEvent(this.db, TS, { pr: id + PR_OFFSET, cardId: id, merged: false, commit: null, mergedBy: null, mergedAt: null }))
     return this.reduced()
   }
 

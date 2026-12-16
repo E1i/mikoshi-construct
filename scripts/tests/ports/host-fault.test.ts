@@ -3,10 +3,11 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, TASK_FAILED } from '../../core/events.js'
 import { idleLoad, MachineSessions } from '../../core/machine-sessions.js'
+import { Rejection } from '../../core/stored-event.js'
 import { HOST_FAULT_RETRY_MS } from '../../nodes/launch/host-gate.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
@@ -16,8 +17,11 @@ import { fixedThermal } from '../../ports/host-thermal.js'
 import { spawnSession } from '../../ports/session.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
 const roots: string[] = []

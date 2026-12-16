@@ -1,22 +1,23 @@
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
+import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { NODE_DETECTED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
-import { detectionMode } from '../../core/node.js'
-import { keyOf } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
-import { busProjections, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, MERGE_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
 import { MAIN_2, MAIN_3, sha } from './github-fake.js'
 import { benchOrderTick, eventsOf, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
+
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const MODE_READ = 'the mode of the launch was read'
 
 const benches: MergeBench[] = []
 const NO_PREFLIGHT = reviewLaunch(() => [])
@@ -39,7 +40,7 @@ class ProbedUpdateNode extends UpdateNode {
     this.failOnCall = this.calls + after
   }
 
-  protected override candidates(scope?: Scope): QueuedTask[] {
+  protected override candidates(scope?: DetectionScope): QueuedTask[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -61,6 +62,17 @@ function nodeOf(made: MergeBench, mode: DetectionMode = 'live'): ProbedUpdateNod
 async function once(node: UpdateNode): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+async function modeOfTheUpdateLaunch(root: string): Promise<DetectionMode> {
+  const { args } = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:update')!
+  const modes: DetectionMode[] = []
+  const started = MERGE_BUS.runNode(args, 'update', path.join(root, 'bus.db'), (_db, mode) => {
+    modes.push(mode)
+    throw new Error(MODE_READ)
+  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  await expect(started).rejects.toThrow(MODE_READ)
+  return modes[0]!
 }
 
 function observedWithoutDeriveQueues(made: MergeBench): void {
@@ -193,19 +205,20 @@ describe('update live', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-update-switch-'))
     try {
       switchWorker(root, 'update', true)
-      const updateMode = (): DetectionMode => detectionMode(wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:update')!.args)
       expect(switchDetection(root, 'update', true)).toEqual(['update'])
-      expect(updateMode()).toBe('live')
+      const switchedOn = await modeOfTheUpdateLaunch(root)
+      expect(switchedOn).toBe('live')
 
       const made = bench()
       needsAnUpdate(made, 980)
       observedWithoutDeriveQueues(made)
-      await once(nodeOf(made, updateMode()))
+      await once(nodeOf(made, switchedOn))
       expect(detectedOf(made, 980).map(payload => payload.outcome)).toEqual(['queued'])
 
       expect(switchDetection(root, 'update', false)).toEqual([])
-      expect(updateMode()).toBe('shadow')
-      const shadow = nodeOf(made, updateMode())
+      const switchedBack = await modeOfTheUpdateLaunch(root)
+      expect(switchedBack).toBe('shadow')
+      const shadow = nodeOf(made, switchedBack)
       made.gitHub.close(980, true)
       needsAnUpdate(made, 981, MAIN_3)
       observedWithoutDeriveQueues(made)
