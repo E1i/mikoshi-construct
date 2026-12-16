@@ -77,7 +77,7 @@ describe('the board prints no lane outside QUEUE', () => {
     const whole = renderBoard(boardPage())
     const queue = QUEUE_PANEL.exec(whole)![0]
     expect([...queue.matchAll(/<li data-lane="([^"]+)"/g)].map(match => match[1])).toEqual(['lane-2', 'lane-1', 'lane-3'])
-    expect(queue).toContain('waits held by an open PR')
+    expect(queue).toContain('>held by an open PR</span>')
     const html = whole.replace(QUEUE_PANEL, '')
     expect(html).not.toContain('class="lane"')
     expect(html).not.toMatch(/lane-\d/)

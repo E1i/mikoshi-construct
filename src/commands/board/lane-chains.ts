@@ -105,7 +105,11 @@ class LaneReading {
       lanes.set(card.lane, [...lanes.get(card.lane) ?? [], card])
     const chains = [...lanes].map(([lane, cards]) => this.chainOf(lane, cards))
     const sorted = chains.sort((a, b) => Number(b.running > 0) - Number(a.running > 0) || a.lane.localeCompare(b.lane, undefined, { numeric: true }))
-    return precedentsFirst(sorted, chain => chain.lane, chain => this.openDepends(this.headOf(chain.rows).card).flatMap(id => this.open.get(id)?.lane ?? []))
+    return precedentsFirst(sorted, chain => chain.lane, chain => this.lanesBefore(chain))
+  }
+
+  private lanesBefore(chain: LaneChain): string[] {
+    return chain.running > 0 ? [] : this.openDepends(this.headOf(chain.rows).card).flatMap(id => this.open.get(id)?.lane ?? [])
   }
 
   private chainOf(lane: string, cards: LanedCard[]): LaneChain {

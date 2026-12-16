@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { boardFacts } from '../../../src/commands/board/bus.js'
 import { laneTree } from '../../../src/commands/board/lane-chains.js'
+import { laneMark } from '../../../src/commands/board/live-view.js'
 import { queueTreeHtml } from '../../cli/board-page/queue-tree.js'
 import { LANE_ASSIGNED, LANE_HELD } from '../../core/events.js'
 
@@ -139,6 +140,33 @@ describe('the QUEUE tree', () => {
     expect(tree.chains.map(chain => [chain.lane, chain.running])).toEqual([['lane-2', 1], ['lane-1', 0]])
   })
 
+  it('a running lane stays above a folded lane its own waiting card depends on', () => {
+    const tree = treeOf({ cards: [{ id: 1, state: 'running', lane: 'lane-1' }, { id: 2, state: 'queued', lane: 'lane-1', depends: [3] }, { id: 3, state: 'queued', lane: 'lane-2' }] })
+    expect(tree.chains.map(chain => [chain.lane, chain.running])).toEqual([['lane-1', 1], ['lane-2', 0]])
+  })
+
+  it('lanes nothing else orders stand by their number, so lane-2 comes before lane-10', () => {
+    const tree = treeOf({ cards: [{ id: 1, state: 'queued', lane: 'lane-10' }, { id: 2, state: 'queued', lane: 'lane-2' }] })
+    expect(tree.chains.map(chain => chain.lane)).toEqual(['lane-2', 'lane-10'])
+  })
+
+  it('an open depends is named before a recorded hold that names no file', () => {
+    const tree = treeOf({ cards: [{ id: 1, state: 'queued', lane: 'lane-1', depends: [2] }, { id: 2, state: 'queued', lane: 'lane-2' }], held: [{ lane: 'lane-1', card: 1, reason: 'its dependency #2 is not merged yet' }] })
+    expect(tree.chains.find(chain => chain.lane === 'lane-1')!.wait).toEqual({ kind: 'cards', singles: [2], lanes: [] })
+  })
+
+  it.each([
+    ['planned', 'waits'],
+    ['queue', 'waits'],
+    ['in work', 'runs'],
+    ['review', 'runs'],
+    ['answer/changes', 'runs'],
+    ['ready', 'runs'],
+    ['stopped', 'stopped'],
+  ] as const)('a card at %s is marked %s', (stage, mark) => {
+    expect(laneMark({ stage })).toBe(mark)
+  })
+
   it('a wait that mixes cards names the lane with its count and the single card beside it', () => {
     const tree = treeOf({ cards: [{ id: 1, state: 'queued', lane: 'lane-1' }, { id: 2, state: 'queued', lane: 'lane-1' }, { id: 3, state: 'queued', lane: 'lane-2' }, { id: 4, state: 'queued', lane: 'lane-3', depends: [1, 2, 3] }, { id: 5, state: 'queued', lane: 'lane-4' }] })
     expect(words(laneHtml(htmlOf(tree), 'lane-3'))).toContain('waits lane-1 ×2, #3')
@@ -161,7 +189,7 @@ describe('the QUEUE tree', () => {
   it('a hold that names no file prints its own reason, escaped, and stands for its folded lane', () => {
     const tree = treeOf({ cards: [{ id: 1, state: 'queued', lane: 'lane-1' }, { id: 2, state: 'queued', lane: 'lane-1' }], held: [{ lane: 'lane-1', card: 2, reason: 'every <slot> is taken' }] })
     expect(tree.chains[0]!.wait).toEqual({ kind: 'reason', reason: 'every <slot> is taken' })
-    expect(htmlOf(tree)).toContain('>waits every &lt;slot&gt; is taken</span>')
+    expect(htmlOf(tree)).toContain('title="every &lt;slot&gt; is taken">every &lt;slot&gt; is taken</span>')
   })
 
   it('a stopped card is marked, and its folded lane says so beside the reason of the next card', () => {

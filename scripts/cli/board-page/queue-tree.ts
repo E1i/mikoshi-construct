@@ -33,7 +33,7 @@ function waitWords(wait: LaneWait): WaitWords {
       short: WORDS.waits([...wait.lanes.map(each => WORDS.times(each.lane, each.cards.length)), ...wait.singles.map(card => `#${card}`)].join(', ')),
       full: WORDS.waits(hashed([...wait.lanes.flatMap(each => each.cards), ...wait.singles])),
     }
-    case 'reason': return { short: WORDS.waits(wait.reason), full: WORDS.waits(wait.reason) }
+    case 'reason': return { short: wait.reason, full: wait.reason }
     case 'behind': return { short: WORDS.behind(`#${wait.card}`), full: WORDS.behind(`#${wait.card}`) }
     case 'unknown': return { short: PLAIN_LORE.boardCardNoBlocker, full: PLAIN_LORE.boardCardNoBlocker }
   }
