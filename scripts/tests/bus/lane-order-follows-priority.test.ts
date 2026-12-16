@@ -7,9 +7,9 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_ASSIGNED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
-import { currentLane, layLanes } from '../../nodes/launch/lane-assign.js'
+import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
+import { busContract, busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -45,7 +45,7 @@ class Lanes {
     const text = cardText(id, touches, shape)
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: shape.depends ?? [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, this.count, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, this.count, TS, 'worker:launch:s1', id)
     return this.lay()
   }
 
@@ -59,20 +59,20 @@ class Lanes {
 
   lay(): this {
     reduce(this.db, 'pending', busProjections())
-    layLanes(this.db, this.count, TS, 'policy')
+    layLanes(LAUNCH_BUS, this.db, this.count, TS, 'policy')
     reduce(this.db, 'pending', busProjections())
     return this
   }
 
   laid(): number {
     reduce(this.db, 'pending', busProjections())
-    const count = layLanes(this.db, this.count, TS, 'policy')
+    const count = layLanes(LAUNCH_BUS, this.db, this.count, TS, 'policy')
     reduce(this.db, 'pending', busProjections())
     return count
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   after(id: number): number[] {
@@ -86,7 +86,7 @@ class Lanes {
   }
 
   launchable(): number[] {
-    return launchCandidates(this.db, () => false).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false).map(candidate => candidate.cardId)
   }
 
   private append(type: string, id: number): this {

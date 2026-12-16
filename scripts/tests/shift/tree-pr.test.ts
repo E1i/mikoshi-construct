@@ -13,12 +13,13 @@ import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
 import { reduce } from '../../core/reducer.js'
-import { LaunchNode, noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { collectReport } from '../../nodes/launch/report-collect.js'
 import { busCardReturned, busCardStopped, busCardText, busCardWaited, busLastRefusal, busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
 import { reportClosingOf, treePr } from '../../nodes/launch/tree-pr.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
@@ -606,7 +607,7 @@ describe('a refusal the session can fix returns the card to it once', () => {
     const { code, events } = settled('cheap', state, (_cardId, _worktree, prompt) => {
       fixes.shift()!(reportIn(prompt))
       return true
-    }, openingGh(), collectReport)
+    }, openingGh(), (tree, saved) => collectReport(LAUNCH_BUS, tree, saved))
 
     expect({ code, events, unused: fixes.length }).toEqual({ code: 0, events: [RETURNED('a:no-matrix-line'), RETURNED('a:no-changeset'), PR], unused: 0 })
   })

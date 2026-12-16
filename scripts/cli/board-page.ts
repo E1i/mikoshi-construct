@@ -561,7 +561,7 @@ function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: 
         openPrs: openPrCountOf(bus.board, db),
         openPrLimit: openPrLimitOf(process.env),
         ownerWaits: facts.waits.length,
-        stalls: [...stallLines(bus.board, db, facts.pulse, now), ...planned(() => plannedStallLines(bus.board, db, now))],
+        stalls: [...stallLines(bus.board, db, facts.pulse, now), ...planned(() => plannedStallLines(bus.board, bus.launch, db, now))],
         savingOff: savingOff(process.env, main),
         stalePasses: stalePassCountOf(db),
       }),

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_BUS } from '../../../src/program.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { readEddiesLimits, renderBoard } from '../../cli/board-page.js'
+import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
@@ -181,7 +182,7 @@ describe('the overhead the board reads from the bus', () => {
     })
     const db = new DatabaseSync(file, { readOnly: true })
     try {
-      expect(plannedStallLines(BOARD_BUS, db, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
+      expect(plannedStallLines(BOARD_BUS, LAUNCH_STALLS, db, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
       const reading = overheadReadingOf(BOARD_BUS, db, now)
       expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, gatesMs: 600_000, reviewMs: 900_000, answerMs: 0, waitMs: 600_000, ciMs: 300_000, pipelineMs: 2_400_000, totalMs: 3_600_000, endedAt: null }])
       expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, normMs: 900_000, workMs: 1_500_000, gatesMs: 300_000, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 300_000, totalMs: 3_600_000 }])

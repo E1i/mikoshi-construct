@@ -3,7 +3,7 @@ import type { BusFacts } from '../../src/commands/board/bus.js'
 import type { BoardBeatWriter, BoardFiles, BoardFormat, BoardProjection, BoardRequest, ReadOnlyBoard } from './board-page.js'
 import type { BoardPageBus } from './board-page/bus-port.js'
 import type { CursorReads, Viewing } from './board-page/sections.js'
-import type { MainUpToDate } from './board-warnings.js'
+import type { LaunchStalls, MainUpToDate } from './board-warnings.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { BOARD_BUS } from '../../src/commands/board/bus-binding.js'
@@ -16,7 +16,9 @@ import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS,
 import { EITHER_JOURNAL, events, lastEventId } from '../core/events-query.js'
 import { SERVICE_EVENTS } from '../core/every.js'
 import { openDatabase } from '../core/sqlite.js'
+import { plannedStalls, questionReleasedOverlaps } from '../nodes/launch/launch-candidates.js'
 import { currentDecisions } from '../policy/decisions/index.js'
+import { LAUNCH_BUS } from '../supervisor/composition.js'
 import * as page from './board-page.js'
 
 function openReadOnly(busPath: string): DatabaseSync {
@@ -31,8 +33,14 @@ export function cursorReadsOf(db: DatabaseSync): CursorReads {
   }
 }
 
+export const LAUNCH_STALLS: LaunchStalls = {
+  planned: (db, nowMs) => plannedStalls(LAUNCH_BUS, db, nowMs),
+  released: (db, nowMs) => questionReleasedOverlaps(LAUNCH_BUS, db, nowMs),
+}
+
 export const BOARD_PAGE_BUS: BoardPageBus = {
   board: BOARD_BUS,
+  launch: LAUNCH_STALLS,
   withArchivedCards: (facts, db) => BUS_CONTRACT.withArchivedCards(facts, db),
   slices: (db, where, type, fields, take) => new BusRead(db).where(where).slice(type, fields as never[], take),
   decisions: (db) => {

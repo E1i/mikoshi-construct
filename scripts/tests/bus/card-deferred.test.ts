@@ -7,6 +7,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
+import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { latestAssignment } from '../../core/bus-readings.js'
@@ -19,7 +20,7 @@ import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { assignMovedLane, laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, liveLanes, SkipLog } from '../../nodes/launch/lane-assign.js'
 import { dependencyReadings, launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 
 const TS = '2026-11-05T10:00:00.000Z'
 const HEAD = 'c'.repeat(40)
@@ -53,7 +54,7 @@ class Bench {
     const text = cardText(id, touches, depends)
     this.texts.set(id, text)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -75,7 +76,7 @@ class Bench {
   }
 
   moveTo(id: number, lane: string): this {
-    assignMovedLane(this.db, id, lane, LANES, TS, 'policy')
+    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, TS, 'policy')
     return this
   }
 
@@ -106,16 +107,16 @@ class Bench {
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => Date.parse(TS), () => {}, []).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), () => {}, []).map(candidate => candidate.cardId)
   }
 
   boardLines(): string[] {
-    return plannedStallLines(BOARD_BUS, this.db, new Date(Date.parse(TS) + STALLED_MINUTES * MINUTE_MS))
+    return plannedStallLines(BOARD_BUS, LAUNCH_STALLS, this.db, new Date(Date.parse(TS) + STALLED_MINUTES * MINUTE_MS))
   }
 
   loggedSkips(): string[] {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    launchCandidates(this.db, () => false, () => Date.parse(TS) + STALLED_MINUTES * MINUTE_MS, laneOverlapRecorder(this.db, TS, 'policy'), [])
+    launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS) + STALLED_MINUTES * MINUTE_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'policy'), [])
     const lines = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     return lines
@@ -146,10 +147,10 @@ describe('a move to later defers the card', () => {
     const bench = new Bench().admit(1).admit(2, 'src/card-2.ts', [1])
     bench.move(1, DEFERRED_TARGET)
     expect(bench.state(1)).toBe(DEFERRED_CARD)
-    expect(unsatisfiedDependencies(BUS_CONTRACT, bench.db, dependencyReadings(bench.db))([1])).toEqual([1])
+    expect(unsatisfiedDependencies(BUS_CONTRACT, bench.db, dependencyReadings(LAUNCH_BUS, bench.db))([1])).toEqual([1])
     expect(bench.candidates()).toEqual([])
     expect(latestAssignment(bench.db, 2)?.reason).toBe('chain')
-    layLanes(bench.db, LANES, TS, 'policy', null, [])
+    layLanes(LAUNCH_BUS, bench.db, LANES, TS, 'policy', null, [])
     expect(latestAssignment(bench.db, 2)?.reason).toBe('chain')
   })
 
@@ -157,8 +158,8 @@ describe('a move to later defers the card', () => {
     const bench = new Bench().admit(1)
     bench.move(1, DEFERRED_TARGET)
     expect(bench.candidates()).toEqual([])
-    expect(liveLanes(bench.db).map(card => card.cardId)).toEqual([])
-    expect(layLanes(bench.db, LANES, TS, 'policy', null, [])).toBe(0)
+    expect(liveLanes(LAUNCH_BUS, bench.db).map(card => card.cardId)).toEqual([])
+    expect(layLanes(LAUNCH_BUS, bench.db, LANES, TS, 'policy', null, [])).toBe(0)
     expect(bench.boardLines()).toEqual([])
 
     const assignments = bench.count(LANE_ASSIGNED, 1)

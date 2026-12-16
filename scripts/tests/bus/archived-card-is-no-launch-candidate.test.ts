@@ -18,7 +18,7 @@ import { busCardEvents } from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchableCard, launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
 import { sha } from './github-fake.js'
 
@@ -64,7 +64,7 @@ class Bench {
   admit(id: number, touches: readonly string[]): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -94,7 +94,7 @@ class Bench {
   }
 
   startable(): ReturnType<typeof startableCards> {
-    return startableCards(this.db, () => false, () => NOW_MS, [], () => LANES, this.machine())
+    return startableCards(LAUNCH_BUS, this.db, () => false, () => NOW_MS, [], () => LANES, this.machine())
   }
 
   startableHoldOf(id: number): StartableHold | undefined {
@@ -116,7 +116,7 @@ class Bench {
 
   tick(): { started: number[], skips: string[] } {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const started = launchCandidates(this.db, () => false, () => NOW_MS, laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
+    const started = launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine()).map(candidate => candidate.cardId)
     const skips = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     return { started, skips }
@@ -137,7 +137,7 @@ describe('launch does not look at archived cards', () => {
     const live = new Bench().mergedWithoutAClose(MERGED_CARD, MERGED_PR)
 
     expect(live.startable().map(card => card.cardId)).not.toContain(MERGED_CARD)
-    expect(launchableCard(live.db, MERGED_CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS, live.db, MERGED_CARD)).toBeNull()
   })
 
   it('a card archived by archiveClosedCards is not a launch candidate and gets no unfolded hold', () => {
@@ -148,7 +148,7 @@ describe('launch does not look at archived cards', () => {
 
     expect([...archivedCards(archivePathOf(live.busPath)).keys()]).toEqual([MERGED_CARD])
     expect(live.startableHoldOf(MERGED_CARD)).toBeUndefined()
-    expect(launchableCard(live.db, MERGED_CARD)).toBeNull()
+    expect(launchableCard(LAUNCH_BUS, live.db, MERGED_CARD)).toBeNull()
     const tick = live.tick()
     expect(tick.started).not.toContain(MERGED_CARD)
     expect(tick.skips.join('\n')).not.toContain(`#${MERGED_CARD}`)

@@ -9,7 +9,7 @@ import { MachineSessions } from '../../../core/machine-sessions.js'
 import { busCardEvents } from '../../../intake/bus-intake.js'
 import { layLanes, liveLanes, OWNER_MERGE, stalledCards } from '../../../nodes/launch/lane-assign.js'
 import { launchCandidates, startableCards } from '../../../nodes/launch/launch-candidates.js'
-import { busContract, busProjections, SUPERVISOR_BUS } from '../../../supervisor/composition.js'
+import { busContract, busProjections, LAUNCH_BUS, SUPERVISOR_BUS } from '../../../supervisor/composition.js'
 
 const { appendEvent, openBus, reduce } = SUPERVISOR_BUS
 
@@ -46,7 +46,7 @@ class ScopeBench {
     const header = `card: #${id} card-${id} [implement/netwatch/S/cheap/auto] · depends ${depends.length === 0 ? '—' : depends.map(each => `#${each}`).join(', ')} · blocks —`
     const text = `${header}\nbranch: feat/card-${id}\ntouches: src/card-${id}.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: header.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id, [])
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id, [])
     return this.reduced()
   }
 
@@ -61,15 +61,15 @@ class ScopeBench {
   }
 
   laneCards(): number[] {
-    return liveLanes(this.db).map(card => card.cardId).sort()
+    return liveLanes(LAUNCH_BUS, this.db).map(card => card.cardId).sort()
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
   }
 
   startable(): number[] {
-    return startableCards(this.db, () => false, () => Date.parse(TS), [], () => LANES, this.machine()).map(card => card.cardId).sort()
+    return startableCards(LAUNCH_BUS, this.db, () => false, () => Date.parse(TS), [], () => LANES, this.machine()).map(card => card.cardId).sort()
   }
 
   private machine(): MachineSessions {
@@ -171,7 +171,7 @@ class Bench {
   }
 
   stalls(): ReturnType<typeof stalledCards> {
-    return stalledCards(this.db)
+    return stalledCards(LAUNCH_BUS, this.db)
   }
 
   private append(type: string, pr: number | null, payload: Record<string, unknown>, head: string | null): void {

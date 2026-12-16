@@ -1,7 +1,6 @@
 import type { Lease } from '../../core/lease.js'
 import type { DetectionMode } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { CardStart, CardStarter, ChildExit, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
+import type { CardStart, CardStarter, ChildExit, QueuedCard, QueuedLaunch, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { DetachedSpawn, SessionContinuer, StarterPorts } from '../../nodes/launch/launch-starter.js'
 import type { LaunchNodeParts, LaunchStep } from '../../nodes/launch/launch-worker.js'
 import type { NextCardDecision } from '../../nodes/launch/overlap.js'
@@ -44,16 +43,16 @@ import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { CONTINUE_PROMPT, MAX_RESTARTS } from '../../nodes/launch/continuation.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { CARD_TEXT_HEADING, eddiesWarned, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchIsolationCommand, launchNodeBuilder, launchPlaces, realStarterPorts, reportResultLine, reportSince, reportWrittenSince, shiftLaunchRun, takingParts } from '../../nodes/launch/launch-root.js'
+import { CARD_TEXT_HEADING, eddiesWarned, handoffLadderSteps, handoffWrittenSince, hasCommitsAhead, launchIsolationCommand, LaunchNode, launchNodeBuilder, launchPlaces, realStarterPorts, reportResultLine, reportSince, reportWrittenSince, shiftLaunchRun, takingParts } from '../../nodes/launch/launch-root.js'
 import { FREED_SESSION_MS, gitChangedPaths, SessionTaking, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED, LaunchNode, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP, splitByRepository } from '../../nodes/launch/launch-worker.js'
+import { AMENDED_AFTER_START, BODY_NOT_FOLDED, HEARTBEAT_SILENCE_MINUTES, LAUNCH_LIMIT_MINUTES, LAUNCH_START_MINUTES, LAUNCH_UNSTARTED, noPullRequestDetail, PULSE_MINUTES, SESSION_DEATH_CAP, splitByRepository } from '../../nodes/launch/launch-worker.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/adapter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardTransitions, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -113,7 +112,7 @@ class ProbedLaunchNode extends LaunchNode {
     return this.candidates().map(keyOf)
   }
 
-  protected override candidates(): QueuedTask[] {
+  protected override candidates(): QueuedLaunch[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -181,7 +180,7 @@ function byEvent(made: MergeBench): Record<string, unknown>[] {
 }
 
 function derivedKeys(made: MergeBench): string[] {
-  return launchTasks(made.db).map(keyOf)
+  return launchTasks(LAUNCH_BUS, made.db).map(keyOf)
 }
 
 function launchRows(made: MergeBench, cardId: number): number {
@@ -369,7 +368,7 @@ describe('the launch node', () => {
     made.tick()
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'launch', cardId: 970, generation: 'admission-970' })
-    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(root, 'prompts') })
+    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(root, 'prompts') })
 
     expect(executor.launch(leaseNext(made.db, pullRequests(made.db), ts, 'launch', 'worker:launch:t')!)).toMatchObject({ kind: 'started' })
     const [started] = eventsOf(made.db, CARD_STARTED) as { prompt_sha: string, prompt_path: string, input?: unknown }[]
@@ -394,7 +393,7 @@ describe('the launch node', () => {
     made.tick()
     const ts = made.clock.now().toISOString()
     queueTask(made.db, ts, { queue: 'launch', cardId: 970, generation: 'admission-970' })
-    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(blocker, 'prompts') })
+    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, disk: roomy, isolation: sandboxed, prompts: path.join(blocker, 'prompts') })
 
     expect(executor.launch(leaseNext(made.db, pullRequests(made.db), ts, 'launch', 'worker:launch:t')!)).toMatchObject({ kind: 'started' })
     const [started] = eventsOf(made.db, CARD_STARTED)

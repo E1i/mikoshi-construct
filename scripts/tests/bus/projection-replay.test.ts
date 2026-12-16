@@ -12,7 +12,7 @@ import { FOLDED_ON_APPEND, replayDifferences } from '../../core/report.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
 import { CHAIN_LOG, observeRoleStop, returnEndedRole, returnSilentRole, ROLE_FOLDS, roleToOwner } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
@@ -60,7 +60,7 @@ function liveTasks(): DatabaseSync {
   releaseTask(db, cardTransitions(), at(20), leaseNext(db, pullRequests(db), at(20), 'launch', ACTOR)!, 'drain')
   leaseNext(db, pullRequests(db), at(30), 'launch', ACTOR)
   expireLeases(db, cardTransitions(), at(31 + LEASE_MS), SILENT_MS)
-  withdrawLegacyLaunchTasks(db, at(40 + LEASE_MS))
+  withdrawLegacyLaunchTasks(LAUNCH_BUS, db, at(40 + LEASE_MS))
   return db
 }
 
