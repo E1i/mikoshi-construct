@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT, tabWindowOf } from '../../window/tab.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, OWNER_QUESTION_WAITS, TAB_CONTINUE } from '../../window/turn-watch.js'
@@ -35,7 +36,7 @@ function busFile(): string {
 function beat(bus: string, session: string, at: number): void {
   const db = openBus(bus)
   try {
-    recordWindowHeartbeat(db, new Date(at).toISOString(), session)
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, db, new Date(at).toISOString(), session)
   }
   finally {
     db.close()
@@ -95,7 +96,7 @@ describe('the Stop hook asks turn-watch whether a window turn may end', () => {
     const handoff = path.dirname(bus)
     const env = { ...WINDOW_ENV, [HANDOFF_DIR_VARIABLE]: handoff }
     expect(JSON.parse(stop(bus, { session_id: SESSION, stop_hook_active: false }, env).stdout)).toEqual({ decision: 'block', reason: expect.stringContaining(NO_LIVE_WATCH) })
-    const store = OnceStore.open(path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+    const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
     try {
       expect(stop(bus, { session_id: SESSION, stop_hook_active: false }, env)).toEqual({ status: 0, stdout: '' })
     }

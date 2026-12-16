@@ -6,6 +6,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, OWNER_QUESTION_WAITS, realTurnWatchDeps, runTurnWatch } from '../../window/turn-watch.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
@@ -36,7 +37,7 @@ function stopTabIn(dir: string, lastBeat: string | null): { code: number, lines:
 
 function stopTabHeld(lastBeat: string | null): { code: number, lines: string[] } {
   const dir = ownerQuestionHandoff()
-  const store = OnceStore.open(path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
   try {
     return stopTabIn(dir, lastBeat)
   }

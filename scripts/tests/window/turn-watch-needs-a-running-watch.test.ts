@@ -6,6 +6,7 @@ import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { openBus } from '../../core/db.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { LIVE_WATCH, NO_LIVE_WATCH, realTurnWatchDeps, runTurnWatch } from '../../window/turn-watch.js'
 import { ONCE_STORE, OnceStore, ownerFile } from '../../window/watch-store.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
@@ -27,7 +28,7 @@ function windowWithFreshBeat(): { handoff: string, env: NodeJS.ProcessEnv } {
   const bus = path.join(root, 'bus.db')
   const db = openBus(bus)
   try {
-    recordWindowHeartbeat(db, new Date(Date.now() - BEAT_AGE_MS).toISOString(), SESSION)
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, db, new Date(Date.now() - BEAT_AGE_MS).toISOString(), SESSION)
   }
   finally {
     db.close()
@@ -44,7 +45,7 @@ function turnEnd(env: NodeJS.ProcessEnv): { code: number, lines: string[] } {
 }
 
 function holdCursor(handoff: string): OnceStore {
-  return OnceStore.open(path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
 }
 
 describe('a live watch is a miko:watch that holds the --once cursor now, not a recent beat', () => {

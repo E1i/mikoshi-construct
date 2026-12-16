@@ -10,7 +10,7 @@ import { projectionDump, reduce } from '../../core/reducer.js'
 import * as restartExecutor from '../../nodes/restart/restart-executor.js'
 import * as restartWorker from '../../nodes/restart/restart-worker.js'
 import * as role from '../../nodes/restart/role.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claimLoop, recordLoopEnded } from '../../window/loop.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
@@ -97,7 +97,7 @@ describe('a role stopped at a threshold', () => {
     bus.stopMiko()
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko', wait: 'Q1' })
     bus.advance(1_000)
-    recordWindowHeartbeat(bus.db, bus.at(), 'tab-1', { mode: 'tab' })
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     const beat = bus.at()
     bus.advance(1_000)
 
@@ -114,7 +114,7 @@ describe('a role stopped at a threshold', () => {
     const legacy = openOwnerWait(bus.db, bus.at(), 'policy', { need: 'command', text: 'miko stopped at its context threshold', command: 'pnpm miko' })
     reduce(bus.db, 'pending', busProjections())
     bus.advance(1_000)
-    recordWindowHeartbeat(bus.db, bus.at(), 'tab-1', { mode: 'tab' })
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     const beat = bus.at()
     bus.advance(1_000)
 
@@ -164,7 +164,7 @@ describe('a role stopped at a threshold', () => {
 
   it('a role stopped at its threshold with a live tab heartbeat opens no Q3', () => {
     const bus = roleBus()
-    recordWindowHeartbeat(bus.db, bus.at(), 'tab-1', { mode: 'tab' })
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     bus.advance(60_000)
     bus.stopMiko()
 
@@ -179,7 +179,7 @@ describe('a role stopped at a threshold', () => {
     const bus = roleBus()
     claimLoop(bus.db, 4242, new Date(bus.at()))
     recordLoopEnded(bus.db, 4242, new Date(bus.at()))
-    recordWindowHeartbeat(bus.db, bus.at(), 'tab-1', { mode: 'tab' })
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     bus.advance(SILENT_MS + 1)
     bus.stopMiko()
 
@@ -193,7 +193,7 @@ describe('a role stopped at a threshold', () => {
     const bus = roleBus()
     bus.stopMiko()
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko' })
-    recordWindowHeartbeat(bus.db, bus.at(), 'tab-1', { mode: 'tab' })
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     bus.advance(1_000)
     expect(role.returnEndedRole(bus.db, bus.at(), 'worker:miko:7', 'miko', 'close')).toMatchObject({ role: 'miko' })
     bus.advance(1_000)
@@ -204,7 +204,7 @@ describe('a role stopped at a threshold', () => {
 
   it('a live window holds back only the start question: a stopped Operator still goes to the owner', () => {
     const bus = roleBus()
-    recordWindowHeartbeat(bus.db, bus.at(), 'tab-1', { mode: 'tab' })
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     bus.stopMiko()
     role.observeRoleStop(bus.db, bus.at(), 'worker:operator:7', { role: 'operator', handoff: '/handoff/operator.md', status: 'CONTINUE', reason: 'spend', raised: false })
 

@@ -88,6 +88,7 @@ export interface RequestBusReads extends RoundReads, Pick<ShardReads, 'unendedWi
   openOwnerStopOf: (db: DatabaseSync, cardId: number | null) => OpenOwnerStop | undefined
   reviewInputOf: (prBody: string | null, cardBody: string | null) => ReviewedBodies | undefined
   cardTree: (env: NodeJS.ProcessEnv, busPath: string, card: string) => string
+  latestTurnIdOf: (db: DatabaseSync, cardId: number) => number | null
   failuresToStop: number
   windowActor: string
 }
@@ -191,7 +192,7 @@ export class RequestContext {
 
   openSessionOf(cardId: number): number | null {
     const turn = this.latestTurn(cardId, true)
-    return (turn?.type === CARD_STARTED || turn?.type === CARD_CONTINUED) && startStillOpen(this.db, cardId, turn.id) ? turn.id : null
+    return (turn?.type === CARD_STARTED || turn?.type === CARD_CONTINUED) && startStillOpen(this.port, this.db, cardId, turn.id) ? turn.id : null
   }
 
   routeOf(cardId: number, owner = false): string | null {
@@ -209,7 +210,7 @@ export class RequestContext {
     if (task !== null)
       return `card #${cardId} has a bus route: the ${task.queue} task ${task.task_key} is ${task.state}`
     const turn = this.latestTurn(cardId)
-    if (turn?.type === CARD_STARTED && startStillOpen(this.db, cardId, turn.id))
+    if (turn?.type === CARD_STARTED && startStillOpen(this.port, this.db, cardId, turn.id))
       return `card #${cardId} has a bus route: its session started at event ${turn.id} has not ended`
     return null
   }

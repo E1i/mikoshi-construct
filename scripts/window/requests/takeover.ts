@@ -58,7 +58,7 @@ export function takeover(context: RequestContext, request: number, payload: Requ
   const route = context.routeOf(cardId, owner)
   if (route !== null)
     return { done: false, why: route }
-  const ground = owner ? { named: `the owner's word, with no ${TAKEOVER_AFTER_MINUTES} minutes and no route to wait out` } : windowSessionEndGround(db, cardId) ?? ownerHoldGroundOn(context.holds(), cardId) ?? noRouteGround(context, cardId)
+  const ground = owner ? { named: `the owner's word, with no ${TAKEOVER_AFTER_MINUTES} minutes and no route to wait out` } : windowSessionEndGround(port, db, cardId) ?? ownerHoldGroundOn(context.holds(), cardId) ?? noRouteGround(context, cardId)
   if (typeof ground !== 'object')
     return { done: false, why: ground }
   const ts = context.now()

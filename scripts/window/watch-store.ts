@@ -1,8 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
-import { openDatabase } from '../core/sqlite.js'
-import { ARRAYS_TOO, objectOrEmpty } from '../core/stored.js'
+import { ARRAYS_TOO, objectOrEmpty } from '../core/stored-event.js'
 import { alive } from '../supervisor/bg.js'
 import { WatchRefusal } from './watch-refusal.js'
 
@@ -72,6 +71,8 @@ export interface LegacyCursor {
   text: string | undefined
 }
 
+export type OpenStore = (file: string) => DatabaseSync
+
 export interface Opened { kind: 'stored' | 'migrated' | 'initialized', cursor: WatchCursor }
 
 export function parseLegacyCursor(text: string): WatchCursor | undefined {
@@ -110,11 +111,11 @@ function firstCursor(legacy: LegacyCursor, ends: () => WatchCursor): Opened {
 export class OnceStore {
   private constructor(private readonly db: DatabaseSync, readonly file: string, readonly opened: Opened, readonly owner: LockOwner) {}
 
-  static open(file: string, legacy: LegacyCursor, ends: () => WatchCursor, owner: LockOwner = { pid: process.pid, parent: process.ppid }): OnceStore {
+  static open(openStore: OpenStore, file: string, legacy: LegacyCursor, ends: () => WatchCursor, owner: LockOwner = { pid: process.pid, parent: process.ppid }): OnceStore {
     const deadline = Date.now() + TAKEOVER_WAIT_MS
     for (let waitMs = 0; ; waitMs = TAKEOVER_STEP_MS) {
       try {
-        return OnceStore.lock(file, legacy, ends, owner, waitMs)
+        return OnceStore.lock(openStore, file, legacy, ends, owner, waitMs)
       }
       catch (error) {
         if (!(error instanceof ConsumerWaits && deadOwner(recordedOwner(file)) && Date.now() < deadline))
@@ -123,10 +124,10 @@ export class OnceStore {
     }
   }
 
-  private static lock(file: string, legacy: LegacyCursor, ends: () => WatchCursor, owner: LockOwner, waitMs: number): OnceStore {
+  private static lock(openStore: OpenStore, file: string, legacy: LegacyCursor, ends: () => WatchCursor, owner: LockOwner, waitMs: number): OnceStore {
     let db: DatabaseSync | undefined
     try {
-      db = openDatabase(file)
+      db = openStore(file)
       db.exec(`PRAGMA busy_timeout = ${waitMs}`)
       db.exec('PRAGMA locking_mode = EXCLUSIVE')
       db.exec('BEGIN IMMEDIATE')

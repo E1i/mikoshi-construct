@@ -19,6 +19,7 @@ import { QUEUE_ACTOR } from '../../core/queue.js'
 import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-executor.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
 import { recordWorkerDown } from '../../supervisor/supervisor.js'
 import { ReleaseLoops } from '../../window/release-loop.js'
@@ -725,7 +726,7 @@ describe('pnpm miko:watch --once keeps its cursor in a SQLite file that one cons
   }
 
   function seed(file: string, cursor: { offset: number, busId: number }): void {
-    OnceStore.open(storeOf(file), { file: path.join(path.dirname(file), LEGACY_CURSOR), text: JSON.stringify(cursor) }, () => cursor).close()
+    OnceStore.open(WINDOW_SESSION_BUS.openStore, storeOf(file), { file: path.join(path.dirname(file), LEGACY_CURSOR), text: JSON.stringify(cursor) }, () => cursor).close()
   }
 
   async function runOnceToEnd(file: string, extra: string[] = []): Promise<{ code: number | null, stdout: string, stderr: string }> {
