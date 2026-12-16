@@ -19,7 +19,7 @@ import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
 import { cardWitnessesOf } from '../scripts/policy/policy.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
-import { busContract, busProjections, recordDecision } from '../scripts/supervisor/composition.js'
+import { busContract, busProjections, LAUNCH_BUS, recordDecision } from '../scripts/supervisor/composition.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
 import { downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
@@ -453,7 +453,7 @@ describe('construct intake --admit takes a card parked before the intake door', 
     const candidates = (): number[] => {
       const db = openBus(busOf(w))
       try {
-        return launchCandidates(db, () => false).map(candidate => candidate.cardId)
+        return launchCandidates(LAUNCH_BUS, db, () => false).map(candidate => candidate.cardId)
       }
       finally {
         db.close()

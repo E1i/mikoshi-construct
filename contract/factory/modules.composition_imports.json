@@ -19,6 +19,8 @@
     "scripts/owner/inbox.ts",
     "scripts/supervisor/heartbeat.ts",
     "scripts/cli/slot.ts",
+    "scripts/cli/board-root.ts",
+    "scripts/intake/intake.ts",
     "scripts/intake/witness-fields-backfill.ts",
     "scripts/window/handoff-check.ts",
     "scripts/window/card-measure.ts",

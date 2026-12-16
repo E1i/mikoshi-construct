@@ -17,10 +17,10 @@ import { queueTask, supersedeTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { busIntakePorts } from '../../intake/intake.js'
-import { chainLaneNumber, currentLane, DEFAULT_LANE_COUNT, laneCount, laneOverlapRecorder, layLanes, liveLanes, OWNER_MERGE, repositoryLanes, STALLED } from '../../nodes/launch/lane-assign.js'
+import { chainLaneNumber, DEFAULT_LANE_COUNT, laneCount, laneOverlapRecorder, layLanes, liveLanes, OWNER_MERGE, repositoryLanes, STALLED } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 
 const TS = '2026-10-22T10:00:00.000Z'
@@ -60,7 +60,7 @@ class Bench {
     const text = cardText(id, touches, depends)
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, this.lanes, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'worker:launch:s1', id)
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -85,16 +85,16 @@ class Bench {
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   launchable(): number[] {
-    return launchCandidates(this.db, () => false).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false).map(candidate => candidate.cardId)
   }
 
   overlapsCaught(): number[] {
     const caught: number[] = []
-    launchCandidates(this.db, () => false, Date.now, cardId => caught.push(cardId))
+    launchCandidates(LAUNCH_BUS, this.db, () => false, Date.now, cardId => caught.push(cardId))
     return caught
   }
 
@@ -108,7 +108,7 @@ class Bench {
   admitWithoutBody(id: number): this {
     appendEvent(this.db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `bodiless-${id}`, payload: { lane: null, depends: [] }, legacy: false })
     reduce(this.db, 'pending', busProjections())
-    layLanes(this.db, this.lanes, TS, 'policy')
+    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'policy')
     return this
   }
 
@@ -286,7 +286,7 @@ describe('a lane is a chain written by lane.assigned', () => {
     const bench = new Bench(3).admit(1, 'src/a.ts').start(1)
     appendEvent(bench.db, { ts: TS, type: CARD_DROPPED, actor: 'policy', cardId: 1, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:1`, payload: {}, legacy: false })
     appendEvent(bench.db, { ts: TS, type: CARD_STOPPED, actor: 'worker:launch:w1', cardId: 1, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:1`, payload: { reason: 'fault', detail: 'session-end' }, legacy: false })
-    expect(layLanes(bench.db, 3, TS, 'policy')).toBe(0)
+    expect(layLanes(LAUNCH_BUS, bench.db, 3, TS, 'policy')).toBe(0)
     expect(bench.count(LANE_ASSIGNED)).toBe(1)
     expect(bench.lane(1)).toBeNull()
     bench.admit(1, 'src/a.ts')
@@ -345,9 +345,9 @@ describe('a lane is a chain written by lane.assigned', () => {
     }
     reduce(bench.db, 'pending', busProjections())
     bench.drop(5)
-    expect(layLanes(bench.db, 2, TS, 'policy')).toBe(4)
-    expect(layLanes(bench.db, 2, TS, 'policy')).toBe(0)
-    const live = liveLanes(bench.db)
+    expect(layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')).toBe(4)
+    expect(layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')).toBe(0)
+    const live = liveLanes(LAUNCH_BUS, bench.db)
     expect(live.map(card => card.cardId)).toEqual([1, 2, 3, 4])
     expect(live.every(card => (chainLaneNumber(card.lane) ?? Infinity) <= 2)).toBe(true)
     expect(bench.lane(5)).toBeNull()
@@ -356,15 +356,15 @@ describe('a lane is a chain written by lane.assigned', () => {
   it('lowering N re-lays the cards whose lane is above it', () => {
     const bench = new Bench(3).admit(1, 'src/a.ts').admit(2, 'src/b.ts').admit(3, 'src/c.ts')
     expect(bench.lane(3)).toBe('lane-3')
-    expect(layLanes(bench.db, 2, TS, 'policy')).toBe(1)
-    expect(liveLanes(bench.db).every(card => (chainLaneNumber(card.lane) ?? Infinity) <= 2)).toBe(true)
-    expect(layLanes(bench.db, 2, TS, 'policy')).toBe(0)
+    expect(layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')).toBe(1)
+    expect(liveLanes(LAUNCH_BUS, bench.db).every(card => (chainLaneNumber(card.lane) ?? Infinity) <= 2)).toBe(true)
+    expect(layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')).toBe(0)
   })
 
   it('two chained cards above a lowered N land in one lane', () => {
     const bench = new Bench(3).admit(1, 'src/a.ts').admit(2, 'src/b.ts').admit(3, 'src/c.ts').admit(4, 'src/c.ts')
     expect([bench.lane(3), bench.lane(4)]).toEqual(['lane-3', 'lane-3'])
-    layLanes(bench.db, 2, TS, 'policy')
+    layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')
     expect(bench.lane(4)).toBe(bench.lane(3))
     expect(['lane-1', 'lane-2']).toContain(bench.lane(3))
   })
@@ -381,7 +381,7 @@ describe('a lane is a chain written by lane.assigned', () => {
       appendEvent(bench.db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `legacy-${id}`, payload: { lane: null, depends, text, textSha: textSha(text) }, legacy: false })
     }
     reduce(bench.db, 'pending', busProjections())
-    layLanes(bench.db, 3, TS, 'policy')
+    layLanes(LAUNCH_BUS, bench.db, 3, TS, 'policy')
     expect(bench.lane(3)).toBe(bench.lane(1))
     expect(bench.lane(2)).not.toBe(bench.lane(1))
   })
@@ -398,9 +398,9 @@ describe('a lane is a chain written by lane.assigned', () => {
   it('the safety net records one lane.overlap per generation', () => {
     const bench = new Bench(3).admit(1, 'src/a.ts').admit(2, 'src/b.ts').amendAround(2, 'src/a.ts')
     reduce(bench.db, 'pending', busProjections())
-    const record = laneOverlapRecorder(bench.db, TS, 'policy')
-    launchCandidates(bench.db, () => false, Date.now, record)
-    launchCandidates(bench.db, () => false, Date.now, record)
+    const record = laneOverlapRecorder(LAUNCH_BUS, bench.db, TS, 'policy')
+    launchCandidates(LAUNCH_BUS, bench.db, () => false, Date.now, record)
+    launchCandidates(LAUNCH_BUS, bench.db, () => false, Date.now, record)
     expect(bench.count(LANE_OVERLAP)).toBe(1)
     expect(JSON.parse((bench.db.prepare(`SELECT payload FROM events WHERE type = '${LANE_OVERLAP}'`).get() as { payload: string }).payload)).toMatchObject({ lane: 'lane-2' })
   })
@@ -663,7 +663,7 @@ describe('a shared-append file chains no two cards in any lane decision', () => 
     const bench = new Bench(2).admit(1, SHARED).admit(2, 'src/b.ts').start(1).start(2).admit(3, SHARED).admit(4, 'src/d.ts').admit(5, SHARED)
     expect([bench.lane(3), bench.lane(4), bench.lane(5)]).toEqual(['lane-1', 'lane-2', 'lane-1'])
     bench.drop(4).deniedMerge(1, NO_COUNT_LINE).deniedMerge(2, NO_COUNT_LINE)
-    layLanes(bench.db, 2, TS, 'policy')
+    layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')
     expect([bench.lane(3), bench.lane(5)]).toEqual(['lane-2', 'lane-1'])
   })
 
@@ -680,7 +680,7 @@ describe('a shared-append file chains no two cards in any lane decision', () => 
     const bench = new Bench(2).admit(1, 'src/a.ts').admit(2, 'src/b.ts').start(1).start(2).admit(3, SHARED).admit(4, 'src/d.ts').admit(5, SHARED)
     expect([bench.lane(3), bench.lane(4), bench.lane(5)]).toEqual(['lane-1', 'lane-2', 'lane-1'])
     bench.drop(2).drop(4)
-    layLanes(bench.db, 2, TS, 'policy')
+    layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')
     expect([bench.lane(3), bench.lane(5)]).toEqual(['lane-2', 'lane-1'])
   })
 
@@ -696,7 +696,7 @@ describe('a shared-append file chains no two cards in any lane decision', () => 
     const bench = new Bench(2).admit(1, SHARED).admit(2, 'src/b.ts').start(1).start(2).admit(3, SHARED).admit(4, 'src/d.ts')
     expect([bench.lane(3), bench.lane(4)]).toEqual(['lane-1', 'lane-2'])
     bench.drop(2).drop(4)
-    layLanes(bench.db, 2, TS, 'policy')
+    layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')
     expect(bench.lane(3)).toBe('lane-2')
   })
 })

@@ -16,7 +16,7 @@ import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { gitDepthSources } from '../../nodes/review/depth-sources.js'
-import { busContract, busPortAt, busProjections, cardBodiesAt, windowRequestBus } from '../../supervisor/composition.js'
+import { busContract, busPortAt, busProjections, cardBodiesAt, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
 
@@ -124,7 +124,7 @@ function unreadable(file: string): void {
 function tasksDump(bus: string): string {
   const db = openBus(bus)
   try {
-    for (const task of launchTasks(db))
+    for (const task of launchTasks(LAUNCH_BUS, db))
       windowRequestBus().queueTask(db, MOVED_AT.toISOString(), { ...task, queue: 'launch' })
     reduce(db, 'pending', busProjections())
     return JSON.stringify(db.prepare('SELECT * FROM tasks ORDER BY task_key').all())

@@ -12,7 +12,7 @@ import { FAILURES_TO_STOP } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { mergeBench } from './merge-bench.js'
 
@@ -70,7 +70,7 @@ const sessionStarter: CardStarter = {
 
 function launchedUnder(made: MergeBench, actor: string): Lease {
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'launch', actor)!
-  const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter: sessionStarter, clock: made.clock.now, disk: roomy, isolation: sandboxed })
+  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, starter: sessionStarter, clock: made.clock.now, disk: roomy, isolation: sandboxed })
   const outcome = executor.launch(lease)
   expect(outcome.kind === 'denied' ? outcome.denial : outcome.kind).toBe('started')
   reduce(made.db, 'pending', busProjections())

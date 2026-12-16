@@ -14,9 +14,9 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, LAN
 import { OWNER } from '../../core/inbox.js'
 import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
-import { assignMovedLane, chooseLane, currentLane, IDLE_SLOT, layLanes } from '../../nodes/launch/lane-assign.js'
+import { assignMovedLane, chooseLane, IDLE_SLOT, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 
 const FIRST_TICK = '2026-12-02T19:05:00.000Z'
 const NEXT_TICK = '2026-12-02T19:06:00.000Z'
@@ -72,7 +72,7 @@ class Factory {
 
   move(id: number, lane: string): this {
     busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: FIRST_TICK, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { lane } })
-    assignMovedLane(this.db, id, lane, LANES, FIRST_TICK, LAUNCH_ACTOR)
+    assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, FIRST_TICK, LAUNCH_ACTOR)
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -84,13 +84,13 @@ class Factory {
   }
 
   lay(ts: string, free: number, amended: number | null = null): this {
-    layLanes(this.db, LANES, ts, LAUNCH_ACTOR, amended, [], () => free)
+    layLanes(LAUNCH_BUS, this.db, LANES, ts, LAUNCH_ACTOR, amended, [], () => free)
     reduce(this.db, 'pending', busProjections())
     return this
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   after(id: number): unknown {
@@ -102,7 +102,7 @@ class Factory {
   }
 
   launchable(): number[] {
-    return launchCandidates(this.db, () => false, () => Date.parse(NEXT_TICK), undefined, [], () => LANES, machine(FREE_SLOTS)).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(NEXT_TICK), undefined, [], () => LANES, machine(FREE_SLOTS)).map(candidate => candidate.cardId)
   }
 
   idleAlarms(): (number | null)[] {

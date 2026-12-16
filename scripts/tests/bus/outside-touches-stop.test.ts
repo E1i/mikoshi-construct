@@ -19,8 +19,8 @@ import { reduce } from '../../core/reducer.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { busProjections, cardTransitions, nodeSupply } from '../../supervisor/composition.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
@@ -239,7 +239,7 @@ class SlotBench {
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => Date.parse(SLOT_TS), () => {}, [], () => 3, ONE_FREE_SLOT).map(candidate => candidate.cardId)
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => Date.parse(SLOT_TS), () => {}, [], () => 3, ONE_FREE_SLOT).map(candidate => candidate.cardId)
   }
 
   private reduced(): this {

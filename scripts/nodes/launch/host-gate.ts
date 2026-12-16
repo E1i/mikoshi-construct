@@ -2,8 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { MachineSessions } from '../../core/machine-sessions.js'
 import type { HostThermal } from '../../ports/host-thermal.js'
 import type { MachineReader } from './launch-candidates.js'
-import type { CardStarter } from './launch-executor.js'
-import { appendEvent } from '../../core/db.js'
+import type { CardStarter, LaunchReads } from './launch-executor.js'
 import { BOARD_ALARM } from '../../core/events.js'
 import { MACHINE_POLL_MS, machineHoldLine } from '../../core/machine-sessions.js'
 import { HOST_DEGRADED, HOST_FAILURES, hostAlarmKey, hostDegradedLine, hostFaultInText, HostFaultPersists } from '../../ports/host-fault.js'
@@ -36,7 +35,7 @@ export function hostFaultAware(starter: CardStarter): CardStarter {
 export class HostGate {
   private readonly thermal: HostThermal
 
-  constructor(private readonly db: DatabaseSync, private readonly machine: MachineSessions, private readonly actor: string, private readonly ts: () => string, unsampled: HostThermal = UNREAD_THERMAL) {
+  constructor(private readonly bus: Pick<LaunchReads, 'appendEvent'>, private readonly db: DatabaseSync, private readonly machine: MachineSessions, private readonly actor: string, private readonly ts: () => string, unsampled: HostThermal = UNREAD_THERMAL) {
     this.thermal = sampledThermal(() => machine.vitals()?.vitals.thermal, unsampled)
   }
 
@@ -79,6 +78,6 @@ export class HostGate {
 
   private alarm(reason: string, cause: string, detail: string): void {
     const ts = this.ts()
-    appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${hostAlarmKey(reason, cause, ts)}`, payload: { reason, cause, detail }, legacy: false })
+    this.bus.appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${hostAlarmKey(reason, cause, ts)}`, payload: { reason, cause, detail }, legacy: false })
   }
 }

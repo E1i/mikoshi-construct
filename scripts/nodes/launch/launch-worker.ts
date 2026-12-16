@@ -1,42 +1,28 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusCardTransitions, BusLease } from '../../core/bus-contract.js'
 import type { SessionStop } from '../../core/card-hold.js'
-import type { BusEvent } from '../../core/db.js'
-import type { EventsQuery } from '../../core/events-query.js'
-import type { Lease, LeaseOrder } from '../../core/lease.js'
 import type { MachineClaimant, MachineSessions } from '../../core/machine-sessions.js'
-import type { DetectionMode, NodeDeclaration, NodeParts, WaitStep } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { TaskRow } from '../../core/tasks-query.js'
+import type { BusEvent } from '../../ports/bus-shapes.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { ProcessTable } from '../restart/chain-process.js'
 import type { BodyAmend } from './body-amend.js'
 import type { LaunchHost } from './host-gate.js'
 import type { Contour, LatestSessionStart, WindowQuestion } from './launch-candidates.js'
-import type { CardStarter, LaunchOutcome, StartedCard } from './launch-executor.js'
+import type { CardStarter, LaunchBus, LaunchEventsQuery, LaunchOutcome, LaunchTask, Lease, QueuedLaunch, StartedCard } from './launch-executor.js'
 import type { SessionContinuer } from './launch-starter.js'
 import type { NextCardDecision } from './overlap.js'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { parseParkingFile } from '../../../src/card/parking.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { admittedBodies, admittedBodyText, bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, HOLD_RECHECK_MS, sessionStopOf } from '../../core/card-hold.js'
-import { appendEvent, inTransaction, openOwnerWait } from '../../core/db.js'
-import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, MERGE_DONE, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_CLOSED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REDUCED, SESSION_STALLED, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED } from '../../core/events.js'
-import { generationOfKey } from '../../core/identifiers.js'
-import { failTask } from '../../core/lease.js'
 import { busNameOfDb, MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
-import { Node, prefixOf, UNDERSTOOD_NOW } from '../../core/node.js'
-import { MACHINE_OVERLOADED, machineOverloadedLine, timeoutUnderLoadOutside } from '../../core/observations.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
-import { COMPLETED, generationField, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, TASK_FOLDS } from '../../core/queue.js'
-import { storedByKey } from '../../core/stored.js'
-import { ofCard, ofQueue } from '../../core/tasks-query.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { clientTranscript } from '../../ports/client/claude/adapter.js'
 import { gitRefusalIn } from '../../ports/git.js'
@@ -50,14 +36,14 @@ import { launchStillRuns, snapshotProcesses } from '../restart/chain-process.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
 import { MAX_RESTARTS, reportedQuestions, reportedStopReason } from './continuation.js'
 import { HOST_FAULT_RETRY_MS, hostFaultAware, HostGate } from './host-gate.js'
-import { currentLane, laneOverlapRecorder, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
+import { laneOverlapRecorder, LAUNCH_LOG_PREFIX, layLanes, repositoryLanes, startOrder, withoutDerived } from './lane-assign.js'
 import { cardLives, commandRanSince, heldSessionStop, heldStopLine, holdReason, holdsOfTheLaunch, latestSessionStarts, launchLeaseOrder, launchTasks, reportedWindowQuestions, startableCards, startHold, stopsWithCode, waitHeldAtTheExit } from './launch-candidates.js'
-import { cardEventReader, continuedAndRecorded, LaunchExecutor } from './launch-executor.js'
+import { cardEventReader, continuedAndRecorded, LaunchExecutor, launchLeaseOf } from './launch-executor.js'
 import { nextCardDecision } from './overlap.js'
 import { REPORT_MISSING, USAGE_LIMIT, usageLimitDetail, usageLimitResetIn, usageLimitResetOf } from './report-collect.js'
 import { reportClosingOf } from './tree-pr.js'
 
-export { heldSessionStop, launchDirOf }
+export { heldSessionStop, LAUNCH_LOG_PREFIX, launchDirOf }
 export const LAUNCH_LIMIT_MINUTES = 600
 const LAUNCH_LIMIT_MS = LAUNCH_LIMIT_MINUTES * 60_000
 export const HEARTBEAT_SILENCE_MINUTES = 20
@@ -78,24 +64,32 @@ function recordedPidLivesIn(pid: number, pidAlive: PidAlive): boolean {
   return Number.isInteger(pid) && pid > 0 && pidAlive(pid)
 }
 
-function ownerMovedSince(db: DatabaseSync, cardId: number, move: 'stop' | 'launch', since?: number): boolean {
-  return commandRanSince(db, cardId, ownerMoveCommand(move, cardId), since)
+function ownerMovedSince(bus: LaunchBus, db: DatabaseSync, cardId: number, move: 'stop' | 'launch', since?: number): boolean {
+  return commandRanSince(bus, db, cardId, ownerMoveCommand(move, cardId), since)
 }
 
 const LEGACY_PATH = 'path'
 export const LAUNCH_ON = [CARD_ADMITTED, CARD_STARTED, CARD_CLOSED, CARD_STOPPED, PR_CLOSED, PR_OBSERVED, PR_OPENED, LEGACY_MERGE, LEGACY_PATH, TASK_ENQUEUED, TASK_REQUEUED, TASK_COMPLETED, TASK_FAILED, TASK_SUPERSEDED, TASK_RELEASED, TASK_EXPIRED, MERGE_DONE, GHOST_ROW, REDUCED] as const
-export const LAUNCH_NODE: NodeDeclaration = { kind: 'launch', on: LAUNCH_ON, understands: UNDERSTOOD_NOW }
+
+export interface WaitStep {
+  kind: 'waiting'
+  taskKey: string
+  reason: string
+  until: string
+}
+
 export type LaunchStep = LaunchOutcome | WaitStep
 export const BODY_NOT_FOLDED = 'body_not_folded'
 
-export interface LaunchNodeParts extends Pick<NodeParts, 'silentMs'> {
+export interface LaunchNodeParts {
+  silentMs: number
   db: DatabaseSync
   starter: CardStarter
   ladder?: CardStarter
   clock: () => Date
   disk?: DiskReader
   session: string
-  mode: DetectionMode
+  mode: 'shadow' | 'live'
   env: NodeJS.ProcessEnv
   processes?: ProcessTable
   pidAlive?: PidAlive
@@ -127,48 +121,48 @@ const SESSION_STARTS = [CARD_STARTED, CARD_CONTINUED]
 const SESSION_CLOSES = [CARD_STOPPED, CARD_SESSION_ENDED]
 const NOT_OUT_OF_RUNNING = new Set<string>([RUNNING_CARD, MERGED_CARD, CLOSED_CARD])
 
-function anyEvent(db: DatabaseSync, query: EventsQuery): boolean {
-  return events(db, { ...query, limit: 1 }).length > 0
+function anyEvent(bus: LaunchBus, db: DatabaseSync, query: LaunchEventsQuery): boolean {
+  return bus.events(db, { ...query, limit: 1 }).length > 0
 }
 
-const runningStarts = (db: DatabaseSync): RunningStart[] => latestSessionStarts(db, state => state === RUNNING_CARD)
-const outOfRunningStarts = (db: DatabaseSync): RunningStart[] => latestSessionStarts(db, (state, start) => !NOT_OUT_OF_RUNNING.has(state) && !anyEvent(db, { card: start.card_id!, since: start.id, types: SESSION_CLOSES }))
+const runningStarts = (bus: LaunchBus, db: DatabaseSync): RunningStart[] => latestSessionStarts(bus, db, state => state === RUNNING_CARD)
+const outOfRunningStarts = (bus: LaunchBus, db: DatabaseSync): RunningStart[] => latestSessionStarts(bus, db, (state, start) => !NOT_OUT_OF_RUNNING.has(state) && !anyEvent(bus, db, { card: start.card_id!, since: start.id, types: SESSION_CLOSES }))
 
 export const LAUNCH_START_MINUTES = 10
 const LAUNCH_START_MS = LAUNCH_START_MINUTES * 60_000
 export const LAUNCH_UNSTARTED = 'launch_unstarted'
 
-type UnstartedLease = Pick<TaskRow, 'task_key' | 'card_id' | 'lease_gen'> & { leased_at: string }
+type UnstartedLease = Pick<LaunchTask, 'task_key' | 'card_id' | 'lease_gen'> & { leased_at: string }
 
-function unstartedLaunchLeases(db: DatabaseSync): UnstartedLease[] {
-  return ofQueue(db, 'launch').filter(task => task.state === LEASED).sort((a, b) => a.id - b.id).flatMap((task) => {
-    const leased = events(db, { keys: [`${TASK_LEASED}:${task.task_key}:${task.lease_gen}`], legacy: EITHER_JOURNAL })[0]
-    return leased === undefined || anyEvent(db, { card: task.card_id, since: leased.id, types: SESSION_STARTS }) ? [] : [{ task_key: task.task_key, card_id: task.card_id, lease_gen: task.lease_gen, leased_at: leased.ts }]
+function unstartedLaunchLeases(bus: LaunchBus, db: DatabaseSync): UnstartedLease[] {
+  return bus.tasksOfQueue(db, 'launch').filter(task => task.state === bus.LEASED).sort((a, b) => a.id - b.id).flatMap((task) => {
+    const leased = bus.events(db, { keys: [`${TASK_LEASED}:${task.task_key}:${task.lease_gen}`], legacy: bus.EITHER_JOURNAL })[0]
+    return leased === undefined || anyEvent(bus, db, { card: task.card_id, since: leased.id, types: SESSION_STARTS }) ? [] : [{ task_key: task.task_key, card_id: task.card_id, lease_gen: task.lease_gen, leased_at: leased.ts }]
   })
 }
 
-type LaunchTaskRow = Pick<TaskRow, 'task_key' | 'state' | 'event_id'>
+type LaunchTaskRow = Pick<LaunchTask, 'task_key' | 'state' | 'event_id'>
 
-function launchTaskOfCard(db: DatabaseSync, cardId: number): LaunchTaskRow | undefined {
-  return ofCard(db, cardId, { queue: 'launch' }).sort((a, b) => b.id - a.id)[0]
+function launchTaskOfCard(bus: LaunchBus, db: DatabaseSync, cardId: number): LaunchTaskRow | undefined {
+  return bus.tasksOfCard(db, cardId, { queue: 'launch' }).sort((a, b) => b.id - a.id)[0]
 }
 
-function stoppedSince(db: DatabaseSync, start: RunningStart): boolean {
-  return anyEvent(db, { card: start.card_id, since: start.id, types: [CARD_STOPPED] })
+function stoppedSince(bus: LaunchBus, db: DatabaseSync, start: RunningStart): boolean {
+  return anyEvent(bus, db, { card: start.card_id, since: start.id, types: [CARD_STOPPED] })
 }
 
 export const SESSION_DEATH_CAP = 3
 const SESSION_DEATH_KEY = `${CARD_STOPPED}:session-end:`
 const USAGE_LIMIT_WAIT_PREFIX = `${CARD_WAITING}:${USAGE_LIMIT}:`
 
-function continuationsOf(db: DatabaseSync, cardId: number): number {
-  const lastStart = latest(db, { card: cardId, types: [CARD_STARTED] })?.id ?? 0
-  const waits = new Set(events(db, { card: cardId, types: [CARD_WAITING], legacy: EITHER_JOURNAL }).map(wait => wait.dedupe_key))
-  return events(db, { card: cardId, types: [CARD_CONTINUED], since: lastStart }).filter(continued => !waits.has(`${USAGE_LIMIT_WAIT_PREFIX}${continued.dedupe_key.slice(CARD_CONTINUED.length + 1)}`)).length
+function continuationsOf(bus: LaunchBus, db: DatabaseSync, cardId: number): number {
+  const lastStart = bus.latest(db, { card: cardId, types: [CARD_STARTED] })?.id ?? 0
+  const waits = new Set(bus.events(db, { card: cardId, types: [CARD_WAITING], legacy: bus.EITHER_JOURNAL }).map(wait => wait.dedupe_key))
+  return bus.events(db, { card: cardId, types: [CARD_CONTINUED], since: lastStart }).filter(continued => !waits.has(`${USAGE_LIMIT_WAIT_PREFIX}${continued.dedupe_key.slice(CARD_CONTINUED.length + 1)}`)).length
 }
 
-function pullRequestSince(db: DatabaseSync, start: RunningStart): boolean {
-  return anyEvent(db, { card: start.card_id, since: start.id, types: [PR_OPENED, PR_OBSERVED], legacy: EITHER_JOURNAL })
+function pullRequestSince(bus: LaunchBus, db: DatabaseSync, start: RunningStart): boolean {
+  return anyEvent(bus, db, { card: start.card_id, since: start.id, types: [PR_OPENED, PR_OBSERVED], legacy: bus.EITHER_JOURNAL })
 }
 export const PULSE_MINUTES = 5
 const PULSE_MS = PULSE_MINUTES * 60_000
@@ -220,7 +214,15 @@ function startedCardOf(payload: string): StartedCard | null {
   }
 }
 
-export class LaunchNode extends Node<LaunchStep> {
+export interface LaunchNodeSelf {
+  actor: string
+  cards: () => BusCardTransitions
+  waitOn: (lease: Lease, reason: string, until: string) => WaitStep
+}
+
+export class LaunchDuty {
+  private readonly db: DatabaseSync
+  private readonly actor: string
   private readonly executor: LaunchExecutor
   private readonly starters: Partial<Record<Contour, CardStarter>>
   private readonly processes: ProcessTable
@@ -230,17 +232,21 @@ export class LaunchNode extends Node<LaunchStep> {
   private readonly usageLimitedUntil: (card: StartedCard) => string | null
   private readonly host: HostGate
 
-  constructor(private readonly launchParts: LaunchNodeParts) {
-    super('launch', { db: launchParts.db, clock: launchParts.clock, session: launchParts.session, mode: launchParts.mode, env: launchParts.env, silentMs: launchParts.silentMs })
-    this.executor = new LaunchExecutor({ ...launchParts, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: this.suppliedCards })
+  constructor(private readonly bus: LaunchBus, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchNodeParts) {
+    this.db = launchParts.db
+    this.actor = self.actor
+    this.executor = new LaunchExecutor({ ...launchParts, bus, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: { appendedOnCard: (db, event) => self.cards().appendedOnCard(db, event) } })
     this.starters = { cheap: launchParts.starter, ladder: launchParts.ladder }
     this.processes = launchParts.processes ?? snapshotProcesses(machineProcesses())
     this.pidAlive = launchParts.pidAlive ?? (launchParts.processes === undefined ? isAlive : () => true)
     this.lanes = launchParts.lanes ?? repositoryLanes(process.cwd())
     this.machine = launchParts.machine ?? machineSessions(isAlive)
-    this.host = new HostGate(this.db, this.machine, this.actor, () => this.ts(), launchParts.thermal)
+    this.host = new HostGate(bus, this.db, this.machine, this.actor, () => this.ts(), launchParts.thermal)
     this.usageLimitedUntil = launchParts.usageLimitedUntil ?? (card => usageLimitResetOf(clientTranscript(launchParts.env, card.worktree, card.session)))
-    this.declare(LAUNCH_NODE)
+  }
+
+  private ts(): string {
+    return this.launchParts.clock().toISOString()
   }
 
   private machineClaimant(cardId: number): MachineClaimant {
@@ -249,12 +255,12 @@ export class LaunchNode extends Node<LaunchStep> {
 
   stopOverdue(): number[] {
     const stopped: number[] = []
-    if (this.parts.mode !== 'live')
+    if (this.launchParts.mode !== 'live')
       return stopped
     if (this.host.held() !== null)
       return stopped
     this.expireUnstartedLeases()
-    for (const start of runningStarts(this.db)) {
+    for (const start of runningStarts(this.bus, this.db)) {
       const card = startedCardOf(start.payload)
       if (card === null)
         continue
@@ -264,7 +270,7 @@ export class LaunchNode extends Node<LaunchStep> {
         continue
       }
       if (this.endedWithoutPullRequest(start, card)) {
-        if (!stoppedSince(this.db, start) && this.stopEnded(start, card))
+        if (!stoppedSince(this.bus, this.db, start) && this.stopEnded(start, card))
           stopped.push(start.card_id)
         continue
       }
@@ -272,8 +278,8 @@ export class LaunchNode extends Node<LaunchStep> {
         continue
       this.waitOnAmend(start, card)
       this.pulse(start, card)
-      const now = this.parts.clock().getTime()
-      if (ownerMovedSince(this.db, start.card_id, 'stop', start.id)) {
+      const now = this.launchParts.clock().getTime()
+      if (ownerMovedSince(this.bus, this.db, start.card_id, 'stop', start.id)) {
         if (this.stopLive(start, card, OWNER_STOP_CAUSE, `the owner stopped card #${start.card_id} session ${card.session} (pid ${card.pid})`))
           stopped.push(start.card_id)
         continue
@@ -281,22 +287,22 @@ export class LaunchNode extends Node<LaunchStep> {
       if (now - Date.parse(start.ts) >= LAUNCH_LIMIT_MS)
         this.alarmStall(start, card, { cause: TIME_LIMIT_CAUSE, since: start.ts, why: `card #${start.card_id} session ${card.session} ran past ${LAUNCH_LIMIT_MINUTES} minutes since ${start.ts}` })
       const sign = this.lastSignOf(start)
-      if (card.step !== SESSIONLESS_LADDER_STEP && now - Date.parse(sign) >= HEARTBEAT_SILENCE_MS && !pullRequestSince(this.db, start))
+      if (card.step !== SESSIONLESS_LADDER_STEP && now - Date.parse(sign) >= HEARTBEAT_SILENCE_MS && !pullRequestSince(this.bus, this.db, start))
         this.alarmStall(start, card, { cause: NO_HEARTBEAT_CAUSE, since: sign, why: `card #${start.card_id} session ${card.session} has no pull request and no heartbeat for ${HEARTBEAT_SILENCE_MINUTES} minutes since ${sign}` })
     }
-    for (const start of outOfRunningStarts(this.db)) {
+    for (const start of outOfRunningStarts(this.bus, this.db)) {
       const card = startedCardOf(start.payload)
-      if (card !== null && (start.state === DROPPED_CARD || ownerMovedSince(this.db, start.card_id, 'stop', start.id)) && this.endOutOfRunning(start, card))
+      if (card !== null && (start.state === DROPPED_CARD || ownerMovedSince(this.bus, this.db, start.card_id, 'stop', start.id)) && this.endOutOfRunning(start, card))
         stopped.push(start.card_id)
     }
     return stopped
   }
 
   expireUnstartedLeases(): string[] {
-    const now = this.parts.clock().getTime()
-    const lapsed = unstartedLaunchLeases(this.db).filter(row => now - Date.parse(row.leased_at) >= LAUNCH_START_MS)
+    const now = this.launchParts.clock().getTime()
+    const lapsed = unstartedLaunchLeases(this.bus, this.db).filter(row => now - Date.parse(row.leased_at) >= LAUNCH_START_MS)
     for (const row of lapsed)
-      failTask(this.db, this.supply.cards, this.ts(), { taskKey: row.task_key, queue: 'launch', cardId: row.card_id, pr: null, head: null, leaseGen: row.lease_gen, actor: this.actor }, { reason: LAUNCH_UNSTARTED, withdraw: false }, this.launchParts.silentMs)
+      this.bus.failTask(this.db, this.self.cards(), this.ts(), { taskKey: row.task_key, queue: 'launch', cardId: row.card_id, pr: null, head: null, leaseGen: row.lease_gen, actor: this.actor }, { reason: LAUNCH_UNSTARTED, withdraw: false }, this.launchParts.silentMs)
     return lapsed.map(row => row.task_key)
   }
 
@@ -308,16 +314,16 @@ export class LaunchNode extends Node<LaunchStep> {
       return false
     this.launchParts.collected?.(card, { cardId: start.card_id, ts: start.ts })
     const [moved, at, gone] = start.state === DROPPED_CARD ? ['is dropped', 'the drop', 'ended on its own'] : [`was stopped by the owner while ${start.state}`, 'the owner stop', 'had no process left, so the bus records its end']
-    return appendEvent(this.db, { ts: this.ts(), type: CARD_SESSION_ENDED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: live, detail: `card #${start.card_id} ${moved}; its session ${card.session} ${live ? `was stopped at ${at}` : gone}` }, legacy: false })
+    return this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_SESSION_ENDED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: live, detail: `card #${start.card_id} ${moved}; its session ${card.session} ${live ? `was stopped at ${at}` : gone}` }, legacy: false })
   }
 
   private pulse(start: RunningStart, card: StartedCard): void {
-    const last = latest(this.db, { card: start.card_id, since: start.id, types: [CARD_PULSE] })
-    const now = this.parts.clock().getTime()
+    const last = this.bus.latest(this.db, { card: start.card_id, since: start.id, types: [CARD_PULSE] })
+    const now = this.launchParts.clock().getTime()
     if (now - Date.parse(last?.ts ?? start.ts) < PULSE_MS)
       return
     const ts = this.ts()
-    appendEvent(this.db, { ts, type: CARD_PULSE, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_PULSE}:${start.dedupe_key}:${ts}`, payload: { session: card.session, pgid: card.pgid, since: start.ts }, legacy: false })
+    this.bus.appendEvent(this.db, { ts, type: CARD_PULSE, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_PULSE}:${start.dedupe_key}:${ts}`, payload: { session: card.session, pgid: card.pgid, since: start.ts }, legacy: false })
   }
 
   private lastSignOf(start: RunningStart): string {
@@ -333,12 +339,12 @@ export class LaunchNode extends Node<LaunchStep> {
 
   private alarmStall(start: RunningStart, card: StartedCard, stall: Stall): void {
     const ts = this.ts()
-    const task = launchTaskOfCard(this.db, start.card_id)
+    const task = launchTaskOfCard(this.bus, this.db, start.card_id)
     const mark = `${stall.cause}:${start.dedupe_key}:${stall.since}`
     const detail = `${stall.cause}: ${stall.why}; ${runsOnUntilTheOwnerStops(start.card_id)}`
-    inTransaction(this.db, () => {
-      appendEvent(this.db, { ts, type: SESSION_STALLED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${SESSION_STALLED}:${mark}`, payload: { task_key: task?.task_key ?? null, queue: 'launch', session: card.session, life: 'live', since: stall.since, reason: detail }, legacy: false })
-      appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${mark}`, payload: { task_key: task?.task_key ?? null, reason: stall.cause, detail }, legacy: false })
+    this.bus.inTransaction(this.db, () => {
+      this.bus.appendEvent(this.db, { ts, type: SESSION_STALLED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${SESSION_STALLED}:${mark}`, payload: { task_key: task?.task_key ?? null, queue: 'launch', session: card.session, life: 'live', since: stall.since, reason: detail }, legacy: false })
+      this.bus.appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${mark}`, payload: { task_key: task?.task_key ?? null, reason: stall.cause, detail }, legacy: false })
     })
   }
 
@@ -355,9 +361,9 @@ export class LaunchNode extends Node<LaunchStep> {
   private endedWithoutPullRequest(start: RunningStart, card: StartedCard): boolean {
     if (card.step === SESSIONLESS_LADDER_STEP || this.sessionProcess(card) !== 'gone')
       return false
-    return !anyEvent(this.db, { card: start.card_id, since: start.id, types: [GHOST_ROW], legacy: EITHER_JOURNAL })
-      && !pullRequestSince(this.db, start)
-      && !anyEvent(this.db, { card: start.card_id, since: start.id, types: [CARD_VERIFIED] })
+    return !anyEvent(this.bus, this.db, { card: start.card_id, since: start.id, types: [GHOST_ROW], legacy: this.bus.EITHER_JOURNAL })
+      && !pullRequestSince(this.bus, this.db, start)
+      && !anyEvent(this.bus, this.db, { card: start.card_id, since: start.id, types: [CARD_VERIFIED] })
   }
 
   private stopEnded(start: RunningStart, card: StartedCard): boolean {
@@ -401,7 +407,7 @@ export class LaunchNode extends Node<LaunchStep> {
   }
 
   private usageLimitWaitOf(start: RunningStart): string | null {
-    const row = events(this.db, { card: start.card_id, types: [CARD_WAITING], keys: [`${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`], legacy: EITHER_JOURNAL })[0]
+    const row = this.bus.events(this.db, { card: start.card_id, types: [CARD_WAITING], keys: [`${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`], legacy: this.bus.EITHER_JOURNAL })[0]
     if (row === undefined)
       return null
     const detail = row.data?.detail
@@ -410,26 +416,26 @@ export class LaunchNode extends Node<LaunchStep> {
 
   private waitForTheReset(start: RunningStart, card: StartedCard, reset: string): boolean {
     const detail = usageLimitDetail(start.card_id, card.session, reset)
-    appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`, payload: { reason: USAGE_LIMIT, code: USAGE_LIMIT, session: card.session, detail }, legacy: false })
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${USAGE_LIMIT_WAIT_PREFIX}${start.dedupe_key}`, payload: { reason: USAGE_LIMIT, code: USAGE_LIMIT, session: card.session, detail }, legacy: false })
     return false
   }
 
   private relaunchAfterTheReset(start: RunningStart, card: StartedCard, session: SessionStart, reset: string): boolean {
-    if (this.parts.clock().getTime() < Date.parse(reset))
+    if (this.launchParts.clock().getTime() < Date.parse(reset))
       return false
     const exited = `card #${start.card_id} session ${card.session} ended on the account's usage limit, which reset at ${reset}`
     const { continuer } = this.launchParts
     if (continuer === undefined)
       return this.stopContinuation(start, 'continuation-refused', `${exited}; no continuer is wired, so no session continues from it`)
     if (!(this.launchParts.handedOff?.(session) ?? false))
-      this.launchParts.buildHandoff?.(card, session, admittedBodyText(BUS_CONTRACT, this.db, start.card_id))
+      this.launchParts.buildHandoff?.(card, session, admittedBodyText(this.bus, this.db, start.card_id))
     return this.continueSession(start, card, continuer, exited)
   }
 
   private usageLimitResetPending(): string | null {
-    const detail = events(this.db, { types: [CARD_WAITING], newestFirst: true }).find(wait => wait.dedupe_key.startsWith(USAGE_LIMIT_WAIT_PREFIX))?.data?.detail
+    const detail = this.bus.events(this.db, { types: [CARD_WAITING], newestFirst: true }).find(wait => wait.dedupe_key.startsWith(USAGE_LIMIT_WAIT_PREFIX))?.data?.detail
     const reset = typeof detail === 'string' ? usageLimitResetIn(detail) : null
-    return reset !== null && this.parts.clock().getTime() < Date.parse(reset) ? reset : null
+    return reset !== null && this.launchParts.clock().getTime() < Date.parse(reset) ? reset : null
   }
 
   private continueAtContextLine(start: RunningStart, card: StartedCard, session: SessionStart, handedOff: boolean): boolean {
@@ -441,7 +447,7 @@ export class LaunchNode extends Node<LaunchStep> {
       return this.continueSession(start, card, continuer, exited)
     const reported = this.reportedStopReason(start)
     if (this.continuationsUsed(start) < MAX_RESTARTS)
-      this.launchParts.buildHandoff?.(card, session, admittedBodyText(BUS_CONTRACT, this.db, start.card_id))
+      this.launchParts.buildHandoff?.(card, session, admittedBodyText(this.bus, this.db, start.card_id))
     return this.continueSession(start, card, continuer, exited, reported)
   }
 
@@ -453,7 +459,7 @@ export class LaunchNode extends Node<LaunchStep> {
     if (continuer === undefined)
       return this.stopContinuation(start, 'eddies-stop', `${exited}; no continuer is wired, so no session continues from it`)
     if (!(this.launchParts.handedOff?.(session) ?? false) && this.continuationsUsed(start) < MAX_RESTARTS)
-      this.launchParts.buildHandoff?.(card, session, admittedBodyText(BUS_CONTRACT, this.db, start.card_id))
+      this.launchParts.buildHandoff?.(card, session, admittedBodyText(this.bus, this.db, start.card_id))
     return this.continueSession(start, card, continuer, exited)
   }
 
@@ -472,11 +478,11 @@ export class LaunchNode extends Node<LaunchStep> {
   }
 
   private continuationsUsed(start: RunningStart): number {
-    return continuationsOf(this.db, start.card_id)
+    return continuationsOf(this.bus, this.db, start.card_id)
   }
 
   private kindOf(cardId: number): string | null {
-    const text = admittedBodyText(BUS_CONTRACT, this.db, cardId)
+    const text = admittedBodyText(this.bus, this.db, cardId)
     const parsed = text === null ? null : parseParkingFile(`${cardId}.md`, text)
     return parsed?.kind === 'parked' ? parsed.parked.task.card.kind : null
   }
@@ -486,7 +492,7 @@ export class LaunchNode extends Node<LaunchStep> {
     if (closing === null)
       return false
     const detail = `card #${start.card_id} probe session ${card.session} ended with its report ${closing.report} and no pull request, which a probe does not open`
-    appendEvent(this.db, { ts: this.ts(), type: CARD_VERIFIED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_VERIFIED}:${start.card_id}:${start.dedupe_key}`, payload: { ...closing, session: card.session, detail }, legacy: false })
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_VERIFIED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_VERIFIED}:${start.card_id}:${start.dedupe_key}`, payload: { ...closing, session: card.session, detail }, legacy: false })
     return true
   }
 
@@ -494,10 +500,10 @@ export class LaunchNode extends Node<LaunchStep> {
     if (card.contour !== 'cheap' || this.launchParts.publish === undefined || !(this.launchParts.warned?.(card) ?? false))
       return false
     this.launchParts.publish(card, session)
-    if (!pullRequestSince(this.db, start))
-      return stoppedSince(this.db, start)
+    if (!pullRequestSince(this.bus, this.db, start))
+      return stoppedSince(this.bus, this.db, start)
     const detail = `eddies-warn: card #${start.card_id} session ${card.session} ended at the Eddies warning; the shift committed, pushed and opened its pull request from ${card.worktree} before the stop`
-    appendEvent(this.db, { ts: this.ts(), type: CARD_SESSION_ENDED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: false, detail }, legacy: false })
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_SESSION_ENDED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: false, detail }, legacy: false })
     return true
   }
 
@@ -505,17 +511,17 @@ export class LaunchNode extends Node<LaunchStep> {
     if (card.contour !== 'cheap' || this.launchParts.publish === undefined || (this.launchParts.warned?.(card) ?? false) || !(this.launchParts.committed?.(card) ?? false))
       return false
     this.launchParts.publish(card, session)
-    if (!pullRequestSince(this.db, start))
-      return stoppedSince(this.db, start) || `the bus ran tree-pr over the commit in ${card.worktree} and it opened no pull request`
+    if (!pullRequestSince(this.bus, this.db, start))
+      return stoppedSince(this.bus, this.db, start) || `the bus ran tree-pr over the commit in ${card.worktree} and it opened no pull request`
     const detail = `card #${start.card_id} session ${card.session} ended with no pull request and a commit in ${card.worktree}; the bus ran tree-pr and it opened the pull request`
-    appendEvent(this.db, { ts: this.ts(), type: CARD_SESSION_ENDED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: false, published: true, detail }, legacy: false })
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_SESSION_ENDED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: false, published: true, detail }, legacy: false })
     return true
   }
 
   private movedToCheap(start: RunningStart, card: StartedCard): boolean {
     if (card.contour !== 'ladder')
       return false
-    return latestAdmission(cardEventReader(this.db), start.card_id)?.contour === 'cheap'
+    return latestAdmission(cardEventReader(this.bus, this.db), start.card_id)?.contour === 'cheap'
   }
 
   private withdrawFromLadder(start: RunningStart, card: StartedCard): boolean {
@@ -524,13 +530,13 @@ export class LaunchNode extends Node<LaunchStep> {
     if (this.sessionProcess(card) !== 'gone')
       return false
     const detail = `${WITHDRAWN_TO_CHEAP}: card #${start.card_id} was moved to cheap; its ladder session ${card.session} at step ${card.step ?? '-'} is withdrawn and the card queues again on the cheap path`
-    return inTransaction(this.db, () => {
+    return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()
       const dedupe = `${WITHDRAWN_TO_CHEAP}:${start.dedupe_key}`
-      if (!appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${dedupe}`, payload: { reason: 'fault', code: WITHDRAWN_TO_CHEAP, detail }, legacy: false }))
+      if (!this.bus.appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${dedupe}`, payload: { reason: 'fault', code: WITHDRAWN_TO_CHEAP, detail }, legacy: false }))
         return false
-      const task = launchTaskOfCard(this.db, start.card_id)
-      if (task?.state === COMPLETED)
+      const task = launchTaskOfCard(this.bus, this.db, start.card_id)
+      if (task?.state === this.bus.COMPLETED)
         this.supersedeTheStoppedLaunch(ts, start.card_id, task)
       this.readmit(ts, start.card_id, dedupe)
       return true
@@ -539,12 +545,12 @@ export class LaunchNode extends Node<LaunchStep> {
 
   private waitForApproval(start: RunningStart, card: StartedCard): boolean {
     const detail = `card #${start.card_id} ladder step ${card.step ?? '-'} of session ${card.session} ended with a result and no ghost row; its next step waits for the approval of its brief`
-    appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${start.dedupe_key}`, payload: { reason: LADDER_APPROVAL, step: card.step ?? null, session: card.session, detail }, legacy: false })
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${start.dedupe_key}`, payload: { reason: LADDER_APPROVAL, step: card.step ?? null, session: card.session, detail }, legacy: false })
     return false
   }
 
   private amendSince(start: RunningStart): BodyAmend | null {
-    const bodies = admittedBodies(BUS_CONTRACT, this.db, start.card_id)
+    const bodies = admittedBodies(this.bus, this.db, start.card_id)
     const amended = bodies[0]
     const started = bodies.find(body => body.id < start.id)
     if (amended === undefined || started === undefined || amended.id <= start.id || started.sha === amended.sha || onlyThePriorityMoved({ started_text: started.text, amended_text: amended.text }))
@@ -558,20 +564,20 @@ export class LaunchNode extends Node<LaunchStep> {
       return
     const restart = card.contour === 'cheap' && this.launchParts.continuer !== undefined ? 'then it is restarted on the amended text' : 'and the amended text reaches the next session the card starts'
     const detail = `card #${start.card_id} was amended from body ${shortSha(amend.started)} to ${shortSha(amend.amended)} after session ${card.session} started on the first; the session runs to its end, ${restart}`
-    appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${AMENDED_AFTER_START}:${start.dedupe_key}:${amend.amended}`, payload: { reason: AMENDED_AFTER_START, session: card.session, started: amend.started, amended: amend.amended, detail }, legacy: false })
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${AMENDED_AFTER_START}:${start.dedupe_key}:${amend.amended}`, payload: { reason: AMENDED_AFTER_START, session: card.session, started: amend.started, amended: amend.amended, detail }, legacy: false })
   }
 
   private continueSession(start: RunningStart, card: StartedCard, continuer: SessionContinuer, exited: string, reported: string | null = this.reportedStopReason(start)): boolean {
-    if (waitHeldAtTheExit(this.db, this.ts(), this.actor, { cardId: start.card_id, startKey: start.dedupe_key, session: card.session, exited }) || bodyNotFoldedYet(BUS_CONTRACT, this.db, start.card_id) || this.usageLimitResetPending() !== null)
+    if (waitHeldAtTheExit(this.bus, this.db, this.ts(), this.actor, { cardId: start.card_id, startKey: start.dedupe_key, session: card.session, exited }) || bodyNotFoldedYet(this.bus, this.db, start.card_id) || this.usageLimitResetPending() !== null)
       return false
     const used = this.continuationsUsed(start)
     if (used >= MAX_RESTARTS)
       return this.stopContinuation(start, 'continuation-limit', `${exited}; ${used} of ${MAX_RESTARTS} continuations used (D-104), the card is not continued again`)
-    const lane = this.admittedLane(start.card_id) ?? currentLane(this.db, start.card_id)
+    const lane = this.admittedLane(start.card_id) ?? this.bus.currentLane(this.db, start.card_id)
     const claimant = this.machineClaimant(start.card_id)
     if (this.machine.claim(claimant).kind === 'refused')
       return false
-    const begun = continuedAndRecorded(this.db, this.actor, start.dedupe_key, continuer, { cardId: start.card_id, lane }, card)
+    const begun = continuedAndRecorded(this.bus, this.db, this.actor, start.dedupe_key, continuer, { cardId: start.card_id, lane }, card)
     if (begun.kind === 'refused') {
       this.machine.release(claimant)
       return this.stopContinuation(start, 'continuation-refused', `${exited}; the continuation was refused: ${begun.denial.detail}`)
@@ -580,13 +586,13 @@ export class LaunchNode extends Node<LaunchStep> {
     const next: StartedCard = { ...launched, contour: card.contour }
     this.machine.started(claimant, next)
     const payload = { ...next, continuation: used + 1, from: card.session, ...(reported === null ? {} : { stop_reason: reported }), ...storedInput(this.launchParts.prompts, input) }
-    if (!appendEvent(this.db, { ts: this.ts(), type: CARD_CONTINUED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_CONTINUED}:${start.dedupe_key}`, payload, legacy: false }))
+    if (!this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_CONTINUED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_CONTINUED}:${start.dedupe_key}`, payload, legacy: false }))
       this.starters[card.contour]?.stop(next)
     return false
   }
 
   private admittedLane(cardId: number): string | null {
-    const lane = latestAdmission(cardEventReader(this.db), cardId)?.lane
+    const lane = latestAdmission(cardEventReader(this.bus, this.db), cardId)?.lane
     return typeof lane === 'string' ? lane : null
   }
 
@@ -595,33 +601,32 @@ export class LaunchNode extends Node<LaunchStep> {
   }
 
   private faultStop(ts: string, start: RunningStart, dedupeKey: string, detail: string, code?: string, alarm = true): boolean {
-    const recorded = appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey, payload: { reason: 'fault', detail, ...(code === undefined ? {} : { code }) }, legacy: false })
-    const task = launchTaskOfCard(this.db, start.card_id)
+    const recorded = this.bus.appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey, payload: { reason: 'fault', detail, ...(code === undefined ? {} : { code }) }, legacy: false })
+    const task = launchTaskOfCard(this.bus, this.db, start.card_id)
     if (!recorded || task === undefined)
       return recorded
-    if (task.state === COMPLETED)
+    if (task.state === this.bus.COMPLETED)
       this.supersedeTheStoppedLaunch(ts, start.card_id, task)
     if (alarm)
-      appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${dedupeKey}`, payload: { task_key: task.task_key, reason: 'fault', detail }, legacy: false })
+      this.bus.appendEvent(this.db, { ts, type: BOARD_ALARM, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${dedupeKey}`, payload: { task_key: task.task_key, reason: 'fault', detail }, legacy: false })
     return recorded
   }
 
   private readmit(ts: string, cardId: number, admission: string): void {
-    const again = readmission(cardEventReader(this.db), ts, this.actor, cardId, admission)
+    const again = readmission(cardEventReader(this.bus, this.db), ts, this.actor, cardId, admission)
     if (again !== null)
-      appendEvent(this.db, again)
+      this.bus.appendEvent(this.db, again)
   }
 
   private supersedeTheStoppedLaunch(ts: string, cardId: number, task: LaunchTaskRow): void {
-    const generation = generationOfKey(task.task_key, { queue: 'launch', cardId })
-    const event: BusEvent = { ts, type: TASK_SUPERSEDED, actor: this.actor, cardId, pr: null, head: null, dedupeKey: `${TASK_SUPERSEDED}:${task.task_key}:after-${task.event_id}`, payload: { task_key: task.task_key, queue: 'launch', ...generationField(generation) }, legacy: false }
-    if (appendEvent(this.db, event))
-      TASK_FOLDS[TASK_SUPERSEDED]!(this.db, storedByKey(this.db, event.dedupeKey))
+    const generation = this.bus.generationOfKey(task.task_key, { queue: 'launch', cardId })
+    const event: BusEvent = { ts, type: TASK_SUPERSEDED, actor: this.actor, cardId, pr: null, head: null, dedupeKey: `${TASK_SUPERSEDED}:${task.task_key}:after-${task.event_id}`, payload: { task_key: task.task_key, queue: 'launch', ...(generation === undefined ? {} : { generation }) }, legacy: false }
+    this.bus.appendTask(this.db, event)
   }
 
   private stopWithoutPullRequest(start: RunningStart, card: StartedCard, session: SessionStart, refusal: string | null): boolean {
     const { questions, windowQuestions } = this.askedIn(session)
-    if (questions.length > 0 && questions.every(question => timeoutUnderLoadOutside(question, paths => pathsOutsideTheBody(this.db, start.card_id, paths.join('\n')))))
+    if (questions.length > 0 && questions.every(question => this.bus.timeoutUnderLoadOutside(question, paths => pathsOutsideTheBody(this.db, start.card_id, paths.join('\n')))))
       return this.retryUnderLoad(start, card, session, questions)
     const result = this.launchParts.endedWith?.(session) ?? /^result:(.*)$/m.exec(this.launchParts.reportOf?.(session) ?? '')?.[1]?.trim() ?? null
     if (result !== null && prepushTimedOutOverGreenWitnesses(result) && questions.every(aboutThePrepushTimeout) && this.prepushRelaunchesOf(start) < SESSION_DEATH_CAP)
@@ -630,19 +635,19 @@ export class LaunchNode extends Node<LaunchStep> {
       return this.launchParts.continuer !== undefined && this.continuationsUsed(start) < MAX_RESTARTS && lacksItsPackages(card.worktree) ? this.continueSession(start, card, this.launchParts.continuer, `card #${start.card_id} session ${card.session} asked a question from ${card.worktree}, whose lockfile names packages the tree lacks; the bus prepares the tree for the next session`) : this.stopOnQuestions(start, card, { questions, windowQuestions }, splitByRepository(card.worktree, pathsOutsideTheBody(this.db, start.card_id, questions.join('\n'))), refusal, reportedStopReason(this.launchParts.reportOf?.(session) ?? null))
     const ended = noPullRequestDetail(start.card_id, card.session, this.launchParts.endedWith?.(session) ?? null)
     const detail = refusal === null ? ended : `${ended}; ${refusal}`
-    return inTransaction(this.db, () => this.faultStop(this.ts(), start, `${LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, detail))
+    return this.bus.inTransaction(this.db, () => this.faultStop(this.ts(), start, `${this.bus.LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, detail))
   }
 
   private retryUnderLoad(start: RunningStart, card: StartedCard, session: SessionStart, questions: readonly string[]): boolean {
-    const detail = machineOverloadedLine(start.card_id, questions.join('; '))
-    appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${MACHINE_OVERLOADED}:${start.dedupe_key}`, payload: { reason: MACHINE_OVERLOADED, code: MACHINE_OVERLOADED, session: card.session, detail }, legacy: false })
+    const detail = this.bus.machineOverloadedLine(start.card_id, questions.join('; '))
+    this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_WAITING, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_WAITING}:${this.bus.MACHINE_OVERLOADED}:${start.dedupe_key}`, payload: { reason: this.bus.MACHINE_OVERLOADED, code: this.bus.MACHINE_OVERLOADED, session: card.session, detail }, legacy: false })
     if (card.contour === 'cheap' && this.launchParts.publish !== undefined) {
       this.launchParts.publish(card, session)
-      if (pullRequestSince(this.db, start)) {
-        appendEvent(this.db, { ts: this.ts(), type: CARD_SESSION_ENDED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: false, published: true, detail: `${detail}; the bus ran tree-pr and it opened the pull request` }, legacy: false })
+      if (pullRequestSince(this.bus, this.db, start)) {
+        this.bus.appendEvent(this.db, { ts: this.ts(), type: CARD_SESSION_ENDED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: card.session, pgid: card.pgid, stopped: false, published: true, detail: `${detail}; the bus ran tree-pr and it opened the pull request` }, legacy: false })
         return false
       }
-      if (stoppedSince(this.db, start))
+      if (stoppedSince(this.bus, this.db, start))
         return false
     }
     const { continuer } = this.launchParts
@@ -652,13 +657,13 @@ export class LaunchNode extends Node<LaunchStep> {
   }
 
   private prepushRelaunchesOf(start: RunningStart): number {
-    return stopsWithCode(this.db, start.card_id, PREPUSH_TIMEOUT)
+    return stopsWithCode(this.bus, this.db, start.card_id, PREPUSH_TIMEOUT)
   }
 
   private relaunchOnItsTree(start: RunningStart, card: StartedCard, result: string): boolean {
     const detail = `${PREPUSH_TIMEOUT}: card #${start.card_id} session ${card.session} ended with no pull request, its witnesses green and its prepush timed out (D-441(2)); its launch task is queued again on ${card.worktree} as it stands, relaunch ${this.prepushRelaunchesOf(start) + 1} of ${SESSION_DEATH_CAP}: ${result}`
     const admission = `${PREPUSH_TIMEOUT}:${start.dedupe_key}`
-    return inTransaction(this.db, () => {
+    return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()
       const stopped = this.faultStop(ts, start, `${CARD_STOPPED}:${admission}`, detail, PREPUSH_TIMEOUT, false)
       if (stopped)
@@ -670,9 +675,9 @@ export class LaunchNode extends Node<LaunchStep> {
   private openQuestionWaits(ts: string, start: RunningStart, card: StartedCard, { questions, windowQuestions }: { questions: readonly string[], windowQuestions: readonly WindowQuestion[] }): void {
     const asks = `card #${start.card_id} session ${card.session} asks`
     for (const question of questions.filter(each => !windowQuestions.some(asked => asked.question === each)))
-      openOwnerWait(this.db, ts, this.actor, { need: 'decision', text: `${asks}: ${question}`, command: cardDecisionCommand(start.card_id), card: start.card_id, lift: { on: ['decision', 'amend'] } })
+      this.bus.ownerWait(this.db, ts, this.actor, { need: 'decision', text: `${asks}: ${question}`, command: cardDecisionCommand(start.card_id), card: start.card_id, lift: { on: ['decision', 'amend'] } })
     for (const { question, decision } of windowQuestions)
-      openOwnerWait(this.db, ts, this.actor, { need: 'decision', text: `${asks} the window, under ${decision}: ${question}`, command: cardDecisionCommand(start.card_id), card: start.card_id, decision, lift: { on: ['decision', 'amend'] } })
+      this.bus.ownerWait(this.db, ts, this.actor, { need: 'decision', text: `${asks} the window, under ${decision}: ${question}`, command: cardDecisionCommand(start.card_id), card: start.card_id, decision, lift: { on: ['decision', 'amend'] } })
   }
 
   private stopOnQuestions(start: RunningStart, card: StartedCard, asked: { questions: readonly string[], windowQuestions: readonly WindowQuestion[] }, paths: AskedPaths, refusal: string | null, reported: string | null): boolean {
@@ -682,11 +687,11 @@ export class LaunchNode extends Node<LaunchStep> {
     const asks = widen.length === 0 ? `${ended} and asks: ${questions.join('; ')}` : `${ended} and asks to widen its touches to ${widen.join(', ')}: ${questions.join('; ')}`
     const named = dropped.length === 0 ? asks : `${asks}; ${NOT_A_REPOSITORY_PATH}: ${dropped.join(', ')}`
     const detail = refusal === null ? named : `${named}; ${refusal}`
-    return inTransaction(this.db, () => {
+    return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()
-      const recorded = appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, payload: { reason: QUESTION_AGENT, code: widen.length === 0 ? OPEN_QUESTION : OUTSIDE_TOUCHES, blocker: questions.join('; '), paths: [...widen], detail, widen: [...widen], ...(dropped.length === 0 ? {} : { dropped: [...dropped] }), ...(reported === null ? {} : { stop_reason: reported }), ...(windowQuestions.length === 0 ? {} : { window: [...windowQuestions] }) }, legacy: false })
-      const task = launchTaskOfCard(this.db, start.card_id)
-      if (recorded && task?.state === COMPLETED)
+      const recorded = this.bus.appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${this.bus.LAUNCH_STOP_WITH_NO_PULL_REQUEST}${start.dedupe_key}`, payload: { reason: QUESTION_AGENT, code: widen.length === 0 ? OPEN_QUESTION : OUTSIDE_TOUCHES, blocker: questions.join('; '), paths: [...widen], detail, widen: [...widen], ...(dropped.length === 0 ? {} : { dropped: [...dropped] }), ...(reported === null ? {} : { stop_reason: reported }), ...(windowQuestions.length === 0 ? {} : { window: [...windowQuestions] }) }, legacy: false })
+      const task = launchTaskOfCard(this.bus, this.db, start.card_id)
+      if (recorded && task?.state === this.bus.COMPLETED)
         this.supersedeTheStoppedLaunch(ts, start.card_id, task)
       if (recorded && widen.length === 0)
         this.openQuestionWaits(ts, start, card, asked)
@@ -696,18 +701,18 @@ export class LaunchNode extends Node<LaunchStep> {
 
   private stopGitDenied(start: RunningStart, card: StartedCard, refusal: string): boolean {
     const detail = `${GIT_DENIED}: card #${start.card_id} session ${card.session} ended with no pull request because git refused it in ${card.worktree}: ${refusal}; the card is not queued again until the refusal is lifted`
-    return inTransaction(this.db, () => {
+    return this.bus.inTransaction(this.db, () => {
       const ts = this.ts()
-      const recorded = appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${GIT_DENIED}:${start.dedupe_key}`, payload: { reason: GIT_DENIED, code: GIT_DENIED, blocker: refusal, detail }, legacy: false })
-      const task = launchTaskOfCard(this.db, start.card_id)
-      if (recorded && task?.state === COMPLETED)
+      const recorded = this.bus.appendEvent(this.db, { ts, type: CARD_STOPPED, actor: this.actor, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${GIT_DENIED}:${start.dedupe_key}`, payload: { reason: GIT_DENIED, code: GIT_DENIED, blocker: refusal, detail }, legacy: false })
+      const task = launchTaskOfCard(this.bus, this.db, start.card_id)
+      if (recorded && task?.state === this.bus.COMPLETED)
         this.supersedeTheStoppedLaunch(ts, start.card_id, task)
       return recorded
     })
   }
 
   private stopDeadSession(start: RunningStart, card: StartedCard): boolean {
-    const deaths = events(this.db, { card: start.card_id, types: [CARD_STOPPED] }).filter(stop => stop.dedupe_key.startsWith(SESSION_DEATH_KEY)).length + 1
+    const deaths = this.bus.events(this.db, { card: start.card_id, types: [CARD_STOPPED] }).filter(stop => stop.dedupe_key.startsWith(SESSION_DEATH_KEY)).length + 1
     const final = deaths >= SESSION_DEATH_CAP
     const ended = `session-end: card #${start.card_id} session ${card.session} ended with no pull request, commit or handoff`
     const detail = final ? `${ended}; session death ${deaths} of ${SESSION_DEATH_CAP} (D-104), the card is not queued again` : ended
@@ -718,50 +723,51 @@ export class LaunchNode extends Node<LaunchStep> {
     return recorded
   }
 
-  protected override executes(): boolean { return this.parts.mode === 'live' }
-  protected override leaseOrder(): LeaseOrder { return launchLeaseOrder(this.db) }
-  nextCard(ending: StartedCard, cardId: number): NextCardDecision { return nextCardDecision({ ending: cardId, lives: cardLives(this.db), queued: startableCards(this.db, undefined, undefined, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
+  executes(): boolean { return this.launchParts.mode === 'live' }
+  leaseOrder(): ReturnType<typeof launchLeaseOrder> { return launchLeaseOrder(this.bus, this.db) }
+  nextCard(ending: StartedCard, cardId: number): NextCardDecision { return nextCardDecision({ ending: cardId, lives: cardLives(this.bus, this.db), queued: startableCards(this.bus, this.db, undefined, undefined, undefined, this.lanes, this.machine), order: startOrder, atContextLine: this.launchParts.atContextLine?.(ending) ?? false, narrow: withoutDerived }) }
 
-  protected candidates(): QueuedTask[] {
+  candidates(): QueuedLaunch[] {
     if (!this.executes())
-      return launchTasks(this.db)
+      return launchTasks(this.bus, this.db)
     if (this.host.held() !== null)
       return []
     const ts = this.ts()
-    layLanes(this.db, this.lanes(), ts, this.actor)
-    return launchTasks(this.db, laneOverlapRecorder(this.db, ts, this.actor), this.host.launchHost(this.lanes))
+    layLanes(this.bus, this.db, this.lanes(), ts, this.actor)
+    return launchTasks(this.bus, this.db, laneOverlapRecorder(this.bus, this.db, ts, this.actor), this.host.launchHost(this.lanes))
   }
 
-  protected override derivedCandidates(): QueuedTask[] {
+  derivedCandidates(): QueuedLaunch[] {
     if (!this.executes())
-      return launchTasks(this.db)
-    return this.host.blocks() ? [] : launchTasks(this.db, undefined, this.host.launchHost(this.lanes))
+      return launchTasks(this.bus, this.db)
+    return this.host.blocks() ? [] : launchTasks(this.bus, this.db, undefined, this.host.launchHost(this.lanes))
   }
 
-  protected handle(lease: Lease): LaunchStep {
-    if (bodyNotFoldedYet(BUS_CONTRACT, this.db, lease.cardId))
-      return this.waitOn(lease, BODY_NOT_FOLDED, new Date(this.parts.clock().getTime() + TICK_MS).toISOString())
-    const ownerSaid = ownerMovedSince(this.db, lease.cardId, 'launch')
-    if (!ownerSaid && cardHoldOn(holdsOfTheLaunch(this.db), lease.cardId) !== null)
-      return this.waitOn(lease, CARD_HELD, new Date(this.parts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
-    const held = ownerSaid ? null : heldSessionStop(this.db, lease.cardId)
-    if (held !== null) {
-      console.log(`${prefixOf('launch')}${lease.taskKey}: ${heldStopLine(lease.cardId, held)}`)
-      return this.waitOn(lease, held.code, new Date(this.parts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
+  handle(held: BusLease): LaunchStep {
+    const lease = launchLeaseOf(held)
+    if (bodyNotFoldedYet(this.bus, this.db, lease.cardId))
+      return this.self.waitOn(lease, BODY_NOT_FOLDED, new Date(this.launchParts.clock().getTime() + TICK_MS).toISOString())
+    const ownerSaid = ownerMovedSince(this.bus, this.db, lease.cardId, 'launch')
+    if (!ownerSaid && cardHoldOn(holdsOfTheLaunch(this.bus, this.db), lease.cardId) !== null)
+      return this.self.waitOn(lease, CARD_HELD, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
+    const stop = ownerSaid ? null : heldSessionStop(this.bus, this.db, lease.cardId)
+    if (stop !== null) {
+      console.log(`${LAUNCH_LOG_PREFIX}${lease.taskKey}: ${heldStopLine(lease.cardId, stop)}`)
+      return this.self.waitOn(lease, stop.code, new Date(this.launchParts.clock().getTime() + HOLD_RECHECK_MS).toISOString())
     }
     const usageReset = ownerSaid ? null : this.usageLimitResetPending()
     if (usageReset !== null)
-      return this.waitOn(lease, USAGE_LIMIT, usageReset)
+      return this.self.waitOn(lease, USAGE_LIMIT, usageReset)
     const hostWait = this.host.waitLine()
     if (hostWait !== null)
-      return this.waitOn(lease, hostWait, new Date(this.parts.clock().getTime() + MACHINE_POLL_MS).toISOString())
-    const hold = ownerSaid ? null : startHold(this.db, lease.cardId, this.lanes(), this.machine, this.parts.clock().getTime())
+      return this.self.waitOn(lease, hostWait, new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+    const hold = ownerSaid ? null : startHold(this.bus, this.db, lease.cardId, this.lanes(), this.machine, this.launchParts.clock().getTime())
     if (hold !== null)
-      return this.waitOn(lease, holdReason(hold), new Date(this.parts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+      return this.self.waitOn(lease, holdReason(hold), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     const claimant = this.machineClaimant(lease.cardId)
     const claim = this.machine.claim(claimant)
     if (claim.kind === 'refused' && !ownerSaid)
-      return this.waitOn(lease, holdReason({ kind: 'machine', ...claim.hold }), new Date(this.parts.clock().getTime() + MACHINE_POLL_MS).toISOString())
+      return this.self.waitOn(lease, holdReason({ kind: 'machine', ...claim.hold }), new Date(this.launchParts.clock().getTime() + MACHINE_POLL_MS).toISOString())
     return this.launchClaimed(lease, claimant)
   }
 
@@ -779,15 +785,15 @@ export class LaunchNode extends Node<LaunchStep> {
       const degraded = this.host.degraded(lease.cardId, error)
       if (degraded === null)
         throw error
-      return this.waitOn(lease, degraded, new Date(this.parts.clock().getTime() + HOST_FAULT_RETRY_MS).toISOString())
+      return this.self.waitOn(lease, degraded, new Date(this.launchParts.clock().getTime() + HOST_FAULT_RETRY_MS).toISOString())
     }
   }
 
-  protected override stepLine(step: LaunchStep): string | null {
+  stepLine(step: LaunchStep): string | null {
     if (step.kind === 'started')
       return `${step.taskKey}: started session ${step.card.session} as pid ${step.card.pid} (its own process group) in ${step.card.worktree} on ${step.card.branch} from ${step.card.base}`
     if (step.kind === 'fenced')
       return `${step.taskKey}: the lease moved on or the card is no longer queued; nothing written`
-    return super.stepLine(step)
+    return null
   }
 }

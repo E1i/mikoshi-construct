@@ -15,7 +15,7 @@ import { reduce } from '../../core/reducer.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { runWithdrawLegacy } from '../../nodes/launch/launch-root.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
 
@@ -74,9 +74,9 @@ describe('bus:launch --withdraw-legacy', () => {
     const db = openBus(busFile())
     queueTask(db, TS, launchTask(80))
     stopped(db, launchTask(83))
-    expect(withdrawLegacyLaunchTasks(db, TS)).toHaveLength(2)
+    expect(withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)).toHaveLength(2)
     const events = eventCount(db)
-    expect(withdrawLegacyLaunchTasks(db, TS)).toEqual([])
+    expect(withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)).toEqual([])
     expect(eventCount(db)).toBe(events)
     db.close()
   })
@@ -85,7 +85,7 @@ describe('bus:launch --withdraw-legacy', () => {
     const db = openBus(busFile())
     const task = launchTask(80)
     queueTask(db, TS, task)
-    withdrawLegacyLaunchTasks(db, TS)
+    withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)
     expect(queueTaskWithin(db, TS, task)).toBe(false)
     expect(taskState(db, keyOf(task)).state).toBe(WITHDRAWN)
     db.close()
@@ -261,7 +261,7 @@ function launchOfAnEarlierAdmission(readmitBefore: boolean) {
     if (readmitBefore)
       readmit()
     const starter = new ReadmittingStarter(readmitBefore ? undefined : readmit)
-    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1024 ** 3, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1024 ** 3, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const outcome = executor.launch(lease)
     return {
       lease,

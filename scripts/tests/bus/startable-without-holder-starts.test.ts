@@ -12,7 +12,7 @@ import { busCardEvents } from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { heldSessionStop, holdReason, launchCandidates, startableCards, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { UNREAD_THERMAL } from '../../ports/host-thermal.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -55,7 +55,7 @@ class Bench {
     const text = cardText(id, touches, priority)
     const amend = source === undefined ? {} : { source }
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${textSha(text)}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text), ...amend } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -80,18 +80,18 @@ class Bench {
 
   tick(cores = MACHINE_CORES, thermal: HostThermal = UNREAD_THERMAL): Tick {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    const started = launchCandidates(this.db, () => false, () => LATER_MS, laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine(cores), thermal).map(candidate => candidate.cardId)
+    const started = launchCandidates(LAUNCH_BUS, this.db, () => false, () => LATER_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, this.machine(cores), thermal).map(candidate => candidate.cardId)
     const skips = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     return { started, skips }
   }
 
   withoutHolder(): number[] {
-    return startableCards(this.db, () => false, () => LATER_MS, [], () => LANES, this.machine(MACHINE_CORES)).filter(card => card.hold.kind === 'none').map(card => card.cardId).sort()
+    return startableCards(LAUNCH_BUS, this.db, () => false, () => LATER_MS, [], () => LANES, this.machine(MACHINE_CORES)).filter(card => card.hold.kind === 'none').map(card => card.cardId).sort()
   }
 
   reasonOf(id: number): string {
-    const card = startableCards(this.db, () => false, () => LATER_MS, [], () => LANES, this.machine(MACHINE_CORES)).find(each => each.cardId === id)
+    const card = startableCards(LAUNCH_BUS, this.db, () => false, () => LATER_MS, [], () => LANES, this.machine(MACHINE_CORES)).find(each => each.cardId === id)
     return card === undefined ? '' : holdReason(card.hold)
   }
 
@@ -172,7 +172,7 @@ describe('a startable card with no holder starts on the tick', () => {
   it('a card whose session stopped on an open question naming a path is not reported as held by an outside-touches stop', () => {
     const bench = new Bench().admit(1, ['scripts/a.ts']).stopOutsideTouches(1, OPEN_QUESTION).askTheOwner(1).admit(1, ['scripts/a.ts', 'scripts/y.ts'], 'p1', 'amend')
 
-    expect(heldSessionStop(bench.db, 1)).toMatchObject({ code: OPEN_QUESTION })
+    expect(heldSessionStop(LAUNCH_BUS, bench.db, 1)).toMatchObject({ code: OPEN_QUESTION })
     expect(bench.withoutHolder()).toEqual([1])
     expect(bench.reasonOf(1)).not.toContain('outside its touches')
   })

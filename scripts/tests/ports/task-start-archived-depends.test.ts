@@ -13,6 +13,7 @@ import { openBus } from '../../core/db.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { runTaskStart } from '../../ports/task-start.js'
+import { LAUNCH_BUS } from '../../supervisor/composition.js'
 import { journalInBus } from '../ghosts/card-started-bus.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
 
@@ -49,7 +50,7 @@ function archiveInBus(bus: string, cards: readonly [number, string][]): void {
 function launchJudges(bus: string, depends: readonly number[]): number[] {
   const db = openBus(bus)
   try {
-    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db))(depends)
+    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(LAUNCH_BUS, db))(depends)
   }
   finally {
     db.close()
