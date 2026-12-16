@@ -1,16 +1,17 @@
-import type { QueuedTask } from '../../core/queue.js'
+import type { QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_CLOSED, POLICY_DENIED } from '../../core/events.js'
-import { failTask, LEASE_MS } from '../../core/lease.js'
-import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { liveBench, mergeBench, taskState } from './merge-bench.js'
+
+const { appendEvent, failTask, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 980
 const CARD = PR + 100

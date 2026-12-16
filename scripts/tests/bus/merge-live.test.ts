@@ -1,25 +1,26 @@
-import type { DetectionMode, Scope } from '../../core/node.js'
 import type { QueuedMerge } from '../../nodes/merge/merge-candidates.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
+import type { DetectionMode, DetectionScope } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, MERGE_DONE, NODE_DETECTED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
-import { detectionMode } from '../../core/node.js'
-import { keyOf } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, MERGE_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { benchOrderTick, eventsOf, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const MODE_READ = 'the mode of the launch was read'
 const benches: MergeBench[] = []
 const NO_PREFLIGHT = reviewLaunch(() => [])
 
@@ -41,7 +42,7 @@ class ProbedMergeNode extends MergeNode {
     this.failOnCall = this.calls + after
   }
 
-  protected override candidates(scope?: Scope): QueuedMerge[] {
+  protected override candidates(scope?: DetectionScope): QueuedMerge[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -64,6 +65,17 @@ function nodeOf(made: MergeBench, mode: DetectionMode = 'live'): ProbedMergeNode
 async function once(node: MergeNode): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+async function modeOfTheMergeLaunch(root: string): Promise<DetectionMode> {
+  const { args } = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:merge')!
+  const modes: DetectionMode[] = []
+  const started = MERGE_BUS.runNode(args, 'merge', path.join(root, 'bus.db'), (_db, mode) => {
+    modes.push(mode)
+    throw new Error(MODE_READ)
+  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  await expect(started).rejects.toThrow(MODE_READ)
+  return modes[0]!
 }
 
 function observedWithoutDeriveQueues(made: MergeBench): void {
@@ -183,19 +195,20 @@ describe('merge live', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-merge-switch-'))
     try {
       switchWorker(root, 'merge', true)
-      const mergeMode = (): DetectionMode => detectionMode(wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:merge')!.args)
       expect(switchDetection(root, 'merge', true)).toEqual(['merge'])
-      expect(mergeMode()).toBe('live')
+      const switchedOn = await modeOfTheMergeLaunch(root)
+      expect(switchedOn).toBe('live')
 
       const made = bench()
       made.gitHub.open({ number: 980, review: 'success' })
       observedWithoutDeriveQueues(made)
-      await once(nodeOf(made, mergeMode()))
+      await once(nodeOf(made, switchedOn))
       expect(detectedOf(made, 980).map(payload => payload.outcome)).toEqual(['queued'])
 
       expect(switchDetection(root, 'merge', false)).toEqual([])
-      expect(mergeMode()).toBe('shadow')
-      const shadow = nodeOf(made, mergeMode())
+      const switchedBack = await modeOfTheMergeLaunch(root)
+      expect(switchedBack).toBe('shadow')
+      const shadow = nodeOf(made, switchedBack)
       made.gitHub.open({ number: 981, review: 'success' })
       observedWithoutDeriveQueues(made)
       await once(shadow)

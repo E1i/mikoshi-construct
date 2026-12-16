@@ -4,25 +4,27 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { downgradeAction, ownerAllowed } from '../../../src/commands/intake/admit.js'
 import { ownerAnsweredTheDowngrade } from '../../../src/commands/intake/downgrade-answer.js'
-import { appendEvent } from '../../core/db.js'
-import { events } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { downgradeWaitId } from '../../supervisor/card-waits.js'
-import { busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { liveBench } from '../bus/merge-bench.js'
+
+const { events } = busContract()
+const { appendEvent, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 interface Room {
   bench: MergeBench

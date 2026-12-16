@@ -1,22 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
+import type { DetectionScope, Lease, NodeStep, QueuedTask } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
 import { TASK_LEASED } from '../../core/events.js'
-import { closeDrain, drainOpen, openDrain, releaseTask } from '../../core/lease.js'
-import { Node } from '../../core/node.js'
-import { keyOf, queueTaskWithin } from '../../core/queue.js'
-import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { cardTransitions, LAUNCH_BUS, nodeSupply, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { DRAIN_LIMIT_MS, recordRestarted } from '../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
 import { Clock } from './github-fake.js'
+
+const { Node } = LAUNCH_BUS
+const { closeDrain, openDrain } = SUPERVISOR_BUS
+const { drainOpen, openBus, queueTaskWithin, releaseTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 
@@ -45,7 +45,7 @@ class ReleasingNode extends Node<NodeStep> {
     super('review', { silentMs: SILENT_MS, db, clock: clock.now, session: 'fill', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: nodeSupply() })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 
@@ -69,7 +69,7 @@ class BlockingNode extends Node<NodeStep> {
     super('review', { silentMs: SILENT_MS, db, clock: clock.now, session: 'fill', mode: 'live', env: { [slotsVariable('review')]: String(slots) }, supply: nodeSupply() })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 
@@ -110,7 +110,7 @@ function checkWakesAtOnceTickNever(ms: number): Promise<void> {
   })
 }
 
-async function onePass(node: Node<NodeStep>): Promise<void> {
+async function onePass(node: ReleasingNode | BlockingNode): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }

@@ -1,19 +1,23 @@
 import type { CardAutomaton, CardCondition, ConditionSelection, NodeCandidates } from '../../ci/card-automaton.js'
-import type { BusEvent } from '../../core/db.js'
+import type { BusEvent } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { automatonFindings, conditionKey, selectingNodes } from '../../ci/card-automaton.js'
 import * as cards from '../../core/card-automaton.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_FELL, CARD_STARTED, CARD_STOPPED, GHOST_ROW, QUESTION_OWNER, REVIEW_RECORDED } from '../../core/events.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { cardBodyShaOfCard, queueTask } from '../../core/queue.js'
-import { candidateRules, cardAutomaton, cardTransitions, namedQueueSources, nodeCandidates, queuePass, queueSources } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { candidateRules, cardAutomaton, cardTransitions, LAUNCH_BUS, namedQueueSources, nodeCandidates, queuePass, queueSources, windowRequestBus } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody } from '../bus/github-fake.js'
 import { cardVerified, mergeBench } from '../bus/merge-bench.js'
+
+const { cardBodyShaOfCard } = windowRequestBus()
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const SYNTHETIC: CardAutomaton = {
   states: ['queued', 'running', 'limbo', 'closed'],

@@ -1,20 +1,23 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ReleaseRun, RunJob } from '../../ports/ci-reading.js'
 import type { PrHistory } from '../../ports/netwatch.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent } from '../../core/db.js'
 import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../../core/events.js'
 import { GREEN_CI, RED_CI } from '../../core/order/turn.js'
+import { Rejection } from '../../core/stored-event.js'
 import { InMemoryCi, releaseRunOf } from '../../ports/ci-reading.js'
 import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
-import { openComposedBus, orderAndShardTermTicks, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
+import { composeBus, orderAndShardTermTicks, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
 import { redMainWaitText, RELEASE_WAIT_ACTOR, releaseRunMark, unreleasedMainShas } from '../../supervisor/release-waits.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const RUN_ID = 44616314560
 const RED_MAIN = 'e'.repeat(40)
@@ -57,7 +60,7 @@ interface Bench {
 function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY): Bench {
   const root = mkdtempSync(path.join(tmpdir(), 'release-run-'))
   roots.push(root)
-  const db = openComposedBus(path.join(root, 'bus.db'))
+  const db = composeBus(openBus(path.join(root, 'bus.db')))
   dbs.push(db)
   const clock = new Clock()
   const releaseRuns: Record<string, ReleaseRun> = { [MAIN_1]: run }

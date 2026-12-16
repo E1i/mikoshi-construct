@@ -1,10 +1,14 @@
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_STARTED, SESSION_HEARTBEAT } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardSessionOf } from '../../supervisor/expected-time.js'
 import { PREFIX, runOwnerSession, USAGE } from '../../supervisor/session-view.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1938
 const SESSION = 's-1938-answer'
