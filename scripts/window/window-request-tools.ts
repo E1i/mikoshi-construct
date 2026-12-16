@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../src/commands/attach/record.js'
 import type { GitHub, GitHubPut } from '../ports/github.js'
-import type { RequestBusReads } from './requests/context.js'
+import type { CardBodiesBus, RequestBusReads } from './requests/context.js'
 import type { CardTask, RequestTools } from './requests/request.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
@@ -21,7 +21,7 @@ import { processGit, readThroughPort } from '../ports/git.js'
 import { ghApi, ghApiPatch, ghApiPost } from '../ports/github.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../ports/session.js'
 
-export type RequestToolsBus = Pick<RequestBusReads, 'cardsOf' | 'cardTree'>
+export type RequestToolsBus = Pick<RequestBusReads, 'cardsOf' | 'cardTree'> & CardBodiesBus
 
 const WORKTREE_LINE = /^worktree (.+)$/
 const BRANCH_LINE = /^branch refs\/heads\/(.+)$/
@@ -40,7 +40,7 @@ export function worktreesHolding(porcelain: string, branch: string): string[] {
 }
 
 function standingTreeOf(bus: RequestToolsBus, db: DatabaseSync, cardId: number, treeOf: (cardId: number) => string): { worktree: string, branch: string } | null {
-  const recorded = cardSessionOf(db, cardId)
+  const recorded = cardSessionOf(bus, db, cardId)
   if (recorded !== null)
     return recorded
   const worktree = treeOf(cardId)

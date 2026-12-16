@@ -72,7 +72,7 @@ function cardStoppedOnAQuestion(reason: string): Card {
   return {
     made,
     executor: new AnswerExecutor(parts),
-    sources: new AnswerSources(parts),
+    sources: new AnswerSources({ ...parts, bus: parts.cards.bus }),
     sessions: () => count,
     lease: () => leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!,
   }

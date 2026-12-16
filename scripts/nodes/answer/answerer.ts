@@ -1,8 +1,7 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { ShiftGate } from '../../../src/manifest.js'
 import type { BusCatalog } from '../../ci/card-runs.js'
-import type { BusEvent } from '../../core/db.js'
-import type { Lease } from '../../core/lease.js'
+import type { BusEventDraft as BusEvent } from '../../core/bus-contract.js'
 import type { MachineGate } from '../../core/machine-sessions.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { FailedJobLog } from '../../ports/ci-reading.js'
@@ -10,7 +9,7 @@ import type { ClientAdapter, Denial, Invocation, SessionTool, Usage } from '../.
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { UnselectedWitness } from '../../ports/witnesses.js'
 import type { FreshBaseGap } from '../launch/tree-pr.js'
-import type { AnswerSource, CardSession } from './answer-source.js'
+import type { AnswerChildren, AnswererBus, AnswerSource, CardSession, Lease } from './answer-source.js'
 import type { CardConcept, Importers } from './concept-scope.js'
 import type { AnswerRun } from './duties/index.js'
 import type { ProbeTree, StreamBlock } from './stream-edits.js'
@@ -23,13 +22,10 @@ import { readShiftGate } from '../../../src/manifest.js'
 import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { roundGate } from '../../ci/prepush.js'
-import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { spendStopOf } from '../../core/eddies.js'
 import { TOUCHES_FOLLOWED } from '../../core/events.js'
-import { assertHeld, StaleLease } from '../../core/lease.js'
 import { busNameOf, machineGate, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
-import { busWriteAt, ChildLog } from '../../core/node.js'
-import { machineOverloadedLine, timeoutUnderLoadOutside } from '../../core/observations.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { GhCiRuns } from '../../ports/ci-reading.js'
@@ -133,7 +129,8 @@ export interface AnswererTools {
   localHead?: (card: CardSession) => string | null
   now?: () => number
   machine?: MachineGate
-  children?: ChildLog
+  children?: AnswerChildren
+  underLoad?: Pick<AnswererBus, 'timeoutUnderLoadOutside' | 'machineOverloadedLine'>
   probeTree?: (card: CardSession) => ProbeTree
 }
 
@@ -174,12 +171,12 @@ export function followedEvent(lease: Lease, paths: readonly string[], ts: string
   return { ts, type: TOUCHES_FOLLOWED, actor: lease.actor, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${TOUCHES_FOLLOWED}:${lease.taskKey}:${lease.leaseGen}:${[...paths].sort().join(',')}`, payload: { paths: [...paths], reason: followedLine(paths) }, legacy: false }
 }
 
-function busTouchesFollowed(busPath: string): (lease: Lease, paths: readonly string[]) => void {
+function busTouchesFollowed(bus: AnswererBus, busPath: string): (lease: Lease, paths: readonly string[]) => void {
   return (lease, paths) => {
-    const db = openBus(busPath)
+    const db = bus.open(busPath)
     try {
-      assertHeld(db, lease)
-      appendEvent(db, followedEvent(lease, paths, new Date().toISOString()))
+      bus.assertHeld(db, lease)
+      bus.appendEvent(db, followedEvent(lease, paths, new Date().toISOString()))
     }
     finally {
       db.close()
@@ -516,15 +513,15 @@ export class CardTreeGone extends Error {
   }
 }
 
-function busLeaseHeld(busPath: string): (lease: Lease) => boolean {
+function busLeaseHeld(bus: AnswererBus, busPath: string): (lease: Lease) => boolean {
   return (lease) => {
-    const db = openBus(busPath)
+    const db = bus.open(busPath)
     try {
-      assertHeld(db, lease)
+      bus.assertHeld(db, lease)
       return true
     }
     catch (error) {
-      if (error instanceof StaleLease)
+      if (bus.isStaleLease(error))
         return false
       throw error
     }
@@ -534,11 +531,12 @@ function busLeaseHeld(busPath: string): (lease: Lease) => boolean {
   }
 }
 
-export function realAnswererTools(client: ClientAdapter, busPath: string, cardText: CardBodyReader): AnswererTools {
+export function realAnswererTools(bus: AnswererBus, client: ClientAdapter, busPath: string, cardText: CardBodyReader): AnswererTools {
   return {
     client,
+    underLoad: bus,
     machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
-    held: busLeaseHeld(busPath),
+    held: busLeaseHeld(bus, busPath),
     pulse: busSessionPulse(busPath, () => new Date(), measureCardSession(client)),
     cardText,
     available: card => hasClientTranscript(process.env, card.worktree, card.session),
@@ -551,7 +549,7 @@ export function realAnswererTools(client: ClientAdapter, busPath: string, cardTe
     pushPolicy: pushPolicyOfTree,
     pending: pendingPathsOf,
     coverage: card => worktreeCoverage(git, card.worktree),
-    followed: busTouchesFollowed(busPath),
+    followed: busTouchesFollowed(bus, busPath),
     context: session => sessionGauges(os.homedir(), projectRoot(process.env), session).context ?? null,
     contextWarn: contextWarnOfEddies,
     spent: session => sessionGauges(os.homedir(), projectRoot(process.env), session).spent ?? null,
@@ -561,7 +559,7 @@ export function realAnswererTools(client: ClientAdapter, busPath: string, cardTe
     diff: diffAgainstBase,
     ciLog: (card, head) => new GhCiRuns().failureLogOn(head, card.worktree),
     probeTree: card => gitProbeTree(card.worktree),
-    children: new ChildLog(busWriteAt(busPath), spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), () => new Date(), process.env),
+    children: bus.childLog(busPath, spawnedIdentity(new StoredProcessTable(machineProcesses()), 'joins-the-spawner'), process.env),
   }
 }
 
@@ -584,10 +582,10 @@ export function claudeAnswerer(dir: string, tools: AnswererTools): Answerer {
   }
 }
 
-function askedUnlessRetried(request: AnswerRequest, asked: string | null): string | null {
-  if (asked === null || request.outsideTouches === undefined || !timeoutUnderLoadOutside(asked, request.outsideTouches))
+function askedUnlessRetried({ underLoad }: AnswererTools, request: AnswerRequest, asked: string | null): string | null {
+  if (asked === null || request.outsideTouches === undefined || underLoad?.timeoutUnderLoadOutside(asked, request.outsideTouches) !== true)
     return asked
-  console.log(`${PREFIX}${machineOverloadedLine(request.lease.cardId, asked)}`)
+  console.log(`${PREFIX}${underLoad.machineOverloadedLine(request.lease.cardId, asked)}`)
   return null
 }
 
@@ -771,7 +769,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
       const green = atLine ? tools.greenGate?.(card, request.lease.cardId) ?? null : null
       const leftAtLine = leftAtContextLine(atLine, green !== null)
       const unprovedNow = (): string[] => unprovedFindings(prove, proofsIn(proofs, prove))
-      const asked = askedUnlessRetried(request, ownerAfter(''))
+      const asked = askedUnlessRetried(tools, request, ownerAfter(''))
       const reasked = asked !== null || kept || atLine || unprovedNow().length === 0
         ? asked
         : await (async () => {

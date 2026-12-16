@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusContract } from '../core/bus-contract.js'
 import type { CardSession } from '../nodes/answer/answer-source.js'
 import type { TreeReading, TreeRun } from './git.js'
 import type { GitHub } from './github.js'
@@ -108,8 +109,8 @@ export function cardlessTreeOf(branch: string, tools: CardTreeTools): string {
 
 export const DERIVED_BASE = 'origin/main'
 
-export function cardTreeReading(db: DatabaseSync, cardId: number, tools: CardTreeTools = realCardTrees(), run: TreeRun = pnpmRerun): TreeReading | null {
-  const card = cardTreeOf(db, cardId, tools)
+export function cardTreeReading(bus: BusContract, db: DatabaseSync, cardId: number, tools: CardTreeTools = realCardTrees(), run: TreeRun = pnpmRerun): TreeReading | null {
+  const card = cardTreeOf(bus, db, cardId, tools)
   return card === null ? null : treeReading(git, card.worktree, DERIVED_BASE, run)
 }
 
@@ -126,8 +127,8 @@ function withWholePackages(worktree: string, branch: string, tools: CardTreeTool
   }
 }
 
-export function cardTreeOf(db: DatabaseSync, cardId: number, tools: CardTreeTools): CardSession | null {
-  const recorded = cardSessionOf(db, cardId)
+export function cardTreeOf(bus: BusContract, db: DatabaseSync, cardId: number, tools: CardTreeTools): CardSession | null {
+  const recorded = cardSessionOf(bus, db, cardId)
   const pr = openPrOfCard(db, cardId)
   if (recorded !== null && tools.exists(recorded.worktree)) {
     const head = pr === null ? null : openPrHeadOf(db, pr)

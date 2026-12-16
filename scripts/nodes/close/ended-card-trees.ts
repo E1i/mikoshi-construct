@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ProcessCwds } from '../../ports/client/contract.js'
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busDirOf } from '../../core/bus-path.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
@@ -168,7 +169,7 @@ export class EndedCardTrees {
     if (id === undefined)
       return null
     const cardId = Number(id)
-    const session = cardSessionOf(this.db, cardId)
+    const session = cardSessionOf(BUS_CONTRACT, this.db, cardId)
     if (session === null || canonical(session.worktree) !== tree)
       return null
     return this.ended(cardId) && !this.leased(cardId) ? cardId : null
@@ -184,7 +185,7 @@ export class EndedCardTrees {
   }
 
   private droppedAndUnheld(cardId: number): boolean {
-    const session = cardSessionOf(this.db, cardId)
+    const session = cardSessionOf(BUS_CONTRACT, this.db, cardId)
     return this.stateOf(cardId) === DROPPED_CARD && session !== null && treeMayBeReused(this.db, cardId, session, this.cwds)
   }
 
@@ -193,7 +194,7 @@ export class EndedCardTrees {
   }
 
   private parked(tree: string, cardId: number, changes: string[]): string | null {
-    const session = cardSessionOf(this.db, cardId)
+    const session = cardSessionOf(BUS_CONTRACT, this.db, cardId)
     if (changes.length > 0 || session === null || !treeMayBeReused(this.db, cardId, session, this.cwds))
       return null
     return this.git.park(tree)

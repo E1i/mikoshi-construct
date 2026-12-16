@@ -1,4 +1,4 @@
-import type { Lease } from '../../core/lease.js'
+import type { Lease } from '../../nodes/answer/answer-source.js'
 import type { Answered, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'

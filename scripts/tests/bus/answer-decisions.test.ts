@@ -17,7 +17,7 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer, ownerQuestionPath, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
-import { busProjections, cardTransitions, recordDecision } from '../../supervisor/composition.js'
+import { ANSWER_BUS, busProjections, cardTransitions, recordDecision } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { sha } from './github-fake.js'
@@ -112,7 +112,7 @@ function leaseOf(): Lease {
 }
 
 function promptOf(bench: Bench): string {
-  const source = answerSourceOf(bench.made.db, leaseOf(), bench.made.clock.now())!
+  const source = answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())!
   const card = { session: CARD_SESSION, worktree: bench.worktree, branch: `feat/card-${CARD}` }
   return answerPrompt({ lease: leaseOf(), source, widened: null, card }, null, windowGateRule(card, GATE, 'owner.txt'))
 }
@@ -146,7 +146,7 @@ describe('an owner decision bound to a card reaches its answer session', () => {
     decided(bench, 901, BOUND_TEXT, [CARD])
     decided(bench, 902, LAPSED_TEXT, [CARD])
     decided(bench, 903, SUPERSEDED_TEXT, [CARD])
-    expect(answerSourceOf(bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: expect.arrayContaining([`D-903: ${SUPERSEDED_TEXT}`]) as unknown })
+    expect(answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: expect.arrayContaining([`D-903: ${SUPERSEDED_TEXT}`]) as unknown })
 
     appendEvent(bench.made.db, {
       ts: bench.ts(),
@@ -164,7 +164,7 @@ describe('an owner decision bound to a card reaches its answer session', () => {
     })
     bench.made.tick()
 
-    expect(answerSourceOf(bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: [`D-901: ${BOUND_TEXT}`] })
+    expect(answerSourceOf(ANSWER_BUS, bench.made.db, leaseOf(), bench.made.clock.now())).toMatchObject({ decisions: [`D-901: ${BOUND_TEXT}`] })
   })
 
   it('repeated stop under a decision opens no wait', async () => {

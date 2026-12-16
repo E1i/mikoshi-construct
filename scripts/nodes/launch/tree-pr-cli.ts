@@ -13,6 +13,7 @@ import { readShiftGate } from '../../../src/manifest.js'
 import { busCheckCatalog, EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
@@ -174,7 +175,7 @@ export function claudeResume(client: ClientAdapter, busPath: string, binary?: st
     let session: string | undefined
     let cardText: string | null = null
     try {
-      session = cardSessionOf(db, cardId)?.session
+      session = cardSessionOf(BUS_CONTRACT, db, cardId)?.session
       cardText = cardTextOf(db, cardId)
     }
     finally {
