@@ -38,7 +38,7 @@ export function requeue(context: RequestContext, request: number, payload: Reque
       return { done: false, why: `PR #${task.pr} is not open at ${task.head ?? 'its head'}; a task of its current head is derived anew` }
   }
   const ts = context.now()
-  if (!owner && closedByRounds(db, ts, task.queue as Parameters<typeof closedByRounds>[2], task.pr, task.head))
+  if (!owner && closedByRounds(db, port, ts, task.queue, task.pr, task.head))
     return { done: false, why: `PR #${task.pr} is past the review round limit of D-104` }
   const requeues = alarm === undefined ? 0 : requeuesOnRequestSince(context, alarm.id, key)
   if (requeues >= port.failuresToStop)

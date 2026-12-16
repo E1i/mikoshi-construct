@@ -9,6 +9,7 @@ import type { Answering, AnswerSources } from './source.js'
 import { busCardReads, CLOSED_WAIT } from '../../../core/bus-readings.js'
 import { cardReadsOf } from '../../../core/card-reads.js'
 import { appendEvent } from '../../../core/db.js'
+import { unendedWindowShardRows, unspentShardRows } from '../../../core/events-query.js'
 import { QUESTION_AGENT, QUESTION_OWNER, SHARD_DECIDED } from '../../../core/events.js'
 import { assertHeld, completeTask } from '../../../core/lease.js'
 import { answerOnAnOldCardBody } from '../../../core/queue.js'
@@ -90,7 +91,7 @@ export class OwnerQuestions {
       return this.outcomes.ownersStop(lease, question, scope)
     if (!this.ownersQuestion(lease, question))
       return this.outcomes.stopped(lease, QUESTION_AGENT, question, {}, scope)
-    const shard = activeDecisionsShard(this.parts.db, this.parts.clock())
+    const shard = activeDecisionsShard(this.parts.db, { unendedWindowShardRows }, this.parts.clock())
     if (shard === null || reservationOf(lease.cardId, question))
       return this.outcomes.ownersStop(lease, question, scope)
     const reserved = ownersUnderAnyShard(question)
@@ -126,7 +127,7 @@ export class OwnerQuestions {
     const decisions = decisionsInForceAt(this.parts.db, this.parts.clock())
     if ([question, ...decisions.map(decision => decision.text)].some(text => reservationOf(lease.cardId, text)))
       return true
-    if (unspentShard(this.parts.db, lease.cardId, lease.pr, decisions) !== null)
+    if (unspentShard(this.parts.db, { unspentShardRows }, lease.cardId, lease.pr, decisions) !== null)
       return false
     return this.outcomes.namesAnOwnerPath(this.paths.pathsIn(question))
   }

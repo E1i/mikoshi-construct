@@ -1,14 +1,8 @@
-import type { BusEvent } from '../core/db.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import type { WindowScope, WindowShard } from './shards.js'
-import { randomUUID } from 'node:crypto'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { appendEvent, defaultBusPath, openBus } from '../core/db.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
 import { pnpmCommand } from '../core/owner-commands.js'
-import { processGit } from '../ports/git.js'
-import { activeWindowShards, decisionsInForceAt, isWindowScope, WINDOW_SHARD_HOURS, windowShardEnded } from './shards.js'
+import { isWindowScope, WINDOW_SHARD_HOURS, windowShardEnded } from './shards.js'
 
 export const PREFIX = '[shard] '
 export const USAGE = `usage: ${pnpmCommand('shard', '--card <n> | --pr <n> [--under D-<id>] | --window [--hours <n>] [--scope merge|merge+decisions] | --stop [--by <name>]')}`
@@ -138,52 +132,3 @@ export function runShard(argv: string[], deps: ShardDeps): number {
   deps.out(`${PREFIX}shard ${id} issued by ${by} for ${coveredBy(target)}${under === null ? '' : `, under D-${under} while it is in force: owner_by_risk, R1 and security-invariants lift, the version pull request and a reserved card do not`}`)
   return 0
 }
-
-export function recordInBus(event: BusEvent): void {
-  const db = openBus(defaultBusPath())
-  try {
-    appendEvent(db, event)
-  }
-  finally {
-    db.close()
-  }
-}
-
-function realDeps(): ShardDeps {
-  return {
-    record: recordInBus,
-    activeWindows: (now) => {
-      const db = openBus(defaultBusPath())
-      try {
-        return activeWindowShards(db, now)
-      }
-      finally {
-        db.close()
-      }
-    },
-    inForce: (decisionId, now) => {
-      const db = openBus(defaultBusPath())
-      try {
-        return decisionsInForceAt(db, now).some(decision => decision.decisionId === decisionId)
-      }
-      finally {
-        db.close()
-      }
-    },
-    now: () => new Date(),
-    uuid: randomUUID,
-    by: () => {
-      try {
-        return processGit.read(process.cwd(), ['config', 'user.name'])
-      }
-      catch {
-        return ''
-      }
-    },
-    out: line => console.log(line),
-    err: line => console.error(line),
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runShard(process.argv.slice(2), realDeps())

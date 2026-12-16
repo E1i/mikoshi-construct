@@ -5,6 +5,7 @@ import { CARD_ANSWERED, PR_OBSERVED, REVIEW_RECORDED, ROUND_EXTENDED, SHARD_EXPI
 import { REVIEW_ROUNDS } from '../../core/identifiers.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
+import { RULE_READS } from '../../supervisor/composition.js'
 import { sha } from './github-fake.js'
 
 const PR = 1741
@@ -104,11 +105,11 @@ describe('autonomy rounds in the queue', () => {
     event(db, WITNESS_RECORDED, sha('f'), { head: sha('f'), base: sha('1'), cardBody: 'x', verdict: 'red', detail: 'W1 exited 1' })
     observed(db, sha('f'), 'red')
 
-    expect(changesRoundsOf(db, PR)).toBe(1)
+    expect(changesRoundsOf(db, RULE_READS, PR)).toBe(1)
 
     reviewed(db, HEADS[2]!, 'changes', ['two'])
 
-    expect(changesRoundsOf(db, PR)).toBe(2)
+    expect(changesRoundsOf(db, RULE_READS, PR)).toBe(2)
   })
 
   it('under a shard the window grants one more round on green CI with new findings', () => {
@@ -132,6 +133,6 @@ describe('autonomy rounds in the queue', () => {
       'no findings': { limit: { findings: [] }, rounds: REVIEW_ROUNDS },
     }
     for (const [name, { limit, rounds }] of Object.entries(cases))
-      expect({ name, rounds: changesRoundsOf(atTheLimit(limit), PR) }).toEqual({ name, rounds })
+      expect({ name, rounds: changesRoundsOf(atTheLimit(limit), RULE_READS, PR) }).toEqual({ name, rounds })
   })
 })

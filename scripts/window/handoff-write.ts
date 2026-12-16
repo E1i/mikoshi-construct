@@ -17,7 +17,7 @@ import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard, OWNERS_OF_A_STOP } from '../policy/shards.js'
 import { execGh, readGhJson } from '../ports/gh.js'
 import { CARD_VARIABLE } from '../ports/session.js'
-import { boardReadsOfTheBus, busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests, SESSION_BUS } from '../supervisor/composition.js'
+import { boardReadsOfTheBus, busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests, RULE_READS, SESSION_BUS } from '../supervisor/composition.js'
 import { MERGE_PAST_THE_BUS, readAtLine, readBoard, waitText } from './board.js'
 import { appended, archiveOfDay, DAY_FILE_LIMIT, dayBytes, dayFileNamedIn, splitDay } from './day-archive.js'
 import { projectRoot, realExitReadings, UNKNOWN } from './eddies-measure.js'
@@ -487,7 +487,7 @@ function busDecisionsShard(busPath: string, now: Date): WindowShard | null {
   try {
     const db = SESSION_BUS.openBus(busPath)
     try {
-      return activeDecisionsShard(db, now)
+      return activeDecisionsShard(db, RULE_READS, now)
     }
     finally {
       db.close()

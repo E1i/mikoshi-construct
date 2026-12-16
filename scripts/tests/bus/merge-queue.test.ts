@@ -19,7 +19,7 @@ import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { runShard } from '../../policy/shard.js'
 import { activeWindowShards, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, recordDecision, updateParts } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, recordDecision, RULE_READS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
@@ -46,7 +46,7 @@ function delegatedBench(): MergeBench {
 function shardDeps(bench: MergeBench, id: string, out: string[] = []): ShardDeps {
   return {
     record: event => appendEvent(bench.db, event),
-    activeWindows: now => activeWindowShards(bench.db, now),
+    activeWindows: now => activeWindowShards(bench.db, RULE_READS, now),
     inForce: (decisionId, now) => decisionsInForceAt(bench.db, now).some(decision => decision.decisionId === decisionId),
     now: bench.clock.now,
     uuid: () => id,
@@ -184,7 +184,7 @@ describe('the merge worker', () => {
     bench.tick()
     const worker = mergeNode(bench)
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'owner_under_shard' })
-    expect(unspentShard(bench.db, 826, 726)).toBeNull()
+    expect(unspentShard(bench.db, RULE_READS, 826, 726)).toBeNull()
     bench.close()
   })
 
@@ -197,7 +197,7 @@ describe('the merge worker', () => {
     const worker = mergeNode(bench)
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'auto' })
     expect(eventsOf(bench.db, SHARD_USED)).toEqual([])
-    expect(unspentShard(bench.db, 826, null)?.id).toBe('shard-826')
+    expect(unspentShard(bench.db, RULE_READS, 826, null)?.id).toBe('shard-826')
     bench.close()
   })
 
@@ -227,7 +227,7 @@ describe('the merge worker', () => {
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'owner_under_shard' })
     expect(eventsOf(bench.db, MERGE_DONE)).toEqual([{ commit: expect.any(String) as unknown, rule: 'owner_under_shard', task_key: `merge:826:726:${sha('a')}:pr-body-${prBodySha(cardBody(726, 'owner'))}`, lease_gen: 2 }])
     expect(eventsOf(bench.db, SHARD_USED)).toEqual([])
-    expect(activeWindowShards(bench.db, bench.clock.now()).map(shard => shard.id)).toEqual(['shard-window'])
+    expect(activeWindowShards(bench.db, RULE_READS, bench.clock.now()).map(shard => shard.id)).toEqual(['shard-window'])
     bench.close()
   })
 

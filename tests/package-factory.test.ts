@@ -12,6 +12,7 @@ import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
+import { OWNER_SHELL_USAGE } from '../scripts/policy/decisions/add.js'
 import { USAGE as SHARD_USAGE } from '../scripts/policy/shard.js'
 import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start.js'
 import { USAGE as MIKO_WATCH_USAGE } from '../scripts/window/watch.js'
@@ -43,7 +44,8 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/ladder/role.ts': { args: ['review', '--task', 't1'], exit: 0, prints: 'local: launch the review agent for t1' },
   'scripts/window/watch.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },
   'scripts/owner/say.ts': { args: [], exit: 2, prints: OWNER_SAY_USAGE },
-  'scripts/policy/shard.ts': { args: [], exit: 1, prints: SHARD_USAGE },
+  'scripts/cli/shard-root.ts': { args: [], exit: 1, prints: SHARD_USAGE },
+  'scripts/policy/decisions/add.ts': { args: [], exit: 2, prints: OWNER_SHELL_USAGE },
 }
 
 const SPAWNED_BY_THE_FACTORY: Record<string, string> = {

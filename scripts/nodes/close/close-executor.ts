@@ -14,13 +14,13 @@ import { busCardReads } from '../../core/bus-readings.js'
 import { NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent } from '../../core/db.js'
-import { EITHER_JOURNAL, events, latest } from '../../core/events-query.js'
+import { EITHER_JOURNAL, events, latest, MERGE_RECORD, mergeRecordOf, ofCard } from '../../core/events-query.js'
 import { ARTIFACT_KEPT, ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { assertHeld, completeTask, failTask, StaleLease } from '../../core/lease.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { archiveCardFile } from '../../intake/card-archive.js'
 import { cardContract } from '../../intake/card-contract.js'
-import { closeWitnessDenial, MERGE_RECORD, WITNESS_REASON } from '../../policy/policy.js'
+import { closeWitnessDenial, WITNESS_REASON } from '../../policy/policy.js'
 import { portGit as git } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { liveSessionHolds } from '../../ports/session-liveness.js'
@@ -231,7 +231,7 @@ export class CloseExecutor {
       const commit = this.mergeCommit(lease)
       if (commit === null)
         return this.denied(lease, technical('no_merge_commit', `the bus holds no merge commit for PR #${lease.pr}`))
-      const unwitnessed = closeWitnessDenial(this.parts.db, lease.cardId, lease.pr, lease.head)
+      const unwitnessed = closeWitnessDenial(this.parts.db, { ofCard, mergeRecordOf }, lease.cardId, lease.pr, lease.head)
       if (unwitnessed !== null)
         return this.denied(lease, { ...technical(WITNESS_REASON, unwitnessed.detail), ...(unwitnessed.base === null ? {} : { base: unwitnessed.base }) })
       return this.closed(lease, verification, undefined, this.calibration(lease, commit))

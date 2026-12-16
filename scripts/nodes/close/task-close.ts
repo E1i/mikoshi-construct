@@ -28,7 +28,7 @@ import { cardReadsOf } from '../../core/card-reads.js'
 import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus, readOnlyBusPortAt } from '../../core/db.js'
 import { ENTRY_EVENT, entryOf } from '../../core/entry-line.js'
 import { startedEntryOf } from '../../core/entry.js'
-import { events } from '../../core/events-query.js'
+import { events, mergeRecordOf, ofCard } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_VERIFIED } from '../../core/events.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
@@ -268,7 +268,7 @@ function witnessRefusal(busPath: string, id: string, pr: number): string | null 
   const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
   try {
     const head = headOf(db, pr)
-    const denial = closeWitnessDenial(db, Number(id), pr, head)
+    const denial = closeWitnessDenial(db, { ofCard, mergeRecordOf }, Number(id), pr, head)
     return denial === null ? null : `#${id} closes PR #${pr} only on a green witness record, not on a reported verification: ${denial.detail}; nothing written`
   }
   finally {

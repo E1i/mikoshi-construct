@@ -2812,19 +2812,10 @@
     },
     "shard": {
       "entries": [
-        "scripts/policy/shard.ts"
+        "scripts/cli/shard-root.ts"
       ],
       "exits": [],
-      "flags": [
-        "by",
-        "card",
-        "hours",
-        "pr",
-        "scope",
-        "stop",
-        "under",
-        "window"
-      ],
+      "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },

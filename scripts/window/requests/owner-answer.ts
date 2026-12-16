@@ -28,7 +28,7 @@ function roundLimitedPr(context: RequestContext, wait: Wait | null, card: number
   if (wait !== null && !NEEDS_A_DECISION_ANSWERS.has(wait.need))
     return null
   const pr = wait?.pr ?? (card === null ? null : openPrOfCard(context.db, card))
-  return pr !== null && changesRoundsOf(context.db, pr) >= context.port.reviewRounds ? pr : null
+  return pr !== null && changesRoundsOf(context.db, context.port, pr) >= context.port.reviewRounds ? pr : null
 }
 
 function bound(context: RequestContext, words: string, card: number | null): { done: boolean, why: string } {

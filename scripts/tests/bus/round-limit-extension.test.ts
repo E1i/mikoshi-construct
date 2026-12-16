@@ -16,7 +16,7 @@ import { REVIEW_ROUNDS_SPENT, ReviewWorker } from '../../nodes/review/review-wor
 import { reviewOf, reviewPrompt } from '../../nodes/review/reviewer.js'
 import { cardWitnessesOf } from '../../policy/policy.js'
 import { changesRoundsOf, closedByRounds, limitRuleOf, mergeDecidedPastRoundLimit, mutationsParkedGrantOf, PARKED_MUTATION_PREFIX, RECUT_ACTOR, REPEAT_FINDINGS, sameFindings } from '../../policy/round-limit-decision.js'
-import { cardReadsOfTheBus, cardStatesOfTheBus, planOfCard } from '../../supervisor/composition.js'
+import { cardReadsOfTheBus, cardStatesOfTheBus, planOfCard, RULE_READS } from '../../supervisor/composition.js'
 import { RECUT_GRACE_MS } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from './github-fake.js'
@@ -109,7 +109,7 @@ function ts(fixed: Fixture): string {
 }
 
 function limited(fixed: Fixture, head: string): boolean[] {
-  return (['review', 'answer'] as const).map(queue => closedByRounds(fixed.bench.db, ts(fixed), queue, PR, head))
+  return (['review', 'answer'] as const).map(queue => closedByRounds(fixed.bench.db, RULE_READS, ts(fixed), queue, PR, head))
 }
 
 function waits(fixed: Fixture): number {
@@ -132,7 +132,7 @@ describe('changing findings at the round limit under a decisions shard', () => {
 
     expect(eventsOf(fixed.bench.db, ROUND_EXTENDED)).toEqual([{ pr: PR, findings: [DEFECT], previous: ['an earlier finding'] }])
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([])
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(REVIEW_ROUNDS - 1)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(REVIEW_ROUNDS - 1)
     expect(limited(fixed, HEADS.at(-1)!)).toEqual([false, false])
     expect(limited(fixed, NEXT_HEAD)).toEqual([false, false])
     expect(waits(fixed)).toBe(0)
@@ -206,10 +206,10 @@ describe('surviving mutations at the round limit under a decisions shard', () =>
     const parsed = parseParkingFile(`${card!.id}.md`, card!.text)
     expect(parsed).toMatchObject({ kind: 'parked', parked: { task: { touches: [FILE, OTHER_FILE], card: { size: 'XS', depends: [CARD] } } } })
     expect(witnessesOf(card!.text)).toEqual([`${PARKED_MUTATION_PREFIX}${MUTATION}`])
-    expect(mergeDecidedPastRoundLimit(fixed.bench.db, ts(fixed), PR, head)).not.toBeNull()
-    expect(closedByRounds(fixed.bench.db, ts(fixed), 'merge', PR, head)).toBe(false)
+    expect(mergeDecidedPastRoundLimit(fixed.bench.db, RULE_READS, ts(fixed), PR, head)).not.toBeNull()
+    expect(closedByRounds(fixed.bench.db, RULE_READS, ts(fixed), 'merge', PR, head)).toBe(false)
     expect(limited(fixed, head)).toEqual([true, true])
-    expect(mergeDecidedPastRoundLimit(fixed.bench.db, ts(fixed), PR, NEXT_HEAD)).toBeNull()
+    expect(mergeDecidedPastRoundLimit(fixed.bench.db, RULE_READS, ts(fixed), PR, NEXT_HEAD)).toBeNull()
     expect(waits(fixed)).toBe(0)
     expect(fixed.outcomes).toEqual([{ kind: 'parked', pr: PR, card: card!.id }])
     expect(fixed.bench.gitHub.closes).toEqual([])
@@ -251,8 +251,8 @@ describe('surviving mutations at the round limit under a decisions shard', () =>
     expect(eventsOf(fixed.bench.db, ROUND_MUTATIONS_PARKED)).toEqual([])
     expect(fixed.outcomes).toEqual([expect.objectContaining({ kind: 'owner_wait', pr: PR })])
     expect(waits(fixed)).toBe(1)
-    expect(mergeDecidedPastRoundLimit(fixed.bench.db, ts(fixed), PR, head)).toBeNull()
-    expect(closedByRounds(fixed.bench.db, ts(fixed), 'merge', PR, head)).toBe(true)
+    expect(mergeDecidedPastRoundLimit(fixed.bench.db, RULE_READS, ts(fixed), PR, head)).toBeNull()
+    expect(closedByRounds(fixed.bench.db, RULE_READS, ts(fixed), 'merge', PR, head)).toBe(true)
   })
 
   it('no shard leaves a marked mutation with the owner', async () => {
@@ -261,7 +261,7 @@ describe('surviving mutations at the round limit under a decisions shard', () =>
 
     expect(eventsOf(fixed.bench.db, ROUND_MUTATIONS_PARKED)).toEqual([])
     expect(fixed.outcomes).toEqual([expect.objectContaining({ kind: 'owner_wait', pr: PR })])
-    expect(mergeDecidedPastRoundLimit(fixed.bench.db, ts(fixed), PR, HEADS.at(-1)!)).toBeNull()
+    expect(mergeDecidedPastRoundLimit(fixed.bench.db, RULE_READS, ts(fixed), PR, HEADS.at(-1)!)).toBeNull()
   })
 
   it('a backticked mutation becomes no witness command, and a multi-line one stays one witness', async () => {

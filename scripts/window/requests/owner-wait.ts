@@ -54,7 +54,7 @@ function mergeFactsUnder(context: RequestContext, windowShard: string, cardId: n
 }
 
 function mergeLeftToTheBus(context: RequestContext, pr: number | null, card: number | null): string | null {
-  const shard = activeWindowShards(context.db, context.clock())[0]
+  const shard = activeWindowShards(context.db, context.port, context.clock())[0]
   const cardId = pr === null ? null : context.observed(pr)?.card_id ?? card
   if (shard === undefined || pr === null || cardId === null)
     return null

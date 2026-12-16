@@ -14,7 +14,7 @@ import { runShard } from '../../policy/shard.js'
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const JOURNAL_NAMES = /ghosts\.jsonl|GHOST_JOURNAL|journalOf\(/
 const READERS = ['scripts/policy/decisions/read.ts', 'scripts/policy/decisions/add.ts', 'scripts/window/watch.ts', 'scripts/cli/check-catalog.ts']
-const WRITERS = ['scripts/done/check.ts', 'scripts/policy/shard.ts', 'src/commands/mutate/journal.ts', 'src/commands/intake/index.ts']
+const WRITERS = ['scripts/done/check.ts', 'scripts/policy/shard.ts', 'scripts/cli/shard-root.ts', 'src/commands/mutate/journal.ts', 'src/commands/intake/index.ts']
 const FILE_APPENDS = /appendFileSync/
 const AFTER_THE_CUTOFF = new Date(Date.parse(JOURNAL_HISTORY_ENDS) + 86_400_000)
 

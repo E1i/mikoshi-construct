@@ -61,7 +61,7 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
 import { appendEvent, closeOwnerWait, currentHeadOf, defaultBusPath, inTransaction, openBus, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
-import { BY_CARD, byId, cardIdsInEvents, countOf, EITHER_JOURNAL, eventLog, events, lastMainSha, lastPer, lastPrLifecycleEvent, lastTsPerActor, latest, latestTs, openPrsAmong, processBeats, unanswered, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
+import { all, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, BY_CARD, byId, cardIdsInEvents, countOf, EITHER_JOURNAL, eventLog, events, lastMainSha, lastPer, lastPrLifecycleEvent, lastTsPerActor, latest, latestTs, mergeRecordOf, ofCard, ofPr, openPrsAmong, processBeats, REVIEWS_OF_A_PR, reviewsOfPr, shardUsedByRun, unanswered, unendedWindowShardRows, unspentShardRows, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
 import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, RATCHET_THRESHOLD_SET, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
 import { A_CARD_DECISION_REOPENS, generationOfKey, HEAVY_RUNS, latestCardDecision, prOf, QUEUES, REVIEW_ROUNDS, reviewInputOf } from '../core/identifiers.js'
@@ -97,7 +97,7 @@ import { updateCandidates, updateSource } from '../nodes/update/update-candidate
 import { witnessSource } from '../nodes/witness/witness-candidates.js'
 import { archiveSpentDecisions, BusDecisions, decidedOnTheCardAfter, decisionFolds, recordDecision as recordDecisionWith } from '../policy/decisions/index.js'
 import { answersOfTheDecisions } from '../policy/decisions/wait-folds.js'
-import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR, REVIEWS_OF_A_PR } from '../policy/round-limit-decision.js'
+import { mayRequeueUnderTheRounds, mergeDecidedPastRoundLimit, outOfRounds, RECUT_ACTOR } from '../policy/round-limit-decision.js'
 import { activeWindowShards, decisionsInForceAt, expiredWindowShards, SHARD_NOTICE_HOURS, WINDOW_SHARD_HOURS, windowShardEnded, withDecisionsHeldAt } from '../policy/shards.js'
 import { cardAllowancesIn, derivedHoldOf } from '../policy/touch-scope.js'
 import { cardTreeReading } from '../ports/card-tree.js'
@@ -191,7 +191,8 @@ export function refusesForeignCard(db: DatabaseSync, lease: Lease, understands: 
   return version === null ? null : foreignVersion(understands, 'card', version, `card #${lease.cardId} (${lease.taskKey})`)
 }
 
-const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { slicesOf: db => new BusRead(db), storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), reviewRounds: REVIEW_ROUNDS, failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_ACTOR }
+export const RULE_READS = { all, ofCard, ofPr, reviewsOfPr, mergeRecordOf, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, unendedWindowShardRows, unspentShardRows, shardUsedByRun, reviewRounds: REVIEW_ROUNDS } as const
+const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, slicesOf: db => new BusRead(db), storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_ACTOR }
 const REQUEST_WRITES: Omit<RequestBusWrites, keyof typeof BUS_CONTRACT> = { appendedAndReduced, queueTask, queueTaskWithin, withdrawLaunchWithin: (db, ts, task, reason) => withdrawTaskWithin(db, ts, identityOfRow({ ...task, queue: 'launch' }), reason), ownerWaits: { openOwnerWait, closeOwnerWait }, closedPrEvent: (db, ts, closed) => prClosed(ts, closed, reopeningOf(db)(closed.pr)) }
 
 export function windowRequestBus(): typeof BUS_CONTRACT & WindowRequestBus {
@@ -220,6 +221,7 @@ export function boardReadsOfTheBus(db: DatabaseSync): BoardReads {
     db,
     cards: cardReadsOfTheBus(db),
     slices: new BusRead(db),
+    shardRows: RULE_READS,
     countOf: query => countOf(db, query),
     latestTs: query => latestTs(db, query),
     lastTsPerActor: () => lastTsPerActor(db),
@@ -257,7 +259,7 @@ function endedCardBusOf(db: DatabaseSync): EndedCardBus {
   }
 }
 
-const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, openDecisionWaitsOfCard: (db: DatabaseSync, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
+const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: DatabaseSync, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
 
 export { windowDecisionOfTheCard as windowDecisionOfTheBus } from './card-waits.js'
 
@@ -500,10 +502,10 @@ export function candidateRules(): MergeRules {
   return {
     fastLane: fastLaneOnTheBus(latest),
     prs: prs.all,
-    mayRequeue: mayRequeueUnderTheRounds,
+    mayRequeue: mayRequeue(),
     decisionsAt,
-    mergeDecided: mergeDecidedPastRoundLimit,
-    outOfRounds,
+    mergeDecided: (db, ts, pr, head) => mergeDecidedPastRoundLimit(db, RULE_READS, ts, pr, head),
+    outOfRounds: (db, queue, pr) => outOfRounds(db, RULE_READS, queue, pr),
     reviewedUnderTheCardDecision: (db, ts) => reviewedUnderTheCardDecision(cardDecisionReads(db, decisionsAt(db, ts), CARD_DECISION_SOURCES)),
     mergedCards: prs.mergedCards,
   }
@@ -522,7 +524,7 @@ export function roleToOwnerAtTheThresholds(db: DatabaseSync, ts: string, actor: 
 }
 
 export function mayRequeue(): MayRequeue {
-  return mayRequeueUnderTheRounds
+  return (db, ts, task) => mayRequeueUnderTheRounds(db, RULE_READS, ts, task)
 }
 
 export function witnessParts(): WitnessParts {
@@ -696,10 +698,10 @@ export function shardTermTick(db: DatabaseSync): ShardTerm {
   return new ShardTerm({
     noticeHours: SHARD_NOTICE_HOURS,
     renewal: shardRenewalCommand(WINDOW_SHARD_HOURS, FACTORY_MODES[1]),
-    active: now => activeWindowShards(db, now),
+    active: now => activeWindowShards(db, RULE_READS, now),
     expired: (now) => {
-      const ended = new Set(expiredWindowShards(db, now, SHARD_TERM_ACTOR).map(each => each.payload.id))
-      return activeWindowShards(db, new Date(BEFORE_ANY_SHARD_MS)).filter(shard => ended.has(shard.id))
+      const ended = new Set(expiredWindowShards(db, RULE_READS, now, SHARD_TERM_ACTOR).map(each => each.payload.id))
+      return activeWindowShards(db, RULE_READS, new Date(BEFORE_ANY_SHARD_MS)).filter(shard => ended.has(shard.id))
     },
     noticed: id => events(db, { types: SHARD_TERM_WAITS, actorPrefix: SHARD_TERM_ACTOR }).some(opened => namesNoticeOf(String(opened.data?.text ?? ''), id)),
     ask: (wait, now, expiring) => inTransaction(db, () => {
@@ -723,7 +725,7 @@ export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftPart
     pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths.join('\n')),
     taskAfterALiftedStop: stop => taskAfterALiftedStop(db, stop),
     holds: cardBusOfTheBus(db),
-    liveShards: () => activeWindowShards(db, clock()),
+    liveShards: () => activeWindowShards(db, RULE_READS, clock()),
   }
 }
 
