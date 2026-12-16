@@ -440,6 +440,10 @@ function changesHeadsOf(db: DatabaseSync, pr: number): Set<string> {
   return new Set(headsOf(ofPr(db, pr, { types: [REVIEW_RECORDED] }).filter(row => row.data?.verdict === 'changes')))
 }
 
+export function observedHeadsOnTheBus(db: DatabaseSync, pr: number): string[] {
+  return observedHeadsOf(db, pr, ofPr)
+}
+
 function continuedPastRoundLimit(db: DatabaseSync, ts: string, queue: Queue, pr: number, head: string | null): boolean {
   if (head === null)
     return false
@@ -447,7 +451,7 @@ function continuedPastRoundLimit(db: DatabaseSync, ts: string, queue: Queue, pr:
   const cleanUpdates = cleanUpdatesOf(db, pr)
   if (queue === 'answer')
     return continueFixesDecisionOf(decisions, pr, head, cleanUpdates) !== null
-  return pushedAfterContinueFixes(decisions, pr, head, { observedHeads: observedHeadsOf(db, pr), cleanUpdates, changesHeads: changesHeadsOf(db, pr) })
+  return pushedAfterContinueFixes(decisions, pr, head, { observedHeads: observedHeadsOnTheBus(db, pr), cleanUpdates, changesHeads: changesHeadsOf(db, pr) })
 }
 
 export function closedByRounds(db: DatabaseSync, ts: string, queue: Queue, pr: number | null, head: string | null): boolean {

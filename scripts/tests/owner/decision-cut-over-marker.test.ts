@@ -4,9 +4,8 @@ import { openBus, openOwnerWait } from '../../core/db.js'
 import { DECISIONS_CUT_OVER } from '../../core/events.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, recordDecision } from '../../supervisor/composition.js'
 
 const CARD = 1876
 const TS = '2026-11-13T09:30:00.000Z'

@@ -35,7 +35,7 @@ import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, liveTaskOf, OWNER_
 
 export { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
 export { ALLOW_MERGE_RECORD, allowMergeRuleInForce } from './requests/allow-merge.js'
-export { ANSWER_SOURCE } from './requests/reach.js'
+export { ANSWER_SOURCE, observedHeadsOnTheBus } from './requests/reach.js'
 export { HEAD_WORD, isRequestKind, OWNER_WORD_NEEDED, PLAN_OPS, REQUEST_KINDS, TAKEOVER_AFTER_MINUTES } from './requests/request.js'
 export type { CardTask, Executed, RequestKind, RequestOutcome, RequestTools } from './requests/request.js'
 

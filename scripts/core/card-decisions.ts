@@ -1,16 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BoundDecision, Queue } from './identifiers.js'
-import type { QueuedTask } from './queue.js'
 import { existsSync } from 'node:fs'
-import { BUSY_TIMEOUT_MS } from './db.js'
 import { CARD_STOPPED, DECISION_RECORDED, QUESTION_AGENT, QUESTION_OWNER, REVIEW_RECORDED } from './events.js'
-import { A_CARD_DECISION_REOPENS, latestCardDecision } from './identifiers.js'
-import { openDatabase } from './sqlite.js'
 
 export const CARD_DECISIONS_HEADING = 'Owner decisions in force for this card. They are the owner\'s answer: follow them, and do not ask the owner again what they settle.'
 
 const ENDED_WITHOUT_RUNNING: readonly string[] = ['superseded', 'withdrawn']
 const LIVE_ANSWER_STATES: readonly string[] = ['queued', 'leased']
+
+interface BoundDecision {
+  decisionId: number
+  cards: readonly number[]
+}
 
 export type CardDecisionLines = (db: DatabaseSync, cardId: number, now: Date) => string[]
 
@@ -23,11 +23,11 @@ export function withCardDecisions<Task extends { body: string }>(task: Task, dec
   return block.length === 0 ? task : { ...task, body: `${task.body}\n\n${block.join('\n')}` }
 }
 
-export function busCardDecisions(busPath: string, linesOf: CardDecisionLines, now: () => Date = () => new Date()): (cardId: number) => string[] {
+export function busCardDecisions(open: (busPath: string) => DatabaseSync, busPath: string, linesOf: CardDecisionLines, now: () => Date = () => new Date()): (cardId: number) => string[] {
   return (cardId) => {
     if (!existsSync(busPath))
       return []
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    const db = open(busPath)
     try {
       return linesOf(db, cardId, now())
     }
@@ -42,14 +42,25 @@ interface RecordedReview {
   verdict: unknown
 }
 
+type LatestCardDecision = (decisions: readonly BoundDecision[], cardId: number) => number | undefined
+
 export interface CardDecisionReads {
   decisions: readonly BoundDecision[]
   decidedAt: (decisionId: number) => number | undefined
   reviewsOf: (pr: number) => readonly RecordedReview[]
+  latestOnCard: LatestCardDecision
+  reopens: string
 }
 
-export function cardDecisionReads(db: DatabaseSync, decisions: readonly BoundDecision[], reviewsOfAPr: string, storedByKey: (db: DatabaseSync, dedupeKey: string) => { id: number } | undefined): CardDecisionReads {
-  return { decisions, decidedAt: decisionId => storedByKey(db, `${DECISION_RECORDED}:${decisionId}`)?.id, reviewsOf: pr => db.prepare(reviewsOfAPr).all(pr) as unknown as RecordedReview[] }
+export interface CardDecisionSources {
+  reviewsOfAPr: string
+  storedByKey: (db: DatabaseSync, dedupeKey: string) => { id: number } | undefined
+  latestOnCard: LatestCardDecision
+  reopens: string
+}
+
+export function cardDecisionReads(db: DatabaseSync, decisions: readonly BoundDecision[], { reviewsOfAPr, storedByKey, latestOnCard, reopens }: CardDecisionSources): CardDecisionReads {
+  return { decisions, latestOnCard, reopens, decidedAt: decisionId => storedByKey(db, `${DECISION_RECORDED}:${decisionId}`)?.id, reviewsOf: pr => db.prepare(reviewsOfAPr).all(pr) as unknown as RecordedReview[] }
 }
 
 interface DecidedRow {
@@ -65,14 +76,14 @@ interface ReviewTask {
 
 export interface ReopenedReview extends DecidedRow {
   task_key: string
-  queue: Queue
+  queue: 'review'
   head: string | null
   failure: number
   cause: string
 }
 
 function cardDecisionUnreviewedAt(reads: CardDecisionReads, cardId: number, pr: number | null | undefined): number | undefined {
-  const latest = latestCardDecision(reads.decisions, cardId)
+  const latest = reads.latestOnCard(reads.decisions, cardId)
   if (latest === undefined || pr === null || pr === undefined)
     return undefined
   const decidedAt = reads.decidedAt(latest)
@@ -89,7 +100,7 @@ export function reviewsTheCardDecisionReopens<Task extends ReviewTask>(reads: Ca
     const task = taskOf(keyOf(review))
     if (decidedAt === undefined || task?.state !== 'completed' || Number(task.event_id) >= decidedAt || reads.reviewsOf(review.pr!).at(-1)?.verdict === 'changes')
       return []
-    return [{ task_key: keyOf(review), queue: 'review', card_id: review.cardId, pr: review.pr ?? null, head: review.head ?? null, failure: decidedAt, cause: A_CARD_DECISION_REOPENS }]
+    return [{ task_key: keyOf(review), queue: 'review', card_id: review.cardId, pr: review.pr ?? null, head: review.head ?? null, failure: decidedAt, cause: reads.reopens }]
   })
 }
 
@@ -234,7 +245,21 @@ export interface DecidedContinuations {
   cardBodyOf: (turn: CardDecisionTurn) => string | undefined
 }
 
-export function decidedContinuations(db: DatabaseSync, how: DecidedContinuations, reads: ContinuationReads): QueuedTask[] {
+interface PlannedTask {
+  cardId: number
+  stop?: number
+}
+
+export interface DecidedContinuation {
+  queue: 'answer'
+  cardId: number
+  pr?: number
+  head?: string
+  cardBody?: string
+  decision: number
+}
+
+export function decidedContinuations(db: DatabaseSync, how: DecidedContinuations, reads: ContinuationReads): DecidedContinuation[] {
   const bound = how.decisions.filter(decision => decision.cards.length > 0)
   if (bound.length === 0)
     return []
@@ -247,7 +272,7 @@ export function decidedContinuations(db: DatabaseSync, how: DecidedContinuations
     .map(turn => ({ queue: 'answer', cardId: turn.card_id, pr: turn.pr ?? undefined, head: turn.head ?? undefined, cardBody: how.cardBodyOf(turn), decision: turn.decision }))
 }
 
-function anAnswerTheStopAlreadySpent(db: DatabaseSync, task: QueuedTask, reads: ContinuationReads): boolean {
+function anAnswerTheStopAlreadySpent(db: DatabaseSync, task: PlannedTask, reads: ContinuationReads): boolean {
   return task.stop !== undefined && reads.answersOfCard(db, task.cardId).some(answer => !LIVE_ANSWER_STATES.includes(answer.state) && keyEndsWith(answer.task_key, `${THE_STOP_SEGMENT}${task.stop}`))
 }
 
@@ -255,10 +280,10 @@ function cardsWithALiveAnswer(db: DatabaseSync, reads: ContinuationReads): numbe
   return reads.answers(db).filter(answer => LIVE_ANSWER_STATES.includes(answer.state)).map(answer => answer.card_id)
 }
 
-export function oneContinuationPerCard(db: DatabaseSync, planned: readonly QueuedTask[], decided: readonly QueuedTask[], reads: ContinuationReads): QueuedTask[] {
+export function oneContinuationPerCard<Decided extends PlannedTask>(db: DatabaseSync, planned: readonly PlannedTask[], decided: readonly Decided[], reads: ContinuationReads): Decided[] {
   const answering = planned.filter(task => !anAnswerTheStopAlreadySpent(db, task, reads))
   const answered = new Set([...answering.map(task => task.cardId), ...cardsWithALiveAnswer(db, reads)])
-  const first = new Map<number, QueuedTask>()
+  const first = new Map<number, Decided>()
   for (const task of decided) {
     if (!answered.has(task.cardId) && !first.has(task.cardId))
       first.set(task.cardId, task)
@@ -266,7 +291,7 @@ export function oneContinuationPerCard(db: DatabaseSync, planned: readonly Queue
   return [...first.values()]
 }
 
-export function withDecidedContinuations(db: DatabaseSync, planned: readonly QueuedTask[], how: DecidedContinuations, reads: ContinuationReads): QueuedTask[] {
+export function withDecidedContinuations<Planned extends PlannedTask>(db: DatabaseSync, planned: readonly Planned[], how: DecidedContinuations, reads: ContinuationReads): (Planned | DecidedContinuation)[] {
   const decided = decidedContinuations(db, how, reads)
   return decided.length === 0 ? [...planned] : [...planned, ...oneContinuationPerCard(db, planned, decided, reads)]
 }

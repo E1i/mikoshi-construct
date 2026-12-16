@@ -11,8 +11,7 @@ import { CARD_ADMITTED, CARD_MOVED, REQUEST_DONE, REQUEST_REFUSED } from '../../
 import { reduce } from '../../core/reducer.js'
 import { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
-import { recordDecision } from '../../policy/decisions/index.js'
-import { busProjections, cardStatesOfTheBus, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardStatesOfTheBus, openComposedBus, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 
 const NOW = new Date('2026-11-05T09:00:00.000Z')

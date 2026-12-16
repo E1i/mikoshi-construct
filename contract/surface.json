@@ -2240,7 +2240,7 @@
     },
     "decisions": {
       "entries": [
-        "scripts/policy/decisions/read.ts"
+        "scripts/cli/decisions-root.ts"
       ],
       "exits": [],
       "flags": [],

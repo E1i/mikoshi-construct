@@ -10,9 +10,8 @@ import { CARD_STARTED, CARD_WAITING, DECISION_RECORDED, OWNER_WAIT_CLOSED } from
 import { reduce } from '../../core/reducer.js'
 import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
 import { productionDeps, selectOnce } from '../../window/watch.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { sha } from '../bus/github-fake.js'
@@ -86,7 +85,7 @@ function cursorOf(at: Room): number {
 }
 
 function watchOnce(at: Room, from: number, card?: number): string | null | undefined {
-  return selectOnce({ offset: 0, busId: from }, productionDeps(at.root, at.bench.busPath, claudeClient), card)?.line
+  return selectOnce({ offset: 0, busId: from }, { ...productionDeps(at.root, at.bench.busPath, claudeClient), quiet: () => false }, card)?.line
 }
 
 const ANSWER_LINE = new RegExp(`^bus (${OWNER_WAIT_CLOSED}|${DECISION_RECORDED}) card ${CARD} `)

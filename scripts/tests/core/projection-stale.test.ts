@@ -11,8 +11,8 @@ import { CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, QUEST
 import { runInboxOn } from '../../core/inbox.js'
 import { reduce, reducedTypes, SNAPSHOT } from '../../core/reducer.js'
 import { watermarkOf } from '../../core/watermark.js'
-import { currentDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
-import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, cardReadsOfTheBus, decisionFoldsOfTheBus, openComposedBus } from '../../supervisor/composition.js'
+import { currentDecisions, inForceDecisions } from '../../policy/decisions/index.js'
+import { busCardFolds, busOwnerWaitFolds, busProjections, cardBusOfTheBus, cardReadsOfTheBus, decisionFoldsOfTheBus, openComposedBus, recordDecision } from '../../supervisor/composition.js'
 import { runInbox } from '../bus/merge-bench.js'
 
 const TS = '2026-11-09T08:02:45.000Z'
@@ -65,7 +65,7 @@ describe('a reader of a projection behind its events', () => {
     const reduced = watermarkOf(db, SNAPSHOT)
     recordDecision(db, { ts: TS, decisionId: 1, text: 'go on', cards: [] })
     expect(inForceDecisions(db)).toEqual([])
-    expect(currentDecisions(db)).toEqual({ stale: { projection: DECISIONS, type: DECISION_RECORDED, latest: lastId(db), through: reduced } })
+    expect(currentDecisions(db, (read, rows) => readCurrent(read, [DECISIONS], rows))).toEqual({ stale: { projection: DECISIONS, type: DECISION_RECORDED, latest: lastId(db), through: reduced } })
     expect(staleProjection(db, CARDS)).toEqual({ projection: CARDS, type: DECISION_RECORDED, latest: lastId(db), through: reduced })
     const staleOut: string[] = []
     expect(runInbox(db, line => staleOut.push(line))).toBe(1)
@@ -75,7 +75,7 @@ describe('a reader of a projection behind its events', () => {
     expect(staleOnThePort).toEqual(staleOut)
     const decided = lastId(db)
     reduce(db, 'pending', busProjections())
-    expect(currentDecisions(db)).toEqual({ stale: null, rows: [{ decisionId: 1, text: 'go on', cards: [] }], at: decided })
+    expect(currentDecisions(db, (read, rows) => readCurrent(read, [DECISIONS], rows))).toEqual({ stale: null, rows: [{ decisionId: 1, text: 'go on', cards: [] }], at: decided })
     const second = watermarkOf(db, SNAPSHOT)
     appendEvent(db, { ts: TS, type: CARD_STARTED, actor: 'policy', cardId: CARD + 1, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD + 1}`, payload: {}, legacy: false })
     expect(staleProjection(db, CARDS)).toEqual({ projection: CARDS, type: CARD_STARTED, latest: lastId(db), through: second })

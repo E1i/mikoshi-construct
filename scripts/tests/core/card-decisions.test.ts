@@ -9,9 +9,8 @@ import { busCardDecisions, CARD_DECISIONS_HEADING, cardDecisionBlock, cardFragme
 import { openBus } from '../../core/db.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment } from '../../core/identifiers.js'
 import { reduce } from '../../core/reducer.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { cardDecisionLines } from '../../policy/shards.js'
-import { busProjections, CONTINUATION_READS } from '../../supervisor/composition.js'
+import { busProjections, CONTINUATION_READS, recordDecision } from '../../supervisor/composition.js'
 
 const NOW = new Date('2026-11-08T10:00:00Z')
 const CARD = 1719
@@ -64,14 +63,14 @@ describe('the decision id in an answer task key', () => {
 describe('the decisions of a card in a session prompt', () => {
   it('a card sees the decisions bound to it and the unbound ones, never another card\'s', () => {
     const file = busWithDecisions()
-    expect(busCardDecisions(file, cardDecisionLines, () => NOW)(CARD)).toEqual(['D-1: every card.', 'D-2: this card.'])
+    expect(busCardDecisions(openBus, file, cardDecisionLines, () => NOW)(CARD)).toEqual(['D-1: every card.', 'D-2: this card.'])
     const db = openBus(file)
     expect(cardDecisionLines(db, OTHER_CARD, NOW)).toEqual(['D-1: every card.', 'D-3: another card.'])
     db.close()
   })
 
   it('a bus that does not exist yet gives no decisions', () => {
-    expect(busCardDecisions(path.join(tmpdir(), 'no-such-dir-card-decisions', 'bus.db'), () => ['D-1: never read.'])(CARD)).toEqual([])
+    expect(busCardDecisions(openBus, path.join(tmpdir(), 'no-such-dir-card-decisions', 'bus.db'), () => ['D-1: never read.'])(CARD)).toEqual([])
   })
 
   it('the block opens with the heading, and no decisions give no block and leave the task as it was', () => {

@@ -10,9 +10,9 @@ import { findSites } from '../../contract/factory/overlaps.js'
 import { openBus } from '../../core/db.js'
 import { reduce } from '../../core/reducer.js'
 import { parseDecisions, projectDecisions } from '../../policy/decisions/decisions.js'
-import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { decisionsSettler } from '../../policy/decisions/projection.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const CONCEPT = CONCEPTS.find(concept => concept.id === 'owner-decisions')!

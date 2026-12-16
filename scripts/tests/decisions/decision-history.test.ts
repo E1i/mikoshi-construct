@@ -2,8 +2,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
 import { reduce } from '../../core/reducer.js'
-import { decisionHistory, decisionRows, inForceDecisions, recordDecision, recordedNumbers, startProjectingDecisions } from '../../policy/decisions/index.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { decisionHistory, decisionRows, inForceDecisions, recordedNumbers, startProjectingDecisions } from '../../policy/decisions/index.js'
+import { busProjections, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
 
 const RECORDED_AT = '2026-10-11T16:48:41.490Z'
 const SECOND_AT = '2026-10-12T04:27:41.909Z'
@@ -122,7 +122,7 @@ describe('the history of decisions reads the events', () => {
   it('an import after the bus projects the file changes neither the table nor the history', () => {
     const db = bus()
     recordTwo(db)
-    startProjectingDecisions(db, AFTER_THE_CUT)
+    startProjectingDecisions(db, AFTER_THE_CUT, DECISION_EVENT_READS)
     reduce(db, 'pending', busProjections())
     const history = decisionHistory(db, DECISION_EVENT_READS)
     const rows = decisionRows(db, DECISION_EVENT_READS)

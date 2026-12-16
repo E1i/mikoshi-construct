@@ -1,9 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Projections } from '../../core/reducer.js'
-import type { DecisionEventReads } from './index.js'
+import type { DecisionEventReads, DecisionProjections } from './index.js'
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { openBus } from '../../core/db.js'
-import { reduce } from '../../core/reducer.js'
 import { decisionsFileOf, PREFIX, projectDecisions } from './decisions.js'
 import { busProjectsDecisions, decisionRows, expireDecisions, recordDecision, recordedNumbers, startProjectingDecisions } from './index.js'
 import { archiveOf } from './read.js'
@@ -22,13 +19,13 @@ function writeIfChanged(file: string, before: string, after: string): void {
     writeFileSync(file, after)
 }
 
-export function decisionsSettler(db: DatabaseSync, decisions: string, now: () => Date, projections: Projections, reads: DecisionEventReads): DecisionsSettler {
+export function decisionsSettler(db: DatabaseSync, decisions: string, now: () => Date, projections: DecisionProjections, reads: DecisionEventReads): DecisionsSettler {
   return () => {
     if (!busProjectsDecisions(db, reads))
-      startProjectingDecisions(db, now())
-    reduce(db, 'pending', projections)
-    expireDecisions(db, now())
-    reduce(db, 'pending', projections)
+      startProjectingDecisions(db, now(), reads)
+    reads.reducePending(db, projections)
+    expireDecisions(db, now(), reads)
+    reads.reducePending(db, projections)
     const archive = archiveOf(decisions)
     const [file, archived] = [readIfThere(decisions), readIfThere(archive)]
     const projected = projectDecisions(decisionRows(db, reads), file, archived, ARCHIVE_HEADER)
@@ -52,7 +49,7 @@ export function decisionsAdder(db: DatabaseSync, decisions: string, now: () => D
       read: file => readFileSync(file, 'utf8'),
       write: (file, text) => writeFileSync(file, text),
       remove: unlinkSync,
-      record: decision => recordDecision(db, decision),
+      record: decision => recordDecision(db, decision, reads),
       held: () => recordedNumbers(db, reads),
       settled: () => false,
       out: line => lines.push(line),
@@ -62,7 +59,7 @@ export function decisionsAdder(db: DatabaseSync, decisions: string, now: () => D
   }
 }
 
-export function decisionsSettlerOfBus(db: DatabaseSync, busPath: string, now: () => Date, projections: Projections, reads: DecisionEventReads): DecisionsSettler {
+export function decisionsSettlerOfBus(db: DatabaseSync, busPath: string, now: () => Date, projections: DecisionProjections, reads: DecisionEventReads): DecisionsSettler {
   return decisionsSettler(db, decisionsFileOf(busPath), now, projections, reads)
 }
 
@@ -80,7 +77,7 @@ export function decisionsAdderOpeningTheBus(busPath: string, now: () => Date, re
     const file = decisionsFileOf(busPath)
     if (!existsSync(file))
       writeFileSync(file, '')
-    const db = openBus(busPath)
+    const db = reads.openBus(busPath)
     try {
       return decisionsAdder(db, file, now, reads)(args)
     }
