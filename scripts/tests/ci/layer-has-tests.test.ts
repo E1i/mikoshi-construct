@@ -1,7 +1,7 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { parkingFileText } from '../../../src/card/parking.js'
@@ -9,13 +9,15 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { branchCardRuns, cardReadingOf, cardRunsOf, LayerWithoutTests } from '../../ci/card-runs.js'
 import { cruise } from '../../ci/select.js'
 import { catalogModules, catalogTests, testFoldersOfLayers, writeCatalog } from '../../cli/check-catalog.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { readLayerMap } from '../../core/layer-map.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract, busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const BUS_CONTRACT = busContract()
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const CATALOG_BUILD_MS = 300_000

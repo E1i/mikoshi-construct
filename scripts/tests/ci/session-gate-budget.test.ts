@@ -4,6 +4,7 @@ import type { LayerMap } from '../../core/layer-map.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
@@ -11,12 +12,14 @@ import { NARROW_WHY, NO_BASE } from '../../ci/layers.js'
 import { cardOfBranch, cardSizeOf, gateSelection, skippedLines } from '../../ci/prepush.js'
 import { budgetOf, budgetPlan, readTestWeights, SESSION_BUDGET_SECONDS, SIZE_BUDGET_SECONDS } from '../../ci/select.js'
 import { weightOf } from '../../ci/shard.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract, busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const BUS_CONTRACT = busContract()
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 interface RecordedGateRun { seconds: number, tests: number }
 interface Fixture { card: number, changed: string[], witnesses: string[], gateRun: RecordedGateRun | null }

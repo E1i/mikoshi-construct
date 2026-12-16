@@ -1,20 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../core/events.js'
 import type { PrGroup } from '../../core/order/group.js'
 import type { OrderEvent, PrOrder, TurnState } from '../../core/order/turn.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { BusRead } from '../../core/bus-read/index.js'
-import { appendEvent, closeOwnerWait, openBus, openBusWait } from '../../core/db.js'
 import { CARD_HELD, CARD_RELEASED, MAIN_ADVANCED, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, PR_ORDERED, TASK_COMPLETED, TASK_ENQUEUED, TASK_LEASED } from '../../core/events.js'
 import { groupOf } from '../../core/order/group.js'
 import { NO_DECLARATIONS, overlapDeclarationsOf, overlaps } from '../../core/order/overlap.js'
 import { emptyOrder, foldOrder, foldOrderEvents, groupsWithTurn, membersOf, orderEventsFrom, orderGroups, PrOrderTick, turnOf, turnStateOf, waitingCardsOf, WINDOW_ORDERS, yieldingCardsOf } from '../../core/order/turn.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract, busProjections, cardReadsOfTheBus, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const BUS_CONTRACT = busContract()
+const { openOwnerWait: openBusWait } = BUS_CONTRACT
+const { slicesOf } = WINDOW_SESSION_BUS
+const { closeOwnerWait } = windowRequestBus().ownerWaits
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 class Events {
   private id = 0
@@ -51,7 +55,7 @@ class Events {
 }
 
 function busEvents(db: DatabaseSync): ReturnType<typeof orderEventsFrom> {
-  return orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never))
+  return orderEventsFrom((type, fields, after) => slicesOf(db).where({ from: after + 1 }).slice(type as EventType, fields as never))
 }
 
 class State implements TurnState {
@@ -502,7 +506,7 @@ describe('an owner merge wait on a card yields its PR\'s turn, read from the bus
       appendEvent(db, { ts: '2026-11-16T03:00:00Z', type: PR_OBSERVED, actor: 'netwatch', cardId: card, pr, head: null, dedupeKey: `test:observed:${pr}`, payload: { head: String(pr).padStart(40, '0'), base: 'main', paths: ['shared'], ci: 'green', verdict_on_head: 'pass', mergeable: 'clean', card_id: card }, legacy: false })
     const tick = new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-16T03:00:01Z', () => NO_DECLARATIONS, '[test] ', () => cardReadsOfTheBus(db).openOwnerWaits())
     const recordedTurn = (): unknown => {
-      const rows = new BusRead(db).slice(PR_GROUPS, ['groups'])
+      const rows = slicesOf(db).slice(PR_GROUPS, ['groups'])
       return (rows.at(-1)!.fields.groups as { turn: number | null }[])[0]!.turn
     }
     tick.step()

@@ -1,20 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { openBus, openOwnerWait } from '../../core/db.js'
 import { CARD_STOPPED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_TO_OWNER } from '../../core/events.js'
-import { LEASE_MS } from '../../core/lease.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import * as restartExecutor from '../../nodes/restart/restart-executor.js'
 import * as restartWorker from '../../nodes/restart/restart-worker.js'
 import * as role from '../../nodes/restart/role.js'
-import { busProjections, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claimLoop, recordLoopEnded } from '../../window/loop.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../window/window-requests.js'
+import { busOnFakeStore, LEASE_MS } from './bus-fake.js'
+
+const { ownerWait: openOwnerWait } = LAUNCH_BUS
+const { openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const MIKO_HANDOFF = '/handoff/miko.md'
 const START = Date.parse('2026-10-22T10:00:00.000Z')
