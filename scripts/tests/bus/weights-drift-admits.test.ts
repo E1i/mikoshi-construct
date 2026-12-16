@@ -7,13 +7,14 @@ import { Buffer } from 'node:buffer'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FILE_WEIGHTS_NAME } from '../../ci/file-weights-reporter.js'
 import { MAX_DRIFTED_SHARE, RECOMPUTE_COMMAND, RECOMPUTE_DRIFTED_SHARE, recomputedTable, WEIGHTS_PATH } from '../../ci/test-weights.js'
 import { driftOfRun } from '../../ci/weights-law.js'
 import { cardBodyText } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, OWNER_WAIT_OPENED, REVIEW_RECORDED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { BusWeightsRecompute, WEIGHTS_DRIFT_SOURCE, WEIGHTS_DRIFT_UNREAD } from '../../intake/intake.js'
 import { handFile, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
@@ -21,8 +22,11 @@ import { RUNS_LOOKED_BACK, WeightsDriftWatch } from '../../nodes/merge/weights-d
 import { weightsDriftWatch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 type JobsOfRun = 'ran' | 'skipped' | 'unlisted'
 

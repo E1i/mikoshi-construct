@@ -1,25 +1,22 @@
 import type { CheckTest } from '../../cli/check-catalog.js'
-import type { DetectionMode, Scope } from '../../core/node.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { SettingReading, VersionSmokeSetting } from '../../nodes/merge/version-smoke.js'
 import type { GitHub } from '../../ports/github.js'
+import type { DetectionMode, DetectionScope } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
-import { latest } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, REVIEW_RECORDED, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
 import { MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
-import { NODE_CURSORS } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { keyOf, mergeCandidateRows, NEEDS_UPDATE, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { mergeCandidates, NO_FAST_LANE } from '../../nodes/merge/merge-candidates.js'
 import { FAST_LANE_STATUS, MERGE_QUEUE, MergeExecutor } from '../../nodes/merge/merge-executor.js'
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
@@ -33,9 +30,14 @@ import { busContract, candidateRules, cardTransitions, deriveQueuesOfTheBus, rec
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { fastLaneOnTheBus, STARTER_ACTOR } from '../../window/window-prs.js'
+import { busOnFakeStore, keyOf, NODE_CURSORS } from './bus-fake.js'
 import { cardBody, MAIN_1, MAIN_2, REPO, sha } from './github-fake.js'
 import { benchOverlaps, eventsOf, liveBench, mergeBench, spendReviewRounds, taskState } from './merge-bench.js'
 import { detectMerge } from './merge-detection.js'
+
+const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const { latest, needsUpdate: NEEDS_UPDATE } = busContract()
+const { rowsWithAPass: mergeCandidateRows } = candidateRules().bus
 
 const benches: MergeBench[] = []
 
@@ -50,7 +52,7 @@ afterEach(() => {
 })
 
 class ProbedMergeNode extends MergeNode {
-  found(scope?: Scope): string[] {
+  found(scope?: DetectionScope): string[] {
     return this.candidates(scope).map(keyOf)
   }
 }

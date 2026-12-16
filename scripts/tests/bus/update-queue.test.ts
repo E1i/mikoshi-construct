@@ -1,24 +1,24 @@
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep } from '../../core/node.js'
 import type { UpdateOutcome } from '../../nodes/update/update-executor.js'
+import type { Lease, NodeStep } from './bus-fake.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { expireLeases, LEASE_MS, leaseNext } from '../../core/lease.js'
 import { NoLiveVerdict } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { cleanUpdate, HEAD_READS, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { runUpdateWorker, UpdateNode } from '../../nodes/update/update-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { busProjections, cardTransitions, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, LEASE_MS, taskKey } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr, ownerInbox, taskState } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { appendEvent, expireLeases, leaseNext, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 afterEach(() => {
   vi.restoreAllMocks()

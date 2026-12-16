@@ -1,12 +1,16 @@
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STOPPED, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events.js'
 import { GENERATED_FILES } from '../../core/factory-paths.js'
+import { Rejection } from '../../core/stored-event.js'
 import { heldSessionStop } from '../../nodes/launch/launch-worker.js'
 import { LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1967
 const TOUCHED = 'scripts/a.ts'
