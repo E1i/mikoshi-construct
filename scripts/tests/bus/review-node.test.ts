@@ -1,36 +1,35 @@
-import type { Lease } from '../../core/lease.js'
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { ReviewPlan } from '../../nodes/review/review-depth.js'
 import type { Step } from '../../nodes/review/review-executor.js'
 import type { ReviewNodeParts, ReviewRun } from '../../nodes/review/review-worker.js'
 import type { Review, Reviewer } from '../../nodes/review/reviewer.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { SessionInput } from '../../ports/prompt-store.js'
+import type { DetectionMode, DetectionScope, Lease, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED, TASK_ENQUEUED, TASK_RENEWED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { RENEW_MS } from '../../core/lease.js'
-import { DRY_RUN_ACTOR, NODE_CURSORS } from '../../core/node.js'
-import { keyOf } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
 import { ReviewNode, ReviewWorker, runReview } from '../../nodes/review/review-worker.js'
 import { reviewPrompt } from '../../nodes/review/reviewer.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { candidateRules } from '../../supervisor/composition.js'
+import { candidateRules, REVIEW_BUS } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, keyOf, NODE_CURSORS, RENEW_MS, taskKey } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
 import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
 import { detectReview } from './review-detection.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { DRY_RUN_ACTOR } = REVIEW_BUS
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 
@@ -53,11 +52,11 @@ class ProbedReviewNode extends ReviewNode {
   failOnCall: number | null = null
   private calls = 0
 
-  found(scope?: Scope): string[] {
+  found(scope?: DetectionScope): string[] {
     return this.candidates(scope).map(keyOf)
   }
 
-  protected override candidates(scope?: Scope): QueuedTask[] {
+  protected override candidates(scope?: DetectionScope): QueuedTask[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')

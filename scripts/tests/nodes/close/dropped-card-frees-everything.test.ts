@@ -4,15 +4,19 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { busDirOf } from '../../../core/bus-path.js'
-import { appendEvent, CLOSED_WAIT, openOwnerWait } from '../../../core/db.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED } from '../../../core/events.js'
-import { TREE_LEFT } from '../../../core/node.js'
-import { reduce } from '../../../core/reducer.js'
+import { CLOSED_WAIT, Rejection } from '../../../core/stored-event.js'
 import { BRANCH_LEFT, cardTreeSweep, gitWorktrees, recordEndedTrees, TREE_PATCH, UNSAVED } from '../../../nodes/close/ended-card-trees.js'
-import { busProjections } from '../../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS, REVIEW_BUS } from '../../../supervisor/composition.js'
+import { busOnFakeStore } from '../../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../../bus/merge-bench.js'
+
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { TREE_LEFT } = REVIEW_BUS
 
 const CARD = 2055
 const PR = 1755

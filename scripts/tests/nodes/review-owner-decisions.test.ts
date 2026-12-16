@@ -2,12 +2,12 @@ import type { IsolationReader } from '../../ports/isolation.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { keyOf, queueTaskWithin } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { decisionsOnTheCard, ReviewWorker } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, decisionLines, DECISIONS_BAR_LINE, realReviewStart, ReviewTrees } from '../../nodes/review/reviewer.js'
@@ -15,10 +15,13 @@ import { busProjections, candidateRules, recordDecision, REVIEW_BUS } from '../.
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
+import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
 import { benchNetWatch } from '../bus/net-watch-bench.js'
 import { detectReview } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, openBus, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 1840
 const CARD = PR + 100
