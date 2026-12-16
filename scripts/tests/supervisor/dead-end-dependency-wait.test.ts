@@ -1,9 +1,12 @@
-import type { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, QUESTION_AGENT } from '../../core/events.js'
-import { deadEndEvents, deadEndParts, openComposedBus } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { composeBus, deadEndEvents, deadEndParts } from '../../supervisor/composition.js'
 import { brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const LAST_EVENT_AT = '2026-11-26T08:00:00.000Z'
 const ROUND_MS = UNMEASURED_ROUND_MINUTES * 60_000
@@ -20,7 +23,7 @@ afterEach(() => {
 })
 
 function bus(): DatabaseSync {
-  const db = openComposedBus(':memory:')
+  const db = composeBus(openBus(':memory:'))
   buses.push(db)
   return db
 }
