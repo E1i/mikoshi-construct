@@ -15,7 +15,7 @@ const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[
   'scripts/nodes/launch/launch-worker.ts': [],
   'scripts/nodes/launch/launch-root.ts': [],
   'scripts/nodes/merge/merge-executor.ts': [],
-  'scripts/nodes/merge/merge-worker.ts': ['scripts/core/db.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts'],
+  'scripts/nodes/merge/merge-worker.ts': [],
   'scripts/nodes/review/review-worker.ts': ['scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/sqlite.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
 }
 const NODES_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
