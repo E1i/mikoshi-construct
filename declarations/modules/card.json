@@ -15,6 +15,7 @@
     "scripts/core/backfill-source.ts",
     "src/card/text-sha.ts",
     "src/card/witness-fields.ts",
+    "src/card/visual-only.ts",
     "scripts/intake/admissions.ts",
     "scripts/intake/card-archive.ts",
     "scripts/intake/card-contract.ts",

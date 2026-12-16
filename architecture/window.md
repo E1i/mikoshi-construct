@@ -338,9 +338,9 @@ and prints the owner's pull command for the main tree; the owner runs it.
 The principle is *The cheapest contour that gives the required proof* in
 [architecture/principles.md](principles.md), and the first step of `/plan`
 ([.claude/commands/plan.md](../.claude/commands/plan.md)) applies it: for each new task the contour is
-chosen before anything else, the cheap path (an ordinary session in its own worktree, `pnpm run
+chosen first, the cheap path (an ordinary session in its own worktree, `pnpm run
 quality`, a pull request and CI, with no brief, witnesses, mutations or Ghost) or the ladder path (a
-brief, witnesses and a Ghost). What fits each is listed there and not repeated here. The ladder is
+brief, witnesses and a Ghost). What fits each is listed there. The ladder is
 not the default, and the cheap path keeps its discipline: CI and
 [architecture/owner-merges.md](owner-merges.md) apply to it unchanged.
 
@@ -396,8 +396,8 @@ an owner-merged path in [architecture/owner-merges.md](owner-merges.md) waits fo
 or `templates/` with no matrix count line is refused with that reason. A card with `who: window` is the window's.
 
 The risk is read in the same step, before the contour, by the table in `/plan`, which is the only statement
-of the levels and their signs. Here the core part that many others depend on has exactly three parts, each
-of which reads as critical: the mechanism of the ladder itself (the implement skill, the agent files, the
+of the levels and their signs. Here the core has exactly three parts, each read
+as critical: the mechanism of the ladder itself (the implement skill, the agent files, the
 ladder script and check-acceptance); a write into a repository someone else owns (what `init`, `attach`,
 `sync` and `detach` write, including the content of every carrier they write); and the security
 invariants in [architecture/security-invariants.md](security-invariants.md). Every other
@@ -413,7 +413,7 @@ Five tasks from the journal are read by it after the fact.
 | changeset-style, PR #350 | a writing rule in CONTRIBUTING.md and one test on pending changesets | documentation and tests, the word points at the release path and the work publishes nothing | low: nothing beyond the cheap path | cheap | no |
 | morse-v3, PR #314 | a tool under scripts/morse/ that runs only in this repository | tooling | low: nothing beyond the cheap path | ladder, for the proof it needed | no: risk does not lower a contour |
 
-Morse is not introduced, and the classification is not designed in advance.
+Morse is not introduced, and the classification is not designed in advance. Name the shots of a `visual:` card ([docs/cli.md](../docs/cli.md#a-visual-only-card)) in its pull request by `pr.body`.
 
 ## Ghosts
 

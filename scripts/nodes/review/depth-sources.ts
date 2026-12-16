@@ -4,13 +4,16 @@ import type { Lease } from '../../core/lease.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { Backoff } from '../../ports/git.js'
 import type { CardDiffSource } from './carried-verdict.js'
-import type { CardScope, DepthSources, ReviewPlanner } from './review-depth.js'
+import type { CardScope, DepthSources, ReviewedTask, ReviewPlanner, VisualSources } from './review-depth.js'
 import type { ProvenWitness } from './reviewer.js'
 import type { UnstartedTail, UnstartedTails } from './tail-card.js'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import process from 'node:process'
 import { layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { parseParkingFile } from '../../../src/card/parking.js'
+import { geometryWitnessOf } from '../../../src/card/visual-only.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
 import { CAPABILITIES, declaredCapabilities } from '../../ci/sandbox-failing.js'
 import { ANY, BusRead } from '../../core/bus-read/index.js'
@@ -21,7 +24,8 @@ import { openDatabase } from '../../core/sqlite.js'
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
-import { planReview } from './review-depth.js'
+import { cardTree } from '../../ports/worktree-home.js'
+import { gitVisualSources, planReview } from './review-depth.js'
 import { TAIL_ACTOR, TAIL_SOURCE } from './tail-card.js'
 
 const MAIN = 'origin/main'
@@ -79,7 +83,7 @@ function cardWitnesses(card: string | null): ProvenWitness[] {
   }
 }
 
-function witnessGreenOnHead(db: DatabaseSync, lease: Lease): boolean {
+function witnessGreenOnHead(db: DatabaseSync, lease: ReviewedTask): boolean {
   if (lease.head === null)
     return false
   const latest = new BusRead(db).where({ card: lease.cardId }).slice(WITNESS_RECORDED, ['verdict', 'cardBody']).filter(event => event.head === lease.head).at(-1)
@@ -248,8 +252,30 @@ export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyR
   }
 }
 
-export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, widenedOf: WidenedReader = busWidenedPaths(defaultBusPath()), backoff: Backoff = GIT_BACKOFF): ReviewPlanner {
-  const sources = gitDepthSources(repo, journal, bodyOf, run, catalogOfTheBus, widenedOf)
+export function geometryGreenOn(db: DatabaseSync, lease: ReviewedTask, card: string | null): boolean {
+  return card !== null && geometryWitnessOf(witnessesOf(card)) !== null && witnessGreenOnHead(db, lease)
+}
+
+function busGeometryGreen(busPath: string, bodyOf: CardBodyReader): VisualSources['geometryGreen'] {
+  return (lease) => {
+    if (!existsSync(busPath))
+      return false
+    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    try {
+      return geometryGreenOn(db, lease, bodyOf(lease.cardId))
+    }
+    finally {
+      db.close()
+    }
+  }
+}
+
+function busVisualSources(repo: string, bodyOf: CardBodyReader, run: GitRun): VisualSources {
+  return gitVisualSources(repo, busGeometryGreen(defaultBusPath(), bodyOf), cardId => cardTree(process.env, defaultBusPath(), String(cardId)), run)
+}
+
+export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, widenedOf: WidenedReader = busWidenedPaths(defaultBusPath()), backoff: Backoff = GIT_BACKOFF, visual: VisualSources = busVisualSources(repo, bodyOf, run)): ReviewPlanner {
+  const sources = { ...gitDepthSources(repo, journal, bodyOf, run, catalogOfTheBus, widenedOf), visual }
   return (lease, earlier) => {
     if (lease.pr !== null)
       fetchPr(run, repo, lease.pr, backoff)
