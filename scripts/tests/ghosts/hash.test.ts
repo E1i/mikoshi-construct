@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { ghostLines } from '../../core/bus-history.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ghostLines as ghostLinesOfFile } from '../../core/bus-history.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { recordGhostLine } from '../../core/journal.js'
@@ -18,7 +19,7 @@ import { approvalSha256, approvedHashPath, checkApproval } from '../../ladder/ap
 import { approvalLine, checkAcceptanceBuild, hashBrief, NO_WITNESS_FILES, PREFLIGHT_EVENT, rememberedPreflight, resolveApprover, witnessFilesDigest } from '../../ladder/hash.js'
 import { DISK_FLOOR_BYTES, DISK_LOW } from '../../ports/disk.js'
 import { busProjections } from '../../supervisor/composition.js'
-import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ghostLines, ownBusFilePerTest, ownBusPerTest } from './own-bus.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash-entry.ts')
@@ -237,7 +238,7 @@ describe('hashBrief', () => {
 })
 
 describe('ghosts:hash from the command line', () => {
-  const busOf = ownBusPerTest()
+  const busOf = ownBusFilePerTest(BUS_CONTRACT)
 
   it('a runner under the disk floor does not fail the hash command tests', () => {
     vi.stubEnv('NODE_OPTIONS', withDiskReading(process.env.NODE_OPTIONS, UNDER_THE_DISK_FLOOR))
@@ -345,7 +346,7 @@ describe('ghosts:hash from the command line', () => {
     expect(approved.status).toBe(0)
     expect(approved.stdout.trim()).toMatch(new RegExp(`^approved /implement text sha256: ${hashBrief(brief)} sketch: none \\(\\d{4}-\\d{2}-\\d{2}, morse\\)$`))
     expect(readFileSync(approvedHashPath(brief), 'utf8')).toBe(approved.stdout)
-    expect(ghostLines(busOf())).toContainEqual(expect.objectContaining({ event: 'approval', by: 'morse', card }))
+    expect(ghostLinesOfFile(busOf())).toContainEqual(expect.objectContaining({ event: 'approval', by: 'morse', card }))
     expect(existsSync(path.join(handoff, 'ghosts.jsonl'))).toBe(false)
 
     const ownerLine = `approved /implement text sha256: ${hashBrief(brief)} sketch: none (2026-10-09, ${APPROVER})\n`

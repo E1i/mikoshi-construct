@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_VERIFIED } from '../../core/events.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
@@ -59,7 +60,7 @@ function liveClosings(busPath: string): string[] {
 function world(journal: string[], sessionFiles: string[] = [], files: Record<string, string> = {}): { deps: TaskCloseDeps, written: string[] } {
   worldBuses += 1
   const busPath = path.join(WORLD_BUSES, `bus-${worldBuses}.db`)
-  journalInBus(busPath, journal)
+  journalInBus(busPath, journal, BUS_CONTRACT)
   return {
     written: liveClosings(busPath),
     deps: {
@@ -694,7 +695,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   const started = { path: 'ladder', started: '2026-10-03T08:30:00.000Z', session: 'start-session', shift: '/shift/a', worktree: '/mc-891', branch: 'feat/891', card }
 
   it('task:close finds the start of a task from card.started in the bus', () => {
-    const bus = busWithCardStarted([{ cardId: 891, ts: started.started, payload: started }])
+    const bus = busWithCardStarted([{ cardId: 891, ts: started.started, payload: started }], BUS_CONTRACT)
     try {
       const { deps } = world([])
       const result = runTaskClose(['891', '--pr', '790', '--verification', 'run'], { ...deps, busPath: bus.file })
@@ -707,7 +708,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   })
 
   it('finds the start of a card started before the cutoff with an empty journal', () => {
-    const bus = busWithCardStarted([])
+    const bus = busWithCardStarted([], BUS_CONTRACT)
     const db = openBus(bus.file)
     try {
       appendEvent(db, legacyEventOf(startLine('892', 'implement').replace('"ts":"x"', '"ts":"2026-10-03T08:30:00.000Z"'), 1)!)
@@ -727,7 +728,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   })
 
   it('prefers card.started over an earlier path line of the same card', () => {
-    const bus = busWithCardStarted([{ cardId: 123, ts: started.started, payload: { ...started, path: 'ladder', card: { ...card, id: 123 } } }])
+    const bus = busWithCardStarted([{ cardId: 123, ts: started.started, payload: { ...started, path: 'ladder', card: { ...card, id: 123 } } }], BUS_CONTRACT)
     try {
       const { deps } = world([startLine('123', 'implement')])
       expect(runTaskClose(['123', '--pr', '460', '--verification', 'run'], { ...deps, busPath: bus.file }).exitCode).toBe(0)
@@ -739,7 +740,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   })
 
   it('checks the verification word against the report of the shift card.started names', () => {
-    const bus = busWithCardStarted([{ cardId: 891, ts: started.started, payload: started }])
+    const bus = busWithCardStarted([{ cardId: 891, ts: started.started, payload: started }], BUS_CONTRACT)
     try {
       const { deps } = world([], [], { [path.join('/shift/a', 'report-891.md')]: 'verification: review\n' })
       expect(runTaskClose(['891', '--pr', '790', '--verification', 'run'], { ...deps, busPath: bus.file }).stderr[0]).toContain('the shift report /shift/a/report-891.md says verification: review')
@@ -750,7 +751,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   })
 
   it('task:close with --report closes a card started by the launch node', () => {
-    const bus = busWithCardStarted([{ cardId: 1102, ts: '2026-10-19T18:21:34.972Z', payload: { session: '4fc53af7', worktree: '/mc-1102', branch: 'feat/1102', base: 'b'.repeat(40), pid: 35772, pgid: 35772, contour: 'cheap' } }])
+    const bus = busWithCardStarted([{ cardId: 1102, ts: '2026-10-19T18:21:34.972Z', payload: { session: '4fc53af7', worktree: '/mc-1102', branch: 'feat/1102', base: 'b'.repeat(40), pid: 35772, pgid: 35772, contour: 'cheap' } }], BUS_CONTRACT)
     const db = openBus(bus.file)
     try {
       appendEvent(db, { ts: '2026-10-19T18:21:29.660Z', type: 'card.admitted', actor: 'worker:intake:t', cardId: 1102, pr: null, head: null, dedupeKey: 'card.admitted:1102', payload: { card: '#1102 a-probe [probe/netwatch/S/cheap/none] · depends — · blocks —', lane: 'lane-a', contour: 'cheap' }, legacy: false })
@@ -771,7 +772,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   })
 
   it('task:close takes the card of the last admission that carries one, past a session-end re-admission and a backfill row', () => {
-    const bus = busWithCardStarted([{ cardId: 1102, ts: '2026-10-19T18:21:34.972Z', payload: { session: '4fc53af7', worktree: '/mc-1102', branch: 'feat/1102', base: 'b'.repeat(40), pid: 35772, pgid: 35772, contour: 'cheap' } }])
+    const bus = busWithCardStarted([{ cardId: 1102, ts: '2026-10-19T18:21:34.972Z', payload: { session: '4fc53af7', worktree: '/mc-1102', branch: 'feat/1102', base: 'b'.repeat(40), pid: 35772, pgid: 35772, contour: 'cheap' } }], BUS_CONTRACT)
     const db = openBus(bus.file)
     const admitted = (key: string, payload: Record<string, unknown>): void => {
       appendEvent(db, { ts: '2026-10-19T18:21:29.660Z', type: 'card.admitted', actor: 'worker:intake:t', cardId: 1102, pr: null, head: null, dedupeKey: `card.admitted:${key}`, payload, legacy: false })
@@ -796,7 +797,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   })
 
   it('task:close does not take a card-less card.started without a pid as the launch node start', () => {
-    const bus = busWithCardStarted([{ cardId: 1102, ts: '2026-10-19T18:21:34.972Z', payload: { session: '4fc53af7', worktree: '/mc-1102', branch: 'feat/1102', base: 'b'.repeat(40), contour: 'cheap' } }])
+    const bus = busWithCardStarted([{ cardId: 1102, ts: '2026-10-19T18:21:34.972Z', payload: { session: '4fc53af7', worktree: '/mc-1102', branch: 'feat/1102', base: 'b'.repeat(40), contour: 'cheap' } }], BUS_CONTRACT)
     const db = openBus(bus.file)
     try {
       appendEvent(db, { ts: '2026-10-19T18:21:29.660Z', type: 'card.admitted', actor: 'worker:intake:t', cardId: 1102, pr: null, head: null, dedupeKey: 'card.admitted:1102', payload: { card: '#1102 a-probe [probe/netwatch/S/cheap/none] · depends — · blocks —', lane: 'lane-a', contour: 'cheap' }, legacy: false })
@@ -817,7 +818,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   })
 
   it('names the bus it read when neither the journal nor the bus holds a start', () => {
-    const bus = busWithCardStarted([])
+    const bus = busWithCardStarted([], BUS_CONTRACT)
     try {
       const { deps } = world([])
       expect(runTaskClose(['891', '--pr', '790', '--verification', 'run'], { ...deps, busPath: bus.file }).stderr[0]).toContain(`and the bus ${bus.file} has no card.started with one`)
@@ -829,7 +830,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
 
   it('prints CONTRACT and EXPECT from the entry of card.started when the journal has no entry line', () => {
     const entry = { schema: 2, CONTRACT: 'contract from the bus', EXPECT: 'expect from the bus', ACTION: 'a', RESULT: 'accepted · not started' }
-    const bus = busWithCardStarted([{ cardId: 891, ts: started.started, payload: { ...started, entry } }])
+    const bus = busWithCardStarted([{ cardId: 891, ts: started.started, payload: { ...started, entry } }], BUS_CONTRACT)
     try {
       const { deps } = world([])
       const result = runTaskClose(['891', '--pr', '790', '--verification', 'run'], { ...deps, busPath: bus.file })
@@ -842,7 +843,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
 
   it('takes the entry of card.started before an entry line of the journal', () => {
     const entry = { schema: 2, CONTRACT: 'contract from the bus', EXPECT: 'expect from the bus', ACTION: 'a', RESULT: 'accepted · not started' }
-    const bus = busWithCardStarted([{ cardId: 123, ts: started.started, payload: { ...started, card: { ...card, id: 123 }, entry } }])
+    const bus = busWithCardStarted([{ cardId: 123, ts: started.started, payload: { ...started, card: { ...card, id: 123 }, entry } }], BUS_CONTRACT)
     try {
       const { deps } = world([entryLine('123')])
       expect(runTaskClose(['123', '--pr', '460', '--verification', 'run'], { ...deps, busPath: bus.file }).stdout[1]).toBe('CONTRACT | contract from the bus')
@@ -857,7 +858,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
     const bus = busWithCardStarted([
       { cardId: 891, ts: started.started, payload: { ...started, entry } },
       { cardId: 891, ts: started.started, payload: { ...started, entry: { ...entry, CONTRACT: 'restarted contract' } } },
-    ])
+    ], BUS_CONTRACT)
     try {
       const { deps } = world([])
       expect(runTaskClose(['891', '--pr', '790', '--verification', 'run'], { ...deps, busPath: bus.file }).stdout[1]).toBe('CONTRACT | restarted contract')
@@ -868,7 +869,7 @@ describe('task:close reads the start of a task from card.started in the bus', ()
   })
 
   it('names the bus as not holding the contract when card.started carries no entry', () => {
-    const bus = busWithCardStarted([{ cardId: 891, ts: started.started, payload: started }])
+    const bus = busWithCardStarted([{ cardId: 891, ts: started.started, payload: started }], BUS_CONTRACT)
     try {
       const { deps } = world([])
       const result = runTaskClose(['891', '--pr', '790', '--verification', 'run'], { ...deps, busPath: bus.file })
@@ -974,9 +975,9 @@ describe('task:close after the cutoff records the closing in the bus', () => {
   const AFTER = new Date('2026-10-13T18:00:00.000Z')
 
   it('task:close after the cutoff writes card.verified and no path line', () => {
-    const bus = busWithCardStarted([])
+    const bus = busWithCardStarted([], BUS_CONTRACT)
     try {
-      journalInBus(bus.file, [startLine('123', 'implement')])
+      journalInBus(bus.file, [startLine('123', 'implement')], BUS_CONTRACT)
       const { deps, written } = world([])
       const result = runTaskClose(['123', '--pr', '460', '--verification', 'run'], { ...deps, now: () => AFTER, busPath: bus.file, session: WINDOW_SESSION })
       expect(result.exitCode).toBe(0)
@@ -999,8 +1000,8 @@ describe('task:close after the cutoff records the closing in the bus', () => {
   })
 
   it('task:close refuses and writes nothing when card.verified cannot be written', () => {
-    const bus = busWithCardStarted([])
-    journalInBus(bus.file, [startLine('123', 'implement')])
+    const bus = busWithCardStarted([], BUS_CONTRACT)
+    journalInBus(bus.file, [startLine('123', 'implement')], BUS_CONTRACT)
     chmodSync(bus.file, 0o444)
     try {
       const { deps, written } = world([])
@@ -1016,9 +1017,9 @@ describe('task:close after the cutoff records the closing in the bus', () => {
   })
 
   it('the closing history reads as path lines only the card.verified rows written before the cutoff', () => {
-    const bus = busWithCardStarted([])
+    const bus = busWithCardStarted([], BUS_CONTRACT)
     try {
-      journalInBus(bus.file, [startLine('123', 'implement')])
+      journalInBus(bus.file, [startLine('123', 'implement')], BUS_CONTRACT)
       const { deps } = world([])
       expect(runTaskClose(['123', '--pr', '460', '--verification', 'run'], { ...deps, now: () => AFTER, busPath: bus.file, session: WINDOW_SESSION }).exitCode).toBe(0)
       const before = '2026-10-11T09:00:00.000Z'

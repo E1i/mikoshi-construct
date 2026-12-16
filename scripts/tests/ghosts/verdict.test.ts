@@ -7,10 +7,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { readContourSchema, violations } from '../../contract/contours.js'
-import { ghostLines } from '../../core/bus-history.js'
 import { recordGhostLine } from '../../core/journal.js'
 import { checkDisposition, checkVerdict, fetchVerdictFromRef, recordDisposition, recordVerdict, reviewStatus } from '../../ladder/verdict.js'
-import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ghostLines, ownBusPerTest } from './own-bus.js'
 
 const busOf = ownBusPerTest()
 
