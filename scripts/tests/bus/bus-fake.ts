@@ -1,8 +1,172 @@
-import type { StoredEvent } from '../../core/stored-event.js'
+import type { DatabaseSync } from 'node:sqlite'
+import type { Fold, StoredEvent } from '../../core/stored-event.js'
 
 const EITHER_JOURNAL = 'either'
 
 export const OWNER_WAITS_TABLE = 'owner_waits'
+
+const STORE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT,
+  type TEXT NOT NULL,
+  actor TEXT,
+  card_id INTEGER,
+  pr INTEGER,
+  head TEXT,
+  dedupe_key TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL,
+  legacy INTEGER NOT NULL DEFAULT 0 CHECK (legacy IN (0, 1)),
+  CHECK (legacy = 1 OR (actor IS NOT NULL AND ts IS NOT NULL))
+);
+CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+CREATE INDEX IF NOT EXISTS events_by_type ON events (type, id);
+CREATE INDEX IF NOT EXISTS events_by_card ON events (card_id, id);
+CREATE INDEX IF NOT EXISTS events_by_pr_head ON events (pr, head, type, id) WHERE pr IS NOT NULL;
+CREATE TABLE IF NOT EXISTS cards (
+  card_id INTEGER PRIMARY KEY,
+  state TEXT,
+  pr INTEGER,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+CREATE TABLE IF NOT EXISTS prs (
+  pr INTEGER PRIMARY KEY,
+  card_id INTEGER,
+  base TEXT,
+  head TEXT,
+  state TEXT,
+  mergeable TEXT,
+  ci TEXT,
+  verdict_on_head TEXT,
+  auto_merge INTEGER,
+  draft INTEGER,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  body_sha TEXT
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_key TEXT NOT NULL UNIQUE,
+  queue TEXT NOT NULL,
+  card_id INTEGER NOT NULL,
+  pr INTEGER,
+  head TEXT,
+  state TEXT NOT NULL,
+  lease_gen INTEGER NOT NULL DEFAULT 0,
+  lease_until TEXT,
+  failures INTEGER NOT NULL DEFAULT 0,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+CREATE TABLE IF NOT EXISTS mains (
+  sha TEXT PRIMARY KEY,
+  touches_mechanics INTEGER NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+CREATE TABLE IF NOT EXISTS chains (
+  dir TEXT PRIMARY KEY,
+  card_id INTEGER NOT NULL,
+  parking TEXT NOT NULL,
+  sha TEXT NOT NULL,
+  pid INTEGER NOT NULL,
+  leader INTEGER,
+  boundary INTEGER NOT NULL,
+  state TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+CREATE TABLE IF NOT EXISTS roles (
+  role TEXT PRIMARY KEY,
+  handoff TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  state TEXT NOT NULL,
+  lease_gen INTEGER NOT NULL DEFAULT 0,
+  lease_until TEXT,
+  pid INTEGER,
+  raises INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+CREATE TABLE IF NOT EXISTS decisions (
+  decision_id INTEGER PRIMARY KEY,
+  text TEXT NOT NULL,
+  scope TEXT,
+  source TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  until TEXT,
+  supersedes TEXT,
+  state TEXT NOT NULL DEFAULT 'in-force'
+);
+CREATE TABLE IF NOT EXISTS owner_waits (
+  id TEXT PRIMARY KEY,
+  need TEXT NOT NULL,
+  text TEXT NOT NULL,
+  command TEXT,
+  card_id INTEGER,
+  pr INTEGER,
+  state TEXT NOT NULL,
+  answer TEXT,
+  opened_at TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+CREATE TABLE IF NOT EXISTS card_bodies (
+  card_id INTEGER PRIMARY KEY,
+  admission_event_id INTEGER NOT NULL REFERENCES events(id),
+  text TEXT NOT NULL,
+  text_sha TEXT NOT NULL,
+  lane TEXT,
+  who TEXT,
+  priority TEXT,
+  branch TEXT,
+  touches TEXT,
+  creates TEXT,
+  card_line TEXT,
+  contour TEXT,
+  decision TEXT,
+  depends TEXT
+);
+CREATE TABLE IF NOT EXISTS plans (
+  plan_id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  goal TEXT NOT NULL,
+  plan_file TEXT NOT NULL,
+  state TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  gate TEXT
+);
+CREATE TABLE IF NOT EXISTS card_releases (
+  card_id INTEGER PRIMARY KEY,
+  release TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id)
+);
+CREATE TABLE IF NOT EXISTS plan_items (
+  plan_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  cards TEXT NOT NULL,
+  event_id INTEGER NOT NULL REFERENCES events(id),
+  PRIMARY KEY (plan_id, item_id)
+);
+CREATE TABLE IF NOT EXISTS projection_watermarks (
+  projection TEXT PRIMARY KEY,
+  through_event_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS node_cursors (
+  kind TEXT PRIMARY KEY,
+  event_id INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS heartbeats (
+  process TEXT NOT NULL,
+  type TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  PRIMARY KEY (process, type)
+);
+`
+
+const PROJECTION_ORDER: Readonly<Record<string, string>> = { prs: 'pr', cards: 'card_id', tasks: 'task_key', mains: 'sha', chains: 'dir', roles: 'role', decisions: 'decision_id', card_bodies: 'card_id', plans: 'plan_id', card_releases: 'card_id', plan_items: 'plan_id, item_id', [OWNER_WAITS_TABLE]: 'id' }
+const REDUCED_IN_ORDER_MARKS = ['snapshot', 'decisions', OWNER_WAITS_TABLE]
 
 const BUS_DIR_BESIDE_THE_DB = 'bus'
 const BUS_WORKTREES_DIR = 'worktrees'
@@ -72,6 +236,13 @@ export interface FakeProjections {
   folds: readonly Readonly<Record<string, FakeFold>>[]
 }
 
+export interface FakeStoreProjections {
+  folds: readonly Readonly<Record<string, Fold>>[]
+  incremental: readonly { table: string }[]
+}
+
+export type RejectionClass = new (reason: string) => Error
+
 export interface BusFakeOptions {
   isRejection?: (error: unknown) => boolean
 }
@@ -103,6 +274,28 @@ function checked(event: BusEvent): BusEvent {
   if (event.payload === undefined)
     throw new Error('an event needs a payload')
   return event
+}
+
+function payloadTextOf(event: BusEvent): string {
+  return typeof event.payload === 'string' ? event.payload : JSON.stringify(event.payload)
+}
+
+function decisionsCutOverAt(ts: string): BusEvent {
+  return { ts, type: DECISIONS_CUT_OVER, actor: REDUCER_ACTOR, cardId: null, pr: null, head: null, dedupeKey: DECISIONS_CUT_OVER, payload: {}, legacy: false }
+}
+
+function rejectionOf(event: StoredEvent, error: unknown): BusEvent {
+  return {
+    ts: event.ts,
+    type: REJECTED,
+    actor: REDUCER_ACTOR,
+    cardId: event.card_id,
+    pr: event.pr,
+    head: event.head,
+    dedupeKey: `${REJECTED}:${event.dedupe_key}`,
+    payload: { event_id: event.id, type: event.type, reason: error instanceof Error ? error.message : String(error) },
+    legacy: false,
+  }
 }
 
 function dataOf(payload: string): EventData | null {
@@ -154,7 +347,7 @@ export class BusFake {
     const id = this.nextId++
     if (this.keys.has(valid.dedupeKey))
       return false
-    const payload = typeof valid.payload === 'string' ? valid.payload : JSON.stringify(valid.payload)
+    const payload = payloadTextOf(valid)
     this.keys.add(valid.dedupeKey)
     this.rows.push({
       id,
@@ -213,7 +406,7 @@ export class BusFake {
 
   reduce(scope: ReduceScope, projections: FakeProjections): ReduceCount {
     const folds: Record<string, FakeFold> = Object.assign({}, ...projections.folds)
-    this.append({ ts: new Date().toISOString(), type: DECISIONS_CUT_OVER, actor: REDUCER_ACTOR, cardId: null, pr: null, head: null, dedupeKey: DECISIONS_CUT_OVER, payload: {}, legacy: false })
+    this.append(decisionsCutOverAt(new Date().toISOString()))
     const target = this.rows.at(-1)?.id ?? 0
     const from = scope === 'rebuild' ? 0 : this.reducedThrough
     const count: ReduceCount = { applied: 0, rejected: 0 }
@@ -236,18 +429,94 @@ export class BusFake {
     catch (error) {
       if (!this.isRejection(error))
         throw error
-      this.append({
-        ts: row.ts,
-        type: REJECTED,
-        actor: REDUCER_ACTOR,
-        cardId: row.card_id,
-        pr: row.pr,
-        head: row.head,
-        dedupeKey: `${REJECTED}:${row.dedupe_key}`,
-        payload: { event_id: row.id, type: row.type, reason: error instanceof Error ? error.message : String(error) },
-        legacy: false,
-      })
+      this.append(rejectionOf(row, error))
       return false
+    }
+  }
+}
+
+export class BusFakeStore {
+  constructor(readonly db: DatabaseSync, private readonly rejection: RejectionClass) {
+    db.exec(STORE_SCHEMA)
+  }
+
+  append(event: BusEvent): boolean {
+    const valid = checked(event)
+    const result = this.db.prepare('INSERT INTO events (ts, type, actor, card_id, pr, head, dedupe_key, payload, legacy) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (dedupe_key) DO NOTHING')
+      .run(valid.ts, valid.type, valid.actor, valid.cardId, valid.pr, valid.head, valid.dedupeKey, payloadTextOf(valid), valid.legacy ? 1 : 0)
+    return Number(result.changes) === 1
+  }
+
+  reduce(scope: ReduceScope, projections: FakeStoreProjections): ReduceCount {
+    const folds: Record<string, Fold> = Object.assign({}, ...projections.folds)
+    this.append(decisionsCutOverAt(new Date().toISOString()))
+    const target = this.numberIn('SELECT max(id) AS n FROM events')
+    const from = scope === 'rebuild' ? 0 : this.numberIn('SELECT user_version AS n FROM pragma_user_version')
+    return from >= target ? { applied: 0, rejected: 0 } : this.foldedFromTheStart(folds, from, target, projections.incremental.map(each => each.table))
+  }
+
+  dump(): string {
+    return JSON.stringify(Object.fromEntries(Object.entries(PROJECTION_ORDER).map(([table, key]) => [table, this.db.prepare(`SELECT * FROM ${table} ORDER BY ${key}`).all()])))
+  }
+
+  private numberIn(query: string): number {
+    return Number((this.db.prepare(query).get() as { n: number }).n)
+  }
+
+  private foldedFromTheStart(folds: Readonly<Record<string, Fold>>, countedAfter: number, target: number, incremental: readonly string[]): ReduceCount {
+    const count: ReduceCount = { applied: 0, rejected: 0 }
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.dropTheRealReducersSnapshot()
+      this.clearProjections()
+      const journal = this.db.prepare('SELECT id, ts, type, card_id, pr, head, dedupe_key, payload FROM events WHERE id <= ? AND legacy = 0 ORDER BY id').all(target) as unknown as StoredEvent[]
+      for (const event of journal.filter(each => Object.hasOwn(folds, each.type))) {
+        const rejection = this.rejectionBy(event, folds[event.type]!)
+        if (event.id <= countedAfter)
+          continue
+        count[rejection === null ? 'applied' : 'rejected'] += 1
+        if (rejection !== null)
+          this.append(rejectionOf(event, rejection))
+      }
+      this.markReduced([...REDUCED_IN_ORDER_MARKS, ...incremental], target)
+      this.db.exec('COMMIT')
+      return count
+    }
+    catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  private dropTheRealReducersSnapshot(): void {
+    for (const table of Object.keys(PROJECTION_ORDER))
+      this.db.exec(`DROP TABLE IF EXISTS ${table}_snapshot;`)
+  }
+
+  private clearProjections(): void {
+    for (const table of Object.keys(PROJECTION_ORDER))
+      this.db.exec(`DELETE FROM ${table}; DELETE FROM sqlite_sequence WHERE name = '${table}';`)
+  }
+
+  private markReduced(marks: readonly string[], through: number): void {
+    const mark = this.db.prepare('INSERT INTO projection_watermarks (projection, through_event_id) VALUES (?, ?) ON CONFLICT (projection) DO UPDATE SET through_event_id = excluded.through_event_id')
+    for (const projection of marks)
+      mark.run(projection, through)
+    this.db.exec(`PRAGMA user_version = ${through}`)
+  }
+
+  private rejectionBy(event: StoredEvent, fold: Fold): Error | null {
+    this.db.exec('SAVEPOINT fake_event')
+    try {
+      fold(this.db, event)
+      this.db.exec('RELEASE fake_event')
+      return null
+    }
+    catch (error) {
+      this.db.exec('ROLLBACK TO fake_event; RELEASE fake_event')
+      if (!(error instanceof this.rejection))
+        throw error
+      return error
     }
   }
 }

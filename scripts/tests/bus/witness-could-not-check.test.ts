@@ -1,15 +1,14 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, POLICY_DENIED, PR_OBSERVED, WITNESS_RECORDED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
 import { realTimedShell } from '../../nodes/witness/witness-executor.js'
@@ -17,8 +16,9 @@ import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { GREEN, RED, UNCHECKED, witnessDenial, witnessRecordOf, witnessSubjectOf } from '../../policy/policy.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { greenWitnesses } from '../../release/evidence.js'
-import { answerParts, busProjections, openComposedBus, RULE_READS, witnessParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, composeBus, RULE_READS, witnessParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { BusFakeStore } from './bus-fake.js'
 
 const CARD = 1698
 const PR = 2698
@@ -78,6 +78,7 @@ function serveOf(port: number, command: string, readyTimeoutMs: number): string 
 }
 
 interface World {
+  store: BusFakeStore
   db: DatabaseSync
   bus: string
   repo: string
@@ -93,14 +94,15 @@ function world(port: number, onBase: Record<string, string>, onHead: Record<stri
   const base = commit(repo, { 'README.md': 'base\n', [LAB]: LAB_TEXT, ...onBase }, 'base')
   const head = commit(repo, { 'done.txt': 'done\n', ...onHead }, 'head')
   const bus = path.join(root, 'bus.db')
-  const db = openComposedBus(bus)
+  const store = new BusFakeStore(composeBus(new DatabaseSync(bus)), Rejection)
+  const { db } = store
   dbs.push(db)
   const body = `Serve the page.\n\nWitnesses:\n- \`node ${LAB} page http://127.0.0.1:${port}/\` exits 0; red on main`
   const text = parkingFileText({ card: `#${CARD} unchecked [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/unchecked', touches: ['done.txt'], continue: 'stop', who: 'shift', body })
-  appendEvent(db, { ts: '2026-11-07T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
-  appendEvent(db, { ts: '2026-11-07T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
-  reduce(db, 'pending', busProjections())
-  return { db, bus, repo, base, head }
+  store.append({ ts: '2026-11-07T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+  store.append({ ts: '2026-11-07T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
+  store.reduce('pending', busProjections())
+  return { store, db, bus, repo, base, head }
 }
 
 async function neverAnswering(): Promise<World> {
@@ -129,7 +131,7 @@ function verdictsOf(w: World): unknown[] {
 
 function stored(w: World, verdict: unknown, at: string): void {
   const cardBody = witnessSubjectOf(w.db, RULE_READS, CARD)!.cardBody
-  appendEvent(w.db, { ts: at, type: WITNESS_RECORDED, actor: 'worker:witness:older', cardId: CARD, pr: PR, head: w.head, dedupeKey: `${WITNESS_RECORDED}:older:${at}`, payload: { head: w.head, base: w.base, cardBody, verdict, detail: `stored ${String(verdict)}` }, legacy: false })
+  w.store.append({ ts: at, type: WITNESS_RECORDED, actor: 'worker:witness:older', cardId: CARD, pr: PR, head: w.head, dedupeKey: `${WITNESS_RECORDED}:older:${at}`, payload: { head: w.head, base: w.base, cardBody, verdict, detail: `stored ${String(verdict)}` }, legacy: false })
 }
 
 function readVerdict(w: World): unknown {
@@ -137,7 +139,7 @@ function readVerdict(w: World): unknown {
 }
 
 function answeredCards(w: World): number[] {
-  reduce(w.db, 'pending', busProjections())
+  w.store.reduce('pending', busProjections())
   return answerCandidates(w.db, NOW, answerParts()).map(task => task.cardId)
 }
 
@@ -194,11 +196,11 @@ describe('the witness tells could not check from failed', () => {
     const w = world(await freePort(), {}, {})
     stored(w, UNCHECKED, '2026-11-07T10:01:10.000Z')
     const witnessed = (): number[] => {
-      reduce(w.db, 'pending', busProjections())
+      w.store.reduce('pending', busProjections())
       return witnessCandidates(w.db, NOW, witnessParts()).map(task => task.cardId)
     }
     const deniedOn = (base: string, at: string): void => {
-      appendEvent(w.db, { ts: at, type: POLICY_DENIED, actor: 'policy', cardId: CARD, pr: PR, head: w.head, dedupeKey: `${POLICY_DENIED}:merge:${at}`, payload: { command: 'merge', reason: 'witness', base, detail: 'denied' }, legacy: false })
+      w.store.append({ ts: at, type: POLICY_DENIED, actor: 'policy', cardId: CARD, pr: PR, head: w.head, dedupeKey: `${POLICY_DENIED}:merge:${at}`, payload: { command: 'merge', reason: 'witness', base, detail: 'denied' }, legacy: false })
     }
     expect(witnessed()).not.toContain(CARD)
     deniedOn(w.base, '2026-11-07T10:01:20.000Z')
