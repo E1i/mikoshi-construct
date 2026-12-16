@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/db.js'
+import { defaultBusPath, openBus } from '../core/db.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusOfFile } from '../core/handoff-status.js'
@@ -17,11 +17,12 @@ import { claudeAdapterWith, ownerMessagesOf } from '../ports/client/claude/adapt
 import { OsProcessTable, rowsOf } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { busWorktreeHome, cardTree } from '../ports/worktree-home.js'
 import { appendExitLine, EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, realExitReadings, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, mikoHandoff, PREFIX } from './loop.js'
 import { realRoleStopObserver } from './role-bus.js'
 import { windowEndObserver } from './role-end.js'
-import { tabWindowOf } from './tab.js'
+import { cardTreeHomes, tabWindowOf } from './tab.js'
 import { dirtyOpenCardTrees, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn } from './window-agents.js'
 import { busActivitySince } from './window-heartbeat.js'
 import { SESSION_VARIABLE } from './window-requests.js'
@@ -290,6 +291,10 @@ function mtimeOf(file: string): number | undefined {
   }
 }
 
+export function windowTreeHomes(env: NodeJS.ProcessEnv, busPath: string): string[] {
+  return cardTreeHomes(env, busWorktreeHome(busPath))
+}
+
 export function exitRootOf(env: NodeJS.ProcessEnv, cwd: string): string {
   return projectRoot({ [PROJECT_VARIABLE]: env[PROJECT_VARIABLE] || cwd })
 }
@@ -320,7 +325,7 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
     endWindow: windowEndObserver({ busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
     tab: tabWindowOf(client, process.env) !== null,
     liveAgents: () => liveAgentsOf(root, process.env, stoppedTasksIn(transcript())),
-    dirtyTrees: () => dirtyOpenCardTrees(process.env, defaultBusPath()),
+    dirtyTrees: () => dirtyOpenCardTrees({ open: openBus, treeOf: cardTree }, process.env, defaultBusPath()),
     ownerMessages: () => ownerMessagesIn(transcript()),
   }
 }

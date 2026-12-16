@@ -7,7 +7,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
-import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
+import { cardTree, WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
 import { taskWorktree } from '../../ports/worktree.js'
 import { runMikoExit } from '../../window/exit.js'
 import { AGENTS_FILE, dirtyOpenCardTrees, dirtyTreesOf, liveAgentsOf } from '../../window/window-agents.js'
@@ -166,7 +166,7 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
       execFileSync('git', ['init', '-q', tree])
       writeFileSync(path.join(tree, 'dirty.txt'), 'x')
     }
-    expect(dirtyOpenCardTrees({ [WORKTREE_HOME_VARIABLE]: home }, busPath)).toEqual([taskWorktree(home, '1')])
+    expect(dirtyOpenCardTrees({ open: openBus, treeOf: cardTree }, { [WORKTREE_HOME_VARIABLE]: home }, busPath)).toEqual([taskWorktree(home, '1')])
   })
 
   it('names only dirty trees of open bus cards: a dirty merged card tree, a card with no state or a clean open one does not count', () => {
@@ -192,7 +192,7 @@ describe('pnpm miko:exit waits for the window\'s subagents and card trees', () =
         writeFileSync(path.join(tree, 'dirty.txt'), 'x')
     }
     const env = { [WORKTREE_HOME_VARIABLE]: home }
-    expect(dirtyOpenCardTrees(env, busPath)).toEqual([taskWorktree(home, '1')])
+    expect(dirtyOpenCardTrees({ open: openBus, treeOf: cardTree }, env, busPath)).toEqual([taskWorktree(home, '1')])
   })
 
   it('reads no agents from a missing journal', () => {

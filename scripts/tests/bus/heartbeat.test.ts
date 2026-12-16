@@ -24,11 +24,11 @@ import { UpdateNode } from '../../nodes/update/update-worker.js'
 import { measuredSpent } from '../../ports/client/claude/adapter.js'
 import { codexAdapter } from '../../ports/client/codex/adapter.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, cardTransitions } from '../../supervisor/composition.js'
 import { busSessionPulse, HEAD_VARIABLE, heartbeatEnv, heartbeatOf, lastHeartbeat, lastProcessBeats, LEASE_GEN_VARIABLE, LEASE_VARIABLE, measureCardSession, PR_VARIABLE, recordHeartbeat, recordProcessHeartbeat, runHeartbeat, STEP_VARIABLE } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { cardGauges } from '../../window/board.js'
 import { GAUGES_UNREAD, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
+import { cardGauges } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 
@@ -484,7 +484,7 @@ describe('every session heartbeat carries the model and the spend the client rep
     const { db } = bus()
     emptyClientHome()
     recordHeartbeat(db, at(0), { card: 1110, pr: null, head: null, step: 'review', session: 's-unread', lease: null }, measureCardSession(claudeClient))
-    expect(cardGauges(db)).toEqual([{ card: 1110, ts: at(0), context: null, spent: null, model: null, unread: ['model', 'spent'] }])
+    expect(cardGauges(boardReadsOfTheBus(db))).toEqual([{ card: 1110, ts: at(0), context: null, spent: null, model: null, unread: ['model', 'spent'] }])
     db.close()
   })
 })

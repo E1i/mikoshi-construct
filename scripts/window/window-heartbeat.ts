@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { WindowMode } from '../ports/session.js'
 import type { SessionMeasure } from '../supervisor/heartbeat.js'
+import type { BoardReads, BoardSliceRow } from './board.js'
 import type { BusActivity, SessionGauges } from './eddies-measure.js'
 import type { WindowCrawler } from './window-agents.js'
 import os from 'node:os'
@@ -9,9 +10,10 @@ import process from 'node:process'
 import { beatsLive } from '../core/cadence.js'
 import { appendEvent, openBus, readOnlyBusPortAt } from '../core/db.js'
 import { events, eventsSince, processBeats } from '../core/events-query.js'
-import { WINDOW_HEARTBEAT } from '../core/events.js'
+import { SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
 import { WINDOW_ACTOR } from '../core/node.js'
 import { jsonText, lastLoopBeats, newestFirst } from '../core/window-live.js'
+import { isUnread } from '../ports/client/contract.js'
 import { windowModeOf } from '../ports/session.js'
 import { measureSession } from '../supervisor/heartbeat.js'
 import { agentsMarkOf } from './agents-journal.js'
@@ -105,6 +107,59 @@ export function lookAtWindow(window: WindowSession, env: NodeJS.ProcessEnv = pro
 
 export function recordWindowHeartbeat(db: DatabaseSync, ts: string, session: string, fields: WindowBeatFields = {}): boolean {
   return appendEvent(db, { ts, type: WINDOW_HEARTBEAT, actor: `${WINDOW_ACTOR}${session}`, cardId: null, pr: null, head: null, dedupeKey: `${WINDOW_HEARTBEAT}:${session}:${ts}`, payload: { session, ...fields }, legacy: false })
+}
+
+export type UnreadGauge = 'model' | 'spent'
+
+export interface CardGauges {
+  card: number
+  ts: string
+  context: number | null
+  spent: number | null
+  model: string | null
+  unread: UnreadGauge[]
+}
+
+export interface WindowGauges {
+  session: string | null
+  ts: string
+  context: number | null
+  spent: number | null
+  model: string | null
+}
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function positiveOrNull(value: unknown): number | null {
+  const number = numberOrNull(value)
+  return number !== null && number > 0 ? number : null
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === 'string' ? value : null
+}
+
+function unreadOf(gauges: Pick<CardGauges, 'spent' | 'model'>): UnreadGauge[] {
+  return [...(gauges.model === null ? ['model' as const] : []), ...(gauges.spent === null ? ['spent' as const] : [])]
+}
+
+export function cardGauges(bus: Pick<BoardReads, 'slices'>): CardGauges[] {
+  const beats = bus.slices.where({ card: 'any' }).slice(SESSION_HEARTBEAT, ['context', 'spent', 'model'], 'last-per-card')
+  return beats.map((row) => {
+    const gauges = { card: row.card!, ts: row.ts!, context: numberOrNull(row.fields.context), spent: positiveOrNull(row.fields.spent), model: isUnread(row.fields.model) ? null : textOrNull(row.fields.model) }
+    return { ...gauges, unread: unreadOf(gauges) }
+  })
+}
+
+export const WINDOW_GAUGE_FIELDS = ['session', 'context', 'spent', 'model'] as const
+
+export function windowGauges(row: Omit<BoardSliceRow<typeof WINDOW_GAUGE_FIELDS[number]>, 'card'> | undefined): WindowGauges | null {
+  if (row === undefined)
+    return null
+  const gauges = { session: textOrNull(row.fields.session), ts: row.ts!, context: numberOrNull(row.fields.context), spent: numberOrNull(row.fields.spent), model: textOrNull(row.fields.model) }
+  return gauges.context === null && gauges.spent === null ? null : gauges
 }
 
 export type AgentsMarker = (window: WindowSession) => string | null

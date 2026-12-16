@@ -31,7 +31,7 @@ import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.j
 import { treeMergeOf } from '../../nodes/answer/duties/index.js'
 import { cardDecisionCommand, cardDecisionLines } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/adapter.js'
-import { busProjections, cardTransitions, pullRequests, recordDecision } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, cardTransitions, pullRequests, recordDecision } from '../../supervisor/composition.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
@@ -935,7 +935,7 @@ describe('the answer queue', () => {
     expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([])
     bench.tick()
 
-    const row = readBoard({ db: bench.db, now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).execution.find(each => each.card === 1171)
+    const row = readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).execution.find(each => each.card === 1171)
     expect(row).toMatchObject({ pr: 1071, stage: 'fixes', markers: [] })
     bench.close()
   })

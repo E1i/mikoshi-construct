@@ -8,7 +8,7 @@ import { screenLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { renderBoard } from '../../cli/board-page.js'
 import { openBus } from '../../core/db.js'
-import { busProjections, pullRequests } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, pullRequests } from '../../supervisor/composition.js'
 import { readBoard } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
 
@@ -73,7 +73,7 @@ describe('the board prints no lane', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'lanes-retired-board-'))
     roots.push(root)
     const db = openBus(path.join(root, 'bus.db'))
-    const board = readBoard({ db, now: new Date(AT), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
+    const board = readBoard({ bus: boardReadsOfTheBus(db), now: new Date(AT), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
     expect(Object.keys(board)).not.toContain('lanes')
   })
 

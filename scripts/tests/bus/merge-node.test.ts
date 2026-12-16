@@ -13,6 +13,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
+import { latest } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, REVIEW_RECORDED, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
 import { completeTask, leaseNext } from '../../core/lease.js'
 import { MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
@@ -730,7 +731,7 @@ describe('the fast lane at the merge candidates', () => {
     return made
   }
 
-  function merges(made: MergeBench, fastLane = fastLaneOnTheBus): { pr: number | null | undefined, head: string | undefined }[] {
+  function merges(made: MergeBench, fastLane = fastLaneOnTheBus(latest)): { pr: number | null | undefined, head: string | undefined }[] {
     return mergeCandidates(made.db, made.clock.now().toISOString(), { ...candidateRules(), fastLane }).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
   }
 
@@ -768,7 +769,6 @@ describe('the fast lane at the merge candidates', () => {
     const ts = made.clock.now().toISOString()
     const reviewed = (rules: ReturnType<typeof candidateRules>): (number | undefined)[] => reviewCandidates(made.db, ts, rules).filter(task => task.cardId === CARD).map(task => task.pr)
 
-    expect(candidateRules().fastLane).toBe(fastLaneOnTheBus)
     expect(mergeCandidates(made.db, ts, candidateRules()).filter(task => task.cardId === CARD).map(task => task.pr)).toEqual([PR])
     expect(reviewed(candidateRules())).toEqual([])
     expect(reviewed({ ...candidateRules(), fastLane: undefined })).toEqual([PR])

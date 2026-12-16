@@ -9,8 +9,9 @@ import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_STARTED, EVENT_PAYLOADS, SESSION_HEARTBEAT, SHARD_DECIDED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { reduce } from '../../core/reducer.js'
-import { busProjections, cardBusOfTheBus } from '../../supervisor/composition.js'
-import { cardGauges, shardDecisions, windowGauges } from '../../window/board.js'
+import { boardReadsOfTheBus, busProjections, cardBusOfTheBus } from '../../supervisor/composition.js'
+import { shardDecisions } from '../../window/board.js'
+import { cardGauges, WINDOW_GAUGE_FIELDS, windowGauges } from '../../window/window-heartbeat.js'
 
 const TS = '2026-11-09T08:00:00.000Z'
 const LATER = '2026-11-09T08:05:00.000Z'
@@ -85,9 +86,9 @@ describe('the bus read port', () => {
 
     expect(node).toHaveLength(1)
     expect(node[0]!.fields).toEqual({ session: 'tab-1', context: 2000, spent: 5, subagents })
-    expect(windowGauges(db)).toEqual({ session: node[0]!.fields.session, ts: node[0]!.ts, context: node[0]!.fields.context, spent: node[0]!.fields.spent, model: 'm' })
-    expect(cardGauges(db)).toEqual(nodeCards.map(row => ({ card: row.card, ts: row.ts, context: row.fields.context, spent: row.fields.spent ?? null, model: row.fields.model ?? null, unread: [...(row.fields.model === undefined ? ['model'] : []), ...(row.fields.spent === undefined ? ['spent'] : [])] })))
-    expect(cardGauges(db).map(gauges => gauges.card)).toEqual([CARD, OTHER_CARD])
+    expect(windowGauges(new BusRead(db).slice(WINDOW_HEARTBEAT, WINDOW_GAUGE_FIELDS, 'last')[0])).toEqual({ session: node[0]!.fields.session, ts: node[0]!.ts, context: node[0]!.fields.context, spent: node[0]!.fields.spent, model: 'm' })
+    expect(cardGauges(boardReadsOfTheBus(db))).toEqual(nodeCards.map(row => ({ card: row.card, ts: row.ts, context: row.fields.context, spent: row.fields.spent ?? null, model: row.fields.model ?? null, unread: [...(row.fields.model === undefined ? ['model'] : []), ...(row.fields.spent === undefined ? ['spent'] : [])] })))
+    expect(cardGauges(boardReadsOfTheBus(db)).map(gauges => gauges.card)).toEqual([CARD, OTHER_CARD])
   })
 
   it('a slice behind its events reads stale', () => {
@@ -147,7 +148,7 @@ describe('the bus read port', () => {
     append(db, SHARD_DECIDED, LATER, CARD, { shard: 'ws-none', wait: 'w', answer: 'a', stop: null }, 'no-stop')
     append(db, SHARD_DECIDED, LATER, OTHER_CARD, { shard: 'ws-absent', wait: 'w', answer: 'a' }, 'absent-stop')
 
-    const shown = shardDecisions(db)
+    const shown = shardDecisions(boardReadsOfTheBus(db))
 
     expect(shown).toHaveLength(SHOWN_SHARD_DECISIONS)
     expect(shown.map(row => row.card)).toEqual(Array.from({ length: SHOWN_SHARD_DECISIONS }, (_, index) => total - index))
@@ -160,7 +161,7 @@ describe('the bus read port', () => {
     appendRaw(db, SESSION_HEARTBEAT, CARD, 'not json', 'seven-broken')
     append(db, SESSION_HEARTBEAT, TS, OTHER_CARD, { context: 800 }, 'eight')
 
-    expect(cardGauges(db).map(gauges => gauges.card)).toEqual([OTHER_CARD])
+    expect(cardGauges(boardReadsOfTheBus(db)).map(gauges => gauges.card)).toEqual([OTHER_CARD])
   })
 
   it('the board reads past legacy events: a newer legacy beat or decision is not shown', () => {
@@ -173,9 +174,9 @@ describe('the bus read port', () => {
     append(db, SHARD_DECIDED, TS, CARD, { shard: 'ws-live', wait: 'w', answer: 'a', stop: 'question.owner' }, 'decided-live')
     appendLegacy(db, SHARD_DECIDED, OTHER_CARD, { shard: 'ws-legacy', wait: 'w', answer: 'a', stop: 'question.owner' }, 'decided')
 
-    expect(cardGauges(db).map(gauges => ({ card: gauges.card, context: gauges.context }))).toEqual([{ card: CARD, context: 300 }])
-    expect(windowGauges(db)?.session).toBe('tab-live')
-    expect(shardDecisions(db).map(row => row.shard)).toEqual(['ws-live'])
+    expect(cardGauges(boardReadsOfTheBus(db)).map(gauges => ({ card: gauges.card, context: gauges.context }))).toEqual([{ card: CARD, context: 300 }])
+    expect(windowGauges(new BusRead(db).slice(WINDOW_HEARTBEAT, WINDOW_GAUGE_FIELDS, 'last')[0])?.session).toBe('tab-live')
+    expect(shardDecisions(boardReadsOfTheBus(db)).map(row => row.shard)).toEqual(['ws-live'])
     expect(new BusRead(db).where({ card: ANY, legacy: true }).slice(SESSION_HEARTBEAT, ['context'], 'last-per-card').map(row => row.fields.context)).toEqual([9999, 800])
   })
 })

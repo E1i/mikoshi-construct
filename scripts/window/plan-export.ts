@@ -1,6 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { busCardReads } from '../core/bus-readings.js'
-import { cardReadsOf } from '../core/card-reads.js'
+import type { CardReads } from '../core/card-reads.js'
 import { cardContract } from '../intake/card-contract.js'
 
 export interface ExportSection {
@@ -15,15 +14,15 @@ export interface ExportedRelease {
   sections: readonly ExportSection[]
 }
 
-function cardItem(db: DatabaseSync, card: number): string {
-  const name = cardContract(db, cardReadsOf(db, busCardReads(db)), card)?.name
+function cardItem(db: DatabaseSync, reads: CardReads, card: number): string {
+  const name = cardContract(db, reads, card)?.name
   return `- #${card}${name === undefined ? '' : ` ${name}`}`
 }
 
-function sectionLines(db: DatabaseSync, section: ExportSection): string[] {
-  return section.cards.length === 0 ? [] : ['', `## ${section.heading} (${section.cards.length})`, '', ...section.cards.map(card => cardItem(db, card))]
+function sectionLines(db: DatabaseSync, reads: CardReads, section: ExportSection): string[] {
+  return section.cards.length === 0 ? [] : ['', `## ${section.heading} (${section.cards.length})`, '', ...section.cards.map(card => cardItem(db, reads, card))]
 }
 
-export function planMarkdown(db: DatabaseSync, release: ExportedRelease): string {
-  return [`# ${release.title}`, '', release.goal, '', release.line, ...release.sections.flatMap(section => sectionLines(db, section)), ''].join('\n')
+export function planMarkdown(db: DatabaseSync, reads: CardReads, release: ExportedRelease): string {
+  return [`# ${release.title}`, '', release.goal, '', release.line, ...release.sections.flatMap(section => sectionLines(db, reads, section)), ''].join('\n')
 }

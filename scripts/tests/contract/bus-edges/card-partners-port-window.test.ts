@@ -9,7 +9,7 @@ const REACH = 'scripts/window/requests/reach.ts'
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
   'scripts/window/watch.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/lease.ts', 'scripts/core/stored.ts'],
   'scripts/window/handoff-check.ts': [],
-  'scripts/window/handoff-write.ts': ['scripts/core/db.ts', 'scripts/core/events-query.ts'],
+  'scripts/window/handoff-write.ts': [],
   'scripts/window/takeover-push-release.ts': [],
   [REACH]: ['scripts/core/db.ts', 'scripts/core/identifiers.ts', 'scripts/core/legacy-history.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts'],
   'scripts/window/requests/context.ts': ['scripts/core/bus-readings.ts', 'scripts/core/events-query.ts'],
