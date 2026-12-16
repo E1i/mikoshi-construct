@@ -1,15 +1,14 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { DECISIONS_IMPORTED } from '../../core/events.js'
-import { NETWATCH } from '../../core/observations.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { expireDecisions, inForceDecisions } from '../../policy/decisions/index.js'
 import { termInWords } from '../../policy/decisions/read.js'
 import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { BusFakeStore } from '../bus/bus-fake.js'
 
 const TERM = '2026-11-06T17:04Z'
 const BEFORE = '2026-11-06T10:00:00.000Z'
@@ -25,14 +24,14 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-function bus(): DatabaseSync {
+function bus(): BusFakeStore {
   const root = mkdtempSync(path.join(tmpdir(), 'import-until-'))
   roots.push(root)
-  return openBus(path.join(root, 'bus.db'))
+  return new BusFakeStore(new DatabaseSync(path.join(root, 'bus.db')), Rejection)
 }
 
-function historicalImport(db: DatabaseSync): void {
-  appendEvent(db, { ts: BEFORE, type: DECISIONS_IMPORTED, actor: NETWATCH, cardId: null, pr: null, head: null, dedupeKey: `${DECISIONS_IMPORTED}:historical`, payload: { sha256: 'historical', decisions: HISTORICAL }, legacy: false })
+function historicalImport(store: BusFakeStore): void {
+  store.append({ ts: BEFORE, type: DECISIONS_IMPORTED, actor: DECISION_EVENT_READS.netwatch, cardId: null, pr: null, head: null, dedupeKey: `${DECISIONS_IMPORTED}:historical`, payload: { sha256: 'historical', decisions: HISTORICAL }, legacy: false })
 }
 
 function untilOf(db: DatabaseSync, decisionId: number): unknown {
@@ -45,24 +44,26 @@ function inForceNumbers(db: DatabaseSync): number[] {
 
 describe('a historical decisions.imported event with a term (D-649)', () => {
   it('folds its until into the column and the decision is not in force after the date', () => {
-    const db = bus()
-    historicalImport(db)
-    reduce(db, 'pending', busProjections())
+    const store = bus()
+    const { db } = store
+    historicalImport(store)
+    store.reduce('pending', busProjections())
     expect(inForceNumbers(db)).toEqual([1, 2])
     expect(untilOf(db, 2)).toBe(TERM)
     expect(untilOf(db, 1)).toBeNull()
 
     expireDecisions(db, AFTER, DECISION_EVENT_READS)
-    reduce(db, 'pending', busProjections())
+    store.reduce('pending', busProjections())
     expect(inForceNumbers(db)).toEqual([1])
   })
 
   it('a rebuild over a historical decisions.imported keeps every decision it carried in force', () => {
-    const db = bus()
-    historicalImport(db)
-    reduce(db, 'pending', busProjections())
+    const store = bus()
+    const { db } = store
+    historicalImport(store)
+    store.reduce('pending', busProjections())
     expect(inForceNumbers(db)).toEqual([1, 2])
-    reduce(db, 'rebuild', busProjections())
+    store.reduce('rebuild', busProjections())
     expect(inForceNumbers(db)).toEqual([1, 2])
   })
 

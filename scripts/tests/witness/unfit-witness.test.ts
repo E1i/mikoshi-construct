@@ -1,15 +1,14 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { TimedShellResult } from '../../nodes/witness/witness-executor.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STOPPED, PR_OBSERVED, QUESTION_AGENT, WITNESS_RECORDED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { UNFIT, WITNESS_UNFIT } from '../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { GREEN, RED, witnessDenial } from '../../policy/policy.js'
@@ -17,6 +16,7 @@ import { cardScopeOfAdmitted, namedOutsideTheCard, redOnMainProposal, witnessesF
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { busProjections, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { BusFakeStore } from '../bus/bus-fake.js'
 
 const CARD = 1759
 const PR = 2759
@@ -77,13 +77,14 @@ function world(witnesses: readonly object[], { headFiles = {}, baseFiles = {}, h
   for (const file of headRemoves)
     git(repo, 'rm', '-q', file)
   const head = commit(repo, { [ADDED_TEST]: 'it passes\n', ...headFiles }, 'head')
-  const db = openBus(path.join(root, 'bus.db'))
+  const store = new BusFakeStore(new DatabaseSync(path.join(root, 'bus.db')), Rejection)
+  const { db } = store
   dbs.push(db)
   const body = `Add the tests.\n\nwitnesses: ${JSON.stringify(witnesses)}`
   const text = parkingFileText({ card: `#${CARD} unfit [implement/construct/S/cheap/auto] · depends — · blocks —`, branch: 'feat/unfit', touches: ['tests/newdir/**'], continue: 'stop', who: 'shift', body })
-  appendEvent(db, { ts: '2026-11-10T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
-  appendEvent(db, { ts: '2026-11-10T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  store.append({ ts: '2026-11-10T10:00:00.000Z', type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text), bodySha: textSha(text).slice(0, 12) }, legacy: false })
+  store.append({ ts: '2026-11-10T10:01:00.000Z', type: PR_OBSERVED, actor: 'netwatch', cardId: CARD, pr: PR, head, dedupeKey: `${PR_OBSERVED}:${PR}:${head}`, payload: { card_id: CARD, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false, body_sha: 'a'.repeat(64) }, legacy: false })
+  store.reduce('pending', busProjections())
   return { db, repo, base, head }
 }
 

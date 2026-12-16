@@ -1,10 +1,9 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { boundDecisionLines } from '../../nodes/answer/answer-source.js'
 import { requestDecision, requestFromOwnerShell } from '../../policy/decisions/add.js'
 import { expireDecisions, inForceDecisions } from '../../policy/decisions/index.js'
@@ -15,6 +14,7 @@ import { reservationOf } from '../../policy/policy.js'
 import { decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { busProjections, DECISION_EVENT_READS, recordDecision, RULE_READS } from '../../supervisor/composition.js'
 import { pendingRequests, runRequest } from '../../window/window-requests.js'
+import { BusFakeStore } from '../bus/bus-fake.js'
 
 const NOW = new Date('2026-11-05T10:00:00Z')
 const LATER = new Date('2026-11-05T12:00:00Z')
@@ -30,6 +30,7 @@ afterEach(() => {
 
 interface Bench {
   root: string
+  store: BusFakeStore
   db: DatabaseSync
   file: string
   settle: (now?: Date) => void
@@ -38,31 +39,33 @@ interface Bench {
 function bench(fileText?: string): Bench {
   const root = mkdtempSync(path.join(tmpdir(), 'decisions-in-bus-'))
   roots.push(root)
-  const db = openBus(path.join(root, 'bus.db'))
+  const store = new BusFakeStore(new DatabaseSync(path.join(root, 'bus.db')), Rejection)
+  const { db } = store
+  const reads = { ...DECISION_EVENT_READS, reducePending: () => void store.reduce('pending', busProjections()) }
   const file = path.join(root, 'owner-decisions.md')
   if (fileText !== undefined)
     writeFileSync(file, fileText)
-  return { root, db, file, settle: (now = NOW) => decisionsSettler(db, file, () => now, busProjections(), DECISION_EVENT_READS)() }
+  return { root, store, db, file, settle: (now = NOW) => decisionsSettler(db, file, () => now, busProjections(), reads)() }
 }
 
 function record(made: Bench, decisionId: number, text: string, cards: number[] = [], supersedes?: number[]): void {
   recordDecision(made.db, { ts: NOW.toISOString(), decisionId, text, cards, ...(supersedes === undefined ? {} : { supersedes }) })
-  reduce(made.db, 'pending', busProjections())
+  made.store.reduce('pending', busProjections())
 }
 
 function mergeDone(made: Bench, card: number): void {
-  appendEvent(made.db, { ts: NOW.toISOString(), type: 'merge.done', actor: 'worker:merge:s1', cardId: card, pr: 9000 + card, head: 'a'.repeat(40), dedupeKey: `merge.done:${card}`, payload: {}, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  made.store.append({ ts: NOW.toISOString(), type: 'merge.done', actor: 'worker:merge:s1', cardId: card, pr: 9000 + card, head: 'a'.repeat(40), dedupeKey: `merge.done:${card}`, payload: {}, legacy: false })
+  made.store.reduce('pending', busProjections())
 }
 
 function admit(made: Bench, card: number): void {
-  appendEvent(made.db, { ts: NOW.toISOString(), type: 'card.admitted', actor: 'netwatch', cardId: card, pr: null, head: null, dedupeKey: `card.admitted:${card}`, payload: {}, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  made.store.append({ ts: NOW.toISOString(), type: 'card.admitted', actor: 'netwatch', cardId: card, pr: null, head: null, dedupeKey: `card.admitted:${card}`, payload: {}, legacy: false })
+  made.store.reduce('pending', busProjections())
 }
 
 function drop(made: Bench, card: number): void {
-  appendEvent(made.db, { ts: NOW.toISOString(), type: 'card.dropped', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `card.dropped:${card}`, payload: {}, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  made.store.append({ ts: NOW.toISOString(), type: 'card.dropped', actor: 'owner', cardId: card, pr: null, head: null, dedupeKey: `card.dropped:${card}`, payload: {}, legacy: false })
+  made.store.reduce('pending', busProjections())
 }
 
 function inForceNumbers(db: DatabaseSync): number[] {
@@ -178,7 +181,7 @@ describe('owner decisions live in the bus', () => {
     writeFileSync(made.file, '# Owner decisions\n')
     expect(adder([`[owner] ${word}`]).code).toBe(0)
     expect(adder([`[owner] ${word} again`]).code).toBe(0)
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([1, 2])
     expect(sessionRead(made.file, null)).toHaveLength(2)
   })
@@ -228,7 +231,7 @@ describe('owner decisions live in the bus', () => {
     const rebuilt = readFileSync(made.file, 'utf8')
     writeFileSync(made.file, `${rebuilt}- D-2 · 2026-10-08 — [owner] allow-live merge\n`)
     made.settle()
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([1])
     expect(readFileSync(made.file, 'utf8')).toBe(rebuilt)
     expect(readFileSync(archiveOf(made.file), 'utf8')).toContain('allow-live merge')
@@ -253,7 +256,7 @@ describe('owner decisions live in the bus', () => {
     made.settle()
     const adder = decisionsAdder(made.db, made.file, () => NOW, DECISION_EVENT_READS)
     expect(adder(['[owner] second. · supersedes D-1']).code).toBe(0)
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([2])
     made.settle()
     const rebuilt = readFileSync(made.file, 'utf8')
@@ -268,7 +271,7 @@ describe('owner decisions live in the bus', () => {
     const adder = decisionsAdder(made.db, made.file, () => NOW, DECISION_EVENT_READS)
     expect(adder([`[owner] one. · card #${CARD}`]).code).toBe(0)
     expect(adder([`[owner] two. · until ${TERM}`]).code).toBe(0)
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     expect(inForceDecisions(made.db)).toEqual([
       { decisionId: 1, text: 'one.', cards: [CARD] },
       { decisionId: 2, text: `two. · until ${TERM}`, cards: [] },
@@ -296,10 +299,10 @@ describe('owner decisions live in the bus', () => {
     const termed = `delegated. · until ${TERM}`
     record(made, 3, termed)
     expireDecisions(made.db, LATER, DECISION_EVENT_READS)
-    reduce(made.db, 'pending', busProjections())
+    made.store.reduce('pending', busProjections())
     const imported = [{ decision_id: 1, text: 'first.', scope: [] }, { decision_id: 2, text: 'second, replacing the first.', scope: [] }, { decision_id: 3, text: termed, scope: [] }]
-    appendEvent(made.db, { ts: NOW.toISOString(), type: 'decisions.imported', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'decisions.imported:test', payload: { decisions: imported }, legacy: false })
-    reduce(made.db, 'pending', busProjections())
+    made.store.append({ ts: NOW.toISOString(), type: 'decisions.imported', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'decisions.imported:test', payload: { decisions: imported }, legacy: false })
+    made.store.reduce('pending', busProjections())
     expect(inForceNumbers(made.db)).toEqual([2])
     expect(stateOf(made.db, 1)).toBe('archived')
     expect(stateOf(made.db, 3)).toBe('archived')
@@ -310,8 +313,8 @@ describe('owner decisions live in the bus', () => {
     record(made, 1, '[owner] allow-live merge', [CARD])
     record(made, 2, 'delegation for a shard.', [CARD])
     record(made, 3, `#${OTHER_CARD} reserved for the owner.`, [OTHER_CARD])
-    appendEvent(made.db, { ts: NOW.toISOString(), type: 'shard.issued', actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: 'shard.issued:under-2', payload: { id: 'under-2', under: 2 }, legacy: false })
-    reduce(made.db, 'pending', busProjections())
+    made.store.append({ ts: NOW.toISOString(), type: 'shard.issued', actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: 'shard.issued:under-2', payload: { id: 'under-2', under: 2 }, legacy: false })
+    made.store.reduce('pending', busProjections())
     const inForce = (): ReturnType<typeof decisionsInForceAt> => decisionsInForceAt(made.db, NOW)
     expect(liveDecisionOf(inForce(), 'merge')).toBe(1)
     expect(unspentShard(made.db, RULE_READS, CARD, null, inForce())?.under).toBe(2)
