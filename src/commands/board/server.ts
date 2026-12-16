@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
 import { busIdOf, busIdRefused, busPathOfId, machineBusPath, recordBusFolder } from '../../../scripts/core/bus-path.js'
+import { VERSION } from '../../version.js'
 
 export const TERMINAL_HOST = '127.0.0.1'
 export const OWNER_TOKEN_FILE = 'board-terminal.token'
@@ -24,6 +25,7 @@ export const SHELL_EXIT_CODE = 4000
 export const SHELL_TAKEN_CODE = 4001
 export const PING_EVERY_MS = 5_000
 export const ALIVE_PATH = '/alive'
+export const STOP_PATH = '/stop'
 export const OWNER_PORT_FILE = 'board-terminal.port'
 export const ANY_PORT = 0
 
@@ -91,6 +93,7 @@ export interface TerminalServerOptions {
   page?: PageFiles
   routes?: BoardRoutes
   pingEveryMs?: number
+  version?: string
 }
 
 export interface ServerAddress {
@@ -100,6 +103,7 @@ export interface ServerAddress {
 }
 
 export interface TerminalServer extends ServerAddress {
+  yielded: Promise<void>
   close: () => Promise<void>
 }
 
@@ -230,7 +234,20 @@ function serve(response: ServerResponse, file: ServedFile, cookie: string | null
   response.end(file.body)
 }
 
-export function terminalHandler(token: string, shell: ShellPort, inSession: SessionMarks, page: PageFiles = NO_PAGE, routes: BoardRoutes = oneBoard(page)): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
+export interface ServerStanding {
+  version: string
+  stop: () => void
+}
+
+function stopAnswer(request: IncomingMessage, response: ServerResponse, stop: () => void): void {
+  if (request.method !== 'POST')
+    return answer(response, TERMINAL_STATUS.methodNotAllowed, { refused: 'method' })
+  response.once('close', stop)
+  response.setHeader('connection', 'close')
+  answer(response, TERMINAL_STATUS.admitted, { stopping: true })
+}
+
+export function terminalHandler(token: string, shell: ShellPort, inSession: SessionMarks, standing: ServerStanding, page: PageFiles = NO_PAGE, routes: BoardRoutes = oneBoard(page)): (request: IncomingMessage, response: ServerResponse) => Promise<void> {
   return async (request, response) => {
     request.resume()
     if (inSession(environmentOfHeaders(request.headers)))
@@ -247,7 +264,9 @@ export function terminalHandler(token: string, shell: ShellPort, inSession: Sess
     if (refusal !== null)
       return answer(response, refusal.status, { refused: refusal.refused })
     if (request.url === ALIVE_PATH && request.method === 'GET')
-      return answer(response, TERMINAL_STATUS.admitted, { alive: true })
+      return answer(response, TERMINAL_STATUS.admitted, { alive: true, version: standing.version })
+    if (request.url === STOP_PATH)
+      return stopAnswer(request, response, standing.stop)
     if (pathnameOf(request.url) !== SHELL_PATH)
       return answer(response, TERMINAL_STATUS.notFound, { refused: 'path' })
     if (request.method !== 'POST')
@@ -327,7 +346,10 @@ function closing(server: Server, sockets: WebSocketServer, stopPings: () => void
   for (const client of sockets.clients)
     client.terminate()
   sockets.close()
-  return new Promise<void>((resolve, reject) => server.close(error => error === undefined ? resolve() : reject(error)))
+  return new Promise<void>((resolve, reject) => {
+    server.close(error => error === undefined ? resolve() : reject(error))
+    server.closeAllConnections()
+  })
 }
 
 function addressOf(ownerDirectory: string, port: number, token: string, repo: string | null = null): ServerAddress {
@@ -342,26 +364,81 @@ function addressOf(ownerDirectory: string, port: number, token: string, repo: st
 export async function startTerminalServer(options: TerminalServerOptions): Promise<TerminalServer> {
   const token = ownerTokenOf(options.ownerDirectory)
   const routes = options.routes ?? oneBoard(options.page)
-  const handler = terminalHandler(token, options.shell, options.inSession, options.page, routes)
+  let stop = (): void => {}
+  const asked = new Promise<void>((resolve) => {
+    stop = resolve
+  })
+  const handler = terminalHandler(token, options.shell, options.inSession, { version: options.version ?? VERSION, stop }, options.page, routes)
   const server = createServer((request, response) => void handler(request, response))
   const sockets = new WebSocketServer({ noServer: true, handleProtocols: chosenProtocol })
   server.on('upgrade', upgradeHandler(sockets, token, options.shell, options.inSession))
   const address = await listening(server, options.port)
   writeFileSync(path.join(options.ownerDirectory, OWNER_PORT_FILE), `${address.port}\n`, { mode: OWNER_ONLY_FILE })
   const stopPings = keepAlive(sockets, options.pingEveryMs ?? PING_EVERY_MS)
-  return { ...addressOf(options.ownerDirectory, address.port, token, routes.current), close: () => closing(server, sockets, stopPings) }
+  const close = (): Promise<void> => closing(server, sockets, stopPings)
+  const yielded = (async () => {
+    await asked
+    try {
+      await close()
+    }
+    catch {}
+  })()
+  return { ...addressOf(options.ownerDirectory, address.port, token, routes.current), close, yielded }
 }
 
-export type Fetcher = (url: string, init: { headers: Record<string, string>, signal: AbortSignal }) => Promise<{ status: number }>
+export type Fetcher = (url: string, init: { method?: string, headers: Record<string, string>, signal: AbortSignal }) => Promise<{ status: number, json?: () => Promise<unknown> }>
 
-export async function answersAsOwner(url: string, token: string, fetcher: Fetcher = fetch): Promise<boolean> {
+interface LiveServer { version: string | null }
+
+function askedAsOwner(fetcher: Fetcher, method: string, url: string, token: string): ReturnType<Fetcher> {
+  return fetcher(url, { method, headers: { authorization: `${BEARER}${token}` }, signal: AbortSignal.timeout(ALIVE_WAIT_MS) })
+}
+
+async function namedVersion(answered: Awaited<ReturnType<Fetcher>>): Promise<string | null> {
   try {
-    const answered = await fetcher(`${url}${ALIVE_PATH}`, { headers: { authorization: `${BEARER}${token}` }, signal: AbortSignal.timeout(ALIVE_WAIT_MS) })
-    return answered.status === TERMINAL_STATUS.admitted
+    const body = await answered.json?.() as { version?: unknown } | null | undefined
+    return typeof body?.version === 'string' ? body.version : null
   }
   catch {
-    return false
+    return null
   }
+}
+
+async function liveServer(url: string, token: string, fetcher: Fetcher): Promise<LiveServer | null> {
+  try {
+    const answered = await askedAsOwner(fetcher, 'GET', `${url}${ALIVE_PATH}`, token)
+    return answered.status === TERMINAL_STATUS.admitted ? { version: await namedVersion(answered) } : null
+  }
+  catch {
+    return null
+  }
+}
+
+export async function answersAsOwner(url: string, token: string, fetcher: Fetcher = fetch): Promise<boolean> {
+  return await liveServer(url, token, fetcher) !== null
+}
+
+const VERSION_SHAPE = /^(\d+)\.(\d+)\.(\d+)(?:-([^+]+))?(?:\+.*)?$/
+
+export function olderVersion(live: string | null, own: string): boolean {
+  const ownParts = VERSION_SHAPE.exec(own)
+  const liveParts = VERSION_SHAPE.exec(live ?? '')
+  if (ownParts === null || liveParts === null)
+    return ownParts !== null
+  const apart = [1, 2, 3].map(part => Number(liveParts[part]) - Number(ownParts[part])).find(difference => difference !== 0)
+  if (apart !== undefined)
+    return apart < 0
+  const [livePreview, ownPreview] = [liveParts[4], ownParts[4]]
+  if (livePreview === undefined || ownPreview === undefined)
+    return livePreview !== undefined && ownPreview === undefined
+  return livePreview.localeCompare(ownPreview, 'en', { numeric: true }) < 0
+}
+
+async function askToStop(url: string, token: string, fetcher: Fetcher): Promise<void> {
+  try {
+    await askedAsOwner(fetcher, 'POST', `${url}${STOP_PATH}`, token)
+  }
+  catch {}
 }
 
 function recordedPort(ownerDirectory: string): number | null {
@@ -370,13 +447,20 @@ function recordedPort(ownerDirectory: string): number | null {
   return Number.isInteger(port) && port > ANY_PORT ? port : null
 }
 
-export async function runningServer(ownerDirectory: string, fetcher: Fetcher = fetch, repo: string | null = null): Promise<ServerAddress | null> {
+export async function newestRunningServer(ownerDirectory: string, version: string, fetcher: Fetcher = fetch, repo: string | null = null): Promise<ServerAddress | null> {
   const port = recordedPort(ownerDirectory)
   if (port === null)
     return null
   const token = ownerTokenOf(ownerDirectory)
   const address = addressOf(ownerDirectory, port, token, repo)
-  return await answersAsOwner(address.url, token, fetcher) ? address : null
+  const live = await liveServer(address.url, token, fetcher)
+  if (live === null)
+    return null
+  if (!olderVersion(live.version, version))
+    return address
+  if (live.version !== null)
+    await askToStop(address.url, token, fetcher)
+  return null
 }
 
 export interface LiveBoardFlags {
@@ -404,7 +488,7 @@ export async function openOwnerTerminal(env: NodeJS.ProcessEnv, options: Omit<Te
   const refusal = terminalRefusal(env, options.inSession)
   if (refusal !== null)
     return { status: 'refused', refusal }
-  const running = await runningServer(options.ownerDirectory, fetcher, options.routes?.current ?? null)
+  const running = await newestRunningServer(options.ownerDirectory, options.version ?? VERSION, fetcher, options.routes?.current ?? null)
   if (running !== null)
     return { status: 'running', server: running }
   return { status: 'started', server: await startTerminalServer({ ...options, port: ANY_PORT }) }

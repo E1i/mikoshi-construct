@@ -109,9 +109,9 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .subtitle { margin-block-start: var(--space-s); color: var(--wire); font-size: 0.75rem; letter-spacing: 0.08em; }
 .bus-open { background: none; border: 0; padding: 0; font: inherit; color: var(--amber); }
 .bus-open:focus-visible { outline: 1px solid var(--wire); }
-.bus-list { display: block; margin-block-start: var(--space-xs); background: var(--panel-raised); color: var(--text); border: 1px solid var(--line); font: inherit; }
-.bus-list[hidden] { display: none; }
-.bus-list option.bus-waits { color: var(--signal); }
+.bus-tree { display: block; margin-block-start: var(--space-xs); &[hidden] { display: none; } & .daemon-rows { display: grid; grid-template-columns: auto auto 1fr; column-gap: 0.6rem; } }
+.bus-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; color: var(--text); &:focus-visible { outline: none; } &:is(:hover, :focus-visible) .bus-name { color: var(--amber); } }
+:is(.bus-mark, .bus-waits) { color: var(--dim); [aria-checked="true"] > &.bus-mark { color: var(--daemon-on); } &[data-waiting] { color: var(--signal); } }
 .bus-folder { display: block; color: var(--amber); }
 .head-side { display: grid; gap: var(--space-xs); justify-items: end; text-align: end; }
 .board-title {
@@ -372,8 +372,8 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .dtree details[open] > summary::before { content: "[-]"; }
 .dtree summary:hover::before { color: var(--amber); }
 .dtree :is(.daemon-rows, .daemon-mutations) { margin: 0 0 0 0.6rem; padding: 0 0 0 0.95rem; list-style: none; border-inline-start: 1px solid var(--line); }
-.dtree :is(.daemon-rows, .daemon-mutations) > li { position: relative; min-inline-size: 0; padding: 0.12rem 0 0.12rem 0.85rem; }
-.dtree :is(.daemon-rows, .daemon-mutations) > li::before { position: absolute; inset-inline-start: -0.95rem; inset-block-start: 0.85em; inline-size: 1.55rem; border-block-start: 1px solid var(--line); content: ""; }
+.dtree :is(.daemon-rows, .daemon-mutations) > :is(li, .bus-row) { position: relative; min-inline-size: 0; padding: 0.12rem 0 0.12rem 0.85rem; }
+.dtree :is(.daemon-rows, .daemon-mutations) > :is(li, .bus-row)::before { position: absolute; inset-inline-start: -0.95rem; inset-block-start: 0.85em; inline-size: 1.55rem; border-block-start: 1px solid var(--line); content: ""; }
 .head-d { color: var(--daemon-on); font: 700 0.7rem var(--font-display); letter-spacing: 0.2em; }
 .daemons-chip { padding: 2px 8px; border: 1px solid #1f3a46; color: var(--daemon-on); font-size: 0.6875rem; letter-spacing: 0.14em; white-space: nowrap; }
 .none-chip { padding: 0 0.35rem; border: 1px dashed var(--off); color: var(--off); font: 700 0.6rem var(--font-display); letter-spacing: 0.12em; }

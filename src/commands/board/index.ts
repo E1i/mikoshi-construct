@@ -146,7 +146,7 @@ export interface BoardBusCore {
 
 export type BoardPort = BoardBus & { readOnly: LivenessBus, glance: (db: BusDb) => BusGlanceRow }
 
-export const BOARD_EXIT = { shown: 0 }
+export const BOARD_EXIT = { shown: 0, yielded: 0 }
 export const BOARD_FORMAT = 'user-board/1'
 export const BOARD_JSON_SCHEMA_VERSION = 1
 export const IMPLEMENT_SKILL = '.claude/skills/implement/SKILL.md'
@@ -370,6 +370,14 @@ export async function runLiveBoard(ui: Ui, env: NodeJS.ProcessEnv, ownerDirector
   if (opening.status !== 'refused')
     showLiveBoard(ui, opening, env, open)
   return opening
+}
+
+export async function exitOnceYielded(ui: Ui, opening: TerminalOpening, exit: (code: number) => void = code => process.exit(code)): Promise<void> {
+  if (opening.status !== 'started')
+    return
+  await opening.server.yielded
+  ui.line(ui.lore.boardTerminal.yielded)
+  exit(BOARD_EXIT.yielded)
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {

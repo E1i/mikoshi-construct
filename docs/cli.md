@@ -2062,8 +2062,11 @@ chooses, prints the address and opens it in your browser (`open` on macOS, `xdg-
 system open it yourself): `http://127.0.0.1:<port>/board.html?token=<token>`. The address
 carries the token, so keep it to yourself; the page reads it once and takes it out of the address bar. When
 a live board already answers to your token on the port recorded in
-`~/.construct-owner/board-terminal.port`, it opens that board and starts no second server;
-otherwise the server runs until you stop it with Ctrl-C. The factory's keep-alive runs the same command as a
+`~/.construct-owner/board-terminal.port`, it asks that server for its version. A server of the same or a newer
+version stays, and its board is opened; an older one is stopped, its terminals end with it, and this version
+starts in its place on its own port. A server too old to name its version cannot be stopped this way: the new
+one takes its place in the port file, and the old one runs until you stop it. The server runs until you stop
+it with Ctrl-C or until a newer version takes over, which ends it with exit 0. The factory's keep-alive runs the same command as a
 daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of a failed
 exit, and a minute after an exit 0, which means a live board already answers, so it takes over once that board stops; the daemon never opens a browser, and its output goes nowhere, so its address and token are written to no log.
 
@@ -2081,6 +2084,11 @@ could use. Opened from disk, its terminal shows **open the live board** in place
 names `construct board`. On the live page `«+»` opens a terminal tab: an admitted `POST /shell` opens your
 default shell in the folder the server was started in, through `node-pty`; without `node-pty` the request
 is answered `501` and the page names the install line.
+
+With more than one live bus on the machine the header line shows `[v]`. A click turns it into `[^]` and opens a
+tree of the buses under it: `●` marks the one this tab shows, `○` the others, each with its open owner waits,
+grey at 0 and red above it. A click on a row, or the arrows and Enter, switches the tab to that bus; Esc
+folds the tree.
 
 ## construct graph
 
