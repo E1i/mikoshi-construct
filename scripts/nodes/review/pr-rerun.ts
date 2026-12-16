@@ -1,12 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
+import type { BusContract, BusEventRow } from '../../core/bus-contract.js'
 import type { CommandResult, GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
 import type { WorkflowRun } from './ci-rerun-runs.js'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { appendEvent } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
-import { events } from '../../core/events-query.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
 import { cardPrPolicy } from '../../policy/policy.js'
 import { rerunFailedJobsEndpoint, runsOnHeadEndpoint } from '../../ports/ci-reading.js'
@@ -46,7 +45,12 @@ type Prepared<W>
     | { kind: 'failed', detail: string }
     | { kind: 'ready', write: W, detail: string }
 
+export interface RerunBus extends Pick<BusContract, 'appendEvent'> {
+  events: (db: DatabaseSync, query?: { head?: string, keys?: readonly string[], limit?: number, pr?: number, types?: readonly string[] }) => BusEventRow[]
+}
+
 export interface CardPrWriteParts {
+  bus: RerunBus
   db: DatabaseSync
   gitHub: GitHub
   clock: () => Date
@@ -112,7 +116,7 @@ abstract class CardPrWrite<A, W> {
 
   private record(attempt: string, pr: number, cardId: number | null, type: string, dedupeKey: string, payload: Record<string, unknown>): void {
     const actor = type === COMMAND_EXECUTED ? `worker:${this.command}-pr:bus` : 'policy'
-    appendEvent(this.parts.db, { ts: this.parts.clock().toISOString(), type, actor, cardId, pr, head: null, dedupeKey, payload: { ...payload, attempt }, legacy: false })
+    this.parts.bus.appendEvent(this.parts.db, { ts: this.parts.clock().toISOString(), type, actor, cardId, pr, head: null, dedupeKey, payload: { ...payload, attempt }, legacy: false })
   }
 }
 
@@ -162,10 +166,10 @@ export class CiRerunner extends CardPrWrite<null, CiWrite> {
 
   private noRunOnHead(pull: CardPull): Prepared<CiWrite> {
     const now = this.parts.clock().getTime()
-    const seen = events(this.parts.db, { types: [PR_OBSERVED], pr: pull.pr, head: pull.head, limit: 1 })[0]
+    const seen = this.parts.bus.events(this.parts.db, { types: [PR_OBSERVED], pr: pull.pr, head: pull.head, limit: 1 })[0]
     if (seen === undefined || now - Date.parse(seen.ts) < this.boundMs)
       return { kind: 'denied', rule: 'no_run_yet', detail: `no workflow run on the head ${pull.head} of PR #${pull.pr} yet, and the bus has seen that head for less than ${this.boundMinutes()} minutes, so CI is not started yet` }
-    const restart = events(this.parts.db, { keys: [ciRestartKeyOf(pull.pr, pull.head)], limit: 1 })[0]
+    const restart = this.parts.bus.events(this.parts.db, { keys: [ciRestartKeyOf(pull.pr, pull.head)], limit: 1 })[0]
     if (restart === undefined)
       return { kind: 'ready', write: { kind: 'restart' }, detail: `no workflow run on the head ${pull.head} of PR #${pull.pr} past ${this.boundMinutes()} minutes, so the PR is closed and reopened to start CI through its pull_request trigger` }
     if (now - Date.parse(restart.ts) < this.boundMs)
@@ -176,7 +180,7 @@ export class CiRerunner extends CardPrWrite<null, CiWrite> {
   }
 
   private alarm(pull: CardPull, cause: string, detail: string): void {
-    appendEvent(this.parts.db, { ts: this.parts.clock().toISOString(), type: BOARD_ALARM, actor: `worker:${this.command}-pr:bus`, cardId: pull.cardId, pr: pull.pr, head: pull.head, dedupeKey: `${BOARD_ALARM}:${NO_RUN_ALARM}:${cause}:${pull.pr}:${pull.head}`, payload: { reason: NO_RUN_ALARM, cause, ref: pull.head, detail }, legacy: false })
+    this.parts.bus.appendEvent(this.parts.db, { ts: this.parts.clock().toISOString(), type: BOARD_ALARM, actor: `worker:${this.command}-pr:bus`, cardId: pull.cardId, pr: pull.pr, head: pull.head, dedupeKey: `${BOARD_ALARM}:${NO_RUN_ALARM}:${cause}:${pull.pr}:${pull.head}`, payload: { reason: NO_RUN_ALARM, cause, ref: pull.head, detail }, legacy: false })
   }
 
   private boundMinutes(): number {

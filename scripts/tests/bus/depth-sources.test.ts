@@ -4,8 +4,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
+import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { gitDepthSources, gitReviewPlanner, NOTHING_WIDENED } from '../../nodes/review/depth-sources.js'
 
+const NO_CATALOG = () => EMPTY_CATALOG
 const roots: string[] = []
 
 afterEach(() => {
@@ -42,7 +44,7 @@ describe('git depth sources', () => {
     const second = commit(repo, { 'docs/cli.md': 'flags\n' })
     const body = parkingFileText({ card: '#1971 a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —', branch: 'feat/a-card', touches: ['docs/**'], continue: 'stop', who: 'shift', body: 'Do the card.' })
 
-    const sources = gitDepthSources(repo, journal, cardId => cardId === 1971 ? body : null)
+    const sources = gitDepthSources(repo, journal, cardId => cardId === 1971 ? body : null, NO_CATALOG)
 
     expect(sources.base(second)).toBe(main)
     expect(sources.changed(first, second)).toEqual(['docs/cli.md'])
@@ -58,7 +60,7 @@ describe('git depth sources', () => {
       1971: parkingFileText({ ...fields, creates: ['scripts/created.ts (plain)', 'docs/created.md'] }),
       1973: parkingFileText({ ...fields, card: '#1973 a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —' }),
     }
-    const sources = gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardId => bodies[cardId] ?? null)
+    const sources = gitDepthSources('/nowhere', '/nowhere/morse.jsonl', cardId => bodies[cardId] ?? null, NO_CATALOG)
 
     expect(sources.scope(1971)).toMatchObject({ touches: ['docs/**'], creates: ['scripts/created.ts', 'docs/created.md'] })
     expect(sources.scope(1973)).toMatchObject({ creates: [] })
@@ -85,7 +87,7 @@ describe('git depth sources', () => {
       return ''
     }
 
-    const plan = gitReviewPlanner(repo, path.join(root, 'morse.jsonl'), cardId => cardId === 1971 ? body : null, run, NOTHING_WIDENED)({ taskKey: 'review:1971:1233:x', queue: 'review', cardId: 1971, pr: 1233, head, leaseGen: 1, actor: 'worker:review:x' }, null)
+    const plan = gitReviewPlanner(repo, path.join(root, 'morse.jsonl'), cardId => cardId === 1971 ? body : null, NO_CATALOG, NOTHING_WIDENED, run)({ taskKey: 'review:1971:1233:x', queue: 'review', cardId: 1971, pr: 1233, head, leaseGen: 1, actor: 'worker:review:x' }, null)
 
     expect(fetches).toEqual([['fetch', '--quiet', 'origin', 'main', 'pull/1233/head'], ['fetch', '--quiet', 'origin', 'main', 'pull/1233/head']])
     expect(plan).toMatchObject({ depth: 'diff', round: 'first', since: main, touchFindings: [] })
@@ -109,7 +111,7 @@ describe('git depth sources', () => {
     const run = (dir: string, args: string[]): string => args[0] === 'fetch' ? '' : git(dir, args)
     const lease = { taskKey: `review:1971:1233:${head}`, queue: 'review' as const, cardId: 1971, pr: 1233, head, leaseGen: 1, actor: 'worker:review:x' }
 
-    const plan = gitReviewPlanner(repo, path.join(root, 'morse.jsonl'), () => null, run, NOTHING_WIDENED)(lease, { head: reviewed, verdict: 'changes', findings: ['docs/guide.md: the heading is wrong'] })
+    const plan = gitReviewPlanner(repo, path.join(root, 'morse.jsonl'), () => null, NO_CATALOG, NOTHING_WIDENED, run)(lease, { head: reviewed, verdict: 'changes', findings: ['docs/guide.md: the heading is wrong'] })
 
     expect(git(repo, ['diff', '--name-only', reviewed, head]).split('\n')).toContain('scripts/ports/prepare-tree.ts')
     expect(plan).toEqual({ depth: 'diff', round: 'again', why: `${reviewed}..${head} changes only files the earlier changes verdict's findings name`, since: main, reviewed, findings: ['docs/guide.md: the heading is wrong'] })
@@ -123,7 +125,7 @@ describe('git depth sources', () => {
       throw new Error('fatal: could not read from remote repository')
     }
 
-    expect(() => gitReviewPlanner('/nowhere', '/nowhere/morse.jsonl', () => null, run, NOTHING_WIDENED)({ taskKey: 'review:1:2:x', queue: 'review', cardId: 1, pr: 2, head: 'abc', leaseGen: 1, actor: 'worker:review:x' }, null)).toThrow('could not read from remote')
+    expect(() => gitReviewPlanner('/nowhere', '/nowhere/morse.jsonl', () => null, NO_CATALOG, NOTHING_WIDENED, run)({ taskKey: 'review:1:2:x', queue: 'review', cardId: 1, pr: 2, head: 'abc', leaseGen: 1, actor: 'worker:review:x' }, null)).toThrow('could not read from remote')
     expect(fetches).toBe(1)
   })
 })

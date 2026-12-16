@@ -20,7 +20,7 @@ import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE, decisionsInForceAt } from '../../policy/shards.js'
-import { cardTransitions, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { cardTransitions, DECISION_EVENT_READS, REVIEW_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, HEAD_WORD, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -76,7 +76,7 @@ function windowAtTheLimit(): Window {
   bench.gitHub.open({ number: PR, head: HEAD, review: 'failure' })
   spendReviewRounds(bench, PR, HEAD)
   bench.tick()
-  const closer = (): PrCloser => new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const closer = (): PrCloser => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
   const requests = new WindowRequests(bench.db, bench.clock.now, {
     treeOf: cardId => path.join(root, 'worktrees', `mc-${cardId}`),
     exists: existsSync,

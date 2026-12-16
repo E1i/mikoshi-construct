@@ -187,16 +187,16 @@ function answererWith(root: string, runs: AnswerRun[], tools: Partial<Parameters
 
 function reviewerWith(dir: string, spawned: SpawnSessionParams[], pause: () => Promise<void>, machine: MachineSessions) {
   const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: HEAD, status: [] }) })
-  return claudeReviewer(claudeClient, trees, async (params) => {
-    spawned.push(params)
-    writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
-    return 0
-  }, () => {}, 50, () => null, {
+  return claudeReviewer(claudeClient, trees, {
     gate: machineGate(BUS_B, 'review', { machine, pause, say: () => {} }),
     keep: () => true,
     joinWorkers: () => 1,
     leaveWorkers: () => {},
-  })
+  }, async (params) => {
+    spawned.push(params)
+    writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+    return 0
+  }, () => {}, 50)
 }
 
 const reviewLease = { taskKey: `review:9:950:${HEAD}`, queue: 'review' as const, cardId: 9, pr: 950, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }

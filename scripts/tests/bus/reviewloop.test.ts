@@ -36,7 +36,7 @@ import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { answerParts, busProjections, candidateRules, cardTransitions, RULE_READS, witnessParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, candidateRules, cardTransitions, REVIEW_BUS, RULE_READS, witnessParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -144,8 +144,8 @@ describe('the review loop', () => {
     appendEvent(db, { ts: NOW, type: REVIEW_RECORDED, actor: 'worker:review:worker-1', cardId: 1150, pr: 1050, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:${first}:1`, payload: { head: sha('a'), verdict: 'changes', reviewer_session: 'reviewer-1', findings: [finding] }, legacy: false })
 
     const lease = leaseOf(1050, sha('a'), again)
-    expect(earlierVerdict(db, lease)).toEqual({ head: sha('a'), verdict: 'changes', findings: [finding] })
-    expect(earlierVerdict(db, leaseOf(1050, sha('a'), first))).toBeNull()
+    expect(earlierVerdict(REVIEW_BUS, db, lease)).toEqual({ head: sha('a'), verdict: 'changes', findings: [finding] })
+    expect(earlierVerdict(REVIEW_BUS, db, leaseOf(1050, sha('a'), first))).toBeNull()
     const prompt = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'a re-review', since: sha('a'), reviewed: sha('a'), findings: [finding] }, '/tree', '/verdict.json')
     expect(prompt).toContain('Report no new finding against the code')
     expect(prompt).toContain(`Earlier finding: ${finding}`)

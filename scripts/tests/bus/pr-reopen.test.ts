@@ -5,6 +5,7 @@ import { CARD_DROPPED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSE
 import { closedKey, reopeningOf } from '../../core/observations.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { PrReopener } from '../../nodes/review/pr-reopen.js'
+import { REVIEW_BUS } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
@@ -34,8 +35,8 @@ function benchWithOpenPr(pull: { body?: string, ref?: string } = {}): MergeBench
 }
 
 function requests(bench: MergeBench): WindowRequests {
-  const closer = new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
-  const reopener = new PrReopener(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const closer = new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const reopener = new PrReopener(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
   return new WindowRequests(bench.db, bench.clock.now, {
     treeOf: refuse,
     exists: refuse,

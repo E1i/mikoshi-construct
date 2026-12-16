@@ -1,4 +1,4 @@
-import type { Lease } from '../../core/lease.js'
+import type { BusLease } from '../../core/bus-contract.js'
 import type { Prediction, RuleId } from '../../policy/morse/rules.js'
 import type { CompositionRecord, FollowingReach } from '../../policy/touch-scope.js'
 import { readFileSync } from 'node:fs'
@@ -50,7 +50,7 @@ function fullReadingLine(why: string): string {
   return `Runs read in full: ${why}, so only the paths the card names count as its runs`
 }
 
-export type ReviewPlanner = (lease: Lease, earlier: EarlierVerdict | null) => ReviewPlan
+export type ReviewPlanner = (lease: BusLease, earlier: EarlierVerdict | null) => ReviewPlan
 
 export function fullReview(why: string, prediction: Prediction | null = null): ReviewPlan {
   return { depth: 'full', why, prediction }
@@ -126,7 +126,7 @@ function touchReading(cardId: number, base: string, head: string, { files, added
   return { touchFindings: outside.map(line), touchNotes: named.filter(file => !outside.includes(file) && isTestOrGenerated(file)).map(line) }
 }
 
-function firstReview(lease: Lease, head: string, sources: DepthSources): ReviewPlan {
+function firstReview(lease: BusLease, head: string, sources: DepthSources): ReviewPlan {
   const base = sources.base(head)
   const predicted = sources.predict(lease.taskKey, base, head)
   const { prediction } = predicted
@@ -136,7 +136,7 @@ function firstReview(lease: Lease, head: string, sources: DepthSources): ReviewP
   return { depth: 'diff', round: 'first', why: `${rule}, and only the ${FULL_DEPTH_RULE} rule takes the full review`, since: base, ...touchReading(lease.cardId, base, head, predicted, sources) }
 }
 
-export function planReview(lease: Lease, earlier: EarlierVerdict | null, sources: DepthSources): ReviewPlan {
+export function planReview(lease: BusLease, earlier: EarlierVerdict | null, sources: DepthSources): ReviewPlan {
   if (lease.head === null)
     return fullReview('the lease names no head')
   return earlier === null ? firstReview(lease, lease.head, sources) : reReview(lease.head, earlier, sources)

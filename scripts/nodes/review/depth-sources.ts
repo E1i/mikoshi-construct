@@ -1,8 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCatalog } from '../../ci/card-runs.js'
-import type { Lease } from '../../core/lease.js'
+import type { BusEventDraft, BusLease } from '../../core/bus-contract.js'
+import type { EventType, PayloadKey } from '../../core/events.js'
 import type { CardBodyReader } from '../../intake/parking-reads.js'
 import type { Backoff } from '../../ports/git.js'
+import type { spawnedIdentity } from '../../ports/process-table.js'
+import type { reviewCandidates } from '../../supervisor/derive-queues.js'
 import type { CardDiffSource } from './carried-verdict.js'
 import type { CardScope, DepthSources, ReviewPlanner } from './review-depth.js'
 import type { ProvenWitness } from './reviewer.js'
@@ -13,11 +16,7 @@ import { layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
 import { CAPABILITIES, declaredCapabilities } from '../../ci/sandbox-failing.js'
-import { ANY, BusRead } from '../../core/bus-read/index.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, MERGE_DONE, PR_OPENED, SCOPE_WIDENED, WITNESS_RECORDED } from '../../core/events.js'
-import { reviewInputOfKey } from '../../core/identifiers.js'
-import { openDatabase } from '../../core/sqlite.js'
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
@@ -25,6 +24,63 @@ import { planReview } from './review-depth.js'
 import { TAIL_ACTOR, TAIL_SOURCE } from './tail-card.js'
 
 const MAIN = 'origin/main'
+
+const ANY_CARD = 'any'
+
+export interface ReviewSliceRow<K extends string> {
+  id: number
+  card: number | null
+  head: string | null
+  fields: { readonly [P in K]?: unknown }
+}
+
+export interface ReviewSlices {
+  where: (filter: { card?: number | typeof ANY_CARD, actor?: string }) => ReviewSlices
+  slice: <T extends EventType, K extends PayloadKey<T>>(type: T, fields: readonly K[], take?: 'last') => ReviewSliceRow<K>[]
+}
+
+export interface SliceBus {
+  slicesOf: (db: DatabaseSync) => ReviewSlices
+}
+
+export interface ReadOnlyOpener {
+  openReadOnly: (file: string) => DatabaseSync
+}
+
+export type ReviewTask = ReturnType<typeof reviewCandidates>[number]
+
+export type Lease = BusLease<ReviewTask['queue']>
+
+export interface AppendBus {
+  appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
+}
+
+type BusWrite = <T>(write: (db: DatabaseSync) => T) => T
+
+interface ReviewChildRun {
+  actor: string
+  taskKey: string
+  kind: string
+  tree: string | null
+}
+
+export interface ReviewChildLog {
+  around: (run: ReviewChildRun, spawn: (started: (pid: number) => (signal: NodeJS.Signals) => void) => Promise<number>) => Promise<number>
+}
+
+export interface ReviewStartBus extends AppendBus {
+  RENEW_MS: number
+  ChildLog: new (write: BusWrite, identity: ReturnType<typeof spawnedIdentity>, clock: () => Date, env: NodeJS.ProcessEnv) => ReviewChildLog
+  busWriteAt: (busPath: string) => BusWrite
+  defaultPath: () => string
+  isStaleLease: (error: unknown) => boolean
+  open: (busPath: string) => DatabaseSync
+  renewLease: (db: DatabaseSync, ts: string, lease: Lease) => void
+}
+
+export interface WitnessBus extends SliceBus {
+  reviewInputOfKey: (key: string) => { cardBody: string | null } | undefined
+}
 
 export type GitRun = (repo: string, args: string[]) => string
 
@@ -40,14 +96,14 @@ function pathsOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((file): file is string => typeof file === 'string') : []
 }
 
-function latestAdmissionWithBody(read: BusRead): number | null {
+function latestAdmissionWithBody(read: ReviewSlices): number | null {
   const admissions = read.slice(CARD_ADMITTED, ['text', 'textSha'])
   const withBody = admissions.filter(({ fields }) => typeof fields.text === 'string' && typeof fields.textSha === 'string')
   return withBody.at(-1)?.id ?? null
 }
 
-export function widenedOnTheLatestAdmission(db: DatabaseSync, cardId: number): string[] {
-  const read = new BusRead(db).where({ card: cardId })
+export function widenedOnTheLatestAdmission(bus: SliceBus, db: DatabaseSync, cardId: number): string[] {
+  const read = bus.slicesOf(db).where({ card: cardId })
   const admission = latestAdmissionWithBody(read)
   if (admission === null)
     return []
@@ -79,13 +135,13 @@ function cardWitnesses(card: string | null): ProvenWitness[] {
   }
 }
 
-function witnessGreenOnHead(db: DatabaseSync, lease: Lease): boolean {
+function witnessGreenOnHead(bus: WitnessBus, db: DatabaseSync, lease: BusLease): boolean {
   if (lease.head === null)
     return false
-  const latest = new BusRead(db).where({ card: lease.cardId }).slice(WITNESS_RECORDED, ['verdict', 'cardBody']).filter(event => event.head === lease.head).at(-1)
+  const latest = bus.slicesOf(db).where({ card: lease.cardId }).slice(WITNESS_RECORDED, ['verdict', 'cardBody']).filter(event => event.head === lease.head).at(-1)
   if (latest?.fields.verdict !== WITNESS_GREEN)
     return false
-  const cardBody = reviewInputOfKey(lease.taskKey)?.cardBody ?? null
+  const cardBody = bus.reviewInputOfKey(lease.taskKey)?.cardBody ?? null
   return cardBody === null || latest.fields.cardBody === cardBody
 }
 
@@ -200,21 +256,21 @@ function declaresProcessTable(witness: ProvenWitness, head: string, source: Test
   return declaredCapabilities(witness.test).includes(PROCESS_TABLE) || namedTestsDeclare(witness, head, source)
 }
 
-export function provenWitnesses(db: DatabaseSync, lease: Lease, card: string | null, source: TestSource): ProvenWitness[] {
+export function provenWitnesses(bus: WitnessBus, db: DatabaseSync, lease: BusLease, card: string | null, source: TestSource): ProvenWitness[] {
   const witnesses = cardWitnesses(card)
-  if (witnesses.length === 0 || lease.head === null || !witnessGreenOnHead(db, lease))
+  if (witnesses.length === 0 || lease.head === null || !witnessGreenOnHead(bus, db, lease))
     return []
   const { head } = lease
   return witnesses.filter(witness => declaresProcessTable(witness, head, source))
 }
 
-export function busWidenedPaths(busPath: string): WidenedReader {
+export function busWidenedPaths(bus: SliceBus & ReadOnlyOpener, busPath: string): WidenedReader {
   return (cardId) => {
     if (!existsSync(busPath))
       return []
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    const db = bus.openReadOnly(busPath)
     try {
-      return widenedOnTheLatestAdmission(db, cardId)
+      return widenedOnTheLatestAdmission(bus, db, cardId)
     }
     finally {
       db.close()
@@ -222,9 +278,17 @@ export function busWidenedPaths(busPath: string): WidenedReader {
   }
 }
 
-const catalogOfTheBus = (): BusCatalog => busCheckCatalog({ openReadOnly: file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }) })
+export type CatalogReader = () => BusCatalog
 
-function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: number, catalog: () => BusCatalog): CardScope | null {
+export function catalogOfTheBus(bus: ReadOnlyOpener): CatalogReader {
+  return () => busCheckCatalog({ openReadOnly: file => bus.openReadOnly(file) })
+}
+
+export function gitChangedFiles(repo: string, run: GitRun = git): DepthSources['changed'] {
+  return (from, to) => run(repo, ['diff', '--no-renames', '--name-only', '-z', from, to]).split('\0').filter(file => file !== '')
+}
+
+function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: number, catalog: CatalogReader): CardScope | null {
   const text = bodyOf(cardId)
   if (text === null)
     return null
@@ -236,10 +300,10 @@ function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: num
   return { touches, creates: createdPaths(parsed.parked.creates), ...cardReadingOf(touches, runsOf(body), layerMasksOf(body), catalog()) }
 }
 
-export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, catalog: () => BusCatalog = catalogOfTheBus, widenedOf: WidenedReader = NOTHING_WIDENED): DepthSources {
+export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, run: GitRun = git, widenedOf: WidenedReader = NOTHING_WIDENED): DepthSources {
   return {
     base: head => run(repo, ['merge-base', MAIN, head]).trim(),
-    changed: (from, to) => run(repo, ['diff', '--no-renames', '--name-only', '-z', from, to]).split('\0').filter(file => file !== ''),
+    changed: gitChangedFiles(repo, run),
     predict: (task, base, head) => {
       const { line, files } = predict({ task, base, head, journal, repo })
       return { prediction: line, files: files.map(file => file.path), added: files.filter(file => file.status === 'A').map(file => file.path) }
@@ -248,8 +312,8 @@ export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyR
   }
 }
 
-export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, widenedOf: WidenedReader = busWidenedPaths(defaultBusPath()), backoff: Backoff = GIT_BACKOFF): ReviewPlanner {
-  const sources = gitDepthSources(repo, journal, bodyOf, run, catalogOfTheBus, widenedOf)
+export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, widenedOf: WidenedReader, run: GitRun = git, backoff: Backoff = GIT_BACKOFF): ReviewPlanner {
+  const sources = gitDepthSources(repo, journal, bodyOf, catalog, run, widenedOf)
   return (lease, earlier) => {
     if (lease.pr !== null)
       fetchPr(run, repo, lease.pr, backoff)
@@ -259,15 +323,15 @@ export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBody
 
 const LEFT_THE_QUEUE = [CARD_STARTED, CARD_CONTINUED, CARD_ANSWERED, PR_OPENED, CARD_STOPPED, CARD_FELL, CARD_DROPPED, CARD_CLOSED, MERGE_DONE] as const
 
-function hasLeftTheQueue(read: BusRead, card: number): boolean {
+function hasLeftTheQueue(read: ReviewSlices, card: number): boolean {
   const ofTheCard = read.where({ card })
   return LEFT_THE_QUEUE.some(type => ofTheCard.slice(type, [], 'last').length > 0)
 }
 
-export function busUnstartedTails(db: DatabaseSync): UnstartedTails {
+export function busUnstartedTails(bus: SliceBus, db: DatabaseSync): UnstartedTails {
   return (parent) => {
-    const read = new BusRead(db)
-    const admissions = read.where({ card: ANY, actor: TAIL_ACTOR }).slice(CARD_ADMITTED, ['source', 'depends', 'bodySha'])
+    const read = bus.slicesOf(db)
+    const admissions = read.where({ card: ANY_CARD, actor: TAIL_ACTOR }).slice(CARD_ADMITTED, ['source', 'depends', 'bodySha'])
     const tails = new Map<number, UnstartedTail>()
     for (const { card, fields } of admissions) {
       const depends = Array.isArray(fields.depends) ? fields.depends : []

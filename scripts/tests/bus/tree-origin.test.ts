@@ -20,10 +20,10 @@ import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { CutTreeOrigins } from '../../nodes/launch/launch-root.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
-import { claudeReviewer, GIT_TREE_TOOLS, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { claudeReviewer, GIT_TREE_TOOLS, realReviewStart, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { cutTree, FREE_TREE_CAPACITY, treeOriginIn, treeOriginLine } from '../../ports/worktree.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, REVIEW_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -154,7 +154,7 @@ describe('the origin of a tree is recorded on the event that starts its work', (
     const head = git(repo, ['rev-parse', 'HEAD']).trim()
     const dir = path.join(root, 'reviews')
     const { db, gitHub, tick, worker } = reviewBench(root)
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_BUS), async (params) => {
       writeFileSync(params.stdoutPath, '')
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0

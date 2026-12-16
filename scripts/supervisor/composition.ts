@@ -11,7 +11,7 @@ import type { BusEvent, WaitLift } from '../core/db.js'
 import type { EventType } from '../core/events.js'
 import type { InboxPrReadings } from '../core/inbox.js'
 import type { CardTransitions, HolderStart, Lease, PullHead } from '../core/lease.js'
-import type { IdentityReader, NodeKind, NodeSupply, ProcessIdentity, WorkerIdentity } from '../core/node.js'
+import type { DetectionMode, IdentityReader, NodeDeclaration, NodeKind, NodeSupply, ProcessIdentity, Scope, WorkerIdentity } from '../core/node.js'
 import type { PrOrderTick } from '../core/order/turn.js'
 import type { PlanOfCard } from '../core/plan-readings.js'
 import type { CandidateRules, Derived, MayRequeue, QueuedTask, QueueSource, RequeueRow } from '../core/queue.js'
@@ -61,14 +61,14 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, closeOwnerWait, currentHeadOf, defaultBusPath, inTransaction, lastBoardBeat, openBoardBeatWriter, openBus, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
-import { all, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, BY_CARD, BY_PR, byId, cardIdsInEvents, countOf, EITHER_JOURNAL, eventLog, events, eventsSince, lastEventId, lastMainSha, lastPer, lastPrLifecycleEvent, lastTsPerActor, latest, latestTs, mergeRecordOf, ofCard, ofPr, openPrsAmong, processBeats, REVIEWS_OF_A_PR, reviewsOfPr, shardUsedByRun, unanswered, unendedWindowShardRows, unspentShardRows, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
+import { all, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, BY_CARD, BY_PR, byId, cardIdsInEvents, countOf, EITHER_JOURNAL, eventLog, events, eventsSince, lastEventId, lastMainSha, lastPer, lastPrLifecycleEvent, lastTsPerActor, latest, latestPrInTheBus, latestTs, mergeRecordOf, ofCard, ofPr, openPrsAmong, processBeats, REVIEWS_OF_A_PR, reviewsOfPr, shardUsedByRun, unanswered, unendedWindowShardRows, unspentShardRows, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
 import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, RATCHET_THRESHOLD_SET, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
-import { A_CARD_DECISION_REOPENS, generationOfKey, HEAVY_RUNS, latestCardDecision, prOf, QUEUES, REVIEW_ROUNDS, reviewInputOf } from '../core/identifiers.js'
+import { A_CARD_DECISION_REOPENS, generationOfKey, HEAVY_RUNS, latestCardDecision, prOf, QUEUES, REVIEW_ROUNDS, reviewInputOf, reviewInputOfKey, taskKey } from '../core/identifiers.js'
 import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../core/inbox.js'
-import { closeDrain, grantOrder, HEARTBEAT_QUEUES, judgeHolders, LEASE_FOLDS, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } from '../core/lease.js'
-import { foreignVersion, instanceOf, provenIdentity, recordWorkerIdentity, SWITCH_FLAG, UNHANDED, WINDOW_ACTOR } from '../core/node.js'
-import { NETWATCH, prClosed, previousObservationOf, reopeningOf } from '../core/observations.js'
+import { closeDrain, expireLeases, grantOrder, HEARTBEAT_QUEUES, judgeHolders, LEASE_FOLDS, leasedOn, leaseNext, leaseQueued, leasesHeldBy, openDrain, queueHeldByGeneration, RENEW_MS, renewLease, retireHolders, retiringPids, supersedeLease } from '../core/lease.js'
+import { busWriteAt, ChildLog, DRY_RUN_ACTOR, foreignVersion, instanceOf, Node, provenIdentity, recordWorkerIdentity, runNode, SWITCH_FLAG, TREE_LEFT, UNDERSTOOD_NOW, UNHANDED, WINDOW_ACTOR } from '../core/node.js'
+import { closedKey, NETWATCH, prClosed, previousObservationOf, reopeningOf } from '../core/observations.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
 import { orderEventsFrom, prOrderTickAt } from '../core/order/turn.js'
 import { ownerWaitCommand, shardRenewalCommand } from '../core/owner-commands.js'
@@ -76,7 +76,7 @@ import { ghInRepositoryOf } from '../core/places.js'
 import { plans } from '../core/plan-readings.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
-import { appendedAndReduced, cardBodyShaOfCard, FAILURES_TO_STOP, identityOfRow, keyOf, latestTurnOf, queueTask, queueTaskWithin, TASK_FOLDS, taskRow, TASKS_PROJECTION, unmergedDependenciesOf, withdrawTaskWithin } from '../core/queue.js'
+import { appendedAndReduced, cardBodyShaOfCard, FAILURES_TO_STOP, identityOfRow, keyOf, latestTurnOf, LEASED, queueTask, queueTaskWithin, TASK_FOLDS, taskRow, TASKS_PROJECTION, unmergedDependenciesOf, withdrawTaskWithin } from '../core/queue.js'
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
@@ -185,7 +185,7 @@ export function nodeLiveness(): NodeLiveness {
   return { silentMs: SILENT_MS }
 }
 
-export type CardSessionMeasure = SessionMeasure
+export type { SessionMeasure as CardSessionMeasure, DetectionMode, NodeDeclaration, Scope }
 
 export function refusesForeignCard(db: DatabaseSync, lease: Lease, understands: Understood): string | null {
   const version = admittedCardVersion(BUS_CONTRACT, db, lease.cardId)
@@ -193,10 +193,12 @@ export function refusesForeignCard(db: DatabaseSync, lease: Lease, understands: 
 }
 
 export const RULE_READS = { all, ofCard, ofPr, reviewsOfPr, mergeRecordOf, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, unendedWindowShardRows, unspentShardRows, shardUsedByRun, reviewRounds: REVIEW_ROUNDS } as const
+const PR_WRITES = { EITHER_JOURNAL, closedKey, latestPrInTheBus, leasedOn, reopeningOf } as const
+export const REVIEW_BUS = { ...BUS_CONTRACT, ...RULE_READS, ...PR_WRITES, cardsOf: cardReadsOfTheBus, Node, runNode, UNDERSTOOD_NOW, DRY_RUN_ACTOR, LEASED, TREE_LEFT, RENEW_MS, ChildLog, busWriteAt, cardBodyShaOfCard, expireLeases, leaseNext, leaseQueued, renewLease, supersedeLease, reviewInputOf, reviewInputOfKey, taskKey, slicesOf: (db: DatabaseSync) => new BusRead(db), tasksOfQueue: tasks.ofQueue } as const
 const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, slicesOf: db => new BusRead(db), storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), latestTurnIdOf: (db, cardId) => (db.prepare(`SELECT ${latestTurnOf('?')} AS id`).get(cardId) as { id: number | null }).id, failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_ACTOR }
-const REQUEST_WRITES: Omit<RequestBusWrites, keyof typeof BUS_CONTRACT> = { appendedAndReduced, queueTask, queueTaskWithin, withdrawLaunchWithin: (db, ts, task, reason) => withdrawTaskWithin(db, ts, identityOfRow({ ...task, queue: 'launch' }), reason), ownerWaits: { openOwnerWait, closeOwnerWait }, closedPrEvent: (db, ts, closed) => prClosed(ts, closed, reopeningOf(db)(closed.pr)) }
+const REQUEST_WRITES: Omit<RequestBusWrites, keyof typeof BUS_CONTRACT> & typeof PR_WRITES = { ...PR_WRITES, appendedAndReduced, queueTask, queueTaskWithin, withdrawLaunchWithin: (db, ts, task, reason) => withdrawTaskWithin(db, ts, identityOfRow({ ...task, queue: 'launch' }), reason), ownerWaits: { openOwnerWait, closeOwnerWait }, closedPrEvent: (db, ts, closed) => prClosed(ts, closed, reopeningOf(db)(closed.pr)) }
 
-export function windowRequestBus(): typeof BUS_CONTRACT & WindowRequestBus {
+export function windowRequestBus(): typeof BUS_CONTRACT & typeof PR_WRITES & WindowRequestBus {
   return { ...BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus, ...REQUEST_READS, ...REQUEST_WRITES }
 }
 
@@ -315,11 +317,11 @@ export function clientAdapterOfTheBus(): ClientAdapter {
   return claudeAdapterWith({ shiftSettings, settingsFlag })
 }
 
-export function cardSessionPulse(busPath: string, clock: () => Date, measure: CardSessionMeasure): (lease: Lease, session: string) => string {
+export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): (lease: Lease, session: string) => string {
   return busSessionPulse(busPath, clock, measure)
 }
 
-export function cardSessionMeasure(client: ClientAdapter): CardSessionMeasure {
+export function cardSessionMeasure(client: ClientAdapter): SessionMeasure {
   return measureCardSession(client)
 }
 
@@ -475,9 +477,7 @@ function decisionsAt(db: DatabaseSync, ts: string): InForceDecision[] {
   return decisionsInForceAt(db, new Date(ts))
 }
 
-const MERGED_PR_STATE = 'merged'
-const OPEN_PR_STATE = 'open'
-const ANSWER_QUEUE = 'answer'
+const [MERGED_PR_STATE, OPEN_PR_STATE, ANSWER_QUEUE] = ['merged', 'open', 'answer']
 
 export const INBOX_PR_READINGS: InboxPrReadings = { mergedAt: (db, cardId) => prs.ofCard(db, cardId).filter(row => row.state === MERGED_PR_STATE).map(row => row.event_id) }
 

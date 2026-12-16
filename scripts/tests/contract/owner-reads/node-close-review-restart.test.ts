@@ -17,7 +17,7 @@ import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
 import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
 import { sessionsUnderLiveLeases } from '../../../nodes/review/review-worker.js'
-import { busProjections, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { busProjections, REVIEW_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
 import { recordWindowHeartbeat } from '../../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../../window/window-requests.js'
@@ -161,7 +161,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const task = { queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD }
     queueTask(db, TS, task)
     const lease = leaseQueued(db, TS, keyOf(task), 'worker:review:1')!
-    expect(earlierChangesRounds(db, lease)).toEqual([{ head: OTHER_HEAD, key: `${REVIEW_RECORDED}:other:1`, findings: ['older'] }])
+    expect(earlierChangesRounds(REVIEW_BUS, db, lease)).toEqual([{ head: OTHER_HEAD, key: `${REVIEW_RECORDED}:other:1`, findings: ['older'] }])
     db.close()
   })
 

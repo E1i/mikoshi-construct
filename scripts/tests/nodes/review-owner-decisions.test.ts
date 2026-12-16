@@ -10,8 +10,8 @@ import { CARD_ADMITTED } from '../../core/events.js'
 import { keyOf, queueTaskWithin } from '../../core/queue.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { decisionsOnTheCard, ReviewWorker } from '../../nodes/review/review-worker.js'
-import { claudeReviewer, decisionLines, DECISIONS_BAR_LINE, ReviewTrees } from '../../nodes/review/reviewer.js'
-import { busProjections, candidateRules, recordDecision } from '../../supervisor/composition.js'
+import { claudeReviewer, decisionLines, DECISIONS_BAR_LINE, realReviewStart, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { busProjections, candidateRules, recordDecision, REVIEW_BUS } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -56,7 +56,7 @@ async function promptOfTheReview(): Promise<{ prompt: string, bound: ReturnType<
   const candidate = reviewCandidates(db, ts(), candidateRules()).find(each => each.pr === PR)!
   queueTaskWithin(db, ts(), candidate)
   const prompts: string[] = []
-  const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(root, 'reviews'), { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [] }) }), async (params) => {
+  const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(root, 'reviews'), { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [] }) }), realReviewStart(REVIEW_BUS), async (params) => {
     prompts.push(params.prompt)
     throw new Error('stop after the spawn')
   })

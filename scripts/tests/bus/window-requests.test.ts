@@ -38,7 +38,7 @@ import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, recordDecision, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
@@ -95,8 +95,8 @@ function room(bench: MergeBench = mergeBench()): Room {
       dryRunOf: dryRunIn(path.join(root, 'dry-run-reviews')),
       addDecision: decisionsAdder(bench.db, path.join(root, '.construct', 'owner-decisions.md'), bench.clock.now, DECISION_EVENT_READS),
       causeHolds: () => made.causes.shift() ?? null,
-      closePr: request => new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
-      closeDropped: () => new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
+      closePr: request => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
+      closeDropped: () => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
       ...tools,
     }, channelOf(made), () => made.releaseVersion, root, bench.gitHub.client, windowRequestBus()),
   }
