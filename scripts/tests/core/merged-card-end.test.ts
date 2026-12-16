@@ -1,22 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { cardChain } from '../../cli/card-chain.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, PR_CLOSED } from '../../core/events.js'
-import { prClosed } from '../../core/observations.js'
 import { ofCard as prsOfCard } from '../../core/pr-readings.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { mergesLinkedOnlyThroughThePr } from '../../release/evidence.js'
-import { boardReadsOfTheBus, busProjections, pullRequests } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
+
+const { closedPrEvent } = windowRequestBus()
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1800
 const PR = 1801
@@ -69,7 +71,7 @@ function observedPr(bench: Bench, branch: string): void {
 }
 
 function merge(bench: Bench, cardId: number | null): void {
-  appendEvent(bench.db, prClosed(MERGED_AT, { pr: PR, cardId, merged: true, commit: COMMIT, mergedBy: 'bus', mergedAt: MERGED_AT }))
+  appendEvent(bench.db, closedPrEvent(bench.db, MERGED_AT, { pr: PR, cardId, merged: true, commit: COMMIT, mergedBy: 'bus', mergedAt: MERGED_AT }))
   reduce(bench.db, 'pending', busProjections())
 }
 

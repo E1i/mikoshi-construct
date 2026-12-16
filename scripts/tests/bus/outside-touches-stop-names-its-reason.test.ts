@@ -1,22 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { ownerHolds } from '../../cli/board-page/live-cards.js'
 import { printBoard } from '../../cli/board-root.js'
-import { BusRead } from '../../core/bus-read/index.js'
 import { cardHoldOn, outsideTouchesReason, outsideTouchesStopsOn } from '../../core/card-hold.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { heldSessionStop, launchCandidates, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { busProjections, cardBusOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { slicesOf } = LAUNCH_BUS
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-27T22:57:00.000Z'
 const LATER_MS = Date.parse(TS) + 20 * 60_000
@@ -82,7 +84,7 @@ class Bench {
   }
 
   latestStop(): number {
-    return new BusRead(this.db).where({ card: CARD }).slice(CARD_STOPPED, [], 'last')[0]!.id
+    return slicesOf(this.db).where({ card: CARD }).slice(CARD_STOPPED, [], 'last')[0]!.id
   }
 
   holdNamingNoReason(): this {
@@ -94,7 +96,7 @@ class Bench {
   }
 
   boardReason(): string | undefined {
-    const read = new BusRead(this.db)
+    const read = slicesOf(this.db)
     return ownerHolds(read.slice(CARD_HELD, ['reason', 'takeover']), read.slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsOn(cardBusOfTheBus(this.db), read.slice(CARD_STOPPED, ['code', 'paths']))).get(CARD)
   }
 

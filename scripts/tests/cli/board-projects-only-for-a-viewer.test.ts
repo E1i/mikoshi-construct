@@ -1,13 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_STAMP_FILE, BOARD_VIEWER_FILE, dialogFileOf, FULL_BUILD_MS, sectionFileOf, viewedOnDisk, VIEWER_SEEN_MS } from '../../cli/board-page/sections.js'
 import { boardProjection, readOnlyBoardProjection } from '../../cli/board-root.js'
-import { appendEvent, BOARD_TIMER_PERIOD_MS, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { BOARD_TIMER_PERIOD_MS } = WINDOW_SESSION_BUS
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW_MS = Date.parse('2026-11-28T12:00:00.000Z')
 const UNVIEWED_SECONDS = 50

@@ -1,27 +1,29 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { EvidenceDeps } from '../../release/evidence.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { cardChain } from '../../cli/card-chain.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, PR_CLOSED, WITNESS_RECORDED } from '../../core/events.js'
-import { prClosed } from '../../core/observations.js'
 import { ofCard as prsOfCard } from '../../core/pr-readings.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busIntakeAdmissions } from '../../intake/bus-intake.js'
 import { cardVerifiedClosings } from '../../nodes/close/task-close.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
 import { GREEN } from '../../policy/policy.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { greenWitnesses, runEvidence } from '../../release/evidence.js'
-import { boardReadsOfTheBus, busProjections, pullRequests } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
+
+const { closedPrEvent } = windowRequestBus()
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1700
 const PR = 1701
@@ -68,7 +70,7 @@ function observe(bench: Bench, head: string): void {
 }
 
 function merge(bench: Bench): void {
-  appendEvent(bench.db, prClosed(MERGED_AT, { pr: PR, cardId: CARD, branch: `feat/${CARD}`, merged: true, commit: COMMIT, mergedBy: 'bus', mergedAt: MERGED_AT }))
+  appendEvent(bench.db, closedPrEvent(bench.db, MERGED_AT, { pr: PR, cardId: CARD, branch: `feat/${CARD}`, merged: true, commit: COMMIT, mergedBy: 'bus', mergedAt: MERGED_AT }))
   reduce(bench.db, 'pending', busProjections())
 }
 
@@ -156,7 +158,7 @@ describe('the end of a card with a pull request is its merge', () => {
   it('a pull request closed unmerged is no end of the card', () => {
     const bench = startedCard()
     observe(bench, HEAD)
-    appendEvent(bench.db, prClosed(MERGED_AT, { pr: PR, cardId: CARD, merged: false, commit: null, mergedBy: null, mergedAt: null }))
+    appendEvent(bench.db, closedPrEvent(bench.db, MERGED_AT, { pr: PR, cardId: CARD, merged: false, commit: null, mergedBy: null, mergedAt: null }))
     reduce(bench.db, 'pending', busProjections())
 
     expect(readBusTasks(BOARD_BUS, bench.busPath)).toEqual([])

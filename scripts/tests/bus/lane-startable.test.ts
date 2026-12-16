@@ -1,22 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { StartableHold } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
 import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { boardWarnings, plannedStallLines } from '../../cli/board-warnings.js'
-import { latestAssignment } from '../../core/bus-readings.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { assignMovedLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates, PLANNED_STALL_MINUTES, plannedStalls, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { latestAssignment } = LAUNCH_BUS
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-05T10:00:00.000Z'
 const HEAD = 'b'.repeat(40)

@@ -3,14 +3,18 @@ import type { HandoffState } from '../../window/handoff-write.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { screenLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { renderBoard } from '../../cli/board-page.js'
-import { openBus } from '../../core/db.js'
+import { Rejection } from '../../core/stored-event.js'
 import { boardReadsOfTheBus, busProjections, pullRequests } from '../../supervisor/composition.js'
 import { readBoard } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AT = '2026-11-18T10:00:00.000Z'
 const LANE_WORD = /\blane\b|lane-\d/
