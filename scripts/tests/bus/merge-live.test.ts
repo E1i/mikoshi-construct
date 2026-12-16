@@ -1,5 +1,5 @@
 import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
+import type { QueuedMerge } from '../../nodes/merge/merge-candidates.js'
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -41,7 +41,7 @@ class ProbedMergeNode extends MergeNode {
     this.failOnCall = this.calls + after
   }
 
-  protected override candidates(scope?: Scope): QueuedTask[] {
+  protected override candidates(scope?: Scope): QueuedMerge[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')

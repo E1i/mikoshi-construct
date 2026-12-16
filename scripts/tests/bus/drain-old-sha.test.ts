@@ -2,16 +2,18 @@ import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { LEASES_DRAINING } from '../../core/events.js'
-import { completeTask, drainOpen, leaseNext, leaseWhileFree } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTaskWithin } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
 import { cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
 import { busDrain, BusSupervisor, freeLeasesOf } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { completeTask, drainOpen, leaseNext, leaseWhileFree, openBus, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)

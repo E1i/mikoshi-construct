@@ -45,7 +45,7 @@ import { reviewSessionSpawner } from '../../ports/session.js'
 import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, planOfCard, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { BusTailIntake } from './bus-tail-intake.js'
-import { busUnstartedTails, busWidenedPaths, catalogOfTheBus, gitReviewPlanner } from './depth-sources.js'
+import { busUnstartedTails, busVisualSources, busWidenedPaths, catalogOfTheBus, gitReviewPlanner } from './depth-sources.js'
 import { recordForeignDivergences } from './divergence-alarm.js'
 import { dryRunReviewsDir, keepDryRun } from './dry-run-record.js'
 import { RoundLimitRecutter } from './pr-close.js'
@@ -92,7 +92,8 @@ const BUS_DIR = defaultBusDir()
 const MORSE_JOURNAL = path.join(BUS_DIR, 'morse.jsonl')
 
 function busReviewPlanner(cwd: string, busPath: string): ReviewPlanner {
-  return gitReviewPlanner(cwd, MORSE_JOURNAL, cardBodiesAt(busPath), catalogOfTheBus(REVIEW_BUS), busWidenedPaths(REVIEW_BUS, busPath))
+  const bodyOf = cardBodiesAt(busPath)
+  return gitReviewPlanner(cwd, MORSE_JOURNAL, bodyOf, catalogOfTheBus(REVIEW_BUS), busWidenedPaths(REVIEW_BUS, busPath), undefined, undefined, busVisualSources(REVIEW_BUS, cwd, bodyOf, busPath))
 }
 
 const PLANNER_REFUSED = 2

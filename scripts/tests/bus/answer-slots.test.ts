@@ -1,16 +1,14 @@
-import type { Lease } from '../../core/lease.js'
 import type { Answered, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_STARTED, CARD_STOPPED, REVIEW_RECORDED } from '../../core/events.js'
-import { expireLeases, LEASE_MS, RENEW_MS } from '../../core/lease.js'
-import { queueTask } from '../../core/queue.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerNode, priorityOf } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
@@ -18,8 +16,11 @@ import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { SLOTS, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, LEASE_MS, RENEW_MS } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, expireLeases, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PUSHED = sha('e')
 
@@ -228,7 +229,7 @@ describe('answer slots', () => {
     }
 
     bench.db.exec('PRAGMA busy_timeout = 0')
-    const other = openDatabase(bench.busPath)
+    const other = new DatabaseSync(bench.busPath)
     other.exec('BEGIN IMMEDIATE')
     await beat()
     other.exec('ROLLBACK')

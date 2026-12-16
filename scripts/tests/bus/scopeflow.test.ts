@@ -10,7 +10,7 @@ import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STOPPED, OWNER_WAIT_OPENED, PR_
 import { reduce } from '../../core/reducer.js'
 import { scopeWideningAsked } from '../../nodes/answer/answer-executor.js'
 import { ANSWER_ON } from '../../nodes/answer/answer-worker.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { roundsOf } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { pathsOutside } from '../../policy/touch-scope.js'

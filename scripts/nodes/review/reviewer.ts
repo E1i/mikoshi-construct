@@ -8,7 +8,7 @@ import type { SpawnSessionParams } from '../../ports/session.js'
 import type { TreeOrigin } from '../../ports/worktree.js'
 import type { AppendBus, Lease, ReviewChildLog, ReviewStartBus } from './depth-sources.js'
 import type { VerdictWord } from './record-verdict.js'
-import type { ReviewPlan } from './review-depth.js'
+import type { ReviewPlan, VisualReading } from './review-depth.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -164,8 +164,24 @@ function firstDiffLines(since: string, head: string | null, touchFindings: reado
   ]
 }
 
+export const VISUAL_RUNS_LINE = 'Run no witness, no mutation, no test and no harness in this review: the witness node ran the witnesses on this head, and CI runs the full quality.'
+
+function shotsOf(plan: ReviewPlan): string[] {
+  return plan.depth === 'diff' && plan.visual !== undefined ? [plan.visual.shots] : []
+}
+
+function visualLines(head: string | null, plan: Extract<ReviewPlan, { depth: 'diff' }>, { shots }: VisualReading): string[] {
+  return [
+    `This change is visual-only. Read every before and after shot in ${shots} (the files ending in -before.png and -after.png pair by name) and the diff ${plan.since}..${head}, against the card: judge whether the after shots show what the card asks for and nothing it does not.`,
+    'An expression, a condition or a handler in the diff, or a pair of shots that does not show the pages the card changes, is a finding and makes the verdict changes.',
+    ...(plan.round === 'first' ? plan.touchFindings.map(finding => `Report as a finding of this review: ${finding}`) : reReviewLines(plan.since, plan.reviewed, head, plan.findings)),
+  ]
+}
+
 function depthLines(lease: Lease, plan: ReviewPlan): string[] {
   const depth = `Review depth ${plan.depth}: ${plan.why}.`
+  if (plan.depth === 'diff' && plan.visual !== undefined)
+    return [depth, ...visualLines(lease.head, plan, plan.visual)]
   if (plan.depth === 'diff' && plan.round === 'first')
     return [depth, ...firstDiffLines(plan.since, lease.head, plan.touchFindings, plan.touchNotes), ONE_PASS]
   if (plan.depth === 'diff')
@@ -262,7 +278,7 @@ export function reviewPrompt(lease: Lease, plan: ReviewPlan, tree: string, verdi
     ...decisionLines(decisions),
     ...prBodyLines(prBody),
     ...depthLines(lease, plan),
-    ...witnessLines(lease, proven),
+    ...(shotsOf(plan).length === 0 ? witnessLines(lease, proven) : [VISUAL_RUNS_LINE]),
     ...busFindingLines(plan),
     VERDICT_ENDS_LINE,
     `Finish by writing ${verdictPath} as JSON: {"verdict": "pass" | "changes", "findings": ["one finding per string"], "survivingMutations": ["a finding string, repeated exactly"], "prBodyNotes": ["a finding string, repeated exactly"], "advice": ["a finding string, repeated exactly"]}.`,
@@ -415,7 +431,7 @@ export function reviewSession(repo: string, dir: string, session: string, lease:
   const verdictPath = path.join(dir, `${session}.verdict.json`)
   return {
     cwd: repo,
-    addDirs: [dir],
+    addDirs: [dir, ...shotsOf(plan)],
     sessionId: session,
     prompt: reviewPrompt(lease, plan, tree, verdictPath, card, prBody, proven, decisions),
     stdoutPath: path.join(dir, `${session}.out.jsonl`),

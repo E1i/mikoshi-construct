@@ -1,20 +1,22 @@
 import type { GitHubPut } from '../../../ports/github.js'
 import type { MergeBench } from '../merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../../core/db.js'
 import { MERGE_DONE, REVIEW_RECORDED } from '../../../core/events.js'
-import { reviewInputOf } from '../../../core/identifiers.js'
-import { completeTask, leaseNext } from '../../../core/lease.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
-import { keyOf, queueTask } from '../../../core/queue.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { mergeCandidates } from '../../../nodes/merge/merge-candidates.js'
 import { MergeNode } from '../../../nodes/merge/merge-worker.js'
 import { updateCandidates } from '../../../nodes/update/update-candidates.js'
-import { candidateRules, cardTransitions, recordDecision, updateParts } from '../../../supervisor/composition.js'
+import { candidateRules, cardTransitions, recordDecision, updateParts, windowRequestBus } from '../../../supervisor/composition.js'
 import { reviewCandidates } from '../../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
+import { busOnFakeStore, keyOf } from '../bus-fake.js'
 import { cardBody, sha } from '../github-fake.js'
 import { eventsOf, mergeBench } from '../merge-bench.js'
+
+const { reviewInputOf } = windowRequestBus()
+const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
 

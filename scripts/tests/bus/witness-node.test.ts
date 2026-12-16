@@ -1,21 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueuedTask } from '../../core/queue.js'
 import type { TimedShell, WitnessTrees } from '../../nodes/witness/witness-executor.js'
 import type { GitAsync } from '../../ports/worktree.js'
+import type { QueuedTask } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { witnessFieldsLine } from '../../../src/card/witness-fields.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, PR_OBSERVED, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
-import { leaseQueued } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { gitWitnessTrees, realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { GREEN, RED, witnessDenial, witnessRecordOf, witnessSubjectOf } from '../../policy/policy.js'
@@ -23,6 +20,9 @@ import { gitInAsync, SetupTurns, withWorktreeAsync } from '../../ports/worktree.
 import { busProjections, cardTransitions, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { waitFor } from '../wait-for.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
+
+const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1301
 const PR = 1201

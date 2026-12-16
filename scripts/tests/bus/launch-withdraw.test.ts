@@ -1,23 +1,32 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { QueuedTask, QueueSource, RequeueRow } from '../../core/queue.js'
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
+import type { QueuePass } from '../../supervisor/derive-queues.js'
+import type { Lease, QueuedTask } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, POLICY_DENIED, TASK_REQUEUED, TASK_WITHDRAWN } from '../../core/events.js'
-import { failTask, leaseNext, leaseQueued } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { appendedAndReduced, deriveQueues, FAILURES_TO_STOP, keyOf, LEASED, QUEUE_ACTOR, QUEUED, queueTask, queueTaskWithin, replacingAdmission, STALE_ADMISSION, STOPPED, WITHDRAWN, withdrawTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { QUEUE_ACTOR, QUEUED, Rejection, WITHDRAWN } from '../../core/stored-event.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { runWithdrawLegacy } from '../../nodes/launch/launch-root.js'
 import { LEGACY_REASON, withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, queuePass } from '../../supervisor/composition.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASED, STALE_ADMISSION, STOPPED } from './bus-fake.js'
 import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { replacingAdmission } = LAUNCH_BUS
+const { appendEvent, appendedAndReduced, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, reduce, withdrawTask } = busOnFakeStore(DatabaseSync, Rejection)
+
+type QueueSource = QueuePass['sources'][number]
+type RequeueRow = ReturnType<NonNullable<QueueSource['requeue']>>[number]
+
+function deriveQueues(db: DatabaseSync, ts: string, sources: readonly QueueSource[], mayRequeue: QueuePass['mayRequeue']): void {
+  derivedQueues(db, ts, { ...queuePass(), sources, mayRequeue })
+}
 
 const TS = '2026-10-19T09:00:00.000Z'
 const roots: string[] = []
@@ -74,9 +83,9 @@ describe('bus:launch --withdraw-legacy', () => {
     const db = openBus(busFile())
     queueTask(db, TS, launchTask(80))
     stopped(db, launchTask(83))
-    expect(withdrawLegacyLaunchTasks(db, TS)).toHaveLength(2)
+    expect(withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)).toHaveLength(2)
     const events = eventCount(db)
-    expect(withdrawLegacyLaunchTasks(db, TS)).toEqual([])
+    expect(withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)).toEqual([])
     expect(eventCount(db)).toBe(events)
     db.close()
   })
@@ -85,7 +94,7 @@ describe('bus:launch --withdraw-legacy', () => {
     const db = openBus(busFile())
     const task = launchTask(80)
     queueTask(db, TS, task)
-    withdrawLegacyLaunchTasks(db, TS)
+    withdrawLegacyLaunchTasks(LAUNCH_BUS, db, TS)
     expect(queueTaskWithin(db, TS, task)).toBe(false)
     expect(taskState(db, keyOf(task)).state).toBe(WITHDRAWN)
     db.close()
@@ -261,7 +270,7 @@ function launchOfAnEarlierAdmission(readmitBefore: boolean) {
     if (readmitBefore)
       readmit()
     const starter = new ReadmittingStarter(readmitBefore ? undefined : readmit)
-    const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1024 ** 3, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: () => ({ bavail: 1024 ** 3, bsize: 4096 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const outcome = executor.launch(lease)
     return {
       lease,

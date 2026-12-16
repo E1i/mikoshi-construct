@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BoardBus, BusFacts } from '../../src/commands/board/bus.js'
 import type { StopRow } from '../core/card-hold.js'
+import type { PlannedStall, QuestionReleasedOverlap } from '../nodes/launch/launch-candidates.js'
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
@@ -8,7 +9,7 @@ import { boardFacts } from '../../src/commands/board/bus.js'
 import { BY_CARD } from '../../src/commands/board/index.js'
 import { outsideTouchesStopsOn } from '../core/card-hold.js'
 import { all as everyPr } from '../core/pr-readings.js'
-import { holdReason, plannedStalls, questionReleasedLine, questionReleasedOverlaps, unexplainedStall } from '../nodes/launch/launch-candidates.js'
+import { holdReason, questionReleasedLine, unexplainedStall } from '../nodes/launch/launch-candidates.js'
 import { REVIEW_RULES_VERSION } from '../nodes/review/review-executor.js'
 import { recordedVerdictOn } from '../nodes/update/update-executor.js'
 import { Meter } from '../ports/meter.js'
@@ -152,9 +153,14 @@ export function stallLines(bus: BoardBus, db: DatabaseSync, pulse: string | null
   return stalledOf(cards, pulse ?? undefined, now.getTime()).map(stall => stallLine(stall, now.getTime()))
 }
 
-export function plannedStallLines(bus: Pick<BoardBus, 'busReads'>, db: DatabaseSync, now: Date): string[] {
-  const stalls = readOr(() => plannedStalls(db, now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
-  return [...stalls, ...readOr(() => questionReleasedOverlaps(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => overheadWarningLines(bus, db, now), [])]
+export interface LaunchStalls {
+  planned: (db: DatabaseSync, nowMs: number) => PlannedStall[]
+  released: (db: DatabaseSync, nowMs: number) => QuestionReleasedOverlap[]
+}
+
+export function plannedStallLines(bus: Pick<BoardBus, 'busReads'>, launch: LaunchStalls, db: DatabaseSync, now: Date): string[] {
+  const stalls = readOr(() => launch.planned(db, now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
+  return [...stalls, ...readOr(() => launch.released(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => overheadWarningLines(bus, db, now), [])]
 }
 
 function protectionStrict(meter: Meter): boolean {

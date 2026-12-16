@@ -19,7 +19,7 @@ import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
 import { collectReport, TREE_GATE_RUN_SPOOL } from '../../nodes/launch/report-collect.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { mergeBench } from '../bus/merge-bench.js'
 
@@ -163,11 +163,11 @@ describe('the card session prepush leaves out what only CI can afford', () => {
 
     mkdirSync(path.join(tree, '.construct'), { recursive: true })
     writeFileSync(path.join(tree, '.construct', 'report.md'), 'card line\n')
-    const collected = collectReport(tree, path.join(busRoot, 'reports', '2010.md'), busPath)
+    const collected = collectReport(LAUNCH_BUS, tree, path.join(busRoot, 'reports', '2010.md'), busPath)
     expect(collected).toMatchObject({ kind: 'collected', gateRuns: { kind: 'drained', count: 1 } })
     expect(existsSync(path.join(tree, GATE_RUN_SPOOL))).toBe(false)
     expect(gateRunsOn(busPath)).toBe(1)
-    expect(collectReport(tree, path.join(busRoot, 'reports', '2010.md'), busPath)).toEqual({ kind: 'absent', tree: path.join(tree, '.construct', 'report.md') })
+    expect(collectReport(LAUNCH_BUS, tree, path.join(busRoot, 'reports', '2010.md'), busPath)).toEqual({ kind: 'absent', tree: path.join(tree, '.construct', 'report.md') })
     expect(gateRunsOn(busPath)).toBe(1)
 
     busFilesMode(busRoot, 0o444)

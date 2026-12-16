@@ -11,6 +11,7 @@ import { BOARD_ALARM } from '../../core/events.js'
 import { idleLoad, MachineSessions, machineVitalsWriter, VITALS_FRESH_MS } from '../../core/machine-sessions.js'
 import { HostGate } from '../../nodes/launch/host-gate.js'
 import { HOST_HOT, HOST_THERMAL, hostThermal, THERMAL_ADAPTERS } from '../../ports/host-thermal.js'
+import { LAUNCH_BUS } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { MACHINE_PROBE, PROCESS_COUNT_MS, VitalsSampler } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_BEAT_MS } from '../../supervisor/liveness-judge.js'
@@ -87,7 +88,7 @@ function bus(): Bus {
 }
 
 function launchGate(made: Bus): HostGate {
-  return new HostGate(made.db, made.machine, 'worker:launch:node-1', ts, HOST_THERMAL)
+  return new HostGate(LAUNCH_BUS, made.db, made.machine, 'worker:launch:node-1', ts, HOST_THERMAL)
 }
 
 function spawnsOf(program: string): number[] {

@@ -7,20 +7,23 @@ import type { Backoff } from '../../ports/git.js'
 import type { spawnedIdentity } from '../../ports/process-table.js'
 import type { reviewCandidates } from '../../supervisor/derive-queues.js'
 import type { CardDiffSource } from './carried-verdict.js'
-import type { CardScope, DepthSources, ReviewPlanner } from './review-depth.js'
+import type { CardScope, DepthSources, ReviewedTask, ReviewPlanner, VisualSources } from './review-depth.js'
 import type { ProvenWitness } from './reviewer.js'
 import type { UnstartedTail, UnstartedTails } from './tail-card.js'
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import process from 'node:process'
 import { layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { parseParkingFile } from '../../../src/card/parking.js'
+import { geometryWitnessOf } from '../../../src/card/visual-only.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
 import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
 import { CAPABILITIES, declaredCapabilities } from '../../ci/sandbox-failing.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, MERGE_DONE, PR_OPENED, SCOPE_WIDENED, WITNESS_RECORDED } from '../../core/events.js'
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
-import { planReview } from './review-depth.js'
+import { gitVisualSources, planReview } from './review-depth.js'
 import { TAIL_ACTOR, TAIL_SOURCE } from './tail-card.js'
 
 const MAIN = 'origin/main'
@@ -82,6 +85,10 @@ export interface WitnessBus extends SliceBus {
   reviewInputOfKey: (key: string) => { cardBody: string | null } | undefined
 }
 
+export interface VisualBus extends WitnessBus, ReadOnlyOpener {
+  cardTree: (env: NodeJS.ProcessEnv, busPath: string, card: string) => string
+}
+
 export type GitRun = (repo: string, args: string[]) => string
 
 function fetchPr(run: GitRun, repo: string, pr: number, backoff: Backoff): void {
@@ -135,7 +142,7 @@ function cardWitnesses(card: string | null): ProvenWitness[] {
   }
 }
 
-function witnessGreenOnHead(bus: WitnessBus, db: DatabaseSync, lease: BusLease): boolean {
+function witnessGreenOnHead(bus: WitnessBus, db: DatabaseSync, lease: ReviewedTask): boolean {
   if (lease.head === null)
     return false
   const latest = bus.slicesOf(db).where({ card: lease.cardId }).slice(WITNESS_RECORDED, ['verdict', 'cardBody']).filter(event => event.head === lease.head).at(-1)
@@ -312,8 +319,30 @@ export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyR
   }
 }
 
-export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, widenedOf: WidenedReader, run: GitRun = git, backoff: Backoff = GIT_BACKOFF): ReviewPlanner {
-  const sources = gitDepthSources(repo, journal, bodyOf, catalog, run, widenedOf)
+export function geometryGreenOn(bus: WitnessBus, db: DatabaseSync, lease: ReviewedTask, card: string | null): boolean {
+  return card !== null && geometryWitnessOf(witnessesOf(card)) !== null && witnessGreenOnHead(bus, db, lease)
+}
+
+function busGeometryGreen(bus: VisualBus, busPath: string, bodyOf: CardBodyReader): VisualSources['geometryGreen'] {
+  return (lease) => {
+    if (!existsSync(busPath))
+      return false
+    const db = bus.openReadOnly(busPath)
+    try {
+      return geometryGreenOn(bus, db, lease, bodyOf(lease.cardId))
+    }
+    finally {
+      db.close()
+    }
+  }
+}
+
+export function busVisualSources(bus: VisualBus, repo: string, bodyOf: CardBodyReader, busPath: string, run: GitRun = git): VisualSources {
+  return gitVisualSources(repo, busGeometryGreen(bus, busPath, bodyOf), cardId => bus.cardTree(process.env, busPath, String(cardId)), run)
+}
+
+export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, catalog: CatalogReader, widenedOf: WidenedReader, run: GitRun = git, backoff: Backoff = GIT_BACKOFF, visual?: VisualSources): ReviewPlanner {
+  const sources = { ...gitDepthSources(repo, journal, bodyOf, catalog, run, widenedOf), ...(visual === undefined ? {} : { visual }) }
   return (lease, earlier) => {
     if (lease.pr !== null)
       fetchPr(run, repo, lease.pr, backoff)

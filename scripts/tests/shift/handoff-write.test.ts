@@ -9,16 +9,15 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, closeOwnerWait, OPEN_WAIT, openBus, OWNER_WAITS } from '../../core/db.js'
 import { CARD_WAITS, MERGE_DONE, NODE_DETECTED, OWNER_WAIT_OPENED, WINDOW_REQUEST } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { statusOf } from '../../core/handoff-status.js'
-import { keyOf, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { OPEN_WAIT, Rejection } from '../../core/stored-event.js'
 import { OWNERS_OF_A_STOP } from '../../policy/shards.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
 import { waitText } from '../../window/board.js'
 import { archiveOfDay, DAY_FILE_LIMIT, QUESTIONS_HEADING } from '../../window/day-archive.js'
 import { UNREAD } from '../../window/eddies-measure.js'
@@ -27,6 +26,10 @@ import { HANDOFF_LIMIT, runHandoffCheck } from '../../window/handoff-check.js'
 import { busMerged, busOpenQuestion, nextArchive, OWNER_BOUNDARIES, ROUND_LIMIT_BOUNDARY, runHandoffWrite, sessionHandoffOf, withPrev } from '../../window/handoff-write.js'
 import { pendingRequests } from '../../window/window-requests.js'
 import { COMPLETION_OF } from '../../window/window.js'
+import { busOnFakeStore, keyOf, OWNER_WAITS_TABLE as OWNER_WAITS } from '../bus/bus-fake.js'
+
+const { closeOwnerWait } = windowRequestBus().ownerWaits
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 const BOUNDARIES_THE_BUS_DOES_NOT_KEEP = ['owner-merged-kind', 'missing-right', 'owner-question']

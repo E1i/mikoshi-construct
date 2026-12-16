@@ -66,7 +66,7 @@ function amendEvents(context: RequestContext, bus: WindowRequestBus, request: nu
       return
     }
     appendCardEvent(bus, context.db, actor, laid(context.db, event))
-    layLanes(context.db, repositoryLanes(context.repository)(), event.ts, actor, event.cardId)
+    layLanes(bus.launch, context.db, repositoryLanes(context.repository)(), event.ts, actor, event.cardId)
   })
 }
 
@@ -94,7 +94,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
   const lane = context.cards.bodyLineOf(cardId)?.lane ?? null
   const stop = context.openOwnerStop(cardId)
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
-  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: latestAdmissionOf(context), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(db, context.repository) }, context.clock)
+  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: latestAdmissionOf(context), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(bus.launch, db, context.repository) }, context.clock)
   const answered = amendAnswer(cardId, result, lane)
   return stop === undefined || result.status !== 'admitted' ? answered : { done: true, why: `${answered.why}; ${resumeAfterAmend(context, request, cardId, stop, payload)}` }
 }

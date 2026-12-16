@@ -157,6 +157,20 @@ describe('the closed list of runtime files is what the ladder writes under .cons
     expect(writer).toContain(ATTACH_RUNTIME_SHOT_SUFFIX)
   })
 
+  it('gives the geometry witness the same browser directory and png suffix, and a run directory detach knows', async () => {
+    const script = 'scripts/construct/geometry-witness.mjs'
+    const { shotsDirectory } = await import(pathToFileURL(path.join(ROOT, script)).href) as { shotsDirectory: (root: string) => string }
+    const shots = mkdtempSync(path.join(tmpdir(), 'geometry-shots-'))
+    try {
+      expect(path.basename(shotsDirectory(shots))).toMatch(ATTACH_RUNTIME_RUN_DIRECTORY)
+    }
+    finally {
+      rmSync(shots, { recursive: true, force: true })
+    }
+    expect(read(script)).toContain(`DEFAULT_SHOTS = '${ATTACH_RUNTIME_BROWSER}'`)
+    expect(read(script)).toContain(ATTACH_RUNTIME_SHOT_SUFFIX)
+  })
+
   it('lies under .construct/ and overlaps neither what attach writes nor its record', () => {
     for (const name of ATTACH_RUNTIME_FILES) {
       expect(name.startsWith('.construct/'), name).toBe(true)

@@ -210,6 +210,7 @@ it is read and never written back.
 | `discovery` | Where each marker lives, and who wrote it. |
 | `lanes` | How many parallel lanes the bus runs. A record without it reads as `3`. |
 | `serve` | How the repository brings its server up: `command`, `url` and `readyTimeoutMs`. `init` writes the preset's default: `pnpm dev` on `http://localhost:3000/` for `node-backend` and `monorepo`, on `http://localhost:5173/` for `node-frontend`, each with a timeout of `30000`. `node-library` has no server and writes none. A later `init` keeps a declared `serve`; one with an empty command, a URL that does not parse or a timeout that is not a positive whole number is dropped on read. |
+| `visual` | The visual adapter: which changes of this repository change only how it looks. `name` is its name, `styles` the globs of its style files, `markup` the globs of its template markup, and `logic` the regular expressions that mark an expression, a condition or a handler in a changed line of that markup. The repository declares it by hand; `init` writes none, and a later `init` keeps it. One with no name, no path, markup without a `logic` pattern or a pattern that does not compile is dropped on read. With no adapter no change is visual-only. See [A visual-only card](#a-visual-only-card). |
 
 ```json
 {
@@ -1280,7 +1281,7 @@ The full sequence a repository runs when a release lands — report, `--apply`, 
 
 Brings the reasoning-budget discipline — the `/plan` command, the `/implement` skill, the three
 agents and the ladder script — into a repository the construct did not write, without touching a
-tracked file. It writes sixteen carriers, a commit guard and the shell parser the guard reads the command
+tracked file. It writes twenty carriers, a commit guard and the shell parser the guard reads the command
 line through, hides them and the ledger directory through
 `.git/info/exclude`, adds one entry to the untracked `.claude/settings.local.json`, and records what it
 did in `.construct/attach.json`. No `construct.json`, no
@@ -1446,11 +1447,11 @@ yourself, then run it again. A collision found during the write keeps the output
 1. The exclude block: `.git/info/exclude` gains a `# construct:begin` … `# construct:end` block
    listing `.construct/`, every path attach writes and `.claude/settings.local.json`, one per line.
    When the file does not exist, it is created with only that block and the record says so.
-2. The sixteen carriers: `.claude/commands/plan.md`, `.claude/skills/implement/SKILL.md`,
+2. The twenty carriers: `.claude/commands/plan.md`, `.claude/skills/implement/SKILL.md`,
    `.claude/skills/intake/SKILL.md`,
    `.claude/agents/architect.md`, `.claude/agents/harness.md`, `.claude/agents/implementer.md`,
    `scripts/construct/implement.workflow`, `scripts/construct/check-acceptance.mjs`,
-   `scripts/construct/browser-witness.mjs`, `scripts/construct/check-baseline.mjs`,
+   `scripts/construct/browser-witness.mjs`, `scripts/construct/geometry-witness.mjs`, `scripts/construct/check-baseline.mjs`,
    `.claude/skills/browser-lab/SKILL.md`, `scripts/construct/browser-lab.mjs`, `.claude/skills/construct-atlas/SKILL.md`, `scripts/construct/daemon.mjs`, `scripts/construct/daemon-adapter.schema.json`, `scripts/construct/daemon-run.mjs`, `scripts/construct/daemon.workflow`, `.claude/skills/daemon/SKILL.md` and `.claude/commands/attached-discover.md` (the discovery that writes its interpretation only into the Engram under `~/.construct/engram/`, which `init` does not write), the others byte-identical to what `init` writes, and then the commit guard `.construct/commit-guard.mjs` and the shell parser it imports, `.construct/shell-parser.mjs`, the window hooks `.construct/window-hooks.mjs` and the generic window rules `.construct/window-rules.md`.
 3. The guard entry and the three window hook entries in `.claude/settings.local.json` (below). The file
    is read again at this moment: if it no longer parses, or already carries a guard or window hook
@@ -1563,6 +1564,7 @@ lists.
 | `files` | Every carrier path, `.construct/commit-guard.mjs`, `.construct/shell-parser.mjs`, `.construct/window-hooks.mjs` and `.construct/window-rules.md` with the sha256 of the bytes written. The record itself is not in it. |
 | `push` | `none` by default, or `bus` only by an explicit policy of the repository. Under `none` no bus process commits, pushes or opens a pull request in the repository: `tree-pr` leaves the tree and the report as they are. A record without the field reads as `none`. |
 | `serve` | Present only when attach was given `--serve` and `--serve-url`: `command`, `url` and `readyTimeoutMs`, always `30000`. A browser witness on a URL reads it when `construct.json` at the head declares no `serve`, and a repository with neither is refused. |
+| `visual` | Present only when the repository's owner wrote it here by hand: the visual adapter, in the shape `construct.json` gives it. It is read when `construct.json` declares none, and `--upgrade` keeps it. See [A visual-only card](#a-visual-only-card). |
 | `directories` | The directories that did not exist before and were created, parents first. `.construct/` is not in it. |
 | `excludeCreated` | Whether `.git/info/exclude` was created by this run or already existed. |
 | `ledgerCreated` | Whether `.construct/` was created by this run (`true`) or already existed (`false`). `detach` removes `.construct/` only when this is `true`; a record without the field (written before it existed) does not say, so `.construct/` stays. |
@@ -1711,8 +1713,9 @@ followed by any command that rewrites the index.
 One `- path` line per removed path, files then directories; then every adopted, already-absent and
 left-behind path with its label; then one line naming what is not counted — the record, `.construct/`
 once empty if attach created it, and the exclude block; then `Detached. Removed N paths.` where N is the number of files
-and directories actually removed. On the sixteen carriers, the guard and its parser into a repository with none of
-their directories, N is 30: twenty files, nine directories and the settings file attach created.
+and directories actually removed. On the twenty carriers and the five files under `.construct/` into a
+repository with none of their directories, 37 of them are in the repository: twenty-five files, eleven directories and
+the settings file attach created. The data directory under `~/.construct` is counted on top.
 
 Exits `0` when it removed what it could or when nothing is attached, `1` on any refusal.
 
@@ -2473,6 +2476,45 @@ the move still holds; a card none of whose admissions carries a `bodySha` is not
 
 One refused card refuses the whole draft and nothing is written. Exit `0` when the cards were written
 or printed, `1` when the draft was refused, `2` when corrections wait for a person's confirmation.
+
+### A visual-only card
+
+A repository that declares a `visual` adapter in `construct.json`, or in `.construct/attach.json` when it is attached,
+says which of its changes change only how it looks:
+
+```json
+{
+  "manifestVersion": 6,
+  "visual": {
+    "name": "my-site",
+    "styles": ["styles/**"],
+    "markup": ["templates/**/*.html"],
+    "logic": ["\\{\\{", "\\bif=", "\\bon[a-z]+="]
+  }
+}
+```
+
+When every path a drafted card touches or creates is inside the adapter, tests, the changeset and generated files
+aside, and one of its witnesses runs `geometry-witness.mjs`, intake adds one derived line to its body, starting with
+`visual:`. The line names the local gate, the repository's style lint and the affected tests, and the geometry witness.
+The full quality stays in CI, and the contour stays `cheap` or `ladder`. A card without that witness gets no
+line. `--admit` writes no such line into a body that lacks it.
+
+No code reads the line back, so one written by hand changes nothing. The review node judges the recorded diff again, with the adapter the base
+declares, so a change cannot widen its own. The review reads the before and after shots and the diff, and runs nothing,
+only when all of these hold; otherwise it is the ordinary one:
+
+- every changed path is inside the adapter, and no changed line of markup matches a `logic` pattern;
+- the changed lines of every such path can be read: a binary file, a symlink or a mode change cannot;
+- the witness node recorded green on that head for a card with a geometry witness;
+- the newest run under `.construct/browser` in the card's tree holds whole before and after pairs, taken at that head
+  after the last edit of the changed files.
+
+So run the geometry witness after the last edit, in the card's tree, with its default folder for shots. The shots never
+enter the diff: the pull request names their folder, and the review records the folder it read in `depth_why`. The
+verdict, required CI and the merge are those of any other card.
+
+A pattern is matched against one line at a time, so list a pattern for each way an expression can begin, continue or end.
 
 ## construct-intake
 

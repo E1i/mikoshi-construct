@@ -1,6 +1,3 @@
-import type { Lease } from '../../core/lease.js'
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { AnswerNodeParts, AnswerRun, AnswerStep } from '../../nodes/answer/answer-worker.js'
 import type { Answered, Answerer } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome, ShardDecider, ShardDecision } from '../../nodes/answer/duties/index.js'
@@ -9,24 +6,22 @@ import type { Usage } from '../../ports/client/contract.js'
 import type { Isolation, IsolationReader } from '../../ports/isolation.js'
 import type { AnswerInput } from '../../ports/prompt-store.js'
 import type { LastHeartbeat } from '../../supervisor/heartbeat.js'
+import type { Lease, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readShiftGate } from '../../../src/manifest.js'
 import { PREPUSH_COMMAND } from '../../ci/prepush.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, SHARD_DECIDED, SHARD_ISSUED, TASK_ENQUEUED } from '../../core/events.js'
-import { assertHeld, failTask, leaseNext, StaleLease } from '../../core/lease.js'
-import { NODE_CURSORS } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerNode, answerNodeOf } from '../../nodes/answer/answer-worker.js'
@@ -34,12 +29,26 @@ import { claudeAnswerer, tokensOf, windowGateRule } from '../../nodes/answer/ans
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
 import { MAX_RESTARTS } from '../../nodes/launch/continuation.js'
 import { cardDecisionCommand, DECISIONS_SCOPE, OWNERS_UNDER_ANY_SHARD, VERSION_PR_RESERVATION } from '../../policy/shards.js'
-import { answerParts, busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { answerParts, busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busSessionPulse, lastHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { StaleLease } = LAUNCH_BUS
+const { appendEvent, assertHeld, failTask, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
+
+interface Scope {
+  pr?: number
+  cardId?: number
+}
+
+const NODE_CURSORS = 'node_cursors'
+
+type DetectionMode = 'shadow' | 'live'
 
 const OWN_GATE = readShiftGate(path.join(import.meta.dirname, '../../..'))
 
