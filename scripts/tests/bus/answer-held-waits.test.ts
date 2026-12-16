@@ -3,18 +3,20 @@ import type { CardTreeTools } from '../../ports/card-tree.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_RELEASED, CARD_STARTED, POLICY_DENIED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1754
 const PR = 1654

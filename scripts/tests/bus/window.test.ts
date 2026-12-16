@@ -1,14 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Via } from '../../core/node.js'
 import type { WindowQueue } from '../../window/window.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { NODE_DETECTED, NODE_EQUIVALENCE } from '../../core/events.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { COMPLETION_OF, main, USAGE, windowLines, windowOf } from '../../window/window.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
+
+const { appendEvent, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+
+type Via = 'event' | 'tick'
 
 const TS = '2026-10-17T10:00:00.000Z'
 const roots: string[] = []

@@ -1,30 +1,33 @@
-import type { Lease } from '../../../core/lease.js'
-import type { ChildRun } from '../../../core/node.js'
 import type { Answerer } from '../../../nodes/answer/answerer.js'
 import type { TreePushPolicy } from '../../../nodes/answer/duties/tree.js'
 import type { CardTreeTools } from '../../../ports/card-tree.js'
+import type { Lease } from '../bus-fake.js'
 import type { MergeBench } from '../merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BusRead } from '../../../core/bus-read/index.js'
-import { appendEvent } from '../../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CHILD_ENDED, REVIEW_RECORDED, SIGNAL_SENT, TASK_FAILED, TASK_RELEASED } from '../../../core/events.js'
-import { leaseNext, RESTART_CUT } from '../../../core/lease.js'
-import { ChildLog, INSTANCE_VARIABLE } from '../../../core/node.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
-import { QUEUED, queueTask } from '../../../core/queue.js'
+import { QUEUED, Rejection } from '../../../core/stored-event.js'
 import { AnswerExecutor, CARRIED_TREE } from '../../../nodes/answer/answer-executor.js'
 import { carriedTreeOf } from '../../../nodes/answer/answer-source.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
+import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { cardTransitions } from '../../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
+import { busOnFakeStore, RESTART_CUT } from '../bus-fake.js'
 import { mergeBench } from '../merge-bench.js'
+
+const { ChildLog } = LAUNCH_BUS
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+
+type ChildRun = Parameters<InstanceType<typeof ChildLog>['started']>[0]
 
 const CARD = 1910
 const PR = CARD - 100
@@ -161,7 +164,7 @@ describe('k4 [needs ps]: scenario 04, the release carries the tree and the retur
     const merge = git(repo.tree, ['rev-parse', 'HEAD'])
     expect(merge).not.toBe(repo.head)
     expect(git(repo.tree, ['rev-list', '--parents', '-n', '1', merge]).split(' ')).toHaveLength(3)
-    const read = new BusRead(made.db)
+    const read = WINDOW_SESSION_BUS.slicesOf(made.db)
     expect(read.slice(CHILD_ENDED, ['pid', 'signal', 'task_key']).map(each => each.fields)).toEqual([{ pid: killed.pid, signal: 'SIGKILL', task_key: lease.taskKey }])
     expect(read.slice(SIGNAL_SENT, ['pid'])).toEqual([])
     expect(failed).toMatchObject({ kind: 'denied', denial: { reason: 'answer_failed' }, next: QUEUED })
@@ -205,7 +208,7 @@ describe('k4 [needs ps]: scenario 04, the release carries the tree and the retur
 
     await executorOn(made, repo, sessionKilledFromOutside(made, repo, 'echo half-done > scripts/card.ts', killed)).answer(lease)
 
-    const read = new BusRead(made.db)
+    const read = WINDOW_SESSION_BUS.slicesOf(made.db)
     expect(read.slice(TASK_FAILED, ['tree']).map(each => each.fields)).toEqual([{ tree: { path: repo.tree, head: repo.head, localCommits: [], dirty: true } }])
     expect(updateLease(made)).toBeNull()
 

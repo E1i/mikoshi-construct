@@ -1,14 +1,15 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { RequestTools } from '../../window/window-requests.js'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cardHoldOn, liftableHoldsOn } from '../../core/card-hold.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, MERGE_DONE, REQUEST_REFUSED } from '../../core/events.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busProjections, cardBusOfTheBus, openComposedBus, orderAndShardTermTicks, windowRequestBus } from '../../supervisor/composition.js'
 import { requestOf, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const TS = '2026-11-30T08:00:00.000Z'

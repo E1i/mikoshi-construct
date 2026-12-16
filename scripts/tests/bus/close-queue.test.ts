@@ -1,20 +1,16 @@
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep } from '../../core/node.js'
 import type { CloseOutcome } from '../../nodes/close/close-executor.js'
 import type { CloseNodeParts } from '../../nodes/close/close-worker.js'
 import type { TaskCloseDeps } from '../../nodes/close/task-close.js'
+import type { Lease } from './bus-fake.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, TASK_REQUEUED, WITNESS_RECORDED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { expireLeases, failTask, LEASE_MS, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { CloseNode, closingVerification, runCloseWorker } from '../../nodes/close/close-worker.js'
@@ -23,9 +19,17 @@ import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { busProjections, cardTransitions, deriveQueuesOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { read } from '../core/gh-fake.js'
+import { busOnFakeStore, FAILURES_TO_STOP, LEASE_MS, taskKey } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
 import { MAIN_2, sha } from './github-fake.js'
 import { cardVerified, eventCount, eventsOf, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+
+const { appendEvent, expireLeases, failTask, leaseNext, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+
+interface NodeStep {
+  kind: string
+  taskKey?: string
+}
 
 afterEach(() => {
   vi.restoreAllMocks()

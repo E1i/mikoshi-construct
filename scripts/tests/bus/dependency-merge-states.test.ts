@@ -1,25 +1,25 @@
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { archiveClosedCards, archivedInState } from '../../core/archive.js'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
-import { archivePathOf } from '../../core/bus-path.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_MOVED, CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { completeTask, failTask, leaseNext, leaseQueued } from '../../core/lease.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
-import { dependencyUpdateDueOn, FAILURES_TO_STOP, mergeCandidateRowsWithoutPass, queueTask, STOPPED, unmergedDependenciesOf, WITHDRAWN } from '../../core/queue.js'
+import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { answerParts, candidateRules, cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { answerParts, busContract, candidateRules, cardTransitions, deadEndEvents, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FAILURES_TO_STOP, STOPPED, taskKey } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
 import { liveBench, mergeBench, taskState } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { archivedInState } = busContract()
+const { appendEvent, completeTask, dependencyUpdateDueOn, failTask, leaseNext, leaseQueued, queueTask, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection, { archivedMerged: db => archivedInState(db, 'merged') })
 
 const DEPENDENCY_PR = 1756
 const DEPENDENCY = DEPENDENCY_PR + 100
@@ -51,6 +51,12 @@ function now(bench: MergeBench): string {
 
 function admitted(bench: MergeBench, depends: number[], admission: string, source: Record<string, string> = {}): void {
   appendEvent(bench.db, { ts: now(bench), type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:${admission}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends, admission, ...source }, legacy: false })
+}
+
+function unmergedOnTheBus(bench: MergeBench, card: number): readonly number[] {
+  const unmerged = deadEndEvents(bench.db).unmergedDependencies(card)
+  expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), card)).toEqual(unmerged)
+  return unmerged
 }
 
 function settle(bench: MergeBench): void {
@@ -136,7 +142,7 @@ describe('the admission whose depends stand', () => {
     admitted(bench, [], 'admission-backfill', { source: BACKFILL_SOURCE })
     settle(bench)
 
-    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), CARD)).toEqual([DEPENDENCY])
+    expect(unmergedOnTheBus(bench, CARD)).toEqual([DEPENDENCY])
     expect(answersOfTheCard(bench)).toEqual([OLD_HEAD])
   })
 })
@@ -214,7 +220,7 @@ describe('a head no dependency merge made due', () => {
     admitted(bench, [DEPENDENCY], 'admission-1')
     settle(bench)
 
-    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), CARD)).toEqual([])
+    expect(unmergedOnTheBus(bench, CARD)).toEqual([])
     expect(dependencyUpdateDueOn(bench.db, mergedCards(bench.db), { card: CARD, pr: PR, head: OLD_HEAD })).toBe(false)
     detectUpdate(bench)
     expect(updatesOfThePr(bench)).toEqual([])
@@ -279,7 +285,7 @@ describe('a dependency that ended without a merge', () => {
     droppedOut(bench)
     bench.tick()
 
-    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), MERGING_CARD)).toEqual([])
+    expect(unmergedOnTheBus(bench, MERGING_CARD)).toEqual([])
     expect(mergesOfTheDependent(bench)).toEqual([MERGING_PR])
   })
 
@@ -289,7 +295,7 @@ describe('a dependency that ended without a merge', () => {
     droppedOut(bench)
     bench.tick()
 
-    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), MERGING_CARD)).toEqual([REPORTED_DEPENDENCY])
+    expect(unmergedOnTheBus(bench, MERGING_CARD)).toEqual([REPORTED_DEPENDENCY])
     expect(mergesOfTheDependent(bench)).toEqual([])
   })
 
@@ -300,7 +306,7 @@ describe('a dependency that ended without a merge', () => {
     droppedOut(bench)
     bench.tick()
 
-    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), MERGING_CARD)).toEqual([REPORTED_DEPENDENCY])
+    expect(unmergedOnTheBus(bench, MERGING_CARD)).toEqual([REPORTED_DEPENDENCY])
     expect(mergesOfTheDependent(bench)).toEqual([])
   })
 })
@@ -398,7 +404,8 @@ function dependentAskedForChangesOnAMergedDependency(): MergeBench {
 
 function archiveTheDependencyAs(bench: MergeBench, state: 'merged' | 'dropped'): number {
   const standing = { card: ARCHIVED_DEPENDENCY, state, prs: [ARCHIVED_DEPENDENCY_PR], openPr: false, openWait: false }
-  return archiveClosedCards(bench.db, archivePathOf(bench.busPath), () => [standing], bench.clock.now().getTime() + TWO_DAYS_LATER_MS).cards
+  const archived = busContract().archiveOf(bench.busPath, { db: bench.db, standings: () => [standing], now: () => bench.clock.now().getTime() + TWO_DAYS_LATER_MS, prefix: '' }).step()
+  return Number(/events of (\d+) closed cards/.exec(archived.join('\n'))?.[1] ?? 0)
 }
 
 const LIVE_DEPENDENCY_PR = 2282
@@ -421,19 +428,19 @@ function dependentOnAnArchivedAndALiveMerge(): MergeBench {
 }
 
 function mergeCandidatesOfTheArchivedDependent(bench: MergeBench): number[] {
-  return mergeCandidateRowsWithoutPass(bench.db, pullRequests(bench.db), mergedCards(bench.db)).map(row => Number(row.pr)).filter(pr => pr === ARCHIVED_DEPENDENT_PR)
+  return mergeCandidates(bench.db, now(bench), { ...candidateRules(), fastLane: () => true }).map(task => Number(task.pr)).filter(pr => pr === ARCHIVED_DEPENDENT_PR)
 }
 
 describe('a dependency whose merge the archive moved out', () => {
   it('a dependency whose merge was archived is not an unmerged dependency', () => {
     const bench = dependentReadyAfterItsDependencyMerged()
-    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), ARCHIVED_DEPENDENT)).toEqual([])
+    expect(unmergedOnTheBus(bench, ARCHIVED_DEPENDENT)).toEqual([])
 
     expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)
 
     expect(mergedCards(bench.db)).not.toContain(ARCHIVED_DEPENDENCY)
     expect(archivedInState(bench.db, 'merged')).toEqual([ARCHIVED_DEPENDENCY])
-    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), ARCHIVED_DEPENDENT)).toEqual([])
+    expect(unmergedOnTheBus(bench, ARCHIVED_DEPENDENT)).toEqual([])
   })
 
   it('a ready PR whose dependency merge was archived is a merge candidate', () => {
@@ -471,7 +478,7 @@ describe('a dependency whose merge the archive moved out', () => {
     const bench = dependentReadyAfterItsDependencyMerged()
     archiveTheDependencyAs(bench, 'dropped')
 
-    expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), ARCHIVED_DEPENDENT)).toEqual([ARCHIVED_DEPENDENCY])
+    expect(unmergedOnTheBus(bench, ARCHIVED_DEPENDENT)).toEqual([ARCHIVED_DEPENDENCY])
     expect(mergeCandidatesOfTheArchivedDependent(bench)).toEqual([])
   })
 })
