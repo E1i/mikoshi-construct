@@ -1,14 +1,18 @@
 import type { MergeNodeParts } from '../../nodes/merge/merge-worker.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
-import { appendEvent } from '../../core/db.js'
 import { MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const BY_LAYERS = { [RERUN_VARIABLE]: 'by-layers' }
 const MERGE_PUT = `${REPO}/pulls/970/merge`

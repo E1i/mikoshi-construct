@@ -2,21 +2,24 @@ import type { GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { renderRatchet } from '../../contract/ratchet.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, RATCHET_THRESHOLD_SET, UPDATE_DONE } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { raisedRatchet, RATCHET_RECORD_PATH, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { mergePolicy } from '../../policy/policy.js'
 import { cardReadsOfTheBus, cardTransitions, ratchetThresholdSets, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, REPO, sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench, mainMovesPastEveryPr } from '../bus/merge-bench.js'
 import { detectUpdate } from '../bus/update-detection.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 1150
 const CARD = PR + 100

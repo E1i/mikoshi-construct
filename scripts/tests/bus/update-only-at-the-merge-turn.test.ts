@@ -1,14 +1,17 @@
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { mergedCards } from '../../core/pr-readings.js'
-import { dependencyUpdateDueOn } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { updateParts } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { MAIN_2, sha } from './github-fake.js'
 import { liveBench, mainMovesPastEveryPr } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { appendEvent, dependencyUpdateDueOn } = busOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
 
