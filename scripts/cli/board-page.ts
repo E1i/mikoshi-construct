@@ -31,7 +31,7 @@ import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { currentVersion } from '../../src/version.js'
 import { catalogLayersByTest, catalogModuleLayers } from '../ci/card-runs.js'
 import { builtEntry, repositoryRoot } from '../core/built-entry.js'
-import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, TASK_LEASED } from '../core/events.js'
+import { CARD_HELD, CARD_RELEASED, CARD_STOPPED, TASK_LEASED, WINDOW_HEARTBEAT } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusLineOf } from '../core/handoff-status.js'
 import { readLayerMap } from '../core/layer-map.js'
@@ -43,9 +43,10 @@ import { promptTokens } from '../ports/client/claude/adapter.js'
 import { ghApi } from '../ports/github.js'
 import { cardSizeIn } from '../ports/session.js'
 import { cardSessionOf, expectedMinutes, roundSamples, shapeOf } from '../supervisor/expected-time.js'
-import { FRESH_MS, windowGauges } from '../window/board.js'
+import { FRESH_MS } from '../window/board.js'
 import { mikoHandoff } from '../window/loop.js'
 import { planMarkdown } from '../window/plan-export.js'
+import { WINDOW_GAUGE_FIELDS, windowGauges } from '../window/window-heartbeat.js'
 import { busDownJson, busDownOf, busDownText, busFresh, busPanel, pageHead, pulseAgeMs, readHandoff, readSnapshot, renderBusDown, snapshotFileOf, waitText } from './board-page/bus-panel.js'
 import { BUS_PICKER_SCRIPT, busChoiceOf, headerPanel, subtitleSlot } from './board-page/bus-picker.js'
 import { busLimitChanges, machineConfig } from './board-page/config-tree.js'
@@ -540,7 +541,7 @@ function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: 
   const all = bus.withArchivedCards(overheadBusFacts(bus.board, db, now), db)
   const facts = live ? { ...all, cards: liveCardsOf(all.cards, all.at) } : all
   const liveness = factoryLiveness(busPath, now.getTime(), bus.board.readOnly).state
-  const gauges = windowGauges(db)
+  const gauges = windowGauges(bus.slices(db, {}, WINDOW_HEARTBEAT, WINDOW_GAUGE_FIELDS, 'last')[0])
   const sources: GaugeSources = { windowGauges: gauges === null ? null : { context: positive(gauges.context), spent: positive(gauges.spent), model: gauges.model } }
   const limits = readEddiesLimits(eddiesFile)
   return {
@@ -556,10 +557,10 @@ function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: 
       ...boardWarnings({
         ...limits,
         contexts: [],
-        openPrs: openPrCountOf(db),
+        openPrs: openPrCountOf(bus.board, db),
         openPrLimit: openPrLimitOf(process.env),
         ownerWaits: facts.waits.length,
-        stalls: [...stallLines(bus.board, db, facts.pulse, now), ...planned(() => plannedStallLines(db, now))],
+        stalls: [...stallLines(bus.board, db, facts.pulse, now), ...planned(() => plannedStallLines(bus.board, db, now))],
         savingOff: savingOff(process.env, main),
         stalePasses: stalePassCountOf(db),
       }),
@@ -634,7 +635,7 @@ export function exportedPlan(bus: BoardPageBus, db: DatabaseSync, release: strin
   if (goal === null || goal === undefined || plan === undefined)
     return null
   const sections = EXPORT_ORDER.map(mark => ({ heading: MARK_WORDS[mark], cards: plan.cards.filter(card => card.mark === mark).map(card => card.card) }))
-  return planMarkdown(db, { title: plan.title, goal: plan.goal, line: planLine(plan, goal.backlog), sections })
+  return planMarkdown(db, bus.board.cardReads(db), { title: plan.title, goal: plan.goal, line: planLine(plan, goal.backlog), sections })
 }
 
 export function printPlan(bus: BoardPageBus, busPath: string, release: string, now: Date, write: (text: string) => void): number {

@@ -18,9 +18,10 @@ import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { windowTreeHomes } from './exit.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { HANDOFF_VARIABLE, PREFIX } from './loop.js'
-import { cardTreeHomes, handoffStatusOf, tabWindowIn } from './tab.js'
+import { handoffStatusOf, tabWindowIn } from './tab.js'
 import { ONCE_STORE, watchHeld } from './watch-store.js'
 import { WINDOW_BEAT_MS, windowSessionOf } from './window-heartbeat.js'
 
@@ -132,7 +133,7 @@ function onceStoreOf(env: NodeJS.ProcessEnv, dir: string): string | null {
 }
 
 export function realTurnWatchDeps(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): TurnWatchDeps {
-  const tab = tabWindowIn(client, env, dir, cardTreeHomes(env, defaultBusPath()))
+  const tab = tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath()))
   const handoff = sessionHandoffOf(env, os.homedir())
   const bus = defaultBusPath()
   const onceStore = onceStoreOf(env, dir)

@@ -7,8 +7,9 @@ import { describe, expect, it } from 'vitest'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { CARD_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { compactContextOf, sourceOf, startContextOf, WAKE_UP } from '../../window/compact-start.js'
+import { windowTreeHomes } from '../../window/exit.js'
 import { CONTINUE_PROMPT, MIKO_HANDOFF_NAME, repositoryContinuePrompt, TAB_MODE } from '../../window/loop.js'
-import { cardTreeHomes, ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
+import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
 import { busWorktreeHomeOf } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
@@ -74,7 +75,7 @@ describe('a tab window goes on after compaction without the owner', () => {
 
 describe('a tab window sets its own wake-up on every start', () => {
   it('a tab window without compaction gets the wake-up line at start', () => {
-    const homes = cardTreeHomes({ CONSTRUCT_WORKTREE_HOME: '/w' }, '/b/bus.db')
+    const homes = windowTreeHomes({ CONSTRUCT_WORKTREE_HOME: '/w' }, '/b/bus.db')
     const handoff = (file: string): boolean => file === '/h/miko.md'
 
     for (const source of ['startup', 'resume', 'clear'])

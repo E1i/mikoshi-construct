@@ -127,8 +127,8 @@ export function openPrLimitOf(env: NodeJS.ProcessEnv): number | null {
   return readOr<number | null>(() => slotsOf(LAUNCH_GATE_SLOTS, env), null)
 }
 
-export function openPrCountOf(db: DatabaseSync): number {
-  return readOr(() => windowOpenPrs(db).length, 0)
+export function openPrCountOf(bus: Pick<BoardBus, 'latest'>, db: DatabaseSync): number {
+  return readOr(() => windowOpenPrs(bus.latest, db).length, 0)
 }
 
 interface LastEventRow {
@@ -152,9 +152,9 @@ export function stallLines(bus: BoardBus, db: DatabaseSync, pulse: string | null
   return stalledOf(cards, pulse ?? undefined, now.getTime()).map(stall => stallLine(stall, now.getTime()))
 }
 
-export function plannedStallLines(db: DatabaseSync, now: Date): string[] {
+export function plannedStallLines(bus: Pick<BoardBus, 'busReads'>, db: DatabaseSync, now: Date): string[] {
   const stalls = readOr(() => plannedStalls(db, now.getTime()), []).map(card => `#${card.cardId} planned and startable, not started for ${card.minutes} minutes: ${holdReason(card.hold)}`)
-  return [...stalls, ...readOr(() => questionReleasedOverlaps(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => overheadWarningLines(db, now), [])]
+  return [...stalls, ...readOr(() => questionReleasedOverlaps(db, now.getTime()), []).map(questionReleasedLine), ...readOr(() => overheadWarningLines(bus, db, now), [])]
 }
 
 function protectionStrict(meter: Meter): boolean {
@@ -193,5 +193,5 @@ export function savingOff(env: NodeJS.ProcessEnv, main: MainUpToDate): boolean {
 }
 
 export function overheadBusFacts(bus: BoardBus, db: DatabaseSync, now: Date): BusFacts {
-  return boardFacts({ ...bus, overhead: overheadReadingOf }, db, now)
+  return boardFacts({ ...bus, overhead: (read, at) => overheadReadingOf(bus, read, at) }, db, now)
 }

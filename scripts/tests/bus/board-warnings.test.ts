@@ -113,7 +113,7 @@ describe('the sources the warnings read', () => {
     roots.push(root)
     const db = new DatabaseSync(writeBus(path.join(root, 'bus.db'), { cards: [] }))
     try {
-      expect(openPrCountOf(db)).toBe(0)
+      expect(openPrCountOf(BOARD_BUS, db)).toBe(0)
     }
     finally {
       db.close()
@@ -181,8 +181,8 @@ describe('the overhead the board reads from the bus', () => {
     })
     const db = new DatabaseSync(file, { readOnly: true })
     try {
-      expect(plannedStallLines(db, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
-      const reading = overheadReadingOf(db, now)
+      expect(plannedStallLines(BOARD_BUS, db, now)).toContain('#7 pipeline 40 min is over 2 × its work 10 min (total 60 min) · telemetry only, nothing waits on it')
+      const reading = overheadReadingOf(BOARD_BUS, db, now)
       expect(reading.cards).toEqual([{ card: 7, shape: 'implement/x/S/cheap/auto', workMs: 600_000, gatesMs: 600_000, reviewMs: 900_000, answerMs: 0, waitMs: 600_000, ciMs: 300_000, pipelineMs: 2_400_000, totalMs: 3_600_000, endedAt: null }])
       expect(reading.days).toEqual([{ day: '2026-12-01', shape: 'probe/x/XS/cheap/auto', cards: 1, normMs: 900_000, workMs: 1_500_000, gatesMs: 300_000, reviewMs: 0, answerMs: 0, waitMs: 0, ciMs: 0, pipelineMs: 300_000, totalMs: 3_600_000 }])
       expect(overheadBusFacts(BOARD_BUS, db, now).overhead).toEqual(reading)

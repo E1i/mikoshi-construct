@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
@@ -109,7 +110,7 @@ class Bench {
   }
 
   boardLines(): string[] {
-    return plannedStallLines(this.db, new Date(Date.parse(TS) + STALLED_MINUTES * MINUTE_MS))
+    return plannedStallLines(BOARD_BUS, this.db, new Date(Date.parse(TS) + STALLED_MINUTES * MINUTE_MS))
   }
 
   loggedSkips(): string[] {

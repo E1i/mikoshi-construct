@@ -607,7 +607,7 @@ function lastPerPrUpTo(bus: string, type: string, id: number): BusEvent[] {
 }
 
 function windowPrs(bus: string): ReadonlySet<number> {
-  return readBus(bus, db => new Set(windowOpenPrs(db).map(open => open.pr)))
+  return readBus(bus, db => new Set(windowOpenPrs(latest, db).map(open => open.pr)))
 }
 
 function ownRequest(bus: string, actor: string, request: number): boolean {
@@ -666,7 +666,7 @@ function stalls(bus: string, now: number): CardActivity[] {
 }
 
 function stuckPrs(bus: string): StuckPr[] {
-  return readBus(bus, db => stuckOf(windowOpenPrs(db)))
+  return readBus(bus, db => stuckOf(windowOpenPrs(latest, db)))
 }
 
 function windowHolds(bus: string, card: number): boolean {

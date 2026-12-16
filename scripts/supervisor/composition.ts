@@ -30,6 +30,7 @@ import type { ClientAdapter } from '../ports/client/contract.js'
 import type { GhCaller, PullRequestState } from '../ports/gh.js'
 import type { GitHub } from '../ports/github.js'
 import type { PrHistory } from '../ports/netwatch.js'
+import type { BoardReads } from '../window/board.js'
 import type { PlanParts } from '../window/plan-folds.js'
 import type { DetachedLaunch } from './bg.js'
 import type { CardWaitParts, EndedCardBus } from './card-waits.js'
@@ -59,12 +60,12 @@ import { cardReadsOf } from '../core/card-reads.js'
 import { cardsNobodyHoldsOn } from '../core/cards-nobody-holds.js'
 import { CHAINS_PROJECTION } from '../core/chain.js'
 import { appendEvent, currentHeadOf, defaultBusPath, inTransaction, openBus, openBusWait, OWNER_ANSWER_LIFT, recordBeat, retirePreviousGeneration } from '../core/db.js'
-import { BY_CARD, byId, cardIdsInEvents, EITHER_JOURNAL, eventLog, events, lastMainSha, lastPer, lastPrLifecycleEvent, latest, openPrsAmong, processBeats, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
+import { BY_CARD, byId, cardIdsInEvents, countOf, EITHER_JOURNAL, eventLog, events, lastMainSha, lastPer, lastPrLifecycleEvent, lastTsPerActor, latest, latestTs, openPrsAmong, processBeats, unspentShardsOf, WINDOW_SHARDS_LIVE_AT } from '../core/events-query.js'
 import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, DECISION_EXPIRED, DECISION_RECORDED, DECISIONS_IMPORTED, DECISIONS_PROJECTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_ITEM_REMOVED, PLAN_OPENED, PR_OBSERVED, PR_OPENED, RATCHET_THRESHOLD_SET, SHARD_EXPIRED, SLICE_PARENTS_BACKFILLED, TASK_ENQUEUED, TASK_REQUEUED } from '../core/events.js'
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
-import { A_CARD_DECISION_REOPENS, generationOfKey, HEAVY_RUNS, latestCardDecision, prOf } from '../core/identifiers.js'
+import { A_CARD_DECISION_REOPENS, generationOfKey, HEAVY_RUNS, latestCardDecision, prOf, QUEUES } from '../core/identifiers.js'
 import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../core/inbox.js'
-import { closeDrain, judgeHolders, LEASE_FOLDS, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } from '../core/lease.js'
+import { closeDrain, grantOrder, judgeHolders, LEASE_FOLDS, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retiringPids } from '../core/lease.js'
 import { foreignVersion, instanceOf, provenIdentity, recordWorkerIdentity, SWITCH_FLAG, UNHANDED } from '../core/node.js'
 import { NETWATCH, prClosed, previousObservationOf } from '../core/observations.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
@@ -207,6 +208,19 @@ export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {
 
 export function cardReadsOfTheBus(db: DatabaseSync): CardReads<OwnerWaitNeed> {
   return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
+}
+
+export function boardReadsOfTheBus(db: DatabaseSync): BoardReads {
+  return {
+    ...busCardReads(db),
+    db,
+    cards: cardReadsOfTheBus(db),
+    slices: new BusRead(db),
+    countOf: query => countOf(db, query),
+    latestTs: query => latestTs(db, query),
+    lastTsPerActor: () => lastTsPerActor(db),
+    inGrantOrder: (pulls, orders) => QUEUES.map(queue => ({ queue, waiting: grantOrder(db, pulls, queue, orders[queue]) })),
+  }
 }
 
 function appendedAndFolded(db: DatabaseSync, event: BusEvent): boolean {
@@ -487,7 +501,7 @@ export function openComposedBus(file: string = defaultBusPath()): DatabaseSync {
 
 export function candidateRules(): MergeRules {
   return {
-    fastLane: fastLaneOnTheBus,
+    fastLane: fastLaneOnTheBus(latest),
     prs: prs.all,
     mayRequeue: mayRequeueUnderTheRounds,
     decisionsAt,
@@ -539,32 +553,19 @@ function reopenedReviews(rules: CandidateRules): (db: DatabaseSync, ts: string) 
   return (db, ts) => reviewsTheCardDecisionReopens(cardDecisionReads(db, decisionsAt(db, ts), CARD_DECISION_SOURCES), reviewCandidates(db, ts, rules), keyOf, key => taskRow(db, key))
 }
 
-const ADMITTED = 'admitted'
-const SESSION_LAUNCHED = 'session launched'
-const SESSION_BY_HAND = 'session started by hand'
-const PR_OPEN = 'pull request open'
-const CI_RED = 'ci red'
-const CHANGES_REQUESTED = 'verdict changes'
-const VERDICT_PASS = 'verdict pass'
-const PR_MERGED = 'pull request merged'
-const FELL = 'fell'
-const DEFERRED_BY_THE_OWNER = 'deferred by the owner'
-const STOPPED_FOR_THE_OWNER = 'stopped on an owner question'
-const STOPPED_FOR_THE_AGENT = 'stopped on an agent question'
-
 export const CARD_CONDITIONS: readonly CardCondition[] = [
-  { state: QUEUED_CARD, condition: ADMITTED },
-  { state: RUNNING_CARD, condition: SESSION_LAUNCHED },
-  { state: RUNNING_CARD, condition: SESSION_BY_HAND },
-  { state: IN_REVIEW_CARD, condition: PR_OPEN },
-  { state: IN_REVIEW_CARD, condition: CI_RED },
-  { state: CHANGES_CARD, condition: CHANGES_REQUESTED },
-  { state: READY_CARD, condition: VERDICT_PASS },
-  { state: MERGED_CARD, condition: PR_MERGED },
-  { state: FALLEN_CARD, condition: FELL },
-  { state: DEFERRED_CARD, condition: DEFERRED_BY_THE_OWNER },
-  { state: STOPPED_CARD, condition: STOPPED_FOR_THE_OWNER },
-  { state: STOPPED_CARD, condition: STOPPED_FOR_THE_AGENT },
+  { state: QUEUED_CARD, condition: 'admitted' },
+  { state: RUNNING_CARD, condition: 'session launched' },
+  { state: RUNNING_CARD, condition: 'session started by hand' },
+  { state: IN_REVIEW_CARD, condition: 'pull request open' },
+  { state: IN_REVIEW_CARD, condition: 'ci red' },
+  { state: CHANGES_CARD, condition: 'verdict changes' },
+  { state: READY_CARD, condition: 'verdict pass' },
+  { state: MERGED_CARD, condition: 'pull request merged' },
+  { state: FALLEN_CARD, condition: 'fell' },
+  { state: DEFERRED_CARD, condition: 'deferred by the owner' },
+  { state: STOPPED_CARD, condition: 'stopped on an owner question' },
+  { state: STOPPED_CARD, condition: 'stopped on an agent question' },
 ]
 
 export function cardAutomaton(): CardAutomaton {
@@ -709,9 +710,7 @@ export function shardTermTick(db: DatabaseSync): ShardTerm {
         appendEvent(db, windowShardEnded(SHARD_EXPIRED, SHARD_TERM_ACTOR, expiring, now))
       return openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), now.toISOString(), SHARD_TERM_ACTOR, { need: 'command', ...wait, lift: OWNER_ANSWER_LIFT })
     }),
-    retire: (id, now) => {
-      appendEvent(db, windowShardEnded(SHARD_EXPIRED, SHARD_TERM_ACTOR, id, now))
-    },
+    retire: (id, now) => void appendEvent(db, windowShardEnded(SHARD_EXPIRED, SHARD_TERM_ACTOR, id, now)),
   }, () => new Date(), PREFIX)
 }
 

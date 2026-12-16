@@ -7,7 +7,6 @@ import { isTabWindowIn, tabCandidate, worktreeHomesOf } from '../../.claude/hook
 import { isOwnerCheckout, REPO_ID_SEPARATOR, repoIdOf } from '../core/bus-path.js'
 import { statusOfFile } from '../core/handoff-status.js'
 import { windowModeOf } from '../ports/session.js'
-import { busWorktreeHome } from '../ports/worktree-home.js'
 import { PREFIX } from './loop.js'
 import { windowOf } from './window-heartbeat.js'
 
@@ -23,8 +22,8 @@ export function tabWindowOf(client: SessionOwner, env: NodeJS.ProcessEnv): Windo
   return tabCandidate(env) ? windowOf(client, env) : null
 }
 
-export function cardTreeHomes(env: NodeJS.ProcessEnv, busPath: string): string[] {
-  return [...worktreeHomesOf(env), busWorktreeHome(busPath)]
+export function cardTreeHomes(env: NodeJS.ProcessEnv, busTrees: string): string[] {
+  return [...worktreeHomesOf(env), busTrees]
 }
 
 export function tabWindowIn(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string, treeHomes: readonly string[]): WindowSession | null {

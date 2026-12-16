@@ -15,7 +15,7 @@ import { roundsOf } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { shardDecisions } from '../../window/board.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -184,14 +184,14 @@ describe('scope questions settle on the bus', () => {
 
     expect(windowCloses(made, wait, 'yes, back off as src/b.ts does')).toBe('done')
     expect(inboxOf(made)).toEqual(['[bus:inbox] the owner inbox is empty'])
-    expect(shardDecisions(made.db)).toEqual([expect.objectContaining({ card: 1510, shard: 'ws-1', wait, answer: 'yes, back off as src/b.ts does' })])
+    expect(shardDecisions(boardReadsOfTheBus(made.db))).toEqual([expect.objectContaining({ card: 1510, shard: 'ws-1', wait, answer: 'yes, back off as src/b.ts does' })])
 
     const noShard = bench()
     admitWith(noShard, 1511, ['src/a.ts'], 'body-1')
     const closedOnly = ownerStop(noShard, 1511, 'may the retry back off the way src/b.ts does?')
     expect(windowCloses(noShard, closedOnly, 'yes')).toBe('refused')
     expect(inboxOf(noShard)).toHaveLength(1)
-    expect(shardDecisions(noShard.db)).toEqual([])
+    expect(shardDecisions(boardReadsOfTheBus(noShard.db))).toEqual([])
   })
 
   it('a question.owner stop on a listed owner path is not lifted by the window', () => {
@@ -212,7 +212,7 @@ describe('scope questions settle on the bus', () => {
       const wait = ownerStop(made, cardId, detail)
       expect(windowCloses(made, wait, 'yes')).toBe('refused')
       expect(inboxOf(made)).toHaveLength(1)
-      expect(shardDecisions(made.db)).toEqual([])
+      expect(shardDecisions(boardReadsOfTheBus(made.db))).toEqual([])
     }
   })
 

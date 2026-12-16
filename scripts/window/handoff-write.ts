@@ -8,8 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath, openBus } from '../core/db.js'
-import { EITHER_JOURNAL, events } from '../core/events-query.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { MERGE_DONE } from '../core/events.js'
 import { handoffDirOf } from '../core/handoff-dir.js'
 import { statusLineOf as lastStatusLineOf, statusOf } from '../core/handoff-status.js'
@@ -18,7 +17,7 @@ import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard, OWNERS_OF_A_STOP } from '../policy/shards.js'
 import { execGh, readGhJson } from '../ports/gh.js'
 import { CARD_VARIABLE } from '../ports/session.js'
-import { busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests } from '../supervisor/composition.js'
+import { boardReadsOfTheBus, busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests, SESSION_BUS } from '../supervisor/composition.js'
 import { MERGE_PAST_THE_BUS, readAtLine, readBoard, waitText } from './board.js'
 import { appended, archiveOfDay, DAY_FILE_LIMIT, dayBytes, dayFileNamedIn, splitDay } from './day-archive.js'
 import { projectRoot, realExitReadings, UNKNOWN } from './eddies-measure.js'
@@ -450,9 +449,9 @@ function busState(busPath: string): StateReading {
   if (!existsSync(busPath))
     return { kind: 'unread', why: `no bus at ${busPath}` }
   try {
-    const db = openBus(busPath)
+    const db = SESSION_BUS.openBus(busPath)
     try {
-      return { kind: 'read', state: readBoard({ db, now: new Date(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) }) }
+      return { kind: 'read', state: readBoard({ bus: boardReadsOfTheBus(db), now: new Date(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) }) }
     }
     finally {
       db.close()
@@ -467,9 +466,9 @@ export function busMerged(busPath: string, since: string): MergedReading {
   if (!existsSync(busPath))
     return { kind: 'unread', why: `no bus at ${busPath}` }
   try {
-    const db = openBus(busPath)
+    const db = SESSION_BUS.openBus(busPath)
     try {
-      const done = events(db, { types: [MERGE_DONE], from: since, withCard: true, legacy: EITHER_JOURNAL })
+      const done = SESSION_BUS.events(db, { types: [MERGE_DONE], from: since, withCard: true, legacy: SESSION_BUS.EITHER_JOURNAL })
       const cards = [...new Set(done.map(row => Number(row.card_id)))].sort((a, b) => a - b)
       return { kind: 'read', cards, merges: windowOf(db, 'merge').run.length, updates: windowOf(db, 'update').run.length }
     }
@@ -486,7 +485,7 @@ function busDecisionsShard(busPath: string, now: Date): WindowShard | null {
   if (!existsSync(busPath))
     return null
   try {
-    const db = openBus(busPath)
+    const db = SESSION_BUS.openBus(busPath)
     try {
       return activeDecisionsShard(db, now)
     }
@@ -503,7 +502,7 @@ export function busOpenQuestion(busPath: string, session: string, now: Date, que
   if (!existsSync(busPath))
     return { kind: 'unread', why: `no bus at ${busPath}` }
   try {
-    const db = openBus(busPath)
+    const db = SESSION_BUS.openBus(busPath)
     try {
       return { kind: 'read', id: openWindowQuestion(db, now.toISOString(), session, question) }
     }
@@ -520,7 +519,7 @@ function busOpenWaits(busPath: string): OpenWaitsReading {
   if (!existsSync(busPath))
     return UNREAD_WAITS
   try {
-    const db = openBus(busPath)
+    const db = SESSION_BUS.openBus(busPath)
     try {
       return { kind: 'read', ids: cardReadsOfTheBus(db).openOwnerWaits().map(wait => wait.id) }
     }

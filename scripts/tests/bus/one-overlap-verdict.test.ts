@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
 import { boardWarnings, plannedStallLines } from '../../cli/board-warnings.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_HELD, CARD_STARTED, LANE_ASSIGNED, LANE_OVERLAP, PR_OBSERVED, SESSION_HEARTBEAT } from '../../core/events.js'
@@ -240,7 +241,7 @@ class SchedulerBench {
   }
 
   boardLines(): string[] {
-    return plannedStallLines(this.db, new Date(Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS))
+    return plannedStallLines(BOARD_BUS, this.db, new Date(Date.parse(SCHEDULER_TS) + STALLED_MINUTES * MINUTE_MS))
   }
 
   private machine(): MachineSessions {

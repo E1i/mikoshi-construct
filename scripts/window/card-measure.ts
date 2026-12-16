@@ -1,14 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { CardBusEvent, CardBusEventsQuery } from '../core/card-reads.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { readBodyCard, SIZES } from '../../src/card/grammar.js'
 import { defaultBusPath } from '../core/bus-path.js'
-import { BUSY_TIMEOUT_MS } from '../core/db.js'
-import { events } from '../core/events-query.js'
 import { CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, SESSION_HEARTBEAT } from '../core/events.js'
-import { openDatabase } from '../core/sqlite.js'
+import { busContract } from '../supervisor/composition.js'
 
 export const UNKNOWN_SIZE = 'unknown'
 export const CATEGORIES = ['behaviour', 'touches', 'witnesses', 'mutations', 'form', 'unclassified'] as const
@@ -21,6 +20,13 @@ const MAIN_ROLES = ['launch', 'answer', 'review', 'session']
 export type Category = typeof CATEGORIES[number]
 export type Column = typeof COLUMNS[number]
 type SizeRow = typeof SIZE_ROWS[number]
+
+export type MeasuredEvents = (query: CardBusEventsQuery) => CardBusEvent[]
+
+export interface MeasuredBus {
+  openReadOnly: (busPath: string) => DatabaseSync
+  events: (db: DatabaseSync, query: CardBusEventsQuery) => CardBusEvent[]
+}
 
 const CODE_NAMES = /`[^`]*`|'[^' ]*'|\S*[/.]\w\S*/g
 
@@ -126,9 +132,9 @@ function emptyMeasure(): CardMeasure {
   return { before: bySize(), after: bySize() }
 }
 
-function sizesOfCards(db: DatabaseSync): Map<number, SizeRow> {
+function sizesOfCards(events: MeasuredEvents): Map<number, SizeRow> {
   const sizes = new Map<number, SizeRow>()
-  for (const row of events(db, { types: [CARD_ADMITTED], withCard: true })) {
+  for (const row of events({ types: [CARD_ADMITTED], withCard: true })) {
     const size = sizeOfAdmission(row.data?.card) ?? sizeOfAdmission(row.data?.text)
     if (size !== null)
       sizes.set(Number(row.card_id), size)
@@ -145,15 +151,15 @@ function columnsOf(ts: string, window: Window): Column[] {
   return [...(ts < window.before ? ['before' as const] : []), ...(ts >= window.after ? ['after' as const] : [])]
 }
 
-function mergedCards(db: DatabaseSync, window: Window): Map<number, Merged> {
+function mergedCards(events: MeasuredEvents, window: Window): Map<number, Merged> {
   const lastMerge = new Map<number, string>()
-  for (const row of events(db, { types: [MERGE_DONE], withCard: true })) {
+  for (const row of events({ types: [MERGE_DONE], withCard: true })) {
     const card = Number(row.card_id)
     const seen = lastMerge.get(card)
     if (row.ts !== null && (seen === undefined || row.ts > seen))
       lastMerge.set(card, row.ts)
   }
-  const sizes = sizesOfCards(db)
+  const sizes = sizesOfCards(events)
   return new Map([...lastMerge].flatMap(([id, ts]): [number, Merged][] => {
     const columns = columnsOf(ts, window)
     return columns.length === 0 ? [] : [[id, { card: id, size: sizes.get(id) ?? UNKNOWN_SIZE, columns }]]
@@ -164,8 +170,8 @@ interface SessionTrace {
   sessions: Map<string, { last: number, top: number, falls: number, rises: Map<string, number>, steps: Set<string> }>
 }
 
-function heartbeatTraces(db: DatabaseSync, cards: ReadonlyMap<number, Merged>): Map<number, SessionTrace> {
-  const rows = events(db, { types: [SESSION_HEARTBEAT], withCard: true }).map(row => ({ card: row.card_id, session: row.data?.session, step: row.data?.step, spent: row.data?.spent }))
+function heartbeatTraces(events: MeasuredEvents, cards: ReadonlyMap<number, Merged>): Map<number, SessionTrace> {
+  const rows = events({ types: [SESSION_HEARTBEAT], withCard: true }).map(row => ({ card: row.card_id, session: row.data?.session, step: row.data?.step, spent: row.data?.spent }))
   const traces = new Map<number, SessionTrace>()
   for (const row of rows) {
     const card = Number(row.card)
@@ -206,8 +212,8 @@ function stringsOf(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
 }
 
-function roundsOf(db: DatabaseSync): Round[] {
-  return events(db, { types: [REVIEW_RECORDED], withCard: true }).map((row) => {
+function roundsOf(events: MeasuredEvents): Round[] {
+  return events({ types: [REVIEW_RECORDED], withCard: true }).map((row) => {
     const payload = (row.data ?? {}) as ReviewPayload
     return { id: row.id, card: Number(row.card_id), pr: row.pr, head: row.head, verdict: payload.verdict, cardBody: payload.card_body, findings: stringsOf(payload.findings), surviving: stringsOf(payload.survivingMutations ?? payload.surviving_mutations) }
   })
@@ -239,15 +245,15 @@ function addNoise(noise: NoiseRow, round: Round, next: Round | undefined): void 
   noise.sameHeadBodyChanged += sameHead && next.cardBody !== round.cardBody ? 1 : 0
 }
 
-export function cardMeasure(db: DatabaseSync, window: Window): CardMeasure {
+export function cardMeasure(events: MeasuredEvents, window: Window): CardMeasure {
   const measure = emptyMeasure()
-  const merged = mergedCards(db, window)
-  const traces = heartbeatTraces(db, merged)
+  const merged = mergedCards(events, window)
+  const traces = heartbeatTraces(events, merged)
   for (const card of merged.values()) {
     for (const column of card.columns)
       addTrace(measure[column][card.size], traces.get(card.card))
   }
-  const rounds = roundsOf(db)
+  const rounds = roundsOf(events)
   const next = nextRoundIndex(rounds)
   for (const round of rounds.filter(item => item.verdict === 'changes')) {
     const card = merged.get(round.card)
@@ -261,9 +267,9 @@ export function cardMeasure(db: DatabaseSync, window: Window): CardMeasure {
   return measure
 }
 
-export function findingsOf(db: DatabaseSync, window: Window, category: Category): ListedFinding[] {
-  const merged = mergedCards(db, window)
-  return roundsOf(db).filter(round => round.verdict === 'changes').flatMap((round) => {
+export function findingsOf(events: MeasuredEvents, window: Window, category: Category): ListedFinding[] {
+  const merged = mergedCards(events, window)
+  return roundsOf(events).filter(round => round.verdict === 'changes').flatMap((round) => {
     const card = merged.get(round.card)
     return (card?.columns ?? []).flatMap(column => round.findings.filter(finding => categoryOf(finding, round.surviving) === category).map(text => ({ card: round.card, pr: round.pr, column, text })))
   })
@@ -342,7 +348,7 @@ function isCategory(value: string): value is Category {
   return (CATEGORIES as readonly string[]).includes(value)
 }
 
-export function runCardMeasure(args: readonly string[], busPath: string, write: (line: string) => void): number {
+export function runCardMeasure(bus: MeasuredBus, args: readonly string[], busPath: string, write: (line: string) => void): number {
   const { values } = parseArgs({ args: [...args], options: { before: { type: 'string' }, after: { type: 'string' }, list: { type: 'string' } } })
   if (values.before === undefined || values.after === undefined) {
     write('usage: card:measure --before <ts> --after <ts> [--list <category>]')
@@ -353,11 +359,12 @@ export function runCardMeasure(args: readonly string[], busPath: string, write: 
     return 2
   }
   const window = { before: values.before, after: values.after }
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+  const db = bus.openReadOnly(busPath)
   try {
+    const events: MeasuredEvents = query => bus.events(db, query)
     const lines = values.list === undefined
-      ? measureLines(cardMeasure(db, window), window)
-      : findingsOf(db, window, values.list).map(({ card, pr, column, text }) => `${column} #${card} PR ${pr ?? '—'}: ${text}`)
+      ? measureLines(cardMeasure(events, window), window)
+      : findingsOf(events, window, values.list).map(({ card, pr, column, text }) => `${column} #${card} PR ${pr ?? '—'}: ${text}`)
     for (const line of lines)
       write(line)
     return 0
@@ -369,4 +376,4 @@ export function runCardMeasure(args: readonly string[], busPath: string, write: 
 
 const isEntry = process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
 if (isEntry)
-  process.exitCode = runCardMeasure(process.argv.slice(2), defaultBusPath(), line => process.stdout.write(`${line}\n`))
+  process.exitCode = runCardMeasure(busContract(), process.argv.slice(2), defaultBusPath(), line => process.stdout.write(`${line}\n`))

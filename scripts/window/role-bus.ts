@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { RoleStop } from '../nodes/restart/role.js'
+import type { FirstOfTypesOrNewHeadSince } from './operator-work.js'
 import process from 'node:process'
 import { CHECK_MS } from '../core/cadence.js'
 import { defaultBusPath, openBus } from '../core/db.js'
 import { observeRoleStop } from '../nodes/restart/role.js'
-import { lastEventId, operatorWorkSince } from './operator-work.js'
+import { operatorWorkSince } from './operator-work.js'
 
 export interface RoleBus {
   busPath: string
@@ -39,7 +40,12 @@ export function realRoleStopObserver(err: (line: string) => void): (stop: RoleSt
   return roleStopObserver({ busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err })
 }
 
-export function operatorWork(busPath: string, pause: (ms: number) => Promise<unknown>): OperatorWork {
+export interface OperatorReads {
+  lastEventId: (db: DatabaseSync) => number
+  firstOfTypesOrNewHeadSince: FirstOfTypesOrNewHeadSince<DatabaseSync>
+}
+
+export function operatorWork(busPath: string, reads: OperatorReads, pause: (ms: number) => Promise<unknown>): OperatorWork {
   const read = <T>(query: (db: DatabaseSync) => T): T => {
     const db = openBus(busPath)
     try {
@@ -50,9 +56,9 @@ export function operatorWork(busPath: string, pause: (ms: number) => Promise<unk
     }
   }
   return {
-    cursor: () => read(lastEventId),
+    cursor: () => read(reads.lastEventId),
     wait: async (cursor) => {
-      while (read(db => operatorWorkSince(db, cursor)) === null)
+      while (read(db => operatorWorkSince(reads.firstOfTypesOrNewHeadSince, db, cursor)) === null)
         await pause(CHECK_MS)
     },
   }
