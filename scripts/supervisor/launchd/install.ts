@@ -1,5 +1,4 @@
 import type { BgResult } from '../bg.js'
-import type { LaunchctlRun } from '../start.js'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -7,10 +6,10 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { busDirOf, OWNER_AGENT } from '../../core/bus-path.js'
-import { pnpmCommand } from '../../core/owner-commands.js'
+import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus } from '../../core/bus-path.js'
+import { pnpmCommand, START_BIN } from '../../core/owner-commands.js'
+import { GH_ACCOUNT_FLAG, GH_LOGIN, recordedAccount } from '../../ports/gh.js'
 import { printBg } from '../bg.js'
-import { factoryBusOf, LAUNCH_AGENTS, startedMarkOf } from '../start.js'
 
 export const AGENT_COMMAND_PREFIX = '[bus:agent] '
 export const FACTORY_DIR_FLAG = 'factory-dir'
@@ -24,6 +23,205 @@ const TEMPLATE = path.join(import.meta.dirname, 'dev.mikoshi.bus.plist')
 const PLACEHOLDER = /\{\{(\w+)\}\}/g
 const DIFF_FOUND_CHANGES = 1
 const DIFF_COULD_NOT_COMPARE = 2
+
+export const START_PREFIX = '[factory:start] '
+export const KEEP_ALIVE_PLATFORM = 'darwin'
+export const AGENT_LOG = 'launchd.log'
+export const RAISED_WITHIN_S = 20
+export const HOLD_FLAG = '--hold'
+export const MIKO_START = 'miko start'
+export const STARTED_MARK = 'factory.started'
+export const KEEP_ALIVE_PROGRAM = ['/usr/bin/env', START_BIN, HOLD_FLAG]
+export const NO_ACCOUNT = 'none'
+
+const PLIST = '.plist'
+const PLIST_ACCOUNT = new RegExp(`(<key>${GH_ACCOUNT_VARIABLE}</key>\\s*<string>)([^<]*)(?=</string>)`)
+const PLIST_ENVIRONMENT = /<key>EnvironmentVariables<\/key>\s*<dict>\n(?:(?!\t*<\/dict>).*\n)*/
+const PLIST_ROOT = /<plist[^>]*>\s*<dict>\n/
+
+export function failed(lines: string[]): BgResult {
+  return { stdout: [], stderr: lines.map(line => `${START_PREFIX}${line}`), exitCode: 1 }
+}
+
+export interface LaunchctlRun {
+  status: number
+  stderr: string
+}
+
+export interface KeepAliveParts {
+  platform: NodeJS.Platform
+  home: string
+  uid: number
+  path: string
+  busDb: string
+  busDir: string
+  launchctl: (args: string[]) => LaunchctlRun
+  env: NodeJS.ProcessEnv
+}
+
+export interface KeepAliveAgent {
+  label: string
+  repository: string
+  path: string
+  busDb: string
+  log: string
+  account: string | null
+  startedMark: string
+}
+
+export function factoryBusOf(env: NodeJS.ProcessEnv, home: string, repository: string): string {
+  return pinBus(env, home, repository, isOwnerCheckout(repository))
+}
+
+function escaped(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll('\'', '&apos;')
+}
+
+function plistString(value: string): string {
+  return `<string>${escaped(value)}</string>`
+}
+
+export function startedMarkOf(busDir: string): string {
+  return path.join(busDir, STARTED_MARK)
+}
+
+export function accountInPlist(text: string): string | null {
+  return PLIST_ACCOUNT.exec(text)?.[2] ?? null
+}
+
+export function withAccountInPlist(text: string, account: string | null): string {
+  if (account === null)
+    return text
+  if (PLIST_ACCOUNT.test(text))
+    return text.replace(PLIST_ACCOUNT, (_found, key: string) => `${key}${escaped(account)}`)
+  const entry = `\t\t<key>${GH_ACCOUNT_VARIABLE}</key>\n\t\t${plistString(account)}\n`
+  if (PLIST_ENVIRONMENT.test(text))
+    return text.replace(PLIST_ENVIRONMENT, opened => `${opened}${entry}`)
+  return text.replace(PLIST_ROOT, opened => `${opened}\t<key>EnvironmentVariables</key>\n\t<dict>\n${entry}\t</dict>\n`)
+}
+
+export function keepAliveFileOf(repository: string, home: string): string {
+  return path.join(home, LAUNCH_AGENTS, `${isOwnerCheckout(repository) ? OWNER_AGENT : agentLabel(repository)}${PLIST}`)
+}
+
+export function keepAlivePlist(agent: KeepAliveAgent): string {
+  return withAccountInPlist([
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+    '<plist version="1.0">',
+    '<dict>',
+    '\t<key>Label</key>',
+    `\t${plistString(agent.label)}`,
+    '\t<key>ProgramArguments</key>',
+    '\t<array>',
+    ...KEEP_ALIVE_PROGRAM.map(argument => `\t\t${plistString(argument)}`),
+    '\t</array>',
+    '\t<key>WorkingDirectory</key>',
+    `\t${plistString(agent.repository)}`,
+    '\t<key>EnvironmentVariables</key>',
+    '\t<dict>',
+    '\t\t<key>PATH</key>',
+    `\t\t${plistString(agent.path)}`,
+    `\t\t<key>${BUS_DB_VARIABLE}</key>`,
+    `\t\t${plistString(agent.busDb)}`,
+    '\t</dict>',
+    '\t<key>StandardOutPath</key>',
+    `\t${plistString(agent.log)}`,
+    '\t<key>StandardErrorPath</key>',
+    `\t${plistString(agent.log)}`,
+    '\t<key>KeepAlive</key>',
+    '\t<dict>',
+    '\t\t<key>PathState</key>',
+    '\t\t<dict>',
+    `\t\t\t<key>${escaped(agent.startedMark)}</key>`,
+    '\t\t\t<true/>',
+    '\t\t</dict>',
+    '\t</dict>',
+    '\t<key>ThrottleInterval</key>',
+    `\t<integer>${RAISED_WITHIN_S}</integer>`,
+    '\t<key>AbandonProcessGroup</key>',
+    '\t<true/>',
+    '</dict>',
+    '</plist>',
+    '',
+  ].join('\n'), agent.account)
+}
+
+export function readOrNull(file: string): string | null {
+  try {
+    return readFileSync(file, 'utf8')
+  }
+  catch {
+    return null
+  }
+}
+
+function reloadAgent(label: string, plist: string, parts: KeepAliveParts): BgResult | null {
+  const domain = `gui/${parts.uid}`
+  parts.launchctl(['bootout', `${domain}/${label}`])
+  const loaded = parts.launchctl(['bootstrap', domain, plist])
+  return loaded.status === 0 ? null : failed([`wrote ${plist}, but launchctl bootstrap ${domain} refused it (exit ${loaded.status}): ${loaded.stderr.trim()}`])
+}
+
+export function installKeepAlive(repository: string, installed: string | null, parts: KeepAliveParts): BgResult {
+  if (isOwnerCheckout(repository))
+    return { stdout: [`${START_PREFIX}${repository} is the factory's own checkout; its keep-alive is the agent ${OWNER_AGENT} in ${OWNER_AGENT_FILE}, installed by its owner, so no keep-alive is installed`], stderr: [], exitCode: 0 }
+  if (installed === null)
+    return { stdout: [], stderr: [`${START_PREFIX}this command runs from source, not from an installed package; the keep-alive starts the built factory, so run construct-factory from the installed mikoshi-construct`], exitCode: 1 }
+  if (parts.platform !== KEEP_ALIVE_PLATFORM)
+    return { stdout: [`${START_PREFIX}the keep-alive is a launchd agent, which only macOS has, so none is installed on ${parts.platform}; the factory runs detached and survives closing the terminal, and after a restart of the machine run construct-factory in ${repository} again`], stderr: [], exitCode: 0 }
+  const label = agentLabel(repository)
+  const plist = keepAliveFileOf(repository, parts.home)
+  const text = keepAlivePlist({ label, repository, path: parts.path, busDb: parts.busDb, log: path.join(parts.busDir, AGENT_LOG), account: parts.env[GH_ACCOUNT_VARIABLE] ?? null, startedMark: startedMarkOf(parts.busDir) })
+  if (readOrNull(plist) === text && parts.launchctl(['print', `gui/${parts.uid}/${label}`]).status === 0)
+    return { stdout: [`${START_PREFIX}the keep-alive ${label} for ${repository} is already installed and loaded (${plist})`], stderr: [], exitCode: 0 }
+  mkdirSync(path.dirname(plist), { recursive: true })
+  mkdirSync(parts.busDir, { recursive: true })
+  writeFileSync(plist, text)
+  const refused = reloadAgent(label, plist, parts)
+  if (refused !== null)
+    return refused
+  return { stdout: [`${START_PREFIX}installed the keep-alive ${label} for ${repository}: it starts nothing by itself; while ${startedMarkOf(parts.busDir)}, which ${MIKO_START} writes, exists, the starter it runs stays up while the supervisor of the bus runs, and launchd reruns it within ${RAISED_WITHIN_S} s once it exits (${plist})`], stderr: [], exitCode: 0 }
+}
+
+export function recallAccount(repository: string, parts: KeepAliveParts): string {
+  const kept = accountInPlist(readOrNull(keepAliveFileOf(repository, parts.home)) ?? '')
+  if (kept !== null)
+    parts.env[GH_ACCOUNT_VARIABLE] = kept
+  const account = recordedAccount(parts.env)
+  return account === null
+    ? `${START_PREFIX}the factory writes to GitHub under the active gh account; ${START_BIN} ${GH_ACCOUNT_FLAG} <login> chooses another one`
+    : `${START_PREFIX}the factory writes to GitHub under the chosen gh account ${account}, whichever is active; ${START_BIN} ${GH_ACCOUNT_FLAG} ${NO_ACCOUNT} clears the choice`
+}
+
+export function accountChoiceOf(argv: readonly string[]): string | null {
+  const [flag, login, ...rest] = argv
+  return flag === GH_ACCOUNT_FLAG && login !== undefined && GH_LOGIN.test(login) && rest.length === 0 ? login : null
+}
+
+export function chooseAccount(repository: string, installed: string | null, login: string, parts: KeepAliveParts): BgResult {
+  const account = login === NO_ACCOUNT ? '' : login
+  if (parts.platform !== KEEP_ALIVE_PLATFORM)
+    return failed([`the account is recorded in the keep-alive, a launchd agent, which ${parts.platform} does not have; nothing was recorded. Start the factory with ${GH_ACCOUNT_VARIABLE}=${account} in its environment`])
+  const plist = keepAliveFileOf(repository, parts.home)
+  const label = path.basename(plist, PLIST)
+  const chosen = `${START_PREFIX}${account === '' ? 'the choice of a gh account is cleared: the factory writes to GitHub under the active one' : `the factory writes to GitHub under the gh account ${account}, whichever is active`} (${plist}); a factory already running restarts on it`
+  const text = readOrNull(plist)
+  if (text === null && isOwnerCheckout(repository))
+    return failed([`no keep-alive is installed at ${plist} to record the account in; nothing was recorded. Install it with ${pnpmCommand('bus:agent')} --apply, then run this again`])
+  if (text === null) {
+    parts.env[GH_ACCOUNT_VARIABLE] = account
+    const kept = installKeepAlive(repository, installed, parts)
+    return kept.exitCode === 0 ? { ...kept, stdout: [...kept.stdout, chosen] } : kept
+  }
+  const changed = withAccountInPlist(text, account)
+  if (accountInPlist(changed) !== account)
+    return failed([`${plist} is not a property list this command can read, so the account was not recorded`])
+  if (changed === text && parts.launchctl(['print', `gui/${parts.uid}/${label}`]).status === 0)
+    return { stdout: [chosen], stderr: [], exitCode: 0 }
+  writeFileSync(plist, changed)
+  return reloadAgent(label, plist, parts) ?? { stdout: [chosen], stderr: [], exitCode: 0 }
+}
 
 export interface AgentValues {
   factoryDir: string
@@ -51,19 +249,15 @@ export interface AgentParts {
   launchctl: (args: string[]) => LaunchctlRun
 }
 
-function xmlEscaped(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll('\'', '&apos;')
-}
-
 function shellQuoted(value: string): string {
   return `'${value.replaceAll('\'', `'\\''`)}'`
 }
 
 export function renderAgent(template: string, values: RenderedValues): string {
   const rendered = new Map([
-    ['factoryDir', xmlEscaped(shellQuoted(values.factoryDir))],
-    ['tokenSource', xmlEscaped(values.tokenSource)],
-    ['startedMark', xmlEscaped(values.startedMark)],
+    ['factoryDir', escaped(shellQuoted(values.factoryDir))],
+    ['tokenSource', escaped(values.tokenSource)],
+    ['startedMark', escaped(values.startedMark)],
   ])
   return template.replaceAll(PLACEHOLDER, (placeholder: string, name: string) => {
     const value = rendered.get(name)
@@ -110,8 +304,9 @@ export function runAgentCommand(command: AgentCommand, parts: AgentParts): BgRes
   const refusals = refusalsOf(command)
   if (refusals.length > 0)
     return refused(refusals)
-  const rendered = renderAgent(parts.template, { ...command, startedMark: parts.startedMarkOf(command.factoryDir) })
   const installed = path.join(parts.home, LAUNCH_AGENTS, `${OWNER_AGENT}.plist`)
+  const chosenAccount = existsSync(installed) ? accountInPlist(readFileSync(installed, 'utf8')) : null
+  const rendered = withAccountInPlist(renderAgent(parts.template, { ...command, startedMark: parts.startedMarkOf(command.factoryDir) }), chosenAccount)
   const diff = parts.diff(installed, rendered)
   if (diff.status > DIFF_FOUND_CHANGES)
     return refused([`diff could not compare ${installed} (exit ${diff.status}): ${diff.stderr.trim()}`])
@@ -145,7 +340,7 @@ export function systemDiff(installed: string, rendered: string): DiffRun {
   }
 }
 
-function systemLaunchctl(args: string[]): LaunchctlRun {
+export function systemLaunchctl(args: string[]): LaunchctlRun {
   const run = spawnSync('launchctl', args, { encoding: 'utf8' })
   return { status: run.status ?? 1, stderr: `${run.stderr ?? ''}${run.error?.message ?? ''}` }
 }

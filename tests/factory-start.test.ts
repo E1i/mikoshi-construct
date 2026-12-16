@@ -2,7 +2,6 @@ import type { SpawnSyncReturns } from 'node:child_process'
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEvent } from '../scripts/core/db.js'
 import type { WindowShard } from '../scripts/policy/shards.js'
-import type { GhCall, GhCaller } from '../scripts/ports/gh.js'
 import type { LaunchctlRun, ModeParts } from '../scripts/supervisor/start.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -21,7 +20,7 @@ import { sayToOwnerChannel, USED_WORD } from '../scripts/owner/channel.js'
 import { activeWindowShards } from '../scripts/policy/shards.js'
 import { BUS_FLAG, BUS_RUN_LAUNCH, carriesMarker, installedPackage, launchArgv, runBusBg } from '../scripts/supervisor/bg.js'
 import { reviewLaunch } from '../scripts/supervisor/composition.js'
-import { agentEnvStamp } from '../scripts/supervisor/stamp.js'
+import { chooseAccount } from '../scripts/supervisor/launchd/install.js'
 import { AGENT_LOG, agentLabel, factoryBusOf, ghostProtocolWord, HOLD_CHECK_MS, HOLD_FLAG, holdWhileSupervised, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, LAUNCH_AGENTS, MIKO_FLAG, RAISED_WITHIN_S, runMode, runStart, sayCommand, START_BIN, startAndHold, startCommandOf, startedMarkOf, USAGE } from '../scripts/supervisor/start.js'
 import { startUnderAgentEnv, SUPERVISE_FLAG, SUPERVISOR_LAUNCH } from '../scripts/supervisor/supervisor.js'
 import { liveWorkers, MODE_WORKERS, modeOf, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches, WORKERS, WORKERS_FILE } from '../scripts/supervisor/workers.js'
@@ -38,8 +37,7 @@ const SYSTEM_BIN_DIRS = ['/usr/bin', '/bin']
 const UID = 501
 const USER_PATH = '/opt/user/bin:/usr/bin:/bin'
 const SECURITY_INVARIANTS = path.join(REPOSITORY, 'architecture', 'security-invariants.md')
-const FACTORY_SPAWNS = ['launchctl', 'nohup', 'ps', 'gh']
-const FACTORY_GH_ARGUMENTS = ['api user', 'api repos/<slug>']
+const FACTORY_SPAWNS = ['launchctl', 'nohup', 'ps']
 const PACKED_REPOSITORY_SLUG = 'acme/shop'
 const LAUNCHCTL_SUBCOMMANDS = ['print', 'bootout', 'bootstrap']
 const SPAWN_BOUNDARY_TEST = 'construct-factory spawns only launchctl and the supervisor the package ships'
@@ -93,39 +91,7 @@ function recordingLaunchctl(status = 0): { calls: string[][], run: (args: string
 function keepAliveParts(home: string, launchctl: (args: string[]) => LaunchctlRun, platform: NodeJS.Platform = KEEP_ALIVE_PLATFORM) {
   const busDb = path.join(home, '.construct', 'bus.db')
   const env: NodeJS.ProcessEnv = {}
-  const gh: GhCaller = args => ({ kind: 'failed', cause: 'failed', reason: `no gh in this test: ${args.join(' ')}`, stdout: '', stderr: '', attempts: 1 })
-  return { platform, home, uid: UID, path: USER_PATH, busDb, busDir: busDirOf(busDb), launchctl, env, gh }
-}
-
-function userRepository(origin: string): string {
-  const user = tempRoot('factory-user-')
-  mkdirSync(path.join(user, '.git'))
-  writeFileSync(path.join(user, '.git', 'config'), `[remote "origin"]\n\turl = ${origin}\n`)
-  return user
-}
-
-function answeringGh(answers: Record<string, GhCall>): { calls: string[][], gh: GhCaller } {
-  const calls: string[][] = []
-  return { calls, gh: (args) => {
-    calls.push(args)
-    return answers[args.join(' ')] ?? { kind: 'failed', cause: 'failed', reason: `unexpected gh ${args.join(' ')}`, stdout: '', stderr: '', attempts: 1 }
-  } }
-}
-
-function ran(stdout: string): GhCall {
-  return { kind: 'ran', stdout: `${stdout}\n`, attempts: 1 }
-}
-
-function loginIs(login: string): GhCall {
-  return ran(JSON.stringify({ login, id: 1 }))
-}
-
-function pushIs(push: boolean): GhCall {
-  return ran(JSON.stringify({ full_name: PACKED_REPOSITORY_SLUG, permissions: { pull: true, push } }))
-}
-
-function refused(stderr: string, cause: 'failed' | 'transient' = 'failed'): GhCall {
-  return { kind: 'failed', cause, reason: stderr, stdout: '', stderr, attempts: 1 }
+  return { platform, home, uid: UID, path: USER_PATH, busDb, busDir: busDirOf(busDb), launchctl, env }
 }
 
 function plistValue(text: string, key: string): string | undefined {
@@ -171,7 +137,6 @@ describe('the construct-factory spawn boundary', () => {
     expect(row, 'a row starting | `construct-factory` inside the discovery block').toBeDefined()
     const [invariant, enforcedBy] = row!.split(' | ')
     expect(listAfter(invariant!, 'Spawns only: ')).toEqual(FACTORY_SPAWNS)
-    expect(listAfter(invariant!, '`gh` arguments only: ')).toEqual(FACTORY_GH_ARGUMENTS)
     expect(listAfter(invariant!, '`launchctl` subcommands only: ')).toEqual(LAUNCHCTL_SUBCOMMANDS)
     expect(listAfter(invariant!, 'Never spawned: ')).toEqual(NEVER_SPAWNED)
     for (const entry of NOHUP_ENTRIES)
@@ -338,87 +303,62 @@ describe('the keep-alive of the start command', () => {
 const fresh = async () => ({ stdout: [], stderr: [], exitCode: 0 })
 
 describe('the github account of the keep-alive', () => {
-  const [ACTIVE, ACCESS_TEMPLATE] = FACTORY_GH_ARGUMENTS as [string, string]
-  const ACCESS = ACCESS_TEMPLATE.replace('<slug>', PACKED_REPOSITORY_SLUG)
-  const ORIGIN = `git@github.com:${PACKED_REPOSITORY_SLUG}.git`
+  it('a rerun under launchd keeps the account its plist hands it, so a gh switch does not move it', async () => {
+    const home = tempRoot('factory-home-')
+    const repository = tempRoot('factory-user-')
+    await runStart(repository, REPOSITORY, { ...keepAliveParts(home, recordingLaunchctl().run), env: { [GH_ACCOUNT_VARIABLE]: 'recorded' } }, fresh)
+    expect(plistValue(readFileSync(path.join(home, LAUNCH_AGENTS, `${agentLabel(repository)}.plist`), 'utf8'), GH_ACCOUNT_VARIABLE)).toBe('recorded')
+  })
 
-  async function startedWith(repository: string, answers: Record<string, GhCall>, env: NodeJS.ProcessEnv = {}, home = tempRoot('factory-home-')) {
-    const { calls, gh } = answeringGh(answers)
-    const parts = { ...keepAliveParts(home, recordingLaunchctl().run), env, gh }
-    const seenByStart: (string | undefined)[] = []
+  it('a start hands the processes it starts the account its keep-alive records, over the one in its own environment', async () => {
+    const home = tempRoot('factory-home-')
+    const repository = tempRoot('factory-user-')
+    const env: NodeJS.ProcessEnv = { [GH_ACCOUNT_VARIABLE]: 'stale' }
+    const parts = { ...keepAliveParts(home, recordingLaunchctl().run), env }
+    expect(chooseAccount(repository, REPOSITORY, 'chosen', { ...parts, env: {} }).exitCode).toBe(0)
+    const seen: (string | undefined)[] = []
     const result = await runStart(repository, REPOSITORY, parts, async () => {
-      seenByStart.push(env[GH_ACCOUNT_VARIABLE])
+      seen.push(env[GH_ACCOUNT_VARIABLE])
       return { stdout: [], stderr: [], exitCode: 0 }
     })
-    const text = readFileSync(path.join(home, LAUNCH_AGENTS, `${agentLabel(repository)}.plist`), 'utf8')
-    return { result, text, calls, seenByStart, home }
-  }
-
-  it('the keep-alive carries the github account that started it when that account can push, and the nodes it starts read the same value', async () => {
-    const { text, seenByStart, result, calls } = await startedWith(userRepository(ORIGIN), { [ACTIVE]: loginIs('worker'), [ACCESS]: pushIs(true) })
-    expect(plistValue(text, GH_ACCOUNT_VARIABLE)).toBe('worker')
-    expect(seenByStart).toEqual(['worker'])
-    expect(calls.map(call => call.join(' '))).toEqual([ACTIVE, ACCESS])
-    expect(result.stdout.join('\n')).toContain('can push to acme/shop')
+    expect(seen).toEqual(['chosen'])
+    expect(result.stdout[0]).toContain('under the chosen gh account chosen')
+    expect(USAGE).toContain('--gh-account <login>')
   })
 
-  it('the keep-alive carries the github account of the remote owner when the starter has no access', async () => {
-    for (const noAccess of [pushIs(false), ran('{}'), refused('gh: Not Found (HTTP 404)'), refused('gh: Forbidden (HTTP 403)', 'transient')]) {
-      const { text, result } = await startedWith(userRepository(ORIGIN), { [ACTIVE]: loginIs('work-account'), [ACCESS]: noAccess })
-      expect(plistValue(text, GH_ACCOUNT_VARIABLE)).toBe('acme')
-      expect(result.stdout.join('\n')).toContain('work-account, cannot push to acme/shop, so its owner wins')
+  it('a start after the account was chosen on an installed keep-alive leaves the agent loaded and its file as it is', async () => {
+    for (const login of ['chosen', 'none']) {
+      const home = tempRoot('factory-home-')
+      const repository = tempRoot('factory-user-')
+      const calls: string[][] = []
+      const parts = () => keepAliveParts(home, (args) => {
+        calls.push(args)
+        return { status: 0, stderr: '' }
+      })
+      await runStart(repository, REPOSITORY, parts(), fresh)
+      expect(chooseAccount(repository, REPOSITORY, login, parts()).exitCode).toBe(0)
+      const plist = path.join(home, LAUNCH_AGENTS, `${agentLabel(repository)}.plist`)
+      const recorded = readFileSync(plist, 'utf8')
+      calls.length = 0
+      await runStart(repository, REPOSITORY, parts(), fresh)
+      expect(calls, login).toEqual([['print', `gui/${UID}/${agentLabel(repository)}`]])
+      expect(readFileSync(plist, 'utf8'), login).toBe(recorded)
     }
   })
 
-  it('the keep-alive carries the github account that owns the remote without asking about its access', async () => {
-    const { text, calls } = await startedWith(userRepository(ORIGIN), { [ACTIVE]: loginIs('ACME') })
-    expect(plistValue(text, GH_ACCOUNT_VARIABLE)).toBe('ACME')
-    expect(calls).toEqual([ACTIVE.split(' ')])
+  it('the command itself takes --gh-account, and refuses where the owner checkout has no agent to record it in', () => {
+    const home = tempRoot('factory-home-')
+    const run = spawnSync(process.execPath, ['--import', 'tsx', START_ENTRY, '--gh-account', 'worker'], { cwd: REPOSITORY, env: { ...process.env, HOME: home, [BUS_DB_VARIABLE]: path.join(home, 'bus.db') }, encoding: 'utf8' })
+    expect(run.status, run.stderr).toBe(1)
+    expect(run.stderr).toContain('nothing was recorded')
+    expect(run.stdout).toBe('')
   })
 
-  it('a rerun under launchd keeps the account its plist hands it and asks gh nothing, so a gh switch does not move it', async () => {
-    const { text, calls } = await startedWith(userRepository(ORIGIN), {}, { [GH_ACCOUNT_VARIABLE]: 'recorded' })
-    expect(plistValue(text, GH_ACCOUNT_VARIABLE)).toBe('recorded')
-    expect(calls).toEqual([])
-  })
-
-  it('a gh that does not answer keeps the account the keep-alive already records, and says so', async () => {
-    const repository = userRepository(ORIGIN)
-    const first = await startedWith(repository, { [ACTIVE]: loginIs('acme') })
-    const second = await startedWith(repository, { [ACTIVE]: refused('dial tcp: i/o timeout', 'transient') }, {}, first.home)
-    expect(plistValue(second.text, GH_ACCOUNT_VARIABLE)).toBe('acme')
-    expect(second.result.stdout.join('\n')).toContain('keeps the GitHub account acme')
-  })
-
-  it('a gh that does not answer on a first start records nothing and says the factory follows the active account', async () => {
-    const { text, result, seenByStart } = await startedWith(userRepository(ORIGIN), { [ACTIVE]: loginIs('worker'), [ACCESS]: refused('HTTP 502', 'transient') })
-    expect(text).not.toContain(GH_ACCOUNT_VARIABLE)
-    expect(seenByStart).toEqual([undefined])
-    expect(result.stdout.join('\n')).toContain('follows the active gh account')
-  })
-
-  it('an answer of gh it cannot read records no account rather than a wrong one', async () => {
-    for (const answers of [{ [ACTIVE]: ran('not json') }, { [ACTIVE]: ran('{}') }, { [ACTIVE]: loginIs('worker'), [ACCESS]: ran('not json') }]) {
-      const { text, result } = await startedWith(userRepository(ORIGIN), answers)
-      expect(text).not.toContain(GH_ACCOUNT_VARIABLE)
-      expect(result.stdout.join('\n')).toContain('follows the active gh account')
-    }
-  })
-
-  it('a repository whose origin is not on github records no account and asks gh nothing', async () => {
-    for (const repository of [userRepository('git@gitlab.com:acme/shop.git'), tempRoot('factory-user-')]) {
-      const { text, calls } = await startedWith(repository, {})
-      expect(text).not.toContain(GH_ACCOUNT_VARIABLE)
-      expect(calls).toEqual([])
-    }
-  })
-
-  it('the owner checkout records no account, since its own agent carries its token', async () => {
+  it('the owner checkout with no choice recorded in its agent runs under no chosen account', async () => {
     const env: NodeJS.ProcessEnv = {}
-    const { calls, gh } = answeringGh({})
-    await runStart(REPOSITORY, null, { ...keepAliveParts(tempRoot('factory-home-'), recordingLaunchctl().run), env, gh }, fresh)
+    const result = await runStart(REPOSITORY, null, { ...keepAliveParts(tempRoot('factory-home-'), recordingLaunchctl().run), env }, fresh)
     expect(env[GH_ACCOUNT_VARIABLE]).toBeUndefined()
-    expect(calls).toEqual([])
+    expect(result.stdout.join('\n')).toContain('under the active gh account')
   })
 })
 
@@ -858,7 +798,6 @@ describe('the start command in the published package', () => {
     for (const directory of [bin, out, home, path.join(user, '.git')])
       mkdirSync(directory, { recursive: true })
     writeFileSync(path.join(user, '.git', 'config'), `[remote "origin"]\n\turl = git@github.com:${PACKED_REPOSITORY_SLUG}.git\n`)
-    stub(bin, 'gh', `[ "$*" = "api user" ] && { printf '{"login":"worker"}'; exit 0; }\n[ "$*" = "api repos/${PACKED_REPOSITORY_SLUG}" ] && { printf '{"permissions":{"push":true}}'; exit 0; }\nexit 1`)
     stub(bin, 'ps', 'exit 0')
     stub(bin, 'nohup', 'printf \'%s\\n\' "$*" >> "$STUB_OUT/nohup.argv"')
     stub(bin, 'launchctl', 'printf \'%s\\n\' "$*" >> "$STUB_OUT/launchctl.argv"\n[ "$1" = print ] && exit 1\nexit 0')
@@ -883,8 +822,8 @@ describe('the start command in the published package', () => {
     expect(launched).toHaveLength(FRESH_LAUNCHES.length)
     expect(launched.filter(line => line.includes('pnpm'))).toEqual([])
     const built = (source: string): string => path.join(packed.installed, OUT_DIR, 'scripts', 'supervisor', source)
-    const [accountStamp] = agentEnvStamp([GH_ACCOUNT_VARIABLE], { [GH_ACCOUNT_VARIABLE]: 'worker' })
-    const launchTail = ` ${accountStamp} ${BUS_FLAG} ${path.join(packed.root, 'bus.db')}`
+    expect(launched.filter(line => line.includes(GH_ACCOUNT_VARIABLE))).toEqual([])
+    const launchTail = ` ${BUS_FLAG} ${path.join(packed.root, 'bus.db')}`
     expect(launched.filter(line => !line.endsWith(launchTail))).toEqual([])
     const targets = launched.map(line => line.slice(line.indexOf(' ') + 1, -launchTail.length))
     expect(targets).toContain(built('run.js'))
@@ -914,8 +853,6 @@ describe('the start command in the published package', () => {
     const ps = spawns.filter(spawn => spawn.command === 'ps')
     expect(ps.length > 0).toBe(true)
     expect(ps.filter(spawn => !spawn.args[0]?.startsWith('-'))).toEqual([])
-    const gh = spawns.filter(spawn => spawn.command === 'gh').map(spawn => spawn.args.join(' '))
-    expect(gh).toEqual(FACTORY_GH_ARGUMENTS.map(argument => argument.replace('<slug>', PACKED_REPOSITORY_SLUG)))
   })
 
   it.runIf(process.platform === KEEP_ALIVE_PLATFORM)('the published command loads a keep-alive that reruns the installed starter in the user repository', () => {
@@ -926,7 +863,7 @@ describe('the start command in the published package', () => {
     expect(text).not.toContain(process.execPath)
     expect(plistValue(text, 'WorkingDirectory')).toBe(user)
     expect(plistValue(text, BUS_DB_VARIABLE)).toBe(path.join(packed.root, 'bus.db'))
-    expect(plistValue(text, GH_ACCOUNT_VARIABLE)).toBe('worker')
+    expect(text).not.toContain(GH_ACCOUNT_VARIABLE)
     expect(readFileSync(path.join(out, 'launchctl.argv'), 'utf8')).toContain(`bootstrap gui/${process.getuid!()} ${plist}`)
   })
 })
