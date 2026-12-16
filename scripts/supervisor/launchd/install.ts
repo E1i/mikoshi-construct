@@ -156,11 +156,26 @@ export function readOrNull(file: string): string | null {
   }
 }
 
-function reloadAgent(label: string, plist: string, parts: KeepAliveParts): BgResult | null {
+interface AgentReload {
+  loaded: boolean
+  line: string
+}
+
+function reloadAgent(label: string, plist: string, parts: Pick<KeepAliveParts, 'uid' | 'launchctl'>): AgentReload {
   const domain = `gui/${parts.uid}`
-  parts.launchctl(['bootout', `${domain}/${label}`])
-  const loaded = parts.launchctl(['bootstrap', domain, plist])
-  return loaded.status === 0 ? null : failed([`wrote ${plist}, but launchctl bootstrap ${domain} refused it (exit ${loaded.status}): ${loaded.stderr.trim()}`])
+  const service = `${domain}/${label}`
+  const enabled = parts.launchctl(['enable', service])
+  const bootedOut = parts.launchctl(['bootout', service])
+  const bootstrapped = parts.launchctl(['bootstrap', domain, plist])
+  const enableRefusal = enabled.status === 0 ? [] : [`launchctl enable ${service} was refused (exit ${enabled.status}): ${enabled.stderr.trim()}`]
+  if (bootstrapped.status !== 0)
+    return { loaded: false, line: [`wrote ${plist}, but launchctl bootstrap ${domain} refused it (exit ${bootstrapped.status}): ${bootstrapped.stderr.trim()}`, ...enableRefusal].join('; ') }
+  const steps = [
+    ...(enabled.status === 0 ? ['enabled'] : []),
+    ...(bootedOut.status === 0 ? ['booted out the loaded one'] : []),
+    'bootstrapped',
+  ]
+  return { loaded: true, line: [`reloaded the agent ${label}: ${steps.join(', ')}`, ...enableRefusal].join('; ') }
 }
 
 export function installKeepAlive(repository: string, installed: string | null, parts: KeepAliveParts): BgResult {
@@ -178,10 +193,10 @@ export function installKeepAlive(repository: string, installed: string | null, p
   mkdirSync(path.dirname(plist), { recursive: true })
   mkdirSync(parts.busDir, { recursive: true })
   writeFileSync(plist, text)
-  const refused = reloadAgent(label, plist, parts)
-  if (refused !== null)
-    return refused
-  return { stdout: [`${START_PREFIX}installed the keep-alive ${label} for ${repository}: it starts nothing by itself; while ${startedMarkOf(parts.busDir)}, which ${MIKO_START} writes, exists, the starter it runs stays up while the supervisor of the bus runs, and launchd reruns it within ${RAISED_WITHIN_S} s once it exits (${plist})`], stderr: [], exitCode: 0 }
+  const reload = reloadAgent(label, plist, parts)
+  if (!reload.loaded)
+    return failed([reload.line])
+  return { stdout: [`${START_PREFIX}${reload.line}`, `${START_PREFIX}installed the keep-alive ${label} for ${repository}: it starts nothing by itself; while ${startedMarkOf(parts.busDir)}, which ${MIKO_START} writes, exists, the starter it runs stays up while the supervisor of the bus runs, and launchd reruns it within ${RAISED_WITHIN_S} s once it exits (${plist})`], stderr: [], exitCode: 0 }
 }
 
 export function recallAccount(repository: string, parts: KeepAliveParts): string {
@@ -220,7 +235,8 @@ export function chooseAccount(repository: string, installed: string | null, logi
   if (changed === text && parts.launchctl(['print', `gui/${parts.uid}/${label}`]).status === 0)
     return { stdout: [chosen], stderr: [], exitCode: 0 }
   writeFileSync(plist, changed)
-  return reloadAgent(label, plist, parts) ?? { stdout: [chosen], stderr: [], exitCode: 0 }
+  const reload = reloadAgent(label, plist, parts)
+  return reload.loaded ? { stdout: [`${START_PREFIX}${reload.line}`, chosen], stderr: [], exitCode: 0 } : failed([reload.line])
 }
 
 export interface AgentValues {
@@ -318,11 +334,10 @@ export function runAgentCommand(command: AgentCommand, parts: AgentParts): BgRes
     return { stdout: [...shown, `${AGENT_COMMAND_PREFIX}nothing was written; run again with --${APPLY_FLAG} to replace ${installed} and reload the agent`], stderr: [], exitCode: 0 }
   mkdirSync(path.dirname(installed), { recursive: true })
   writeFileSync(installed, rendered)
-  parts.launchctl(['bootout', `${domain}/${OWNER_AGENT}`])
-  const loaded = parts.launchctl(['bootstrap', domain, installed])
-  if (loaded.status !== 0)
-    return { stdout: shown, stderr: [`${AGENT_COMMAND_PREFIX}wrote ${installed}, but launchctl bootstrap ${domain} refused it (exit ${loaded.status}): ${loaded.stderr.trim()}; the agent is not loaded until launchctl bootstrap ${domain} ${installed} succeeds`], exitCode: 1 }
-  return { stdout: [...shown, `${AGENT_COMMAND_PREFIX}replaced ${installed} and reloaded ${OWNER_AGENT}; a bus node already running keeps the environment it started with until it next starts`], stderr: [], exitCode: 0 }
+  const reload = reloadAgent(OWNER_AGENT, installed, parts)
+  if (!reload.loaded)
+    return { stdout: shown, stderr: [`${AGENT_COMMAND_PREFIX}${reload.line}; the agent is not loaded until launchctl bootstrap ${domain} ${installed} succeeds`], exitCode: 1 }
+  return { stdout: [...shown, `${AGENT_COMMAND_PREFIX}${reload.line}`, `${AGENT_COMMAND_PREFIX}replaced ${installed} and reloaded ${OWNER_AGENT}; a bus node already running keeps the environment it started with until it next starts`], stderr: [], exitCode: 0 }
 }
 
 export function systemDiff(installed: string, rendered: string): DiffRun {
