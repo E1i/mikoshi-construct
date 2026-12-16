@@ -13,8 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { CLIENT_ROLES, clientIdFor, clientModelOf } from '../../src/client-record.js'
 import { readManifest } from '../../src/manifest.js'
-import { isOwnerCheckout } from '../core/bus-path.js'
-import { appendEvent, defaultBusPath, inTransaction, openBus } from '../core/db.js'
+import { defaultBusPath, isOwnerCheckout } from '../core/bus-path.js'
 import { PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_REFUSED } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusOfFile } from '../core/handoff-status.js'
@@ -24,6 +23,7 @@ import { ClientPort } from '../ports/client/index.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../supervisor/heartbeat.js'
 import { beatsLive, SILENT_MS } from '../supervisor/liveness-sites.js'
 import { coreVersionIn, LOADED_CORE_VARIABLE, UNKNOWN } from './eddies-measure.js'
@@ -160,20 +160,20 @@ function loopActor(pid: number): string {
 
 export function liveLoop(db: DatabaseSync, pid: number, nowMs: number): LiveLoop | null {
   const own = loopProcess(pid)
-  const live = loopBeatsOn(db).find(beat => beat.name !== own && beatsLive(beat.ts, nowMs))
+  const live = loopBeatsOn(WINDOW_SESSION_BUS, db).find(beat => beat.name !== own && beatsLive(beat.ts, nowMs))
   return live === undefined ? null : { process: live.name, lastBeat: live.ts }
 }
 
 export function claimLoop(db: DatabaseSync, pid: number, now: Date): string | null {
   const ts = now.toISOString()
   const own = loopProcess(pid)
-  return inTransaction(db, () => {
+  return WINDOW_SESSION_BUS.inTransaction(db, () => {
     const live = liveLoop(db, pid, now.getTime())
     if (live === null) {
       recordProcessHeartbeat(db, ts, own)
       return null
     }
-    appendEvent(db, { ts, type: PROCESS_REFUSED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_REFUSED}:${own}:${ts}`, payload: { process: own, live: live.process, last_beat: live.lastBeat }, legacy: false })
+    WINDOW_SESSION_BUS.appendEvent(db, { ts, type: PROCESS_REFUSED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_REFUSED}:${own}:${ts}`, payload: { process: own, live: live.process, last_beat: live.lastBeat }, legacy: false })
     return `${PREFIX}another ${MIKO_COMMAND} loop is alive as ${live.process} (last heartbeat ${live.lastBeat}, within ${SILENT_MS / 60_000} min): ${PROCESS_REFUSED}, this one starts no session`
   })
 }
@@ -181,7 +181,7 @@ export function claimLoop(db: DatabaseSync, pid: number, now: Date): string | nu
 export function recordLoopEnded(db: DatabaseSync, pid: number, now: Date): void {
   const ts = now.toISOString()
   const own = loopProcess(pid)
-  appendEvent(db, { ts, type: PROCESS_ENDED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_ENDED}:${own}:${ts}`, payload: { process: own }, legacy: false })
+  WINDOW_SESSION_BUS.appendEvent(db, { ts, type: PROCESS_ENDED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_ENDED}:${own}:${ts}`, payload: { process: own }, legacy: false })
 }
 
 export interface LoopInstance {
@@ -193,7 +193,7 @@ export interface LoopInstance {
 export function loopInstance(busPath: string, pid: number, now: () => Date, err: (line: string) => void): LoopInstance {
   const onBus = (what: string, work: (db: DatabaseSync) => void): void => {
     try {
-      const db = openBus(busPath)
+      const db = WINDOW_SESSION_BUS.openBus(busPath)
       try {
         work(db)
       }
@@ -447,7 +447,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   const ended = once(() => {
     clearInterval(beating)
     instance.end()
-    windowEndObserver({ open: openBus, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
+    windowEndObserver({ open: WINDOW_SESSION_BUS.openBus, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
   })
   endOnHangup(ended, code => process.exit(code))
   try {

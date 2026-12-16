@@ -1,15 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { CardBusEvent, CardBusEventsQuery } from '../core/card-reads.js'
+import type { BusEventDraft } from '../core/bus-contract.js'
+import type { ByCard, CardBusEvent, CardBusEventsQuery, CardEventReads } from '../core/card-reads.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { busCardReads } from '../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { cardReadsOf } from '../core/card-reads.js'
-import { appendEvent } from '../core/db.js'
-import { BY_CARD, events, lastPer } from '../core/events-query.js'
 import { CARD_SESSION_ENDED, CARD_STARTED, PR_OPENED, WINDOW_HEARTBEAT } from '../core/events.js'
 import { ofCard as prsOfCard } from '../core/pr-readings.js'
-import { latestTurnOf } from '../core/queue.js'
 import { startedByTheWindow } from './window-prs.js'
 
 export const WINDOW_SESSION_END_ACTOR = 'worker:supervisor:window-session-end'
@@ -18,7 +15,6 @@ export const WINDOW_SESSION_SWEEP_MS = 60_000
 export const SESSION_JOURNAL = '.construct/turns.jsonl'
 const SESSION_END_LINE = 'session-end'
 const ENDED_CARDS = new Set([MERGED_CARD, CLOSED_CARD, DROPPED_CARD])
-const LATEST_TURN = `SELECT ${latestTurnOf('?')} AS id`
 const OPEN_PR = 'open'
 
 interface UnendedStart {
@@ -34,6 +30,18 @@ export interface SessionStartReads {
   byId: (db: DatabaseSync, id: number) => CardBusEvent | null
 }
 
+export interface SessionTurnReads extends SessionStartReads {
+  latestTurnIdOf: (db: DatabaseSync, cardId: number) => number | null
+}
+
+export interface SessionEndBus {
+  busCardReads: (db: DatabaseSync) => CardEventReads
+  events: SessionStartReads['events']
+  BY_CARD: ByCard
+  lastPer: (db: DatabaseSync, key: ByCard, query: CardBusEventsQuery) => CardBusEvent[]
+  appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
+}
+
 interface WindowStart {
   row: CardBusEvent
   session: string
@@ -44,10 +52,10 @@ function windowStartOf(row: CardBusEvent | null): WindowStart | null {
   return row === null || row.type !== CARD_STARTED || row.legacy || session === null || !startedByTheWindow(row) ? null : { row, session: session as string }
 }
 
-function unendedWindowStarts(db: DatabaseSync): UnendedStart[] {
-  const states = cardReadsOf(db, busCardReads(db)).cardsWithAState()
-  const ended = new Map(lastPer(db, BY_CARD, { types: [CARD_SESSION_ENDED] }).map(row => [row.card_id, row.id] as const))
-  return lastPer(db, BY_CARD, { types: [CARD_STARTED], withCard: true }).flatMap((row) => {
+function unendedWindowStarts(bus: SessionEndBus, db: DatabaseSync): UnendedStart[] {
+  const states = cardReadsOf(db, bus.busCardReads(db)).cardsWithAState()
+  const ended = new Map(bus.lastPer(db, bus.BY_CARD, { types: [CARD_SESSION_ENDED] }).map(row => [row.card_id, row.id] as const))
+  return bus.lastPer(db, bus.BY_CARD, { types: [CARD_STARTED], withCard: true }).flatMap((row) => {
     const start = windowStartOf(row)
     const card = row.card_id!
     if (start === null || row.ts === null || ENDED_CARDS.has(states.get(card) ?? '') || (ended.get(card) ?? 0) > row.id)
@@ -62,8 +70,8 @@ interface SessionBeats {
   last: string | null
 }
 
-function beatsOfSession(db: DatabaseSync, session: string): SessionBeats {
-  const beats = events(db, { types: [WINDOW_HEARTBEAT], mentions: session }).filter(beat => beat.data?.session === session)
+function beatsOfSession(bus: SessionEndBus, db: DatabaseSync, session: string): SessionBeats {
+  const beats = bus.events(db, { types: [WINDOW_HEARTBEAT], mentions: session }).filter(beat => beat.data?.session === session)
   const roots = beats.flatMap(beat => beat.data?.root === undefined || beat.data.root === null ? [] : [beat.data.root as string])
   const last = beats.flatMap(beat => beat.ts === null ? [] : [beat.ts]).sort().at(-1) ?? null
   return { roots: [...new Set(roots)], last }
@@ -114,7 +122,7 @@ function endedAfter(moment: string, end: string): boolean {
 export class WindowSessionEnds {
   private lastSweep = Number.NEGATIVE_INFINITY
 
-  constructor(private readonly db: DatabaseSync, private readonly root: string, private readonly now: () => number, private readonly prefix: string = '') {}
+  constructor(private readonly bus: SessionEndBus, private readonly db: DatabaseSync, private readonly root: string, private readonly now: () => number, private readonly prefix: string = '') {}
 
   step(): string[] {
     const nowMs = this.now()
@@ -130,7 +138,7 @@ export class WindowSessionEnds {
   }
 
   private sweep(nowMs: number): string[] {
-    const starts = unendedWindowStarts(this.db)
+    const starts = unendedWindowStarts(this.bus, this.db)
     const journals = new Map<string, Map<string, string>>()
     return starts.flatMap((start) => {
       const end = this.provenEnd(start, journals)
@@ -139,7 +147,7 @@ export class WindowSessionEnds {
   }
 
   private provenEnd(start: UnendedStart, journals: Map<string, Map<string, string>>): string | null {
-    const beats = beatsOfSession(this.db, start.session)
+    const beats = beatsOfSession(this.bus, this.db, start.session)
     const roots = [this.root, ...(start.worktree === null ? [] : [start.worktree]), ...beats.roots]
     const end = [...new Set(roots)].flatMap(root => this.endsIn(root, journals).get(start.session) ?? []).sort().at(-1)
     if (end === undefined || !endedAfter(start.ts, end))
@@ -159,16 +167,16 @@ export class WindowSessionEnds {
 
   private record(start: UnendedStart, end: string, nowMs: number): boolean {
     const detail = `card #${start.card_id} window session ${start.session} recorded its own end at ${end}`
-    return appendEvent(this.db, { ts: new Date(nowMs).toISOString(), type: CARD_SESSION_ENDED, actor: WINDOW_SESSION_END_ACTOR, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: start.session, stopped: false, detail }, legacy: false })
+    return this.bus.appendEvent(this.db, { ts: new Date(nowMs).toISOString(), type: CARD_SESSION_ENDED, actor: WINDOW_SESSION_END_ACTOR, cardId: start.card_id, pr: null, head: null, dedupeKey: `${CARD_SESSION_ENDED}:${start.dedupe_key}`, payload: { session: start.session, stopped: false, detail }, legacy: false })
   }
 }
 
-function latestTurn(reads: SessionStartReads, db: DatabaseSync, cardId: number): CardBusEvent | null {
-  const id = (db.prepare(LATEST_TURN).get(cardId) as { id: number | null }).id
+function latestTurn(reads: SessionTurnReads, db: DatabaseSync, cardId: number): CardBusEvent | null {
+  const id = reads.latestTurnIdOf(db, cardId)
   return id === null ? null : reads.byId(db, Number(id))
 }
 
-export function windowSessionEndGround(reads: SessionStartReads, db: DatabaseSync, cardId: number): { named: string } | null {
+export function windowSessionEndGround(reads: SessionTurnReads, db: DatabaseSync, cardId: number): { named: string } | null {
   const start = windowStartOf(latestTurn(reads, db, cardId))
   if (start === null || !endedAfterTheStart(reads, db, start.row.card_id!, start.row.id, [CARD_SESSION_ENDED]) || prsOfCard(db, start.row.card_id!).some(pr => pr.state === OPEN_PR))
     return null

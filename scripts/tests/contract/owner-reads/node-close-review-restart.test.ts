@@ -17,7 +17,7 @@ import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
 import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
 import { sessionsUnderLiveLeases } from '../../../nodes/review/review-worker.js'
-import { busProjections } from '../../../supervisor/composition.js'
+import { busProjections, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
 import { recordWindowHeartbeat } from '../../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../../window/window-requests.js'
@@ -58,7 +58,7 @@ describe('a silent owner session is judged from the signs past the event of the 
 
   it('the bus gives the stamps of the window signs past an event, and node-restart finds the session the base reading found', () => {
     const db = openBus(':memory:')
-    expect(recordWindowHeartbeat(db, at(-10 * LEASE_MS), 'owner-session')).toBe(true)
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(-10 * LEASE_MS), 'owner-session')).toBe(true)
     observeRoleStop(db, at(0), 'worker:miko:7', { role: 'miko', handoff: HANDOFF, status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', busProjections())
     expect(roleToOwner(db, at(10), ACTOR, THRESHOLDS)).toMatchObject({ role: 'miko' })
@@ -68,7 +68,7 @@ describe('a silent owner session is judged from the signs past the event of the 
 
     requestFromWindow(db, at(1000), 'owner-session', { kind: 'status' })
     for (const beat of [0.5, 1, 1.5].map(lease => at(1000 + lease * LEASE_MS)))
-      expect(recordWindowHeartbeat(db, beat, 'owner-session')).toBe(true)
+      expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, beat, 'owner-session')).toBe(true)
     const stamps = signStampsSince(db, roleEvent, WINDOW_SIGNS)
     expect(stamps.length).toBeGreaterThanOrEqual(4)
     expect(stamps.every(stamp => stamp.id > roleEvent)).toBe(true)
@@ -181,7 +181,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
     reduce(db, 'pending', busProjections())
     expect(roleToOwner(db, at(10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'operator' })
     reduce(db, 'pending', busProjections())
-    expect(recordWindowHeartbeat(db, at(20), 'owner-session')).toBe(true)
+    expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(20), 'owner-session')).toBe(true)
     observeRoleStop(db, at(10 * LEASE_MS), 'worker:miko:1', { role: 'miko', handoff: '/handoff/miko.md', status: 'CONTINUE', reason: 'context', raised: false })
     reduce(db, 'pending', busProjections())
     expect(roleToOwner(db, at(10 * LEASE_MS + 10), 'worker:restart:w', THRESHOLDS)).toMatchObject({ role: 'miko' })

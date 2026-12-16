@@ -26,7 +26,7 @@ import { WindowSessionEnds } from '../window/window-session-end.js'
 import { BUILD_DIR, BUILT_MODULE, builtStart, checkoutBuildOf, flagsInArgs, instancesOf, launchName, PREFIX, printBg, provenOnBus, runBusBg, runningInstance, stampedOtherwise, thisBus } from './bg.js'
 import { BusHealer, CorruptionWatch, RecordedNodes, reduceInProcess } from './bus-heal.js'
 import { BusSnapshot } from './bus-snapshot.js'
-import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, reviewLaunch, SUPERVISOR_BUS } from './composition.js'
+import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from './composition.js'
 import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
 import { DRAIN_LIMIT_MS, DRAIN_WHY, GenerationHandover, recordRestarted, RETIRING_WORKERS } from './generation-handover.js'
 import { HOST_VITALS, ownStart, retiredRowsLines } from './heartbeat.js'
@@ -621,7 +621,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
       supervisor,
       keeper,
       judge: new LivenessJudge(db, () => Date.now(), () => expectedRunning(db, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(db, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
-      windowEnds: new WindowSessionEnds(db, cwd, () => Date.now(), PREFIX),
+      windowEnds: new WindowSessionEnds(WINDOW_SESSION_BUS, db, cwd, () => Date.now(), PREFIX),
       windowSubagents: new WindowSubagentTick(SUPERVISOR_BUS.appendEvent, db, cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd),
       handover: new GenerationHandover(db, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(db, DRAIN_WHY)), handedGeneration(generation)),

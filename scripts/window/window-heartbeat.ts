@@ -1,4 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusEventDraft } from '../core/bus-contract.js'
+import type { WindowSignQuery, WindowSigns } from '../core/window-live.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { WindowMode } from '../ports/session.js'
 import type { SessionMeasure } from '../supervisor/heartbeat.js'
@@ -8,10 +10,7 @@ import type { WindowCrawler } from './window-agents.js'
 import os from 'node:os'
 import process from 'node:process'
 import { beatsLive } from '../core/cadence.js'
-import { appendEvent, openBus, readOnlyBusPortAt } from '../core/db.js'
-import { events, eventsSince, processBeats } from '../core/events-query.js'
 import { SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
-import { WINDOW_ACTOR } from '../core/node.js'
 import { jsonText, lastLoopBeats, newestFirst } from '../core/window-live.js'
 import { isUnread } from '../ports/client/contract.js'
 import { windowModeOf } from '../ports/session.js'
@@ -29,9 +28,27 @@ const SESSION_ID = /^[^:\s]+$/
 const SQLITE_BUSY = 5
 const PRIMARY_RESULT_CODE = 0xFF
 
-function liveWindowBeats(db: DatabaseSync, root: string, ownSession: string): { session: string, ts: string }[] {
+export interface LiveWindowReads {
+  events: (db: DatabaseSync, query: Omit<WindowSignQuery, 'from'>) => ReturnType<WindowSigns['events']>
+}
+
+export interface WindowBeatWrites {
+  appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
+  windowActor: string
+}
+
+export interface WindowBeatBus extends LiveWindowReads, WindowBeatWrites {
+  openBus: (busPath: string) => DatabaseSync
+}
+
+export interface BusActivityReads {
+  portAt: (busPath: string) => <T>(absent: T, read: (db: DatabaseSync) => T) => T
+  eventsSince: (db: DatabaseSync, ts: string) => { events: number, cards: number }
+}
+
+function liveWindowBeats(bus: LiveWindowReads, db: DatabaseSync, root: string, ownSession: string): { session: string, ts: string }[] {
   const latest = new Map<string, string>()
-  for (const beat of events(db, { types: [WINDOW_HEARTBEAT], valid: true, mentions: jsonText(root) })) {
+  for (const beat of bus.events(db, { types: [WINDOW_HEARTBEAT], valid: true, mentions: jsonText(root) })) {
     const session = beat.data?.session
     if (beat.data?.root !== root || session === undefined || session === null || session === ownSession)
       continue
@@ -42,13 +59,13 @@ function liveWindowBeats(db: DatabaseSync, root: string, ownSession: string): { 
   return [...latest].map(([session, ts]) => ({ session, ts })).sort(newestFirst)
 }
 
-export function loopBeatsOn(db: DatabaseSync): { name: string, ts: string }[] {
-  return lastLoopBeats(db, { events, processBeats })
+export function loopBeatsOn(signs: WindowSigns, db: DatabaseSync): { name: string, ts: string }[] {
+  return lastLoopBeats(db, signs)
 }
 
-export function busActivitySince(busPath: string, startedAt: string): BusActivity | null {
-  return readOnlyBusPortAt(busPath)<BusActivity | null>(null, (db) => {
-    const since = eventsSince(db, startedAt)
+export function busActivitySince(bus: BusActivityReads, busPath: string, startedAt: string): BusActivity | null {
+  return bus.portAt(busPath)<BusActivity | null>(null, (db) => {
+    const since = bus.eventsSince(db, startedAt)
     return { cards: since.cards, busEvents: since.events }
   })
 }
@@ -70,10 +87,10 @@ export function windowOf(client: SessionOwner, env: NodeJS.ProcessEnv): WindowSe
   return root === undefined || root === '' ? { session, mode } : { session, mode, root }
 }
 
-export function otherLiveWindows(db: DatabaseSync, window: WindowSession, nowMs: number): { session: string, ts: string }[] {
+export function otherLiveWindows(bus: LiveWindowReads, db: DatabaseSync, window: WindowSession, nowMs: number): { session: string, ts: string }[] {
   if (window.root === undefined)
     return []
-  return liveWindowBeats(db, window.root, window.session).filter(beat => beatsLive(beat.ts, nowMs))
+  return liveWindowBeats(bus, db, window.root, window.session).filter(beat => beatsLive(beat.ts, nowMs))
 }
 
 export function anotherWindowLine(root: string, others: { session: string, ts: string }[]): string {
@@ -105,8 +122,8 @@ export function lookAtWindow(window: WindowSession, env: NodeJS.ProcessEnv = pro
   return { ...(core === null ? {} : { core }), ...windowPresenceOf(home, window.root ?? process.cwd(), window.session) }
 }
 
-export function recordWindowHeartbeat(db: DatabaseSync, ts: string, session: string, fields: WindowBeatFields = {}): boolean {
-  return appendEvent(db, { ts, type: WINDOW_HEARTBEAT, actor: `${WINDOW_ACTOR}${session}`, cardId: null, pr: null, head: null, dedupeKey: `${WINDOW_HEARTBEAT}:${session}:${ts}`, payload: { session, ...fields }, legacy: false })
+export function recordWindowHeartbeat(bus: WindowBeatWrites, db: DatabaseSync, ts: string, session: string, fields: WindowBeatFields = {}): boolean {
+  return bus.appendEvent(db, { ts, type: WINDOW_HEARTBEAT, actor: `${bus.windowActor}${session}`, cardId: null, pr: null, head: null, dedupeKey: `${WINDOW_HEARTBEAT}:${session}:${ts}`, payload: { session, ...fields }, legacy: false })
 }
 
 export type UnreadGauge = 'model' | 'spent'
@@ -168,19 +185,19 @@ function markWindowAgents(window: WindowSession): string | null {
   return agentsMarkOf(window.root ?? process.cwd())
 }
 
-export function windowBeat(bus: string, window: WindowSession | null, now: () => number, measure: SessionMeasure = measureSession, say: (line: string) => void = line => console.error(line), look: WindowLooker = lookAtWindow, marker: AgentsMarker = markWindowAgents): () => void {
+export function windowBeat(bus: WindowBeatBus, busPath: string, window: WindowSession | null, now: () => number, measure: SessionMeasure = measureSession, say: (line: string) => void = line => console.error(line), look: WindowLooker = lookAtWindow, marker: AgentsMarker = markWindowAgents): () => void {
   if (window === null)
     return () => {}
   const named = new Set<string>()
   const tick = scheduledBeat(now, () => marker(window), (at) => {
-    const db = openBus(bus)
+    const db = bus.openBus(busPath)
     try {
-      const others = otherLiveWindows(db, window, at).filter(other => !named.has(other.session))
+      const others = otherLiveWindows(bus, db, window, at).filter(other => !named.has(other.session))
       if (window.root !== undefined && others.length > 0) {
         say(anotherWindowLine(window.root, others))
         others.forEach(other => named.add(other.session))
       }
-      recordWindowHeartbeat(db, new Date(at).toISOString(), window.session, { mode: window.mode, ...(window.root === undefined ? {} : { root: window.root }), ...measure(window.session), ...look(window) })
+      recordWindowHeartbeat(bus, db, new Date(at).toISOString(), window.session, { mode: window.mode, ...(window.root === undefined ? {} : { root: window.root }), ...measure(window.session), ...look(window) })
     }
     finally {
       db.close()

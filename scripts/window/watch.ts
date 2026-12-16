@@ -1,6 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { HoldBus, HoldReads } from '../core/card-hold.js'
-import type { EventRow } from '../core/events-query.js'
 import type { CiReading } from '../ports/ci-reading.js'
 import type { WatchCursor } from './watch-store.js'
 import type { SessionOwner } from './window-heartbeat.js'
@@ -10,16 +9,13 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { PRIORITIES } from '../../src/card/parking.js'
-import { busCardReads } from '../core/bus-readings.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { IN_REVIEW_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
 import { pathsOutsideTheBody } from '../core/card-bodies.js'
 import { cardHoldOn, holdLayersOn } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
-import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, defaultBusPath, lastBoardBeat, openBus } from '../core/db.js'
-import { BY_CARD, BY_PR, EITHER_JOURNAL, events, lastEventId, lastPer, latest } from '../core/events-query.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, GHOST_LINE, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, SESSION_STALLED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../core/events.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
-import { HEARTBEAT_QUEUES } from '../core/lease.js'
 import { machineDir, machineQuiet } from '../core/machine-sessions.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { ofCard as prsOfCard } from '../core/pr-readings.js'
@@ -28,6 +24,7 @@ import { REVIEW_ROUNDS_SPENT } from '../nodes/review/review-executor.js'
 import { ciWord } from '../ports/ci-reading.js'
 import { claudeAdapterWith, USER_SETTINGS } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { CARD_PROCESS, lastProcessBeats, WINDOW_PROCESS } from '../supervisor/heartbeat.js'
 import { ReleaseLoops, textOf } from './release-loop.js'
 import { noWindowRefusal } from './tab.js'
@@ -92,6 +89,7 @@ export function downsOf(lastBeat: string | undefined, now: number): WatchSignal[
 }
 
 export function boardStaleOf(lastBeat: string | undefined, now: number): WatchSignal[] {
+  const { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS } = WINDOW_SESSION_BUS
   const silentMs = lastBeat === undefined ? 0 : now - Date.parse(lastBeat)
   if (lastBeat === undefined || silentMs <= BOARD_STALE_TICKS * BOARD_TIMER_PERIOD_MS)
     return []
@@ -400,7 +398,7 @@ export function wakesTheWindow(state: BusMemory, event: BusEvent): boolean {
 
 function ofHeartbeatQueue(payload: Record<string, unknown>): boolean {
   const queue = textOf(payload, 'queue')
-  return queue !== undefined && (HEARTBEAT_QUEUES as readonly string[]).includes(queue)
+  return queue !== undefined && (WINDOW_SESSION_BUS.HEARTBEAT_QUEUES as readonly string[]).includes(queue)
 }
 
 export function ofSupersededHead(event: BusEvent, deps: Pick<WatchDeps, 'observedHeads'>): boolean {
@@ -578,11 +576,13 @@ function emitLine(line: string): Promise<void> {
   })
 }
 
+type EventRow = ReturnType<typeof WINDOW_SESSION_BUS.events>[number]
+
 const untimed = (row: EventRow): BusEvent => ({ id: row.id, type: row.type, cardId: row.card_id, pr: row.pr, head: row.head, payload: row.payload })
 const eventOfRow = (row: EventRow): BusEvent => ({ ...untimed(row), ts: row.ts })
 
 function readBus<T>(bus: string, read: (db: DatabaseSync) => T): T {
-  const db = openBus(bus)
+  const db = WINDOW_SESSION_BUS.openBus(bus)
   try {
     return read(db)
   }
@@ -592,34 +592,34 @@ function readBus<T>(bus: string, read: (db: DatabaseSync) => T): T {
 }
 
 function lastBusId(bus: string): number {
-  return readBus(bus, lastEventId)
+  return readBus(bus, WINDOW_SESSION_BUS.lastEventId)
 }
 
 function busEventsAfter(bus: string, id: number): BusEvent[] {
   return readBus(bus, (db) => {
-    const ofTypes = (types: readonly string[], after: number): BusEvent[] => events(db, { types, since: after, legacy: EITHER_JOURNAL }).map(eventOfRow)
+    const ofTypes = (types: readonly string[], after: number): BusEvent[] => WINDOW_SESSION_BUS.events(db, { types, since: after, legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL }).map(eventOfRow)
     return ownerAnswersOfWaits(ofTypes([...WAKING_BUS_EVENTS, ...RELEASE_LOOP_TYPES], id), ofTypes, OWNER_ANSWER_TYPES)
   })
 }
 
 function lastPerPrUpTo(bus: string, type: string, id: number): BusEvent[] {
-  return readBus(bus, db => lastPer(db, BY_PR, { types: [type], before: id + 1, legacy: EITHER_JOURNAL }).map(untimed))
+  return readBus(bus, db => WINDOW_SESSION_BUS.lastPer(db, WINDOW_SESSION_BUS.BY_PR, { types: [type], before: id + 1, legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL }).map(untimed))
 }
 
 function windowPrs(bus: string): ReadonlySet<number> {
-  return readBus(bus, db => new Set(windowOpenPrs(latest, db).map(open => open.pr)))
+  return readBus(bus, db => new Set(windowOpenPrs(WINDOW_SESSION_BUS.latest, db).map(open => open.pr)))
 }
 
 function ownRequest(bus: string, actor: string, request: number): boolean {
-  return readBus(bus, db => events(db, { ids: [request], types: [WINDOW_REQUEST], legacy: EITHER_JOURNAL }).some(row => row.actor === actor))
+  return readBus(bus, db => WINDOW_SESSION_BUS.events(db, { ids: [request], types: [WINDOW_REQUEST], legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL }).some(row => row.actor === actor))
 }
 
 function ofTypesUpTo(bus: string, types: readonly string[], id: number): BusEvent[] {
-  return readBus(bus, db => events(db, { types, before: id + 1, legacy: EITHER_JOURNAL }).map(eventOfRow))
+  return readBus(bus, db => WINDOW_SESSION_BUS.events(db, { types, before: id + 1, legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL }).map(eventOfRow))
 }
 
 function observedHeads(bus: string, pr: number, beforeId: number): string[] {
-  const observed = readBus(bus, db => events(db, { types: [PR_OBSERVED], pr, before: beforeId, legacy: EITHER_JOURNAL }))
+  const observed = readBus(bus, db => WINDOW_SESSION_BUS.events(db, { types: [PR_OBSERVED], pr, before: beforeId, legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL }))
   const lastAt = new Map(observed.flatMap(row => row.head === null ? [] : [[row.head, row.id] as const]))
   return [...lastAt].sort((a, b) => a[1] - b[1]).map(([head]) => head)
 }
@@ -628,7 +628,7 @@ function signalsReader(bus: string): (now: number) => WatchSignal[] {
   let read: { at: number, beat: string | undefined, board: string | undefined } | undefined
   return (now) => {
     if (read === undefined || Math.abs(now - read.at) >= DOWNS_READ_MS)
-      read = { at: now, ...readBus(bus, db => ({ beat: lastWorkerBeat(lastProcessBeats(db)), board: lastBoardBeat(db) })) }
+      read = { at: now, ...readBus(bus, db => ({ beat: lastWorkerBeat(lastProcessBeats(db)), board: WINDOW_SESSION_BUS.lastBoardBeat(db) })) }
     return [...downsOf(read.beat, now), ...boardStaleOf(read.board, read.at)]
   }
 }
@@ -640,7 +640,7 @@ function refusedHoldWrite(): never {
 }
 
 export function holdsReadBy(db: DatabaseSync): HoldReads & Pick<HoldBus, 'append' | 'appendTask'> {
-  const reads = busCardReads(db)
+  const reads = WINDOW_SESSION_BUS.busCardReads(db)
   const { events, tasksOfCard, tasksOfQueue } = reads
   return { events, tasksOfCard, tasksOfQueue, closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text), append: refusedHoldWrite, appendTask: refusedHoldWrite }
 }
@@ -653,24 +653,24 @@ function heldWithItsPullRequestClosed(db: DatabaseSync, cardId: number): boolean
 }
 
 function lastActivityOfCardsInFlight(db: DatabaseSync): EventRow[] {
-  const inFlight = cardReadsOf(db, busCardReads(db)).stateEventsOfCardsIn(IN_FLIGHT_CARDS)
-  return inFlight.size === 0 ? [] : lastPer(db, BY_CARD, { since: Math.min(...inFlight.values()) - 1, withCard: true, legacy: EITHER_JOURNAL }).filter(row => inFlight.has(row.card_id!))
+  const inFlight = cardReadsOf(db, WINDOW_SESSION_BUS.busCardReads(db)).stateEventsOfCardsIn(IN_FLIGHT_CARDS)
+  return inFlight.size === 0 ? [] : WINDOW_SESSION_BUS.lastPer(db, WINDOW_SESSION_BUS.BY_CARD, { since: Math.min(...inFlight.values()) - 1, withCard: true, legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL }).filter(row => inFlight.has(row.card_id!))
 }
 
 function stalls(bus: string, now: number): CardActivity[] {
   return readBus(bus, (db) => {
-    const pulse = latest(db, { types: [BUS_PULSE], legacy: EITHER_JOURNAL })
+    const pulse = WINDOW_SESSION_BUS.latest(db, { types: [BUS_PULSE], legacy: WINDOW_SESSION_BUS.EITHER_JOURNAL })
     const cards = lastActivityOfCardsInFlight(db).map(row => ({ cardId: row.card_id!, lastEventId: row.id, lastType: row.type, lastTs: row.ts! }))
     return stalledOf(cards, pulse?.ts ?? undefined, now).filter(card => !heldWithItsPullRequestClosed(db, card.cardId))
   })
 }
 
 function stuckPrs(bus: string): StuckPr[] {
-  return readBus(bus, db => stuckOf(windowOpenPrs(latest, db)))
+  return readBus(bus, db => stuckOf(windowOpenPrs(WINDOW_SESSION_BUS.latest, db)))
 }
 
 function windowHolds(bus: string, card: number): boolean {
-  return readBus(bus, db => startedByTheWindow(latest(db, { card, types: [CARD_STARTED] })) || holdLayersOn(holdsReadBy(db), card).takeover !== null)
+  return readBus(bus, db => startedByTheWindow(WINDOW_SESSION_BUS.latest(db, { card, types: [CARD_STARTED] })) || holdLayersOn(holdsReadBy(db), card).takeover !== null)
 }
 
 export function wakeKey(actor: string, wake: Wake, ts: string): string {
@@ -678,7 +678,7 @@ export function wakeKey(actor: string, wake: Wake, ts: string): string {
 }
 
 function recordWake(bus: string, actor: string, wake: Wake, ts: string): void {
-  readBus(bus, db => appendEvent(db, { ts, type: WINDOW_WOKEN, actor, cardId: wake.card ?? null, pr: null, head: null, dedupeKey: wakeKey(actor, wake, ts), payload: { through: wake.through, lines: wake.lines, quiet: wake.quiet }, legacy: false }))
+  readBus(bus, db => WINDOW_SESSION_BUS.appendEvent(db, { ts, type: WINDOW_WOKEN, actor, cardId: wake.card ?? null, pr: null, head: null, dedupeKey: wakeKey(actor, wake, ts), payload: { through: wake.through, lines: wake.lines, quiet: wake.quiet }, legacy: false }))
 }
 
 export function productionDeps(handoff: string, bus: string, client: SessionOwner): WatchDeps {
@@ -707,13 +707,13 @@ export function productionDeps(handoff: string, bus: string, client: SessionOwne
     woken: wake => recordWake(bus, actor, wake, new Date().toISOString()),
     emit: emitLine,
     beforeCommit: async () => {},
-    beat: windowBeat(bus, windowOf(client, process.env), Date.now),
+    beat: windowBeat(WINDOW_SESSION_BUS, bus, windowOf(client, process.env), Date.now),
   }
 }
 
 function openOnceStore(handoff: string, deps: WatchDeps): OnceStore {
   const legacy = path.join(handoff, LEGACY_CURSOR)
-  const store = OnceStore.open(path.join(handoff, ONCE_STORE), { file: legacy, text: legacyCursor(legacy) }, () => ({ offset: 0, busId: deps.lastBusId() }))
+  const store = OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: legacy, text: legacyCursor(legacy) }, () => ({ offset: 0, busId: deps.lastBusId() }))
   if (store.opened.kind === 'migrated')
     rmSync(legacy, { force: true })
   return store

@@ -9,15 +9,14 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { WINDOW_WHO } from '../../src/card/parking.js'
-import { busCardReads, CARDS, OWNER_WAITS, readCurrent } from '../core/bus-readings.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { RUNNING_CARD } from '../core/card-automaton.js'
 import { cardReadsOf } from '../core/card-reads.js'
-import { defaultBusPath, openBus } from '../core/db.js'
-import { events } from '../core/events-query.js'
 import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { windowTreeHomes } from './exit.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { HANDOFF_VARIABLE, PREFIX } from './loop.js'
@@ -42,8 +41,9 @@ function ownCardsWithoutPr(reads: CardReads): CardOfWho[] {
 }
 
 export function ownCardWithoutPr(db: DatabaseSync): number | null {
-  const reads = cardReadsOf(db, busCardReads(db))
-  const reading = readCurrent(db, [OWNER_WAITS, CARDS], () => ({ waits: reads.openOwnerWaits(), cards: ownCardsWithoutPr(reads) }))
+  const bus = WINDOW_SESSION_BUS
+  const reads = cardReadsOf(db, bus.busCardReads(db))
+  const reading = bus.readCurrent(db, [bus.OWNER_WAITS, bus.CARDS], () => ({ waits: reads.openOwnerWaits(), cards: ownCardsWithoutPr(reads) }))
   if (reading.stale !== null)
     return null
   const waiting = new Set(reading.rows.waits.map(wait => wait.card))
@@ -58,7 +58,7 @@ export function watchIsLive(lastBeat: string | null, now: number): boolean {
 }
 
 export function lastWindowBeat(db: DatabaseSync, session: string): string | null {
-  const beats = events(db, { types: [WINDOW_HEARTBEAT], mentions: session, valid: true, newestFirst: true })
+  const beats = WINDOW_SESSION_BUS.events(db, { types: [WINDOW_HEARTBEAT], mentions: session, valid: true, newestFirst: true })
   return beats.find(beat => beat.data?.session === session)?.ts ?? null
 }
 
@@ -118,7 +118,7 @@ export function runTurnWatch(deps: TurnWatchDeps): number {
 function readBus<T>(bus: string, read: (db: DatabaseSync) => T | null): T | null {
   if (!existsSync(bus))
     return null
-  const db = openBus(bus)
+  const db = WINDOW_SESSION_BUS.openBus(bus)
   try {
     return read(db)
   }

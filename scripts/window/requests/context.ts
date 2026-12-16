@@ -88,6 +88,7 @@ export interface RequestBusReads extends RoundReads, Pick<ShardReads, 'unendedWi
   openOwnerStopOf: (db: DatabaseSync, cardId: number | null) => OpenOwnerStop | undefined
   reviewInputOf: (prBody: string | null, cardBody: string | null) => ReviewedBodies | undefined
   cardTree: (env: NodeJS.ProcessEnv, busPath: string, card: string) => string
+  latestTurnIdOf: (db: DatabaseSync, cardId: number) => number | null
   failuresToStop: number
   windowActor: string
 }

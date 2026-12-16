@@ -17,7 +17,7 @@ import { parkedDependsOf } from '../intake/parking-reads.js'
 import { activeDecisionsShard, OWNERS_OF_A_STOP } from '../policy/shards.js'
 import { execGh, readGhJson } from '../ports/gh.js'
 import { CARD_VARIABLE } from '../ports/session.js'
-import { boardReadsOfTheBus, busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests, RULE_READS, SESSION_BUS } from '../supervisor/composition.js'
+import { boardReadsOfTheBus, busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests, RULE_READS, SESSION_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { MERGE_PAST_THE_BUS, readAtLine, readBoard, waitText } from './board.js'
 import { appended, archiveOfDay, DAY_FILE_LIMIT, dayBytes, dayFileNamedIn, splitDay } from './day-archive.js'
 import { projectRoot, realExitReadings, UNKNOWN } from './eddies-measure.js'
@@ -563,7 +563,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
     decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
     openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
     openWaits: () => busOpenWaits(defaultBusPath()),
-    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), busActivitySince),
+    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), (busPath, startedAt) => busActivitySince(WINDOW_SESSION_BUS, busPath, startedAt)),
     stopReason: stopReasonOf,
     now: () => new Date(),
     home: os.homedir(),

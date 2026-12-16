@@ -24,7 +24,12 @@
     "scripts/window/card-measure.ts",
     "scripts/window/window-subagents.ts",
     "scripts/window/window-requests.ts",
-    "scripts/window/owner-command.ts"
+    "scripts/window/owner-command.ts",
+    "scripts/window/watch.ts",
+    "scripts/window/turn-watch.ts",
+    "scripts/window/loop.ts",
+    "scripts/window/exit.ts",
+    "scripts/window/window.ts"
   ],
   "scripts/window/window-door.ts": [
     "scripts/policy/decisions/add.ts",

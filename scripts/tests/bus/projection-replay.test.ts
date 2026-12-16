@@ -12,7 +12,7 @@ import { FOLDED_ON_APPEND, replayDifferences } from '../../core/report.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
 import { CHAIN_LOG, observeRoleStop, returnEndedRole, returnSilentRole, ROLE_FOLDS, roleToOwner } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
@@ -35,7 +35,7 @@ function liveRoles(): DatabaseSync {
   reduce(db, 'pending', busProjections())
   roleToOwner(db, at(10), ACTOR, THRESHOLDS)
   requestFromWindow(db, at(20), 'owner-session', { kind: 'status' })
-  recordWindowHeartbeat(db, at(30), 'owner-session')
+  recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(30), 'owner-session')
   returnSilentRole(db, at(40 + LEASE_MS), ACTOR)
   stop(db, 50 + LEASE_MS, 'operator', '/handoff/operator.md')
   roleToOwner(db, at(60 + LEASE_MS), ACTOR, THRESHOLDS)

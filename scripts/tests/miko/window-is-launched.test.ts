@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf, withoutCard } from '../../ports/session.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { TAB_WORD as LOOP_TAB_WORD, MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { LOOP_SCRIPT_NAME, mikoHelp, mikoRoute, TAB_WORD } from '../../window/miko.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT, misaddressedPromptRefusal, NO_WINDOW, noWindowRefusal, PROMPT_REFUSED_EXIT, tabWindowOf } from '../../window/tab.js'
@@ -73,9 +74,9 @@ describe('a window is what miko started, not what a hook read', () => {
 
     expect(windowOf(claudeClient, BARE)).toBeNull()
     expect(tabWindowOf(claudeClient, BARE)).toBeNull()
-    windowBeat(bus, windowOf(claudeClient, BARE), Date.now, () => ({}), () => {})()
+    windowBeat(WINDOW_SESSION_BUS, bus, windowOf(claudeClient, BARE), Date.now, () => ({}), () => {})()
     expect(heartbeats(bus)).toBe(0)
-    windowBeat(bus, windowOf(claudeClient, TAB), Date.now, () => ({}), () => {})()
+    windowBeat(WINDOW_SESSION_BUS, bus, windowOf(claudeClient, TAB), Date.now, () => ({}), () => {})()
     expect(heartbeats(bus)).toBe(1)
 
     const write = script('handoff-write', [handoff, draft], dir, BARE)

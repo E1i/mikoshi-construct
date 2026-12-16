@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { openBus } from '../../core/db.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { doneWaitsForTheOwner, ownerMessagesOf, runMikoExit } from '../../window/exit.js'
 import { TAB_MODE } from '../../window/loop.js'
 import { AGENTS_FILE, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn, stoppedTasksOf } from '../../window/window-agents.js'
@@ -102,11 +103,11 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const say = (line: string): void => {
       lines.push(line)
     }
-    windowBeat(bus, first, () => START, () => ({}), say)()
+    windowBeat(WINDOW_SESSION_BUS, bus, first, () => START, () => ({}), say)()
     expect(lines).toEqual([])
-    windowBeat(bus, { session: 'elsewhere', mode: 'loop', root: '/other' }, () => START, () => ({}), say)()
+    windowBeat(WINDOW_SESSION_BUS, bus, { session: 'elsewhere', mode: 'loop', root: '/other' }, () => START, () => ({}), say)()
     expect(lines).toEqual([])
-    const second = windowBeat(bus, { session: 'second', mode: 'loop', root: '/repo' }, () => START + 1, () => ({}), say)
+    const second = windowBeat(WINDOW_SESSION_BUS, bus, { session: 'second', mode: 'loop', root: '/repo' }, () => START + 1, () => ({}), say)
     second()
     expect(lines).toHaveLength(1)
     expect(lines[0]).toContain('/repo')
@@ -116,7 +117,7 @@ describe('the window loop on DONE, a stopped subagent and a second window', () =
     const written = db.prepare(`SELECT json_extract(payload, '$.session') AS session, json_extract(payload, '$.root') AS root FROM events WHERE type = ? ORDER BY id`).all(WINDOW_HEARTBEAT)
     db.close()
     expect(written.map(row => ({ ...row }))).toEqual([{ session: 'first', root: '/repo' }, { session: 'elsewhere', root: '/other' }, { session: 'second', root: '/repo' }])
-    const later = windowBeat(bus, { session: 'third', mode: 'loop', root: '/repo' }, () => START + 60 * WINDOW_BEAT_MS, () => ({}), say)
+    const later = windowBeat(WINDOW_SESSION_BUS, bus, { session: 'third', mode: 'loop', root: '/repo' }, () => START + 60 * WINDOW_BEAT_MS, () => ({}), say)
     later()
     expect(lines).toHaveLength(1)
   })

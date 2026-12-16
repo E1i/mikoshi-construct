@@ -30,7 +30,7 @@ import { CHAIN_LOG } from '../../nodes/restart/role.js'
 import { busReviewPulse } from '../../nodes/review/review-worker.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { windowShardEnded } from '../../policy/shards.js'
-import { boardReadsOfTheBus, busProjections, cardTransitions, pullRequests } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, cardTransitions, pullRequests, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { busSessionPulse, measureCardSession, recordHeartbeat, recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -470,13 +470,13 @@ describe('the factory board', () => {
   it('the projection beside pulse gives the gauges of the latest window heartbeat, and none when it carries no fields', () => {
     const bench = boardBench()
     expect(windowGaugesOn(bench.db)).toBeNull()
-    recordWindowHeartbeat(bench.db, bench.ts(), 'w-1', { context: 50_000, spent: 70_000 })
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bench.db, bench.ts(), 'w-1', { context: 50_000, spent: 70_000 })
     bench.clock.advance(1000)
-    recordWindowHeartbeat(bench.db, bench.ts(), 'w-2', { spent: 90_000 })
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bench.db, bench.ts(), 'w-2', { spent: 90_000 })
     expect(windowGaugesOn(bench.db)).toEqual({ session: 'w-2', ts: bench.ts(), context: null, spent: 90_000, model: null })
     expect(bench.tick().windowGauges).toEqual(windowGaugesOn(bench.db))
     bench.clock.advance(1000)
-    recordWindowHeartbeat(bench.db, bench.ts(), 'w-1')
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bench.db, bench.ts(), 'w-1')
     expect(windowGaugesOn(bench.db)).toBeNull()
   })
 
