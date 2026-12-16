@@ -86,7 +86,7 @@ function newWorld(files: Record<string, string> = {}): World {
   git(repo, ['push', '-q', 'origin', 'main'])
   const bus = path.join(root, 'bus', 'bus.db')
   admit(bus, ADMITTED)
-  journalInBus(bus, [JSON.stringify({ event: 'merge', task: '86', by: 'E1i', commit: 'c0ffee', ts: ADMITTED_TS })])
+  journalInBus(bus, [JSON.stringify({ event: 'merge', task: '86', by: 'E1i', commit: 'c0ffee', ts: ADMITTED_TS })], BUS_CONTRACT)
   return { root, repo, handoff, journal: path.join(handoff, 'ghosts.jsonl'), bus }
 }
 
@@ -202,7 +202,7 @@ describe('task:start reads the admission from the bus and writes the start to it
 
   it('a card with no card.admitted is refused even when the journal history holds an intake line for the same card', () => {
     const world = newWorld()
-    journalInBus(world.bus, [JSON.stringify({ event: 'intake', task: '77', card: card(77), confirmation: 'c-77', corrections: [], ts: ADMITTED_TS })])
+    journalInBus(world.bus, [JSON.stringify({ event: 'intake', task: '77', card: card(77), confirmation: 'c-77', corrections: [], ts: ADMITTED_TS })], BUS_CONTRACT)
     const result = runTaskStart(['feat/a7', '--card', card(77)], depsOf(world))
     expect(result.exitCode).toBe(1)
     expect(result.stderr).toEqual([`[task:start] card #77 has no ${CARD_ADMITTED} in the bus ${world.bus}: it was not admitted; admit it through pnpm intake --admit, or pass --without-intake "<reason>" to record an exception; nothing written`])

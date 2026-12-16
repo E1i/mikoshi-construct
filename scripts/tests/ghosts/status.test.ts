@@ -1,11 +1,14 @@
+import type { GhostJournal } from '../../core/journal.js'
 import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ghostLinesText } from '../../core/bus-history.js'
 import { openBus } from '../../core/db.js'
 import { GHOST_ROW } from '../../core/events.js'
+import { ghostJournalAt } from '../../core/journal.js'
 import { freeRow, ghostRowSessionId, ghostRowState, ghostRowSupervisor, installFailedOutcome, installUnspawnableOutcome, rowTimestamp, sessionOutcome, sessionUnspawnableOutcome, upsertGhostRow, writeGhostRow, writingRow } from '../../ladder/status.js'
-import { ghostJournalOf } from './own-bus.js'
 
 const STATUS = `# Ghosts — window status
 
@@ -20,6 +23,10 @@ Machine-readable.
 |---|---|---|---|
 | release-gate | the next release follows the merge of the whole chain | Eli | 2026-09-27 20:41 |
 `
+
+function ghostJournalOf(busPath: string): GhostJournal {
+  return ghostJournalAt(busPath, BUS_CONTRACT, ghostLinesText)
+}
 
 describe('upsertGhostRow', () => {
   it('inserts a new row at the end of the window table, leaving everything else byte-identical', () => {

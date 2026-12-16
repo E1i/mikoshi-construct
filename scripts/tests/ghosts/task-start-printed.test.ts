@@ -5,9 +5,10 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { TASK_START_FLAGS } from '../../cli/task-start.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ghostLinesText } from '../../core/bus-history.js'
+import { ghostJournalAt } from '../../core/journal.js'
 import { runTaskStart } from '../../ports/task-start.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
-import { ghostJournalOf } from './own-bus.js'
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#41 entry-card [implement/ghosts/M/cheap/owner] · depends — · blocks —'
@@ -20,10 +21,10 @@ function parkingText(card: string, touches: string): string {
 
 function world(bodies?: Record<number, string>): { deps: TaskStartDeps, starts: () => Record<string, unknown>[], read: number[] } {
   const bus = path.join(mkdtempSync(path.join(tmpdir(), 'task-start-')), 'bus.db')
-  admitCards(bus, [CARD])
+  admitCards(bus, [CARD], BUS_CONTRACT)
   const read: number[] = []
   return {
-    starts: () => ghostJournalOf(bus).cardStarts(),
+    starts: () => ghostJournalAt(bus, BUS_CONTRACT, ghostLinesText).cardStarts(),
     read,
     deps: {
       contract: BUS_CONTRACT,

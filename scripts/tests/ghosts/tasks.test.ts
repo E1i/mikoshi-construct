@@ -1,12 +1,15 @@
+import type { GhostJournal } from '../../core/journal.js'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ghostLinesText } from '../../core/bus-history.js'
 import { defaultBusPath, openBus } from '../../core/db.js'
+import { ghostJournalAt } from '../../core/journal.js'
 import { cardStartedLines, parseTasksFile, startedTree } from '../../core/tasks.js'
 import { importJournal } from '../../intake/import.js'
 import { cardSessionOf } from '../../nodes/answer/answer-source.js'
 import { busWithCardStarted } from './card-started-bus.js'
-import { ghostJournalOf } from './own-bus.js'
 
 const CARD = '#160 window-close [implement/ghosts/S/ladder/owner] · depends — · blocks —'
 
@@ -16,6 +19,10 @@ const VALID = JSON.stringify({
   out: '/w/handoff',
   tasks: [{ id: 'g1', brief: '/w/handoff/brief-g1.md', card: CARD }],
 })
+
+function ghostJournalOf(busPath: string): GhostJournal {
+  return ghostJournalAt(busPath, BUS_CONTRACT, ghostLinesText)
+}
 
 describe('parseTasksFile', () => {
   it('reads a valid tasks file', () => {
@@ -133,7 +140,7 @@ describe('startedTree reads card.started from the bus', () => {
   const line = (fields: object): string => `${JSON.stringify({ event: 'path', path: 'ladder', ts: '2026-10-06T08:00:00Z', task: '160', ...fields })}\n`
 
   it('finds the tree of a card that has card.started and no path line', () => {
-    const bus = busWithCardStarted([{ cardId: 160, ts: '2026-10-06T09:00:00Z', payload: { session: 's', worktree: '/w/bus-160', branch: 'feat/bus' } }])
+    const bus = busWithCardStarted([{ cardId: 160, ts: '2026-10-06T09:00:00Z', payload: { session: 's', worktree: '/w/bus-160', branch: 'feat/bus' } }], BUS_CONTRACT)
     try {
       expect(startedTree('', card, ghostJournalOf(bus.file).cardStarts())).toEqual({ worktree: '/w/bus-160', branch: 'feat/bus' })
     }
@@ -143,7 +150,7 @@ describe('startedTree reads card.started from the bus', () => {
   })
 
   it('prefers card.started over a path line of the same card', () => {
-    const bus = busWithCardStarted([{ cardId: 160, ts: '2026-10-06T07:00:00Z', payload: { worktree: '/w/bus-160', branch: 'feat/bus' } }])
+    const bus = busWithCardStarted([{ cardId: 160, ts: '2026-10-06T07:00:00Z', payload: { worktree: '/w/bus-160', branch: 'feat/bus' } }], BUS_CONTRACT)
     try {
       expect(startedTree(line({ worktree: '/w/journal-160', branch: 'feat/journal' }), card, ghostJournalOf(bus.file).cardStarts())).toEqual({ worktree: '/w/bus-160', branch: 'feat/bus' })
     }
@@ -153,7 +160,7 @@ describe('startedTree reads card.started from the bus', () => {
   })
 
   it('a card started by a chain with no card.started still has its tree found by startedTree through the path line, and answer does not fail on no_card_tree', () => {
-    const bus = busWithCardStarted([{ cardId: 161, ts: '2026-10-06T09:00:00Z', payload: { session: 's', worktree: '/w/bus-161', branch: 'feat/other' } }])
+    const bus = busWithCardStarted([{ cardId: 161, ts: '2026-10-06T09:00:00Z', payload: { session: 's', worktree: '/w/bus-161', branch: 'feat/other' } }], BUS_CONTRACT)
     const pathLine = line({ worktree: '/w/journal-160', branch: 'feat/journal', session: 'chain-1', shift: '/shift' })
     const db = openBus(bus.file)
     try {

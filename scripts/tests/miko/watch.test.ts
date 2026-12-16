@@ -8,11 +8,13 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ghostLinesText } from '../../core/bus-history.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { events as busEventsOf, EITHER_JOURNAL } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_CLOSED, CARD_STOPPED, CARD_WAITING, GHOST_LINE, LADDER_APPROVAL, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../../core/events.js'
-import { recordGhostLine } from '../../core/journal.js'
+import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
 import { prClosed } from '../../core/observations.js'
 import { QUEUE_ACTOR } from '../../core/queue.js'
@@ -27,7 +29,6 @@ import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../window/watch-stor
 import { BOARD_STALE, boardStaleOf, BUS_ALIVE_MS, cardOfEvent, deliverOnce, LEGACY_CURSOR, ONCE, parseWatchArgs, parseWokenStalls, productionDeps, selectOnce, skippedLine, STALL_MS, stalledOf, STOP_EVENT, stuckOf, tick, USER_SETTINGS, wakesTheWindow, WATCHING, WATCHING_FROM_CURSOR, watchState, withWoken, withWokenSignals, WOKEN_SIGNALS, WOKEN_STALLS } from '../../window/watch.js'
 import { requestActor } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
-import { ghostJournalOf } from '../ghosts/own-bus.js'
 import { waitFor } from '../wait-for.js'
 
 const RELAUNCH_ACTOR = 'worker:relaunch:'
@@ -49,7 +50,14 @@ async function exitOf(child: ReturnType<typeof spawn>): Promise<void> {
   await exited
 }
 
+beforeEach(() => {
+  const machine = mkdtempSync(path.join(tmpdir(), 'miko-watch-machine-'))
+  roots.push(machine)
+  vi.stubEnv(MACHINE_DIR_VARIABLE, machine)
+})
+
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await Promise.all(children.splice(0).map(exitOf))
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
@@ -179,7 +187,7 @@ function observe(child: ReturnType<typeof spawn>, startLine: string): Watch {
 }
 
 function append(file: string, event: object): string {
-  recordGhostLine(ghostJournalOf(path.join(path.dirname(file), 'bus.db')), 'test', event)
+  recordGhostLine(ghostJournalAt(path.join(path.dirname(file), 'bus.db'), BUS_CONTRACT, ghostLinesText), 'test', event)
   return JSON.stringify(event)
 }
 
