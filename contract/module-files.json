@@ -211,6 +211,7 @@
     "src/card/risk.ts",
     "src/card/task-file.ts",
     "src/card/text-sha.ts",
+    "src/card/visual-only.ts",
     "src/card/witness-fields.ts"
   ],
   "cli": [
@@ -1325,6 +1326,7 @@
     "scripts/tests/nodes/review-sandbox-norm.test.ts",
     "scripts/tests/nodes/review-verdict-follows-the-findings.test.ts",
     "scripts/tests/nodes/review/round-limit-opens-owner-wait.test.ts",
+    "scripts/tests/nodes/review/visual-review-reads-the-shots.test.ts",
     "scripts/tests/nodes/update/update-key-per-action.test.ts",
     "scripts/tests/nodes/widen-from-the-tree-question-path.test.ts",
     "scripts/tests/nodes/widen-from-the-tree.test.ts",
@@ -2273,6 +2275,7 @@
     "tests/card/slice-parent.test.ts",
     "tests/card/task-file.test.ts",
     "tests/card/text-sha.test.ts",
+    "tests/card/visual-only.test.ts",
     "tests/card/witness-fields.test.ts",
     "tests/card/witness-title-escaped.test.ts",
     "tests/changesets-one-line.test.ts",
@@ -2763,6 +2766,7 @@
     "tests/intake-tests-follow-touches.test.ts",
     "tests/intake-touches-forms.test.ts",
     "tests/intake-unfit-witness.test.ts",
+    "tests/intake-visual-only.test.ts",
     "tests/intake-wait-record.test.ts",
     "tests/intake-whole-twins.test.ts",
     "tests/intake-witness-transfer.test.ts",

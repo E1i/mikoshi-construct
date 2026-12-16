@@ -10,12 +10,14 @@ import path from 'node:path'
 import { BUS_CORE, GENERATED_FILES, RATCHET_FILE } from '../../../scripts/core/factory-paths.js'
 import { constructCommand, movingRefRefusal } from '../../../scripts/core/owner-commands.js'
 import { boundaryRowsOf, CHANGESET_COMPANION, createdPaths, entryCovers, entryUnder, FACTORY_CONCEPT_FOLDER, FOLLOWING_TABLE, isTestScope, OWNER_MERGES, parseCreatesEntry, placementGraphOfConcepts, placementGrowth, PREFIX_SUFFIX, scopePath, under, withinTouches } from '../../../scripts/policy/touch-scope.js'
-import { CONTOURS, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
+import { CONTOURS, COVERING_REASON, decisionsOf, KINDS, runsOf } from '../../card/grammar.js'
 import { parseParkingFile } from '../../card/parking.js'
 import { RISK_LEVELS, riskOf, riskReading, touchedOrCreated } from '../../card/risk.js'
 import { touchError } from '../../card/task-file.js'
-import { admittedReachOf as admittedReachWith, FACTORY_TWIN, isChangeWitness } from '../../card/witness-fields.js'
+import { visualLineOf, withVisualLine } from '../../card/visual-only.js'
+import { admittedReachOf as admittedReachWith, FACTORY_TWIN, isChangeWitness, unjudgedCommand } from '../../card/witness-fields.js'
 import { detectEntryPoints, entryPointKindOf, importReach, isProductSource, packageDirOf } from '../../detect/entry-points.js'
+import { declaredVisual } from '../../manifest.js'
 import { globToRegExp } from '../../model/glob.js'
 import { bashSyntaxProblem } from './bash-syntax.js'
 import { commandArguments, commandWord, HOME_REFERENCE, namesATest, pathsNamedBy, TEST_NAME_ARGUMENT } from './command-word.js'
@@ -84,8 +86,6 @@ export function cardRiskOf(cardId: number, card: string | null): RiskLevel | nul
   const reached = touchedOrCreated(parsed.parked.task.touches, createdPaths(parsed.parked.creates))
   return reached.length === 0 ? null : riskReading(reached, false).level
 }
-
-export { COVERING_REASON } from '../../card/grammar.js'
 
 export function admittedReachOf(cardId: number, cardBody: string | null): AdmittedReach {
   return admittedReachWith(cardId, cardBody, runsOf)
@@ -312,7 +312,7 @@ export function nonPathTouchRefusals(cards: readonly DraftCard[], repository: Re
   })
 }
 
-export { FACTORY_TWIN }
+export { COVERING_REASON, FACTORY_TWIN, isChangeWitness, unjudgedCommand }
 export const FACTORY_TWIN_SOURCE = 'scripts/contract/factory/*.ts'
 export const FACTORY_TWIN_REASON = `${FACTORY_TWIN} is a generated twin: its source is ${FACTORY_TWIN_SOURCE}, the session neither reads nor edits it, and the bus rebuilds it with pnpm ${GENERATED_FILES.factory.rebuild.join(' ')} and commits it with the sources that changed it`
 
@@ -490,9 +490,6 @@ function readsTheTree(command: string, reach: WitnessReach): boolean {
 function headIndependentUnclear(commands: readonly string[], witness: string, reach: WitnessReach): UnclearField[] {
   return commands.some(command => readsTheTree(command, reach)) ? [] : [{ field: 'witnesses', reason: `witness "${witness.trim()}" reads nothing the tree under test can change; its result does not depend on the head` }]
 }
-
-export { isChangeWitness }
-export { unjudgedCommand } from '../../card/witness-fields.js'
 
 function baseGreenUnclear(card: DraftCard, commands: readonly string[], witness: string, reach: WitnessReach): UnclearField[] {
   if (card.kind !== IMPLEMENT_KIND || !isChangeWitness(witness) || commands.some(command => namesATest(command) || namedPaths(command, reach).length > 0))
@@ -695,8 +692,10 @@ function checkCard(card: DraftCard, assigned: number, facts: CheckFacts): Checke
   const contour = contourCorrection(card)
   const decided = touchedOrCreated(touched.touches, createdPaths(card.creates))
   const decision = decisionCorrection(card, decided, facts.ownerMerges)
+  const visual = declaredVisual(file => readerOf(facts.repository)?.(file) ?? null)
   return {
     ...card,
+    task: withVisualLine(card.task, visualLineOf(visual, decided, card.witnesses)),
     contour: contour[0]?.now ?? card.contour,
     decision: decision[0]?.now ?? card.decision ?? unstatedDecision(card, decided, facts.ownerMerges),
     ...(runs.length === 0 ? {} : { runs: [...new Set([...(card.runs ?? []), ...runs])] }),

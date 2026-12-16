@@ -58,6 +58,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/backfill-source.ts`,
     'src/card/text-sha.ts',
     'src/card/witness-fields.ts',
+    'src/card/visual-only.ts',
     `${FACTORY_ROOT}/intake/admissions.ts`,
     `${FACTORY_ROOT}/intake/card-archive.ts`,
     `${FACTORY_ROOT}/intake/card-contract.ts`,

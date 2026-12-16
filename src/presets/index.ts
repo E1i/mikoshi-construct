@@ -40,6 +40,13 @@ export interface ServeRecord {
   readyTimeoutMs: number
 }
 
+export interface VisualRecord {
+  name: string
+  styles: string[]
+  markup: string[]
+  logic: string[]
+}
+
 export interface Preset {
   id: PresetId
   label: string
