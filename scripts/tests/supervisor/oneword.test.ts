@@ -15,7 +15,7 @@ import { sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { allowLiveCommand, liveDecisionOf } from '../../policy/live-decision.js'
 import { activeWindowShards, decisionsInForceAt, windowShardEnded } from '../../policy/shards.js'
-import { busProjections, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, reviewLaunch, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busDecisionsAdder, busDecisionsText, ghostProtocolWord, runMode, startCommandOf } from '../../supervisor/start.js'
 import { liveWorkers, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches } from '../../supervisor/workers.js'
@@ -66,7 +66,7 @@ function bench(decisionsUnreadable = false): Bench {
       now: () => NOW,
       uuid: () => 'shard-1',
       record: event => onBus(db => appendEvent(db, event)),
-      activeWindows: now => onBus(db => activeWindowShards(db, now)),
+      activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)),
       addDecision: busDecisionsAdder(busDb, () => NOW),
       decisionsText: busDecisionsText(busDb),
     },
@@ -96,7 +96,7 @@ describe('oneword: the ghost-protocol word is the only owner word', () => {
     const result = ghostProtocol(parts)
 
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
-    expect(onBus(db => activeWindowShards(db, NOW)).map(shard => shard.id)).toEqual(['shard-1'])
+    expect(onBus(db => activeWindowShards(db, RULE_READS, NOW)).map(shard => shard.id)).toEqual(['shard-1'])
     expect(liveWorkers(parts.busDir)).toEqual(expect.arrayContaining(['merge', 'update']))
     expect(liveScripts(parts.busDir)).toEqual(expect.arrayContaining(['bus:merge', 'bus:update']))
     onBus(db => reduce(db, 'pending', busProjections()))
@@ -129,7 +129,7 @@ describe('oneword: the ghost-protocol word is the only owner word', () => {
     const result = runMode(command('--mode', 'window'), parts)
 
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
-    expect(onBus(db => activeWindowShards(db, NOW))).toEqual([])
+    expect(onBus(db => activeWindowShards(db, RULE_READS, NOW))).toEqual([])
     expect(liveAfterReduce()).toEqual([null, null])
   })
 

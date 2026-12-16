@@ -23,7 +23,7 @@ import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { activeWindowShards, DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh.js'
 import { installedPackage, instancesOf, printBg, provenOnBus, psList } from './bg.js'
-import { DECISION_EVENT_READS, SUPERVISOR_BUS } from './composition.js'
+import { DECISION_EVENT_READS, RULE_READS, SUPERVISOR_BUS } from './composition.js'
 import { accountChoiceOf, chooseAccount, factoryBusOf, failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_ACCOUNT, RAISED_WITHIN_S, readOrNull, recallAccount, START_PREFIX, startedMarkOf, systemLaunchctl } from './launchd/install.js'
 import { startBus, SUPERVISOR_LAUNCH } from './supervisor.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
@@ -471,7 +471,7 @@ async function main(): Promise<void> {
       now: () => new Date(),
       uuid: randomUUID,
       record: event => withBus(busDb, db => SUPERVISOR_BUS.appendEvent(db, event)),
-      activeWindows: now => withBus(busDb, db => activeWindowShards(db, now)),
+      activeWindows: now => withBus(busDb, db => activeWindowShards(db, RULE_READS, now)),
       addDecision: busDecisionsAdder(busDb, () => new Date()),
       decisionsText: busDecisionsText(busDb),
     }))

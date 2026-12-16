@@ -16,7 +16,7 @@ import { repeatStopLine } from '../../nodes/review/review-executor.js'
 import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
 import { allFindingsRepeat, isNote, jaccard, REPEAT_JACCARD } from '../../policy/repeat-finding.js'
 import { changesRoundsOf, closedByRounds, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
-import { answerParts, cardReadsOfTheBus, cardStatesOfTheBus, planOfCard } from '../../supervisor/composition.js'
+import { answerParts, cardReadsOfTheBus, cardStatesOfTheBus, planOfCard, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench } from './merge-bench.js'
@@ -107,7 +107,7 @@ describe('a late review round that repeats an earlier one', () => {
     await reviewRound(fixed, sha('c'), [`Still open: ${THE_FINDING}`])
 
     expect(answersOfThePr(fixed)).toBe(0)
-    expect(closedByRounds(fixed.bench.db, fixed.bench.clock.now().toISOString(), 'answer', PR, sha('c'))).toBe(true)
+    expect(closedByRounds(fixed.bench.db, RULE_READS, fixed.bench.clock.now().toISOString(), 'answer', PR, sha('c'))).toBe(true)
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([expect.objectContaining({ state: REPEAT_FINDINGS, pr: PR, rounds: 2 })])
     expect(fixed.notes).toEqual([[PR, repeatStopLine(PR)]])
     expect(fixed.recuts).toEqual([expect.objectContaining({ kind: 'owner_wait', pr: PR })])
@@ -119,7 +119,7 @@ describe('a late review round that repeats an earlier one', () => {
     await reviewRound(fixed, sha('c'), [`Still open: ${THE_FINDING}`, A_NEW_FINDING])
 
     expect(answersOfThePr(fixed)).toBe(1)
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(2)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(2)
     expect(eventsOf(fixed.bench.db, REVIEW_ROUNDS_SPENT)).toEqual([])
     expect(fixed.recuts).toEqual([])
   })
@@ -183,7 +183,7 @@ describe('a late review round that repeats an earlier one', () => {
     await reviewRound(fixed, sha('c'), [`Still open: ${THE_FINDING}`])
 
     expect(fixed.recuts).toEqual([expect.objectContaining({ kind: 'recut', pr: PR + 1 })])
-    expect(changesRoundsOf(fixed.bench.db, PR + 1)).toBe(0)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR + 1)).toBe(0)
   })
 
   it('three rounds of different findings still reach the limit as the limit, not as a repeat', async () => {
@@ -199,14 +199,14 @@ describe('a late review round that repeats an earlier one', () => {
     const fixed = fixture()
     const review = (head: string): { head: string, verdict: string, card_body: null } => ({ head, verdict: 'changes', card_body: null })
     await reviewRound(fixed, sha('b'), [THE_FINDING])
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(1)
-    expect(changesRoundsOf(fixed.bench.db, PR, review(sha('c')))).toBe(2)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(1)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR, review(sha('c')))).toBe(2)
 
     await reviewRound(fixed, sha('c'), [`Still open: ${THE_FINDING}`])
 
-    expect(changesRoundsOf(fixed.bench.db, PR)).toBe(REVIEW_ROUNDS)
-    expect(changesRoundsOf(fixed.bench.db, PR, review(sha('c')))).toBe(REVIEW_ROUNDS)
-    expect(changesRoundsOf(fixed.bench.db, PR + 1)).toBe(0)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR)).toBe(REVIEW_ROUNDS)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR, review(sha('c')))).toBe(REVIEW_ROUNDS)
+    expect(changesRoundsOf(fixed.bench.db, RULE_READS, PR + 1)).toBe(0)
   })
 })
 

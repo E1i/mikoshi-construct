@@ -4,7 +4,7 @@ import type { ByCard, CardBodyLane, CardBusEvent, CardBusEventsQuery, CardBusTas
 import type { ChainState } from '../core/chain.js'
 import type { EventType, PayloadKey, WaitKind, WaitLifter } from '../core/events.js'
 import type { PrRow } from '../core/pr-readings.js'
-import type { WindowShard } from '../policy/shards.js'
+import type { ShardReads, WindowShard } from '../policy/shards.js'
 import type { CardOverheadRow, LedgerRead, OverheadReading } from './card-overhead.js'
 import type { CardGauges, WindowGauges } from './window-heartbeat.js'
 import { isLaneName } from '../../src/card/grammar.js'
@@ -89,6 +89,7 @@ export interface BoardReads extends GoalBusReads {
   db: DatabaseSync
   cards: CardReads<OwnerWaitNeed>
   slices: BoardSlices
+  shardRows: Pick<ShardReads, 'unendedWindowShardRows'>
   eitherJournal: EitherJournal
   events: (query: BoardEventsQuery) => CardBusEvent[]
   latest: (query: BoardEventsQuery) => CardBusEvent | null
@@ -695,7 +696,7 @@ function contractRow(bus: BoardReads, projections: Projections): ContractLink[] 
 }
 
 function activeShard(bus: BoardReads, now: Date): ActiveShard | null {
-  const shard = activeWindowShards(bus.db, now)[0]
+  const shard = activeWindowShards(bus.db, bus.shardRows, now)[0]
   return shard === undefined ? null : { ...shard, leftMinutes: Math.ceil((Date.parse(shard.until) - now.getTime()) / 60_000) }
 }
 

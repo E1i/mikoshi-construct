@@ -9,6 +9,7 @@ import { busCardReads } from '../../../core/bus-readings.js'
 import { TICK_MS } from '../../../core/cadence.js'
 import { cardReadsOf } from '../../../core/card-reads.js'
 import { openBusWait } from '../../../core/db.js'
+import { unspentShardRows } from '../../../core/events-query.js'
 import { CARD_STOPPED, POLICY_DENIED, QUESTION_OWNER } from '../../../core/events.js'
 import { completeTask, cutByRestart, failTask, releaseTask, RESTART_CUT, supersedeLease, waitTask } from '../../../core/lease.js'
 import { DOWNGRADE_WAIT_OPEN, QUEUED, supersededAnswerWithinItsLease } from '../../../core/queue.js'
@@ -97,7 +98,7 @@ export class AnswerOutcomes {
   private windowWidens(lease: Lease, question: string): string[] {
     if (this.namesAnOwnerPath(this.paths.pathsIn(question)))
       return []
-    const shard = unspentShard(this.parts.db, lease.cardId, lease.pr, decisionsInForceAt(this.parts.db, this.parts.clock()))
+    const shard = unspentShard(this.parts.db, { unspentShardRows }, lease.cardId, lease.pr, decisionsInForceAt(this.parts.db, this.parts.clock()))
     return this.paths.wideningAsked(question, admittedScopeOf(this.parts.db, lease.cardId), shard !== null)
   }
 

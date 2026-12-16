@@ -17,7 +17,7 @@ import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { GREEN, RED, UNCHECKED, witnessDenial, witnessRecordOf, witnessSubjectOf } from '../../policy/policy.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { greenWitnesses } from '../../release/evidence.js'
-import { answerParts, busProjections, openComposedBus, witnessParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, openComposedBus, RULE_READS, witnessParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 
 const CARD = 1698
@@ -128,12 +128,12 @@ function verdictsOf(w: World): unknown[] {
 }
 
 function stored(w: World, verdict: unknown, at: string): void {
-  const cardBody = witnessSubjectOf(w.db, CARD)!.cardBody
+  const cardBody = witnessSubjectOf(w.db, RULE_READS, CARD)!.cardBody
   appendEvent(w.db, { ts: at, type: WITNESS_RECORDED, actor: 'worker:witness:older', cardId: CARD, pr: PR, head: w.head, dedupeKey: `${WITNESS_RECORDED}:older:${at}`, payload: { head: w.head, base: w.base, cardBody, verdict, detail: `stored ${String(verdict)}` }, legacy: false })
 }
 
 function readVerdict(w: World): unknown {
-  return witnessRecordOf(w.db, CARD, w.head, w.base, witnessSubjectOf(w.db, CARD)!.cardBody)?.verdict
+  return witnessRecordOf(w.db, RULE_READS, CARD, w.head, w.base, witnessSubjectOf(w.db, RULE_READS, CARD)!.cardBody)?.verdict
 }
 
 function answeredCards(w: World): number[] {
@@ -157,7 +157,7 @@ describe('the witness tells could not check from failed', () => {
   it('could not check does not let the pull request merge', async () => {
     const w = await neverAnswering()
     await witnessRun(w)
-    const denial = witnessDenial(w.db, CARD, w.head, w.base)
+    const denial = witnessDenial(w.db, RULE_READS, CARD, w.head, w.base)
     expect(denial?.detail).toContain('could not check')
     expect(denial?.detail).not.toContain('is red')
   })
@@ -166,7 +166,7 @@ describe('the witness tells could not check from failed', () => {
     const w = await answeringButFailing()
     await witnessRun(w)
     expect(verdictsOf(w)).toEqual([RED])
-    expect(witnessDenial(w.db, CARD, w.head, w.base)?.detail).toContain('is red')
+    expect(witnessDenial(w.db, RULE_READS, CARD, w.head, w.base)?.detail).toContain('is red')
     expect(answeredCards(w)).toContain(CARD)
   })
 

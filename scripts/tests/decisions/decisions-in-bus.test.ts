@@ -13,7 +13,7 @@ import { archiveOf, runDecisionsRead, sessionCardOf } from '../../policy/decisio
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { reservationOf } from '../../policy/policy.js'
 import { decisionsInForceAt, unspentShard } from '../../policy/shards.js'
-import { busProjections, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, recordDecision, RULE_READS } from '../../supervisor/composition.js'
 import { pendingRequests, runRequest } from '../../window/window-requests.js'
 
 const NOW = new Date('2026-11-05T10:00:00Z')
@@ -314,11 +314,11 @@ describe('owner decisions live in the bus', () => {
     reduce(made.db, 'pending', busProjections())
     const inForce = (): ReturnType<typeof decisionsInForceAt> => decisionsInForceAt(made.db, NOW)
     expect(liveDecisionOf(inForce(), 'merge')).toBe(1)
-    expect(unspentShard(made.db, CARD, null, inForce())?.under).toBe(2)
+    expect(unspentShard(made.db, RULE_READS, CARD, null, inForce())?.under).toBe(2)
 
     mergeDone(made, CARD)
     expect(liveDecisionOf(inForce(), 'merge')).toBeNull()
-    expect(unspentShard(made.db, CARD, null, inForce())).toBeNull()
+    expect(unspentShard(made.db, RULE_READS, CARD, null, inForce())).toBeNull()
     expect(inForce().some(decision => reservationOf(OTHER_CARD, decision.text))).toBe(true)
 
     mergeDone(made, OTHER_CARD)

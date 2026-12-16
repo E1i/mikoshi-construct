@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { appendEvent, openBus } from '../../core/db.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { activeDecisionsShard, activeWindowShards, DECISIONS_SCOPE } from '../../policy/shards.js'
+import { RULE_READS } from '../../supervisor/composition.js'
 import { busDecisionsAdder, busDecisionsText, ghostProtocolWord, runMode, startCommandOf } from '../../supervisor/start.js'
 
 const NOW = new Date('2026-11-03T12:00:00.000Z')
@@ -43,7 +44,7 @@ function bench(): { parts: ModeParts, onBus: <T>(read: (db: DatabaseSync) => T) 
       now: () => NOW,
       uuid: () => 'shard-1',
       record: event => onBus(db => appendEvent(db, event)),
-      activeWindows: now => onBus(db => activeWindowShards(db, now)),
+      activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)),
       addDecision: busDecisionsAdder(busDb, () => NOW),
       decisionsText: busDecisionsText(busDb),
     },
@@ -60,8 +61,8 @@ describe('shardscope: the ghost-protocol shard lets the window answer card quest
     const result = runMode(parsed, parts)
 
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
-    expect(onBus(db => activeWindowShards(db, NOW)).map(shard => shard.scope)).toEqual([DECISIONS_SCOPE])
-    expect(onBus(db => activeDecisionsShard(db, NOW))?.id).toBe('shard-1')
+    expect(onBus(db => activeWindowShards(db, RULE_READS, NOW)).map(shard => shard.scope)).toEqual([DECISIONS_SCOPE])
+    expect(onBus(db => activeDecisionsShard(db, RULE_READS, NOW))?.id).toBe('shard-1')
     expect(result.stdout.join('\n')).toContain(`scope ${DECISIONS_SCOPE}`)
   })
 })

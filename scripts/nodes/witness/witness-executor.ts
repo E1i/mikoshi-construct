@@ -347,7 +347,7 @@ export class WitnessExecutor {
   async run(lease: Lease): Promise<WitnessOutcome> {
     try {
       assertHeld(this.parts.db, lease)
-      const subject = witnessSubjectOf(this.parts.db, lease.cardId)
+      const subject = witnessSubjectOf(this.parts.db, { ofCard }, lease.cardId)
       if (subject !== null && lease.pr === null && lease.head !== null && isFullSha(lease.head))
         return await this.onMain(lease, subject, lease.head)
       if (subject === null || lease.pr === null || lease.head === null) {

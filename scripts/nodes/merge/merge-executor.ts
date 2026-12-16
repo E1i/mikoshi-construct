@@ -3,7 +3,8 @@ import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { BusAfterFailure, BusCardTransitions, BusContract, BusEventDraft, BusLease, BusNeedsUpdate, BusQuestionOpen, BusTaskContract, WaitGround, WindowDecisionOf } from '../../core/bus-contract.js'
 import type { HoldBus } from '../../core/card-hold.js'
 import type { CardContractReads, CardFields } from '../../intake/card-contract.js'
-import type { AllowedRule, AuthorityRule, MergeFacts, PatchedFile } from '../../policy/policy.js'
+import type { AllowedRule, AuthorityRule, MergeFacts, PatchedFile, WitnessReads } from '../../policy/policy.js'
+import type { ShardReads } from '../../policy/shards.js'
 import type { CompositionRecord } from '../../policy/touch-scope.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { CommandResult, GitHub, GitHubPut } from '../../ports/github.js'
@@ -77,7 +78,7 @@ export interface HoldingBusCardTransitions extends BusCardTransitions {
 }
 
 export interface ExecutorParts {
-  bus: MergeBus
+  bus: MergeBus & ShardReads & Pick<WitnessReads, 'ofCard'>
   db: DatabaseSync
   cards: HoldingBusCardTransitions
   gitHub: GitHub
@@ -204,7 +205,7 @@ export class MergeExecutor {
       if (foreign !== null)
         return this.denied(lease, { kind: 'technical', reason: NOT_MINE, detail: foreign })
       this.askForAllowLive()
-      for (const expired of expiredWindowShards(this.parts.db, this.parts.clock(), lease.actor))
+      for (const expired of expiredWindowShards(this.parts.db, this.parts.bus, this.parts.clock(), lease.actor))
         this.parts.bus.appendEvent(this.parts.db, expired)
       const checked = this.fresh(lease)
       if (checked.kind === 'denied')
@@ -221,8 +222,8 @@ export class MergeExecutor {
       const outside = checked.mergedCommit === null ? this.outsideTouches(lease, checked.facts.patched) : null
       if (outside !== null)
         return this.denied(lease, outside)
-      const gated = checked.mergedCommit === null && witnessSubjectOf(this.parts.db, lease.cardId) !== null
-      const unwitnessed = gated ? witnessDenial(this.parts.db, lease.cardId, lease.head, checked.base) : null
+      const gated = checked.mergedCommit === null && witnessSubjectOf(this.parts.db, this.parts.bus, lease.cardId) !== null
+      const unwitnessed = gated ? witnessDenial(this.parts.db, this.parts.bus, lease.cardId, lease.head, checked.base) : null
       if (unwitnessed !== null)
         return this.denied(lease, { kind: 'technical', reason: WITNESS_REASON, detail: unwitnessed.detail, ...(unwitnessed.base === null ? {} : { base: unwitnessed.base }) })
       const witnessBase = gated ? checked.base : null
@@ -268,7 +269,7 @@ export class MergeExecutor {
   }
 
   private underTheOwnersWindowShard(): boolean {
-    return activeWindowShards(this.parts.db, this.parts.clock()).some(shard => shard.scope === MERGE_QUEUE)
+    return activeWindowShards(this.parts.db, this.parts.bus, this.parts.clock()).some(shard => shard.scope === MERGE_QUEUE)
   }
 
   private askTheOwnerToMerge(lease: Lease, denial: MergeDenial): void {
@@ -353,8 +354,8 @@ export class MergeExecutor {
       const reportedBase = pull.base?.sha
       const baseSha = isFullSha(reportedBase) ? reportedBase : null
       const decisions = decisionsInForceAt(this.parts.db, this.parts.clock())
-      const runShard = shardActive(this.parts.db, this.parts.run)
-      const shard = runShard ? null : unspentShard(this.parts.db, lease.cardId, lease.pr, decisions)
+      const runShard = shardActive(this.parts.db, this.parts.bus, this.parts.run)
+      const shard = runShard ? null : unspentShard(this.parts.db, this.parts.bus, lease.cardId, lease.pr, decisions)
       const files = changedFiles(meter, lease.pr!)
       return {
         kind: 'ready',
@@ -374,7 +375,7 @@ export class MergeExecutor {
           ownerMergesText: ownerMergesText(meter),
           shardActive: runShard || shard !== null,
           shardUnder: shard?.under ?? null,
-          windowShard: activeWindowShards(this.parts.db, this.parts.clock())[0]?.id ?? null,
+          windowShard: activeWindowShards(this.parts.db, this.parts.bus, this.parts.clock())[0]?.id ?? null,
           decisions,
         },
       }

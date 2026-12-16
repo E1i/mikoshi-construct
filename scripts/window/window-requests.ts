@@ -26,13 +26,13 @@ import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close
 import { EITHER_JOURNAL, heldCardIn, RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
 import { applyLimit, LIMIT_REQUEST, LIMIT_USAGE, limitEventKey, limitGivenOf } from './requests/limit.js'
-import { ANSWER_SOURCE, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './requests/reach.js'
+import { ANSWER_SOURCE, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, observedHeadsOnTheBus as observedHeadsWith, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './requests/reach.js'
 import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, OWNER_ANSWER_USAGE, PLAN_OPS, text, unknownRequestKind } from './requests/request.js'
 
 export { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
 export { ALLOW_MERGE_RECORD, allowMergeRuleInForce } from './requests/allow-merge.js'
 export type { OpenOwnerStop, RequestBusReads, RequestBusWrites, WindowRequestBus } from './requests/context.js'
-export { ANSWER_SOURCE, observedHeadsOnTheBus } from './requests/reach.js'
+export { ANSWER_SOURCE } from './requests/reach.js'
 export { HEAD_WORD, isRequestKind, OWNER_WORD_NEEDED, PLAN_OPS, REQUEST_KINDS, TAKEOVER_AFTER_MINUTES } from './requests/request.js'
 export type { CardTask, Executed, RequestKind, RequestOutcome, RequestTools } from './requests/request.js'
 
@@ -49,6 +49,10 @@ const HELP_FLAGS = ['--help', '-h']
 const ANSWERED_REQUEST = { prefix: `${WINDOW_REQUEST}:`, suffix: ':answered' }
 
 export type OwnerAnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'>
+
+export function observedHeadsOnTheBus(db: DatabaseSync, pr: number): string[] {
+  return observedHeadsWith(db, windowRequestBus(), pr)
+}
 
 export function ownerAnswerReads(db: DatabaseSync): OwnerAnswerReads {
   const bus = windowRequestBus()

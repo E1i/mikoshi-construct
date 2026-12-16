@@ -21,14 +21,14 @@ import process from 'node:process'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { closedWaitIds } from '../../core/card-reads.js'
 import { appendEvent, inTransaction, openBusWait } from '../../core/db.js'
-import { events, latest } from '../../core/events-query.js'
+import { all, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, events, latest, ofPr, reviewsOfPr, unendedWindowShardRows } from '../../core/events-query.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, POLICY_DENIED, REVIEW_DRIP, REVIEW_RECORDED, REVIEW_ROUNDS_SPENT, REVIEW_TREE_ORPHANED, ROUND_EXTENDED } from '../../core/events.js'
 import { REVIEW_ROUNDS, reviewInputOfKey } from '../../core/identifiers.js'
 import { completeTask, failTask, releaseTask, StaleLease, supersedeLease } from '../../core/lease.js'
 import { TREE_LEFT } from '../../core/node.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { allFindingsRepeat } from '../../policy/repeat-finding.js'
-import { BODIES_OWNER_AMENDED_FOR_A_PR, changesRoundsOf, limitRuleOf, ownerAmendedSinceThePreviousReview, REPEAT_FINDINGS, REVIEWS_OF_A_PR } from '../../policy/round-limit-decision.js'
+import { bodiesOwnerAmendedFor, changesRoundsOf, limitRuleOf, ownerAmendedSinceThePreviousReview, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
 import { activeDecisionsShard } from '../../policy/shards.js'
 import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
@@ -45,6 +45,7 @@ export const REVIEW_FAILED = 'review_failed'
 
 export const PRE_SESSION_LIMIT_MS = 5 * 60_000
 export const PLAN_STEP = 'plan'
+const ROUND_READS = { all, ofPr, reviewsOfPr, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, reviewRounds: REVIEW_ROUNDS }
 
 export type ReviewDenial = Denial | { kind: 'technical', reason: typeof REVIEW_CEILING, detail: string }
 
@@ -576,14 +577,13 @@ export class ReviewExecutor {
   private repeatsAnEarlierRound(lease: Lease, review: Review): boolean {
     if (review.verdict !== 'changes' || lease.pr === null)
       return false
-    return allFindingsRepeat(review.findings.filter(finding => finding !== AMEND_KEEPS_CHANGES), earlierRoundsFindings(this.parts.db, lease)) && !this.followsAnOwnerAmend(lease, review)
+    return allFindingsRepeat(review.findings.filter(finding => finding !== AMEND_KEEPS_CHANGES), earlierRoundsFindings(this.parts.db, lease)) && !this.followsAnOwnerAmend(lease, lease.pr, review)
   }
 
-  private followsAnOwnerAmend(lease: Lease, review: Review): boolean {
+  private followsAnOwnerAmend(lease: Lease, pr: number, review: Review): boolean {
     const { db } = this.parts
-    const reviews = db.prepare(REVIEWS_OF_A_PR).all(lease.pr) as unknown as RoundReview[]
-    const amended = new Set((db.prepare(BODIES_OWNER_AMENDED_FOR_A_PR).all(lease.pr) as { body: string }[]).map(row => row.body))
-    return ownerAmendedSinceThePreviousReview([...reviews, this.roundReview(lease, review)], reviews.length, amended)
+    const reviews = reviewsOfPr(db, pr)
+    return ownerAmendedSinceThePreviousReview([...reviews, this.roundReview(lease, review)], reviews.length, bodiesOwnerAmendedFor(db, ROUND_READS, pr))
   }
 
   private roundReview(lease: Lease, review: Review): RoundReview {
@@ -593,8 +593,8 @@ export class ReviewExecutor {
   private roundLimit(lease: Lease, review: Review, repeats: boolean): RoundLimit | null {
     if (lease.pr === null)
       return null
-    const before = changesRoundsOf(this.parts.db, lease.pr)
-    const rounds = changesRoundsOf(this.parts.db, lease.pr, this.roundReview(lease, review))
+    const before = changesRoundsOf(this.parts.db, ROUND_READS, lease.pr)
+    const rounds = changesRoundsOf(this.parts.db, ROUND_READS, lease.pr, this.roundReview(lease, review))
     if (before >= REVIEW_ROUNDS || (rounds < REVIEW_ROUNDS && !repeats))
       return null
     const rule = this.limitRule(lease, review, repeats)
@@ -606,7 +606,7 @@ export class ReviewExecutor {
   private limitRule(lease: Lease, review: Review, repeats: boolean): LimitRule {
     const { db, clock } = this.parts
     const rule = limitRuleOf({
-      decisionsShard: activeDecisionsShard(db, clock()) !== null,
+      decisionsShard: activeDecisionsShard(db, { unendedWindowShardRows }, clock()) !== null,
       findings: review.findings,
       survivingMutations: review.survivingMutations ?? [],
       previous: earlierRoundsFindings(db, lease)[0] ?? [],

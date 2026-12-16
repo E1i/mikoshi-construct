@@ -19,7 +19,7 @@ import { LIVE_FLAG } from '../scripts/core/node.js'
 import { sayToOwnerChannel, USED_WORD } from '../scripts/owner/channel.js'
 import { activeWindowShards } from '../scripts/policy/shards.js'
 import { BUS_FLAG, BUS_RUN_LAUNCH, carriesMarker, installedPackage, launchArgv, runBusBg } from '../scripts/supervisor/bg.js'
-import { reviewLaunch } from '../scripts/supervisor/composition.js'
+import { reviewLaunch, RULE_READS } from '../scripts/supervisor/composition.js'
 import { chooseAccount } from '../scripts/supervisor/launchd/install.js'
 import { AGENT_LOG, agentLabel, factoryBusOf, ghostProtocolWord, HOLD_CHECK_MS, HOLD_FLAG, holdWhileSupervised, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, LAUNCH_AGENTS, MIKO_FLAG, RAISED_WITHIN_S, runMode, runStart, sayCommand, START_BIN, startAndHold, startCommandOf, startedMarkOf, USAGE } from '../scripts/supervisor/start.js'
 import { startUnderAgentEnv, SUPERVISE_FLAG, SUPERVISOR_LAUNCH } from '../scripts/supervisor/supervisor.js'
@@ -568,16 +568,16 @@ describe('the modes of the factory', () => {
         db.close()
       }
     }
-    const parts: ModeParts = { ...bench.parts, record: event => onBus(db => appendEvent(db, event)), activeWindows: now => onBus(db => activeWindowShards(db, now)) }
+    const parts: ModeParts = { ...bench.parts, record: event => onBus(db => appendEvent(db, event)), activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)) }
     sayToOwnerChannel(bench.channel, ghostProtocolWord(8), NOW)
     expect(runMode(modeCommand('--mode', 'ghost-protocol', '--hours', '8'), parts).exitCode).toBe(0)
-    expect(onBus(db => activeWindowShards(db, NOW)).map(shard => shard.id)).toEqual([SHARD_ID])
+    expect(onBus(db => activeWindowShards(db, RULE_READS, NOW)).map(shard => shard.id)).toEqual([SHARD_ID])
 
     const result = runMode(modeCommand('--mode', 'window'), parts)
 
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     expect(onBus(db => db.prepare(`SELECT json_extract(payload, '$.id') AS id FROM events WHERE type = ?`).all(SHARD_REVOKED))).toEqual([{ id: SHARD_ID }])
-    expect(onBus(db => activeWindowShards(db, NOW))).toEqual([])
+    expect(onBus(db => activeWindowShards(db, RULE_READS, NOW))).toEqual([])
     expect(switchedOn(bench.parts.busDir)).toEqual(WINDOW_WORKERS)
     expect(liveWorkers(bench.parts.busDir)).toEqual(WINDOW_WORKERS)
   })

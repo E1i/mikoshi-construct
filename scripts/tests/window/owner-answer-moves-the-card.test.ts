@@ -18,7 +18,7 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { mergeDecidedPastRoundLimit, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { answerParts, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { answerParts, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, RULE_READS } from '../../supervisor/composition.js'
 import { DEAD_END } from '../../supervisor/dead-ends.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { sha } from '../bus/github-fake.js'
@@ -177,7 +177,7 @@ describe('an owner answer that names a node action moves the card in the same cl
 
     expect(outcome.kind, outcome.detail).toBe('done')
     expect(tasksOf(at, 'merge'), outcome.detail).toEqual([expect.objectContaining({ pr: PR, head: HEAD, state: 'queued', task_key: expect.stringMatching(/:decision-[1-9]\d*$/) })])
-    expect(mergeDecidedPastRoundLimit(at.bench.db, at.bench.clock.now().toISOString(), PR, HEAD)).not.toBeNull()
+    expect(mergeDecidedPastRoundLimit(at.bench.db, RULE_READS, at.bench.clock.now().toISOString(), PR, HEAD)).not.toBeNull()
     expect(answersPlanned(at)).toBe(0)
     expect(tasksOf(at, 'answer')).toEqual([])
   })
