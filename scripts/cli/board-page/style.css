@@ -326,6 +326,11 @@ header.panel::before { --_sweep: oklch(from var(--wire) l c h / 0.5); animation:
 .mtree .none { color: var(--off); }
 .mtree .flat { display: flex; gap: 0.5rem; align-items: center; color: var(--dim); }
 .mtree .flat .flatline-stamp { padding: 0 0.45rem; border-width: 3px; font-size: 0.6rem; transform: rotate(-3deg); }
+.queue { padding: var(--space-s) var(--space-m); }
+.queue-tree :is(.q-name, .q-why) { min-inline-size: 0; overflow-wrap: anywhere; }
+.queue-tree .q-why { margin-inline-start: auto; text-align: end; & + .q-why { margin-inline-start: 0; } &[data-running] { color: var(--ok); } &[data-stopped] { color: var(--signal); } }
+.queue-tree .q-row { display: flex; align-items: baseline; gap: 0.45rem; min-inline-size: 0; color: var(--text); &[data-open]:hover { background: none; box-shadow: none; } &[data-open]:is(:hover, :focus-visible) .q-name { color: var(--amber); } }
+.queue-tree .q-mark { flex: none; color: var(--dim); [data-mark="runs"] > & { color: var(--ok); } [data-mark="stopped"] > & { color: var(--signal); } }
 .flatline-stamp { padding: 0.2rem 0.8rem; border: 4px double var(--signal); color: var(--signal); font: 700 1rem var(--font-display); letter-spacing: 0.2em; transform: rotate(-4deg); box-shadow: 0 0 0.75rem oklch(from var(--signal) l c h / 0.45); text-shadow: 0 0 0.4rem oklch(from var(--signal) l c h / 0.6); }
 .flatline-line { color: var(--dim); font-size: 0.65rem; letter-spacing: 0.12em; }
 .svc[data-role="window"][data-mode="hijack"] { --_accent: var(--hijack); }

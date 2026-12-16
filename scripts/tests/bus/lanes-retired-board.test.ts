@@ -1,4 +1,5 @@
 import type { BusCard, BusFacts } from '../../../src/commands/board/bus.js'
+import type { BoardPage, CardDetail } from '../../cli/board-page.js'
 import type { HandoffState } from '../../window/handoff-write.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { screenLines } from '../../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { renderBoard } from '../../cli/board-page.js'
+import { boardData, renderBoard } from '../../cli/board-page.js'
 import { Rejection } from '../../core/stored-event.js'
 import { boardReadsOfTheBus, busProjections, pullRequests } from '../../supervisor/composition.js'
 import { readBoard } from '../../window/board.js'
@@ -40,8 +41,8 @@ function facts(): BusFacts {
   return { at: AT, goal: null, waits: [], pulse: null, slots: [], cards: CARDS, services: [], matrices: [], failure: null, reviewQueue: 0, laneHeads: [{ lane: 'lane-3', card: 2, reason: 'held by an open PR' }] }
 }
 
-function page(): string {
-  return renderBoard({
+function boardPage(): BoardPage {
+  return {
     version: '0.0.0',
     machine: { load: 0, cores: 1 },
     liveness: 'live',
@@ -55,10 +56,16 @@ function page(): string {
     repository: null,
     tickMs: null,
     warnings: [],
-  })
+  }
 }
 
-describe('the board prints no lane', () => {
+function cardDetail(pr: number | null, priority: string | null): CardDetail {
+  return { contract: { priority } as CardDetail['contract'], chain: null, pr, witnessTable: null, runs: null }
+}
+
+const QUEUE_PANEL = /<section class="panel bevel queue"[\s\S]*?<\/section>/
+
+describe('the board prints no lane outside QUEUE', () => {
   it('the text board prints no lane heading and no lane head, and lists whole cards by state, then the order they arrive in', () => {
     const lines = screenLines(facts(), PLAIN_LORE)
     expect(lines.filter(line => LANE_WORD.test(line))).toEqual([])
@@ -66,11 +73,23 @@ describe('the board prints no lane', () => {
     expect(backlog.map(line => line.trim().split(' ')[0])).toEqual(['#1', '#2', '#3', '#4'])
   })
 
-  it('the board page draws no lane row group and names no lane of a card', () => {
-    const html = page()
+  it('the board page names the launch lanes in its QUEUE panel, and draws no lane row group and names no lane of a card anywhere else', () => {
+    const whole = renderBoard(boardPage())
+    const queue = QUEUE_PANEL.exec(whole)![0]
+    expect([...queue.matchAll(/<li data-lane="([^"]+)"/g)].map(match => match[1])).toEqual(['lane-2', 'lane-1', 'lane-3'])
+    expect(queue).toContain('waits held by an open PR')
+    const html = whole.replace(QUEUE_PANEL, '')
     expect(html).not.toContain('class="lane"')
     expect(html).not.toMatch(/lane-\d/)
     expect(html).not.toContain('grouped by lane')
+  })
+
+  it('the QUEUE panel takes the priority, the card of a PR and the dialog of a card from the details the page already read', () => {
+    const queued: BusFacts = { ...facts(), cards: [card(1, 'planned', 'lane-1'), card(2, 'planned', 'lane-1'), card(3, 'review', 'lane-2')], laneHeads: [{ lane: 'lane-1', card: 2, reason: 'overlap with open PR #80 on scripts/core/queue.ts' }] }
+    const html = boardData({ ...boardPage(), facts: queued, details: new Map([[2, cardDetail(null, 'p0')], [3, cardDetail(80, null)]]) }).slots.queue
+    expect(html).toContain('>waits #3 · queue.ts</span>')
+    expect([...html.matchAll(/<b>#(\d)<\/b> card-\d/g)].map(match => match[1])).toEqual(['3', '2', '1'])
+    expect([...html.matchAll(/data-open="([^"]+)" tabindex="0" aria-haspopup="dialog" role="button"/g)].map(match => match[1])).toEqual(['card-3', 'card-2'])
   })
 
   it('the board read from the bus carries no lane block', () => {

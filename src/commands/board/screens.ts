@@ -4,6 +4,7 @@ import type { CardStage, CardStanding } from './live-view.js'
 import { ADMIT_COMMAND, ownerWaitCommand, pnpmCommand, windowCommandOf } from '../../../scripts/core/owner-commands.js'
 import { SHORT_SHA } from './bus.js'
 import { planLine } from './goal.js'
+import { dependsOf } from './lane-chains.js'
 import { CARD_STAGES, flowColumn, heldLine, inLiveView, isLive, isRunning, isUnsettled } from './live-view.js'
 import { queuedLine } from './sessions.js'
 
@@ -38,8 +39,6 @@ export interface Hint {
 export const REGISTER_PLAN_HINT: Hint = { who: 'window', command: pnpmCommand(REQUEST_SCRIPT, 'plan', '--op', 'open', '--plan', '<id>', '--title', '<text>', '--goal', '<text>', '--file', '<absolute plan file>') }
 export const ADMIT_CARD_HINT: Hint = { who: 'window', command: `${ADMIT_COMMAND} <parking>/<N>.md` }
 
-const DEPENDS_PART = /· depends ([^·]*)/
-const CARD_NUMBER = /#(\d+)/g
 const SLICE_MARK = '◧'
 const CARD_NOUN = 'card'
 const TASK_NOUN = 'task'
@@ -120,9 +119,8 @@ export function standingOf(facts: Pick<BusFacts, 'goal'>, held: ReadonlyMap<numb
 }
 
 function openDepends(card: BusCard, cards: readonly BusCard[]): string[] {
-  const named = DEPENDS_PART.exec(card.line ?? '')?.[1] ?? ''
   const open = new Set(cards.filter(each => isUnsettled(each)).map(each => each.id))
-  return [...named.matchAll(CARD_NUMBER)].map(match => Number(match[1])).filter(id => open.has(id)).map(id => `#${id}`)
+  return dependsOf(card).filter(id => open.has(id)).map(id => `#${id}`)
 }
 
 function blockerOf(card: BusCard, facts: StandingFacts, standing: CardStanding, lore: Lore): string {

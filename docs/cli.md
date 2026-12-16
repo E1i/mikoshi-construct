@@ -2054,6 +2054,12 @@ carries only live cards — those not merged, dropped or closed — and the card
 hours. History is not on it: `pnpm board --all` writes `board-history.html` beside `bus.db` on demand,
 every card included, and prints its path.
 
+Its QUEUE panel shows the launch lanes as a tree, each lane with its cards in the order they start: `●` runs,
+`○` waits, `✕` stopped. A waiting card carries its reason: the card and the file it waits for, as the launch node
+recorded them, or the cards it depends on; hover over a reason to read it in full. `next after #<card>` is only
+its place in the lane, for a card with no recorded reason. A lane with a running card is open, the others are
+folded into one line with the reason, and a lane you fold or open yourself stays that way.
+
 ### The live board
 
 `construct board` with no flag serves the live board — the `board.html` beside `bus.db` and its

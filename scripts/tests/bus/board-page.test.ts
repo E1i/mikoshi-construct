@@ -195,6 +195,7 @@ const SLOT_ENDS: Record<string, string> = {
   goal: '</div>\n</header>',
   waits: '</div>\n<section class="panel bevel" id="slot-services"',
   services: '\n</section>',
+  queue: '</div></section>',
   flow: '\n</section>',
   backlog: '</div>\n<div class="scroll"',
   rows: '\n</table>',
