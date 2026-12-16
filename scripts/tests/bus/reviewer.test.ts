@@ -81,7 +81,12 @@ describe('reviewer', () => {
     expect(reviewSession('/repo', '/reviews', 's-1', lease, { ...first, visual }).addDirs).toEqual(['/reviews', shots])
 
     const again = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('b'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
-    expect(again).toContain('Earlier finding, still a finding while it is open: the field is cut')
+    expect(again).toContain(`Read every before and after shot in ${shots}`)
+    expect(again).toContain('Earlier finding: the field is cut')
+    expect(again).toContain('a new finding on code the change neither touches nor affects, which the first pass already read, is not allowed')
+    expect(again).not.toContain('Report no new finding against the code')
+    const unchanged = reviewPrompt(lease, { depth: 'diff', round: 'again', why: 'visual', since: sha('c'), reviewed: sha('a'), findings: ['the field is cut'], visual }, '/tmp/t', '/tmp/v.json')
+    expect(unchanged).toContain('Report no new finding against the code')
 
     expect(reviewPrompt(lease, first, '/tmp/t', '/tmp/v.json')).toContain(WITNESS_RUNS_LINE)
     expect(reviewSession('/repo', '/reviews', 's-1', lease, first).addDirs).toEqual(['/reviews'])

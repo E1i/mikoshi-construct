@@ -164,12 +164,12 @@ function firstReview(lease: ReviewedTask, head: string, sources: DepthSources): 
 
 const HUNK_START = '@@'
 
-const REGULAR_FILE_ONLY = /^(?:(?:new|deleted) file mode (?!100644$)|old mode |new mode )/
+const REGULAR_FILE = /^(?:index \S+|(?:new|deleted) file mode) 100644$/
 
 export function changedLinesOf(patch: string): string[] | null {
   const lines = patch.split('\n')
   const first = lines.findIndex(line => line.startsWith(HUNK_START))
-  if (first === -1 || lines.slice(0, first).some(line => REGULAR_FILE_ONLY.test(line)))
+  if (first === -1 || !lines.slice(0, first).some(line => REGULAR_FILE.test(line)))
     return null
   return lines.slice(first).filter(line => line.startsWith('+') || line.startsWith('-')).map(line => line.slice(1))
 }

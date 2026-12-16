@@ -115,6 +115,35 @@ describe('the readings behind the plan', () => {
     expect(sources.lines(base, head, STYLE)).toEqual(['a {}', 'b {}'])
   })
 
+  it('takes the adapter of an attached repository from the attach record beside its git folder, from any linked tree', () => {
+    const repo = temporary()
+    git(repo, 'init', '-q', '-b', 'main')
+    const base = committed(repo, { [STYLE]: 'a {}\n' })
+    const tree = path.join(temporary(), 'tree')
+    git(repo, 'worktree', 'add', '-q', '--detach', tree, base)
+    const adapterFrom = (cwd: string): unknown => gitVisualSources(cwd, () => true, () => cwd, (at, args) => git(at, ...args)).adapter(base)
+    expect(adapterFrom(tree)).toBeNull()
+    write(repo, '.construct/attach.json', JSON.stringify({ recordVersion: 4, visual: ADAPTER }))
+    expect(adapterFrom(repo)).toEqual(ADAPTER)
+    expect(adapterFrom(tree)).toEqual(ADAPTER)
+  })
+
+  it('reads a retargeted symlink as unreadable, so its diff takes the ordinary review', () => {
+    const repo = temporary()
+    git(repo, 'init', '-q', '-b', 'main')
+    const link = path.join(repo, 'look/link.css')
+    write(repo, STYLE, 'a {}\n')
+    symlinkSync('field.css', link)
+    const base = committed(repo, {})
+    rmSync(link)
+    symlinkSync('../server/pay.ts', link)
+    const head = committed(repo, {})
+    const sources = gitVisualSources(repo, () => true, () => repo, (cwd, args) => git(cwd, ...args))
+    expect(sources.lines(base, head, 'look/link.css')).toBeNull()
+    expect(visualOf(planReview(lease, null, sourcesOf({ lines: (_base, _head, file) => sources.lines(base, head, file) }, ['look/link.css'])))).toBeUndefined()
+    expect(changedLinesOf('diff --git a/x b/x\nindex 1111111..2222222 160000\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-Subproject commit 1\n+Subproject commit 2')).toBeNull()
+  })
+
   it('reads a symlink, a mode change and a binary file as unreadable', () => {
     const repo = temporary()
     git(repo, 'init', '-q', '-b', 'main')

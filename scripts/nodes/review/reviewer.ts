@@ -177,7 +177,7 @@ function visualLines(head: string | null, plan: Extract<ReviewPlan, { depth: 'di
   return [
     `This change is visual-only. Read every before and after shot in ${shots} (the files ending in -before.png and -after.png pair by name) and the diff ${plan.since}..${head}, against the card: judge whether the after shots show what the card asks for and nothing it does not.`,
     'An expression, a condition or a handler in the diff, or a pair of shots that does not show the pages the card changes, is a finding and makes the verdict changes.',
-    ...(plan.round === 'first' ? plan.touchFindings.map(finding => `Report as a finding of this review: ${finding}`) : plan.findings.map(finding => `Earlier finding, still a finding while it is open: ${finding}`)),
+    ...(plan.round === 'first' ? plan.touchFindings.map(finding => `Report as a finding of this review: ${finding}`) : reReviewLines(plan.since, plan.reviewed, head, plan.findings)),
   ]
 }
 

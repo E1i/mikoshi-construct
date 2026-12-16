@@ -3,14 +3,17 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
+import { BUS_DB_VARIABLE } from '../../core/db.js'
 import { geometryGreenOn, gitDepthSources, gitReviewPlanner, NOTHING_WIDENED } from '../../nodes/review/depth-sources.js'
+import { cardTree, WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
 import { BusFakeStore } from './bus-fake.js'
 
 const roots: string[] = []
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true })
 })
@@ -127,6 +130,38 @@ describe('git depth sources', () => {
 
     expect(() => gitReviewPlanner('/nowhere', '/nowhere/morse.jsonl', () => null, run, NOTHING_WIDENED)({ taskKey: 'review:1:2:x', queue: 'review', cardId: 1, pr: 2, head: 'abc', leaseGen: 1, actor: 'worker:review:x' }, null)).toThrow('could not read from remote')
     expect(fetches).toBe(1)
+  })
+
+  it('the planner the review worker builds plans a visual review from the bus, the base and the tree of the card', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'bus-depth-sources-'))
+    roots.push(root)
+    const repo = path.join(root, 'repo')
+    const busPath = path.join(root, 'bus.db')
+    vi.stubEnv(BUS_DB_VARIABLE, busPath)
+    vi.stubEnv(WORKTREE_HOME_VARIABLE, path.join(root, 'trees'))
+    mkdirSync(repo)
+    git(repo, ['init', '--quiet', '-b', 'main'])
+    const main = commit(repo, { 'construct.json': JSON.stringify({ visual: { name: 'sample', styles: ['look/**'] } }), 'look/field.css': 'a {}\n' })
+    git(repo, ['update-ref', 'refs/remotes/origin/main', main])
+    git(repo, ['checkout', '--quiet', '-b', 'feature'])
+    const head = commit(repo, { 'look/field.css': 'b {}\n' })
+    const tree = cardTree(process.env, busPath, '80')
+    git(repo, ['worktree', 'add', '--quiet', '--detach', tree, head])
+    const shots = path.join(tree, '.construct/browser/20261216T000000000Z-1')
+    mkdirSync(shots, { recursive: true })
+    for (const side of ['before', 'after'])
+      writeFileSync(path.join(shots, `1-home-390-${side}.png`), side)
+    const witness = { id: 'W1', run: 'node scripts/construct/geometry-witness.mjs --base a --head b --page /', test: null, head: 'pass', base: 'fail', proves: 'p' }
+    const body = parkingFileText({ card: '#80 look [implement/netwatch/S/cheap/auto] · depends — · blocks —', branch: 'feat/look', touches: ['look/**'], continue: 'stop', who: 'shift', body: `Widen.\n\nwitnesses: ${JSON.stringify([witness])}` })
+    const db = new DatabaseSync(busPath)
+    const store = new BusFakeStore(db, Error)
+    const run = (dir: string, args: string[]): string => args[0] === 'fetch' ? '' : git(dir, args)
+    const planned = () => gitReviewPlanner(repo, path.join(root, 'morse.jsonl'), () => body, run, NOTHING_WIDENED)({ taskKey: `review:80:90:${head}`, queue: 'review', cardId: 80, pr: 90, head, leaseGen: 1, actor: 'worker:review:w' }, null)
+
+    expect(planned()).not.toHaveProperty('visual')
+    store.append({ ts: '2026-12-16T00:00:00Z', type: 'witness.recorded', actor: 'worker:witness:w', cardId: 80, pr: 90, head, dedupeKey: 'witness.recorded:80', payload: { verdict: 'green' }, legacy: false })
+    db.close()
+    expect(planned()).toMatchObject({ depth: 'diff', round: 'first', visual: { adapter: 'sample', shots } })
   })
 
   it('counts a green witness only on this head and only for a card with a geometry witness', () => {
