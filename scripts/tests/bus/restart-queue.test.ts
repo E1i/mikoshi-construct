@@ -1,19 +1,16 @@
 import type { ChainObservation } from '../../core/chain.js'
-import type { Lease } from '../../core/lease.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { RoleStop } from '../../nodes/restart/role.js'
+import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { observeChain } from '../../core/chain.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { expireLeases, LEASE_MS, leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
 import { launchSwitchedOn, restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-worker.js'
 import { CHAIN_LOG, observeRoleStop } from '../../nodes/restart/role.js'
@@ -22,8 +19,11 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchWorker } from '../../supervisor/workers.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
 import { requestFromWindow } from '../../window/window-requests.js'
+import { busOnFakeStore, LEASE_MS, taskKey } from './bus-fake.js'
 import { MAIN_1, MAIN_2 } from './github-fake.js'
 import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { appendEvent, expireLeases, leaseNext, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 afterEach(() => {
   vi.restoreAllMocks()
