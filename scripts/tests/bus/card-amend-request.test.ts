@@ -1,18 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { RequestTools } from '../../window/window-requests.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { riskLines, riskReading } from '../../../src/card/risk.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { appendEvent, BUS_DB_VARIABLE } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_MOVED, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { INTAKE_ACTOR_PREFIX } from '../../intake/admissions.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
-import { busProjections, cardStatesOfTheBus, openComposedBus, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardStatesOfTheBus, composeBus, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-05T09:00:00.000Z')
 const LANE = 'lane-3'
@@ -51,7 +54,7 @@ function world(): World {
   const bus = path.join(root, 'bus.db')
   vi.stubEnv(BUS_DB_VARIABLE, bus)
   vi.stubEnv('HOME', root)
-  return { db: openComposedBus(bus), repo, root }
+  return { db: composeBus(openBus(bus)), repo, root }
 }
 
 function admitted(w: World, id: number, text: string = body(id)): void {

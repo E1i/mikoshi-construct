@@ -1,24 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { TaskStartDeps } from '../../ladder/brief-finish.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { realDeps, TASK_START_FLAGS } from '../../cli/task-start.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { admittedBodyText, busAdmittedBodies, cardBodyText } from '../../core/card-bodies.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busIntakePorts } from '../../intake/intake.js'
 import { runTaskStart } from '../../ports/task-start.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busContract, busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1783
 const LINE = `#${CARD} card-${CARD} [implement/ghosts/S/cheap/owner] · depends — · blocks —`
@@ -59,6 +60,7 @@ function newWorld(): World {
   git(repo, ['push', '-q', 'origin', 'main'])
   const parking = path.join(root, 'parking')
   mkdirSync(parking)
+  mkdirSync(path.join(root, 'bus'))
   const parked = path.join(parking, `${CARD}.md`)
   writeFileSync(parked, bodyOf('Do the thing.'))
   return { root, repo, parked, bus: path.join(root, 'bus', 'bus.db') }
@@ -87,7 +89,7 @@ function admitThenAmend(w: World): void {
 function depsOf(w: World): TaskStartDeps {
   vi.stubEnv(BUS_DB_VARIABLE, w.bus)
   return {
-    contract: BUS_CONTRACT,
+    contract: busContract(),
     flags: TASK_START_FLAGS,
     cwd: w.repo,
     git: (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' }),
@@ -101,7 +103,7 @@ function depsOf(w: World): TaskStartDeps {
 }
 
 function admittedLine(w: World): string {
-  return inBus(w, db => (admittedBodyText(BUS_CONTRACT, db, CARD) ?? '').split('\n')[0]!.slice('card: '.length))
+  return inBus(w, db => (admittedBodyText(busContract(), db, CARD) ?? '').split('\n')[0]!.slice('card: '.length))
 }
 
 function starts(w: World): Record<string, unknown>[] {
@@ -124,13 +126,13 @@ describe('the card body is read from card.* events; the parking file is a projec
     const w = newWorld()
     admitThenAmend(w)
     writeFileSync(w.parked, bodyOf('A parking body nobody admitted.'))
-    const read = busAdmittedBodies(BUS_CONTRACT, w.bus)
+    const read = busAdmittedBodies(busContract(), w.bus)
     expect(read(CARD)).toContain(AMENDED)
     expect(read(CARD)).not.toContain('A parking body nobody admitted.')
     inBus(w, (db) => {
       expect(cardBodyText(db, CARD)).not.toContain(AMENDED)
       reduce(db, 'pending', busProjections())
-      expect(cardBodyText(db, CARD)).toBe(admittedBodyText(BUS_CONTRACT, db, CARD))
+      expect(cardBodyText(db, CARD)).toBe(admittedBodyText(busContract(), db, CARD))
     })
   })
 
@@ -144,7 +146,7 @@ describe('the card body is read from card.* events; the parking file is a projec
       appendEvent(db, { ts: AT.toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:number-text`, payload: { card: LINE, text: 42, textSha: textSha('42') }, legacy: false })
       expect(db.prepare('SELECT COUNT(*) AS n FROM events WHERE type = ? AND card_id = ?').get(CARD_ADMITTED, CARD)).toEqual({ n: 4 })
     })
-    expect(busAdmittedBodies(BUS_CONTRACT, w.bus)(CARD)).toBeNull()
-    expect(busAdmittedBodies(BUS_CONTRACT, path.join(w.root, 'no-bus.db'))(CARD)).toBeNull()
+    expect(busAdmittedBodies(busContract(), w.bus)(CARD)).toBeNull()
+    expect(busAdmittedBodies(busContract(), path.join(w.root, 'no-bus.db'))(CARD)).toBeNull()
   })
 })

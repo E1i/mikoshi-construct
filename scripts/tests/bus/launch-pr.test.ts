@@ -3,20 +3,24 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus, readOnlyBusPortAt } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { killQuietly, psPgid, shellWord, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { sessionEnv } from '../../ports/session.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busPortAt, busProjections } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const ARRIVAL_GUARD_MS = 25_000
 
@@ -117,7 +121,7 @@ function launchWorld(claudeExit: number, report = claudeExit === 0 ? 'result: do
     { launchDir, claude, treePr },
     {
       client: claudeClient,
-      read: cardBodyReaderOf(readOnlyBusPortAt(busPath)),
+      read: cardBodyReaderOf(busPortAt(busPath)),
       cut: () => worktree,
       base: tree => git(tree, ['rev-parse', 'HEAD']).trim(),
       spawnDetached: (run) => {

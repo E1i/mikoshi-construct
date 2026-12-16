@@ -1,18 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardWait, CardWaitsPort } from '../../../src/commands/intake/admit.js'
 import type { RequestTools } from '../../window/window-requests.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { appendEvent, BUS_DB_VARIABLE } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_VERIFIED, PR_OBSERVED, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { launchWaitsOf, layLanes } from '../../nodes/launch/lane-assign.js'
-import { busProjections, cardStatesOfTheBus, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardStatesOfTheBus, composeBus, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-19T09:00:00.000Z')
 const [BOUND, HELD, THIRD, FOURTH] = [2047, 2065, 2090, 2091]
@@ -51,7 +54,7 @@ function world(): World {
   const bus = path.join(root, 'bus.db')
   vi.stubEnv(BUS_DB_VARIABLE, bus)
   vi.stubEnv('HOME', root)
-  return { db: openComposedBus(bus), repo, root }
+  return { db: composeBus(openBus(bus)), repo, root }
 }
 
 function admitWith(w: World, id: number, touches: string, depends: readonly number[], cardWaits: CardWaitsPort, text: string = body(id, touches, depends)): ReturnType<typeof runAdmit> {

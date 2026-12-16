@@ -1,19 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { latestAssignment } from '../../core/bus-readings.js'
 import { QUEUED_CARD } from '../../core/card-automaton.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_ASSIGNED, OWNER_WAIT_OPENED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { cannotLaunch, currentLane, laneOverlapRecorder, layLanes, relayBehindStalls } from '../../nodes/launch/lane-assign.js'
 import { droppedDependencyWaitText, launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busContract, busProjections } from '../../supervisor/composition.js'
 import { routeOf } from '../../supervisor/route-table.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-16T10:00:00.000Z'
 const LANES = 3
@@ -68,7 +69,7 @@ class Board {
   }
 
   reason(id: number): unknown {
-    return latestAssignment(this.db, id)?.reason
+    return busContract().latest(this.db, { types: [LANE_ASSIGNED], card: id })?.data?.reason
   }
 
   everyAfter(id: number): number[] {

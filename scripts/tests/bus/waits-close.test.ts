@@ -1,14 +1,18 @@
-import type { BusEvent } from '../../core/db.js'
+import type { BusEvent } from '../../ports/bus-shapes.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
-import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
+import { OWNER_WAIT_OPENED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract, busProjections } from '../../supervisor/composition.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-10-29T12:00:00.000Z'
 const roots: string[] = []
@@ -33,6 +37,21 @@ function admitted(cardId: number, lane: string, extra: Record<string, unknown> =
 function event(type: string, cardId: number | null, pr: number | null, payload: Record<string, unknown>, actor = 'reducer'): BusEvent {
   sequence += 1
   return { ts: TS, type, actor, cardId, pr, head: null, dedupeKey: `${type}:${sequence}`, payload, legacy: false }
+}
+
+interface AskedWait {
+  need: 'command' | 'decision' | 'merge'
+  text: string
+  card: number
+  command?: string
+  pr?: number
+  request?: number
+}
+
+function openOwnerWait(db: DatabaseSync, ts: string, actor: string, ask: AskedWait): string {
+  const id = `Q${busContract().events(db, { types: [OWNER_WAIT_OPENED] }).length + 1}`
+  appendEvent(db, { ts, type: OWNER_WAIT_OPENED, actor, cardId: ask.card, pr: ask.pr ?? null, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:${id}`, payload: { id, ...ask }, legacy: false })
+  return id
 }
 
 function waits(db: ReturnType<typeof openBus>): unknown[][] {

@@ -1,18 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { admittedCardRow, cardBodyText } from '../../core/card-bodies.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
 import { replayDifferences } from '../../core/report.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardAdmissions, intakeAdmissions } from '../../intake/bus-intake.js'
 import { busIntakePorts } from '../../intake/intake.js'
 import { busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AFTER_THE_CUTOFF = new Date('2026-10-13T09:00:00.000Z')
 const CARD = '#90 body-card [implement/netwatch/S/cheap/auto] · depends — · blocks —'

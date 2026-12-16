@@ -3,14 +3,16 @@ import type { AdmitOptions, AdmitResult } from '../src/commands/intake/admit.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busCardAdmissions, busCardEvents } from '../scripts/intake/bus-intake.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
 import { busProjections } from '../scripts/supervisor/composition.js'
-
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AT = new Date('2026-10-13T09:00:00.000Z')
 

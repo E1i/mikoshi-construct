@@ -1,21 +1,23 @@
 import type { CommandDef } from 'citty'
-import type { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_MOVED, MACHINE_LIMIT_CHANGED } from '../scripts/core/events.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../scripts/core/machine-sessions.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busIntakePorts, runBusIntake, runLimitOn } from '../scripts/intake/intake.js'
 import { busProjections } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
 import { runExport } from '../src/commands/intake/export.js'
 import { INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { runMove } from '../src/commands/intake/move.js'
 import { parkingTree } from '../src/commands/intake/parking-tree.js'
 import { main } from '../src/program.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 
