@@ -83,6 +83,6 @@ export const execute: RequestExecutor = (context, request, payload) => {
   if (leftToTheBus !== null)
     return { done: false, why: leftToTheBus }
   const lift = { on: [need === 'merge' && pr !== null ? 'pr-merged' as const : 'owner-answer' as const] }
-  const id = context.port.askOwner(context.db, context.now(), QUEUE_ACTOR, { need, text: waitText, request, lift, ...(command === null ? {} : { command }), ...(card === null ? {} : { card }), ...(pr === null ? {} : { pr }) })
+  const id = context.port.ownerWaits.openOwnerWait(context.db, context.now(), QUEUE_ACTOR, { need, text: waitText, request, lift, ...(command === null ? {} : { command }), ...(card === null ? {} : { card }), ...(pr === null ? {} : { pr }) })
   return { done: true, why: `opened ${id}` }
 }

@@ -83,7 +83,7 @@ function binds(binding: Binding, wait: Wait): boolean {
 }
 
 function closed(context: RequestContext, request: number, wait: Wait, answer: string, binding: Binding): Executed {
-  const shut = context.port.inTransaction(context.db, () => context.port.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, wait.id, answer, request))
+  const shut = context.port.inTransaction(context.db, () => context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, wait.id, answer, request))
   if (!shut)
     return { done: false, why: `${wait.id} is closed already` }
   if (!binds(binding, wait))

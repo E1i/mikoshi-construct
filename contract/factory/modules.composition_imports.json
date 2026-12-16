@@ -22,7 +22,9 @@
     "scripts/intake/witness-fields-backfill.ts",
     "scripts/window/handoff-check.ts",
     "scripts/window/card-measure.ts",
-    "scripts/window/window-subagents.ts"
+    "scripts/window/window-subagents.ts",
+    "scripts/window/window-requests.ts",
+    "scripts/window/owner-command.ts"
   ],
   "scripts/window/window-door.ts": [
     "scripts/policy/decisions/add.ts",

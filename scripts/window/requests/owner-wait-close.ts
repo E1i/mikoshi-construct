@@ -229,7 +229,7 @@ function widenOnOwnerWord(context: RequestContext, at: Answered, word: { file: s
   if (typeof result === 'string')
     return { done: false, why: `${at.id} stays open: ${result}; owner word ${word.file} ${word.release() ? 'left unused' : unreleasedWord(word.file)}` }
   const closedByTheAmend = at.wait.need === DECISION_NEED
-  const shut = closedByTheAmend || context.port.inTransaction(context.db, () => context.port.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, at.id, at.answer, at.request))
+  const shut = closedByTheAmend || context.port.inTransaction(context.db, () => context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, at.id, at.answer, at.request))
   const closing = closedByTheAmend ? `the amend's admission closes ${at.id}` : shut ? `closed ${at.id}` : `${at.id} was closed already`
   return { done: true, why: `widened the touches of card #${at.cardId} by ${result.paths.join(', ')} with the owner's words on ${word.file}: ${result.amended.why}; ${closing}` }
 }
@@ -256,7 +256,7 @@ const CLOSE_ONLY: Move = { within: () => '', after: NOTHING_AFTER }
 function closedWith(context: RequestContext, request: number, id: string, answer: string, move: Move): { closed: false, refusal: string } | { closed: true, within: string } {
   try {
     return context.port.inTransaction(context.db, () => {
-      if (!context.port.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, id, answer, request))
+      if (!context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, id, answer, request))
         return { closed: false as const, refusal: `${id} is closed already` }
       return { closed: true as const, within: move.within() }
     })
@@ -310,7 +310,7 @@ export const execute: RequestExecutor = (context, request, payload) => {
     return { done: false, why: `${id} answers the card #${wait.card_id} stop ${stop!.id} on ${reserved}, which stays the owner's under any shard` }
   const ts = context.now()
   const closed = shard !== null && wait.state === OPEN_WAIT && context.port.inTransaction(db, () => {
-    if (!context.port.closeOwnerWait(db, ts, QUEUE_ACTOR, id, answer, request))
+    if (!context.port.ownerWaits.closeOwnerWait(db, ts, QUEUE_ACTOR, id, answer, request))
       return false
     context.port.appendEvent(db, { ts, type: SHARD_DECIDED, actor: QUEUE_ACTOR, cardId: wait.card_id, pr: null, head: null, dedupeKey: `${SHARD_DECIDED}:${stop!.id}:${request}`, payload: { shard: shard.id, stop: stop!.id, wait: id, question, answer, ground: `the window's answer to ${id} under shard ${shard.id} (${shard.scope}, by ${shard.by}, until ${shard.until})` }, legacy: false })
     return true

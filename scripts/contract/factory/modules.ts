@@ -317,7 +317,7 @@ export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWith
 const WORKER_FILE = /-worker\.ts$/
 const WORKER_ENTRIES = [...Object.values(FACTORY_WORKERS).filter(file => WORKER_FILE.test(file)), ...Object.values(FACTORY_WORKERS).filter(file => !WORKER_FILE.test(file))]
 
-const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('intake/witness-fields-backfill.ts'), factory('window/handoff-check.ts'), factory('window/card-measure.ts'), factory('window/window-subagents.ts')]
+const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('intake/witness-fields-backfill.ts'), factory('window/handoff-check.ts'), factory('window/card-measure.ts'), factory('window/window-subagents.ts'), factory('window/window-requests.ts'), factory('window/owner-command.ts')]
 const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('window/handoff-write.ts'), factory('owner/inbox.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('policy/decisions/add.ts'), factory('owner/answer.ts')] }

@@ -1100,7 +1100,7 @@ describe('the window takes the bus contract from the composition root', () => {
   })
 
   it('the request port carries the limits and the writes of the bus itself, never a copy of them', () => {
-    expect(windowRequestBus()).toMatchObject({ reviewRounds: REVIEW_ROUNDS, failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_ACTOR, queueTask, askOwner: openOwnerWait, closeOwnerWait })
+    expect(windowRequestBus()).toMatchObject({ reviewRounds: REVIEW_ROUNDS, failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_ACTOR, queueTask, ownerWaits: { openOwnerWait, closeOwnerWait } })
   })
 
   it('a request context composed without the bus port refuses a card read and a task read alike', () => {
@@ -1108,6 +1108,18 @@ describe('the window takes the bus contract from the composition root', () => {
     const bare = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, null)
     expect(() => bare.cards).toThrow(NO_REQUEST_BUS)
     expect(() => bare.liveTask(CARD)).toThrow(NO_REQUEST_BUS)
+  })
+
+  it('the settled flags name a task the legacy journal merged before its history ends, and no later or live line', () => {
+    const made = room()
+    const merged = (task: string, ts: string, legacy: boolean): void => {
+      appendEvent(made.bench.db, { ts, type: 'merge', actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `journal:${task}`, payload: { event: 'merge', task, ts }, legacy })
+    }
+    merged('731', '2026-10-01T00:00:00.000Z', true)
+    merged('732', '2026-11-01T00:00:00.000Z', true)
+    merged('733', '2026-10-01T00:00:00.000Z', false)
+    const context = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, windowRequestBus())
+    expect(context.settledFlags()).toEqual(['--settled', '#731'])
   })
 
   it('an amend on a request runner composed without the contract is refused and says why', () => {

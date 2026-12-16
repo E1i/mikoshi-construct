@@ -82,7 +82,6 @@ export interface RequestBusReads {
   storedByKey: (db: DatabaseSync, dedupeKey: string) => StoredEvent | undefined
   unanswered: (db: DatabaseSync, type: string, answer: { prefix: string, suffix: string }) => CardBusEvent[]
   cardIdsInEvents: (db: DatabaseSync) => number[]
-  legacyHistory: (db: DatabaseSync) => Parameters<typeof settledCards>[0]
   tasksOfCard: (db: DatabaseSync, cardId: number) => RequestTask[]
   taskOf: (db: DatabaseSync, taskKey: string) => RequestTask | null
   cardBodyShaOfCard: (db: DatabaseSync, cardId: number) => string | null
@@ -94,6 +93,11 @@ export interface RequestBusReads {
   windowActor: string
 }
 
+export interface RequestOwnerWaits {
+  openOwnerWait: (db: DatabaseSync, ts: string, actor: string, wait: RequestedWait) => string
+  closeOwnerWait: (db: DatabaseSync, ts: string, actor: string, id: string, answer: string, request: number) => boolean
+}
+
 export interface RequestBusWrites {
   open: (busPath: string) => DatabaseSync
   inTransaction: <T>(db: DatabaseSync, work: () => T) => T
@@ -102,8 +106,7 @@ export interface RequestBusWrites {
   queueTask: (db: DatabaseSync, ts: string, task: RequestedTask) => boolean
   queueTaskWithin: (db: DatabaseSync, ts: string, task: RequestedTask) => boolean
   withdrawLaunchWithin: (db: DatabaseSync, ts: string, task: RequestTask, reason: string) => boolean
-  askOwner: (db: DatabaseSync, ts: string, actor: string, wait: RequestedWait) => string
-  closeOwnerWait: (db: DatabaseSync, ts: string, actor: string, id: string, answer: string, request: number) => boolean
+  ownerWaits: RequestOwnerWaits
   closedPrEvent: (db: DatabaseSync, ts: string, closed: ClosedPr) => BusEventDraft
 }
 
@@ -213,7 +216,8 @@ export class RequestContext {
   }
 
   settledFlags(): string[] {
-    return flagsOf('--settled', [...settledCards(this.port.legacyHistory(this.db), cardStatesOf(this.cards))].map(card => `#${card}`))
+    const history = this.port.events(this.db, { legacy: true }).flatMap(({ data }) => data === null ? [] : [data])
+    return flagsOf('--settled', [...settledCards(history, cardStatesOf(this.cards))].map(card => `#${card}`))
   }
 
   sameWordsBoundTo(words: string, cards: readonly number[]): number | null {
