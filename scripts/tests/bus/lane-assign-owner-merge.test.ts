@@ -1,16 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { latestAssignment } from '../../core/bus-readings.js'
-import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
-import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, PR_OBSERVED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, OWNER_WAIT_OPENED, PR_OBSERVED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { chooseLane, currentLane, layLanes, ownerMergeHolders } from '../../nodes/launch/lane-assign.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busContract, busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-03T10:00:00.000Z'
 const HEAD = 'b'.repeat(40)
@@ -47,8 +48,7 @@ class Bench {
     this.append(CARD_STARTED, id, null, `${CARD_STARTED}:${id}`, {})
     this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, HEAD)
     this.append(CARD_STOPPED, id, null, `${CARD_STOPPED}:${id}`, { reason: 'merge.owner' })
-    openOwnerWait(this.db, TS, 'policy', { need: 'merge', text: `PR #${pr} is an owner-merged kind`, card: id, pr })
-    reduce(this.db, 'pending', busProjections())
+    this.append(OWNER_WAIT_OPENED, id, pr, `${OWNER_WAIT_OPENED}:Q${id}`, { id: `Q${id}`, need: 'merge', text: `PR #${pr} is an owner-merged kind`, card: id, pr })
     return this
   }
 
@@ -70,7 +70,7 @@ describe('a lane held by an owner merge', () => {
     expect([...ownerMergeHolders(bench.db)]).toEqual([1])
     bench.admit(3, 'src/c.ts')
     expect(bench.lane(3)).toBe('lane-2')
-    expect(latestAssignment(bench.db, 3)?.reason).toBe('least-loaded')
+    expect(busContract().latest(bench.db, { types: [LANE_ASSIGNED], card: 3 })?.data?.reason).toBe('least-loaded')
   })
 
   it('least-loaded still takes the lightest lane when every lane waits for an owner merge', () => {

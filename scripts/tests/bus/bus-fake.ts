@@ -520,3 +520,22 @@ export class BusFakeStore {
     }
   }
 }
+
+export type StoreDatabase = new (file: string) => DatabaseSync
+
+export interface BusOnFakeStore {
+  openBus: (file: string) => DatabaseSync
+  appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
+  reduce: (db: DatabaseSync, scope: ReduceScope, projections: FakeStoreProjections) => ReduceCount
+  projectionDump: (db: DatabaseSync) => string
+}
+
+export function busOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): BusOnFakeStore {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  return {
+    openBus: file => storeOf(new Database(file)).db,
+    appendEvent: (db, event) => storeOf(db).append(event),
+    reduce: (db, scope, projections) => storeOf(db).reduce(scope, projections),
+    projectionDump: db => storeOf(db).dump(),
+  }
+}

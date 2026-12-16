@@ -2,15 +2,18 @@ import type { IntakeOptions, IntakeResult } from '../src/commands/intake/index.j
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busCardEvents } from '../scripts/intake/bus-intake.js'
 import { busProjections } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { parseCard } from '../src/card/grammar.js'
 import { witnessDowngrades } from '../src/commands/intake/admit.js'
 import { parseDraft } from '../src/commands/intake/draft.js'
 import { runIntake } from '../src/commands/intake/index.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 

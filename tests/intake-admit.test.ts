@@ -5,13 +5,13 @@ import type { AdmitOptions, AdmitResult, JournalledIntake } from '../src/command
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TASK_START_FLAGS } from '../scripts/cli/task-start.js'
-import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
+import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { cardBodyText } from '../scripts/core/card-bodies.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busCardAdmissions, busCardEvents } from '../scripts/intake/bus-intake.js'
 import { runBusIntake } from '../scripts/intake/intake.js'
 import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/witness-fields-backfill.js'
@@ -19,7 +19,8 @@ import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
 import { cardWitnessesOf } from '../scripts/policy/policy.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
-import { busProjections, recordDecision } from '../scripts/supervisor/composition.js'
+import { busContract, busProjections, recordDecision } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
 import { downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
 import { bodySha, bodyShaWithoutTouches } from '../src/commands/intake/confirm.js'
@@ -30,6 +31,8 @@ import { IMPORTER_REASON, SHARED_REASON } from '../src/commands/intake/settle-to
 import { createMain } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-10-05T09:00:00.000Z')
 const A_MINUTE_LATER = new Date(NOW.getTime() + 60_000)
@@ -151,7 +154,7 @@ function printed(result: AdmitResult): { lines: string[], exit: number } {
 
 function taskStart(w: World, card: string): number {
   const deps: TaskStartDeps = {
-    contract: BUS_CONTRACT,
+    contract: busContract(),
     flags: TASK_START_FLAGS,
     cwd: '/repo',
     git: (_cwd, args) => {

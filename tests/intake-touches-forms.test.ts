@@ -1,14 +1,18 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { BUS_DB_VARIABLE, openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busCardAdmissions, busCardEvents } from '../scripts/intake/bus-intake.js'
 import { runBusIntake } from '../scripts/intake/intake.js'
 import { busProjections } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
 import { amendedText, listFlagOf } from '../src/commands/intake/amend.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = '#80 touches-forms [implement/runner/S/cheap/owner] · depends — · blocks —'
 const TEXT = `card: ${CARD}\nbranch: feat/card-80\ntouches: src/board/run.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nWitnesses:\n- \`pnpm exec vitest run tests/a.test.ts\` exits 0; red on main\n`

@@ -16,7 +16,7 @@ import { reject, Rejection } from '../../core/stored.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { busWorktreeHome } from '../../ports/worktree-home.js'
 import { busProjections } from '../../supervisor/composition.js'
-import { BusFake, BusFakeStore, busWorktreeHomeOf } from './bus-fake.js'
+import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf } from './bus-fake.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const WORKER = 'worker:launch:s1'
@@ -407,6 +407,21 @@ describe('the projection store of the fake holds the tables of the real bus, fol
       expect(storedEvents(fake.db)).toEqual(storedEvents(real.db))
       expect(fake.dump()).toBe(real.dump())
     })
+  })
+
+  it('the bus functions over the store answer as the functions of the real bus', () => {
+    const real = { openBus, appendEvent, reduce, projectionDump }
+    const answersOf = (bus: typeof real): unknown => {
+      const db = bus.openBus(':memory:')
+      try {
+        const appended = [decision(1, []), decision(1, []), decision(2, [DECIDED_CARD])].map(each => bus.appendEvent(db, each))
+        return { appended, reduced: bus.reduce(db, 'pending', busProjections()), again: bus.reduce(db, 'pending', busProjections()), rebuilt: bus.reduce(db, 'rebuild', busProjections()), dump: bus.projectionDump(db), events: storedEvents(db) }
+      }
+      finally {
+        db.close()
+      }
+    }
+    expect(answersOf(busOnFakeStore(DatabaseSync, Rejection))).toEqual(answersOf(real))
   })
 
   it('a fold that fails without a rejection leaves the store unreduced', () => {
