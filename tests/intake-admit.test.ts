@@ -1463,6 +1463,72 @@ describe('admission settles the touches before launch', () => {
     expect(latestText(w, path.join(w.parking, '80.md'))).toContain(`shared with #95: ${SHARED_REASON}`)
   })
 
+  function sharedNote(file: string, cards: string): string {
+    return `corrected: touches — ${file} → ${file} — shared with ${cards}: ${SHARED_REASON}`
+  }
+
+  function parkLive(w: World, id: number, touches: string): void {
+    expect(admit(w, park(w, id, `#${id} live-card [implement/runner/S/cheap/owner] · depends — · blocks —`, touches), { autoConfirm: true }).status).toBe('admitted')
+    w.cards.set(String(id), 'queued')
+  }
+
+  it('an amend replaces the shared notes of the earlier admission instead of adding a second set', () => {
+    const w = world()
+    withImporter(w)
+    parkLive(w, 95, 'src/board/run.ts')
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    const widening = `corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}`
+    const shared = (cards: string): string => [sharedNote('src/board/run.ts', cards), sharedNote('src/board/view.ts', cards)].join('\n')
+    expect(first.endsWith(`Do the thing.\n\n${widening}\n${shared('#95')}\n`)).toBe(true)
+    expect(admit(w, file, { autoConfirm: true, body: first }).status).toBe('alreadyAdmitted')
+
+    parkLive(w, 96, 'src/board/run.ts')
+    const amended = admit(w, file, { autoConfirm: true, body: first })
+    expect(amended.status).toBe('admitted')
+    expect(admittedCardText(amended)).toBe(first.replaceAll('shared with #95:', 'shared with #95, #96:'))
+
+    w.cards.set('95', 'merged')
+    w.cards.set('96', 'merged')
+    const alone = admit(w, file, { autoConfirm: true, body: `${latestText(w, file)}\n${shared('#95')}\n` })
+    expect(admittedCardText(alone)).toBe(first.replace(`${shared('#95')}\n`, ''))
+  })
+
+  it('an amend removes no line that only resembles a shared note', () => {
+    const w = world()
+    const note = sharedNote('src/board/run.ts', '#95')
+    const written = [
+      `A person quotes ${note}`,
+      `${note} and adds a word`,
+      `corrected: touches — src/board/old.ts → src/board/run.ts — shared with #95: ${SHARED_REASON}`,
+      'corrected: touches — src/board/run.ts → src/board/run.ts — shared with #95: a person keeps it',
+    ]
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts', ['Do the thing.', ...written, note, 'The last word.'].join('\n')))
+    expect(dryRunText(result).endsWith(`\n\n${['Do the thing.', ...written, 'The last word.'].join('\n')}\n`)).toBe(true)
+  })
+
+  it('a shared test helper stays in the corrections of the event and out of the body', () => {
+    const w = world()
+    const helper = 'scripts/tests/board/bench.ts'
+    writeFileSync(path.join(w.repo, helper), '')
+    parkLive(w, 95, `src/board/run.ts, ${helper}`)
+    const file = park(w, 80, CLEAN, `src/board/run.ts, ${helper}`)
+    const result = admit(w, file)
+    expect(result.status).toBe('admitted')
+    expect(printed(result).lines.join('\n')).toContain(sharedNote(helper, '#95'))
+    expect(JSON.stringify(admittedPayloads(w).at(-1)?.corrections)).toContain(`${helper} → ${helper} — shared with #95: ${SHARED_REASON}`)
+    const body = latestText(w, file)
+    expect(body).toContain(`${sharedNote('src/board/run.ts', '#95')}\n`)
+    expect(body).not.toContain(`corrected: touches — ${helper}`)
+  })
+
+  it('a correction that moves a touch under a test root stays in the body', () => {
+    const w = world()
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.test.ts'))
+    expect(dryRunText(result)).toContain('corrected: touches — src/board/run.test.ts → scripts/tests/board/run.test.ts — ')
+  })
+
   it('leaves an amend whose touches cross the seam to the window that chose them', () => {
     const w = world()
     const result = settle(w, park(w, 80, CLEAN, SEAM_TOUCHES.join(', ')), { admissions: id => (id === 80 ? recorded(CLEAN)() : null) })

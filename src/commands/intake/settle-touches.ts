@@ -2,7 +2,9 @@ import type { Correction } from './check.js'
 import path from 'node:path'
 import { FACTORY_FOLDERS, GENERATED_FILES } from '../../../scripts/core/factory-paths.js'
 import { entryCovers, PREFIX_SUFFIX } from '../../../scripts/policy/touch-scope.js'
+import { UNCLEAR_PREFIX } from '../../card/grammar.js'
 import { admitCorrectionsNeedPerson } from './confirm.js'
+import { CORRECTED_PREFIX } from './slice.js'
 
 export interface SettleTree {
   exists: (relative: string) => boolean
@@ -47,8 +49,14 @@ const MOVE_TARGET = /\bonto\b[^\n]*?(?:\.(?=\s|$)|\n|$)/g
 const UNSHARED_ROOTS = ['contract/', 'declarations/', '.changeset/']
 const SUBCOMMAND_ROOT = 'src/commands'
 
+const SHARED_NOTE = new RegExp(`^${CORRECTED_PREFIX}touches — (.+) → \\1 — shared with #\\d+(?:, #\\d+)*: ${SHARED_REASON}$`)
+
+function underTestRoot(file: string): boolean {
+  return TEST_ROOTS.some(root => file.startsWith(`${root}/`))
+}
+
 function isTest(file: string): boolean {
-  return TEST_ROOTS.some(root => file.startsWith(`${root}/`)) || TEST_FILE.test(file)
+  return underTestRoot(file) || TEST_FILE.test(file)
 }
 
 function isCode(file: string): boolean {
@@ -150,6 +158,19 @@ export function seamRefusal(cardId: number, settled: SettledTouches): string | n
     return null
   const slices = [...settled.slices].map(([area, files], index) => `(${index + 1}) ${area}: ${files.join(', ')}`)
   return `#${cardId} crosses the seam: its touches reach ${settled.slices.size} code areas, more than ${SEAM_AREAS} one session holds; cut it at the seam into one card per area, each with its own tests and changeset: ${slices.join('; ')}. Nothing was admitted.`
+}
+
+export function withoutSharedNotes(text: string): string {
+  return text.split('\n').filter(line => !SHARED_NOTE.test(line)).join('\n')
+}
+
+export function bodyCorrections(corrections: readonly Correction[]): Correction[] {
+  return corrections.filter(({ now, reason }) => !(reason.endsWith(SHARED_REASON) && underTestRoot(now)))
+}
+
+export function noteBlock(body: readonly string[], notes: readonly string[]): string[] {
+  const continuesNotes = [UNCLEAR_PREFIX, CORRECTED_PREFIX].some(prefix => body.at(-1)?.startsWith(prefix))
+  return notes.length === 0 || continuesNotes ? [...notes] : ['', ...notes]
 }
 
 export function withoutNotes<Card extends { corrections: Correction[] }>(card: Card): Card {
