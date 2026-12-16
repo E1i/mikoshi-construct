@@ -19,7 +19,7 @@ import type { Projections } from '../core/reducer.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
 import type { BusPort, CardBodyReader } from '../intake/parking-reads.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
-import type { MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
+import type { MergeBusReads, MergeParts, MergeRules } from '../nodes/merge/merge-candidates.js'
 import type { DriftWatch } from '../nodes/merge/weights-drift.js'
 import type { RoleToOwner } from '../nodes/restart/role.js'
 import type { UpdateSourceParts } from '../nodes/update/update-candidates.js'
@@ -76,7 +76,7 @@ import { ghInRepositoryOf } from '../core/places.js'
 import { plans } from '../core/plan-readings.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
-import { appendedAndReduced, cardBodyShaOfCard, COMPLETED, FAILURES_TO_STOP, identityOfRow, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, queueTask, queueTaskWithin, replacingAdmission, STALE_ADMISSION, STOPPED, TASK_FOLDS, taskRow, TASKS_PROJECTION, unmergedDependenciesOf, withdrawTaskWithin } from '../core/queue.js'
+import { appendedAndReduced, cardBodyShaOfCard, COMPLETED, decidedPastRoundLimit, FAILURES_TO_STOP, holdsTheTurn, identityOfRow, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, mergeCandidateRows, mergeCandidateRowsWithoutPass, noTurnHeldBeside, openCandidates, QUESTION_OPEN, queueTask, queueTaskWithin, recordedOrder, replacingAdmission, STALE_ADMISSION, STOPPED, TASK_FOLDS, taskRow, TASKS_PROJECTION, unmergedDependenciesOf, WITHDRAWN, withdrawTaskWithin } from '../core/queue.js'
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
@@ -134,6 +134,7 @@ export const SUPERVISOR_BUS = { openBus, defaultBusPath, appendEvent, events, la
 export type SupervisorBus = typeof SUPERVISOR_BUS
 export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: DatabaseSync) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
 export const LAUNCH_BUS = { ...BUS_CONTRACT, BY_CARD, EITHER_JOURNAL, LEASED, COMPLETED, STOPPED, STALE_ADMISSION, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MACHINE_OVERLOADED, StaleLease, ChildLog, Node, runNode, understands: UNDERSTOOD_NOW, lastPer, slicesOf: (db: DatabaseSync) => new BusRead(db), cardReads: busCardReads, tasksOfQueue: tasks.ofQueue, allTasks: tasks.all, currentLane, latestAssignment, generationOfKey, replacingAdmission, appendTask: appendedAndFolded, appendedAndReduced, instanceOf, recordChildStarted, recordChildEnded, ownerWait: openOwnerWait, machineOverloadedLine, timeoutUnderLoadOutside, cardTree } as const
+export const MERGE_BUS = { Node, runNode, understands: UNDERSTOOD_NOW, appendEvent, defaultBusPath } as const
 
 export const REVIEW_PREFIX = '[bus:review:bg] '
 export const REVIEW_SCRIPT = 'bus:review'
@@ -498,9 +499,10 @@ export function openComposedBus(file: string = defaultBusPath()): DatabaseSync {
   return composeBus(openBus(file))
 }
 
-export function candidateRules(): MergeRules {
-  return {
-    fastLane: fastLaneOnTheBus(latest),
+const mergeReadsUnder = (rules: CandidateRules): MergeBusReads => ({ eitherJournal: EITHER_JOURNAL, withdrawn: WITHDRAWN, questionOpen: QUESTION_OPEN, cardReads: busCardReads, byId, events, tasksOfQueue: tasks.ofQueue, recordedOrder, holdsTheTurn, noTurnHeldBeside, rowsWithAPass: mergeCandidateRows, rowsWithoutAPass: mergeCandidateRowsWithoutPass, decidedPastRoundLimit: (db, ts) => decidedPastRoundLimit(db, ts, rules), openMerges: (db, ts, rows) => openCandidates(db, ts, 'merge', rows, rules) })
+
+export function candidateRules(): CandidateRules & MergeRules {
+  const rules: CandidateRules = {
     prs: prs.all,
     mayRequeue: mayRequeue(),
     decisionsAt,
@@ -509,6 +511,7 @@ export function candidateRules(): MergeRules {
     reviewedUnderTheCardDecision: (db, ts) => reviewedUnderTheCardDecision(cardDecisionReads(db, decisionsAt(db, ts), CARD_DECISION_SOURCES)),
     mergedCards: prs.mergedCards,
   }
+  return { ...rules, fastLane: fastLaneOnTheBus(latest), bus: mergeReadsUnder(rules) }
 }
 
 export function reviewCandidatesOfTheBus(db: DatabaseSync, ts: string): QueuedTask[] {
