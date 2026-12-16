@@ -2,10 +2,11 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
-import { journalText, recordGhostLine, taskLine } from '../../core/journal.js'
+import { ghostJournalAt, journalText, recordGhostLine, taskLine } from '../../core/journal.js'
 import { approvalOf, journalEvents, revocationOf, revokeEvent } from '../../ladder/approval.js'
-import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
+import { ownBusFilePerTest } from './own-bus.js'
 
 const BASE_ENTRY = {
   task: 'g1',
@@ -33,8 +34,8 @@ const BASE_ENTRY = {
   actual: { tokens: 100, minutes: 10 / 60 },
 }
 
-const busOf = ownBusPerTest()
-const journalOf = () => ghostJournalOf(busOf())
+const busOf = ownBusFilePerTest(BUS_CONTRACT)
+const journalOf = () => ghostJournalAt(busOf(), BUS_CONTRACT, ghostLinesText)
 
 describe('taskLine', () => {
   it('builds the task line with the documented keys', () => {

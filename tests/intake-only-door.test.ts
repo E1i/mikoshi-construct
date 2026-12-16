@@ -5,12 +5,13 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { TASK_START_FLAGS } from '../scripts/cli/task-start.js'
 import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
+import { ghostLinesText } from '../scripts/core/bus-history.js'
 import { openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED } from '../scripts/core/events.js'
+import { ghostJournalAt } from '../scripts/core/journal.js'
 import { busCardEvents } from '../scripts/intake/bus-intake.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
 import { journalInBus } from '../scripts/tests/ghosts/card-started-bus.js'
-import { ghostJournalOf } from '../scripts/tests/ghosts/own-bus.js'
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#61 door-card [implement/ghosts/S/cheap/owner] · depends — · blocks —'
@@ -36,12 +37,12 @@ interface World {
 
 function world(journal: string[], admitted?: string): World {
   const bus = path.join(mkdtempSync(path.join(tmpdir(), 'intake-door-')), 'bus.db')
-  journalInBus(bus, journal)
+  journalInBus(bus, journal, BUS_CONTRACT)
   if (admitted !== undefined)
     admitInBus(bus, admitted)
   const gitCalls: string[][] = []
   return {
-    starts: () => ghostJournalOf(bus).cardStarts(),
+    starts: () => ghostJournalAt(bus, BUS_CONTRACT, ghostLinesText).cardStarts(),
     gitCalls,
     deps: {
       contract: BUS_CONTRACT,

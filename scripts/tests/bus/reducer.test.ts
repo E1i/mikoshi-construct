@@ -5,11 +5,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLines } from '../../core/bus-history.js'
+import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
 import { appendedOnCard } from '../../core/card-automaton.js'
 import { appendEvent, openBus, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
+import { ladderBusAt } from '../../core/journal.js'
 import { RED_CI } from '../../core/order/turn.js'
 import { linkRefusalOn } from '../../core/pr-folds.js'
 import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
@@ -28,7 +29,6 @@ import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
 import { WaitLifts } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
-import { ladderBusOf } from '../ghosts/own-bus.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const NEXT_HEAD = '89abcdef0123456789abcdef0123456789abcdef'
@@ -423,7 +423,7 @@ describe('the card automaton', () => {
     appendEvent(before, admitted(890))
     appendEvent(before, started(890))
     before.close()
-    fallRecorder(ladderBusOf(file))(890, 'ladder-not-done', 's890')
+    fallRecorder(ladderBusAt(file, BUS_CONTRACT, ghostLinesText))(890, 'ladder-not-done', 's890')
     const db = openBus(file)
     reduce(db, 'pending', busProjections())
     expect(cards(db).map(row => [row.card_id, row.state])).toEqual([[890, 'fallen']])

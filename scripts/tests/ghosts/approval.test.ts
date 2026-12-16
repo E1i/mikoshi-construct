@@ -5,10 +5,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
-import { ghostLines } from '../../core/bus-history.js'
 import { approvalOf, approvalSha256, approvedHashPath, canonicalImplementText, checkApproval, extractApprovedHash, extractApprovedSketch, extractImplementText, implementLineNumbers, journalEvents, morseApprovalOf, morseCarryOf, sha256Hex, withoutSketchLine } from '../../ladder/approval.js'
 import { morseApprove } from '../../ladder/hash.js'
-import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
+import { ghostJournalOf, ghostLines, ownBusPerTest } from './own-bus.js'
 
 function worldDir(): string {
   return mkdtempSync(path.join(tmpdir(), 'ghosts-approval-'))

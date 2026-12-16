@@ -1,3 +1,4 @@
+import type { GhostJournal } from '../../core/journal.js'
 import type { BuildRunner, MorseApproval } from '../../ladder/hash.js'
 import type { Preflight } from '../../ladder/preflight.js'
 import { spawnSync } from 'node:child_process'
@@ -8,17 +9,18 @@ import process from 'node:process'
 import { describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { ghostLines } from '../../core/bus-history.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
 import { appendEvent, BUS_DB_VARIABLE, openBus, readOnlyBusPortAt } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { recordGhostLine } from '../../core/journal.js'
+import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { reduce } from '../../core/reducer.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { approverOf, revokeEvent } from '../../ladder/approval.js'
 import { hashBrief, morseApprove } from '../../ladder/hash.js'
 import { busProjections } from '../../supervisor/composition.js'
 import { busWithCardStarted } from './card-started-bus.js'
-import { ghostJournalOf, ownBusPerTest } from './own-bus.js'
+import { ownBusFilePerTest } from './own-bus.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash-entry.ts')
@@ -61,10 +63,14 @@ function admitBody(busPath: string, text: string): void {
 
 interface World { brief: string, journalPath: string, busPath: string, runBuild: ReturnType<typeof vi.fn<BuildRunner>>, preflight: ReturnType<typeof vi.fn<Preflight>>, approvedPath: string }
 
-ownBusPerTest()
+ownBusFilePerTest(BUS_CONTRACT)
+
+function ghostJournalOf(busPath: string): GhostJournal {
+  return ghostJournalAt(busPath, BUS_CONTRACT, ghostLinesText)
+}
 
 function scenario(options: Scenario = {}): World {
-  const busPath = busWithCardStarted([]).file
+  const busPath = busWithCardStarted([], BUS_CONTRACT).file
   process.env[BUS_DB_VARIABLE] = busPath
   for (const event of options.events ?? [])
     recordGhostLine(ghostJournalOf(busPath), 'test', event)

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanTreeGate, throughQueue } from '../../ci/prepush.js'
 import { printBoard } from '../../cli/board-root.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../../core/built-entry.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { budgetDirs, heavyStep, HELD_VARIABLE, joinSession, leaveSession, LOCK_DIR_VARIABLE, LOG_FILE, queueDir, registerRun, runGrant, WORKER_LIMIT_VARIABLE, workerBudget } from '../../quality/lock.js'
@@ -304,7 +305,7 @@ describe('the board', () => {
     vi.spyOn(os, 'loadavg').mockReturnValue([92.04, 80, 70])
     vi.spyOn(os, 'availableParallelism').mockReturnValue(CORES)
     const pages: string[] = []
-    expect(printBoard(busWithCardStarted([]).file, NOW, text => pages.push(text), path.join(scratch(), 'no-handoff.md'), 'html')).toBe(0)
+    expect(printBoard(busWithCardStarted([], BUS_CONTRACT).file, NOW, text => pages.push(text), path.join(scratch(), 'no-handoff.md'), 'html')).toBe(0)
     expect(pages.join('')).toContain('<span>load <b><span data-count="92.0">92.0</span> / 16 cores</b></span>')
   })
 })

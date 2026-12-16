@@ -17,7 +17,7 @@ function textOf(wait: RecordedWait): string {
 
 const SHORTHAND_ROOT = 'scripts'
 const REPLAY_TIMEOUT_MS = 120_000
-const MEASURED = { scoped: 47, settled: 7 }
+const MEASURED = { scoped: 47, settled: 8 }
 
 const RENAMED_SINCE_RECORDED: Readonly<Record<string, string>> = { 'src/ui/lore.ts': 'src/ui/lore/index.ts' }
 
