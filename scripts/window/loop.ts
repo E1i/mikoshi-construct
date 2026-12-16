@@ -447,7 +447,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   const ended = once(() => {
     clearInterval(beating)
     instance.end()
-    windowEndObserver({ busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
+    windowEndObserver({ open: openBus, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
   })
   endOnHangup(ended, code => process.exit(code))
   try {

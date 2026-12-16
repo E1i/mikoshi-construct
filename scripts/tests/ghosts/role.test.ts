@@ -161,7 +161,7 @@ describe('the window role with the owner', () => {
 
     const bus = ownerBus()
     const lines: string[] = []
-    windowEndObserver({ busPath: bus.file, pid: 7, now: () => new Date(at(5000)), err: line => lines.push(line) })('close')
+    windowEndObserver({ open: openBus, busPath: bus.file, pid: 7, now: () => new Date(at(5000)), err: line => lines.push(line) })('close')
     expect(roleRow(bus.db)).toMatchObject({ state: 'stopped' })
     expect(lines).toEqual(['the window ended by close: role miko returned to the bus'])
     bus.close()

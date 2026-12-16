@@ -1,12 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EventRow } from '../core/events-query.js'
+import type { CardBusEvent, CardBusEventsQuery } from '../core/card-reads.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { busCardReads } from '../core/bus-readings.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { cardReadsOf } from '../core/card-reads.js'
 import { appendEvent } from '../core/db.js'
-import { BY_CARD, byId, events, lastPer } from '../core/events-query.js'
+import { BY_CARD, events, lastPer } from '../core/events-query.js'
 import { CARD_SESSION_ENDED, CARD_STARTED, PR_OPENED, WINDOW_HEARTBEAT } from '../core/events.js'
 import { ofCard as prsOfCard } from '../core/pr-readings.js'
 import { latestTurnOf } from '../core/queue.js'
@@ -29,12 +29,17 @@ interface UnendedStart {
   worktree: string | null
 }
 
+export interface SessionStartReads {
+  events: (db: DatabaseSync, query: CardBusEventsQuery) => CardBusEvent[]
+  byId: (db: DatabaseSync, id: number) => CardBusEvent | null
+}
+
 interface WindowStart {
-  row: EventRow
+  row: CardBusEvent
   session: string
 }
 
-function windowStartOf(row: EventRow | null): WindowStart | null {
+function windowStartOf(row: CardBusEvent | null): WindowStart | null {
   const session = row?.data?.session ?? null
   return row === null || row.type !== CARD_STARTED || row.legacy || session === null || !startedByTheWindow(row) ? null : { row, session: session as string }
 }
@@ -64,8 +69,8 @@ function beatsOfSession(db: DatabaseSync, session: string): SessionBeats {
   return { roots: [...new Set(roots)], last }
 }
 
-function endedAfterTheStart(db: DatabaseSync, cardId: number, startId: number, types: readonly string[]): boolean {
-  return events(db, { card: cardId, types, since: startId, limit: 1 }).length > 0
+function endedAfterTheStart(reads: SessionStartReads, db: DatabaseSync, cardId: number, startId: number, types: readonly string[]): boolean {
+  return reads.events(db, { card: cardId, types, since: startId, limit: 1 }).length > 0
 }
 
 function journalText(root: string): string {
@@ -158,21 +163,21 @@ export class WindowSessionEnds {
   }
 }
 
-function latestTurn(db: DatabaseSync, cardId: number): EventRow | null {
+function latestTurn(reads: SessionStartReads, db: DatabaseSync, cardId: number): CardBusEvent | null {
   const id = (db.prepare(LATEST_TURN).get(cardId) as { id: number | null }).id
-  return id === null ? null : byId(db, Number(id))
+  return id === null ? null : reads.byId(db, Number(id))
 }
 
-export function windowSessionEndGround(db: DatabaseSync, cardId: number): { named: string } | null {
-  const start = windowStartOf(latestTurn(db, cardId))
-  if (start === null || !endedAfterTheStart(db, start.row.card_id!, start.row.id, [CARD_SESSION_ENDED]) || prsOfCard(db, start.row.card_id!).some(pr => pr.state === OPEN_PR))
+export function windowSessionEndGround(reads: SessionStartReads, db: DatabaseSync, cardId: number): { named: string } | null {
+  const start = windowStartOf(latestTurn(reads, db, cardId))
+  if (start === null || !endedAfterTheStart(reads, db, start.row.card_id!, start.row.id, [CARD_SESSION_ENDED]) || prsOfCard(db, start.row.card_id!).some(pr => pr.state === OPEN_PR))
     return null
   return { named: `its window session ${start.session} started at event ${start.row.id} has ended and no pull request of the card is open` }
 }
 
-export function startStillOpen(db: DatabaseSync, cardId: number, startId: number): boolean {
-  const start = windowStartOf(byId(db, startId))
+export function startStillOpen(reads: SessionStartReads, db: DatabaseSync, cardId: number, startId: number): boolean {
+  const start = windowStartOf(reads.byId(db, startId))
   if (start !== null && start.row.card_id !== null && prsOfCard(db, start.row.card_id).length > 0)
     return false
-  return !endedAfterTheStart(db, cardId, startId, [CARD_SESSION_ENDED, PR_OPENED])
+  return !endedAfterTheStart(reads, db, cardId, startId, [CARD_SESSION_ENDED, PR_OPENED])
 }

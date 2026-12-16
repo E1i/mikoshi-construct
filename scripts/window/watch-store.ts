@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import { openDatabase } from '../core/sqlite.js'
-import { ARRAYS_TOO, objectOrEmpty } from '../core/stored.js'
+import { ARRAYS_TOO, objectOrEmpty } from '../core/stored-event.js'
 import { alive } from '../supervisor/bg.js'
 import { WatchRefusal } from './watch-refusal.js'
 
