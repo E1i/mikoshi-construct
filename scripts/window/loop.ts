@@ -5,7 +5,7 @@ import type { ClientConfig } from '../ports/client/index.js'
 import type { WindowMode } from '../ports/session.js'
 import type { ProcessRow } from './exit.js'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -74,6 +74,7 @@ export function repositoryContinuePrompt(dir: string, handoff: string): string {
 export const PAUSE_MS = 3000
 export const DOUBLE_CTRL_C_WINDOW_MS = 1500
 export const DOUBLE_CTRL_C_WINDOW_VARIABLE = 'MIKO_DOUBLE_CTRL_C_MS'
+export const CTRL_C_COUNT_FILE_VARIABLE = 'MIKO_CTRL_C_COUNT_FILE'
 export const EXIT_REQUEST_PREFIX = 'miko-exit'
 export const EXIT_POLL_MS = 200
 export const LOOP_BEAT_MS = 5 * 60_000
@@ -249,6 +250,14 @@ export function doubleCtrlCWatcher(now: () => number = Date.now, windowMs: numbe
     },
     seen: () => seen,
     presses: () => presses,
+  }
+}
+
+export function pressCountedIn(file: string | undefined, ctrlC: { press: () => void, presses: () => number }): () => void {
+  return () => {
+    ctrlC.press()
+    if (file !== undefined)
+      writeFileSync(file, `${ctrlC.presses()}\n`)
   }
 }
 
@@ -430,7 +439,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   const beating = setInterval(instance.beat, LOOP_BEAT_MS)
   beating.unref()
   const ctrlC = doubleCtrlCWatcher(Date.now, doubleCtrlCWindowOf(process.env))
-  process.on('SIGINT', ctrlC.press)
+  process.on('SIGINT', pressCountedIn(process.env[CTRL_C_COUNT_FILE_VARIABLE], ctrlC))
   const handoffDir = defaultHandoffDir()
   mkdirSync(handoffDir, { recursive: true })
   const handoff = mikoHandoff(handoffDir)
