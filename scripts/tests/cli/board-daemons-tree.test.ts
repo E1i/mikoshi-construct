@@ -70,7 +70,7 @@ describe('the DAEMONS tree', () => {
     const children = /<ul class="daemon-mutations">([\s\S]*?)<\/ul><\/details><\/li>$/.exec(loaded)![1]!
     expect(children).toBe(ADAPTERS.map(mutation => `<li><span class="mut">${mutation}</span></li>`).join(''))
     expect(rowOf(html, 'MCP_DEVKIT')).toContain('<ul class="daemon-mutations"></ul></details></li>')
-    expect(loaded).toContain('<span class="daemon-pane" id="daemon-pane-BROWSER_LAB" role="tooltip" data-daemon-pane="BROWSER_LAB" data-state="loaded"><span class="pane-name">BROWSER_LAB</span><span class="pane-tag">LOADED</span>')
+    expect(loaded).toContain('<span class="daemon-pane" id="daemon-pane-BROWSER_LAB" role="tooltip" data-daemon-pane="BROWSER_LAB" data-state="loaded" popover="manual"><span class="pane-name">BROWSER_LAB</span><span class="pane-tag">LOADED</span>')
     expect(loaded).toContain(`<ul class="pane-mutations">${ADAPTERS.map(mutation => `<li>${mutation}</li>`).join('')}</ul></span></span>`)
     expect(LORE.boardDaemonPane.count(1)).toBe('1 mutation')
     expect(PLAIN_LORE.boardDaemonPane.count(3)).toBe('3 mutations')

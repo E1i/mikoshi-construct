@@ -3,7 +3,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { factoryAssets } from '../../../tsup.config.js'
-import { busDownOf, renderBusDown } from '../../cli/board-page.js'
+import { busDownOf, renderBusDown, renderShell } from '../../cli/board-page.js'
+import { POPOVER_PLACEMENT_SCRIPT } from '../../cli/board-page/popover-placement.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 const PAGE_SOURCE = 'scripts/cli/board-page.ts'
@@ -24,6 +25,12 @@ describe('the page reads its style and script from static files', () => {
     const style = /<style>([\s\S]*?)<\/style>/.exec(stoppedPage())![1]!
     expect(style.trim()).toBe(text(STYLE_FILE).trim())
     expect(text(STYLE_FILE)).toContain('@keyframes --animation-blink')
+  })
+
+  it('the served page runs the page script and the script that raises and places the daemon card', () => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(renderShell('0.0.0', null))![1]!
+    expect(script).toContain(text(SCRIPT_FILE))
+    expect(script).toContain(POPOVER_PLACEMENT_SCRIPT)
   })
 
   it('the page source holds neither the style nor the script text', () => {
