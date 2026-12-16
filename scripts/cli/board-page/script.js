@@ -221,7 +221,7 @@
       open(view.open)
   }
   const activates = event => event.key === 'Enter' || event.key === ' '
-  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [data-daemon-slot]')) => Boolean(control) && control !== block && control.closest('[data-open]') === block
+  const insideInteractive = (target, block, control = target.closest('summary, a, button, input, label, [role="button"], [data-daemon-slot], .dtree li, details details li')) => Boolean(control) && control !== block && control.closest('[data-open]') === block
   dialog.addEventListener('close', () => {
     wanted = null
     view.open = null
@@ -274,7 +274,7 @@
       return
     }
     const hit = event.target.closest && event.target.closest('[data-open]')
-    if (hit && hit.tagName !== 'BUTTON' && activates(event)) {
+    if (hit && hit.tagName !== 'BUTTON' && activates(event) && !insideInteractive(event.target, hit)) {
       event.preventDefault()
       open(hit.dataset.open)
       return

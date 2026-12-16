@@ -433,6 +433,13 @@ export const TERMINAL_SCRIPT = String.raw`;(() => {
     tab.socket.send(row.getAttribute('${CONFIG_COMMAND}'))
     tab.shell.focus()
   })
+  document.addEventListener('keydown', (event) => {
+    const row = (event.key === 'Enter' || event.key === ' ') && event.target.closest && event.target.closest('[${CONFIG_COMMAND}]')
+    if (!row)
+      return
+    event.preventDefault()
+    row.click()
+  })
   document.addEventListener('click', (event) => {
     const block = blockOf(event.target)
     if (!block)
