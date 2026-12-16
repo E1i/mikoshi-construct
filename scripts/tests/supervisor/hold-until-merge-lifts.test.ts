@@ -1,15 +1,16 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { RequestContext } from '../../window/requests/context.js'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { cardHoldOn, liftableHoldsOn } from '../../core/card-hold.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, MERGE_DONE, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections, cardBusOfTheBus, openComposedBus, orderAndShardTermTicks, windowRequestBus } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busProjections, cardBusOfTheBus, composeBus, orderAndShardTermTicks, windowRequestBus } from '../../supervisor/composition.js'
 import { holdFor } from '../../window/requests/hold.js'
 import { requestOf } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const TS = '2026-11-29T08:00:00.000Z'
@@ -36,7 +37,7 @@ afterEach(() => {
 })
 
 function bus(): DatabaseSync {
-  const db = openComposedBus(':memory:')
+  const db = composeBus(openBus(':memory:'))
   buses.push(db)
   appendEvent(db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: CARD, pr: null, head: null, dedupeKey: `fixture:${CARD}:admitted`, payload: { card: `#${CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-1' }, legacy: false })
   queueTask(db, TS, { queue: 'launch', cardId: CARD })

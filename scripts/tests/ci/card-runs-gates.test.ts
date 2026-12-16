@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardRuns, CardRunsSource, CheckCatalog } from '../../ci/card-runs.js'
 import type { Graph } from '../../ci/layers.js'
 import type { LayerMap } from '../../core/layer-map.js'
@@ -6,6 +5,7 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { parkingFileText } from '../../../src/card/parking.js'
@@ -14,12 +14,14 @@ import { branchCardRuns, cardRunsOf, runsSourceOfBranch, sessionCardRunsOf } fro
 import { CHANGESET_READERS, selectRun, sessionRun } from '../../ci/layers.js'
 import { sessionSelection, withCardRuns } from '../../ci/prepush.js'
 import { writeCatalog } from '../../cli/check-catalog.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract, busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const BUS_CONTRACT = busContract()
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CORE = 'scripts/core/db.ts'
 const CORE_TEST = 'scripts/tests/core/db.test.ts'
