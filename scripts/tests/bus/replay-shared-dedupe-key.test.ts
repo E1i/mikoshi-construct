@@ -12,9 +12,8 @@ import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, 
 import { prClosed } from '../../core/observations.js'
 import { reduce } from '../../core/reducer.js'
 import { replayDifferences, shadowReading } from '../../core/report.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, recordDecision } from '../../supervisor/composition.js'
 import { cardStandings } from '../../supervisor/run.js'
 import { sha } from './github-fake.js'
 

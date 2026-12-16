@@ -92,7 +92,7 @@
     "ghosts:cleanup": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ladder/cleanup-entry.ts",
     "ghosts:expect-sample": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/ladder/expect-sample.ts",
     "task:close": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/nodes/close/task-close.ts",
-    "decisions": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/policy/decisions/read.ts",
+    "decisions": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/decisions-root.ts",
     "decisions:add": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/policy/decisions/add.ts",
     "declarations:update": "git ls-files --cached --others --exclude-standard | node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/core/declarations.ts && node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/contract/factory/modules.ts",
     "owner:say": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/owner/say.ts",

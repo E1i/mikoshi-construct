@@ -306,12 +306,16 @@ export function readTreeFile(file: string): TreeFile | null {
   }
 }
 
+function openReadOnly(busPath: string): DatabaseSync {
+  return openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+}
+
 export function busAllowances(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(busPath, (db, cardId) => cardAllowances(db)(cardId))
+  return busCardDecisions(openReadOnly, busPath, (db, cardId) => cardAllowances(db)(cardId))
 }
 
 export function busClosedWaitTexts(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(busPath, (db, cardId) => cardReadsOf(db, busCardReads(db)).closedWaitTextsOf(cardId))
+  return busCardDecisions(openReadOnly, busPath, (db, cardId) => cardReadsOf(db, busCardReads(db)).closedWaitTextsOf(cardId))
 }
 
 export function busCardSessions(busPath: string): (cardId: number) => string[] {
@@ -351,7 +355,7 @@ export function busAdmission(busPath: string): (cardId: number) => Record<string
 }
 
 export function busStarterPorts(client: ClientAdapter, busPath: string, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, origins?: CutTreeOrigins): StarterPorts {
-  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(busPath, cardDecisionLines)), admissionOf: busAdmission(busPath) }
+  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(openReadOnly, busPath, cardDecisionLines)), admissionOf: busAdmission(busPath) }
 }
 
 export function repoHandoffEnv(env: NodeJS.ProcessEnv, repo: string, home: string = os.homedir()): NodeJS.ProcessEnv {

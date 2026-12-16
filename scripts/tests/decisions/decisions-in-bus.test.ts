@@ -7,13 +7,13 @@ import { appendEvent, openBus } from '../../core/db.js'
 import { reduce } from '../../core/reducer.js'
 import { boundDecisionLines } from '../../nodes/answer/answer-source.js'
 import { requestDecision, requestFromOwnerShell } from '../../policy/decisions/add.js'
-import { expireDecisions, inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
+import { expireDecisions, inForceDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdder, decisionsSettler } from '../../policy/decisions/projection.js'
 import { archiveOf, runDecisionsRead, sessionCardOf } from '../../policy/decisions/read.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { reservationOf } from '../../policy/policy.js'
 import { decisionsInForceAt, unspentShard } from '../../policy/shards.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
 import { pendingRequests, runRequest } from '../../window/window-requests.js'
 
 const NOW = new Date('2026-11-05T10:00:00Z')
@@ -295,7 +295,7 @@ describe('owner decisions live in the bus', () => {
     record(made, 2, 'second, replacing the first.', [], [1])
     const termed = `delegated. · until ${TERM}`
     record(made, 3, termed)
-    expireDecisions(made.db, LATER)
+    expireDecisions(made.db, LATER, DECISION_EVENT_READS)
     reduce(made.db, 'pending', busProjections())
     const imported = [{ decision_id: 1, text: 'first.', scope: [] }, { decision_id: 2, text: 'second, replacing the first.', scope: [] }, { decision_id: 3, text: termed, scope: [] }]
     appendEvent(made.db, { ts: NOW.toISOString(), type: 'decisions.imported', actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: 'decisions.imported:test', payload: { decisions: imported }, legacy: false })

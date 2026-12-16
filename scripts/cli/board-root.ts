@@ -10,7 +10,7 @@ import { BOARD_BUS } from '../../src/commands/board/bus-binding.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { BusRead } from '../core/bus-read/index.js'
-import { staleLine } from '../core/bus-readings.js'
+import { DECISIONS, readCurrent, staleLine } from '../core/bus-readings.js'
 import { BUS_VERSION } from '../core/bus-version.js'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS, defaultBusPath, openBoardBeatWriter, openBus, recordBoardBeat } from '../core/db.js'
 import { EITHER_JOURNAL, events, lastEventId } from '../core/events-query.js'
@@ -36,7 +36,7 @@ export const BOARD_PAGE_BUS: BoardPageBus = {
   withArchivedCards: (facts, db) => BUS_CONTRACT.withArchivedCards(facts, db),
   slices: (db, where, type, fields, take) => new BusRead(db).where(where).slice(type, fields as never[], take),
   decisions: (db) => {
-    const reading = currentDecisions(db)
+    const reading = currentDecisions(db, (bus, read) => readCurrent(bus, [DECISIONS], read))
     return reading.stale === null ? reading : { stale: staleLine(reading.stale) }
   },
   cursorReads: cursorReadsOf,

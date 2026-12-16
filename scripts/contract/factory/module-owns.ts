@@ -115,6 +115,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/policy/live-decision.ts`,
     `${FACTORY_ROOT}/policy/decisions/**`,
     `${FACTORY_ROOT}/owner/**`,
+    `${FACTORY_ROOT}/cli/decisions-root.ts`,
   ],
   'events': [
     `${FACTORY_ROOT}/core/events.ts`,

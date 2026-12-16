@@ -2,10 +2,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusFacts } from '../../../src/commands/board/bus.js'
 import type { BoardPort } from '../../../src/commands/board/index.js'
 import type { EventType } from '../../core/events.js'
-import type { currentDecisions } from '../../policy/decisions/index.js'
+import type { InForceDecision } from '../../policy/decisions/index.js'
 import type { CursorReads } from './sections.js'
 
-export type BoardDecisions = Extract<ReturnType<typeof currentDecisions>, { stale: null }> | { stale: string }
+export type BoardDecisions = { stale: null, rows: InForceDecision[], at: number } | { stale: string }
 
 export interface BoardSlice {
   id: number

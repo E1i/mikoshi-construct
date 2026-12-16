@@ -12,10 +12,9 @@ import { importJournal } from '../../intake/import.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_ROUNDS_SPENT, ReviewWorker } from '../../nodes/review/review-worker.js'
 import { manualUpdateDone } from '../../nodes/update/update-executor.js'
-import { recordDecision } from '../../policy/decisions/index.js'
-import { observedHeadsOf } from '../../policy/decisions/read.js'
 import { pastRoundLimit, underOwnerDecision } from '../../policy/policy.js'
-import { changesRoundsOf, cleanUpdatesOf, closedByRounds, complexitySlicesOf, dryRunHoldsAt, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
+import { changesRoundsOf, cleanUpdatesOf, closedByRounds, complexitySlicesOf, dryRunHoldsAt, observedHeadsOnTheBus, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
+import { recordDecision } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench, spendReviewRounds } from './merge-bench.js'
@@ -248,7 +247,7 @@ describe('a merge past the review round limit by an owner decision', () => {
     bench.gitHub.open({ number: 987, review: 'success', head: sha('b') })
     bench.tick()
 
-    const observed = observedHeadsOf(bench.db, 987)
+    const observed = observedHeadsOnTheBus(bench.db, 987)
     expect(observed).toEqual([sha('1'), sha('b')])
     expect(dryRunHoldsAt(sha('1'), sha('b'), observed, [])).toBe(true)
   })
@@ -261,7 +260,7 @@ describe('a merge past the review round limit by an owner decision', () => {
     bench.gitHub.open({ number: 989, review: 'success', head: sha('b') })
     bench.tick()
 
-    const observed = observedHeadsOf(bench.db, 989)
+    const observed = observedHeadsOnTheBus(bench.db, 989)
     expect(observed).toEqual([sha('1'), sha('b')])
     expect(dryRunHoldsAt(sha('1'), sha('b'), observed, [])).toBe(true)
   })
@@ -275,7 +274,7 @@ describe('a merge past the review round limit by an owner decision', () => {
       bench.tick()
     }
 
-    const observed = observedHeadsOf(bench.db, 988)
+    const observed = observedHeadsOnTheBus(bench.db, 988)
     expect(observed).toEqual([sha('a'), sha('b'), sha('a'), sha('c')])
     expect(dryRunHoldsAt(sha('a'), sha('c'), observed, [])).toBe(true)
     expect(dryRunHoldsAt(sha('b'), sha('c'), observed, [])).toBe(false)

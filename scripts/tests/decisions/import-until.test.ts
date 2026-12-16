@@ -9,7 +9,7 @@ import { NETWATCH } from '../../core/observations.js'
 import { reduce } from '../../core/reducer.js'
 import { expireDecisions, inForceDecisions } from '../../policy/decisions/index.js'
 import { termInWords } from '../../policy/decisions/read.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
 
 const TERM = '2026-11-06T17:04Z'
 const BEFORE = '2026-11-06T10:00:00.000Z'
@@ -52,7 +52,7 @@ describe('a historical decisions.imported event with a term (D-649)', () => {
     expect(untilOf(db, 2)).toBe(TERM)
     expect(untilOf(db, 1)).toBeNull()
 
-    expireDecisions(db, AFTER)
+    expireDecisions(db, AFTER, DECISION_EVENT_READS)
     reduce(db, 'pending', busProjections())
     expect(inForceNumbers(db)).toEqual([1])
   })

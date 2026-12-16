@@ -1,7 +1,7 @@
 import type { RequestExecutor } from './context.js'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { changesRoundsOf, cleanUpdatesOf, decisionsInForceAt, dryRunHoldsAt, isFullSha, observedHeadsOf, prOf, REVIEW_ROUNDS, roundLimitDecisionOf } from './reach.js'
+import { changesRoundsOf, cleanUpdatesOf, decisionsInForceAt, dryRunHoldsAt, isFullSha, observedHeadsOnTheBus, prOf, REVIEW_ROUNDS, roundLimitDecisionOf } from './reach.js'
 import { HEAD_WORD, text } from './request.js'
 
 export const ALLOW_MERGE_RECORD = 'architecture/decisions/window-allow-merge.md'
@@ -32,7 +32,7 @@ export const execute: RequestExecutor = (context, _request, payload) => {
     return { done: false, why: `PR #${pr} has ${rounds} of ${REVIEW_ROUNDS} review rounds, not past the round limit` }
   const dryRun = context.tools.dryRunOf(session)
   const cleanUpdates = cleanUpdatesOf(context.db, pr)
-  if (dryRun?.pr !== pr || !dryRunHoldsAt(dryRun.head, head, observedHeadsOf(context.db, pr), cleanUpdates))
+  if (dryRun?.pr !== pr || !dryRunHoldsAt(dryRun.head, head, observedHeadsOnTheBus(context.db, pr), cleanUpdates))
     return { done: false, why: `the dry run ${session} is not of PR #${pr} at ${head}` }
   const decided = roundLimitDecisionOf(inForce, pr, head, cleanUpdates)
   if (decided !== null)
