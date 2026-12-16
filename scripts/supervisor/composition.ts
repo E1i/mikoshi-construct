@@ -345,13 +345,14 @@ export function busCardFolds(): Record<string, Fold> {
 }
 
 const CARD_DECISION_SOURCES: CardDecisionSources = { reviewsOfAPr: REVIEWS_OF_A_PR, storedByKey, latestOnCard: latestCardDecision, reopens: A_CARD_DECISION_REOPENS }
+const [PROJECTED_DECISIONS, EXPIRED_DECISIONS, RECORDED_DECISIONS, MERGE_RECORDS, SHARD_TERM_WAITS] = [[DECISIONS_PROJECTED], [DECISION_EXPIRED], [DECISION_RECORDED], [MERGE_DONE], [OWNER_WAIT_OPENED]]
 const ENDED_CARD_STATES: readonly (string | null)[] = [MERGED_CARD, CLOSED_CARD, DROPPED_CARD]
 
 export const DECISION_EVENT_READS: DecisionEventReads = {
   actorOf: (db, eventId) => byId(db, eventId)?.actor ?? null,
-  projectedBefore: (db, eventId) => events(db, { types: [DECISIONS_PROJECTED], legacy: EITHER_JOURNAL, limit: 1, ...(eventId === undefined ? {} : { before: eventId }) }).length > 0,
-  expiredDecisionIds: db => events(db, { types: [DECISION_EXPIRED], legacy: EITHER_JOURNAL }).map(event => event.data?.decision_id),
-  recordedByTheOwner: db => events(db, { types: [DECISION_RECORDED] }).filter(event => event.actor === OWNER),
+  projectedBefore: (db, eventId) => events(db, { types: PROJECTED_DECISIONS, legacy: EITHER_JOURNAL, limit: 1, ...(eventId === undefined ? {} : { before: eventId }) }).length > 0,
+  expiredDecisionIds: db => events(db, { types: EXPIRED_DECISIONS, legacy: EITHER_JOURNAL }).map(event => event.data?.decision_id),
+  recordedByTheOwner: db => events(db, { types: RECORDED_DECISIONS }).filter(event => event.actor === OWNER),
   tsOf: (db, eventIds) => new Map(events(db, { ids: eventIds, legacy: EITHER_JOURNAL }).map(event => [event.id, event.ts])),
   cardEnded: state => ENDED_CARD_STATES.includes(state),
   waitIdsAmong: (db, ids) => [...cardReadsOfTheBus(db).waitStatesAmong(ids).keys()],
@@ -691,7 +692,6 @@ export function busOrderTick(db: DatabaseSync, root: string): PrOrderTick {
   return prOrderTickAt(BUS_CONTRACT, db, root, PREFIX, orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never)), () => cardReadsOfTheBus(db).openOwnerWaits(), card => cardContract(db, cardReadsOfTheBus(db), card)?.touches ?? null)
 }
 
-const SHARD_TERM_WAITS = [OWNER_WAIT_OPENED]
 const BEFORE_ANY_SHARD_MS = 0
 
 export function shardTermTick(db: DatabaseSync): ShardTerm {
@@ -723,7 +723,7 @@ export function waitLiftParts(db: DatabaseSync, clock: () => Date): WaitLiftPart
     },
     unmergedDependencies: card => unmergedDependenciesOf(db, prs.mergedCards(db), card),
     liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,
-    cardMerged: card => prs.mergedCards(db).includes(card) || events(db, { types: [MERGE_DONE], card, limit: 1 }).length > 0,
+    cardMerged: card => prs.mergedCards(db).includes(card) || events(db, { types: MERGE_RECORDS, card, limit: 1 }).length > 0,
     pathsOutsideTheTouches: (card, paths) => pathsOutsideTheBody(db, card, paths.join('\n')),
     taskAfterALiftedStop: stop => taskAfterALiftedStop(db, stop),
     holds: cardBusOfTheBus(db),

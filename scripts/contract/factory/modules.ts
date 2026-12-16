@@ -425,7 +425,7 @@ const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 const DECISIONS_PARTS: readonly DrawnPart[] = [
   { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'inbox', owns: [...core('inbox.ts'), factory('owner/inbox.ts')], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'decisions', owns: [tree('policy/decisions'), factory('policy/live-decision.ts'), ...core('card-decisions.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'decisions', owns: [tree('policy/decisions'), factory('policy/live-decision.ts'), factory('cli/decisions-root.ts'), ...core('card-decisions.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const RELEASE_PARTS: readonly DrawnPart[] = [
