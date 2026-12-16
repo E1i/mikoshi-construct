@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { SECURITY_INVARIANTS, WIDEN_DECIDED_BY_THE_WINDOW } from '../../core/bus-contract.js'
 import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions } from '../../core/card-decisions.js'
 import { appendEvent } from '../../core/db.js'
 import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_ISSUED, TASK_ENQUEUED, TASK_RELEASED, TASK_REQUEUED } from '../../core/events.js'
@@ -28,10 +29,9 @@ import { answerSourceOf, NO_RECORDED_SESSION } from '../../nodes/answer/answer-s
 import { AnswerNode, runAnswerWorker, VERDICT_NOT_RECORDED } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
 import { treeMergeOf } from '../../nodes/answer/duties/index.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { cardDecisionCommand, cardDecisionLines } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/adapter.js'
-import { busProjections, cardTransitions, pullRequests } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, cardTransitions, pullRequests, recordDecision } from '../../supervisor/composition.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
@@ -290,11 +290,21 @@ describe('the answer queue', () => {
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}:${bodySha}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}-${bodySha}`, bodySha }, legacy: false })
   }
   const WIDEN = ['scripts/core/lease.ts', 'scripts/tests/bus/lease.test.ts']
-  const askToWiden = (bench: ReturnType<typeof answerBench>, cardId: number): void => {
+  const askToWiden = (bench: ReturnType<typeof answerBench>, cardId: number, widen: unknown = WIDEN): void => {
     bench.started(cardId)
-    bench.stopped(cardId, { reason: 'question.agent', detail: 'the lease query must admit a card with no pull request', widen: WIDEN, touches: ['scripts/core/queue.ts'] })
+    bench.stopped(cardId, { reason: 'question.agent', detail: 'the lease query must admit a card with no pull request', widen, touches: ['scripts/core/queue.ts'] })
   }
   const answerTaskCount = (bench: ReturnType<typeof answerBench>): number => Number((bench.db.prepare(`SELECT count(*) AS n FROM tasks WHERE queue = 'answer'`).get() as { n: number }).n)
+
+  it('a stop asking to widen to the security invariants opens the wait for the owner, with no decision named', () => {
+    const bench = answerBench()
+    askToWiden(bench, 911, ['scripts/core/lease.ts', SECURITY_INVARIANTS])
+    bench.tick()
+
+    expect(eventsOf(bench.db, OWNER_WAIT_OPENED)).toEqual([expect.not.objectContaining({ decision: expect.anything() as unknown })])
+    expect(eventsOf(bench.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ need: 'command', card: 911 })])
+    bench.close()
+  })
 
   it('a stop asking for a file in touches enqueues no answer and opens a window wait', () => {
     const bench = answerBench()
@@ -305,7 +315,7 @@ describe('the answer queue', () => {
     expect(answerTaskCount(bench)).toBe(0)
     expect(bench.leaseAnswer()).toBeNull()
     expect(admitCommandOf(910, 'lane-a')).toBe('pnpm intake --admit <parking>/lane-a/910.md')
-    expect(eventsOf(bench.db, OWNER_WAIT_OPENED)).toEqual([{ id: 'Q1', need: 'command', text: expect.stringContaining('card #910 asks to widen its touches: the lease query must admit a card with no pull request'), command: 'pnpm intake --admit <parking>/lane-a/910.md', card: 910, lift: { on: ['amend', 'decision'] } }])
+    expect(eventsOf(bench.db, OWNER_WAIT_OPENED)).toEqual([{ id: 'Q1', need: 'command', text: expect.stringContaining('card #910 asks to widen its touches: the lease query must admit a card with no pull request'), command: 'pnpm intake --admit <parking>/lane-a/910.md', card: 910, decision: WIDEN_DECIDED_BY_THE_WINDOW, lift: { on: ['amend', 'decision'] } }])
     reduce(bench.db, 'pending', busProjections())
     expect(bench.db.prepare('SELECT id, need, command, card_id, state FROM owner_waits').all().map(row => ({ ...row }))).toEqual([{ id: 'Q1', need: 'command', command: 'pnpm intake --admit <parking>/lane-a/910.md', card_id: 910, state: 'open' }])
     bench.close()
@@ -925,7 +935,7 @@ describe('the answer queue', () => {
     expect(eventsOf(bench.db, CARD_STOPPED)).toEqual([])
     bench.tick()
 
-    const row = readBoard({ db: bench.db, now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).execution.find(each => each.card === 1171)
+    const row = readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).execution.find(each => each.card === 1171)
     expect(row).toMatchObject({ pr: 1071, stage: 'fixes', markers: [] })
     bench.close()
   })

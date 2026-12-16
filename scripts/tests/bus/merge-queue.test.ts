@@ -5,6 +5,7 @@ import type { ShardDeps } from '../../policy/shard.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { runShardCli } from '../../cli/shard-root.js'
 import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_USED } from '../../core/events.js'
 import { taskKey } from '../../core/identifiers.js'
@@ -16,11 +17,9 @@ import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
 import { projectionDump, reduce } from '../../core/reducer.js'
 import { MergeNode, runMergeWorker } from '../../nodes/merge/merge-worker.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { recordDecision } from '../../policy/decisions/index.js'
-import { runShard } from '../../policy/shard.js'
 import { activeWindowShards, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, recordDecision, RULE_READS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
@@ -47,7 +46,7 @@ function delegatedBench(): MergeBench {
 function shardDeps(bench: MergeBench, id: string, out: string[] = []): ShardDeps {
   return {
     record: event => appendEvent(bench.db, event),
-    activeWindows: now => activeWindowShards(bench.db, now),
+    activeWindows: now => activeWindowShards(bench.db, RULE_READS, now),
     inForce: (decisionId, now) => decisionsInForceAt(bench.db, now).some(decision => decision.decisionId === decisionId),
     now: bench.clock.now,
     uuid: () => id,
@@ -58,7 +57,7 @@ function shardDeps(bench: MergeBench, id: string, out: string[] = []): ShardDeps
 }
 
 function shardUnderD82(bench: MergeBench, pr: number): number {
-  return runShard(['--pr', String(pr), '--under', 'D-82', '--by', 'Eli'], shardDeps(bench, `shard-${pr}`))
+  return runShardCli(['--pr', String(pr), '--under', 'D-82', '--by', 'Eli'], shardDeps(bench, `shard-${pr}`))
 }
 
 function mergeTaskState(bench: MergeBench, pr: number): string {
@@ -163,7 +162,7 @@ describe('the merge worker', () => {
     bench.gitHub.open({ number: 726, review: 'success', body: cardBody(726, 'owner') })
     bench.gitHub.open({ number: 727, review: 'success', body: cardBody(727, 'owner') })
     const out: string[] = []
-    expect(runShard(['--card', '826', '--by', 'Eli'], shardDeps(bench, 'shard-826', out))).toBe(0)
+    expect(runShardCli(['--card', '826', '--by', 'Eli'], shardDeps(bench, 'shard-826', out))).toBe(0)
     bench.tick()
 
     const worker = mergeNode(bench)
@@ -185,7 +184,7 @@ describe('the merge worker', () => {
     bench.tick()
     const worker = mergeNode(bench)
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'owner_under_shard' })
-    expect(unspentShard(bench.db, 826, 726)).toBeNull()
+    expect(unspentShard(bench.db, RULE_READS, 826, 726)).toBeNull()
     bench.close()
   })
 
@@ -198,14 +197,14 @@ describe('the merge worker', () => {
     const worker = mergeNode(bench)
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'auto' })
     expect(eventsOf(bench.db, SHARD_USED)).toEqual([])
-    expect(unspentShard(bench.db, 826, null)?.id).toBe('shard-826')
+    expect(unspentShard(bench.db, RULE_READS, 826, null)?.id).toBe('shard-826')
     bench.close()
   })
 
   it('a merge step writes shard.expired for a window shard past its term', async () => {
     const bench = liveBench()
     recorded(bench, 'worker:review:reviewer-1')
-    expect(runShard(['--window', '--hours', '1', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
+    expect(runShardCli(['--window', '--hours', '1', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
     bench.clock.advance(60 * 60_000)
     bench.gitHub.open({ number: 726, review: 'success', body: cardBody(726, 'auto') })
     bench.tick()
@@ -222,20 +221,20 @@ describe('the merge worker', () => {
     const worker = mergeNode(bench)
     expect(await step(worker)).toMatchObject({ kind: 'denied', denial: { kind: 'authority' }, next: 'withdrawn' })
 
-    expect(runShard(['--window', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
+    expect(runShardCli(['--window', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
     bench.clock.advance(5 * 60 * 60_000)
     bench.tick()
     expect(await step(worker)).toMatchObject({ kind: 'merged', rule: 'owner_under_shard' })
     expect(eventsOf(bench.db, MERGE_DONE)).toEqual([{ commit: expect.any(String) as unknown, rule: 'owner_under_shard', task_key: `merge:826:726:${sha('a')}:pr-body-${prBodySha(cardBody(726, 'owner'))}`, lease_gen: 2 }])
     expect(eventsOf(bench.db, SHARD_USED)).toEqual([])
-    expect(activeWindowShards(bench.db, bench.clock.now()).map(shard => shard.id)).toEqual(['shard-window'])
+    expect(activeWindowShards(bench.db, RULE_READS, bench.clock.now()).map(shard => shard.id)).toEqual(['shard-window'])
     bench.close()
   })
 
   it('after the shard term an R1 owner PR waits for the owner again', async () => {
     const bench = liveBench()
     recorded(bench, 'worker:review:reviewer-1')
-    expect(runShard(['--window', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
+    expect(runShardCli(['--window', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
     ownerPulls(bench, [{ number: 725, files: ['scripts/core/queue.ts'] }])
     bench.tick()
     const worker = mergeNode(bench)
@@ -253,8 +252,8 @@ describe('the merge worker', () => {
   it('a version PR is refused under any shard', async () => {
     const bench = liveBench()
     recorded(bench, 'worker:review:reviewer-1')
-    expect(runShard(['--window', '--scope', 'merge+decisions', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
-    expect(runShard(['--pr', '726', '--by', 'Eli'], shardDeps(bench, 'shard-726'))).toBe(0)
+    expect(runShardCli(['--window', '--scope', 'merge+decisions', '--by', 'Eli'], shardDeps(bench, 'shard-window'))).toBe(0)
+    expect(runShardCli(['--pr', '726', '--by', 'Eli'], shardDeps(bench, 'shard-726'))).toBe(0)
     ownerPulls(bench, [
       { number: 725, files: ['scripts/core/queue.ts'] },
       { number: 726, ref: 'changeset-release/main', files: ['package.json'] },
@@ -320,7 +319,7 @@ describe('the merge worker', () => {
     expect(eventsOf(bench.db, SHARD_USED)).toEqual([])
     expect(bench.gitHub.puts).toEqual([])
     const out: string[] = []
-    expect(runShard(['--pr', '980', '--under', 'D-82', '--by', 'Eli'], shardDeps(bench, 'shard-late', out))).toBe(1)
+    expect(runShardCli(['--pr', '980', '--under', 'D-82', '--by', 'Eli'], shardDeps(bench, 'shard-late', out))).toBe(1)
     expect(out).toEqual([expect.stringContaining('D-82 is not in force')])
     bench.close()
   })
@@ -350,7 +349,7 @@ describe('the merge worker', () => {
     expect(await step(worker)).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'owner_by_risk' } })
     expect(mergeTaskState(bench, 980)).toBe('withdrawn')
 
-    expect(runShard(['--card', '1080', '--by', 'Eli'], shardDeps(bench, 'shard-plain'))).toBe(0)
+    expect(runShardCli(['--card', '1080', '--by', 'Eli'], shardDeps(bench, 'shard-plain'))).toBe(0)
     bench.tick()
     expect(mergeTaskState(bench, 980)).toBe('queued')
     expect(await step(worker)).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'owner_by_risk' } })

@@ -13,7 +13,7 @@ import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { reduce } from '../../core/reducer.js'
 import { RAISED_VARIABLE } from '../../nodes/restart/role.js'
 import { WINDOW_MARK, WINDOW_VARIABLE, withoutCard } from '../../ports/session.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT } from '../../window/tab.js'
 import { lastWindowBeat, LIVE_WATCH, NO_LIVE_WATCH, NOT_A_WINDOW, ownCardHasNoPr, ownCardWithoutPr, realTurnWatchDeps, runTurnWatch, TAB_CONTINUE, TAB_STOPS, watchIsLive } from '../../window/turn-watch.js'
@@ -41,7 +41,7 @@ function busFile(): string {
 function beat(bus: string, session: string, at: number): void {
   const db = openBus(bus)
   try {
-    recordWindowHeartbeat(db, new Date(at).toISOString(), session)
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, db, new Date(at).toISOString(), session)
   }
   finally {
     db.close()
@@ -59,7 +59,7 @@ function lastBeatIn(bus: string, session: string): string | null {
 }
 
 function holdOnceStore(dir: string): OnceStore {
-  return OnceStore.open(path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(dir, ONCE_STORE), { file: path.join(dir, 'legacy.json'), text: undefined }, () => ({ offset: 0, busId: 0 }))
 }
 
 function run(session: string | null, lastBeat: string | null, running = true): { code: number, lines: string[] } {

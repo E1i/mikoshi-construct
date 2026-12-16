@@ -1,23 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Witness } from '../scripts/ports/witnesses.js'
 import type { RequestTools } from '../scripts/window/window-requests.js'
 import type { DraftCard } from '../src/commands/intake/draft.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, BUS_DB_VARIABLE } from '../scripts/core/db.js'
+import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { REQUEST_DONE, REQUEST_REFUSED, WITNESS_RECORDED } from '../scripts/core/events.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busIntakePorts } from '../scripts/intake/intake.js'
 import { runOnTree } from '../scripts/ports/witnesses.js'
-import { busProjections, openComposedBus, windowRequestBus } from '../scripts/supervisor/composition.js'
+import { busProjections, composeBus, windowRequestBus } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { requestFromWindow, WindowRequests } from '../scripts/window/window-requests.js'
 import { witnessFieldsOf, witnessText } from '../src/card/witness-fields.js'
 import { deadOnTheBase, runAdmit } from '../src/commands/intake/admit.js'
 import { runAmend } from '../src/commands/intake/amend.js'
 import { checkDraft } from '../src/commands/intake/check.js'
 import { DirectoryFacts } from '../src/commands/intake/facts.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-20T03:08:00.000Z')
 const CARD = 2107
@@ -55,7 +58,7 @@ function world(): World {
   const bus = path.join(root, 'bus.db')
   vi.stubEnv(BUS_DB_VARIABLE, bus)
   vi.stubEnv('HOME', root)
-  return { db: openComposedBus(bus), repo, root }
+  return { db: composeBus(openBus(bus)), repo, root }
 }
 
 const SHAPES = 'scripts/tests/ports/shapes-home.test.ts'

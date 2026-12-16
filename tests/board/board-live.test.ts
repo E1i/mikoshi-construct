@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { printBoard } from '../../scripts/cli/board-page.js'
+import { printBoard } from '../../scripts/cli/board-root.js'
 import { writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-11-08T12:00:00.000Z')

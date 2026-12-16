@@ -1,19 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardEventPort } from '../src/commands/intake/index.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, FACTORY_MODE } from '../scripts/core/events.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busIntakePorts } from '../scripts/intake/intake.js'
 import { busProjections } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { AMEND_SOURCE, runAdmit } from '../src/commands/intake/admit.js'
 import { admittedCardOf, runAmend } from '../src/commands/intake/amend.js'
 import { printMove, runMove } from '../src/commands/intake/move.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AT = new Date('2026-11-10T09:00:00.000Z')
 const DROPPED_AT = new Date('2026-11-10T10:00:00.000Z')

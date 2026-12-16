@@ -2,9 +2,10 @@ import type { ImportEdge } from '../../contract/module-graph/imports.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { boundaryKey, boundaryReport, boundaryViolations } from '../../contract/module-graph/boundary.js'
-import { GENERATED_FILES, RATCHET_FILE } from '../../core/factory-paths.js'
+import { RATCHET_FILE } from '../../core/factory-paths.js'
 import { boundaryRowOf, boundaryRowsOf, placementGraphOf, placementGrowth } from '../../policy/placement-growth.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -27,7 +28,7 @@ describe('placement growth judges an import as the boundary ratchet does', () =>
   })
 
   it('the committed module graph and ratchet parse, and a new edge outside a contract grows its recorded row by one', () => {
-    const graph = placementGraphOf(read(GENERATED_FILES.factory.path))
+    const graph = placementGraphOf(JSON.stringify(recordedFactory(REPO_ROOT)))
     const recorded = boundaryRowsOf(read(RATCHET_FILE.path))
     expect(graph).not.toBeNull()
     expect(recorded).not.toBeNull()

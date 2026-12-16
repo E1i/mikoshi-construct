@@ -2,6 +2,7 @@ import type { ArgsDef, CommandDef, CommandMeta } from 'citty'
 import type { BoardReading } from './commands/board/index.js'
 import type { AdmitOptions } from './commands/intake/admit.js'
 import type { CardAdmissionsPort, CardEventPort, CardHistoryPort, CardStatesPort } from './commands/intake/index.js'
+import type { MachineLimitPort } from './commands/limit.js'
 import type { MutationJudgedPort } from './commands/mutate/journal.js'
 import type { LadderRunPort } from './commands/run-record.js'
 import { homedir } from 'node:os'
@@ -14,9 +15,10 @@ import { constructCommand, pnpmCommand } from '../scripts/core/owner-commands.js
 import { invokerOf, OWNER_CHANNEL_HOME, ownerChannelOfBus, refuseWithoutOwnerIdentity, sayToOwnerChannel } from '../scripts/owner/channel.js'
 import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
+import { BOARD_BUS } from './commands/board/bus-binding.js'
 import { busReaderAt } from './commands/board/bus.js'
-import { BOARD_BUS, BOARD_EXIT, boardJson, LIVENESS_BUS, printBoard, printBoardTerminal, PRS_FROM_STDIN, rawSectionsAsked, readBoard, STALE_HOURS, startBoardTerminal } from './commands/board/index.js'
-import { inAWindowOrCardSession } from './commands/board/server.js'
+import { BOARD_EXIT, boardJson, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
+import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
 import { DOCTOR_EXIT, doctorJson, factoryChecklist, factoryChecklistExit, factoryChecklistJson, printDoctor, printFactoryChecklist, runDoctor } from './commands/doctor/index.js'
@@ -26,7 +28,7 @@ import { printAdmit, runAdmit } from './commands/intake/admit.js'
 import { listFlagOf, runAmend } from './commands/intake/amend.js'
 import { defaultParking, INTAKE_EXIT, printIntake, readStdinToEnd, runIntake } from './commands/intake/index.js'
 import { printMove, runMove } from './commands/intake/move.js'
-import { printLimit, runLimit } from './commands/limit.js'
+import { MACHINE_LIMIT_ARGS, runLimitCommand } from './commands/limit.js'
 import { applyExit, applyJson, applyMutation, judgeExit, judgeJson, printApply, printJudge, REPORT_FORMATS, runJudge } from './commands/mutate/index.js'
 import { printRunRecord, runRecord } from './commands/run-record.js'
 import { printDetectReport, SOULKILL_EXIT, soulkillJson } from './commands/soulkill.js'
@@ -36,11 +38,16 @@ import { FAILED_EXIT, flatlineFor, reported } from './failure.js'
 import { typedSpellings, unknownFlags } from './known-flags.js'
 import { AI_TARGETS, DEFAULT_REVIEW_MODEL, PRESET_IDS, REVIEW_PROVIDERS } from './presets/index.js'
 import { createUi, stderrWriter, stdoutWriter } from './ui/console.js'
-import { LORE, PLAIN_LORE } from './ui/lore.js'
+import { LIMIT_WRITER_COMMAND } from './ui/limit-lore.js'
+import { LORE, PLAIN_LORE } from './ui/lore/index.js'
 
 import { createClackPrompter } from './ui/prompts.js'
 import { resolveTheme } from './ui/theme.js'
 import { VERSION } from './version.js'
+
+export { BOARD_BUS }
+
+export const LIVENESS_BUS = BOARD_BUS.readOnly
 
 const commonArgs = {
   dir: { type: 'string', description: 'Target directory', default: '.' },
@@ -216,17 +223,14 @@ const doctor = withKnownFlags(defineCommand({
 }), ROOT_META)
 
 const CLEAR_SCREEN = '\u001B[2J\u001B[3J\u001B[H'
-interface TerminalArgs { plain: boolean, johnny: boolean, json: boolean, every: string | undefined, prs: string | undefined, terminal: string }
+const IN_A_SESSION = inAWindowOrCardSession(env => invokerOf(env, null))
 
-async function serveBoardTerminal(args: TerminalArgs, refuse: (message: string) => void): Promise<void> {
+async function serveBoard(args: { plain: boolean, johnny: boolean }): Promise<void> {
   const screen = ui(args)
   try {
-    const opening = await startBoardTerminal({ json: args.json, every: args.every, prs: args.prs, port: args.terminal }, process.env, path.join(homedir(), OWNER_CHANNEL_HOME), inAWindowOrCardSession(env => invokerOf(env, null)))
-    if (opening.status === 'started')
-      return printBoardTerminal(screen, opening.server)
-    if (opening.refusal === 'session')
-      refuseWithoutOwnerIdentity(constructCommand('board', '--terminal'), invokerOf(process.env, null))
-    refuse(opening.refusal === 'alone' ? screen.lore.boardTerminal.alone : screen.lore.boardTerminal.portInvalid)
+    const opening = await runLiveBoard(screen, process.env, path.join(homedir(), OWNER_CHANNEL_HOME), IN_A_SESSION)
+    if (opening.status === 'refused')
+      return refuseWithoutOwnerIdentity(constructCommand('board'), invokerOf(process.env, null))
   }
   catch (error) {
     flatlineFor(screen, error)
@@ -237,7 +241,7 @@ async function serveBoardTerminal(args: TerminalArgs, refuse: (message: string) 
 const board = withKnownFlags(defineCommand({
   meta: {
     name: 'board',
-    description: 'Where each task stands, from the ladder runs in .construct/runs.jsonl and the pull request list that gh pr list wrote and --prs hands over; the CLI runs no gh and writes no file. Rows that wait for you are red; a row older than 4 hours is stale (--stale); a run finished or a pull request merged more than 12 hours ago is hidden unless --all',
+    description: 'With no flag, outside a window or card session, serves the live board and the owner terminal on 127.0.0.1, prints its address and opens it in the browser. With a flag: where each task stands, from the ladder runs in .construct/runs.jsonl and the pull request list that gh pr list wrote and --prs hands over; the CLI runs no gh and writes no file. Rows that wait for you are red; a row older than 4 hours is stale (--stale); a run finished or a pull request merged more than 12 hours ago is hidden unless --all',
   },
   args: {
     ...commonArgs,
@@ -247,7 +251,6 @@ const board = withKnownFlags(defineCommand({
     every: { type: 'string', description: 'Redraw every <seconds>' },
     json: { type: 'boolean', description: 'Machine-readable board (format user-board/1)', default: false },
     geek: { type: 'boolean', description: 'Show the raw ledger and pull request sections instead of Flow, Backlog and Services', default: false },
-    terminal: { type: 'string', description: 'Serve the owner terminal on 127.0.0.1:<port> (0: any port) instead of the board' },
   },
   async run({ args }) {
     const console = ui(args, stderrWriter)
@@ -256,8 +259,8 @@ const board = withKnownFlags(defineCommand({
       process.exitCode = FAILED_EXIT
     }
     const lore = console.lore
-    if (args.terminal !== undefined)
-      return serveBoardTerminal({ ...args, terminal: args.terminal }, refuse)
+    if (servesLiveBoard(args, IN_A_SESSION(process.env), STALE_HOURS))
+      return serveBoard(args)
     const staleHours = Number(args.stale)
     const everySeconds = args.every === undefined ? undefined : Number(args.every)
     if (!(staleHours > 0))
@@ -269,7 +272,7 @@ const board = withKnownFlags(defineCommand({
     if (everySeconds !== undefined && args.prs === PRS_FROM_STDIN)
       return refuse(lore.boardEveryWithStdin)
     const dir = path.resolve(args.dir)
-    const frame = (): BoardReading => readBoard(dir, { all: args.all, staleHours, prs: args.prs, readStdin: () => readStdinToEnd(), bus: args.json ? undefined : busReaderAt(busPathOf(process.env, homedir(), dir)), version: VERSION, mode: process.env.CONSTRUCT_MODE === 'hijack' ? 'hijack' : undefined, geek: rawSectionsAsked({ geek: args.geek, all: args.all, staleHours, prs: args.prs }) })
+    const frame = (): BoardReading => readBoard(dir, BOARD_BUS, { all: args.all, staleHours, prs: args.prs, readStdin: () => readStdinToEnd(), bus: args.json ? undefined : busReaderAt(busPathOf(process.env, homedir(), dir)), version: VERSION, mode: process.env.CONSTRUCT_MODE === 'hijack' ? 'hijack' : undefined, geek: rawSectionsAsked({ geek: args.geek, all: args.all, staleHours, prs: args.prs }) })
     try {
       if (args.json) {
         process.stdout.write(`${JSON.stringify(boardJson(frame()), null, 2)}\n`)
@@ -395,22 +398,25 @@ const say = withKnownFlags(defineCommand({
   },
 }), ROOT_META)
 
-const limit = withKnownFlags(defineCommand({
-  meta: { name: 'limit', description: 'Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory; --quiet on|off is the one limit it writes so far' },
-  args: {
-    plain: commonArgs.plain,
-    johnny: commonArgs.johnny,
-    quiet: { type: 'string', description: 'on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off' },
-  },
-  run({ args }) {
-    const console = ui(args)
-    const failed = reported(console, () => {
-      process.exitCode = printLimit(console, runLimit({ quiet: args.quiet, env: process.env, home: homedir() }))
-    })
-    if (failed !== 0)
-      process.exitCode = failed
-  },
-}), ROOT_META)
+function limitCommand(machineLimit: MachineLimitPort | undefined) {
+  return withKnownFlags(defineCommand({
+    meta: { name: 'limit', description: 'Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory: --quiet on|off, and --sessions, --workers, --load-per-core and --review-model, each change an event on the bus' },
+    args: {
+      plain: commonArgs.plain,
+      johnny: commonArgs.johnny,
+      quiet: { type: 'string', description: 'on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off' },
+      ...MACHINE_LIMIT_ARGS,
+    },
+    run({ args }) {
+      const console = ui(args)
+      const failed = reported(console, () => {
+        process.exitCode = runLimitCommand(console, args, { machineLimit, busRequest: LIMIT_WRITER_COMMAND, env: process.env, home: homedir() })
+      })
+      if (failed !== 0)
+        process.exitCode = failed
+    },
+  }), ROOT_META)
+}
 
 const RUN_RECORD_FROM_STDIN = '-'
 
@@ -617,6 +623,7 @@ export interface BusPorts {
   ladderRun?: LadderRunPort
   decisions?: AdmitOptions['decisions']
   cardWaits?: AdmitOptions['cardWaits']
+  machineLimit?: MachineLimitPort
 }
 
 export function createMain(bus?: Partial<BusPorts>) {
@@ -642,7 +649,7 @@ export function createMain(bus?: Partial<BusPorts>) {
       intake,
       mutate,
       say,
-      limit,
+      'limit': limitCommand(bus?.machineLimit),
       'run-record': runRecordCommand(bus?.ladderRun),
     },
   })

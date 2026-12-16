@@ -18,7 +18,7 @@ import { archivedInState } from '../core/archive.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { dependencyReadings, unsatisfiedDependencies } from '../core/card-automaton.js'
 import { appendEvent, inTransaction, openBus } from '../core/db.js'
-import { ENTRY_RESULT, ENTRY_SCHEMA } from '../core/entry.js'
+import { ENTRY_RESULT, ENTRY_SCHEMA } from '../core/entry-line.js'
 import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT } from '../core/events.js'
 import { legacyHistory } from '../core/legacy-history.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
@@ -91,10 +91,10 @@ function unsatisfiedIn(contract: TaskStartContract, bus: string, depends: readon
   }
 }
 
-function heldByWindow(bus: string): number[] {
+function heldByWindow(contract: TaskStartContract, bus: string): number[] {
   const db = openBus(bus)
   try {
-    return windowOpenPrs(db).map(open => open.pr)
+    return windowOpenPrs(contract.latest, db).map(open => open.pr)
   }
   finally {
     db.close()
@@ -115,7 +115,7 @@ function windowAtLimit(deps: TaskStartDeps, id: string, cardFile: CardFile): str
   catch (error) {
     return `the window limit cannot be read: ${error instanceof Error ? error.message : String(error)}; nothing written`
   }
-  const held = heldByWindow(deps.bus)
+  const held = heldByWindow(deps.contract, deps.bus)
   if (held.length < limit)
     return null
   return `the window holds ${held.length} open pull requests (${held.map(pr => `PR #${pr}`).join(', ')}), at its limit of ${limit} from ${slotsVariable(WINDOW_LIMIT_SLOTS)}: move one to its merge or close before starting #${id}; nothing written`

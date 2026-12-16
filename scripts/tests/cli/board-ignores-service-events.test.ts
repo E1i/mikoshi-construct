@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { boardProjection } from '../../cli/board-page.js'
 import { BOARD_STAMP_FILE, BuildCursor, FULL_BUILD_MS, SERVICE_SCAN_LIMIT } from '../../cli/board-page/sections.js'
+import { boardProjection, cursorReadsOf } from '../../cli/board-root.js'
 import { appendEvent, BOARD_TIMER_PERIOD_MS, inTransaction, openBus } from '../../core/db.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_PULSE, NETWATCH_SKIPPED, PROCESS_HEARTBEAT, REDUCED, SESSION_HEARTBEAT, TASK_RENEWED } from '../../core/events.js'
 import { SERVICE_EVENTS } from '../../core/every.js'
@@ -103,7 +103,7 @@ describe('service events never reproject the board', () => {
 
   it('a scan that runs past the service-scan limit builds the whole board, since a shown event may lie beyond it', () => {
     const { db } = seededBus()
-    const cursor = new BuildCursor(db)
+    const cursor = new BuildCursor(cursorReadsOf(db))
     cursor.built(cursor.plan(NOW_MS), NOW_MS)
     inTransaction(db, () => {
       for (let each = 0; each <= SERVICE_SCAN_LIMIT; each += 1)

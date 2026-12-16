@@ -1,16 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-20T08:00:00.000Z'
 const LANES = 3

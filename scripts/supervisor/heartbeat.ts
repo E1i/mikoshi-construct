@@ -1,38 +1,33 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusEventRow, BusLease } from '../core/bus-contract.js'
 import type { LastHeartbeat } from '../core/card-reads.js'
-import type { BusEvent } from '../core/db.js'
-import type { EventRow } from '../core/events-query.js'
-import type { HolderStart, Lease } from '../core/lease.js'
+import type { BusEvent } from '../ports/bus-shapes.js'
 import type { ClientAdapter, ReportedGauges } from '../ports/client/contract.js'
 import type { SessionGauges } from '../window/eddies-measure.js'
+import type { HolderStart } from './composition.js'
 import type { HostVitals } from './host-vitals.js'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { busCardReads } from '../core/bus-readings.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { cardReadsOf } from '../core/card-reads.js'
-import { appendEvent, defaultBusPath, inTransaction, openBus, recordBeat } from '../core/db.js'
-import { BY_CARD, events, lastPer, processBeats } from '../core/events-query.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT, PROCESS_JUDGED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../core/events.js'
-import { prOf } from '../core/identifiers.js'
-import { LEASE_FOLDS } from '../core/lease.js'
 import { machineVitalsWriter } from '../core/machine-sessions.js'
-import { storedByKey } from '../core/stored.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { reportedGauges } from '../ports/client/contract.js'
 import { HOST_DEGRADED, hostAlarmKey, hostDegradedLine } from '../ports/host-fault.js'
-import { isFullSha } from '../ports/identifier-shapes.js'
+import { isFullSha, prOf } from '../ports/identifier-shapes.js'
 import { CARD_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { projectRoot, sessionGauges } from '../window/eddies-measure.js'
+import { SESSION_BUS } from './composition.js'
 import { crossedVitals, hostDegradedCause, MACHINE_PROBE, VitalsSampler } from './host-vitals.js'
 
 export type { LastHeartbeat } from '../core/card-reads.js'
-export { pidOfProcess, retirePreviousGeneration } from '../core/db.js'
 
 function heartbeatOfTheCardOnTheBus(db: DatabaseSync, card: number): LastHeartbeat | null {
-  return cardReadsOf(db, busCardReads(db)).lastHeartbeat(card)
+  return cardReadsOf(db, SESSION_BUS.busCardReads(db)).lastHeartbeat(card)
 }
 
 export { heartbeatOfTheCardOnTheBus as lastHeartbeat }
@@ -78,12 +73,12 @@ const VITALS_ALARM = 'vitals'
 function raiseHostDegraded(db: DatabaseSync, ts: string, vitals: HostVitals): void {
   const cause = hostDegradedCause(vitals)
   if (cause !== null)
-    appendEvent(db, { ts, type: BOARD_ALARM, actor: `worker:${SUPERVISOR_BEAT}:${process.pid}`, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${hostAlarmKey(HOST_DEGRADED, VITALS_ALARM, ts)}`, payload: { reason: HOST_DEGRADED, cause: crossedVitals(vitals).join(','), detail: hostDegradedLine(cause) }, legacy: false })
+    SESSION_BUS.appendEvent(db, { ts, type: BOARD_ALARM, actor: `worker:${SUPERVISOR_BEAT}:${process.pid}`, cardId: null, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${hostAlarmKey(HOST_DEGRADED, VITALS_ALARM, ts)}`, payload: { reason: HOST_DEGRADED, cause: crossedVitals(vitals).join(','), detail: hostDegradedLine(cause) }, legacy: false })
 }
 
 export function recordProcessHeartbeat(db: DatabaseSync, ts: string, name: string, capacity?: QueueCapacity, vitalsOf: VitalsReading | null = null): boolean {
   const vitals = vitalsOf?.()
-  const recorded = recordBeat(db, { process: name, type: PROCESS_HEARTBEAT, ts, payload: { process: name, ...capacity, ...(vitals === undefined ? {} : { vitals }) } })
+  const recorded = SESSION_BUS.recordBeat(db, { process: name, type: PROCESS_HEARTBEAT, ts, payload: { process: name, ...capacity, ...(vitals === undefined ? {} : { vitals }) } })
   if (vitals !== undefined)
     raiseHostDegraded(db, ts, vitals)
   return recorded
@@ -100,15 +95,15 @@ function latestOfEachProcess(beats: readonly ProcessBeat[]): ProcessBeat[] {
 }
 
 function windowBeats(db: DatabaseSync): ProcessBeat[] {
-  return lastPer(db, WINDOW_SESSION_KEY, { types: [WINDOW_HEARTBEAT] }).flatMap((row) => {
+  return SESSION_BUS.lastPer(db, WINDOW_SESSION_KEY, { types: [WINDOW_HEARTBEAT] }).flatMap((row) => {
     const session = row.data?.session
     return session === undefined || session === null ? [] : [{ process: `${WINDOW_PROCESS}${String(session)}`, ts: row.ts }]
   })
 }
 
 export function lastProcessBeats(db: DatabaseSync): ProcessBeat[] {
-  const cards = lastPer(db, BY_CARD, { types: [SESSION_HEARTBEAT], withCard: true }).map(row => ({ process: `${CARD_PROCESS}${row.card_id}`, ts: row.ts }))
-  return latestOfEachProcess([...processBeats(db), ...cards, ...windowBeats(db)])
+  const cards = SESSION_BUS.lastPer(db, SESSION_BUS.BY_CARD, { types: [SESSION_HEARTBEAT], withCard: true }).map(row => ({ process: `${CARD_PROCESS}${row.card_id}`, ts: row.ts }))
+  return latestOfEachProcess([...SESSION_BUS.processBeats(db), ...cards, ...windowBeats(db)])
 }
 
 export interface Judged {
@@ -118,7 +113,7 @@ export interface Judged {
 
 function lastJudged(db: DatabaseSync): Map<string, string> {
   const judged = new Map<string, string>()
-  for (const { data } of events(db, { types: [PROCESS_JUDGED], valid: true })) {
+  for (const { data } of SESSION_BUS.events(db, { types: [PROCESS_JUDGED], valid: true })) {
     const [name, beat] = [data?.process, data?.last_beat]
     if (typeof name === 'string' && typeof beat === 'string' && beat > (judged.get(name) ?? ''))
       judged.set(name, beat)
@@ -180,7 +175,7 @@ export function measureCardSession(client: ClientAdapter): SessionMeasure {
   return session => beatReading(client, os.homedir(), projectRoot(process.env), session)
 }
 
-export function heartbeatEnv(lease: Pick<Lease, 'cardId' | 'pr' | 'head' | 'queue'> & Partial<Pick<Lease, 'taskKey' | 'leaseGen'>>): Record<string, string> {
+export function heartbeatEnv(lease: Pick<BusLease, 'cardId' | 'pr' | 'head' | 'queue'> & Partial<Pick<BusLease, 'taskKey' | 'leaseGen'>>): Record<string, string> {
   return {
     [CARD_VARIABLE]: String(lease.cardId),
     ...(lease.pr === null ? {} : { [PR_VARIABLE]: String(lease.pr) }),
@@ -212,7 +207,7 @@ export function heartbeatOf(env: NodeJS.ProcessEnv, session: string | undefined)
   }
 }
 
-export function leaseHeartbeat(lease: Lease, session: string): Heartbeat {
+export function leaseHeartbeat(lease: BusLease, session: string): Heartbeat {
   return { card: lease.cardId, pr: lease.pr, head: lease.head, step: lease.queue, session, lease: lease.leaseGen > 0 ? { taskKey: lease.taskKey, leaseGen: lease.leaseGen } : null }
 }
 
@@ -220,9 +215,9 @@ export function recordHeartbeat(db: DatabaseSync, ts: string, beat: Heartbeat, m
   const gauges = measure(beat.session)
   const dedupeKey = `${SESSION_HEARTBEAT}:${beat.card}:${beat.session}:${ts}`
   const event: BusEvent = { ts, type: SESSION_HEARTBEAT, actor: `worker:session:${beat.session}`, cardId: beat.card, pr: beat.pr, head: beat.head, dedupeKey, payload: JSON.stringify({ step: beat.step, session: beat.session, ...(beat.lease === null ? {} : { task_key: beat.lease.taskKey, lease_gen: beat.lease.leaseGen }), start_context: null, read_before_edit: null, ...beatPayloadGauges(gauges) }), legacy: false }
-  inTransaction(db, () => {
-    if (appendEvent(db, event))
-      LEASE_FOLDS[SESSION_HEARTBEAT]!(db, storedByKey(db, dedupeKey))
+  SESSION_BUS.inTransaction(db, () => {
+    if (SESSION_BUS.appendEvent(db, event))
+      SESSION_BUS.LEASE_FOLDS[SESSION_HEARTBEAT]!(db, SESSION_BUS.storedByKey(db, dedupeKey))
   })
 }
 
@@ -232,18 +227,18 @@ export interface LeaseBeat {
   context: number | null
 }
 
-export function heartbeatsOfLease(db: DatabaseSync, lease: HeldLease): EventRow[] {
-  return events(db, { types: [SESSION_HEARTBEAT], task: lease.taskKey }).filter(row => row.data?.lease_gen === lease.leaseGen)
+export function heartbeatsOfLease(db: DatabaseSync, lease: HeldLease): BusEventRow[] {
+  return SESSION_BUS.events(db, { types: [SESSION_HEARTBEAT], task: lease.taskKey }).filter(row => row.data?.lease_gen === lease.leaseGen)
 }
 
 export function beatsOfLease(db: DatabaseSync, lease: HeldLease): LeaseBeat[] {
   return heartbeatsOfLease(db, lease).map(row => ({ ts: row.ts, session: (row.data?.session ?? null) as string | null, context: (row.data?.context ?? null) as number | null }))
 }
 
-export function busSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): (lease: Lease, session: string) => string {
+export function busSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): (lease: BusLease, session: string) => string {
   return (lease, session) => {
     const ts = clock().toISOString()
-    const db = openBus(busPath)
+    const db = SESSION_BUS.openBus(busPath)
     try {
       recordHeartbeat(db, ts, leaseHeartbeat(lease, session), measure)
     }
@@ -258,7 +253,7 @@ export function runHeartbeat(client: ClientAdapter, env: NodeJS.ProcessEnv, sess
   const beat = heartbeatOf(env, session)
   if (beat === null)
     return 0
-  const db = openBus(bus)
+  const db = SESSION_BUS.openBus(bus)
   try {
     recordHeartbeat(db, now().toISOString(), beat, session => beatReading(client, home, root, session))
   }

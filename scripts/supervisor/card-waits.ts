@@ -1,12 +1,21 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { WaitGround } from '../core/bus-contract.js'
 import type { CardBus, CardBusEvent, CardBusEventsQuery, EitherJournal } from '../core/card-reads.js'
 import type { Fold, StoredEvent } from '../core/stored-event.js'
+import { riskOf } from '../../src/card/risk.js'
+import { ownersAuthorityUnder, windowDecisionOf } from '../core/bus-contract.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
 import { foldCardBody } from '../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, DECISIONS_CUT_OVER, DECISIONS_IMPORTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
 import { CLOSED_WAIT, isOwnerWaitNeed, OPEN_WAIT, OWNER_WAIT_NEEDS, payloadOf, reject, WAIT_ID } from '../core/stored-event.js'
 import { cardIdOf, positiveInteger } from '../ports/identifier-shapes.js'
+
+export const ownersAuthorityOver = ownersAuthorityUnder(file => riskOf(file).level)
+
+export function windowDecisionOfTheCard(ground: WaitGround): string | null {
+  return windowDecisionOf(ground, ownersAuthorityOver)
+}
 
 export interface CardWaitParts {
   archiveSpentDecisions: (db: DatabaseSync) => void

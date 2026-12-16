@@ -5,10 +5,12 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { capabilitySandbox } from '../../../../src/client-record.js'
 import { repositoryRoot } from '../../../core/built-entry.js'
 import { FACTORY_RUNTIME } from '../../../core/factory-paths.js'
 import { commandWords } from '../../isolation.js'
 import { reviewModelOf } from '../../session.js'
+import { roleCommandsOf } from '../role-policy.js'
 
 const CLAUDE_COMMAND = 'claude'
 const CLAUDE_PROCESS_NAMES = [CLAUDE_COMMAND, '/^[0-9]+[.][0-9]+[.][0-9]+$/']
@@ -26,7 +28,7 @@ const CARD_SESSION_TOOLS = ['Read', 'Edit', 'Write', 'Bash', 'Grep', 'Glob']
 const TOOLS_OF_WORD: Record<SessionTool, string[]> = { web: ['WebFetch', 'WebSearch'], skills: ['Skill'], agents: ['Agent'] }
 const SLASH_COMMANDS_OFF_FLAG = '--disable-slash-commands'
 const EDITING_TOOLS: ReadonlySet<unknown> = new Set(['Edit', 'Write'])
-const CONFIG_DIR_VARIABLE = 'CLAUDE_CONFIG_DIR'
+export const CONFIG_DIR_VARIABLE = 'CLAUDE_CONFIG_DIR'
 export const CLIENT_ENV_PREFIXES = ['CLAUDE_', 'ANTHROPIC_']
 
 const WRITE_TOOL = 'Write'
@@ -178,8 +180,8 @@ function userInstructionsOff(): { autoMemoryEnabled: false, claudeMdExcludes: st
 function settingsOf<Settings extends object>({ shiftSettings, settingsFlag }: ShiftSettingsSource<Settings>, { role, cwd, policy }: SessionSpec): string[] {
   const narrowed = CARD_SESSION_ROLES.has(role)
   if (policy.profile !== 'sandboxed')
-    return narrowed ? ['--settings', JSON.stringify(userInstructionsOff())] : []
-  const settings = shiftSettings(cwd, { prepush: policy.gateCommands, handoffWrite: null, codeMatrix: null }, policy.writePaths)
+    return narrowed ? ['--settings', JSON.stringify({ ...userInstructionsOff(), sandbox: capabilitySandbox() })] : []
+  const settings = shiftSettings(cwd, { prepush: [...policy.gateCommands, ...roleCommandsOf(role, cwd)], handoffWrite: null, codeMatrix: null }, policy.writePaths)
   return settingsFlag(narrowed ? { ...settings, ...userInstructionsOff() } : settings)
 }
 
@@ -469,6 +471,12 @@ export function measuredSession(root: string, transcript: string): { context: nu
 
 export function clientHome(env: NodeJS.ProcessEnv): string {
   return env[CONFIG_DIR_VARIABLE] || path.join(os.homedir(), '.claude')
+}
+
+const CLIENT_CONFIG_FILE = '.claude.json'
+
+export function clientConfigFile(env: NodeJS.ProcessEnv): string {
+  return path.join(env[CONFIG_DIR_VARIABLE] || os.homedir(), CLIENT_CONFIG_FILE)
 }
 
 function projectDirOf(claudeHome: string, worktree: string): string {

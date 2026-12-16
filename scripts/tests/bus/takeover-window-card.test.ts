@@ -12,7 +12,7 @@ import { TURN_JOURNAL_FILE } from '../../../src/commands/cost/turns.js'
 import { CLOSED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_CLOSED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, QUESTION_OWNER, WINDOW_HEARTBEAT } from '../../core/events.js'
-import { windowRequestBus } from '../../supervisor/composition.js'
+import { WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { superviseUntilReplaced } from '../../supervisor/supervisor.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
@@ -66,7 +66,7 @@ function bench(): Bench {
   const root = mkdtempSync(path.join(tmpdir(), 'window-session-end-'))
   roots.push(root)
   mkdirSync(path.join(root, '.construct'))
-  const ends = new WindowSessionEnds(made.db, root, () => made.clock.now().getTime())
+  const ends = new WindowSessionEnds(WINDOW_SESSION_BUS, made.db, root, () => made.clock.now().getTime())
   const later = (ms = 1000): string => {
     made.clock.advance(ms)
     return made.clock.now().toISOString()

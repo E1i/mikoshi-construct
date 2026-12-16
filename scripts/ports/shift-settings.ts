@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS } from '../../src/client-record.js'
 import { allowRule, cardTreeGitWrites, daemonProgram, SETTINGS_FILE, shippedDaemonCommands } from '../../src/commands/attach/daemon-commands.js'
 import { isJsonObject } from '../../src/materialize/strategies.js'
 import { LISTING_COMMAND } from '../core/process-listing.js'
@@ -13,9 +14,7 @@ const SANDBOX_UID = process.getuid?.() ?? -1
 
 export const TSX_PIPE_DIRECTORY = `/tmp/claude-${SANDBOX_UID}/tsx-${SANDBOX_UID}`
 
-const TRUSTD_MACH_LOOKUP = 'com.apple.trustd*'
-
-export const CARD_SESSION_SANDBOX = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: [TRUSTD_MACH_LOOKUP] } } as const
+export const CARD_SESSION_SANDBOX = { enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, network: { allowLocalBinding: true, allowUnixSockets: [TSX_PIPE_DIRECTORY], allowMachLookup: SANDBOX_MACH_LOOKUPS } } as const
 
 const SESSION_BASH_CAP_MS = String(30 * 60 * 1000)
 
@@ -151,7 +150,7 @@ function grantedSandbox(card: number | null, home: string, tree: string): ShiftS
   const grant = grantOf(card)
   const allowWrite = [...(grant?.homeWrites ?? []).map(entry => path.join(home, entry)), ...treeGitWrites(tree)]
   const networked = grant === null ? CARD_SESSION_SANDBOX : { ...CARD_SESSION_SANDBOX, network: { ...CARD_SESSION_SANDBOX.network, allowedDomains: [...grant.domains] } }
-  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], [LISTING_COMMAND]) }
+  const sandbox = { ...networked, excludedCommands: unionOf(grant?.excludedCommands ?? [], SANDBOX_EXCLUDED_COMMANDS, [LISTING_COMMAND]) }
   const denyWrite = treePackagesOf(tree)
   return { ...sandbox, filesystem: allowWrite.length === 0 ? { denyWrite } : { allowWrite, denyWrite } }
 }

@@ -6,7 +6,7 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { boardFormatOf, printBoard, runBoardCli } from '../../cli/board-page.js'
+import { boardFormatOf, printBoard, runBoardCli } from '../../cli/board-root.js'
 
 const NOW = new Date('2026-11-06T12:00:00.000Z')
 const WINDOW_CONTEXT_BYTES = 64 * 1024

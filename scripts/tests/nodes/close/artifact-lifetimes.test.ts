@@ -23,6 +23,7 @@ import { dryRunReviewsDir, keepDryRun } from '../../../nodes/review/dry-run-reco
 import { reviewsDir } from '../../../nodes/review/review-worker.js'
 import { gitWitnessTrees } from '../../../nodes/witness/witness-executor.js'
 import { busWorktreeHome, cardTreeRoots, DEFAULT_WORKTREE_HOME } from '../../../ports/worktree-home.js'
+import { smokeRootsOf } from '../../../release/consumer-smoke.js'
 import { busProjections } from '../../../supervisor/composition.js'
 import { detectClose } from '../../bus/close-detection.js'
 import { cardVerified, eventsOf, mergeBench } from '../../bus/merge-bench.js'
@@ -150,6 +151,7 @@ describe('the artifact lifetime table', () => {
 
     const built: { root: string, at: { home: string, busDir: string } }[] = [
       { root: busWorktreeHome(busPath), at: real },
+      { root: smokeRootsOf(busPath), at: real },
       { root: DEFAULT_WORKTREE_HOME, at: real },
       ...cardTreeRoots({}, busPath, repo).homes.filter(each => each.startsWith(real.home + path.sep)).map(each => ({ root: each, at: real })),
       { root: reviewsDir(real.busDir, { kind: 'on' }), at: real },

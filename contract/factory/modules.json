@@ -1,0 +1,25 @@
+{
+  "composition_roots": [
+    "src/cli.ts",
+    "src/program.ts",
+    "scripts/window/miko.ts",
+    "scripts/intake/intake.ts",
+    "scripts/supervisor/start.ts",
+    "scripts/supervisor/run.ts",
+    "scripts/supervisor/review-bg.ts",
+    "scripts/supervisor/supervisor.ts",
+    "scripts/supervisor/reducer-thread.ts",
+    "scripts/supervisor/launchd/install.ts",
+    "scripts/supervisor/netwatch-root.ts",
+    "scripts/ports/netwatch.ts",
+    "scripts/cli/task-start.ts",
+    "scripts/ports/task-start.ts",
+    "scripts/cli/card.ts",
+    "scripts/cli/mutate.ts",
+    "scripts/owner/session.ts",
+    "scripts/policy/decisions/add.ts",
+    "scripts/owner/answer.ts",
+    "scripts/supervisor/composition.ts",
+    "scripts/window/window-door.ts"
+  ]
+}

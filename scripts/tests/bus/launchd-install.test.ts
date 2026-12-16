@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { OWNER_AGENT } from '../../core/bus-path.js'
-import { agentCommandOf, FACTORY_DIR_VARIABLE, renderAgent, runAgentCommand, systemDiff, TOKEN_SOURCE_VARIABLE } from '../../supervisor/launchd/install.js'
+import { accountInPlist, agentCommandOf, FACTORY_DIR_VARIABLE, renderAgent, runAgentCommand, systemDiff, TOKEN_SOURCE_VARIABLE, withAccountInPlist } from '../../supervisor/launchd/install.js'
 import { LAUNCH_AGENTS } from '../../supervisor/start.js'
 
 const TEMPLATE = readFileSync(path.resolve(import.meta.dirname, '../../supervisor/launchd/dev.mikoshi.bus.plist'), 'utf8')
@@ -180,8 +180,35 @@ describe('the command against the installed file', () => {
     const result = run({ apply: true })
     expect(result.exitCode).toBe(0)
     expect(readFileSync(installed, 'utf8')).toBe(renderAgent(TEMPLATE, { factoryDir: FACTORY_DIR, tokenSource: TOKEN_SOURCE, startedMark: STARTED_MARK }))
-    expect(calls).toEqual([['bootout', `${DOMAIN}/${OWNER_AGENT}`], ['bootstrap', DOMAIN, installed]])
+    expect(calls).toEqual([['enable', `${DOMAIN}/${OWNER_AGENT}`], ['bootout', `${DOMAIN}/${OWNER_AGENT}`], ['bootstrap', DOMAIN, installed]])
+    expect(result.stdout).toContain(`[bus:agent] reloaded the agent ${OWNER_AGENT}: enabled, booted out the loaded one, bootstrapped`)
     expect(result.stdout.join('\n')).toContain('keeps the environment it started with')
+  })
+
+  it('with --apply a disabled agent is enabled before the reload', () => {
+    let disabled = true
+    const result = run({ apply: true }, CHANGED, {
+      launchctl: ([verb]) => {
+        if (verb === 'enable')
+          disabled = false
+        if (verb === 'bootout')
+          return { status: 3, stderr: 'No such process' }
+        return verb === 'bootstrap' && disabled ? { status: 5, stderr: 'Input/output error' } : { status: 0, stderr: '' }
+      },
+    })
+    expect(result.exitCode, result.stderr.join('\n')).toBe(0)
+    expect(result.stdout).toContain(`[bus:agent] reloaded the agent ${OWNER_AGENT}: enabled, bootstrapped`)
+  })
+
+  it('a reinstall keeps the gh account chosen in the installed agent, and a cleared choice stays cleared', () => {
+    const rendered = renderAgent(TEMPLATE, { factoryDir: FACTORY_DIR, tokenSource: TOKEN_SOURCE, startedMark: STARTED_MARK })
+    for (const account of ['octo-owner', '']) {
+      writeFileSync(installed, withAccountInPlist(rendered.replace(FACTORY_DIR, '/old/checkout'), account))
+      expect(run({ apply: true }).exitCode).toBe(0)
+      const text = readFileSync(installed, 'utf8')
+      expect(accountInPlist(text)).toBe(account)
+      expect(text).toBe(withAccountInPlist(rendered, account))
+    }
   })
 
   it('with --apply and a missing or relative value refuses, naming it, and writes and reloads nothing', () => {
@@ -214,7 +241,7 @@ describe('the command against the installed file', () => {
       },
     })
     expect(result.exitCode).toBe(0)
-    expect(calls.map(([verb]) => verb)).toEqual(['print', 'bootout', 'bootstrap'])
+    expect(calls.map(([verb]) => verb)).toEqual(['print', 'enable', 'bootout', 'bootstrap'])
   })
 
   it('with --apply names the command that finishes the job when launchctl refuses the reload', () => {

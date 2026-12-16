@@ -6,9 +6,9 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, SESSION_HEARTBEAT } from '../../scripts/core/events.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { screenLines } from '../../src/commands/board/screens.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { BOARD_BUS } from '../../src/program.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-11-17T12:00:00.000Z')

@@ -8,6 +8,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'board': [
     `${FACTORY_ROOT}/cli/board-page.ts`,
     `${FACTORY_ROOT}/cli/board-page/**`,
+    `${FACTORY_ROOT}/cli/board-root.ts`,
     `${FACTORY_ROOT}/cli/board-warnings.ts`,
     'src/commands/board/**',
   ],
@@ -40,7 +41,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/legacy-history.ts`,
     `${FACTORY_ROOT}/core/bus-history.ts`,
     `${FACTORY_ROOT}/core/archive.ts`,
-    `${FACTORY_ROOT}/ports/bus-read.ts`,
+    `${FACTORY_ROOT}/core/bus-read/index.ts`,
     `${FACTORY_ROOT}/ports/worktree-home.ts`,
   ],
   'card': [
@@ -98,6 +99,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     'src/ui/prompts.ts',
   ],
   'command-registry': [
+    `${FACTORY_ROOT}/core/consumer-commands.ts`,
     `${FACTORY_ROOT}/core/owner-commands.ts`,
   ],
   'contract-generator': [
@@ -113,10 +115,12 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/policy/live-decision.ts`,
     `${FACTORY_ROOT}/policy/decisions/**`,
     `${FACTORY_ROOT}/owner/**`,
+    `${FACTORY_ROOT}/cli/decisions-root.ts`,
   ],
   'events': [
     `${FACTORY_ROOT}/core/events.ts`,
     `${FACTORY_ROOT}/core/stored-event.ts`,
+    `${FACTORY_ROOT}/core/entry-line.ts`,
   ],
   'intake': [
     `${FACTORY_ROOT}/intake/**`,
@@ -277,6 +281,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/policy/widening.ts`,
     `${FACTORY_ROOT}/morse/**`,
     `${FACTORY_ROOT}/core/push-policy.ts`,
+    `${FACTORY_ROOT}/cli/shard-root.ts`,
   ],
   'session': [
     `${FACTORY_ROOT}/core/eddies.ts`,

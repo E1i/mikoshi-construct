@@ -51,8 +51,22 @@ function decidedOnTheCardSince(bus: HoldReads, cardId: number, stop: number): bo
   return bus.events({ types: [DECISION_RECORDED], since: stop }).some(decided => Array.isArray(decided.data?.scope) && decided.data.scope.includes(cardId))
 }
 
+const WIDEN_ANSWER = /^\P{L}*widen\b/iu
+
+export function isWidenAnswer(answer: string | null): boolean {
+  return answer !== null && WIDEN_ANSWER.test(answer)
+}
+
 function ownerAnsweredSince(bus: HoldReads, cardId: number, stop: number): boolean {
-  return decidedOnTheCardSince(bus, cardId, stop) || bus.closedWaitsOfCard(cardId).some(wait => wait.event_id > stop && wait.type !== CARD_ADMITTED)
+  if (decidedOnTheCardSince(bus, cardId, stop))
+    return true
+  const closes = bus.closedWaitsOfCard(cardId).filter(wait => wait.event_id > stop && wait.type !== CARD_ADMITTED)
+  if (closes.length === 0)
+    return false
+  const widens = new Set(bus.events({ ids: closes.map(wait => wait.event_id), legacy: EITHER_JOURNAL })
+    .filter(close => isWidenAnswer(typeof close.data?.answer === 'string' ? close.data.answer : null))
+    .map(close => close.id))
+  return closes.some(wait => !widens.has(wait.event_id))
 }
 
 export function pathsStillOutsideOn(bus: HoldReads, cardId: number, stop: number, paths: readonly string[]): string[] {

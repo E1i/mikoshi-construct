@@ -10,7 +10,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard, readEddiesLimits } from '../../cli/board-page.js'
+import { readEddiesLimits } from '../../cli/board-page.js'
+import { printBoard } from '../../cli/board-root.js'
 import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
@@ -187,7 +188,7 @@ describe('the 150k line of a launch session', () => {
     writeFileSync(eddiesFileIn(tree), JSON.stringify(without))
     hookOn(tree, 's-old', transcriptAt(tree, 's-old', AT_THE_LINE), '1812')
     expect(reachedContextLine(tree, 's-old')).toBe(false)
-    expect(realExitReadings(claudeClient, { CONSTRUCT_CARD: '1812' }, tree, tree, path.join(tree, 'bus.db')).contextWarn).toBe(without.contextLimit * without.warnRatio)
+    expect(realExitReadings(claudeClient, { CONSTRUCT_CARD: '1812' }, tree, tree, path.join(tree, 'bus.db'), () => null).contextWarn).toBe(without.contextLimit * without.warnRatio)
   })
 })
 
@@ -250,8 +251,8 @@ describe('the 150k line of an answer session', () => {
 
   it('the coordinating window keeps contextLimit times warnRatio', () => {
     const root = treeWithLimits()
-    const withCard = realExitReadings(claudeClient, { CONSTRUCT_CARD: '1' }, root, root, path.join(root, 'bus.db'))
-    const asWindow = realExitReadings(claudeClient, {}, root, root, path.join(root, 'bus.db'))
+    const withCard = realExitReadings(claudeClient, { CONSTRUCT_CARD: '1' }, root, root, path.join(root, 'bus.db'), () => null)
+    const asWindow = realExitReadings(claudeClient, {}, root, root, path.join(root, 'bus.db'), () => null)
     expect(withCard.contextWarn).toBe(CARD_LINE)
     expect(asWindow.contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
   })

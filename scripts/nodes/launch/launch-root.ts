@@ -29,6 +29,7 @@ import { busCardDecisions, withCardDecisions } from '../../core/card-decisions.j
 import { cardReadsOf } from '../../core/card-reads.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath, openBus } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
+import { CARD_ADMITTED } from '../../core/events.js'
 import { FACTORY_RUNTIME } from '../../core/factory-paths.js'
 import { HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { prefixOf, runNode } from '../../core/node.js'
@@ -305,12 +306,16 @@ export function readTreeFile(file: string): TreeFile | null {
   }
 }
 
+function openReadOnly(busPath: string): DatabaseSync {
+  return openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+}
+
 export function busAllowances(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(busPath, (db, cardId) => cardAllowances(db)(cardId))
+  return busCardDecisions(openReadOnly, busPath, (db, cardId) => cardAllowances(db)(cardId))
 }
 
 export function busClosedWaitTexts(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(busPath, (db, cardId) => cardReadsOf(db, busCardReads(db)).closedWaitTextsOf(cardId))
+  return busCardDecisions(openReadOnly, busPath, (db, cardId) => cardReadsOf(db, busCardReads(db)).closedWaitTextsOf(cardId))
 }
 
 export function busCardSessions(busPath: string): (cardId: number) => string[] {
@@ -327,8 +332,30 @@ export function busCardSessions(busPath: string): (cardId: number) => string[] {
   }
 }
 
+export function admissionIn(db: DatabaseSync, cardId: number): Record<string, unknown> | null {
+  const body = cardReadsOf(db, busCardReads(db)).admittedBodyOf(cardId)
+  if (body === null)
+    return null
+  const admitted = BUS_CONTRACT.events(db, { ids: [body.admission_event_id], card: cardId, types: [CARD_ADMITTED] })[0]
+  return admitted?.data ?? null
+}
+
+export function busAdmission(busPath: string): (cardId: number) => Record<string, unknown> | null {
+  return (cardId) => {
+    if (!existsSync(busPath))
+      return null
+    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    try {
+      return admissionIn(db, cardId)
+    }
+    finally {
+      db.close()
+    }
+  }
+}
+
 export function busStarterPorts(client: ClientAdapter, busPath: string, repo: string, env: NodeJS.ProcessEnv, header: string, uuid: () => string, origins?: CutTreeOrigins): StarterPorts {
-  return realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(busPath, cardDecisionLines))
+  return { ...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(openReadOnly, busPath, cardDecisionLines)), admissionOf: busAdmission(busPath) }
 }
 
 export function repoHandoffEnv(env: NodeJS.ProcessEnv, repo: string, home: string = os.homedir()): NodeJS.ProcessEnv {

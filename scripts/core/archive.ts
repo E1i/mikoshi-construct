@@ -16,6 +16,7 @@ export const ARCHIVE_EVERY_MS = 10 * 60_000
 export const ARCHIVED_STATES = ['merged', 'closed', 'dropped'] as const
 export const CARD_TABLES = ['cards', 'card_bodies', 'card_releases', 'tasks', 'prs'] as const
 export const KEPT_LIVE_TYPES: readonly string[] = [OWNER_WAIT_OPENED, OWNER_WAIT_CLOSED, DECISION_RECORDED]
+export const CARD_ROW_KEYS: Readonly<Record<typeof CARD_TABLES[number], string>> = { cards: 'card_id', card_bodies: 'card_id', card_releases: 'card_id', tasks: 'task_key', prs: 'pr' }
 
 const LIVE_TASK_STATES = ['queued', 'leased']
 const ARCHIVE_SCHEMA = 'archive'
@@ -125,11 +126,27 @@ function copyCardRows(db: DatabaseSync, table: string): void {
   db.exec(`DELETE FROM ${ARCHIVE_SCHEMA}.${table} WHERE ${CHOSEN}; INSERT INTO ${ARCHIVE_SCHEMA}.${table} (${shared}) SELECT ${shared} FROM main.${table} WHERE ${CHOSEN};`)
 }
 
-function deleteCardRows(db: DatabaseSync, table: string): void {
-  db.exec(`DELETE FROM main.${table} WHERE ${CHOSEN};`)
-  const snapshot = `${table}_${IN_ORDER_MARK}`
-  if (hasTable(db, 'main', snapshot))
-    db.exec(`DELETE FROM main.${snapshot} WHERE ${CHOSEN};`)
+function amongArchivedRows(key: string): string {
+  return `${key} IN (SELECT k FROM temp.archive_rows)`
+}
+
+function chooseArchivedRows(db: DatabaseSync, table: string, snapshot: string | null, key: string): void {
+  db.exec(`CREATE TEMP TABLE IF NOT EXISTS archive_rows (k PRIMARY KEY); DELETE FROM temp.archive_rows;`)
+  db.exec(`INSERT INTO temp.archive_rows SELECT ${key} FROM main.${table} WHERE ${CHOSEN};`)
+  if (snapshot !== null)
+    db.exec(`INSERT OR IGNORE INTO temp.archive_rows SELECT ${key} FROM main.${snapshot} WHERE ${CHOSEN} AND ${key} NOT IN (SELECT ${key} FROM main.${table});`)
+}
+
+function deleteCardRows(db: DatabaseSync, table: typeof CARD_TABLES[number]): void {
+  const key = CARD_ROW_KEYS[table]
+  const inOrder = `${table}_${IN_ORDER_MARK}`
+  const snapshot = hasTable(db, 'main', inOrder) ? inOrder : null
+  chooseArchivedRows(db, table, snapshot, key)
+  db.exec(`DELETE FROM main.${table} WHERE ${amongArchivedRows(key)};`)
+  if (snapshot !== null)
+    db.exec(`DELETE FROM main.${snapshot} WHERE ${amongArchivedRows(key)};`)
+  if (hasTable(db, 'main', DIRTY_ROWS))
+    db.exec(`DELETE FROM main.${DIRTY_ROWS} WHERE tbl = '${table}' AND ${amongArchivedRows('k1')};`)
 }
 
 function movesWithTheCards(table: string): boolean {
@@ -179,8 +196,6 @@ function deleteFromLive(db: DatabaseSync): void {
   for (const table of CARD_TABLES)
     deleteCardRows(db, table)
   deleteArchivedEvents(db)
-  if (hasTable(db, 'main', DIRTY_ROWS))
-    db.exec(`DELETE FROM main.${DIRTY_ROWS}`)
 }
 
 export function autoVacuumOf(db: DatabaseSync): number {

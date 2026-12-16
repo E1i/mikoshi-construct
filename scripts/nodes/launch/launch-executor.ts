@@ -25,11 +25,12 @@ import { NO_ISOLATION } from '../../ports/isolation.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { fencedSessionEnd } from './fenced-session.js'
 import { launchableCard } from './launch-candidates.js'
+import { SANDBOX_UNMET } from './sandbox-contract.js'
 
 export const HELD_TREE_CHANGED = 'held_tree_changed'
 export const LAUNCH_KIND = 'launch'
 
-export type LaunchTechnicalReason = 'card_not_queued' | 'card_unreadable' | 'start_failed' | 'not_detached' | 'ladder_running' | 'ladder_fault' | typeof HELD_TREE_CHANGED | typeof STALE_ADMISSION | typeof DISK_LOW | typeof NO_ISOLATION
+export type LaunchTechnicalReason = 'card_not_queued' | 'card_unreadable' | 'start_failed' | 'not_detached' | 'ladder_running' | 'ladder_fault' | typeof HELD_TREE_CHANGED | typeof STALE_ADMISSION | typeof DISK_LOW | typeof NO_ISOLATION | typeof SANDBOX_UNMET
 
 export interface LaunchDenial {
   kind: 'technical'
@@ -95,7 +96,9 @@ export interface LaunchParts {
   log?: (line: string) => void
 }
 
-const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, STALE_ADMISSION])
+const WITHDRAW_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set(['card_not_queued', HELD_TREE_CHANGED, STALE_ADMISSION, SANDBOX_UNMET])
+
+const STOPPING_REASONS: ReadonlySet<LaunchTechnicalReason> = new Set([HELD_TREE_CHANGED, SANDBOX_UNMET])
 
 function staleAdmissionDetail(db: DatabaseSync, lease: Lease): string | null {
   const current = replacingAdmission(db, lease.cardId, generationOfKey(lease.taskKey, { queue: LAUNCH_KIND, cardId: lease.cardId }))
@@ -269,8 +272,8 @@ export class LaunchExecutor {
       releaseTask(this.parts.db, this.parts.cards, ts, lease, denial.reason, [event])
       return { kind: 'denied', taskKey: lease.taskKey, denial, next: 'queued' }
     }
-    const stopped: BusEvent[] = denial.reason === HELD_TREE_CHANGED
-      ? [{ ts, type: CARD_STOPPED, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${HELD_TREE_CHANGED}:${lease.taskKey}`, payload: { reason: 'fault', detail: `${HELD_TREE_CHANGED}: ${denial.detail}`, paths: denial.paths ?? [] }, legacy: false }]
+    const stopped: BusEvent[] = STOPPING_REASONS.has(denial.reason)
+      ? [{ ts, type: CARD_STOPPED, actor: lease.actor, cardId: lease.cardId, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${denial.reason}:${lease.taskKey}`, payload: { reason: 'fault', detail: `${denial.reason}: ${denial.detail}`, paths: denial.paths ?? [] }, legacy: false }]
       : []
     const next = failTask(this.parts.db, this.parts.cards, ts, lease, { reason: denial.reason, withdraw: WITHDRAW_REASONS.has(denial.reason) }, this.parts.silentMs, [event, ...stopped])
     return { kind: 'denied', taskKey: lease.taskKey, denial, next }

@@ -1,11 +1,15 @@
-Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory; --quiet on|off is the one limit it writes so far (construct limit v<version>)
+Set the machine-wide limits every bus on this machine reads from limit.json in the machine directory: --quiet on|off, and --sessions, --workers, --load-per-core and --review-model, each change an event on the bus (construct limit v<version>)
 
 USAGE construct limit [OPTIONS] 
 
 OPTIONS
 
-          --plain    No colors, no lore (CI-friendly) (Default: false)                                                        
-         --johnny    Wake up, Netrunner. (Default: false)                                                                     
-  --quiet=<quiet>    on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off
+                          --plain    No colors, no lore (CI-friendly) (Default: false)                                                        
+                         --johnny    Wake up, Netrunner. (Default: false)                                                                     
+                  --quiet=<quiet>    on or off: whether the window wakes quietly; written as quiet true or false, a missing quiet reads as off
+            --sessions=<sessions>    live card sessions across every bus on this machine; the default is one per four cores                   
+              --workers=<workers>    bus workers; with none written there is no cap                                                           
+  --load-per-core=<load_per_core>    the load per core past which no session starts; the default is 1                                         
+    --review-model=<review_model>    the model review sessions run on; CONSTRUCT_REVIEW_MODEL, when set, overrides it                         
 
 

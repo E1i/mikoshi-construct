@@ -77,6 +77,10 @@ function partsOf(lines: string[]): PrepushParts {
     suite: { vitest: vi.fn(vitestOver), liveness: () => [], queue: vi.fn(async (step: () => Promise<number>) => step()) },
     log: line => lines.push(line),
     root,
+    bus: {
+      open: () => { throw new Error('no bus here') },
+      appendEvent: () => { throw new Error('no bus here') },
+    },
     busPath: path.join(root, 'missing.db'),
     map: MAP,
   }

@@ -1,18 +1,19 @@
 import type { WindowShard } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
-import type { GhCaller } from '../ports/gh.js'
 import type { BgResult, ProcessList, RunningProcess } from './bg.js'
 import type { SupervisorBus } from './composition.js'
+import type { KeepAliveParts } from './launchd/install.js'
 import type { BusWorker, FactoryMode } from './workers.js'
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, isOwnerCheckout, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, pinBus, remoteUrlOf, repoSlugOfUrl } from '../core/bus-path.js'
+import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
+import { busDirOf } from '../core/bus-path.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
 import { ghostProtocolWord, MODE_FLAG, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
 import { consumeOwnerWord, ownerChannelOfBus, USED_WORD } from '../owner/channel.js'
@@ -20,204 +21,33 @@ import { inForceInText, OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { decisionsAdderOpeningTheBus, projectionText } from '../policy/decisions/projection.js'
 import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { activeWindowShards, DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
-import { ghPort, readGhJson, recordedAccount } from '../ports/gh.js'
+import { GH_ACCOUNT_FLAG } from '../ports/gh.js'
 import { installedPackage, instancesOf, printBg, provenOnBus, psList } from './bg.js'
-import { DECISION_EVENT_READS, SUPERVISOR_BUS } from './composition.js'
+import { DECISION_EVENT_READS, RULE_READS, SUPERVISOR_BUS } from './composition.js'
+import { accountChoiceOf, chooseAccount, factoryBusOf, failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_ACCOUNT, RAISED_WITHIN_S, readOrNull, recallAccount, START_PREFIX, startedMarkOf, systemLaunchctl } from './launchd/install.js'
 import { startBus, SUPERVISOR_LAUNCH } from './supervisor.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
 
 export { agentLabel, LAUNCH_AGENTS } from '../core/bus-path.js'
 export { ghostProtocolWord, sayCommand, START_BIN } from '../core/owner-commands.js'
+export { AGENT_LOG, factoryBusOf, HOLD_FLAG, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, START_PREFIX, STARTED_MARK, startedMarkOf } from './launchd/install.js'
+export type { LaunchctlRun } from './launchd/install.js'
 
-export const START_PREFIX = '[factory:start] '
-export const KEEP_ALIVE_PLATFORM = 'darwin'
-export const AGENT_LOG = 'launchd.log'
-export const RAISED_WITHIN_S = 20
-export const HOLD_FLAG = '--hold'
 export const MIKO_FLAG = '--miko'
-export const MIKO_START = 'miko start'
 export const SANDBOX_SIGNAL = 'SANDBOX_RUNTIME'
-export const STARTED_MARK = 'factory.started'
 export const HOLD_CHECK_MS = RAISED_WITHIN_S * 1000
 export const BOOT_READ_SLACK_MS = 5_000
-export const KEEP_ALIVE_PROGRAM = ['/usr/bin/env', START_BIN, HOLD_FLAG]
 export const HOURS_FLAG = '--hours'
 export const LIVE_SWITCH = '--live'
 export const SHADOW_SWITCH = '--shadow'
 export const MODE_SHARD_SCOPE = DECISIONS_SCOPE
 export const SHARD_DECIDES_LIVE: readonly BusWorker[] = ['merge', 'update']
-export const USAGE = `usage: ${MIKO_START} — the one way the factory starts: Miko runs ${START_BIN} ${MIKO_FLAG}, which marks the factory started, starts it for the git repository in the current directory and installs its keep-alive; ${START_BIN} ${HOLD_FLAG} — what the keep-alive runs: once ${MIKO_START} has marked the factory started in this boot of the machine, it restarts the factory and stays up while the supervisor of its bus runs, exiting once it is gone; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[0]} | ${MODE_FLAG} ${FACTORY_MODES[1]} [${HOURS_FLAG} <n>] | ${LIVE_SWITCH} <worker> | ${SHADOW_SWITCH} <worker> — switches its mode or a worker's queue and writes bus/workers.json`
+export const USAGE = `usage: ${MIKO_START} — the one way the factory starts: Miko runs ${START_BIN} ${MIKO_FLAG}, which marks the factory started, starts it for the git repository in the current directory and installs its keep-alive; ${START_BIN} ${HOLD_FLAG} — what the keep-alive runs: once ${MIKO_START} has marked the factory started in this boot of the machine, it restarts the factory and stays up while the supervisor of its bus runs, exiting once it is gone; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[0]} | ${MODE_FLAG} ${FACTORY_MODES[1]} [${HOURS_FLAG} <n>] | ${LIVE_SWITCH} <worker> | ${SHADOW_SWITCH} <worker> — switches its mode or a worker's queue and writes bus/workers.json; ${START_BIN} ${GH_ACCOUNT_FLAG} <login> | ${GH_ACCOUNT_FLAG} ${NO_ACCOUNT} — records in the keep-alive the gh account the factory writes to GitHub under, or clears it, so the active one is used`
 
 const HOUR_MS = 3_600_000
 const DECISION_TERM_LENGTH = 19
 const MODE_SHARD_ACTOR = 'owner'
 const MODE_ACTOR = 'policy'
-const GITHUB_REMOTE = /github\.com[:/]/
-const NO_ACCESS = /HTTP 40[34]/
-
-export interface LaunchctlRun {
-  status: number
-  stderr: string
-}
-
-export interface KeepAliveParts {
-  platform: NodeJS.Platform
-  home: string
-  uid: number
-  path: string
-  busDb: string
-  busDir: string
-  launchctl: (args: string[]) => LaunchctlRun
-  env: NodeJS.ProcessEnv
-  gh: GhCaller
-}
-
-export interface KeepAliveAgent {
-  label: string
-  repository: string
-  path: string
-  busDb: string
-  log: string
-  account: string | null
-  startedMark: string
-}
-
-export function factoryBusOf(env: NodeJS.ProcessEnv, home: string, repository: string): string {
-  return pinBus(env, home, repository, isOwnerCheckout(repository))
-}
-
-function escaped(value: string): string {
-  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll('\'', '&apos;')
-}
-
-function plistString(value: string): string {
-  return `<string>${escaped(value)}</string>`
-}
-
-export function startedMarkOf(busDir: string): string {
-  return path.join(busDir, STARTED_MARK)
-}
-
-export function keepAlivePlist(agent: KeepAliveAgent): string {
-  return [
-    '<?xml version="1.0" encoding="UTF-8"?>',
-    '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
-    '<plist version="1.0">',
-    '<dict>',
-    '\t<key>Label</key>',
-    `\t${plistString(agent.label)}`,
-    '\t<key>ProgramArguments</key>',
-    '\t<array>',
-    ...KEEP_ALIVE_PROGRAM.map(argument => `\t\t${plistString(argument)}`),
-    '\t</array>',
-    '\t<key>WorkingDirectory</key>',
-    `\t${plistString(agent.repository)}`,
-    '\t<key>EnvironmentVariables</key>',
-    '\t<dict>',
-    '\t\t<key>PATH</key>',
-    `\t\t${plistString(agent.path)}`,
-    `\t\t<key>${BUS_DB_VARIABLE}</key>`,
-    `\t\t${plistString(agent.busDb)}`,
-    ...(agent.account === null ? [] : [`\t\t<key>${GH_ACCOUNT_VARIABLE}</key>`, `\t\t${plistString(agent.account)}`]),
-    '\t</dict>',
-    '\t<key>StandardOutPath</key>',
-    `\t${plistString(agent.log)}`,
-    '\t<key>StandardErrorPath</key>',
-    `\t${plistString(agent.log)}`,
-    '\t<key>KeepAlive</key>',
-    '\t<dict>',
-    '\t\t<key>PathState</key>',
-    '\t\t<dict>',
-    `\t\t\t<key>${escaped(agent.startedMark)}</key>`,
-    '\t\t\t<true/>',
-    '\t\t</dict>',
-    '\t</dict>',
-    '\t<key>ThrottleInterval</key>',
-    `\t<integer>${RAISED_WITHIN_S}</integer>`,
-    '\t<key>AbandonProcessGroup</key>',
-    '\t<true/>',
-    '</dict>',
-    '</plist>',
-    '',
-  ].join('\n')
-}
-
-function readOrNull(file: string): string | null {
-  try {
-    return readFileSync(file, 'utf8')
-  }
-  catch {
-    return null
-  }
-}
-
-export function installKeepAlive(repository: string, installed: string | null, parts: KeepAliveParts): BgResult {
-  if (isOwnerCheckout(repository))
-    return { stdout: [`${START_PREFIX}${repository} is the factory's own checkout; its keep-alive is the agent ${OWNER_AGENT} in ${OWNER_AGENT_FILE}, installed by its owner, so no keep-alive is installed`], stderr: [], exitCode: 0 }
-  if (installed === null)
-    return { stdout: [], stderr: [`${START_PREFIX}this command runs from source, not from an installed package; the keep-alive starts the built factory, so run construct-factory from the installed mikoshi-construct`], exitCode: 1 }
-  if (parts.platform !== KEEP_ALIVE_PLATFORM)
-    return { stdout: [`${START_PREFIX}the keep-alive is a launchd agent, which only macOS has, so none is installed on ${parts.platform}; the factory runs detached and survives closing the terminal, and after a restart of the machine run construct-factory in ${repository} again`], stderr: [], exitCode: 0 }
-  const label = agentLabel(repository)
-  const plist = path.join(parts.home, LAUNCH_AGENTS, `${label}.plist`)
-  const domain = `gui/${parts.uid}`
-  const text = keepAlivePlist({ label, repository, path: parts.path, busDb: parts.busDb, log: path.join(parts.busDir, AGENT_LOG), account: recordedAccount(parts.env), startedMark: startedMarkOf(parts.busDir) })
-  if (readOrNull(plist) === text && parts.launchctl(['print', `${domain}/${label}`]).status === 0)
-    return { stdout: [`${START_PREFIX}the keep-alive ${label} for ${repository} is already installed and loaded (${plist})`], stderr: [], exitCode: 0 }
-  mkdirSync(path.dirname(plist), { recursive: true })
-  mkdirSync(parts.busDir, { recursive: true })
-  writeFileSync(plist, text)
-  parts.launchctl(['bootout', `${domain}/${label}`])
-  const loaded = parts.launchctl(['bootstrap', domain, plist])
-  if (loaded.status !== 0)
-    return { stdout: [], stderr: [`${START_PREFIX}wrote ${plist}, but launchctl bootstrap ${domain} refused it (exit ${loaded.status}): ${loaded.stderr.trim()}`], exitCode: 1 }
-  return { stdout: [`${START_PREFIX}installed the keep-alive ${label} for ${repository}: it starts nothing by itself; while ${startedMarkOf(parts.busDir)}, which ${MIKO_START} writes, exists, the starter it runs stays up while the supervisor of the bus runs, and launchd reruns it within ${RAISED_WITHIN_S} s once it exits (${plist})`], stderr: [], exitCode: 0 }
-}
-
-function sameLogin(one: string, other: string): boolean {
-  return one.toLowerCase() === other.toLowerCase()
-}
-
-export function accountOfRepository(slug: string, gh: GhCaller): { account: string | null, because: string } {
-  const owner = slug.split('/')[0]!
-  const active = readGhJson<{ login?: string }>(gh, ['api', 'user'])
-  if (active.kind === 'failed')
-    return { account: null, because: `the active gh account could not be read: ${active.reason}` }
-  const login = active.value.login
-  if (login === undefined || login === '')
-    return { account: null, because: 'the active gh account could not be read: gh api user named no login' }
-  if (sameLogin(login, owner))
-    return { account: login, because: `the gh account that started it owns ${slug}` }
-  const access = readGhJson<{ permissions?: { push?: boolean } }>(gh, ['api', `repos/${slug}`])
-  if (access.kind === 'read' && access.value.permissions?.push === true)
-    return { account: login, because: `the gh account that started it can push to ${slug}` }
-  if (access.kind === 'read' || NO_ACCESS.test(access.reason))
-    return { account: owner, because: `the gh account that started it, ${login}, cannot push to ${slug}, so its owner wins` }
-  return { account: null, because: `the access of ${login} to ${slug} could not be read: ${access.reason}` }
-}
-
-function installedAccount(repository: string, home: string): string | null {
-  const plist = readOrNull(path.join(home, LAUNCH_AGENTS, `${agentLabel(repository)}.plist`))
-  return plist === null ? null : new RegExp(`<key>${GH_ACCOUNT_VARIABLE}</key>\\s*<string>([^<]+)</string>`).exec(plist)?.[1] ?? null
-}
-
-export function recordAccount(repository: string, parts: KeepAliveParts): string[] {
-  if (isOwnerCheckout(repository) || recordedAccount(parts.env) !== null)
-    return []
-  const url = remoteUrlOf(repository)
-  const slug = url === null || !GITHUB_REMOTE.test(url) ? null : repoSlugOfUrl(url)
-  if (slug === null)
-    return []
-  const found = accountOfRepository(slug, parts.gh)
-  const account = found.account ?? installedAccount(repository, parts.home)
-  if (account !== null)
-    parts.env[GH_ACCOUNT_VARIABLE] = account
-  if (found.account !== null)
-    return [`${START_PREFIX}the factory runs as the GitHub account ${account}: ${found.because}`]
-  return [account === null
-    ? `${START_PREFIX}no GitHub account is recorded, so the factory follows the active gh account: ${found.because}; run ${START_BIN} again once gh answers`
-    : `${START_PREFIX}the factory keeps the GitHub account ${account} its keep-alive records: ${found.because}`]
-}
 
 export type BootTime = () => Date | null
 
@@ -259,7 +89,7 @@ export function restartRefusal(busDir: string, booted: BootTime = bootTime): BgR
 }
 
 export function leftToKeepAlive(repository: string, home: string, env: NodeJS.ProcessEnv): BgResult | null {
-  const plist = path.join(home, LAUNCH_AGENTS, `${isOwnerCheckout(repository) ? OWNER_AGENT : agentLabel(repository)}.plist`)
+  const plist = keepAliveFileOf(repository, home)
   const inherited = `${START_PREFIX}${MIKO_START} runs inside a sandbox, and every process it starts inherits it: a supervisor started here could not read the process table and would write no snapshot, so nothing starts here`
   if ((env[SANDBOX_SIGNAL] ?? '') === '')
     return null
@@ -269,12 +99,12 @@ export function leftToKeepAlive(repository: string, home: string, env: NodeJS.Pr
 }
 
 export async function runStart(repository: string, installed: string | null, parts: KeepAliveParts, start: () => Promise<BgResult> = () => startBus(parts.busDir)): Promise<BgResult> {
-  const account = recordAccount(repository, parts)
+  const account = recallAccount(repository, parts)
   const mode = startingMode(parts.busDir)
   const fresh = mode === null ? [] : [`${START_PREFIX}a fresh factory starts in mode ${mode}: ${MODE_WORKERS[mode].join(', ')} switched on, merge off, a human merges; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[1]} switches to ${FACTORY_MODES[1]} on the owner's word`]
   const started = await start()
   const kept = installKeepAlive(repository, installed, parts)
-  return { stdout: [...account, ...fresh, ...started.stdout, ...kept.stdout], stderr: [...started.stderr, ...kept.stderr], exitCode: Math.max(started.exitCode, kept.exitCode) }
+  return { stdout: [account, ...fresh, ...started.stdout, ...kept.stdout], stderr: [...started.stderr, ...kept.stderr], exitCode: Math.max(started.exitCode, kept.exitCode) }
 }
 
 export interface HoldParts {
@@ -303,20 +133,112 @@ export async function holdWhileSupervised(parts: HoldParts): Promise<BgResult> {
   }
 }
 
-export async function startAndHold(start: () => Promise<BgResult>, hold: HoldParts, print: (result: BgResult) => void = printBg): Promise<void> {
-  const started = await start()
-  print(started)
-  if (started.exitCode === 0)
-    print(await holdWhileSupervised(hold))
+export const BOARD_SERVER_PROGRAM = ['/usr/bin/env', 'construct', 'board'] as const
+export const BOARD_SERVER_RAISED_MS = RAISED_WITHIN_S * 1000
+export const BOARD_SERVER_RECHECK_MS = 60_000
+
+export interface KeptProcess {
+  once: (event: 'exit', listener: (code: number | null) => void) => unknown
+  kill: () => unknown
 }
 
-export async function raiseByKeepAlive(busDir: string, start: () => Promise<BgResult>, hold: HoldParts, booted: BootTime = bootTime, print: (result: BgResult) => void = printBg): Promise<void> {
+export interface KeptDaemon {
+  start: () => void
+  stop: () => void
+}
+
+export const NO_DAEMON: KeptDaemon = { start: () => {}, stop: () => {} }
+
+export class BoardServerKeeper implements KeptDaemon {
+  private stopped = false
+  private running: KeptProcess | null = null
+
+  constructor(private readonly spawnServer: () => KeptProcess, private readonly wait: (ms: number) => Promise<void>, private readonly say: (line: string) => void) {}
+
+  start(): void {
+    this.stopped = false
+    this.raise()
+  }
+
+  stop(): void {
+    this.stopped = true
+    this.running?.kill()
+    this.running = null
+  }
+
+  private raise(): void {
+    if (this.stopped)
+      return
+    const running = this.spawnServer()
+    this.running = running
+    running.once('exit', code => void (async () => {
+      try {
+        await this.again(running, code)
+      }
+      catch (error) {
+        this.say(`${START_PREFIX}the live board server was not restarted: ${messageOf(error)}`)
+      }
+    })())
+  }
+
+  private async again(ended: KeptProcess, code: number | null): Promise<void> {
+    if (this.stopped || this.running !== ended)
+      return
+    this.running = null
+    if (code === 0) {
+      this.say(`${START_PREFIX}the live board server exited with code 0: a live board already answers at /alive; it is started again in ${BOARD_SERVER_RECHECK_MS / 1000} s, and exits 0 again while that board answers`)
+      await this.wait(BOARD_SERVER_RECHECK_MS)
+      this.raise()
+      return
+    }
+    this.say(`${START_PREFIX}the live board server exited (${code === null ? 'by a signal' : `code ${code}`}); it is started again in ${RAISED_WITHIN_S} s`)
+    await this.wait(BOARD_SERVER_RAISED_MS)
+    this.raise()
+  }
+}
+
+export const BOARD_SERVER_STDIO = 'ignore'
+
+export interface ServerChild {
+  once: (event: 'exit' | 'error', listener: (code: number | null) => void) => unknown
+  kill: () => unknown
+}
+
+export type ServerSpawner = (program: string, args: string[], options: { cwd: string, env: NodeJS.ProcessEnv, stdio: typeof BOARD_SERVER_STDIO }) => ServerChild
+
+export function spawnBoardServer(repository: string, env: NodeJS.ProcessEnv, spawnChild: ServerSpawner = spawn): KeptProcess {
+  const [program, ...args] = BOARD_SERVER_PROGRAM
+  const child = spawnChild(program, args, { cwd: repository, env: { ...env, [KEPT_BOARD_VARIABLE]: '1' }, stdio: BOARD_SERVER_STDIO })
+  return {
+    once: (_event, listener) => {
+      child.once('exit', listener)
+      child.once('error', () => listener(null))
+    },
+    kill: () => child.kill(),
+  }
+}
+
+export async function startAndHold(start: () => Promise<BgResult>, hold: HoldParts, print: (result: BgResult) => void = printBg, daemon: KeptDaemon = NO_DAEMON): Promise<void> {
+  const started = await start()
+  print(started)
+  if (started.exitCode !== 0)
+    return
+  daemon.start()
+  try {
+    print(await holdWhileSupervised(hold))
+  }
+  finally {
+    daemon.stop()
+  }
+}
+
+export async function raiseByKeepAlive(busDir: string, start: () => Promise<BgResult>, hold: HoldParts, booted: BootTime = bootTime, print: (result: BgResult) => void = printBg, daemon: KeptDaemon = NO_DAEMON): Promise<void> {
   const refusal = restartRefusal(busDir, booted)
   if (refusal !== null) {
     print(refusal)
     return
   }
-  await startAndHold(start, hold, print)
+  await startAndHold(start, hold, print, daemon)
 }
 
 export type StartCommand
@@ -370,10 +292,6 @@ function fateOf(release: () => boolean, file: string): string {
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
-}
-
-function failed(lines: string[]): BgResult {
-  return { stdout: [], stderr: lines.map(line => `${START_PREFIX}${line}`), exitCode: 1 }
 }
 
 function windowMode(parts: ModeParts): BgResult {
@@ -504,11 +422,6 @@ export function runMode(command: Exclude<StartCommand, { kind: 'start' }>, parts
   return command.mode === DEFAULT_MODE ? windowMode(parts) : ghostProtocol(parts, command.hours)
 }
 
-function systemLaunchctl(args: string[]): LaunchctlRun {
-  const run = spawnSync('launchctl', args, { encoding: 'utf8' })
-  return { status: run.status ?? 1, stderr: `${run.stderr ?? ''}${run.error?.message ?? ''}` }
-}
-
 function withBus<T>(busDb: string, read: (db: ReturnType<SupervisorBus['openBus']>) => T): T {
   const db = SUPERVISOR_BUS.openBus(busDb)
   try {
@@ -528,27 +441,16 @@ export function busDecisionsAdder(busDb: string, now: () => Date): ModeParts['ad
 }
 
 async function main(): Promise<void> {
-  const command = startCommandOf(process.argv.slice(2))
-  if (command === null) {
+  const argv = process.argv.slice(2)
+  const login = accountChoiceOf(argv)
+  const command = login === null ? startCommandOf(argv) : null
+  if (login === null && command === null) {
     console.error(USAGE)
     process.exitCode = 2
     return
   }
   const busDb = factoryBusOf(process.env, os.homedir(), process.cwd())
-  if (command.kind !== 'start') {
-    printBg(runMode(command, {
-      busDir: busDirOf(busDb),
-      channel: ownerChannelOfBus(os.homedir(), busDb),
-      now: () => new Date(),
-      uuid: randomUUID,
-      record: event => withBus(busDb, db => SUPERVISOR_BUS.appendEvent(db, event)),
-      activeWindows: now => withBus(busDb, db => activeWindowShards(db, now)),
-      addDecision: busDecisionsAdder(busDb, () => new Date()),
-      decisionsText: busDecisionsText(busDb),
-    }))
-    return
-  }
-  const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), {
+  const keepAlive: KeepAliveParts = {
     platform: process.platform,
     home: os.homedir(),
     uid: process.getuid?.() ?? 0,
@@ -557,16 +459,36 @@ async function main(): Promise<void> {
     busDir: busDirOf(busDb),
     launchctl: systemLaunchctl,
     env: process.env,
-    gh: args => ghPort({ attempts: 1 }).call(args),
-  })
+  }
+  if (command === null) {
+    printBg(chooseAccount(realpathSync(process.cwd()), installedPackage(), login!, keepAlive))
+    return
+  }
+  if (command.kind !== 'start') {
+    printBg(runMode(command, {
+      busDir: busDirOf(busDb),
+      channel: ownerChannelOfBus(os.homedir(), busDb),
+      now: () => new Date(),
+      uuid: randomUUID,
+      record: event => withBus(busDb, db => SUPERVISOR_BUS.appendEvent(db, event)),
+      activeWindows: now => withBus(busDb, db => activeWindowShards(db, RULE_READS, now)),
+      addDecision: busDecisionsAdder(busDb, () => new Date()),
+      decisionsText: busDecisionsText(busDb),
+    }))
+    return
+  }
+  const start = async (): Promise<BgResult> => runStart(realpathSync(process.cwd()), installedPackage(), keepAlive)
   const busDir = busDirOf(busDb)
   if (!command.hold) {
     printBg(await startThroughMiko(busDir, new Date(), async () => leftToKeepAlive(realpathSync(process.cwd()), os.homedir(), process.env) ?? start()))
     return
   }
-  await raiseByKeepAlive(busDir, start, { busDb, processes: psList(), wait: async (ms) => {
+  const wait = async (ms: number): Promise<void> => {
     await sleep(ms)
-  }, say: line => console.log(line) })
+  }
+  const say = (line: string): void => console.log(line)
+  const repository = realpathSync(process.cwd())
+  await raiseByKeepAlive(busDir, start, { busDb, processes: psList(), wait, say }, bootTime, printBg, new BoardServerKeeper(() => spawnBoardServer(repository, process.env), wait, say))
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))

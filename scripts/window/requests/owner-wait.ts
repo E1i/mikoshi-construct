@@ -1,7 +1,7 @@
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { MergeFacts, PatchedFile } from './reach.js'
 import { Buffer } from 'node:buffer'
-import { activeWindowShards, cardIdOf, decisionsInForceAt, isOwnerWaitNeed, MAIN_BRANCH, mergePolicy, Meter, openOwnerWait, OWNER_MERGES, OWNER_WAIT_NEEDS, prOf, QUEUE_ACTOR, WEIGHTS_PATH } from './reach.js'
+import { activeWindowShards, cardIdOf, decisionsInForceAt, isOwnerWaitNeed, MAIN_BRANCH, mergePolicy, Meter, OWNER_MERGES, OWNER_WAIT_NEEDS, prOf, QUEUE_ACTOR, WEIGHTS_PATH } from './reach.js'
 import { text } from './request.js'
 
 const REPO = 'repos/{owner}/{repo}'
@@ -54,7 +54,7 @@ function mergeFactsUnder(context: RequestContext, windowShard: string, cardId: n
 }
 
 function mergeLeftToTheBus(context: RequestContext, pr: number | null, card: number | null): string | null {
-  const shard = activeWindowShards(context.db, context.clock())[0]
+  const shard = activeWindowShards(context.db, context.port, context.clock())[0]
   const cardId = pr === null ? null : context.observed(pr)?.card_id ?? card
   if (shard === undefined || pr === null || cardId === null)
     return null
@@ -83,6 +83,6 @@ export const execute: RequestExecutor = (context, request, payload) => {
   if (leftToTheBus !== null)
     return { done: false, why: leftToTheBus }
   const lift = { on: [need === 'merge' && pr !== null ? 'pr-merged' as const : 'owner-answer' as const] }
-  const id = openOwnerWait(context.db, context.now(), QUEUE_ACTOR, { need, text: waitText, request, lift, ...(command === null ? {} : { command }), ...(card === null ? {} : { card }), ...(pr === null ? {} : { pr }) })
+  const id = context.port.ownerWaits.openOwnerWait(context.db, context.now(), QUEUE_ACTOR, { need, text: waitText, request, lift, ...(command === null ? {} : { command }), ...(card === null ? {} : { card }), ...(pr === null ? {} : { pr }) })
   return { done: true, why: `opened ${id}` }
 }

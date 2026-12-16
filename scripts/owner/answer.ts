@@ -5,10 +5,12 @@ import type { Invoker } from './channel.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
+import { GENERAL_DECISION_TARGET } from '../core/consumer-commands.js'
 import { CARD_WAITING, OWNER_WAIT_OPENED, WITNESS_DOWNGRADE } from '../core/events.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveCommand, ownerMoveReasonOf } from '../core/owner-commands.js'
 import { OPEN_WAIT } from '../core/stored-event.js'
 import { withOwnerShellBus } from '../policy/decisions/add.js'
+import { OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { downgradeWaitId } from '../supervisor/card-waits.js'
 import { ANSWER_SOURCE, ownerAnswerReads, requestFromWindow, SESSION_VARIABLE } from '../window/window-door.js'
 import { asksForHelp, sayToOwnerChannel } from './channel.js'
@@ -26,7 +28,7 @@ const A_CONSENT_WORD = `(?:${CONSENT_WORDS.map(word => word.replace(' ', '\\s+')
 const ONLY_CONSENT = new RegExp(`^${A_CONSENT_WORD}(?:[\\s\\p{P}]+${A_CONSENT_WORD})*[\\s\\p{P}]*$`, 'iu')
 const OWNER_WORDS_BESIDE = ' — the owner\'s words: '
 
-export const USAGE = 'usage: construct-answer <Q<N>|#<card>> <the owner\'s words, quotes optional>'
+export const USAGE = `usage: construct-answer <Q<N>|#<card>|${GENERAL_DECISION_TARGET}> <the owner's words, quotes optional>`
 
 export type WindowRequest = (db: DatabaseSync, ts: string, session: string, request: Record<string, unknown>) => number
 
@@ -34,9 +36,11 @@ export function answerWord(target: string, words: string): string {
   return `${ANSWER_WORD} ${target}: ${words}`
 }
 
-type Target = { id: string } | { card: number }
+type Target = { id: string } | { card: number } | { general: true }
 
 function targetOf(named: string): Target | null {
+  if (named === GENERAL_DECISION_TARGET)
+    return { general: true }
   if (A_WAIT.test(named))
     return { id: named }
   const card = A_CARD.exec(named)
@@ -55,7 +59,16 @@ function ownerStop(db: DatabaseSync, channel: string, now: Date, out: (line: str
   return 0
 }
 
-function openWaitNamed(db: DatabaseSync, target: Target): OwnerWaitRow | null {
+type WaitTarget = Exclude<Target, { general: true }>
+
+function generalDecision(db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, words: string, toWindow: WindowRequest): number {
+  sayToOwnerChannel(channel, words, now)
+  const request = toWindow(db, now.toISOString(), ANSWER_SESSION, { kind: 'decisions:add', text: `${OWNER_SOURCE} ${words}`, from: ANSWER_SOURCE, cards: [], supersedes: [] })
+  out(`${PREFIX}window.request ${request} (decisions:add) written with the owner's word as a general decision bound to no card or wait; bus:run records it on its next tick with window.request.done, or answers window.request.refused with the reason`)
+  return 0
+}
+
+function openWaitNamed(db: DatabaseSync, target: WaitTarget): OwnerWaitRow | null {
   if ('id' in target) {
     const wait = ownerAnswerReads(db).ownerWaitOf(target.id)
     return wait?.state === OPEN_WAIT ? wait : null
@@ -64,7 +77,7 @@ function openWaitNamed(db: DatabaseSync, target: Target): OwnerWaitRow | null {
   return waits.length === 1 ? waits[0]! : null
 }
 
-function mergeWaitRefused(db: DatabaseSync, target: Target): string | null {
+function mergeWaitRefused(db: DatabaseSync, target: WaitTarget): string | null {
   const wait = openWaitNamed(db, target)
   return wait?.need === 'merge' && wait.pr !== null ? mergeWaitRefusal(wait.id, wait.pr) : null
 }
@@ -81,7 +94,7 @@ function allowancesAsked(db: DatabaseSync, wait: OwnerWaitRow): string[] {
   return Array.isArray(actions) ? actions.filter((action): action is string => typeof action === 'string') : []
 }
 
-function downgradeAnswerWords(db: DatabaseSync, target: Target, words: string): string {
+function downgradeAnswerWords(db: DatabaseSync, target: WaitTarget, words: string): string {
   const wait = openWaitNamed(db, target)
   if (wait === null || !consentsToTheDowngrade(words))
     return words
@@ -91,7 +104,7 @@ function downgradeAnswerWords(db: DatabaseSync, target: Target, words: string): 
   return `${allowances.join('; ')}${OWNER_WORDS_BESIDE}${words}`
 }
 
-function askedMoveOfWait(db: DatabaseSync, target: Target): AskedOwnerMove | null {
+function askedMoveOfWait(db: DatabaseSync, target: WaitTarget): AskedOwnerMove | null {
   const id = openWaitNamed(db, target)?.id ?? null
   if (id === null)
     return null
@@ -100,7 +113,7 @@ function askedMoveOfWait(db: DatabaseSync, target: Target): AskedOwnerMove | nul
   return askedOwnerMoveOf(typeof asked === 'string' ? asked : null)
 }
 
-function ownerMoveAnswered(db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, answered: { target: Target, label: string, words: string, reason: string }, asked: AskedOwnerMove, toWindow: WindowRequest): number {
+function ownerMoveAnswered(db: DatabaseSync, channel: string, now: Date, out: (line: string) => void, answered: { target: WaitTarget, label: string, words: string, reason: string }, asked: AskedOwnerMove, toWindow: WindowRequest): number {
   const { target, label, words, reason } = answered
   const kind = String(asked.request.kind)
   sayToOwnerChannel(channel, ownerMoveCommand(asked.move, asked.target), now)
@@ -141,6 +154,8 @@ export function runOwnerAnswer(args: readonly string[], db: DatabaseSync, channe
     return 2
   }
   const { target, words } = answering
+  if ('general' in target)
+    return generalDecision(db, channel, now, out, words, toWindow)
   const label = 'id' in target ? target.id : `#${target.card}`
   const asked = askedMoveOfWait(db, target)
   const reason = asked === null ? null : ownerMoveReasonOf(asked.move, words)

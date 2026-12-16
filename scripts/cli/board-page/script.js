@@ -45,26 +45,20 @@
       return
     const id = hash ? hash.slice(1) : ''
     const onTheBoard = boardFilters === null ? Boolean(id) && (written === '' || Boolean(document.getElementById(id))) : boardFilters.includes(id)
-    backlog[onTheBoard ? 'setAttribute' : 'removeAttribute'](names.filterAttribute, hash.slice(1))
+    if (onTheBoard)
+      backlog.setAttribute(names.filterAttribute, hash.slice(1))
+    else
+      backlog.removeAttribute(names.filterAttribute)
   }
   showFilter(location.hash || view.filter)
   const daemon = { popped: null, by: null, touch: false, wasOpen: false }
   const daemonSlotOf = node => (node && node.closest && node.closest('[data-daemon-slot]')) || null
-  const PANE_GAP_PX = 6
-  const floatPane = (slot, popped) => {
-    const pane = slot.querySelector && slot.querySelector('[data-daemon-pane]')
-    if (!pane || typeof pane.togglePopover !== 'function' || !pane.togglePopover(popped))
-      return
-    const [bay, wide, high] = [slot.getBoundingClientRect(), document.documentElement.clientWidth, document.documentElement.clientHeight]
-    const top = bay.bottom + PANE_GAP_PX + pane.offsetHeight <= high ? bay.bottom + PANE_GAP_PX : Math.max(0, bay.top - PANE_GAP_PX - pane.offsetHeight)
-    pane.style.insetBlockStart = `${top + scrollY}px`
-    pane.style.insetInlineStart = `${Math.max(0, Math.min(bay.left, wide - pane.offsetWidth)) + scrollX}px`
-  }
   const showDaemon = () => {
     document.querySelectorAll('[data-daemon-slot]').forEach((slot) => {
-      const popped = slot.dataset.daemonSlot === daemon.popped
-      slot[popped ? 'setAttribute' : 'removeAttribute']('data-pop', '')
-      floatPane(slot, popped)
+      if (slot.dataset.daemonSlot === daemon.popped)
+        slot.setAttribute('data-pop', '')
+      else
+        slot.removeAttribute('data-pop')
     })
   }
   const popDaemon = (slot, by) => {
@@ -72,8 +66,6 @@
     daemon.by = slot ? by : null
     showDaemon()
   }
-  document.addEventListener('scroll', showDaemon, true)
-  addEventListener('resize', showDaemon)
   document.addEventListener('mouseover', (event) => {
     const slot = daemonSlotOf(event.target)
     if (slot)
@@ -112,8 +104,12 @@
       if (!task)
         return
       const button = group.querySelector && group.querySelector('[data-fold]')
-      group[view.folds[task] ? 'removeAttribute' : 'setAttribute']('data-collapsed', '')
-      button?.setAttribute('aria-expanded', view.folds[task] ? 'true' : 'false')
+      if (view.folds[task])
+        group.removeAttribute('data-collapsed')
+      else
+        group.setAttribute('data-collapsed', '')
+      if (button)
+        button.setAttribute('aria-expanded', view.folds[task] ? 'true' : 'false')
     })
     document.querySelectorAll('details[data-tree]').forEach((node) => {
       if (Object.hasOwn(view.trees, node.dataset.tree))
@@ -293,10 +289,12 @@
     showFilter(view.filter)
     save()
   })
-  scroller?.addEventListener('scroll', () => {
-    view.scroll = scroller.scrollTop
-    save()
-  })
+  if (scroller) {
+    scroller.addEventListener('scroll', () => {
+      view.scroll = scroller.scrollTop
+      save()
+    })
+  }
   let restored = false
   const restore = () => {
     restored = true
@@ -320,7 +318,9 @@
       live.setAttribute('data-stale', '')
       live.textContent = names.offlineReading
     }
-    document.getElementById(names.pulse)?.setAttribute('data-stale', '')
+    const pulse = document.getElementById(names.pulse)
+    if (pulse)
+      pulse.setAttribute('data-stale', '')
   }
   const readable = board => board !== null && typeof board === 'object' && typeof board.written === 'string' && board.slots !== null && typeof board.slots === 'object' && Array.isArray(board.filters)
   const slotReadings = () => {
@@ -627,7 +627,7 @@
       script.remove()
       done(false)
     }
-    script.src = src
+    script.src = src + ((location.search || '').match(new RegExp(`[?&]${names.repoParameter}=[^&#]*`)) || [''])[0].replace(/^[?&]/, src.includes('?') ? '&' : '?')
     document.head.appendChild(script)
   }
   const applyChanges = (stamp, got, gone) => {
@@ -748,7 +748,8 @@
     update()
   else
     schedule()
-  frame?.(countdown)
+  if (frame)
+    frame(countdown)
   const round = names.round
   const channels = hex => [1, 3, 5].map(from => Number.parseInt(hex.slice(from, from + 2), 16))
   const mixed = (from, to, share) => {

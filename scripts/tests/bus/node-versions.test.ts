@@ -8,9 +8,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { NODE_DECLARATIONS, nodesSection } from '../../contract/factory/nodes.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { BUS_VERSION, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_RECORD, busVersionOf, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_KEY, cardVersionIn, stampBusVersion, UNRECORDED_VERSION } from '../../core/bus-version.js'
+import { BUS_VERSION, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_RECORD, busVersionOf, CARD_VERSION, CARD_VERSION_BEFORE_GRAMMAR_READERS, CARD_VERSION_BEFORE_HISTORY_LINE, CARD_VERSION_BEFORE_PLACEMENT_IMPORTS, CARD_VERSION_BEFORE_TOUCH_SCOPE, CARD_VERSION_KEY, cardVersionIn, stampBusVersion, UNRECORDED_VERSION } from '../../core/bus-version.js'
 import { admittedCardVersion, appendCardEvent } from '../../core/card-bodies.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
@@ -23,7 +24,7 @@ import { Clock } from './github-fake.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const A_NODE_CLASS = /\bextends Node</
-const FOREIGN = 9
+const FOREIGN = BUS_VERSION + 1
 const CARD = 4242
 const OTHER_CARD = 4243
 
@@ -106,7 +107,7 @@ async function runOnce(node: Node<NodeStep>): Promise<void> {
 describe('the node versions', () => {
   it('every node declares its subscription and the versions it understands', async () => {
     const files = workerFiles()
-    const recorded = (JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract', 'factory.json'), 'utf8')) as Factory).nodes
+    const recorded = (recordedFactory(REPO_ROOT) as Factory).nodes
 
     expect(files.length).toBe(NODE_DECLARATIONS.length)
     for (const file of files) {
@@ -188,6 +189,7 @@ describe('the node versions', () => {
     ['owner.wait.opened lift', BUS_VERSION_BEFORE_WAIT_LIFT],
     ['card.held lift', BUS_VERSION_BEFORE_HOLD_LIFT],
     ['gate.run tree', BUS_VERSION_BEFORE_GATE_TREE],
+    ['card.admitted closure', BUS_VERSION_BEFORE_ADMISSION_CLOSURE],
   ])('a bus stamped before %s keeps its stamp and a node of this build still takes its work', async (_event, stamp) => {
     const db = openBus(busPath())
     const clock = new Clock()
@@ -197,10 +199,11 @@ describe('the node versions', () => {
     queueTaskWithin(db, clock.now().toISOString(), task)
     const node = new DeclaredNode(db, clock, [task])
 
-    expect(UNDERSTOOD_NOW.bus).toEqual([UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION])
+    expect(UNDERSTOOD_NOW.bus).toEqual([UNRECORDED_VERSION, BUS_VERSION_BEFORE_LADDER_RUN, BUS_VERSION_BEFORE_GATE_RUN, BUS_VERSION_BEFORE_THRESHOLD_SET, BUS_VERSION_BEFORE_WAIT_LIFT, BUS_VERSION_BEFORE_HOLD_LIFT, BUS_VERSION_BEFORE_GATE_TREE, BUS_VERSION_BEFORE_ADMISSION_CLOSURE, BUS_VERSION])
     expect(BUS_VERSION_BEFORE_HOLD_LIFT).toBe(BUS_VERSION_BEFORE_WAIT_LIFT + 1)
     expect(BUS_VERSION_BEFORE_GATE_TREE).toBe(BUS_VERSION_BEFORE_HOLD_LIFT + 1)
-    expect(BUS_VERSION).toBe(BUS_VERSION_BEFORE_GATE_TREE + 1)
+    expect(BUS_VERSION_BEFORE_ADMISSION_CLOSURE).toBe(BUS_VERSION_BEFORE_GATE_TREE + 1)
+    expect(BUS_VERSION).toBe(BUS_VERSION_BEFORE_ADMISSION_CLOSURE + 1)
     await runOnce(node)
     expect(node.handled).toHaveLength(1)
     expect(busVersionOf(db)).toBe(stamp)
@@ -248,7 +251,7 @@ describe('the node versions', () => {
     expect(cardVersionIn(null)).toBe(UNRECORDED_VERSION)
     expect(cardVersionIn(JSON.stringify({ [CARD_VERSION_KEY]: 3 }))).toBe(3)
     expect(foreignVersion(DECLARATION.understands, 'card', CARD_VERSION, 'card #1')).toBeNull()
-    expect(foreignVersion(DECLARATION.understands, 'bus', FOREIGN, 'the bus')).toBe(`the bus carries bus version ${FOREIGN}, and this node understands bus versions ${UNRECORDED_VERSION}, ${BUS_VERSION_BEFORE_LADDER_RUN}, ${BUS_VERSION_BEFORE_GATE_RUN}, ${BUS_VERSION_BEFORE_THRESHOLD_SET}, ${BUS_VERSION_BEFORE_WAIT_LIFT}, ${BUS_VERSION_BEFORE_HOLD_LIFT}, ${BUS_VERSION_BEFORE_GATE_TREE}, ${BUS_VERSION}; it takes no work from it`)
+    expect(foreignVersion(DECLARATION.understands, 'bus', FOREIGN, 'the bus')).toBe(`the bus carries bus version ${FOREIGN}, and this node understands bus versions ${UNRECORDED_VERSION}, ${BUS_VERSION_BEFORE_LADDER_RUN}, ${BUS_VERSION_BEFORE_GATE_RUN}, ${BUS_VERSION_BEFORE_THRESHOLD_SET}, ${BUS_VERSION_BEFORE_WAIT_LIFT}, ${BUS_VERSION_BEFORE_HOLD_LIFT}, ${BUS_VERSION_BEFORE_GATE_TREE}, ${BUS_VERSION_BEFORE_ADMISSION_CLOSURE}, ${BUS_VERSION}; it takes no work from it`)
     db.close()
   })
 })

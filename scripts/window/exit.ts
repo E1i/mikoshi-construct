@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/db.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { defaultHandoffDir } from '../core/handoff-dir.js'
 import { statusOfFile } from '../core/handoff-status.js'
@@ -17,12 +17,14 @@ import { claudeAdapterWith, ownerMessagesOf } from '../ports/client/claude/adapt
 import { OsProcessTable, rowsOf } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { appendExitLine, EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, realExitReadings, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, mikoHandoff, PREFIX } from './loop.js'
 import { realRoleStopObserver } from './role-bus.js'
 import { windowEndObserver } from './role-end.js'
-import { tabWindowOf } from './tab.js'
+import { cardTreeHomes, tabWindowOf } from './tab.js'
 import { dirtyOpenCardTrees, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn } from './window-agents.js'
+import { busActivitySince } from './window-heartbeat.js'
 import { SESSION_VARIABLE } from './window-requests.js'
 
 export { ownerMessagesOf, stopReasonOf }
@@ -289,6 +291,10 @@ function mtimeOf(file: string): number | undefined {
   }
 }
 
+export function windowTreeHomes(env: NodeJS.ProcessEnv, busPath: string): string[] {
+  return cardTreeHomes(env, WINDOW_SESSION_BUS.busWorktreeHome(busPath))
+}
+
 export function exitRootOf(env: NodeJS.ProcessEnv, cwd: string): string {
   return projectRoot({ [PROJECT_VARIABLE]: env[PROJECT_VARIABLE] || cwd })
 }
@@ -310,16 +316,16 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
       writeFileSync(request, `${sessionClaudeOf(client.processes, table, process.pid) ?? ''}\n`)
     },
     err: line => console.error(line),
-    readings: () => realExitReadings(client, process.env, os.homedir(), root, defaultBusPath()),
+    readings: () => realExitReadings(client, process.env, os.homedir(), root, defaultBusPath(), (busPath, startedAt) => busActivitySince(WINDOW_SESSION_BUS, busPath, startedAt)),
     recordExit: line => appendExitLine(root, line),
     handoff,
     status: () => statusOfFile(handoff) ?? null,
     raised: raisedByTheBus(process.env),
-    observeStop: realRoleStopObserver(line => console.error(`${PREFIX}${line}`)),
-    endWindow: windowEndObserver({ busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
+    observeStop: realRoleStopObserver(WINDOW_SESSION_BUS.openBus, line => console.error(`${PREFIX}${line}`)),
+    endWindow: windowEndObserver({ open: WINDOW_SESSION_BUS.openBus, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
     tab: tabWindowOf(client, process.env) !== null,
     liveAgents: () => liveAgentsOf(root, process.env, stoppedTasksIn(transcript())),
-    dirtyTrees: () => dirtyOpenCardTrees(process.env, defaultBusPath()),
+    dirtyTrees: () => dirtyOpenCardTrees({ open: WINDOW_SESSION_BUS.openBus, treeOf: WINDOW_SESSION_BUS.cardTree }, process.env, defaultBusPath()),
     ownerMessages: () => ownerMessagesIn(transcript()),
   }
 }

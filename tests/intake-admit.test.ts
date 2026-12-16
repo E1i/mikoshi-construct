@@ -5,22 +5,22 @@ import type { AdmitOptions, AdmitResult, JournalledIntake } from '../src/command
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TASK_START_FLAGS } from '../scripts/cli/task-start.js'
-import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
+import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { cardBodyText } from '../scripts/core/card-bodies.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../scripts/core/db.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busCardAdmissions, busCardEvents } from '../scripts/intake/bus-intake.js'
 import { runBusIntake } from '../scripts/intake/intake.js'
 import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/witness-fields-backfill.js'
 import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
-import { recordDecision } from '../scripts/policy/decisions/index.js'
 import { cardWitnessesOf } from '../scripts/policy/policy.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
+import { busContract, busProjections, recordDecision } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
 import { downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
 import { bodySha, bodyShaWithoutTouches } from '../src/commands/intake/confirm.js'
@@ -31,6 +31,8 @@ import { IMPORTER_REASON, SHARED_REASON } from '../src/commands/intake/settle-to
 import { createMain } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-10-05T09:00:00.000Z')
 const A_MINUTE_LATER = new Date(NOW.getTime() + 60_000)
@@ -152,7 +154,7 @@ function printed(result: AdmitResult): { lines: string[], exit: number } {
 
 function taskStart(w: World, card: string): number {
   const deps: TaskStartDeps = {
-    contract: BUS_CONTRACT,
+    contract: busContract(),
     flags: TASK_START_FLAGS,
     cwd: '/repo',
     git: (_cwd, args) => {
@@ -1462,6 +1464,72 @@ describe('admission settles the touches before launch', () => {
     expect(result.status).toBe('admitted')
     expect(admittedPayloads(w).at(-1)).toMatchObject({ card: CLEAN, confirmation: 'none' })
     expect(latestText(w, path.join(w.parking, '80.md'))).toContain(`shared with #95: ${SHARED_REASON}`)
+  })
+
+  function sharedNote(file: string, cards: string): string {
+    return `corrected: touches — ${file} → ${file} — shared with ${cards}: ${SHARED_REASON}`
+  }
+
+  function parkLive(w: World, id: number, touches: string): void {
+    expect(admit(w, park(w, id, `#${id} live-card [implement/runner/S/cheap/owner] · depends — · blocks —`, touches), { autoConfirm: true }).status).toBe('admitted')
+    w.cards.set(String(id), 'queued')
+  }
+
+  it('an amend replaces the shared notes of the earlier admission instead of adding a second set', () => {
+    const w = world()
+    withImporter(w)
+    parkLive(w, 95, 'src/board/run.ts')
+    const file = park(w, 80, CLEAN, 'src/board/run.ts')
+    expect(admit(w, file, { autoConfirm: true }).status).toBe('admitted')
+    const first = latestText(w, file)
+    const widening = `corrected: touches — (absent) → src/board/view.ts — ${IMPORTER_REASON}`
+    const shared = (cards: string): string => [sharedNote('src/board/run.ts', cards), sharedNote('src/board/view.ts', cards)].join('\n')
+    expect(first.endsWith(`Do the thing.\n\n${widening}\n${shared('#95')}\n`)).toBe(true)
+    expect(admit(w, file, { autoConfirm: true, body: first }).status).toBe('alreadyAdmitted')
+
+    parkLive(w, 96, 'src/board/run.ts')
+    const amended = admit(w, file, { autoConfirm: true, body: first })
+    expect(amended.status).toBe('admitted')
+    expect(admittedCardText(amended)).toBe(first.replaceAll('shared with #95:', 'shared with #95, #96:'))
+
+    w.cards.set('95', 'merged')
+    w.cards.set('96', 'merged')
+    const alone = admit(w, file, { autoConfirm: true, body: `${latestText(w, file)}\n${shared('#95')}\n` })
+    expect(admittedCardText(alone)).toBe(first.replace(`${shared('#95')}\n`, ''))
+  })
+
+  it('an amend removes no line that only resembles a shared note', () => {
+    const w = world()
+    const note = sharedNote('src/board/run.ts', '#95')
+    const written = [
+      `A person quotes ${note}`,
+      `${note} and adds a word`,
+      `corrected: touches — src/board/old.ts → src/board/run.ts — shared with #95: ${SHARED_REASON}`,
+      'corrected: touches — src/board/run.ts → src/board/run.ts — shared with #95: a person keeps it',
+    ]
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.ts', ['Do the thing.', ...written, note, 'The last word.'].join('\n')))
+    expect(dryRunText(result).endsWith(`\n\n${['Do the thing.', ...written, 'The last word.'].join('\n')}\n`)).toBe(true)
+  })
+
+  it('a shared test helper stays in the corrections of the event and out of the body', () => {
+    const w = world()
+    const helper = 'scripts/tests/board/bench.ts'
+    writeFileSync(path.join(w.repo, helper), '')
+    parkLive(w, 95, `src/board/run.ts, ${helper}`)
+    const file = park(w, 80, CLEAN, `src/board/run.ts, ${helper}`)
+    const result = admit(w, file)
+    expect(result.status).toBe('admitted')
+    expect(printed(result).lines.join('\n')).toContain(sharedNote(helper, '#95'))
+    expect(JSON.stringify(admittedPayloads(w).at(-1)?.corrections)).toContain(`${helper} → ${helper} — shared with #95: ${SHARED_REASON}`)
+    const body = latestText(w, file)
+    expect(body).toContain(`${sharedNote('src/board/run.ts', '#95')}\n`)
+    expect(body).not.toContain(`corrected: touches — ${helper}`)
+  })
+
+  it('a correction that moves a touch under a test root stays in the body', () => {
+    const w = world()
+    const result = settle(w, park(w, 80, CLEAN, 'src/board/run.test.ts'))
+    expect(dryRunText(result)).toContain('corrected: touches — src/board/run.test.ts → scripts/tests/board/run.test.ts — ')
   })
 
   it('leaves an amend whose touches cross the seam to the window that chose them', () => {

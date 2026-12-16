@@ -13,6 +13,7 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { RERUN_VARIABLE, writeCatalog } from '../../cli/check-catalog.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
 import { appendEvent } from '../../core/db.js'
+import { latest } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_MOVED, CARD_STARTED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, POLICY_ALLOWED, POLICY_DENIED, PR_GROUPS, REVIEW_RECORDED, TASK_ENQUEUED, TASK_LEASED, WITNESS_RECORDED } from '../../core/events.js'
 import { completeTask, leaseNext } from '../../core/lease.js'
 import { MACHINE_SMOKE_FILE } from '../../core/machine-sessions.js'
@@ -24,12 +25,11 @@ import { FAST_LANE_STATUS, MERGE_QUEUE, MergeExecutor } from '../../nodes/merge/
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
 import { CONSUMER_SMOKE_CONTEXT, REPOSITORY_OF_THE_CHECKOUT, RUNNING_DESCRIPTION, smokeSettingOf, STALE_PENDING_MS, statusesPath, VERSION_SMOKE_DUTY, VersionSmoke, versionSmokeAlarms } from '../../nodes/merge/version-smoke.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { SECRET_SCAN_CHECK } from '../../ports/gh.js'
 import { REVIEW_STATUS_CONTEXT } from '../../ports/github-status.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busContract, candidateRules, cardTransitions, deriveQueuesOfTheBus, requiredCheckAt } from '../../supervisor/composition.js'
+import { busContract, candidateRules, cardTransitions, deriveQueuesOfTheBus, recordDecision, requiredCheckAt } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { fastLaneOnTheBus, STARTER_ACTOR } from '../../window/window-prs.js'
@@ -434,7 +434,7 @@ describe('the merge node', () => {
     expect(made.gitHub.puts.map(each => each.endpoint)).toEqual(['repos/{owner}/{repo}/pulls/970/merge'])
   })
 
-  it('a merge without allow-live opens an owner wait naming the decisions:add command', async () => {
+  it('a merge without allow-live opens an owner wait naming the decision command', async () => {
     const made = bench()
     made.gitHub.open({ number: 970, review: 'success' })
     made.tick()
@@ -444,7 +444,7 @@ describe('the merge node', () => {
     await once(node)
 
     expect(eventsOf(made.db, OWNER_WAIT_OPENED)).toEqual([expect.objectContaining({ id: 'Q1', need: 'command', command: allowLiveCommand(MERGE_QUEUE) })])
-    expect(allowLiveCommand(MERGE_QUEUE)).toBe('pnpm decisions:add "[owner] allow-live merge"')
+    expect(allowLiveCommand(MERGE_QUEUE)).toBe('construct-answer decide "allow-live merge"')
   })
 
   it('a merge under an allow-live decision opens no owner wait', async () => {
@@ -731,7 +731,7 @@ describe('the fast lane at the merge candidates', () => {
     return made
   }
 
-  function merges(made: MergeBench, fastLane = fastLaneOnTheBus): { pr: number | null | undefined, head: string | undefined }[] {
+  function merges(made: MergeBench, fastLane = fastLaneOnTheBus(latest)): { pr: number | null | undefined, head: string | undefined }[] {
     return mergeCandidates(made.db, made.clock.now().toISOString(), { ...candidateRules(), fastLane }).filter(task => task.cardId === CARD).map(task => ({ pr: task.pr, head: task.head }))
   }
 
@@ -769,7 +769,6 @@ describe('the fast lane at the merge candidates', () => {
     const ts = made.clock.now().toISOString()
     const reviewed = (rules: ReturnType<typeof candidateRules>): (number | undefined)[] => reviewCandidates(made.db, ts, rules).filter(task => task.cardId === CARD).map(task => task.pr)
 
-    expect(candidateRules().fastLane).toBe(fastLaneOnTheBus)
     expect(mergeCandidates(made.db, ts, candidateRules()).filter(task => task.cardId === CARD).map(task => task.pr)).toEqual([PR])
     expect(reviewed(candidateRules())).toEqual([])
     expect(reviewed({ ...candidateRules(), fastLane: undefined })).toEqual([PR])

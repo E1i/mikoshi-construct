@@ -2,7 +2,7 @@ import type { Detector } from './detectors.js'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { FACTORY_NAMED, FACTORY_RUNTIME } from '../../core/factory-paths.js'
+import { FACTORY_NAMED } from '../../core/factory-paths.js'
 import { GENERATED_FILES, GENERATED_PATHS } from '../../core/generated-files.js'
 import {
   adjacentLiterals,
@@ -174,8 +174,8 @@ export function assertNoLoreConflict(concepts: readonly Pick<Concept, 'id' | 'lo
 }
 
 const PROCESS_TABLE_OWNER = 'scripts/ports/process-table.ts'
-const LIVENESS_JUDGE = FACTORY_RUNTIME.livenessJudge
 const SESSION_LIVENESS = 'scripts/ports/session-liveness.ts'
+const PID_ALIVE = 'scripts/quality/pid-alive.ts'
 const PROCESS_TABLE_PROGRAMS = 'ps lsof top'.split(' ')
 const ANSWER_EXECUTOR = 'scripts/nodes/answer/answer-executor.ts'
 const ANSWERER = 'scripts/nodes/answer/answerer.ts'
@@ -193,13 +193,113 @@ export const GIT_BEYOND_THE_PORT: ReadonlySet<string> = new Set(Object.values(GI
 const SURFACE_FILE = path.resolve(import.meta.dirname, '../../..', GENERATED_FILES.surface.path)
 const GH_RUN_VERBS = new Set(['view', 'list', 'cancel', 'download', 'watch', 'rerun'])
 
-const BUS_READ_PORT = 'scripts/ports/bus-read.ts'
-const BUS_TABLES = exportedStrings(path.resolve(import.meta.dirname, '../../..', BUS_READ_PORT), 'BUS_TABLES')
+const BUS_READ_PORT = 'scripts/core/bus-read/'
+const BUS_TABLES = exportedStrings(path.resolve(import.meta.dirname, '../../..', ownerModuleOf(BUS_READ_PORT)), 'BUS_TABLES')
 const READ_OF_A_BUS_TABLE = new RegExp(`\\b(?:FROM|JOIN)\\s+"?(?:${BUS_TABLES.join('|')})\\b`)
 const SQL_WRITE = /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b/
 
 export function readsABusTable(text: string): boolean {
   return READ_OF_A_BUS_TABLE.test(text) && !SQL_WRITE.test(text)
+}
+
+const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
+const TABLE_OWNERS_FILE = 'scripts/quality/table-owners.json'
+const MODULE_FILES_FILE = 'contract/module-files.json'
+const TABLE_READ = /\b(?:FROM|JOIN)\s+"?([a-z_]\w*|\$\{\d+\})/gi
+const SPAN = /^\$\{(\d+)\}$/
+const RELATIVE_SPECIFIER = /^\.\.?\//
+const FROM_LIST = /\bFROM\s+/gi
+const INNERMOST_GROUP = /\([^()]*\)/g
+const END_OF_THE_FROM_CLAUSE = /\b(?:WHERE|GROUP|ORDER|LIMIT|UNION|EXCEPT|INTERSECT|HAVING|WINDOW|RETURNING)\b|[;)]/i
+const LIST_ITEM = /^\s*"?([a-z_]\w*|\$\{\d+\})"?\s*(\()?/i
+
+const TABLE_OWNERS: ReadonlyMap<string, string> = new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, TABLE_OWNERS_FILE), 'utf8')) as Record<string, string>))
+const MODULE_OF_FILE: ReadonlyMap<string, string> = new Map(Object.entries(JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, MODULE_FILES_FILE), 'utf8')) as Record<string, string[]>)
+  .flatMap(([module, files]) => files.map(each => [each, module] as const)))
+
+function stringInitializer(initializer: ts.Expression | undefined): string | undefined {
+  return initializer !== undefined && ts.isStringLiteralLike(initializer) ? initializer.text : undefined
+}
+
+function importedString(source: ts.SourceFile, name: string): string | undefined {
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier) || !RELATIVE_SPECIFIER.test(statement.moduleSpecifier.text))
+      continue
+    const bindings = statement.importClause?.namedBindings
+    const named = bindings !== undefined && ts.isNamedImports(bindings) ? bindings.elements.find(element => element.name.text === name) : undefined
+    if (named === undefined)
+      continue
+    const target = path.resolve(path.dirname(source.fileName), statement.moduleSpecifier.text.replace(/\.js$/, '.ts'))
+    try {
+      return exportedString(target, (named.propertyName ?? named.name).text)
+    }
+    catch {
+      return undefined
+    }
+  }
+  return undefined
+}
+
+function stringOf(expression: ts.Expression, source: ts.SourceFile): string | undefined {
+  if (ts.isStringLiteralLike(expression))
+    return expression.text
+  if (!ts.isIdentifier(expression))
+    return undefined
+  const local = source.statements
+    .filter(ts.isVariableStatement)
+    .flatMap(statement => [...statement.declarationList.declarations])
+    .find(declaration => ts.isIdentifier(declaration.name) && declaration.name.text === expression.text)
+  return local === undefined ? importedString(source, expression.text) : stringInitializer(local.initializer)
+}
+
+function withGroupsEmptied(text: string): string {
+  const emptied = text.replace(INNERMOST_GROUP, '<>')
+  return emptied === text ? text : withGroupsEmptied(emptied)
+}
+
+function tableOfAListItem(item: string): (string | undefined)[] {
+  const read = LIST_ITEM.exec(item.replaceAll('<>', '()'))
+  if (read === null)
+    return [undefined]
+  return read[2] === undefined ? [read[1]!] : []
+}
+
+function tablesAfterTheFirstOfAList(sql: string): (string | undefined)[] {
+  return [...sql.matchAll(FROM_LIST)].flatMap(({ index, 0: from }) => {
+    const rest = withGroupsEmptied(sql.slice(index + from.length))
+    const end = END_OF_THE_FROM_CLAUSE.exec(rest)
+    const itemsAfterTheFirst = rest.slice(0, end === null ? undefined : end.index).split(',').slice(1)
+    return itemsAfterTheFirst.flatMap(tableOfAListItem)
+  })
+}
+
+function sqlWithSpansMarked(node: ts.Node): { text: string, spans: readonly ts.Expression[] } | null {
+  if (ts.isStringLiteralLike(node))
+    return { text: node.text, spans: [] }
+  if (!ts.isTemplateExpression(node))
+    return null
+  return {
+    text: [node.head.text, ...node.templateSpans.map((span, at) => `\${${at}}${span.literal.text}`)].join(''),
+    spans: node.templateSpans.map(span => span.expression),
+  }
+}
+
+export function readsOnlyTablesItsModuleOwns(node: ts.Node, file: string): boolean {
+  const module = MODULE_OF_FILE.get(file)
+  const sql = module === undefined ? null : sqlWithSpansMarked(node)
+  if (sql === null)
+    return false
+  const source = node.getSourceFile()
+  const named = [...[...sql.text.matchAll(TABLE_READ)].map(([, table]) => table!), ...tablesAfterTheFirstOfAList(sql.text)]
+  const tables = named.map((table) => {
+    const span = table === undefined ? null : SPAN.exec(table)
+    return span === null ? table : stringOf(sql.spans[Number(span[1])]!, source)
+  })
+  return tables.length > 0 && tables.every(table => table !== undefined && (!BUS_TABLES.includes(table) || TABLE_OWNERS.get(table) === module))
+}
+
+function exceptOwnersOwnTables(detector: Detector): Detector {
+  return (node, file) => readsOnlyTablesItsModuleOwns(node, file) ? null : detector(node, file)
 }
 
 const RUNNING_FUNCTION = /^(?:exec|spawn|run|shell)/
@@ -302,9 +402,9 @@ export const CONCEPTS: readonly Concept[] = [
   {
     id: 'pid-liveness',
     title: 'whether a pid is alive',
-    owner: LIVENESS_JUDGE,
+    owner: PID_ALIVE,
     ownerExists: true,
-    ownerExport: 'LivenessJudge',
+    ownerExport: 'pidAlive',
     axis: 'architecture',
     lore: null,
     detectors: [pidProbe()],
@@ -422,7 +522,7 @@ export const CONCEPTS: readonly Concept[] = [
     ownerExport: 'BusRead',
     axis: 'architecture',
     lore: null,
-    detectors: [literal(readsABusTable, 'SQL reading a bus table')],
+    detectors: [exceptOwnersOwnTables(literal(readsABusTable, 'SQL reading a bus table'))],
   },
   {
     id: 'window-requests',

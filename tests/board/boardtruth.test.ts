@@ -8,7 +8,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { printBoard } from '../../scripts/cli/board-page.js'
+import { printBoard } from '../../scripts/cli/board-root.js'
 import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { byId } from '../../scripts/core/events-query.js'
 import { CARD_MOVED, CARD_PLANNED, LANE_ASSIGNED, PLAN_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../scripts/core/events.js'
@@ -18,10 +18,10 @@ import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { goalOf } from '../../src/commands/board/goal.js'
-import { BOARD_BUS, LIVENESS_BUS } from '../../src/commands/board/index.js'
 import { backlogLines, boardScreens, flowLines, waitHint, waitsLines } from '../../src/commands/board/screens.js'
 import { factoryLiveness, WINDOW_SILENT_MS } from '../../src/commands/liveness.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { BOARD_BUS, LIVENESS_BUS } from '../../src/program.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const { RUNNING_VERSION, LOADED_VERSION } = vi.hoisted(() => ({ RUNNING_VERSION: '9.9.9-running', LOADED_VERSION: '0.0.0-loaded' }))
@@ -145,11 +145,11 @@ describe('the board tells the truth and hints', () => {
       { id: 'Q5', need: 'command', text: 'the merge queue runs unswitched', command: 'pnpm decisions:add "[owner] allow-live merge"', card: null, pr: null, since, ...OWNER_LIFTED },
     ]
     expect(waits.map(waitHint)).toEqual([
-      { who: 'owner', command: 'pnpm owner:answer Q1 "…"' },
-      { who: 'owner', command: 'pnpm owner:answer Q2 "…"' },
+      { who: 'owner', command: 'construct-answer Q1 "…"' },
+      { who: 'owner', command: 'construct-answer Q2 "…"' },
       { who: 'owner', command: 'merge PR #669 (owner)' },
       { who: 'window', command: 'pnpm intake --admit parking/lane-21/1407.md' },
-      { who: 'owner', command: 'pnpm owner:answer Q5 "…"' },
+      { who: 'owner', command: 'construct-answer Q5 "…"' },
     ])
     const [line] = waitsLines(noFacts({ waits }), PLAIN_LORE)
     for (const wait of waits) {
@@ -195,7 +195,7 @@ describe('the board tells the truth and hints', () => {
 
   it('the header version is the version of the running construct', () => {
     const html = pageOf(busWith([]))
-    expect(html).toContain(`<p class="subtitle">${LORE.subtitle(RUNNING_VERSION)}</p>`)
+    expect(html).toContain(`<p class="subtitle" id="slot-subtitle">${LORE.subtitle(RUNNING_VERSION)}</p>`)
     expect(html).not.toContain(LOADED_VERSION)
   })
 

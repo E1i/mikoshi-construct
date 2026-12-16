@@ -1,8 +1,10 @@
-import type { BusCardReads, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
 import type { CardReads } from '../../../scripts/core/card-reads.js'
 import type { PlanRow } from '../../../scripts/core/plan-readings.js'
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { BusDb } from '../cost/bus.js'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import process from 'node:process'
 import { OPEN_PLAN, TERMINAL_LANES } from '../../../scripts/core/events.js'
 import { holdsPlans, plans, releases } from '../../../scripts/core/plan-readings.js'
 import { all as allPrs } from '../../../scripts/core/pr-readings.js'
@@ -20,14 +22,36 @@ const WORK_STATES = new Set(['running', 'changes', 'stopped'])
 const WORK_QUEUES = new Set(['answer'])
 export const GATE_DUE = 'due'
 export const GATE_OPEN = 'open'
+export const RATCHET_FILE = 'contract/ratchet.json'
+const RATCHET_PARAMETER_KEYS = new Set(['threshold'])
+const RATCHET_PARAMETER_PREFIXES = ['lines-scope:']
+const NOT_FOUND = 'ENOENT'
 
 export type ReleaseStage = typeof RELEASE_STAGES[number]
 export const DROPPED = 'dropped'
 export type CardMark = typeof DROPPED | ReleaseStage
 
+export type OwnerWaitNeed = 'decision' | 'merge' | 'command'
+
+export interface OpenTask {
+  card_id: number
+  queue: string
+}
+
+export interface GoalBusReads {
+  tasksInStates: (states: readonly string[]) => readonly OpenTask[]
+  stampsAmong: (ids: readonly number[]) => Map<number, string | null>
+}
+
+export type RatchetReading
+  = | { status: 'read', rows: Readonly<Record<string, number>> }
+    | { status: 'absent' }
+    | { status: 'unreadable', reason: string }
+
 export interface CardPorts {
-  busReads: (db: BusDb) => BusCardReads
+  busReads: (db: BusDb) => GoalBusReads
   cardReads: (db: BusDb) => CardReads<OwnerWaitNeed>
+  ratchet?: () => RatchetReading
 }
 
 export interface ReleaseCard {
@@ -35,9 +59,20 @@ export interface ReleaseCard {
   mark: CardMark
 }
 
+export interface RatchetViolation {
+  row: string
+  value: number
+}
+
+export type GateRatchet
+  = | { status: 'read', violations: RatchetViolation[] }
+    | { status: 'absent' }
+    | { status: 'unreadable', reason: string }
+
 export interface ReleaseGate {
   word: string
   status: typeof GATE_DUE | typeof GATE_OPEN
+  ratchet: GateRatchet
 }
 
 export interface PlanProgress {
@@ -86,14 +121,14 @@ function markOf(row: CardRow): CardMark {
   return 'queued'
 }
 
-function queuesOfCards(bus: BusCardReads): Map<number, string> {
+function queuesOfCards(bus: GoalBusReads): Map<number, string> {
   const queues = new Map<number, string>()
   for (const task of bus.tasksInStates(OPEN_TASK_STATES))
     queues.set(task.card_id, task.queue)
   return queues
 }
 
-function cardRows(db: BusDb, bus: BusCardReads, reads: CardReads): CardRow[] {
+function cardRows(db: BusDb, bus: GoalBusReads, reads: CardReads): CardRow[] {
   const prs = new Map(allPrs(db).map(pr => [pr.pr, pr] as const))
   const queues = queuesOfCards(bus)
   const lanes = reads.lanesOfCards()
@@ -112,15 +147,54 @@ function cardRows(db: BusDb, bus: BusCardReads, reads: CardReads): CardRow[] {
   }))
 }
 
-function cardReadings(db: BusDb, bus: BusCardReads, reads: CardReads): Map<number, CardReading> {
+function cardReadings(db: BusDb, bus: GoalBusReads, reads: CardReads): Map<number, CardReading> {
   return new Map(cardRows(db, bus, reads).map(row => [row.id, { mark: markOf(row), at: row.at }] as const))
 }
 
-function gateOf(word: string | null, remainder: number): ReleaseGate | null {
-  return word === null ? null : { word, status: remainder === 0 ? GATE_DUE : GATE_OPEN }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function progressOf(release: PlanRow, cards: readonly (readonly [number, CardReading])[], now: Date): PlanProgress {
+function ratchetRowsOf(text: string): RatchetReading {
+  const parsed: unknown = JSON.parse(text)
+  if (!isRecord(parsed))
+    return { status: 'unreadable', reason: 'not an object of rows' }
+  const notNumber = Object.entries(parsed).find(([, value]) => typeof value !== 'number' || !Number.isFinite(value))
+  if (notNumber !== undefined)
+    return { status: 'unreadable', reason: `row ${notNumber[0]} is not a number` }
+  return { status: 'read', rows: parsed as Record<string, number> }
+}
+
+export function ratchetAt(root: string): RatchetReading {
+  try {
+    return ratchetRowsOf(readFileSync(path.join(root, RATCHET_FILE), 'utf8'))
+  }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === NOT_FOUND)
+      return { status: 'absent' }
+    return { status: 'unreadable', reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+export function isRatchetParameter(row: string): boolean {
+  return RATCHET_PARAMETER_KEYS.has(row) || RATCHET_PARAMETER_PREFIXES.some(prefix => row.startsWith(prefix))
+}
+
+export function gateRatchetOf(reading: RatchetReading): GateRatchet {
+  if (reading.status !== 'read')
+    return reading
+  return { status: 'read', violations: Object.entries(reading.rows).filter(([row, value]) => !isRatchetParameter(row) && value > 0).map(([row, value]) => ({ row, value })) }
+}
+
+function gateOf(word: string | null, remainder: number, ratchet: () => GateRatchet): ReleaseGate | null {
+  if (word === null)
+    return null
+  const read = ratchet()
+  const everyRowAtZero = read.status === 'read' && read.violations.length === 0
+  return { word, status: remainder === 0 && everyRowAtZero ? GATE_DUE : GATE_OPEN, ratchet: read }
+}
+
+function progressOf(release: PlanRow, cards: readonly (readonly [number, CardReading])[], now: Date, ratchet: () => GateRatchet): PlanProgress {
   const stages = Object.fromEntries(RELEASE_STAGES.map(stage => [stage, 0])) as Record<ReleaseStage, number>
   let deliveredRecently = 0
   for (const [, reading] of cards) {
@@ -132,7 +206,7 @@ function progressOf(release: PlanRow, cards: readonly (readonly [number, CardRea
   }
   const total = RELEASE_STAGES.reduce((sum, stage) => sum + stages[stage], 0)
   const remainder = total - stages.delivered
-  return { id: release.id, title: release.title, goal: release.goal, delivered: stages.delivered, total, remainder, stages, cards: cards.map(([card, reading]) => ({ card, mark: reading.mark })), gate: gateOf(release.gate, remainder), deliveredRecently }
+  return { id: release.id, title: release.title, goal: release.goal, delivered: stages.delivered, total, remainder, stages, cards: cards.map(([card, reading]) => ({ card, mark: reading.mark })), gate: gateOf(release.gate, remainder, ratchet), deliveredRecently }
 }
 
 function backlogOf(reads: CardReads, readings: Map<number, CardReading>, planned: Set<number>): number {
@@ -153,14 +227,24 @@ export function goalOf(db: BusDb, now: Date, ports: CardPorts): Goal | null {
   const reads = ports.cardReads(db)
   const readings = cardReadings(db, bus, reads)
   const reading = (card: number): CardReading => readings.get(card) ?? { mark: 'queued', at: null }
+  let gateRatchet: GateRatchet | undefined
+  const ratchet = (): GateRatchet => gateRatchet ??= gateRatchetOf(ports.ratchet?.() ?? ratchetAt(process.cwd()))
   return {
-    plans: open.map(release => progressOf(release, members.filter(member => member.release === release.id).map(member => [member.card, reading(member.card)] as const), now)),
+    plans: open.map(release => progressOf(release, members.filter(member => member.release === release.id).map(member => [member.card, reading(member.card)] as const), now, ratchet)),
     backlog: backlogOf(reads, readings, new Set(members.map(member => member.card))),
   }
 }
 
+function ratchetWords(ratchet: GateRatchet): string {
+  switch (ratchet.status) {
+    case 'absent': return `ratchet: ${RATCHET_FILE} absent`
+    case 'unreadable': return `ratchet: ${RATCHET_FILE} unreadable (${ratchet.reason})`
+    case 'read': return ratchet.violations.length === 0 ? 'ratchet: every row 0' : `ratchet: ${ratchet.violations.map(({ row, value }) => `${row} ${value}`).join(', ')}`
+  }
+}
+
 function gateWords(gate: ReleaseGate | null): string {
-  return gate === null ? 'gate: not set' : `gate ${gate.word}: ${gate.status}`
+  return gate === null ? 'gate: not set' : `gate ${gate.word}: ${gate.status} · ${ratchetWords(gate.ratchet)}`
 }
 
 export function planLine(plan: PlanProgress, backlog: number): string {

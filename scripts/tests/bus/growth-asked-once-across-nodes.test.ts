@@ -10,6 +10,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TestCoverage } from '../../../src/card/covering-tests.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
@@ -19,9 +20,8 @@ import { queueTask } from '../../core/queue.js'
 import { busClosedWaitTexts } from '../../nodes/launch/launch-root.js'
 import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/launch/tree-pr.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { derivedGrowthLine, growthAskedBefore, growthToAsk } from '../../policy/derived-files.js'
-import { cardAllowances, cardReadsOfTheBus, cardTransitions, derivedHolds, updateParts } from '../../supervisor/composition.js'
+import { cardAllowances, cardReadsOfTheBus, cardTransitions, derivedHolds, recordDecision, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
@@ -140,7 +140,7 @@ function launchGrown(from: number, to: number, allowances: readonly string[], cl
 }
 
 function answerOutside(from: number, to: number, allowances: readonly string[]): string[] {
-  return answerFollowed(baseGit(from), treeGrownTo(to), [RATCHET], CARD, cardText(CARD), new TestCoverage(() => [], () => null), undefined, reproduces, allowances).outside
+  return answerFollowed(baseGit(from), treeGrownTo(to), [RATCHET], CARD, cardText(CARD), new TestCoverage(() => [], () => null), EMPTY_CATALOG, reproduces, allowances).outside
 }
 
 function gitIn(cwd: string, args: string[]): string {

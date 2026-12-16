@@ -7,9 +7,8 @@ import { judgedFieldWitnessesOf, witnessesOf } from '../../src/card/witness-fiel
 import { isChangeWitness, ownerPathsOf } from '../../src/commands/intake/check.js'
 import { WEIGHTS_PATH } from '../ci/weights-law.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD } from '../core/card-automaton.js'
-import { mergeRecordOf, ofCard } from '../core/events-query.js'
 import { CARD_ADMITTED, WITNESS_RECORDED } from '../core/events.js'
-import { GENERATED_FILES } from '../core/generated-files.js'
+import { GENERATED_FILES, judgedBySource } from '../core/generated-files.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from './decisions/read.js'
 import { listEntriesAddedBy } from './derived-files.js'
 import { matchGlob } from './shredder/glob.js'
@@ -340,7 +339,7 @@ function newCommandCallIn(patch: string): CommandCall | undefined {
 function unsandboxedCommand(facts: MergeFacts): MergeVerdict | null {
   const weightsTableOnly = facts.files.length === 1 && facts.files[0] === WEIGHTS_PATH && WEIGHTS_TABLE.test(facts.weightsAtHead ?? '')
   for (const { filename, patch, additions } of facts.patched) {
-    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || (weightsTableOnly && filename === WEIGHTS_PATH))
+    if (RUNS_NOTHING.test(filename) || GENERATED_PATH_SET.has(filename) || judgedBySource(filename) || (weightsTableOnly && filename === WEIGHTS_PATH))
       continue
     if (patch === undefined && additions !== 0 && !DATA_WITHOUT_COMMANDS.test(filename))
       return denied('unsandboxed_command', `GitHub gives no patch for ${filename}, so whether it adds a command outside the sandbox is unknown, and it stays the owner's`)
@@ -689,7 +688,11 @@ export interface WitnessRecord {
   detail: string
 }
 
-export { MERGE_RECORD } from '../core/events-query.js'
+export interface WitnessReads {
+  ofCard: (db: DatabaseSync, cardId: number, query: { types: readonly string[], head?: string, newestFirst: true }) => readonly { data: Record<string, unknown> | null }[]
+  mergeRecordOf: (db: DatabaseSync, pr: number) => Record<string, unknown> | null
+}
+type CardEventReads = Pick<WitnessReads, 'ofCard'>
 
 function commandsOf(item: string): string[] {
   return [...item.matchAll(BACKTICKED)].map(match => match[1]!.trim()).filter(command => command !== '')
@@ -722,25 +725,24 @@ export function cardWitnessesOf(body: string): CardWitnesses {
   }
 }
 
-function latestAdmissionWithText(db: DatabaseSync, cardId: number): { bodySha: string, text: string } | null {
-  for (const row of ofCard(db, cardId, { types: [CARD_ADMITTED], newestFirst: true })) {
-    const { bodySha, text } = row.data ?? {}
-    if (typeof bodySha === 'string' && typeof text === 'string')
-      return { bodySha, text }
+function latestAdmissionWithText(db: DatabaseSync, reads: CardEventReads, cardId: number): { bodySha: string, text: string } | null {
+  for (const { data } of reads.ofCard(db, cardId, { types: [CARD_ADMITTED], newestFirst: true })) {
+    if (typeof data?.bodySha === 'string' && typeof data.text === 'string')
+      return { bodySha: data.bodySha, text: data.text }
   }
   return null
 }
 
-export function witnessSubjectOf(db: DatabaseSync, cardId: number): WitnessSubject | null {
-  const admission = latestAdmissionWithText(db, cardId)
+export function witnessSubjectOf(db: DatabaseSync, reads: CardEventReads, cardId: number): WitnessSubject | null {
+  const admission = latestAdmissionWithText(db, reads, cardId)
   if (admission === null)
     return null
   const witnesses = cardWitnessesOf(admission.text)
   return witnesses.acceptance.length + witnesses.invariants.length === 0 ? null : { cardId, cardBody: admission.bodySha, creates: cardCreatesOf(admission.text), ...witnesses }
 }
 
-export function cardWitnessRunsOf(db: DatabaseSync, cardId: number): string[] {
-  const subject = witnessSubjectOf(db, cardId)
+export function cardWitnessRunsOf(db: DatabaseSync, reads: CardEventReads, cardId: number): string[] {
+  const subject = witnessSubjectOf(db, reads, cardId)
   return subject === null ? [] : [...subject.acceptance, ...subject.invariants].map(witness => witness.command)
 }
 
@@ -749,8 +751,8 @@ export interface WitnessDenial {
   base: string | null
 }
 
-export function witnessRecordOf(db: DatabaseSync, cardId: number, head: string, base: string | null, cardBody: string): WitnessRecord | null {
-  const payload = ofCard(db, cardId, { types: [WITNESS_RECORDED], head, newestFirst: true })
+export function witnessRecordOf(db: DatabaseSync, reads: CardEventReads, cardId: number, head: string, base: string | null, cardBody: string): WitnessRecord | null {
+  const payload = reads.ofCard(db, cardId, { types: [WITNESS_RECORDED], head, newestFirst: true })
     .map(row => row.data ?? {})
     .find(data => data.cardBody === cardBody && (base === null || data.base === base))
   if (payload === undefined)
@@ -758,8 +760,8 @@ export function witnessRecordOf(db: DatabaseSync, cardId: number, head: string, 
   return { verdict: storedVerdict(payload.verdict), base: String(payload.base ?? ''), detail: String(payload.detail ?? '') }
 }
 
-function recordDenial(db: DatabaseSync, subject: WitnessSubject, head: string, base: string | null): WitnessDenial | null {
-  const record = witnessRecordOf(db, subject.cardId, head, base, subject.cardBody)
+function recordDenial(db: DatabaseSync, reads: CardEventReads, subject: WitnessSubject, head: string, base: string | null): WitnessDenial | null {
+  const record = witnessRecordOf(db, reads, subject.cardId, head, base, subject.cardBody)
   const where = base === null ? '' : ` on the base ${base}`
   if (record === null)
     return { detail: `no ${WITNESS_RECORDED} for card #${subject.cardId} at head ${head}${where} under card body ${subject.cardBody}: the witness node has not run every card witness red on the base and green on this head`, base }
@@ -774,26 +776,25 @@ function noHeld(cardId: number, what: 'head' | 'base'): WitnessDenial {
   return { detail: `card #${cardId} declares witnesses and the task names no ${what} to hold a witness record for`, base: null }
 }
 
-export function witnessDenial(db: DatabaseSync, cardId: number, head: string | null, base: string | null): WitnessDenial | null {
-  const subject = witnessSubjectOf(db, cardId)
+export function witnessDenial(db: DatabaseSync, reads: CardEventReads, cardId: number, head: string | null, base: string | null): WitnessDenial | null {
+  const subject = witnessSubjectOf(db, reads, cardId)
   if (subject === null)
     return null
   if (head === null)
     return noHeld(cardId, 'head')
   if (base === null)
     return noHeld(cardId, 'base')
-  return recordDenial(db, subject, head, base)
+  return recordDenial(db, reads, subject, head, base)
 }
 
-export function closeWitnessDenial(db: DatabaseSync, cardId: number, pr: number | null, head: string | null): WitnessDenial | null {
-  const subject = witnessSubjectOf(db, cardId)
+export function closeWitnessDenial(db: DatabaseSync, reads: WitnessReads, cardId: number, pr: number | null, head: string | null): WitnessDenial | null {
+  const subject = witnessSubjectOf(db, reads, cardId)
   if (subject === null)
     return null
   if (head === null)
     return noHeld(cardId, 'head')
-  const merge = pr === null ? null : mergeRecordOf(db, pr)
+  const merge = pr === null ? null : reads.mergeRecordOf(db, pr)
   if (merge === null)
-    return recordDenial(db, subject, head, null)
-  const { witnessBase } = merge
-  return typeof witnessBase === 'string' ? recordDenial(db, subject, head, witnessBase) : null
+    return recordDenial(db, reads, subject, head, null)
+  return typeof merge.witnessBase === 'string' ? recordDenial(db, reads, subject, head, merge.witnessBase) : null
 }

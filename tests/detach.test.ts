@@ -12,7 +12,7 @@ import { ATTACH_RECORD_VERSION, NO_HARNESS } from '../src/commands/attach/record
 import { askDetach } from '../src/commands/detach/index.js'
 import { runInit } from '../src/commands/init.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { useIsolatedHome } from './isolated-home.js'
 import { listing } from './repository-listing.js'

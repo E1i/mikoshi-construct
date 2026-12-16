@@ -165,10 +165,11 @@ describe('the layer rules hold over scripts and src', () => {
       ['scripts/nodes/review/review-worker.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/core/events.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/supervisor/heartbeat.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/supervisor/scheduler.ts', 'scripts/supervisor/composition.ts'],
     ], 'scripts')
     expect(result.violations.sort()).toEqual([
       'composition-module-only-from-its-listed-roots scripts/core/events.ts -> scripts/supervisor/composition.ts',
-      'composition-module-only-from-its-listed-roots scripts/supervisor/heartbeat.ts -> scripts/supervisor/composition.ts',
+      'composition-module-only-from-its-listed-roots scripts/supervisor/scheduler.ts -> scripts/supervisor/composition.ts',
     ])
   }, CRUISE_TIMEOUT_MS)
 

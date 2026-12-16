@@ -1,16 +1,18 @@
-import type { BusEvent } from '../../scripts/core/db.js'
+import type { BusEvent } from '../../scripts/ports/bus-shapes.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../../scripts/core/bus-adapter.js'
 import { unsatisfiedDependencies } from '../../scripts/core/card-automaton.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { CARD_VERIFIED } from '../../scripts/core/events.js'
-import { reduce } from '../../scripts/core/reducer.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
 import { dependencyReadings } from '../../scripts/nodes/launch/launch-candidates.js'
-import { busProjections } from '../../scripts/supervisor/composition.js'
+import { busContract, busProjections } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { closedFromBus, closedTasks, endedCards, JOURNAL_HISTORY_ENDS, mergedTasks, writtenBeforeHistoryEnds } from '../../src/card/closed.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const busRoots: string[] = []
 
@@ -26,7 +28,7 @@ function unsatisfiedIn(events: Omit<BusEvent, 'ts' | 'head' | 'dedupeKey'>[], de
   try {
     events.forEach((event, at) => appendEvent(db, { ...event, ts: `2026-10-11T00:00:0${at}.000Z`, head: null, dedupeKey: `${event.type}:${event.cardId}:${at}` }))
     reduce(db, 'pending', busProjections())
-    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db))(depends)
+    return unsatisfiedDependencies(busContract(), db, dependencyReadings(db))(depends)
   }
   finally {
     db.close()

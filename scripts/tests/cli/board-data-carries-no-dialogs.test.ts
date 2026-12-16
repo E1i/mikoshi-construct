@@ -7,8 +7,9 @@ import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { boardProjection, DISK_FILES } from '../../cli/board-page.js'
+import { DISK_FILES } from '../../cli/board-page.js'
 import { DIALOG_FILE_PREFIX, dialogFileOf } from '../../cli/board-page/sections.js'
+import { boardProjection } from '../../cli/board-root.js'
 
 const NOW = new Date('2026-11-29T08:00:00.000Z')
 const TICK_MS = 10_000

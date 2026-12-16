@@ -12,6 +12,19 @@ import { repositoryRoot } from '../../core/built-entry.js'
 
 const REPO_ROOT = repositoryRoot(import.meta.dirname, '../../..')
 const NODES_GROUP = ['node-answer', 'node-close', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness']
+const LEAF_A_GROUP = ['atlas', 'layout', 'model', 'events']
+const LEAF_B_GROUP = ['decisions', 'release', 'ui', 'command-registry', 'cost']
+const BOARD_PLAN_GROUP = ['board', 'plan']
+const RULES_MODULE = 'rules'
+const PORTS_MODULE = 'ports'
+const PR_MODULE = 'pr'
+const INTAKE_MODULE = 'intake'
+const QUALITY_MODULE = 'quality'
+const PROJECT_MODULE = 'project'
+const CLI_MODULE = 'cli'
+const CARD_MODULE = 'card'
+const BUS_MODULE = 'bus'
+const CONTRACT_GENERATOR_MODULE = 'contract-generator'
 const ROOT = 'composition root'
 const roots: string[] = []
 
@@ -146,19 +159,85 @@ describe('the inner structure of a module', () => {
 describe('the inner structure of this repository', () => {
   it('the tree has no intra-module violation and the root reaches modules only through their contracts', () => {
     const report = boundaryReport(REPO_ROOT)
-    expect(Object.keys(MODULE_GRAPH.parts ?? {}).sort()).toEqual(['ladder', 'node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness', 'session', 'window'])
+    expect(Object.keys(MODULE_GRAPH.parts ?? {}).sort()).toEqual(['atlas', 'board', 'bus', 'card', 'cli', 'command-registry', 'contract-generator', 'cost', 'decisions', 'events', 'intake', 'ladder', 'layout', 'model', 'node-answer', 'node-close', 'node-launch', 'node-merge', 'node-restart', 'node-review', 'node-update', 'node-witness', 'plan', 'ports', 'pr', 'project', 'quality', 'release', 'rules', 'session', 'ui', 'window'])
     expect(partFaultLines(MODULE_GRAPH, sourceFiles(REPO_ROOT))).toEqual([])
     expect(innerViolations(MODULE_GRAPH, report.graph).map(innerViolationLine)).toEqual([])
     expect(partCycles(MODULE_GRAPH, report.graph).map(partCycleLine)).toEqual([])
     expect(report.violations.filter(({ fromModule }) => fromModule === ROOT).map(violationLine)).toEqual([])
   })
 
-  it('the nodes modules each declare at least two parts', () => {
-    const files = sourceFiles(REPO_ROOT)
-    const filesOf = (module: string): number => files.filter(file => ownerOf(MODULE_GRAPH, file)[0] === module).length
-    const partsOf = (module: string): number => MODULE_GRAPH.parts?.[module]?.length ?? 0
+  const filesOf = (module: string): number => sourceFiles(REPO_ROOT).filter(file => ownerOf(MODULE_GRAPH, file)[0] === module).length
+  const partsOf = (module: string): number => MODULE_GRAPH.parts?.[module]?.length ?? 0
 
+  it('the nodes modules each declare at least two parts', () => {
     expect(NODES_GROUP.filter(module => filesOf(module) < 2)).toEqual([])
     expect(NODES_GROUP.filter(module => partsOf(module) < 2)).toEqual([])
+  })
+
+  it('atlas, layout, model and events each declare at least two parts', () => {
+    expect(LEAF_A_GROUP.filter(module => filesOf(module) < 2)).toEqual([])
+    expect(LEAF_A_GROUP.filter(module => partsOf(module) < 2)).toEqual([])
+  })
+
+  it('decisions, release, ui, command-registry and cost each declare at least two parts', () => {
+    expect(LEAF_B_GROUP.filter(module => filesOf(module) < 2)).toEqual([])
+    expect(LEAF_B_GROUP.filter(module => filesOf(module) >= 2 && partsOf(module) < 2)).toEqual([])
+  })
+
+  it('board and plan each declare at least two parts', () => {
+    expect(BOARD_PLAN_GROUP.filter(module => filesOf(module) < 2)).toEqual([])
+    expect(BOARD_PLAN_GROUP.filter(module => partsOf(module) < 2)).toEqual([])
+  })
+
+  it('rules declares at least two parts', () => {
+    expect(filesOf(RULES_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(RULES_MODULE)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('ports declares at least two parts', () => {
+    expect(filesOf(PORTS_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(PORTS_MODULE)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('pr declares at least two parts', () => {
+    expect(filesOf(PR_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(PR_MODULE)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('intake declares at least two parts', () => {
+    expect(filesOf(INTAKE_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(INTAKE_MODULE)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('quality declares at least two parts', () => {
+    expect(filesOf(QUALITY_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(QUALITY_MODULE)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('project declares at least two parts', () => {
+    expect(filesOf(PROJECT_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(PROJECT_MODULE)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('cli declares at least two parts', () => {
+    expect(filesOf(CLI_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(CLI_MODULE)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('card declares at least two parts', () => {
+    expect(filesOf(CARD_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(CARD_MODULE)).toBeGreaterThanOrEqual(2)
+  })
+
+  it('contract-generator declares its parts bottom-up, and no import between its files points up', () => {
+    const judgedAsDecided: ModuleGraphSpec = { ...MODULE_GRAPH, modules: { ...MODULE_GRAPH.modules, [CONTRACT_GENERATOR_MODULE]: { ...MODULE_GRAPH.modules[CONTRACT_GENERATOR_MODULE]!, status: 'decided' } } }
+    const violations = innerViolations(judgedAsDecided, boundaryReport(REPO_ROOT, judgedAsDecided).graph)
+    expect(MODULE_GRAPH.parts?.[CONTRACT_GENERATOR_MODULE]?.map(({ id }) => id)).toEqual(['factory', 'module-graph', 'commands'])
+    expect(violations.filter(({ module }) => module === CONTRACT_GENERATOR_MODULE).map(innerViolationLine)).toEqual([])
+  })
+
+  it('bus declares at least two parts', () => {
+    expect(filesOf(BUS_MODULE)).toBeGreaterThanOrEqual(2)
+    expect(partsOf(BUS_MODULE)).toBeGreaterThanOrEqual(2)
   })
 })

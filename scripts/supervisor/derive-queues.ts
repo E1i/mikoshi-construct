@@ -16,7 +16,7 @@ import { reviewInputOf, tasksTheHeadOrTheCardDecisionSupersedes } from '../core/
 import { ADMIT_COMMAND } from '../core/owner-commands.js'
 import { answersOfAnOldCardBody, closeCandidateRows, COMPLETED, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, identityOfRow, inPrOrder, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, LIVE_STATES, mergeCandidateRows, openCandidates, QUEUE_ACTOR, QUEUED, onTheHead as reviewOnTheHead, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, UNDER_A_PR_BODY, WITHDRAWN, withdrawTask, withTheCardBody } from '../core/queue.js'
 import * as tasks from '../core/tasks-query.js'
-import { CARD_TURNS, standingStopOn } from './card-waits.js'
+import { CARD_TURNS, standingStopOn, windowDecisionOfTheCard } from './card-waits.js'
 
 export const LIFTED_ADMISSION = 'lifted'
 export const RECUT_GRACE_MS = 10 * 60 * 1000
@@ -383,8 +383,12 @@ function latestQuestionStops(db: DatabaseSync, prs: QueuePrs, bus: DeriveBus): Q
   })
 }
 
+function widenOf(stop: EventRow): string[] {
+  return jsonEachValues(stop.data?.widen).filter((widen): widen is string => typeof widen === 'string' && widen !== '')
+}
+
 function asksToWidenTheTouches(stop: EventRow): boolean {
-  return jsonEachValues(stop.data?.widen).some(widen => typeof widen === 'string' && widen !== '')
+  return widenOf(stop).length > 0
 }
 
 function admittedAfterTheStop(db: DatabaseSync, question: QuestionStop): boolean {
@@ -424,6 +428,7 @@ interface WindowQuestionRow {
   card_id: number
   pr: number | null
   widen: number
+  paths: string[]
   detail: unknown
   lane: unknown
 }
@@ -436,6 +441,7 @@ function questionsWithNoWindowWaitYet(db: DatabaseSync, prs: QueuePrs, bus: Deri
     card_id: question.card,
     pr: question.stop.pr ?? question.cardRow?.pr ?? null,
     widen: asksToWidenTheTouches(question.stop) ? 1 : 0,
+    paths: widenOf(question.stop),
     detail: sqlValue(question.stop.data?.detail),
     lane: sqlValue(latest(db, { card: question.card, types: [CARD_ADMITTED] })?.data?.lane),
   }))
@@ -474,9 +480,14 @@ function openLostRecutWaits(db: DatabaseSync, ts: string, prs: QueuePrs): void {
     inTransaction(db, () => openOwnerWait(db, ts, QUEUE_ACTOR, { need: 'decision', text: lostRecutWaitText(row.card_id as number, row.pr), card: row.card_id as number, pr: row.pr, lift: { on: ['decision', 'amend', 'pr-merged'] } }))
 }
 
+function decisionOfTheRow(row: WindowQuestionRow): { decision?: string } {
+  const decision = row.widen === 1 ? windowDecisionOfTheCard({ kind: 'widen', paths: row.paths }) : null
+  return decision === null ? {} : { decision }
+}
+
 function openWindowWaits(db: DatabaseSync, ts: string, prs: QueuePrs, bus: DeriveBus): void {
   for (const row of questionsWithNoWindowWaitYet(db, prs, bus))
-    inTransaction(db, () => openOwnerWait(db, ts, QUEUE_ACTOR, { need: 'command', text: windowWaitText(row), command: admitCommandOf(row.card_id, row.lane), card: row.card_id, ...(row.pr === null ? {} : { pr: row.pr }), lift: { on: ['amend', 'decision'] } }))
+    inTransaction(db, () => openOwnerWait(db, ts, QUEUE_ACTOR, { need: 'command', text: windowWaitText(row), command: admitCommandOf(row.card_id, row.lane), card: row.card_id, ...(row.pr === null ? {} : { pr: row.pr }), ...decisionOfTheRow(row), lift: { on: ['amend', 'decision'] } }))
 }
 
 function readmitLiftedLaunchStops(db: DatabaseSync, ts: string, prs: QueuePrs, bus: DeriveBus): void {

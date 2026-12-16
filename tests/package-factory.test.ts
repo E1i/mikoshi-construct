@@ -12,6 +12,7 @@ import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
+import { OWNER_SHELL_USAGE } from '../scripts/policy/decisions/add.js'
 import { USAGE as SHARD_USAGE } from '../scripts/policy/shard.js'
 import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start.js'
 import { USAGE as MIKO_WATCH_USAGE } from '../scripts/window/watch.js'
@@ -39,15 +40,16 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/nodes/close/task-close.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
   'scripts/cli/task-start.ts': { args: [], exit: 1, prints: '[task:start] a task starts from its card now' },
   'scripts/supervisor/start.ts': { args: ['--bogus'], exit: 2, prints: FACTORY_START_USAGE },
-  'scripts/policy/decisions/read.ts': { args: [], exit: 1, prints: '[decisions] no decisions at' },
+  'scripts/cli/decisions-root.ts': { args: [], exit: 1, prints: '[decisions] no decisions at' },
   'scripts/ladder/role.ts': { args: ['review', '--task', 't1'], exit: 0, prints: 'local: launch the review agent for t1' },
   'scripts/window/watch.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },
   'scripts/owner/say.ts': { args: [], exit: 2, prints: OWNER_SAY_USAGE },
-  'scripts/policy/shard.ts': { args: [], exit: 1, prints: SHARD_USAGE },
+  'scripts/cli/shard-root.ts': { args: [], exit: 1, prints: SHARD_USAGE },
+  'scripts/policy/decisions/add.ts': { args: [], exit: 2, prints: OWNER_SHELL_USAGE },
 }
 
 const SPAWNED_BY_THE_FACTORY: Record<string, string> = {
-  'scripts/ladder/brief-finish-cli.ts': 'scripts/ladder/ladder-starter.ts',
+  'scripts/ladder/brief-finish-entry.ts': 'scripts/ladder/ladder-starter.ts',
   'scripts/nodes/launch/tree-pr-cli.ts': 'scripts/nodes/launch/launch-starter.ts',
   'scripts/attach/earlier-carriers.ts': 'scripts/ports/witnesses.ts',
   'scripts/ci/prepush-entry.ts': 'scripts/nodes/answer/answerer.ts',
@@ -271,10 +273,12 @@ describe('what the factory build reaches from its entries', () => {
   it('takes a generated record a module reads from its own location as an asset, and never a generated source or a record named without that anchor', () => {
     expect(generatedRecordsReadBy('const ROOT = path.resolve(import.meta.dirname, \'..\', \'..\')\nconst RECORD = GENERATED_FILES.factory.path\nconst OWNS = GENERATED_FILES.moduleOwns.path')).toEqual(['contract/factory.json'])
     expect(generatedRecordsReadBy('export function read(tree: string) { return path.join(tree, GENERATED_FILES.factory.path) }')).toEqual([])
+    expect(generatedRecordsReadBy('const ROOT = path.resolve(import.meta.dirname, \'..\')\nconst GLOBALS = path.posix.join(FACTORY_CONCEPT_FOLDER, \'globals.json\')')).toEqual(['contract/factory'])
+    expect(generatedRecordsReadBy('export function read(tree: string) { return path.join(tree, FACTORY_CONCEPT_FOLDER) }')).toEqual([])
   })
 
-  it('ships contract/factory.json and builds the review planner worker, the two files a consumer opened and could not find', () => {
-    expect(factoryAssets()).toContain('contract/factory.json')
+  it('ships the concept files of contract/factory/ and builds the review planner worker, the files a consumer opened and could not find', () => {
+    expect(factoryAssets()).toContain('contract/factory')
     expect(factoryGraph()).toContain('scripts/nodes/review/review-planner-worker.ts')
   })
 

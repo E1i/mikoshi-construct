@@ -1,8 +1,14 @@
-import type { BusFacts, BusPanelFacts, BusSlot } from '../../../src/commands/board/bus.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
-import { BUS_VERSION } from '../../core/bus-version.js'
+import type { BusFacts, BusPanelFacts, BusSlot, OwnerWait } from '../../../src/commands/board/bus.js'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import path from 'node:path'
+import { waitAction, waitTarget } from '../../../src/commands/board/screens.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
+import { statusLineOf } from '../../core/handoff-status.js'
+import { constructCommand } from '../../core/owner-commands.js'
+import { BOARD_DATA_FILE, BOARD_ICON, SNAPSHOT_PREFIXES, STALE_TICKS, WAIT_NEEDS } from './constants.js'
 import { ledgerSection } from './ledger.js'
-import { escaped } from './session-card.js'
+import { BOARD_STAMP_FILE } from './sections.js'
+import { escaped, positive } from './session-card.js'
 
 export type Health = 'green' | 'yellow' | 'red'
 
@@ -16,6 +22,7 @@ export interface BusPanelParts {
   freshMs: number
   snapshot: PublishedSnapshot | null
   startCommand: string
+  version?: number
 }
 
 interface HealthRow {
@@ -198,7 +205,7 @@ function header(parts: BusPanelParts, panel: BusPanelFacts, down: boolean): stri
   const snapshot = ageOf(sinceMs(parts.snapshot?.written, parts.facts.at))
   return [
     `<div class="bus-head">${emblem()}`,
-    `<span class="bus-title">${down ? restartingMs(parts.facts) === null ? 'BUS DOWN' : 'BUS RESTARTING' : 'BUS LIVE'} V${BUS_VERSION}</span>`,
+    `<span class="bus-title">${down ? restartingMs(parts.facts) === null ? 'BUS DOWN' : 'BUS RESTARTING' : 'BUS LIVE'}${parts.version === undefined ? '' : ` V${parts.version}`}</span>`,
     `<span class="bus-pulse"><span class="pulse-dot">●</span> ${down ? 'NO PULSE' : 'PULSE'} · ${age}</span>`,
     `<span class="bus-meta">event ${event} · snapshot ${snapshot}</span></div>`,
   ].join('')
@@ -230,4 +237,128 @@ export function busPanel(parts: BusPanelParts): string {
   const down = busDown(parts.facts, parts.freshMs)
   const body = down ? downBody(parts, panel) : `<div class="bus-body">${[flowCell(panel, parts.facts.at), familiesCell(panel), healthCell(healthRows(parts, panel)), slotsCell(parts.facts.slots), recentCell(panel)].join('')}</div>`
   return `<div class="bus-panel bevel"${down ? ' data-down' : ''} role="region" aria-label="bus">${header(parts, panel, down)}${body}</div>${ledgerSection(parts.facts)}`
+}
+
+export interface Handoff { file: string, text: string | null, mtimeMs?: number, tokens?: number | null }
+
+export function readHandoff(file: string): Handoff {
+  try {
+    return { file, mtimeMs: statSync(file).mtimeMs, text: readFileSync(file, 'utf8') }
+  }
+  catch {
+    return { file, text: null }
+  }
+}
+
+export interface BoardSnapshot {
+  written: string
+  tickMs: number | null
+  pulse: string | null
+  waits: OwnerWait[]
+}
+
+export function readSnapshot(file: string): BoardSnapshot | null {
+  try {
+    const text = readFileSync(file, 'utf8')
+    const prefix = SNAPSHOT_PREFIXES.find(known => text.startsWith(known))
+    if (prefix === undefined)
+      return null
+    const data = JSON.parse(text.slice(prefix.length)) as Partial<Record<keyof BoardSnapshot, unknown>> | null
+    if (typeof data?.written !== 'string')
+      return null
+    return { written: data.written, tickMs: positive(data.tickMs), pulse: typeof data.pulse === 'string' ? data.pulse : null, waits: Array.isArray(data.waits) ? data.waits : [] }
+  }
+  catch {
+    return null
+  }
+}
+
+export function snapshotFileOf(dir: string, stamp = path.join(dir, BOARD_STAMP_FILE)): string {
+  return existsSync(stamp) ? stamp : path.join(dir, BOARD_DATA_FILE)
+}
+
+export interface BusDown {
+  at: string
+  stoppedAt: string | null
+  error: string
+  snapshot: BoardSnapshot | null
+  handoffStatus: string | null
+}
+
+function snapshotAgeMs(down: BusDown): number | null {
+  return down.snapshot === null ? null : Math.max(0, Date.parse(down.at) - Date.parse(down.snapshot.written))
+}
+
+function snapshotStale(down: BusDown): boolean {
+  const age = snapshotAgeMs(down)
+  const tick = down.snapshot?.tickMs ?? null
+  return age === null || tick === null || age > STALE_TICKS * tick
+}
+
+function ownerStatus(handoff: Handoff): string | null {
+  if (handoff.text === null)
+    return null
+  const status = statusLineOf(handoff.text)
+  return status?.status === 'OWNER' ? status.value : null
+}
+
+export function busDownOf(now: Date, error: string, snapshotFile: string, handoff: Handoff): BusDown {
+  const snapshot = readSnapshot(snapshotFile)
+  return { at: now.toISOString(), stoppedAt: snapshot?.pulse ?? snapshot?.written ?? null, error, snapshot, handoffStatus: ownerStatus(handoff) }
+}
+
+export function busDownLine(down: BusDown): string {
+  return `the bus stopped at ${down.stoppedAt ?? 'an unknown time'}: ${down.error}`
+}
+
+function snapshotLine(down: BusDown): string {
+  const age = snapshotAgeMs(down)
+  return down.snapshot === null || age === null ? 'no board snapshot to read' : `snapshot written ${down.snapshot.written} · age ${Math.round(age / MINUTE_MS)} min`
+}
+
+export function waitText(wait: OwnerWait): string {
+  const target = waitTarget(wait)
+  return `${wait.id}${target === null ? '' : ` ${target}`} — ${waitAction(wait, PLAIN_LORE)}`
+}
+
+export function waitStrip(label: string, items: readonly string[]): string {
+  return items.length === 0 ? '' : `<section class="owner-strip bevel" aria-label="${label.charAt(0).toUpperCase()}${label.slice(1)}"><span class="lbl">${label}</span>${items.join('')}</section>`
+}
+
+export function note(html: string): string {
+  return `<p class="note">${html}</p>`
+}
+
+function busDownWaits(down: BusDown): string {
+  const items = [
+    ...(down.snapshot?.waits ?? []).map(wait => `<span class="ask" data-static><span class="kind">${WAIT_NEEDS[wait.need] ?? '?'}</span><span class="what">${escaped(waitText(wait))}</span></span>`),
+    ...(down.handoffStatus === null ? [] : [`<span class="ask" data-static><span class="kind">H</span><span class="what">${escaped(`handoff STATUS: ${down.handoffStatus}`)}</span></span>`]),
+  ]
+  return items.length === 0 ? note('No open owner wait in the last snapshot or the handoff.') : waitStrip('waits for you', items)
+}
+
+const STYLE = `\n${readFileSync(path.join(import.meta.dirname, 'style.css'), 'utf8')}`
+
+export function pageHead(title: string, body: string, alarmed = false): string[] {
+  return ['<!doctype html>', '<html lang="en"><head><meta charset="utf-8">', `<link rel="icon" type="image/svg+xml" id="${BOARD_ICON.id}" href="${alarmed ? BOARD_ICON.alarm : BOARD_ICON.calm}">`, '<meta name="viewport" content="width=device-width, initial-scale=1">', `<title>${constructCommand('board')} · ${title}</title>`, `<style>${STYLE}</style></head>${body}`]
+}
+
+export function renderBusDown(down: BusDown): string {
+  return [
+    ...pageHead('bus stopped', '<body>'),
+    `<section class="panel bevel" role="alert" aria-labelledby="h-bus-down"><div class="panel-head"><h2 id="h-bus-down">bus stopped</h2></div>`,
+    `<div class="down"><p class="fail">${escaped(busDownLine(down))}</p><p><span class="live" data-snapshot${snapshotStale(down) ? ' data-stale' : ''}>${escaped(snapshotLine(down))}</span></p></div></section>`,
+    busDownWaits(down),
+    '</body></html>',
+    '',
+  ].join('\n')
+}
+
+export function busDownJson(down: BusDown): string {
+  return `${JSON.stringify({ status: 'stopped', at: down.at, line: busDownLine(down), stoppedAt: down.stoppedAt, error: down.error, snapshot: down.snapshot === null ? null : { written: down.snapshot.written, ageMs: snapshotAgeMs(down), stale: snapshotStale(down) }, waits: down.snapshot?.waits ?? [], handoffStatus: down.handoffStatus }, null, 2)}\n`
+}
+
+export function busDownText(down: BusDown): string {
+  const waits = [...(down.snapshot?.waits ?? []).map(wait => `${WAIT_NEEDS[wait.need] ?? '?'} ${waitText(wait)}`), ...(down.handoffStatus === null ? [] : [`handoff STATUS: ${down.handoffStatus}`])]
+  return `${[busDownLine(down), snapshotLine(down), ...(waits.length === 0 ? ['no open owner wait in the last snapshot or the handoff'] : waits.map(wait => `waits for you: ${wait}`))].join('\n')}\n`
 }

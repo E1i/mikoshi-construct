@@ -6,7 +6,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
-  [COMPOSITION]: ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/bus-version.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/observations.ts', 'scripts/core/queue.ts', 'scripts/core/reducer.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts', 'scripts/ports/bus-read.ts', 'scripts/ports/worktree-home.ts'],
+  [COMPOSITION]: ['scripts/core/bus-adapter.ts', 'scripts/core/bus-read/index.ts', 'scripts/core/bus-readings.ts', 'scripts/core/bus-version.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/observations.ts', 'scripts/core/queue.ts', 'scripts/core/reducer.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts', 'scripts/ports/worktree-home.ts'],
   'scripts/supervisor/dead-ends.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/queue.ts', 'scripts/core/tasks-query.ts'],
   'scripts/supervisor/derive-queues.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/queue.ts', 'scripts/core/tasks-query.ts'],
   'scripts/supervisor/wait-lifts.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/queue.ts'],

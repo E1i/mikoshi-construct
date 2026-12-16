@@ -6,6 +6,7 @@ import process from 'node:process'
 import { isDeepStrictEqual } from 'node:util'
 import { engramFile } from '../../../scripts/core/factory-paths.js'
 import { LISTING_COMMAND } from '../../../scripts/core/process-listing.js'
+import { CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, SANDBOX_MACH_LOOKUPS, WINDOW_COMMANDS } from '../../client-record.js'
 import { appendHookEntry, isJsonObject } from '../../materialize/strategies.js'
 import { ATTACH_GUARD, ATTACH_WINDOW_HOOKS } from '../../presets/index.js'
 import { readTrackedPaths } from '../detach/index-reader.js'
@@ -99,8 +100,9 @@ export interface RoleSandbox {
   enabled: boolean
   autoAllowBashIfSandboxed: boolean
   allowUnsandboxedCommands: boolean
+  excludedCommands: string[]
   filesystem: { allowWrite: string[], denyWrite: string[] }
-  network: { allowedDomains: string[] }
+  network: { allowMachLookup: string[], allowedDomains: string[] }
 }
 
 export interface RoleEnvironment {
@@ -108,18 +110,20 @@ export interface RoleEnvironment {
   sandbox: RoleSandbox
 }
 
-export function roleEnvironmentAt(factory: string): RoleEnvironment {
+export function roleEnvironmentAt(factory: string, carriesTheReadOnlyWrapper = false): RoleEnvironment {
+  const wrapperRows = carriesTheReadOnlyWrapper ? { excluded: WINDOW_COMMANDS, denied: [`./${CODEX_READ_ONLY_WRAPPER}`] } : { excluded: [], denied: [] }
   return {
     allow: [`Read(${factory}/**)`],
     sandbox: {
       enabled: true,
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
+      excludedCommands: [...SANDBOX_EXCLUDED_COMMANDS, ...wrapperRows.excluded],
       filesystem: {
         allowWrite: [factory, `./${GIT_DIRECTORY}`, ...PACKAGE_MANAGER_STORES.map(store => `${HOME_PREFIX}${store}`)],
-        denyWrite: [OWNER_CHANNEL_ENTRY, ...GIT_DATA_RUNNING_CODE.map(entry => `./${GIT_DIRECTORY}/${entry}`)],
+        denyWrite: [...wrapperRows.denied, OWNER_CHANNEL_ENTRY, ...GIT_DATA_RUNNING_CODE.map(entry => `./${GIT_DIRECTORY}/${entry}`)],
       },
-      network: { allowedDomains: [...ROLE_DOMAINS] },
+      network: { allowMachLookup: [...SANDBOX_MACH_LOOKUPS], allowedDomains: [...ROLE_DOMAINS] },
     },
   }
 }
@@ -154,7 +158,8 @@ function environmentFits(settings: JsonObject): boolean {
   if (!holdsAnObjectAt(sandbox, 'filesystem') || !holdsAnObjectAt(sandbox, 'network') || !holdsAListAt(sandbox, 'excludedCommands'))
     return false
   const filesystem = objectAt(sandbox, 'filesystem')
-  return holdsAListAt(objectAt(settings, 'permissions'), 'allow') && holdsAListAt(filesystem, 'allowWrite') && holdsAListAt(filesystem, 'denyWrite') && holdsAListAt(objectAt(sandbox, 'network'), 'allowedDomains')
+  const network = objectAt(sandbox, 'network')
+  return holdsAListAt(objectAt(settings, 'permissions'), 'allow') && holdsAListAt(filesystem, 'allowWrite') && holdsAListAt(filesystem, 'denyWrite') && holdsAListAt(network, 'allowedDomains') && holdsAListAt(network, 'allowMachLookup')
 }
 
 function withoutTheDeadLabEntry(sandbox: JsonObject): JsonObject {
@@ -170,15 +175,16 @@ export function withRoleEnvironment(settings: JsonObject, environment: RoleEnvir
   const sandbox = withoutTheDeadLabEntry(objectAt(settings, 'sandbox'))
   const filesystem = objectAt(sandbox, 'filesystem')
   const network = objectAt(sandbox, 'network')
-  const { filesystem: wantedFilesystem, network: wantedNetwork, ...flags } = environment.sandbox
+  const { filesystem: wantedFilesystem, network: wantedNetwork, excludedCommands: wantedExcluded, ...flags } = environment.sandbox
   return {
     ...settings,
     permissions: { ...permissions, allow: union(permissions.allow, environment.allow) },
     sandbox: {
       ...flags,
       ...sandbox,
+      excludedCommands: union(sandbox.excludedCommands, wantedExcluded),
       filesystem: { ...filesystem, allowWrite: union(filesystem.allowWrite, wantedFilesystem.allowWrite), denyWrite: union(filesystem.denyWrite, wantedFilesystem.denyWrite) },
-      network: { ...network, allowedDomains: union(network.allowedDomains, wantedNetwork.allowedDomains) },
+      network: { ...network, allowMachLookup: union(network.allowMachLookup, wantedNetwork.allowMachLookup), allowedDomains: union(network.allowedDomains, wantedNetwork.allowedDomains) },
     },
   }
 }

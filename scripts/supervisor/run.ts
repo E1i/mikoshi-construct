@@ -11,7 +11,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { BOARD_PERIOD_MS, startBoardTimer } from '../cli/board-page.js'
+import { startBoardTimer } from '../cli/board-page.js'
+import { BOARD_PAGE_BUS } from '../cli/board-root.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
@@ -247,7 +248,8 @@ export const QUIET_REDUCED_MS = TICK_MS
 export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass {
   composeBus(db)
   const projections = busProjections()
-  const requests = new WindowRequests(db, clock, realRequestTools(db, busPath, repo, env, projections, DECISION_EVENT_READS), ownerChannelOfBus(home, busPath), undefined, undefined, undefined, windowRequestBus())
+  const requestBus = windowRequestBus()
+  const requests = new WindowRequests(db, clock, realRequestTools(requestBus, db, busPath, repo, env, projections, DECISION_EVENT_READS), ownerChannelOfBus(home, busPath), undefined, undefined, undefined, requestBus)
   const answer = (): void => {
     for (const outcome of requests.run())
       log(`${REDUCER_PREFIX}${WINDOW_REQUEST} ${outcome.request} ${outcome.kind}: ${outcome.detail}`)
@@ -321,7 +323,7 @@ async function main(): Promise<number> {
   const { busTick } = composeBusTick(db, busPath, ghApi(process.cwd()), ghApiPost(process.cwd()), () => new Date(), os.homedir(), () => [...spool.step(), ...archive.step()], 'own-thread')
   const reducer = startReducerLoop(busPath, os.homedir())
   const board = startBoardThread(db, busPath)
-  console.log(`${PREFIX}${busPath}, shadow mode: the reducer with the window requests every ${REDUCER_PERIOD_MS / 1000} s on its own connection in its own thread; NetWatch, the queues and the ${STATUS_CONTEXT} status check on each open PR head unless ${STATUS_OFF_FILE} sits beside it every ${TICK_MS / 1000} s; ${board.file} with ${board.dataFile} every ${BOARD_PERIOD_MS / 1000} s on a read-only connection in its own thread; no workers`)
+  console.log(`${PREFIX}${busPath}, shadow mode: the reducer with the window requests every ${REDUCER_PERIOD_MS / 1000} s on its own connection in its own thread; NetWatch, the queues and the ${STATUS_CONTEXT} status check on each open PR head unless ${STATUS_OFF_FILE} sits beside it every ${TICK_MS / 1000} s; ${board.file} with ${board.dataFile} every ${BOARD_PAGE_BUS.periodMs / 1000} s on a read-only connection in its own thread; no workers`)
   return superviseUntilEnd(() => tickWhileReducing(busTick, reducer), bothThreads(reducer, board), () => db.close())
 }
 
@@ -396,7 +398,7 @@ class KeptBoardThread {
   }
 }
 
-export function keepBoardThread(busPath: string, periodMs: number = BOARD_PERIOD_MS, spawn?: BoardTimerSpawn, down: (down: BoardThreadDown) => void = () => {}, now: () => number = Date.now): StartedBoardTimer {
+export function keepBoardThread(busPath: string, periodMs: number = BOARD_PAGE_BUS.periodMs, spawn?: BoardTimerSpawn, down: (down: BoardThreadDown) => void = () => {}, now: () => number = Date.now): StartedBoardTimer {
   const kept = new KeptBoardThread(busPath, periodMs, spawn, down, now)
   const first = kept.start()
   return { file: first.file, dataFile: first.dataFile, stop: async () => kept.stop() }
@@ -409,7 +411,7 @@ export function boardThreadDownRecorder(db: DatabaseSync): (down: BoardThreadDow
   }
 }
 
-export function startBoardThread(db: DatabaseSync, busPath: string, periodMs: number = BOARD_PERIOD_MS, spawn?: BoardTimerSpawn): StartedBoardTimer {
+export function startBoardThread(db: DatabaseSync, busPath: string, periodMs: number = BOARD_PAGE_BUS.periodMs, spawn?: BoardTimerSpawn): StartedBoardTimer {
   return keepBoardThread(busPath, periodMs, spawn, boardThreadDownRecorder(db))
 }
 

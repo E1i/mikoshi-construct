@@ -18,6 +18,8 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
+import { busCheckCatalog } from '../../ci/card-runs.js'
+import { greenGateOfCard } from '../../ci/prepush.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { defaultBusDir } from '../../core/bus-path.js'
 import { busCardReads } from '../../core/bus-readings.js'
@@ -43,7 +45,7 @@ import { liveSessionIn } from '../../ports/session-liveness.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { launchDirOf, restoreReport, savedReportOf, treeHoldsACommit, treePrOfThisBuild, treePrPublisher } from '../../ports/tree-publish.js'
-import { answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
+import { answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { answerCandidates } from './answer-candidates.js'
 import { AnswerExecutor } from './answer-executor.js'
@@ -121,6 +123,7 @@ export interface AnswerNodeParts {
   pushPolicy?: AnswerParts['pushPolicy']
   liveSession: AnswerParts['liveSession']
   allowances?: AnswerParts['allowances']
+  windowDecision?: AnswerParts['windowDecision']
 }
 
 export function treePublishing(treePr: string, launchDir: string, env: NodeJS.ProcessEnv): TreePublishing {
@@ -252,7 +255,7 @@ export interface AnswerRun {
 
 export function answerNodeOf(run: AnswerRun, bus: DatabaseSync, mode: DetectionMode): AnswerNode {
   const db = composeBus(bus)
-  return new AnswerNode({ ...nodeLiveness(), db, answerer: run.answerer, ownerMerges: run.ownerMerges, cardText: run.cardText, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, prompts: promptsDirOf(run.busPath), publishing: run.publishing, pushPolicy: run.pushPolicy, liveSession: run.liveSession, allowances: cardAllowances(db) })
+  return new AnswerNode({ ...nodeLiveness(), db, answerer: run.answerer, ownerMerges: run.ownerMerges, cardText: run.cardText, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, prompts: promptsDirOf(run.busPath), publishing: run.publishing, pushPolicy: run.pushPolicy, liveSession: run.liveSession, allowances: cardAllowances(db), windowDecision: windowDecisionOfTheBus })
 }
 
 export async function runAnswerWorker(argv: string[], run: AnswerRun): Promise<number> {
@@ -268,7 +271,12 @@ async function main(): Promise<number> {
   const cwds = clientCwdsOf(client.processes)
   return runAnswerWorker(process.argv.slice(2), {
     busPath,
-    answerer: claudeAnswerer(ANSWERS_DIR, { ...tools, cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody) }),
+    answerer: claudeAnswerer(ANSWERS_DIR, {
+      ...tools,
+      cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody),
+      greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, BUS_CONTRACT, busPath),
+      catalog: () => busCheckCatalog(BUS_CONTRACT, busPath),
+    }),
     pushPolicy: tools.pushPolicy,
     liveSession: card => liveSessionIn(card, cwds),
     ownerMerges: () => readFileSync(path.join(cwd, OWNER_MERGES), 'utf8'),

@@ -1,10 +1,6 @@
 import type { Card } from '../../src/card/grammar.js'
-import { existsSync, readFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { parseCard } from '../../src/card/grammar.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from './db.js'
-import { events } from './events-query.js'
-import { CARD_STARTED } from './events.js'
-import { openDatabase } from './sqlite.js'
 
 export interface Task {
   id: string
@@ -101,6 +97,12 @@ export function readTasksFile(filePath: string): TasksFile {
 
 export type StartRecord = Record<string, unknown> & { event: 'path', task: string }
 
+export interface CardStartRow {
+  ts: string
+  card_id: number | null
+  data: Record<string, unknown> | null
+}
+
 function jsonObject(text: string): Record<string, unknown> | undefined {
   try {
     const value: unknown = JSON.parse(text)
@@ -111,17 +113,9 @@ function jsonObject(text: string): Record<string, unknown> | undefined {
   }
 }
 
-export function cardStartedLines(busPath: string): StartRecord[] {
-  if (!existsSync(busPath))
-    return []
-  const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-  try {
-    return events(db, { types: [CARD_STARTED] }).flatMap(row =>
-      row.card_id === null || row.data === null ? [] : [{ ...row.data, event: 'path' as const, task: String(row.card_id), ts: row.ts }])
-  }
-  finally {
-    db.close()
-  }
+export function cardStartedLines(rows: readonly CardStartRow[]): StartRecord[] {
+  return rows.flatMap(row =>
+    row.card_id === null || row.data === null ? [] : [{ ...row.data, event: 'path' as const, task: String(row.card_id), ts: row.ts }])
 }
 
 function startedTreeOf(line: Record<string, unknown>, task: string): StartedTree | undefined {
@@ -130,7 +124,7 @@ function startedTreeOf(line: Record<string, unknown>, task: string): StartedTree
     : undefined
 }
 
-export function startedTree(journalText: string, card: Card, busPath = defaultBusPath()): StartedTree | undefined {
+export function startedTree(journalText: string, card: Card, cardStarts: readonly StartRecord[]): StartedTree | undefined {
   const journal = journalText.split('\n').map(jsonObject).filter(line => line !== undefined)
-  return [...journal, ...cardStartedLines(busPath)].map(line => startedTreeOf(line, String(card.id))).filter(tree => tree !== undefined).at(-1)
+  return [...journal, ...cardStarts].map(line => startedTreeOf(line, String(card.id))).filter(tree => tree !== undefined).at(-1)
 }

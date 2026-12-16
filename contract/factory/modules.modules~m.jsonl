@@ -1,0 +1,1 @@
+{"key":"model","value":{"concepts":[],"contract":["src/model/**","scripts/model/**"],"may_use":["layout","command-registry","ui","ports","events","bus","card","project"],"owns":["src/model/**","scripts/model/**"],"status":"decided"}}

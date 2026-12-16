@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusCatalog, QualityBus } from '../../ci/card-runs.js'
 import type { OwnerWaitAsk } from '../../core/db.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
 import type { ReportCollection } from './report-collect.js'
@@ -9,14 +10,16 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
 import { readShiftGate } from '../../../src/manifest.js'
+import { busCheckCatalog, EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { cardReadsOf } from '../../core/card-reads.js'
+import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus, openOwnerWait } from '../../core/db.js'
 import { events, latest } from '../../core/events-query.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
-import { OWNER_ANSWER_COMMAND, pnpmCommand } from '../../core/owner-commands.js'
+import { pnpmCommand } from '../../core/owner-commands.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { openDatabase } from '../../core/sqlite.js'
@@ -59,6 +62,7 @@ export interface TreePrCliPorts extends TreePrPorts {
   collect?: (worktree: string, saved: string) => ReportCollection
   atContextLine?: (cardId: number, worktree: string) => boolean
   greenGate?: (cardId: number, worktree: string) => string | null
+  catalog?: () => BusCatalog
 }
 
 export interface PrOpenedBus {
@@ -218,10 +222,12 @@ export function busCardText(busPath: string): TreePrCliPorts['card'] {
 
 const REAL_BUS: PrOpenedBus = { busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => process.stderr.write(`${line}\n`) }
 
+const QUALITY_BUS: QualityBus = { openReadOnly: file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }), open: openBus, appendEvent, events }
+
 const REAL_GIT: TreePrPorts['git'] = (cwd, args) => processGit.read(cwd, args)
 
 export function shiftWaitAsk(cardId: number | null, text: string): OwnerWaitAsk {
-  return { need: 'decision', text, ...(cardId === null ? { command: OWNER_ANSWER_COMMAND } : { command: cardDecisionCommand(cardId), card: cardId }) }
+  return { need: 'decision', text, ...(cardId === null ? { command: OWNER_ANSWER_START } : { command: cardDecisionCommand(cardId), card: cardId }) }
 }
 
 function busOwnerWait(bus: PrOpenedBus): OwnerWaitOpener {
@@ -255,7 +261,8 @@ function realPorts(client: ClientAdapter): TreePrCliPorts {
     resume: claudeResume(client, REAL_BUS.busPath),
     collect: collectReport,
     atContextLine: busAtContextLine(REAL_BUS.busPath),
-    greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, REAL_BUS.busPath),
+    greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, QUALITY_BUS, REAL_BUS.busPath),
+    catalog: () => busCheckCatalog(QUALITY_BUS, REAL_BUS.busPath),
   }
 }
 
@@ -297,7 +304,7 @@ export function runTreePr(argv: string[], ports: TreePrCliPorts, out: (line: str
   const parsed = parseParkingFile(`${cardId}.md`, text)
   if (parsed.kind === 'refused')
     return refuse(parsed.reason, 'card-unparsed')
-  return settleTree(cardId, shiftTreeCard(parsed.parked.task), { worktree, report }, ports, out)
+  return settleTree(cardId, shiftTreeCard(parsed.parked.task, ports.catalog?.() ?? EMPTY_CATALOG), { worktree, report }, ports, out)
 }
 
 interface TreePlaces {

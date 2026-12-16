@@ -1,4 +1,4 @@
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { CostBus } from './bus.js'
 import type { DaemonCostReport } from './daemon.js'
 import type { ExpectResult } from './expect.js'

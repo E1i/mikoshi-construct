@@ -1,0 +1,10 @@
+{
+  "event": "machine.limit",
+  "constant": "MACHINE_LIMIT_CHANGED",
+  "payload": [
+    "became",
+    "key",
+    "was",
+    "who"
+  ]
+}

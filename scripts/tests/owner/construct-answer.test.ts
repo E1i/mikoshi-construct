@@ -18,7 +18,7 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { closedByRounds } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, RULE_READS } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { sha } from '../bus/github-fake.js'
 import { eventCount, eventsOf, liveBench, spendReviewRounds } from '../bus/merge-bench.js'
@@ -130,7 +130,7 @@ describe('owner:answer <Q|#card> "words"', () => {
     spendReviewRounds(room.bench, pr, HEAD)
     const wait = waitOn(room, card, pr, 'decision')
     const now = (): string => room.bench.clock.now().toISOString()
-    expect(closedByRounds(room.bench.db, now(), 'answer', pr, HEAD)).toBe(true)
+    expect(closedByRounds(room.bench.db, RULE_READS, now(), 'answer', pr, HEAD)).toBe(true)
 
     const outcome = answer(room, wait, 'go on with the fixes')
 
@@ -138,7 +138,7 @@ describe('owner:answer <Q|#card> "words"', () => {
     expect(outcome, outcome.detail).toMatchObject({ kind: 'done', detail: expect.stringContaining(`closed ${wait}: ${decided}`) })
     expect(stateOf(room, wait)).toBe('closed')
     expect(decisionsOn(room, card)).toEqual([decided])
-    expect(closedByRounds(room.bench.db, now(), 'answer', pr, HEAD)).toBe(false)
+    expect(closedByRounds(room.bench.db, RULE_READS, now(), 'answer', pr, HEAD)).toBe(false)
 
     expect(answer(room, `#${card}`, 'go on with the fixes')).toMatchObject({ kind: 'done', detail: expect.stringContaining('already') })
     expect(decisionsOn(room, card)).toEqual([decided])
@@ -146,7 +146,7 @@ describe('owner:answer <Q|#card> "words"', () => {
     const fixed = sha('e')
     room.bench.gitHub.open({ number: pr, head: fixed, body: cardLine(card) })
     room.bench.tick()
-    expect(closedByRounds(room.bench.db, now(), 'review', pr, fixed)).toBe(false)
+    expect(closedByRounds(room.bench.db, RULE_READS, now(), 'review', pr, fixed)).toBe(false)
   })
 
   it('owner:answer by card with a leased answer task binds the word as a decision', () => {

@@ -3,14 +3,15 @@ import type { PastCard } from '../../src/card/complexity.js'
 import type { CardEvent } from '../../src/card/grammar.js'
 import type { CardAdmissionsPort, CardEventPort, RecordedIntake } from '../../src/commands/intake/index.js'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
+import type { EventSlice } from '../core/bus-read/index.js'
 import type { CardReads } from '../core/card-reads.js'
 import type { CreatesOwnerRefusal, ModuleDeclaration } from '../core/declarations.js'
-import type { EventSlice } from '../ports/bus-read.js'
 import { existsSync } from 'node:fs'
 import { pastCardOf } from '../../src/card/complexity.js'
 import { parseParkingFile } from '../../src/card/parking.js'
 import { PLAN_FIELD } from '../../src/commands/intake/check.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { ANY, BusRead } from '../core/bus-read/index.js'
 import { admittedBodyText, appendCardEvent, laid } from '../core/card-bodies.js'
 import { appendEvent, BUSY_TIMEOUT_MS, inTransaction } from '../core/db.js'
 import { createsOwnerRefusals, MODULE_FILES, MODULES_KIND, readDeclarations } from '../core/declarations.js'
@@ -20,9 +21,12 @@ import { OWNER } from '../core/inbox.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { openDatabase } from '../core/sqlite.js'
 import { createdPaths, withinTouches } from '../policy/touch-scope.js'
-import { ANY, BusRead } from '../ports/bus-read.js'
 import { withWitnessRecords, witnessRecordsOf } from '../quality/witness-records.js'
 import { INTAKE_ACTOR_PREFIX } from './admissions.js'
+import { admittedWithClosure, repositoryAt, RepositoryIndex } from './card-closure.js'
+
+export type { AnswerScope, CardClosure } from './card-closure.js'
+export { pathsOutsideTheClosure, recordedClosureOf } from './card-closure.js'
 
 const SESSION_BY_HAND = 'by-hand'
 export const RELEASE_FLAG = '--release'
@@ -77,7 +81,7 @@ export function busCardAdmissions(db: DatabaseSync): CardAdmissionsPort {
     if (admission === undefined)
       return null
     const text = admittedBodyText(BUS_CONTRACT, db, cardId)
-    return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(db, cardId))
+    return withWitnessRecords(text === null ? admission : { ...admission, text }, witnessRecordsOf(query => BUS_CONTRACT.events(db, query), cardId))
   }
 }
 
@@ -175,6 +179,12 @@ function declaredModules(root: string | undefined): readonly ModuleDeclaration[]
 export function busCardEvents(db: DatabaseSync, session: string = SESSION_BY_HAND, release?: string, declarationsRoot?: string): CardEventPort {
   const actor = `${INTAKE_ACTOR_PREFIX}${session}`
   const modules = (): readonly ModuleDeclaration[] => declaredModules(declarationsRoot)
+  let index: RepositoryIndex | undefined
+  const repository = (root: string) => (): RepositoryIndex => {
+    index ??= new RepositoryIndex(repositoryAt(root))
+    return index
+  }
+  const withClosure = (event: CardEvent): CardEvent => declarationsRoot === undefined ? event : admittedWithClosure(event, repository(declarationsRoot))
   const refuseUnowned = (events: readonly CardEvent[], declared: readonly ModuleDeclaration[]): void => {
     for (const event of events) {
       const unowned = createsOwnerRefusalOf(declared, event)
@@ -185,7 +195,7 @@ export function busCardEvents(db: DatabaseSync, session: string = SESSION_BY_HAN
   const record = (event: CardEvent): void => {
     if (needsAnAdmission(event) && !hasAnAdmission(db, event.cardId))
       throw new Error(`Refused: #${event.cardId} has no card.admitted in the bus, so the bus cannot hold its move; admit it first. Nothing was moved.`)
-    appendCardEvent(BUS_CONTRACT, db, actor, laid(db, event))
+    appendCardEvent(BUS_CONTRACT, db, actor, laid(db, withClosure(event)))
     registerPlan(db, event, release)
   }
   const recordAll = (events: readonly CardEvent[]): void => {

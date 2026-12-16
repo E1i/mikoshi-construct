@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { runShardCli } from '../../cli/shard-root.js'
 import { appendEvent, OPEN_WAIT, openBus, OWNER_WAITS } from '../../core/db.js'
 import { CARD_STARTED, CARD_STOPPED, QUESTION_OWNER, SHARD_DECIDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
@@ -16,10 +17,10 @@ import { queueTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
-import { runShard, USAGE } from '../../policy/shard.js'
+import { USAGE } from '../../policy/shard.js'
 import { activeWindowShards, DECISIONS_SCOPE, expiredWindowShards } from '../../policy/shards.js'
 import { readOwnerMergeKinds } from '../../policy/shredder/reader.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { OWNER_BOUNDARIES } from '../../window/handoff-write.js'
 
@@ -64,7 +65,7 @@ interface Asked {
 async function askedUnderADecisionsShard(question: string): Promise<Asked> {
   const world = initWorld()
   const db = openBus(path.join(world.handoff, 'bus.db'))
-  expect(runShard(['--window', '--hours', '2', '--scope', DECISIONS_SCOPE, '--by', 'Eli'], shardDeps(world, captured(), event => appendEvent(db, event)))).toBe(0)
+  expect(runShardCli(['--window', '--hours', '2', '--scope', DECISIONS_SCOPE, '--by', 'Eli'], shardDeps(world, captured(), event => appendEvent(db, event)))).toBe(0)
   const now = new Date('2026-10-08T09:30:00.000Z')
   const ts = now.toISOString()
   const worktree = path.join(world.handoff, 'mc-905')
@@ -95,7 +96,7 @@ describe('a shard delegates one owner merge', () => {
     const db = openBus(path.join(world.handoff, 'bus.db'))
     const io = captured()
     const deps = shardDeps(world, io, event => appendEvent(db, event))
-    expect(runShard(['--card', '726', '--pr', '626', '--by', 'Eli'], { ...deps, uuid: () => `${SHARD}-card` })).toBe(0)
+    expect(runShardCli(['--card', '726', '--pr', '626', '--by', 'Eli'], { ...deps, uuid: () => `${SHARD}-card` })).toBe(0)
     expect(busEvents(db)).toEqual([
       { type: SHARD_ISSUED, actor: 'owner', card_id: 726, pr: 626, payload: { id: `${SHARD}-card`, by: 'Eli', run: null } },
     ])
@@ -109,7 +110,7 @@ describe('a shard delegates one owner merge', () => {
     const recorded: unknown[] = []
     const deps = shardDeps(world, io, event => recorded.push(event))
     for (const argv of [[], [world.shift], [world.shift, '--card', '726'], ['--card', 'x'], ['--pr', '0'], ['--card'], ['--card', '726', '--by']])
-      expect(runShard(argv, deps)).toBe(1)
+      expect(runShardCli(argv, deps)).toBe(1)
     expect(recorded).toEqual([])
     expect(io.err.every(line => line.includes(USAGE))).toBe(true)
   })
@@ -119,12 +120,12 @@ describe('a shard delegates one owner merge', () => {
     const io = captured()
     const recorded: BusEvent[] = []
     const deps = { ...shardDeps(world, io, event => recorded.push(event)), inForce: (decisionId: number) => decisionId === 82 }
-    expect(runShard(['--pr', '626', '--under', 'D-82', '--by', 'Eli'], deps)).toBe(0)
+    expect(runShardCli(['--pr', '626', '--under', 'D-82', '--by', 'Eli'], deps)).toBe(0)
     expect(recorded).toMatchObject([{ type: SHARD_ISSUED, pr: 626, payload: { id: SHARD, by: 'Eli', run: null, under: 82 } }])
-    expect(runShard(['--pr', '626', '--under', 'D-80', '--by', 'Eli'], deps)).toBe(1)
+    expect(runShardCli(['--pr', '626', '--under', 'D-80', '--by', 'Eli'], deps)).toBe(1)
     expect(io.err.at(-1)).toContain('D-80 is not in force')
     for (const argv of [[world.shift, '--under', 'D-82'], ['--pr', '626', '--under', '82'], ['--pr', '626', '--under']])
-      expect(runShard(argv, deps)).toBe(1)
+      expect(runShardCli(argv, deps)).toBe(1)
     expect(recorded).toHaveLength(1)
   })
 
@@ -133,14 +134,14 @@ describe('a shard delegates one owner merge', () => {
     const db = openBus(path.join(world.handoff, 'bus.db'))
     const io = captured()
     const deps = shardDeps(world, io, event => appendEvent(db, event))
-    expect(runShard(['--window', '--by', 'Eli'], deps)).toBe(0)
-    expect(runShard(['--window', '--hours', '2', '--scope', 'merge+decisions', '--by', 'Eli'], { ...deps, uuid: () => `${SHARD}-all` })).toBe(0)
+    expect(runShardCli(['--window', '--by', 'Eli'], deps)).toBe(0)
+    expect(runShardCli(['--window', '--hours', '2', '--scope', 'merge+decisions', '--by', 'Eli'], { ...deps, uuid: () => `${SHARD}-all` })).toBe(0)
     expect(busEvents(db)).toEqual([
       { type: SHARD_ISSUED, actor: 'owner', card_id: null, pr: null, payload: { id: SHARD, by: 'Eli', run: null, window: true, scope: 'merge', until: '2026-10-08T15:00:00.000Z' } },
       { type: SHARD_ISSUED, actor: 'owner', card_id: null, pr: null, payload: { id: `${SHARD}-all`, by: 'Eli', run: null, window: true, scope: 'merge+decisions', until: '2026-10-08T11:00:00.000Z' } },
     ])
     expect(io.out[0]).toContain('for the window, scope merge, until 2026-10-08T15:00:00.000Z')
-    expect(activeWindowShards(db, new Date('2026-10-08T12:00:00.000Z')).map(shard => shard.id)).toEqual([SHARD])
+    expect(activeWindowShards(db, RULE_READS, new Date('2026-10-08T12:00:00.000Z')).map(shard => shard.id)).toEqual([SHARD])
     db.close()
   })
 
@@ -150,7 +151,7 @@ describe('a shard delegates one owner merge', () => {
     const recorded: unknown[] = []
     const deps = shardDeps(world, io, event => recorded.push(event))
     for (const argv of [['--window', '--card', '726'], ['--window', world.shift], ['--window', '--hours', '0'], ['--window', '--hours', '1.5'], ['--window', '--scope', 'all'], ['--card', '726', '--hours', '2'], ['--stop', '--window'], ['--stop', '--hours', '2']])
-      expect(runShard([...argv, '--by', 'Eli'], deps)).toBe(1)
+      expect(runShardCli([...argv, '--by', 'Eli'], deps)).toBe(1)
     expect(recorded).toEqual([])
     expect(io.err.every(line => line.includes(USAGE))).toBe(true)
   })
@@ -159,13 +160,13 @@ describe('a shard delegates one owner merge', () => {
     const world = initWorld()
     const db = openBus(path.join(world.handoff, 'bus.db'))
     const io = captured()
-    const deps = { ...shardDeps(world, io, event => appendEvent(db, event)), activeWindows: (now: Date) => activeWindowShards(db, now) }
-    expect(runShard(['--window', '--by', 'Eli'], deps)).toBe(0)
-    expect(runShard(['--stop'], deps)).toBe(0)
+    const deps = { ...shardDeps(world, io, event => appendEvent(db, event)), activeWindows: (now: Date) => activeWindowShards(db, RULE_READS, now) }
+    expect(runShardCli(['--window', '--by', 'Eli'], deps)).toBe(0)
+    expect(runShardCli(['--stop'], deps)).toBe(0)
     expect(busEvents(db).at(-1)).toEqual({ type: SHARD_REVOKED, actor: 'owner', card_id: null, pr: null, payload: { id: SHARD } })
     expect(io.out.at(-1)).toBe(`[shard] shard ${SHARD} revoked`)
-    expect(activeWindowShards(db, new Date('2026-10-08T09:30:00.000Z'))).toEqual([])
-    expect(runShard(['--stop'], deps)).toBe(1)
+    expect(activeWindowShards(db, RULE_READS, new Date('2026-10-08T09:30:00.000Z'))).toEqual([])
+    expect(runShardCli(['--stop'], deps)).toBe(1)
     expect(io.err.at(-1)).toBe('[shard] no active window shard to revoke')
     db.close()
   })
@@ -173,15 +174,15 @@ describe('a shard delegates one owner merge', () => {
   it('a window shard past its term expires as a bus event once, and is no longer active', () => {
     const world = initWorld()
     const db = openBus(path.join(world.handoff, 'bus.db'))
-    expect(runShard(['--window', '--hours', '1', '--by', 'Eli'], shardDeps(world, captured(), event => appendEvent(db, event)))).toBe(0)
-    expect(expiredWindowShards(db, new Date('2026-10-08T09:59:00.000Z'), 'worker:merge:1')).toEqual([])
+    expect(runShardCli(['--window', '--hours', '1', '--by', 'Eli'], shardDeps(world, captured(), event => appendEvent(db, event)))).toBe(0)
+    expect(expiredWindowShards(db, RULE_READS, new Date('2026-10-08T09:59:00.000Z'), 'worker:merge:1')).toEqual([])
     const late = new Date('2026-10-08T10:00:00.000Z')
-    expect(activeWindowShards(db, late)).toEqual([])
-    const expired = expiredWindowShards(db, late, 'worker:merge:1')
+    expect(activeWindowShards(db, RULE_READS, late)).toEqual([])
+    const expired = expiredWindowShards(db, RULE_READS, late, 'worker:merge:1')
     expect(expired).toMatchObject([{ type: SHARD_EXPIRED, actor: 'worker:merge:1', payload: { id: SHARD } }])
     for (const event of expired)
       appendEvent(db, event)
-    expect(expiredWindowShards(db, late, 'worker:merge:1')).toEqual([])
+    expect(expiredWindowShards(db, RULE_READS, late, 'worker:merge:1')).toEqual([])
     db.close()
   })
 
@@ -191,7 +192,7 @@ describe('a shard delegates one owner merge', () => {
     const owner = await askedUnderADecisionsShard(r1)
     expect(owner.outcome).toMatchObject({ kind: 'stopped', reason: QUESTION_OWNER, detail: r1Detail })
     expect(owner.decided).toBe(0)
-    expect(owner.waits).toEqual([{ need: 'decision', text: `card #905 asks: ${r1Detail}`, command: 'pnpm owner:answer Q1 "…"', card_id: 905, state: OPEN_WAIT }])
+    expect(owner.waits).toEqual([{ need: 'decision', text: `card #905 asks: ${r1Detail}`, command: 'construct-answer Q1 "…"', card_id: 905, state: OPEN_WAIT }])
     const windowOwn = 'may the card also touch .claude/settings.json?'
     const decided = await askedUnderADecisionsShard(windowOwn)
     expect(decided.outcome).toMatchObject({ kind: 'decided', shard: SHARD, question: windowOwn })

@@ -51,6 +51,7 @@ export const LANE_ASSIGNED = 'lane.assigned'
 export const LANE_HELD = 'lane.held'
 export const LANE_OVERLAP = 'lane.overlap'
 export const LEASES_DRAINING = 'leases.draining'
+export const MACHINE_LIMIT_CHANGED = 'machine.limit'
 export const MAIN_ADVANCED = 'main.advanced'
 export const MERGE_DONE = 'merge.done'
 export const NETWATCH_SKIPPED = 'netwatch.skipped'
@@ -178,7 +179,7 @@ export const EVENT_PAYLOADS = {
   [CUTOVER]: [],
   [BUS_HEAL_HELD]: ['backup', 'failure'],
   [BUS_HEALED]: ['backup', 'broken', 'count', 'max_id', 'steps'],
-  [CARD_ADMITTED]: ['admission', 'bodySha', 'card', 'cardVersion', 'confirmation', 'contour', 'corrections', 'decision', 'depends', 'lane', 'moved', 'parent', 'plan', 'prevAdmissionId', 'prevTextSha', 'source', 'text', 'textSha'],
+  [CARD_ADMITTED]: ['admission', 'bodySha', 'card', 'cardVersion', 'closure', 'confirmation', 'contour', 'corrections', 'decision', 'depends', 'lane', 'moved', 'ownerPlan', 'parent', 'plan', 'prevAdmissionId', 'prevTextSha', 'source', 'text', 'textSha'],
   [CARD_ANSWERED]: ['card_body_sha', 'from', 'head', 'minutes', 'pr', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'published', 'reentry', 'resumed', 'session', 'source', 'steps', 'to', 'tokens', 'worktree'],
   [CARD_CLOSED]: ['calibration', 'report', 'verification', 'witnessedOnMain'],
   [CARD_CONTINUED]: ['base', 'branch', 'continuation', 'contour', 'from', 'pgid', 'pid', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'session', 'step', 'stop_reason', 'worktree'],
@@ -222,6 +223,7 @@ export const EVENT_PAYLOADS = {
   [LANE_HELD]: ['card', 'hold', 'lane', 'reason'],
   [LANE_OVERLAP]: ['generation', 'lane'],
   [LEASES_DRAINING]: ['from', 'node', 'sha', 'until'],
+  [MACHINE_LIMIT_CHANGED]: ['became', 'key', 'was', 'who'],
   [MAIN_ADVANCED]: ['ci', 'paths', 'pathsTruncated', 'sha', 'touches_mechanics'],
   [MERGE_DONE]: ['commit', 'lease_gen', 'rule', 'task_key', 'witnessBase'],
   [NETWATCH_SKIPPED]: ['calls', 'cause', 'detail', 'reason', 'until'],

@@ -126,9 +126,13 @@ describe('the seal of the process table', () => {
     expect(recordedInTheKnownList().has(listedCaller)).toBe(true)
     expect(judgesByThePort(judgingListedCaller, known)).toEqual([listedCaller])
 
-    const lockByThePort = 'scripts/supervisor/bg.ts'
-    const bgByThePort = new Map([[lockByThePort, sources.get(lockByThePort)!.replace('process.kill(pid, 0)', 'if (rowOf(new OsProcessTable().snapshot(), pid) === null) throw new Error()')]])
-    expect(judgesByThePort(bgByThePort, known)).toEqual([lockByThePort])
+    const killCaller = 'scripts/nodes/review/reviewer.ts'
+    const ownProbe = 'export function alive(pid: number): boolean {\n  try {\n    process.kill(pid, 0)\n    return true\n  }\n  catch {\n    return false\n  }\n}\n'
+    const probingKillCaller = `${sources.get(killCaller)}\n${ownProbe}`
+    expect(knownLivenessSites(REPO_ROOT).some(site => site.file === killCaller && site.kind === 'kill')).toBe(true)
+    expect(judgesByThePort(new Map([[killCaller, probingKillCaller]]), known)).toEqual([])
+    const killCallerByThePort = new Map([[killCaller, probingKillCaller.replace('process.kill(pid, 0)', 'if (rowOf(new OsProcessTable().snapshot(), pid) === null) throw new Error()')]])
+    expect(judgesByThePort(killCallerByThePort, known)).toEqual([killCaller])
 
     expect(judgesByThePort(sources, known)).toEqual([])
   })
@@ -139,7 +143,7 @@ describe('the seal of the process table', () => {
     const excused = [...new Set(known.filter(site => JUDGEMENT_EXCUSED_BY_KIND[site.kind] !== undefined).map(site => site.file))]
     const judgingWithoutTheirEntry = excused.filter(file => judgesByThePort(sources, known.filter(site => site.file !== file)).includes(file))
 
-    expect(judgingWithoutTheirEntry).toContain('scripts/supervisor/bg.ts')
+    expect(judgingWithoutTheirEntry).toContain('scripts/nodes/review/reviewer.ts')
     expect(judgesByThePort(sources, known)).toEqual([])
   })
 

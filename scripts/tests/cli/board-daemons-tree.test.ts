@@ -2,7 +2,7 @@ import type { DaemonEntry } from '../../cli/board-page/daemon-catalog.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { daemonOf, installedDaemons } from '../../cli/board-page/daemon-catalog.js'
 import { daemonsCell } from '../../cli/board-page/miko-panel.js'
 

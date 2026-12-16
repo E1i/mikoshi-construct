@@ -1,38 +1,37 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { EventRow } from '../../core/events-query.js'
-import type { CardBodiesBus, RequestContext, RequestExecutor } from './context.js'
+import type { CardBusEvent } from '../../core/card-reads.js'
+import type { RequestContext, RequestExecutor, WindowRequestBus } from './context.js'
 import type { AdmitResult, AmendedStop, AmendFlags, CardAdmissionsPort, CardEventPort } from './reach.js'
 import type { Executed, RequestPayload } from './request.js'
-import { cardIdsInEvents, events } from '../../core/events-query.js'
 import { withWitnessRecords, witnessRecordsOf } from '../../quality/witness-records.js'
-import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, cardBodyText, cardIdOf, correctionText, INTAKE_ACTOR_PREFIX, inTransaction, laid, launchWaitsOf, layLanes, OPEN_OWNER_STOP_OF_CARD, queueAgainOn, repositoryLanes, runAmend } from './reach.js'
+import { answerToResumeAfterAmend, appendCardEvent, bodyNotFoldedYet, BusDecisions, CARD_ADMITTED, cardBodyText, cardIdOf, correctionText, INTAKE_ACTOR_PREFIX, laid, launchWaitsOf, layLanes, queueAgainOn, repositoryLanes, runAmend } from './reach.js'
 import { messageOf, text } from './request.js'
 
 const HELD_WITHOUT_STATE = 'held'
 
 function heldCardStates(context: RequestContext): Map<number, string | null> {
   const held = new Map<number, string | null>(context.cards.cardsWithAState())
-  for (const card of cardIdsInEvents(context.db)) {
+  for (const card of context.port.cardIdsInEvents(context.db)) {
     if (!held.has(card))
       held.set(card, null)
   }
   return held
 }
 
-function latestIntakeAdmission(db: DatabaseSync, cardId: number): EventRow | null {
-  return events(db, { types: [CARD_ADMITTED], card: cardId, actorPrefix: INTAKE_ACTOR_PREFIX, present: ['bodySha'], newestFirst: true })
+function latestIntakeAdmission({ port, db }: RequestContext, cardId: number): CardBusEvent | null {
+  return port.events(db, { types: [CARD_ADMITTED], card: cardId, actorPrefix: INTAKE_ACTOR_PREFIX, present: ['bodySha'], newestFirst: true })
     .find(row => typeof row.data?.card === 'string') ?? null
 }
 
-function latestAdmissionOf(db: DatabaseSync): CardAdmissionsPort {
+function latestAdmissionOf(context: RequestContext): CardAdmissionsPort {
+  const { port, db } = context
   return (cardId) => {
-    const row = latestIntakeAdmission(db, cardId)
+    const row = latestIntakeAdmission(context, cardId)
     if (row === null)
       return null
     const { card, bodySha, confirmation, source } = row.data as { card: string, bodySha: unknown, confirmation: unknown, source: unknown }
     const body = cardBodyText(db, cardId)
     const admission = { card, bodySha, ts: row.ts, confirmation, source, event: row.id }
-    return withWitnessRecords(body === null ? admission : { ...admission, text: body }, witnessRecordsOf(db, cardId))
+    return withWitnessRecords(body === null ? admission : { ...admission, text: body }, witnessRecordsOf(query => port.events(db, query), cardId))
   }
 }
 
@@ -59,9 +58,9 @@ function amendAnswer(cardId: number, result: AdmitResult, lane: string | null): 
   return { done: false, why: `#${cardId}: the amend ended ${result.status}; nothing was admitted` }
 }
 
-function amendEvents(context: RequestContext, bus: CardBodiesBus, request: number): CardEventPort {
+function amendEvents(context: RequestContext, bus: WindowRequestBus, request: number): CardEventPort {
   const actor = `${INTAKE_ACTOR_PREFIX}request-${request}`
-  return event => inTransaction(context.db, () => {
+  return event => bus.inTransaction(context.db, () => {
     if (event.type !== CARD_ADMITTED) {
       appendCardEvent(bus, context.db, actor, event)
       return
@@ -75,7 +74,7 @@ function resumeAfterAmend(context: RequestContext, request: number, cardId: numb
   const task = answerToResumeAfterAmend(context.db, cardId, stop, text(payload.touches))
   try {
     if (typeof task !== 'string')
-      inTransaction(context.db, () => queueAgainOn(context.holds(), context.now(), task, request, `request-${request}`))
+      context.port.inTransaction(context.db, () => queueAgainOn(context.holds(), context.now(), task, request, `request-${request}`))
     return typeof task === 'string' ? task : `the stop ${stop.id} is settled: its answer ${task.task_key} queued again`
   }
   catch (error) {
@@ -93,9 +92,9 @@ export const execute: RequestExecutor = (context, request, payload) => {
   if (bodyNotFoldedYet(bus, db, cardId))
     return { done: false, why: `#${cardId}: the bus has not folded its latest body yet; ask again on the next tick` }
   const lane = context.cards.bodyLineOf(cardId)?.lane ?? null
-  const stop = db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as { id: number, payload: string } | undefined
+  const stop = context.openOwnerStop(cardId)
   const cardStates = (): Map<string, string> => new Map([...heldCardStates(context)].map(([card, state]) => [String(card), state ?? HELD_WITHOUT_STATE]))
-  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: latestAdmissionOf(db), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(db, context.repository) }, context.clock)
+  const result = runAmend({ card: `#${cardId}`, flags: amendFlagsOf(payload), dir: context.repository, dryRun: false, autoConfirm: payload.auto_confirm === true, events: amendEvents(context, bus, request), admissions: latestAdmissionOf(context), decisions: new BusDecisions(db), cardStates, cardWaits: launchWaitsOf(db, context.repository) }, context.clock)
   const answered = amendAnswer(cardId, result, lane)
   return stop === undefined || result.status !== 'admitted' ? answered : { done: true, why: `${answered.why}; ${resumeAfterAmend(context, request, cardId, stop, payload)}` }
 }

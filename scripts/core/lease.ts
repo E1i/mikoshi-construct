@@ -20,6 +20,7 @@ export const RENEW_MS = 10 * 60_000
 export const HANDOVER_DEADLINE_MS = LEASE_MS
 export const LEASE_EXPIRED = 'lease_expired'
 export const RESTART_CUT = 'restart_cut'
+export const LEASE_NOT_RECORDED = 'lease_not_recorded'
 
 const REQUEUED_TO_THE_BACK: Queue = 'review'
 
@@ -91,6 +92,7 @@ const HELD_BACK = `(EXISTS (
 const NEXT_LEASABLE = `
   SELECT tasks.* ${LEASABLE_FROM}
     AND NOT (? AND ${HELD_CARD}) AND NOT ${HELD_BACK} AND NOT ${HELD_BY_A_LIVE_EXECUTOR}
+    AND tasks.task_key NOT IN (SELECT value FROM json_each(?))
   ${GRANT_ORDER} LIMIT 1
 `
 
@@ -180,8 +182,17 @@ export function leaseNext(db: DatabaseSync, pulls: readonly PullHead[], ts: stri
   return inTransaction(db, () => {
     if (workerRetiring(db, actor))
       return null
-    const row = db.prepare(NEXT_LEASABLE).get(queue, leasableHeads(pulls, queue), order.onePerCard ? 1 : 0, ts, ...heldBindings(held), JSON.stringify(order.firstCards)) as LeaseRow | undefined
-    return row === undefined ? null : leased(db, ts, row, actor)
+    const next = db.prepare(NEXT_LEASABLE)
+    const notRecorded: string[] = []
+    while (true) {
+      const row = next.get(queue, leasableHeads(pulls, queue), order.onePerCard ? 1 : 0, ts, ...heldBindings(held), JSON.stringify(notRecorded), JSON.stringify(order.firstCards)) as LeaseRow | undefined
+      if (row === undefined)
+        return null
+      const lease = leased(db, ts, row, actor)
+      if (lease !== null)
+        return lease
+      notRecorded.push(row.task_key)
+    }
   })
 }
 
@@ -217,10 +228,19 @@ export function grantOrder(db: DatabaseSync, pulls: readonly PullHead[], queue: 
   return [...now, ...later]
 }
 
-function leased(db: DatabaseSync, ts: string, row: LeaseRow, actor: string): Lease {
+function leased(db: DatabaseSync, ts: string, row: LeaseRow, actor: string): Lease | null {
   const leaseGen = row.lease_gen + 1
   appendedAndReduced(db, taskEvent(ts, TASK_LEASED, actor, row, leaseGen, `${TASK_LEASED}:${row.task_key}:${leaseGen}`))
-  return leaseOf(rowOf(db, row.task_key)!, actor)
+  const recorded = rowOf(db, row.task_key)
+  if (recorded?.state === LEASED && recorded.lease_gen === leaseGen)
+    return leaseOf(recorded, actor)
+  leaseNotRecordedAlarm(db, ts, row, leaseGen)
+  return null
+}
+
+function leaseNotRecordedAlarm(db: DatabaseSync, ts: string, row: LeaseRow, leaseGen: number): void {
+  const detail = `the bus did not record ${row.task_key} as leased under lease_gen ${leaseGen}: its row in tasks is behind its events, so no lease is given and no session starts on it`
+  appendEvent(db, { ts, type: BOARD_ALARM, actor: QUEUE_ACTOR, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${BOARD_ALARM}:${LEASE_NOT_RECORDED}:${row.task_key}:${leaseGen}`, payload: { reason: LEASE_NOT_RECORDED, task_key: row.task_key, lease_gen: leaseGen, detail }, legacy: false })
 }
 
 export function leasedCount(db: DatabaseSync, queue: Queue): number {

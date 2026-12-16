@@ -1,5 +1,6 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { ShiftGate } from '../../../src/manifest.js'
+import type { BusCatalog } from '../../ci/card-runs.js'
 import type { BusEvent } from '../../core/db.js'
 import type { Lease } from '../../core/lease.js'
 import type { MachineGate } from '../../core/machine-sessions.js'
@@ -19,8 +20,9 @@ import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { readShiftGate } from '../../../src/manifest.js'
+import { EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
-import { greenGateOfCard, roundGate } from '../../ci/prepush.js'
+import { roundGate } from '../../ci/prepush.js'
 import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
 import { spendStopOf } from '../../core/eddies.js'
 import { TOUCHES_FOLLOWED } from '../../core/events.js'
@@ -35,7 +37,7 @@ import { clientTranscript, hasClientTranscript, startContextOver, startOverheadO
 import { answerPolicy } from '../../ports/client/role-policy.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
-import { CARD_SIZE_VARIABLE, CARD_VARIABLE, cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, WIDE_VITEST_RULE } from '../../ports/session.js'
+import { CARD_SIZE_VARIABLE, CARD_VARIABLE, cardSessionOverlay, cardSizeIn, clientInvocation, sessionEnv, streamReading, WIDE_VITEST_RULE, withAccountToken } from '../../ports/session.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { isAlive } from '../../quality/lock.js'
@@ -46,7 +48,7 @@ import { conceptWidening } from './concept-scope.js'
 import { answerPrompt, asksAboutRedCi, diffAgainstBase, gateLine, git, handoffLines, localHead, mergePrompt, pendingPathsOf, remoteHead, spawnClient, unresolvedImportQuestion } from './duties/index.js'
 import { atContextWarn, fittedStart, startsFreshAtWarn } from './duties/prompt.js'
 import { unselectedInTree, WitnessUnselected } from './duties/tree.js'
-import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes } from './stream-edits.js'
+import { blocksOf, EditWatch, gitProbeTree, outsideAtTheEditLine, probeRemovedLine, ProbeWatch, removedProbesNote, removeProbes, twinsAdmittedBySource } from './stream-edits.js'
 
 export const PREFIX = '[bus:answer] '
 export const ANSWER_BEAT_MS = 60_000
@@ -120,6 +122,7 @@ export interface AnswererTools {
   overspent?: (card: CardSession) => boolean
   startOverhead?: (card: CardSession) => number
   greenGate?: (card: CardSession, cardId: number) => string | null
+  catalog?: () => BusCatalog
   diff?: (card: CardSession) => string | null
   ciLog?: (card: CardSession, head: string) => FailedJobLog | null
   held?: (lease: Lease) => boolean
@@ -555,7 +558,6 @@ export function realAnswererTools(client: ClientAdapter, busPath: string, cardTe
     spendWarn: spendWarnOfEddies,
     overspent: card => spendStopOf(card.worktree, card.session) !== null,
     startOverhead: card => startOverheadOf(clientTranscript(process.env, card.worktree, card.session)),
-    greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, busPath),
     diff: diffAgainstBase,
     ciLog: (card, head) => new GhCiRuns().failureLogOn(head, card.worktree),
     probeTree: card => gitProbeTree(card.worktree),
@@ -623,16 +625,16 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
     const probeWatch = new ProbeWatch(tools.probeTree?.(card), cardBody)
     const scopeOfTheTree = (only?: readonly string[]): { followed: string[], widened: string[], outside: string[], probes: string[] } => {
       const pending = tools.pending?.(card) ?? []
-      const outside = request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? []
+      const { bySource, outside } = twinsAdmittedBySource(request.outsideTouches?.(only === undefined ? pending : pending.filter(file => only.includes(file))) ?? [], request.concept?.touches ?? [])
       if (outside.length === 0)
-        return { followed: [], widened: [], outside: [], probes: [] }
-      const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), undefined, undefined, request.allowances)
+        return { followed: bySource, widened: [], outside: [], probes: [] }
+      const touched = answerFollowed(git, card.worktree, outside, request.lease.cardId, cardBody, (tools.coverage ?? (tree => worktreeCoverage(git, tree.worktree)))(card), tools.catalog?.() ?? EMPTY_CATALOG, undefined, request.allowances)
       const concept = request.concept
       const within = concept === undefined || concept === null
         ? { widened: [], outside: touched.outside }
         : conceptWidening(touched.outside, concept, CONCEPT_RULES, () => (tools.importers ?? (tree => worktreeImporters(git, tree.worktree)))(card))
       const probes = probeWatch.probes(within.outside)
-      return { followed: touched.followed, widened: within.widened, outside: within.outside.filter(file => !probes.includes(file)), probes }
+      return { followed: [...bySource, ...touched.followed], widened: within.widened, outside: within.outside.filter(file => !probes.includes(file)), probes }
     }
     const edits = new EditWatch(card.worktree, () => tools.pending?.(card) ?? [])
     const editedOutside: string[] = []
@@ -670,7 +672,7 @@ function sessionAnswerer(dir: string, tools: AnswererTools): Answerer {
           argv: invocation.args,
           stdoutPath: stdoutOf(step),
           stderrPath: path.join(dir, `${session}.${request.lease.leaseGen}${step}.err.log`),
-          env: { ...sessionEnv(tools.client, process.env, request.lease.cardId, cardSessionOverlay(projectRoot(process.env), process.env, size)), ...invocation.env },
+          env: { ...withAccountToken(sessionEnv(tools.client, process.env, request.lease.cardId, cardSessionOverlay(projectRoot(process.env), process.env, size))), ...invocation.env },
           signal: withdrawn.signal,
           onLine: (line) => {
             timer.line(line)

@@ -16,7 +16,7 @@ import { lastProcessBeats, recordProcessHeartbeat } from '../../supervisor/heart
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { LOADED_CORE_VARIABLE, PROJECT_VARIABLE, THRESHOLDS } from '../../window/eddies-measure.js'
 import { STATE_LABELS } from '../../window/handoff-check.js'
-import { claimLoop, compoundCommandRefusal, CONTINUE_PROMPT, DOUBLE_CTRL_C_WINDOW_MS, DOUBLE_CTRL_C_WINDOW_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, exitRequestFile, HANGUPS, liveLoop, loopProcess, MIKO_HANDOFF_NAME, mikoHandoff, once, PAUSE_MS, pauseUntilCtrlC, PREFIX, recordLoopEnded, requestEndsSession, requesterOf, runMikoLoop, runSession, sessionAndPauseSharingCtrlCs, sessionCtrlCsStillInFlight, sessionScript, takeExitRequest } from '../../window/loop.js'
+import { claimLoop, compoundCommandRefusal, CONTINUE_PROMPT, CTRL_C_COUNT_FILE_VARIABLE, DOUBLE_CTRL_C_WINDOW_MS, DOUBLE_CTRL_C_WINDOW_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, exitRequestFile, HANGUPS, liveLoop, loopProcess, MIKO_HANDOFF_NAME, mikoHandoff, once, PAUSE_MS, pauseUntilCtrlC, PREFIX, pressCountedIn, recordLoopEnded, requestEndsSession, requesterOf, runMikoLoop, runSession, sessionAndPauseSharingCtrlCs, sessionCtrlCsStillInFlight, sessionScript, takeExitRequest } from '../../window/loop.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from '../client/claude-window.js'
 import { waitFor } from '../wait-for.js'
 
@@ -25,6 +25,7 @@ const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop.ts')
 const READY_DEADLINE_MS = 15_000
 const WINDOW_PAST_THE_TEST_MS = 60_000
 const TICKS_PAST_THE_DEFAULT_WINDOW = Math.ceil(DOUBLE_CTRL_C_WINDOW_MS / 1000) + 1
+const LOOP_PRESSES = 'loop-presses'
 const PAUSE_LINE = 'next session in'
 const SESSION = 'session-972'
 const LIMITS = { contextLimit: 250000, sessionSpend: 3000000, agentSpend: 2000000, runSpend: 3000000, warnRatio: 0.8 }
@@ -32,6 +33,7 @@ const WINDOW_DOC = path.join(REPO_ROOT, 'architecture', 'window.md')
 const STUB_CLAUDE = `#!/bin/sh
 n=$(( $(cat "$STUB_DIR/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$STUB_DIR/count"
+echo "$$" > "$STUB_DIR/session-pid"
 printf '%s|%s\\n' "$#" "$*" >> "$STUB_DIR/calls"
 ps -o pgid= -p $$ | tr -d ' ' >> "$STUB_DIR/groups"
 set -- $(sed -n "\${n}p" "$STUB_DIR/plan")
@@ -116,7 +118,7 @@ function lines(dir: string, name: string): string[] {
 function startLoop(dir: string, claude = path.join(dir, 'claude'), extraEnv: NodeJS.ProcessEnv = {}): { done: Promise<{ code: number | null, stderr: string }>, pid: number, stderr: NodeJS.ReadableStream } {
   const child = spawn(process.execPath, ['--import', 'tsx', LOOP], {
     cwd: REPO_ROOT,
-    env: { ...process.env, HOME: dir, CONSTRUCT_BUS_DB: path.join(dir, '.construct', 'bus.db'), STUB_DIR: dir, MIKO_CLAUDE: claude, CONSTRUCT_CARD: '', CONSTRUCT_HANDOFF: '', CONSTRUCT_HANDOFF_DIR: '', CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PROJECT_DIR: dir, ...extraEnv },
+    env: { ...process.env, HOME: dir, CONSTRUCT_BUS_DB: path.join(dir, '.construct', 'bus.db'), STUB_DIR: dir, MIKO_CLAUDE: claude, CONSTRUCT_CARD: '', CONSTRUCT_HANDOFF: '', CONSTRUCT_HANDOFF_DIR: '', CLAUDE_CODE_SESSION_ID: SESSION, CLAUDE_PROJECT_DIR: dir, [CTRL_C_COUNT_FILE_VARIABLE]: path.join(dir, LOOP_PRESSES), ...extraEnv },
     stdio: ['ignore', 'ignore', 'pipe'],
     detached: true,
   })
@@ -153,6 +155,11 @@ async function sessionReady(dir: string): Promise<void> {
 
 async function pauseLine(stderr: () => string, deadlineMs = READY_DEADLINE_MS): Promise<void> {
   await waitFor(() => stderr().includes(PAUSE_LINE), () => `"${PAUSE_LINE}" on stderr (stderr so far: ${JSON.stringify(stderr())})`, deadlineMs)
+}
+
+async function secondCtrlC(dir: string, loopPid: number): Promise<void> {
+  await waitFor(() => lines(dir, LOOP_PRESSES).at(-1) === '1', () => 'the loop itself to count the first Ctrl-C', READY_DEADLINE_MS)
+  process.kill(-loopPid, 'SIGINT')
 }
 
 function writeMikoDraft(dir: string, status: Status): void {
@@ -194,7 +201,7 @@ describe('pnpm miko restarts Miko in its own terminal while miko.md says STATUS:
     await sessionReady(dir)
     process.kill(-loop.pid, 'SIGINT')
     await pauseLine(() => stderr)
-    process.kill(-loop.pid, 'SIGINT')
+    await secondCtrlC(dir, loop.pid)
     const { code } = await loop.done
     expect({ code, calls: lines(dir, 'calls'), stderr }).toMatchObject({ code: 0, calls: ['0|'], stderr: expect.stringContaining('Ctrl+C in the pause: no next session') })
   }, 20_000)
@@ -231,11 +238,31 @@ describe('pnpm miko restarts Miko in its own terminal while miko.md says STATUS:
     process.kill(-loop.pid, 'SIGINT')
     await waitFor(() => lines(dir, 'presses').length === 1, () => 'the session to see the first Ctrl-C', READY_DEADLINE_MS)
     await waitFor(() => lines(dir, 'ticks').length >= ticks, () => `the session to live ${ticks} ticks after the first Ctrl-C`, READY_DEADLINE_MS)
-    process.kill(-loop.pid, 'SIGINT')
+    await secondCtrlC(dir, loop.pid)
     const outcome = await loop.done
     expect(lines(dir, 'calls')).toEqual(['0|'])
     expect(outcome).toMatchObject({ code: 0, stderr: expect.stringContaining('double Ctrl+C during the session: no next session') })
   }
+
+  it('the second Ctrl-C is sent only after the loop itself has counted the first', async () => {
+    const dir = home(['deaf', 'owner 0'])
+    const loop = startLoop(dir, undefined, { [DOUBLE_CTRL_C_WINDOW_VARIABLE]: String(WINDOW_PAST_THE_TEST_MS) })
+    await sessionReady(dir)
+    process.kill(Number(lines(dir, 'session-pid')[0]), 'SIGINT')
+    let sent = false
+    const second = (async () => {
+      await secondCtrlC(dir, loop.pid)
+      sent = true
+    })()
+    await waitFor(() => lines(dir, 'ticks').length >= 1, () => 'the session to live a tick after the first Ctrl-C', READY_DEADLINE_MS)
+    expect({ sent, session: lines(dir, 'presses'), loop: lines(dir, LOOP_PRESSES) }).toEqual({ sent: false, session: ['1'], loop: [] })
+    process.kill(loop.pid, 'SIGINT')
+    await second
+    const outcome = await loop.done
+    expect(lines(dir, 'calls')).toEqual(['0|'])
+    expect(lines(dir, LOOP_PRESSES)).toEqual(['2'])
+    expect(outcome).toMatchObject({ code: 0, stderr: expect.stringContaining('double Ctrl+C during the session: no next session') })
+  }, 20_000)
 
   it('a double Ctrl-C ends the loop', async () => {
     await doubleCtrlCAfter(0)
@@ -251,7 +278,7 @@ describe('pnpm miko restarts Miko in its own terminal while miko.md says STATUS:
     await sessionReady(dir)
     process.kill(-loop.pid, 'SIGINT')
     await pauseLine(() => stderr)
-    process.kill(-loop.pid, 'SIGINT')
+    await secondCtrlC(dir, loop.pid)
     const { code } = await loop.done
     expect({ code, calls: lines(dir, 'calls'), presses: lines(dir, 'presses'), stderr }).toMatchObject({ code: 0, calls: ['0|'], presses: ['1'], stderr: expect.stringContaining('double Ctrl+C during the session: no next session') })
   }, 20_000)
@@ -571,6 +598,22 @@ describe('doubleCtrlCWatcher sees two Ctrl-C within DOUBLE_CTRL_C_WINDOW_MS as a
     watcher.press()
     watcher.press()
     expect(watcher.seen()).toBe(true)
+  })
+
+  it('writes the count of a press to the file it is given, after the press is counted', () => {
+    const dir = home([])
+    const press = pressCountedIn(path.join(dir, LOOP_PRESSES), doubleCtrlCWatcher(() => 0))
+    expect(lines(dir, LOOP_PRESSES)).toEqual([])
+    press()
+    expect(lines(dir, LOOP_PRESSES)).toEqual(['1'])
+    press()
+    expect(lines(dir, LOOP_PRESSES)).toEqual(['2'])
+  })
+
+  it('counts a press with no file to write it to, as in a live session', () => {
+    const watcher = doubleCtrlCWatcher(() => 0)
+    pressCountedIn(undefined, watcher)()
+    expect(watcher.presses()).toBe(1)
   })
 
   it.each([

@@ -100,8 +100,8 @@ describe('the law: every layer of the check catalog has a test', () => {
     const { db, file } = catalogBus()
     admitUntested(db)
 
-    expect(() => branchCardRuns(BRANCH, file)).toThrow(LayerWithoutTests)
-    expect(() => branchCardRuns(BRANCH, file)).toThrow(UNTESTED_MESSAGE)
+    expect(() => branchCardRuns(BRANCH, BUS_CONTRACT, file)).toThrow(LayerWithoutTests)
+    expect(() => branchCardRuns(BRANCH, BUS_CONTRACT, file)).toThrow(UNTESTED_MESSAGE)
   })
 
   it('the launch and review reading of a card fails on a layer with no test instead of choosing the full run', () => {

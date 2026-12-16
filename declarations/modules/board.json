@@ -4,6 +4,7 @@
   "paths": [
     "scripts/cli/board-page.ts",
     "scripts/cli/board-page/",
+    "scripts/cli/board-root.ts",
     "scripts/cli/board-warnings.ts",
     "src/commands/board/"
   ],

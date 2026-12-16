@@ -3,16 +3,19 @@ import type { DecisionRow } from '../../policy/decisions/decisions.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ownerAllowed } from '../../../src/commands/intake/admit.js'
 import { CONCEPTS } from '../../contract/factory/concepts.js'
 import { findSites } from '../../contract/factory/overlaps.js'
-import { openBus } from '../../core/db.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { parseDecisions, projectDecisions } from '../../policy/decisions/decisions.js'
-import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { decisionsSettler } from '../../policy/decisions/projection.js'
-import { busProjections, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const CONCEPT = CONCEPTS.find(concept => concept.id === 'owner-decisions')!
@@ -22,10 +25,7 @@ interface Carrier {
   reason: string
 }
 
-const CARRIERS: readonly Carrier[] = [
-  { path: 'scripts/core/bus-path.ts', reason: 'names the file of the projection beside the bus; the folder imports the name from here' },
-  { path: 'scripts/core/inbox.ts', reason: 'the inbox closes a wait a later decision answers; moves to decisionAnswersTheStop in a later slice of P2' },
-]
+const CARRIERS: readonly Carrier[] = []
 
 const roots: string[] = []
 

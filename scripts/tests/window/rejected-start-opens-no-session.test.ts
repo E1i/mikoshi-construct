@@ -114,7 +114,7 @@ describe('a start the reducer rejected opens no session', () => {
     sayToOwnerChannel(channel(made), ownerMoveCommand('launch', CARD), made.bench.clock.now())
     const launch = asked(made, ['owner.launch', '--card', String(CARD)])
     expect(launch).toMatchObject({ kind: 'refused' })
-    expect(launch.detail).toContain(`runs the session started at event ${acceptedId}; a second session cannot share its tree`)
+    expect(launch.detail).toContain(`card #${CARD} is running, and owner.launch moves only a card that is queued or stopped; the move that fits: owner.stop, then owner.launch`)
 
     sayToOwnerChannel(channel(made), ownerMoveCommand('stop', CARD), made.bench.clock.now())
     const stop = asked(made, ['owner.stop', '--card', String(CARD)])

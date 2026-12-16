@@ -1,6 +1,6 @@
 import type { LedgerEvent, LedgerQuery } from '../../window/card-overhead.js'
 import { describe, expect, it } from 'vitest'
-import { ANSWER_STEP, CARD_ADMITTED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { ANSWER_STEP, CARD_ADMITTED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { CARD_ENDS, cardOverheadRowOf, DayLedger, InFlightOverheads, ownerDayOf, ownerDayStartOf, shapeDays, UNREAD } from '../../window/card-overhead.js'
 
 const MINUTE_MS = 60_000
@@ -218,6 +218,48 @@ describe('the ledger the board reads', () => {
     const reading = new DayLedger(bus.read).readingAt(NOW)
     expect(reading.ledger.cards).toEqual([])
     expect(reading.days).toEqual([])
+  })
+
+  it('a card whose pull request the owner merged counts in the day ledger', () => {
+    const bus = new MemoryBus()
+    bus.add(at(61), CARD_ADMITTED, 31, { text: '#31 c [implement/construct/S/cheap/auto]' })
+    bus.add(at(60), CARD_STARTED, 31)
+    bus.add(at(40), CARD_SESSION_ENDED, 31)
+    bus.add(at(20), PR_CLOSED, 31, { pr: 310, merged: true }, 310)
+    bus.add(at(50), CARD_STARTED, 32)
+    bus.add(at(15), PR_CLOSED, 32, { pr: 320, merged: false }, 320)
+    const reading = new DayLedger(bus.read).readingAt(NOW)
+    expect(reading.ledger.cards.map(card => [card.card, card.endedAt, card.totalMs])).toEqual([[31, at(20), 40 * MINUTE_MS]])
+    expect(reading.days.map(day => day.cards)).toEqual([1])
+  })
+
+  it('reads no card whose only end today is an unmerged pull request', () => {
+    const bus = new MemoryBus()
+    closedCard(bus, 34, 60, 30)
+    bus.add(at(50), CARD_STARTED, 35)
+    bus.add(at(15), PR_CLOSED, 35, { pr: 350, merged: false }, 350)
+    new DayLedger(bus.read).readingAt(NOW)
+    expect(new Set(bus.queries.flatMap(query => query.card ?? []))).toEqual(new Set([34]))
+  })
+
+  it('ends a card only at a closed pull request that merged, not at another event that carries merged', () => {
+    const bus = new MemoryBus()
+    bus.add(at(60), CARD_STARTED, 36)
+    bus.add(at(50), PR_OPENED, 36, { merged: true }, 360)
+    bus.add(at(40), PR_OBSERVED, null, { ci: 'success', merged: true }, 360)
+    bus.add(at(30), ANSWER_STEP, 36, { step: 'answer', seconds: 60, merged: true })
+    const row = cardOverheadRowOf(bus.read, 36, NOW)
+    expect([row?.endedAt, row?.totalMs, row?.answerMs]).toEqual([null, 60 * MINUTE_MS, 60_000])
+  })
+
+  it('ends a card\'s run at its merged pull request, so a restart after it opens a new run', () => {
+    const bus = new MemoryBus()
+    bus.add(at(700), CARD_STARTED, 33)
+    bus.add(at(650), PR_CLOSED, 33, { merged: 1 }, 330)
+    bus.add(at(30), CARD_STARTED, 33)
+    bus.add(at(10), MERGE_DONE, 33)
+    const row = cardOverheadRowOf(bus.read, 33, NOW)
+    expect([row?.totalMs, row?.endedAt]).toEqual([20 * MINUTE_MS, at(10)])
   })
 
   it('reads a session with no model or spend as UNREAD, never 0, and leaves what is not on the bus out', () => {

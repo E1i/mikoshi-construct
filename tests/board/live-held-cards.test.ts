@@ -1,7 +1,7 @@
 import type { CardStage, CardStanding, LiveViewCard } from '../../src/commands/board/live-view.js'
 import { describe, expect, it } from 'vitest'
 import { flowColumn, heldLine, inLiveView } from '../../src/commands/board/live-view.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const RELEASE = 'factory-0.47'
 const HOLD = 'D-325 keeps it for factory-0.48'

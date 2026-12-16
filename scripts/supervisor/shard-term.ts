@@ -39,8 +39,8 @@ export function endingShardsText(shards: readonly ShardOnTerm[], now: Date): str
   return `${ends.join('; ')}; without a renewal the window works without a shard from then on, and a night run merges nothing a shard covers`
 }
 
-export function expiredShardText(id: string, now: Date): string {
-  return `window shard ${id} expired at ${now.toISOString()}; until a renewal the window works without a shard and merges under it are refused`
+export function expiredShardText(id: string, now: Date, scope: string | null = null): string {
+  return `window shard ${id}${scope === null ? '' : ` (scope ${scope})`} expired at ${now.toISOString()}; until a renewal the window works without a shard and merges under it are refused`
 }
 
 const SCOPE_PARTS = '+'
@@ -52,6 +52,33 @@ export function coversScope(live: string, ended: string): boolean {
 
 export function supersededShardText(id: string, by: string): string {
   return `window shard ${id} expired, superseded by the live shard ${by} of equal or wider scope; no owner wait`
+}
+
+interface NamedShard {
+  id: string
+  scope: string
+  until: string | null
+}
+
+const SHARD_NAMED = /window shard (\S+) \(scope ([^)]+)\)(?: ends at (\S+?),)?/g
+
+function shardsNamedIn(text: string): NamedShard[] {
+  return [...text.matchAll(SHARD_NAMED)].map(([, id, scope, until]) => ({ id: id!, scope: scope!, until: until ?? null }))
+}
+
+function renews(live: ShardOnTerm, named: NamedShard): boolean {
+  return live.id !== named.id && coversScope(live.scope, named.scope) && (named.until === null || Date.parse(live.until) > Date.parse(named.until))
+}
+
+export function renewalOf(text: string, live: readonly ShardOnTerm[]): ShardOnTerm | null {
+  const named = shardsNamedIn(text)
+  if (named.length === 0)
+    return null
+  return live.find(shard => named.every(each => renews(shard, each))) ?? null
+}
+
+export function renewedShardAnswer(by: ShardOnTerm): string {
+  return `lifted: the window shard ${by.id} (scope ${by.scope}) until ${by.until} renews it`
 }
 
 export class ShardTerm {
@@ -77,11 +104,11 @@ export class ShardTerm {
     const expired = this.parts.expired(now).map((shard) => {
       const successor = live.find(each => coversScope(each.scope, shard.scope))
       if (successor === undefined)
-        return this.ask(now, expiredShardText(shard.id, now), shard.id)
+        return this.ask(now, expiredShardText(shard.id, now, shard.scope), shard.id)
       this.parts.retire(shard.id, now)
       return `${this.prefix}${supersededShardText(shard.id, successor.id)}`
     })
-    const due = live.filter(shard => this.noticeDue(shard, now))
+    const due = live.filter(shard => this.noticeDue(shard, now) && renewalOf(endingShardsText([shard], now), live) === null)
     const ending = due.length === 0 ? [] : [this.ask(now, endingShardsText(due, now), null)]
     return [...expired, ...ending].flatMap(line => line === null ? [] : [line])
   }

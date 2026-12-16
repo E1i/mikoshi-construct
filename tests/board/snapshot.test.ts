@@ -5,6 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { printBoard, readBoard } from '../../src/commands/board/index.js'
+import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 import { writeBus } from './bus-fixture.js'
@@ -20,7 +21,7 @@ function board(all = false): string[] {
   const now = new Date(SNAPSHOT.at)
   const lines: string[] = []
   const ui = createUi(resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
-  printBoard(ui, readBoard(dir, { all, staleHours: 4, prs: undefined, readStdin: () => '', now, bus: busReaderAt(file, () => now), version: '0.44.0', mode: undefined }))
+  printBoard(ui, readBoard(dir, BOARD_BUS, { all, staleHours: 4, prs: undefined, readStdin: () => '', now, bus: busReaderAt(file, () => now), version: '0.44.0', mode: undefined }))
   return lines
 }
 

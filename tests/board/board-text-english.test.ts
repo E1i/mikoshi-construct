@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { renderBoard } from '../../scripts/cli/board-page.js'
 import { boardWarnings } from '../../scripts/cli/board-warnings.js'
 import { isLive, screenLines, taskTally } from '../../src/commands/board/screens.js'
-import { LORE, PLAIN_LORE } from '../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
 const AT = '2026-11-13T10:00:00.000Z'
 const CYRILLIC = /\p{Script=Cyrillic}/u
@@ -46,7 +46,7 @@ const EVERY_BLOCK: BusFacts = {
       remainder: 3,
       stages: { queued: 1, in_progress: 1, review: 1, delivered: 1 },
       cards: [{ card: 10, mark: 'queued' }, { card: 11, mark: 'in_progress' }, { card: 12, mark: 'review' }, { card: 16, mark: 'delivered' }, { card: 17, mark: 'dropped' }],
-      gate: { word: 'release', status: 'due' },
+      gate: { word: 'release', status: 'due', ratchet: { status: 'read', violations: [] } },
       deliveredRecently: 1,
     }],
     backlog: 2,

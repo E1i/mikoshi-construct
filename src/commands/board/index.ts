@@ -1,44 +1,150 @@
-import type { BusCardReads, LastReduced, OwnerWaitNeed } from '../../../scripts/core/bus-readings.js'
-import type { CardReads } from '../../../scripts/core/card-reads.js'
+import type { BusGlance } from '../../../scripts/core/bus-path.js'
+import type { BusGlanceRow, CardReads, EitherJournal, EventsWhere } from '../../../scripts/core/card-reads.js'
 import type { EventType } from '../../../scripts/core/events.js'
 import type { Ui } from '../../ui/console.js'
-import type { BusDb } from '../cost/bus.js'
+import type { BusDb, ReadOnlyBus } from '../cost/bus.js'
 import type { LedgerReading } from '../cost/ledger.js'
 import type { LivenessBus } from '../liveness.js'
-import type { BoardBus, BusFacts, BusReader, BusReading, LastReducedRows } from './bus.js'
+import type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
+import type { BoardBus, BusReader, BusReading, LastReducedRows } from './bus.js'
 import type { BoardGateRuns } from './gate-runs.js'
-import type { CardPorts } from './goal.js'
+import type { CardPorts, OwnerWaitNeed } from './goal.js'
 import type { BoardHeal } from './heal.js'
+import type { BrowserOpening } from './opener.js'
 import type { PrsReading } from './prs.js'
-import type { PageFiles, SessionMarks, ShellPort, TerminalAsk, TerminalOpening, TerminalServer } from './server.js'
+import type { Fetcher, PageFiles, SessionMarks, ShellPort, TerminalOpening } from './server.js'
 import type { BoardView } from './view.js'
 import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { busDirOf, busPathOf } from '../../../scripts/core/bus-path.js'
-import { behindLine, busCardReads, CARDS, currentLane, EITHER_JOURNAL, IN_ORDER_MARK, latestOfEachType, OWNER_WAITS, readLastReduced } from '../../../scripts/core/bus-readings.js'
-import { cardReadsOf } from '../../../scripts/core/card-reads.js'
+import { busFolderOf } from '../../../scripts/core/bus-path.js'
+import { busGlanceOf, cardReadsOf } from '../../../scripts/core/card-reads.js'
 import { ofPr } from '../../../scripts/core/pr-readings.js'
 import { windowRoleRows } from '../../../scripts/nodes/restart/role-readings.js'
 import { readOnlyBus } from '../cost/bus.js'
 import { LEDGER_FILE, readLedger } from '../cost/ledger.js'
-import { boardFacts } from './bus.js'
 import { drainLines, drainsAt } from './drain.js'
 import { gateRunsLines, gateRunsOf } from './gate-runs.js'
+import { ratchetAt } from './goal.js'
 import { healAt, healLines } from './heal.js'
 import { ladderItems, prItems } from './items.js'
+import { browserFor, openBrowser } from './opener.js'
 import { PRS_COMMAND, readPrs } from './prs.js'
 import { OwnerShells } from './pty.js'
 import { screenLines } from './screens.js'
-import { boardPageFiles, openOwnerTerminal, xtermScriptFile } from './server.js'
+import { busRoutes, currentBusId, oneBoard, openOwnerTerminal } from './server.js'
 import { tableLines } from './table.js'
 import { buildView, FINISHED_SHOWN_HOURS, STALE_HOURS } from './view.js'
 
-export type { EventRow, OwnerWait, OwnerWaitNeed, TaskRow } from '../../../scripts/core/bus-readings.js'
 export type { BusDb } from '../cost/bus.js'
+export type { BusPanelQuery, BusPanelRow } from './bus-panel.js'
 export { PRS_FROM_STDIN } from './prs.js'
 export { STALE_HOURS }
+
+export type { OwnerWaitNeed }
+
+export type EventKey = 'card_id' | 'pr' | `$.${string}`
+
+export const BY_CARD = 'card_id'
+
+export interface EventsQuery {
+  types?: readonly string[]
+  card?: number
+  pr?: number | null
+  ids?: readonly number[]
+  keys?: readonly string[]
+  since?: number
+  valid?: boolean
+  withCard?: boolean
+  withPr?: boolean
+  legacy?: boolean | EitherJournal
+  newestFirst?: boolean
+  limit?: number
+}
+
+export interface EventRow {
+  id: number
+  ts: string
+  type: string
+  card_id: number | null
+  pr: number | null
+  head: string | null
+  dedupe_key: string
+  payload: string
+  actor: string | null
+  legacy: boolean
+  data: Record<string, unknown> | null
+}
+
+export interface TaskRow {
+  id: number
+  task_key: string
+  queue: string
+  card_id: number
+  pr: number | null
+  head: string | null
+  state: string
+  lease_gen: number
+  lease_until: string | null
+  failures: number
+  event_id: number
+}
+
+export interface OwnerWait {
+  id: string
+  need: OwnerWaitNeed
+  text: string
+  command: string | null
+  card: number | null
+  pr: number | null
+  since: string
+  lifter: 'owner' | 'window'
+  decision: string | null
+}
+
+export interface CardEventStamp {
+  id: number
+  ts: string | null
+  type: string
+  card: number
+  pr: number | null
+}
+
+export interface QueueSlotsBeat {
+  queue: string
+  slots: unknown
+}
+
+export interface BoardBusReads {
+  eitherJournal: EitherJournal
+  events: (query?: EventsQuery) => EventRow[]
+  latest: (query: EventsQuery) => EventRow | null
+  lastPer: (key: EventKey, query?: EventsQuery) => EventRow[]
+  lastObjectFieldPerCard: (type: string, field: string) => Map<number, string>
+  lastSlotsPerQueue: (heartbeat: string) => QueueSlotsBeat[]
+  newestEventsOfEachCard: (perCard: number) => CardEventStamp[]
+  busPanelRow: (query: BusPanelQuery) => BusPanelRow
+  tasksInStates: (states: readonly string[]) => TaskRow[]
+  stampsAmong: (ids: readonly number[]) => Map<number, string | null>
+  lastLaneTurns: () => Map<number, string>
+  waitIdsClosedByAnEvent: () => Set<unknown>
+  decisionsOfWaitOpenings: (ids: readonly string[]) => Map<string, string | null>
+  latestSessionHeartbeat: (card: number) => EventRow | null
+}
+
+export interface BoardBusCore {
+  busReads: (db: BusDb) => BoardBusReads
+  eitherJournal: EitherJournal
+  inOrderMark: string
+  eventsWhere: EventsWhere
+  newestOfType: (db: BusDb, type: EventType) => string | null
+  lastReducedCards: <T>(db: BusDb, read: () => T) => LastReducedRows<T>
+  lastReducedOwnerWaits: <T>(db: BusDb, read: () => T) => LastReducedRows<T>
+  currentLane: (db: BusDb, card: number) => string | null
+}
+
+export type BoardPort = BoardBus & { readOnly: LivenessBus, glance: (db: BusDb) => BusGlanceRow }
 
 export const BOARD_EXIT = { shown: 0 }
 export const BOARD_FORMAT = 'user-board/1'
@@ -83,87 +189,85 @@ export function rawSectionsAsked(flags: RawSectionFlags): boolean {
   return flags.geek || flags.staleHours !== STALE_HOURS || flags.prs !== undefined
 }
 
-function behindAsLine<T>(reading: LastReduced<T>): LastReducedRows<T> {
-  return { rows: reading.rows, behind: reading.behind === null ? null : behindLine(reading.behind) }
-}
-
 type OnDb<Read> = Read extends (...args: infer Args) => infer Result ? (db: BusDb, ...args: Args) => Result : never
 
 export interface BoardReads extends CardPorts {
-  eitherJournal: BusCardReads['eitherJournal']
-  events: OnDb<BusCardReads['events']>
-  latest: OnDb<BusCardReads['latest']>
-  lastObjectFieldPerCard: OnDb<BusCardReads['lastObjectFieldPerCard']>
-  lastSlotsPerQueue: OnDb<BusCardReads['lastSlotsPerQueue']>
-  newestEventsOfEachCard: OnDb<BusCardReads['newestEventsOfEachCard']>
-  busPanelRow: OnDb<BusCardReads['busPanelRow']>
-  tasksInStates: OnDb<BusCardReads['tasksInStates']>
+  busReads: (db: BusDb) => BoardBusReads
+  eitherJournal: EitherJournal
+  events: OnDb<BoardBusReads['events']>
+  latest: OnDb<BoardBusReads['latest']>
+  lastObjectFieldPerCard: OnDb<BoardBusReads['lastObjectFieldPerCard']>
+  lastSlotsPerQueue: OnDb<BoardBusReads['lastSlotsPerQueue']>
+  newestEventsOfEachCard: OnDb<BoardBusReads['newestEventsOfEachCard']>
+  busPanelRow: OnDb<BoardBusReads['busPanelRow']>
+  tasksInStates: OnDb<BoardBusReads['tasksInStates']>
   cardsWithTheirLines: OnDb<CardReads['cardsWithTheirLines']>
-}
-
-function cardReadsOn(db: BusDb): CardReads<OwnerWaitNeed> {
-  return cardReadsOf<OwnerWaitNeed>(db, busCardReads(db))
 }
 
 const NO_EVENTS_TABLE = /no such table: events/
 
-function newestAt(db: BusDb, type: EventType): string | null {
-  try {
-    return latestOfEachType(db, [type])[0]?.at ?? null
+function newestAtOf(core: BoardBusCore): (db: BusDb, type: EventType) => string | null {
+  return (db, type) => {
+    try {
+      return core.newestOfType(db, type)
+    }
+    catch (error) {
+      if (NO_EVENTS_TABLE.test(String(error)))
+        return null
+      throw error
+    }
   }
-  catch (error) {
-    if (NO_EVENTS_TABLE.test(String(error)))
-      return null
-    throw error
+}
+
+export function livenessBusOf(core: BoardBusCore): LivenessBus {
+  return Object.assign(<T>(busPath: string, read: (db: BusDb) => T): T => readOnlyBus(busPath, read), { newestAt: newestAtOf(core) })
+}
+
+export function boardBusOf(core: BoardBusCore): BoardPort {
+  const cardReads = (db: BusDb): CardReads<OwnerWaitNeed> => cardReadsOf<OwnerWaitNeed>(db, core.busReads(db))
+  return {
+    eitherJournal: core.eitherJournal,
+    events: (db, query) => core.busReads(db).events(query),
+    latest: (db, query) => core.busReads(db).latest(query),
+    lastObjectFieldPerCard: (db, type, field) => core.busReads(db).lastObjectFieldPerCard(type, field),
+    lastSlotsPerQueue: (db, heartbeat) => core.busReads(db).lastSlotsPerQueue(heartbeat),
+    newestEventsOfEachCard: (db, perCard) => core.busReads(db).newestEventsOfEachCard(perCard),
+    busPanelRow: (db, query) => core.busReads(db).busPanelRow(query),
+    tasksInStates: (db, states) => core.busReads(db).tasksInStates(states),
+    cardsWithTheirLines: db => cardReads(db).cardsWithTheirLines(),
+    busReads: core.busReads,
+    cardReads,
+    ratchet: () => ratchetAt(process.cwd()),
+    exists: existsSync,
+    readOnly: livenessBusOf(core),
+    inOrderMark: core.inOrderMark,
+    lastReducedCards: core.lastReducedCards,
+    lastReducedOwnerWaits: db => core.lastReducedOwnerWaits(db, () => cardReads(db).openOwnerWaits()),
+    currentLane: core.currentLane,
+    windowRoles: windowRoleRows,
+    reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,
+    glance: db => busGlanceOf(db, core.eventsWhere),
   }
 }
 
-export const LIVENESS_BUS: LivenessBus = Object.assign(<T>(busPath: string, read: (db: BusDb) => T): T => readOnlyBus(busPath, read), { newestAt })
-
-export const BOARD_BUS: BoardBus & { readOnly: LivenessBus } = {
-  eitherJournal: EITHER_JOURNAL,
-  events: (db, query) => busCardReads(db).events(query),
-  latest: (db, query) => busCardReads(db).latest(query),
-  lastObjectFieldPerCard: (db, type, field) => busCardReads(db).lastObjectFieldPerCard(type, field),
-  lastSlotsPerQueue: (db, heartbeat) => busCardReads(db).lastSlotsPerQueue(heartbeat),
-  newestEventsOfEachCard: (db, perCard) => busCardReads(db).newestEventsOfEachCard(perCard),
-  busPanelRow: (db, query) => busCardReads(db).busPanelRow(query),
-  tasksInStates: (db, states) => busCardReads(db).tasksInStates(states),
-  cardsWithTheirLines: db => cardReadsOn(db).cardsWithTheirLines(),
-  busReads: busCardReads,
-  cardReads: cardReadsOn,
-  exists: existsSync,
-  readOnly: LIVENESS_BUS,
-  inOrderMark: IN_ORDER_MARK,
-  lastReducedCards: (db, read) => behindAsLine(readLastReduced(db, [CARDS], read)),
-  lastReducedOwnerWaits: db => behindAsLine(readLastReduced(db, [OWNER_WAITS], () => cardReadsOn(db).openOwnerWaits())),
-  currentLane,
-  windowRoles: windowRoleRows,
-  reviewVerdict: (db, pr) => ofPr(db, pr)?.verdict_on_head ?? null,
-}
-
-export function busFacts(db: BusDb, now: Date): BusFacts {
-  return boardFacts(BOARD_BUS, db, now)
-}
-
-export function readBoard(dir: string, options: BoardOptions): BoardReading {
+export function readBoard(dir: string, board: BoardPort, options: BoardOptions): BoardReading {
   const now = options.now ?? new Date()
-  const ledger = readLedger(dir, BOARD_BUS)
+  const ledger = readLedger(dir, board)
   const prs = readPrs(options.prs, options.readStdin)
   const items = [...ladderItems(ledger.entries), ...(prs.status === 'read' ? prItems(prs.prs) : [])]
-  const bus = options.bus?.(BOARD_BUS)
+  const bus = options.bus?.({ ...board, ratchet: () => ratchetAt(dir) })
   return {
     header: options.version === undefined ? undefined : { version: options.version, mode: options.mode },
     geek: options.geek ?? false,
     all: options.all,
     bus,
-    heal: bus?.status === 'read' ? healAt(bus.file, now, BOARD_BUS.busReads) : null,
+    heal: bus?.status === 'read' ? healAt(bus.file, now, board.busReads) : null,
     gateRuns: bus?.status === 'read' ? gateRunsOf(bus.gateRuns) : null,
     ledgerPresent: ledger.origin?.kind !== 'absent',
     ledger,
     prs,
     implement: existsSync(path.join(dir, IMPLEMENT_SKILL)),
-    view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now, BOARD_BUS.busReads) : [] }),
+    view: buildView(items, now, { ...options, drains: bus?.status === 'read' ? drainsAt(bus.file, now, board.busReads) : [] }),
   }
 }
 
@@ -221,22 +325,51 @@ function busLines(ui: Ui, bus: BusReading, all: boolean): string[] {
   }
 }
 
-export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): ShellPort {
-  return new OwnerShells({ folder, platform, env })
+const NO_GLANCE: BusGlance = { lastAtMs: null, waits: 0 }
+
+export function glanceBus(busPath: string, glance: (db: BusDb) => BusGlanceRow, read: ReadOnlyBus = readOnlyBus): BusGlance {
+  try {
+    return read(busPath, (db) => {
+      const seen = glance(db)
+      const at = seen.newest === null ? Number.NaN : Date.parse(seen.newest)
+      return Number.isNaN(at) ? NO_GLANCE : { lastAtMs: at, waits: seen.waits }
+    })
+  }
+  catch {
+    return NO_GLANCE
+  }
 }
 
-export function ownerBoardPage(env: NodeJS.ProcessEnv, dir: string = process.cwd()): PageFiles {
-  return boardPageFiles({ boardDirectory: busDirOf(busPathOf(env, homedir(), dir)), xtermScript: xtermScriptFile() })
+export function ownerShellIn(folder: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, home: string = homedir()): ShellPort {
+  return new OwnerShells({ folder, platform, env, folderOf: repo => busFolderOf(home, repo) })
 }
 
-export function startBoardTerminal(ask: TerminalAsk, env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page: PageFiles = ownerBoardPage(env)): Promise<TerminalOpening> {
-  return openOwnerTerminal(ask, env, { ownerDirectory, shell, inSession, page })
+export function serveLiveBoard(env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, shell: ShellPort = ownerShellIn(process.cwd(), env), page?: PageFiles, fetcher?: Fetcher): Promise<TerminalOpening> {
+  const routes = page === undefined ? busRoutes(homedir(), currentBusId(env, homedir(), process.cwd())) : oneBoard(page)
+  return openOwnerTerminal(env, { ownerDirectory, shell, inSession, page, routes }, fetcher)
 }
 
-export function printBoardTerminal(ui: Ui, server: TerminalServer, folder: string = process.cwd()): void {
-  ui.line(ui.lore.boardTerminal.listening(server.url, server.tokenFile))
-  ui.line(ui.lore.boardTerminal.openPage(server.pageUrl))
-  ui.line(ui.lore.boardTerminal.shellIn(folder, ui.lore.boardTerminal.ptyInstall))
+export function printLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, browser: BrowserOpening, folder: string = process.cwd()): void {
+  const words = ui.lore.boardTerminal
+  ui.line(opening.status === 'started' ? words.listening(opening.server.url, opening.server.tokenFile) : words.running(opening.server.url))
+  if (browser === 'opened')
+    ui.line(words.opened)
+  else if (browser === 'no-opener')
+    ui.line(words.noOpener(process.platform))
+  ui.line(words.openPage(opening.server.pageUrl))
+  if (opening.status === 'started')
+    ui.line(words.shellIn(folder, words.ptyInstall))
+}
+
+export function showLiveBoard(ui: Ui, opening: Exclude<TerminalOpening, { status: 'refused' }>, env: NodeJS.ProcessEnv, open: (pageUrl: string) => BrowserOpening = openBrowser): void {
+  printLiveBoard(ui, opening, browserFor(env, opening.server.pageUrl, open))
+}
+
+export async function runLiveBoard(ui: Ui, env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks, serve: (env: NodeJS.ProcessEnv, ownerDirectory: string, inSession: SessionMarks) => Promise<TerminalOpening> = serveLiveBoard, open: (pageUrl: string) => BrowserOpening = openBrowser): Promise<TerminalOpening> {
+  const opening = await serve(env, ownerDirectory, inSession)
+  if (opening.status !== 'refused')
+    showLiveBoard(ui, opening, env, open)
+  return opening
 }
 
 export function printBoard(ui: Ui, reading: BoardReading): number {

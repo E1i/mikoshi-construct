@@ -8,7 +8,7 @@ import { buildManifest, writeManifest } from '../src/manifest.js'
 import { MODEL_FILE } from '../src/model/schema.js'
 import { buildModel, writeModel } from '../src/model/write.js'
 import { createUi } from '../src/ui/console.js'
-import { LORE, PLAIN_LORE } from '../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { manifestResult } from './doctor-manifest-result.js'
 

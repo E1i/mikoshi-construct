@@ -7,7 +7,8 @@ import { closeDrain, openDrain } from '../../scripts/core/lease.js'
 import { recordRestarted } from '../../scripts/supervisor/generation-handover.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { drainsAt } from '../../src/commands/board/drain.js'
-import { BOARD_BUS, printBoard, readBoard } from '../../src/commands/board/index.js'
+import { printBoard, readBoard } from '../../src/commands/board/index.js'
+import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
@@ -29,7 +30,7 @@ function busWith(seed: (db: ReturnType<typeof openBus>) => void): string {
 function boardLines(file: string): string[] {
   const lines: string[] = []
   const ui = createUi(resolveTheme({ plain: true }), text => lines.push(text.replace(/\n$/, '')))
-  printBoard(ui, readBoard(path.dirname(file), { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
+  printBoard(ui, readBoard(path.dirname(file), BOARD_BUS, { all: false, staleHours: 4, prs: undefined, readStdin: () => '', now: NOW, bus: busReaderAt(file, () => NOW) }))
   return lines
 }
 

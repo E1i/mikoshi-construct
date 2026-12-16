@@ -1,25 +1,26 @@
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
 import { runMove } from '../../../src/commands/intake/move.js'
 import { realDeps } from '../../cli/task-start.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { busAdmittedBodies } from '../../core/card-bodies.js'
-import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
 import { CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busIntakePorts } from '../../intake/intake.js'
 import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { gitDepthSources } from '../../nodes/review/depth-sources.js'
-import { busProjections, cardBodiesAt } from '../../supervisor/composition.js'
+import { busContract, busPortAt, busProjections, cardBodiesAt, windowRequestBus } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const RUNTIME_ROOTS = ['scripts', 'src']
@@ -124,7 +125,7 @@ function tasksDump(bus: string): string {
   const db = openBus(bus)
   try {
     for (const task of launchTasks(db))
-      queueTask(db, MOVED_AT.toISOString(), task)
+      windowRequestBus().queueTask(db, MOVED_AT.toISOString(), { ...task, queue: 'launch' })
     reduce(db, 'pending', busProjections())
     return JSON.stringify(db.prepare('SELECT * FROM tasks ORDER BY task_key').all())
   }
@@ -168,10 +169,10 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     })
     unreadable(path.join(w.parking, '90.md'))
 
-    expect(cardBodyReaderOf(readOnlyBusPortAt(w.bus))(90)).toBe(TEXT)
+    expect(cardBodyReaderOf(busPortAt(w.bus))(90)).toBe(TEXT)
     expect(realAnswererTools(claudeClient, w.bus, cardBodiesAt(w.bus)).cardText(90)).toBe(TEXT)
-    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(readOnlyBusPortAt(w.bus))).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
-    expect(parkedDependsOf(readOnlyBusPortAt(w.bus)).get(90)).toEqual([])
+    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(busPortAt(w.bus))).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
+    expect(parkedDependsOf(busPortAt(w.bus)).get(90)).toEqual([])
     const db = openBus(w.bus)
     try {
       expect(db.prepare('SELECT COUNT(*) AS stops FROM events WHERE type = ? AND card_id = 90').get(CARD_STOPPED)).toEqual({ stops: 0 })
@@ -202,7 +203,7 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     const body = realDeps(claudeClient).cardBody!(90)
     expect(body).toContain(AMENDED_NOTE)
     expect(body).not.toContain('A parking body nobody admitted.')
-    expect(body).toBe(busAdmittedBodies(BUS_CONTRACT, w.bus)(90))
+    expect(body).toBe(busAdmittedBodies(busContract(), w.bus)(90))
   })
 
   it('replaying the log in a copy of the repository at another path dumps byte-identical tasks', () => {

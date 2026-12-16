@@ -14,9 +14,9 @@ import { importersOf, TestCoverage } from '../../../src/card/covering-tests.js'
 import { CARD_PATH_REASON, COVERING_REASON, layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { admittedReachOf, COMPANION_TABLE, FOLLOWING_REASON, PACKAGE_MANIFEST, publishedRootsOf } from '../../../src/commands/intake/check.js'
 import { readShiftGate } from '../../../src/manifest.js'
-import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
+import { cardReadingOf } from '../../ci/card-runs.js'
 import { parseCompositionModel } from '../../composition/model.js'
-import { commandLine, GENERATED_FILES, pathsRebuiltBy } from '../../core/generated-files.js'
+import { commandLine, FACTORY_CONCEPT_FOLDER, GENERATED_FILES, pathCovers, pathsRebuiltBy, twinOf } from '../../core/generated-files.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { growthToAsk } from '../../policy/derived-files.js'
 import { classify, MorseRefusal } from '../../policy/morse/rules.js'
@@ -111,7 +111,7 @@ export interface TreeCard {
   cardBody?: string
 }
 
-export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog = busCheckCatalog()): TreeCard {
+export function shiftTreeCard(task: ShiftTask, catalog: BusCatalog): TreeCard {
   const { runs, fullReading } = cardReadingOf(task.touches, runsOf(task.body), layerMasksOf(task.body), catalog)
   return {
     branch: task.branch,
@@ -307,7 +307,8 @@ export function touchesFollowed(outside: readonly string[], reach: FollowingReac
   if (outside.length === 0)
     return { followed: [], outside: [] }
   const covering = new Set(coverage.of(reach.touches))
-  const follows = (file: string): boolean => !neverFollows(file, reach) && (covering.has(file) || followsTouches(file, reach))
+  const followsAsItself = (file: string): boolean => !neverFollows(file, reach) && (covering.has(file) || followsTouches(file, reach))
+  const follows = (file: string): boolean => followsAsItself(twinOf(file))
   return { followed: outside.filter(follows), outside: outside.filter(file => !follows(file)) }
 }
 
@@ -315,7 +316,7 @@ function admittedMasksOf(cardBody: string | null, reach: AdmittedReach): string[
   return reach.touches.length === 0 && reach.runs.length === 0 ? [] : layerMasksOf(cardBody ?? '')
 }
 
-export function answerFollowed(git: TreePrPorts['git'], worktree: string, outside: readonly string[], cardId: number, cardBody: string | null, coverage: TestCoverage, catalog: BusCatalog = busCheckCatalog(), run: TreeRun = pnpmRerun, allowances: readonly string[] = []): TouchesFollowed {
+export function answerFollowed(git: TreePrPorts['git'], worktree: string, outside: readonly string[], cardId: number, cardBody: string | null, coverage: TestCoverage, catalog: BusCatalog, run: TreeRun = pnpmRerun, allowances: readonly string[] = []): TouchesFollowed {
   const reach = admittedReachOf(cardId, cardBody)
   const { runs } = cardReadingOf(reach.touches, reach.runs, admittedMasksOf(cardBody, reach), catalog)
   const unrun = outside.filter(file => !runsCover(file, runs))
@@ -468,11 +469,16 @@ export type Pushed = { kind: 'pushed' } | { kind: 'clean' } | ({ kind: 'conflict
 
 const FACTORY_TWIN = GENERATED_FILES.factory
 const FACTORY_TWIN_PATHS = pathsRebuiltBy(FACTORY_TWIN.rebuild)
+const FACTORY_ROOT_CONCEPT = `${FACTORY_CONCEPT_FOLDER}/index.json`
 
 class TwinUnbuilt extends Error {}
 
+function carriesFactoryContract(worktree: string): boolean {
+  return existsSync(path.join(worktree, FACTORY_ROOT_CONCEPT)) || existsSync(path.join(worktree, FACTORY_TWIN.path))
+}
+
 function rebuildFactoryTwin(git: TreePrPorts['git'], worktree: string, rebuild: TwinRebuild | undefined): boolean {
-  if (rebuild === undefined || !existsSync(path.join(worktree, FACTORY_TWIN.path)))
+  if (rebuild === undefined || !carriesFactoryContract(worktree))
     return false
   const result = rebuild(worktree, FACTORY_TWIN.rebuild)
   if (result.status !== 0)
@@ -488,7 +494,7 @@ function hasChanges(git: TreePrPorts['git'], worktree: string): boolean {
 function takeTwinsFromMain(git: TreePrPorts['git'], worktree: string, rebuild: TwinRebuild | undefined): void {
   if (rebuild === undefined)
     return
-  const twins = conflictedFiles(git, worktree).filter(file => FACTORY_TWIN_PATHS.includes(file))
+  const twins = conflictedFiles(git, worktree).filter(file => FACTORY_TWIN_PATHS.some(twin => pathCovers(twin, file)))
   if (twins.length > 0)
     git(worktree, ['checkout', MERGE_HEAD, '--', ...twins])
 }

@@ -4,12 +4,12 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { defaultBusPath } from '../core/bus-path.js'
+import { BusRead } from '../core/bus-read/index.js'
 import { BUSY_TIMEOUT_MS } from '../core/db.js'
 import { CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_SUPERSEDED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING } from '../core/events.js'
 import { GENERATED_PATHS, NAMED_BY_THEIR_READERS, RATCHET_FILE } from '../core/generated-files.js'
 import { RESTART_CUT } from '../core/lease.js'
 import { openDatabase } from '../core/sqlite.js'
-import { BusRead } from '../ports/bus-read.js'
 
 export const ANSWER_QUEUE = 'answer'
 export const UNSETTLED_CI = 'pending'
@@ -27,7 +27,7 @@ export const SHARED_REGISTRIES: readonly string[] = [
   'bus-readings.ts',
   'accepted.json',
   'nodes/laws.ts',
-  'src/ui/lore.ts',
+  'src/ui/lore',
   'layer-map.json',
 ]
 

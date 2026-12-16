@@ -89,7 +89,6 @@ const CARRIERS: readonly Carrier[] = [
   { path: 'scripts/tests/ghosts/fixtures/world.sh', reason: 'the fake client a ghost fixture runs in place of the binary' },
   { path: 'scripts/tests/ghosts/watch-fixtures/world.sh', reason: 'the fake client a watch fixture runs in place of the binary' },
   { path: 'scripts/ports/shift-settings.ts', reason: 'the settings a card session runs under, with their flags; called by the adapter' },
-  { path: 'scripts/ports/card-grants.ts', reason: 'the grants table names the client command the owner runs outside the sandbox for a card (D-705, D-765); the entry stays literal so unsandboxed_command reads it in the diff', literal: /\bcodex exec\b/ },
   { path: 'scripts/ports/isolation.ts', reason: 'reads which settings the client would load, to refuse a card session without isolation' },
   { path: 'scripts/nodes/launch/launch-starter.ts', reason: 'the card argv launchArgv spawns, pinned against the adapter by the contract goldens' },
   { path: 'scripts/window/eddies-measure.ts', reason: 'the window side of the hook that the client calls with its project variable' },
@@ -110,7 +109,7 @@ const CARRIERS: readonly Carrier[] = [
   { path: 'src/materialize/rules.ts', reason: 'the rules of the claude AI target' },
   { path: 'src/materialize/strategies.ts', reason: 'the settings file merges its hooks' },
   { path: 'src/presets/index.ts', reason: 'the AI targets and review providers a preset names' },
-  { path: 'src/ui/lore.ts', reason: 'user-facing lines name the settings file the person edits' },
+  { path: 'src/ui/lore/**', reason: 'user-facing lines name the settings file the person edits' },
   { path: 'src/ui/prompts.ts', reason: 'the prompt that picks the claude AI target' },
   { path: 'templates/ai/claude/_claude/eddies.json', reason: 'T1: the context windows of the client\'s model ids', literal: /claude-/ },
   { path: 'templates/ai/claude/scripts/construct/eddies.mjs', reason: 'T2: the nested-session pattern and the continuation line' },
@@ -165,14 +164,13 @@ describe('the client seal', () => {
     expect(sealOf(realTree(), CARRIERS).outside).toEqual([])
   })
 
-  it('a carrier that names its literal exempts that literal only, so any other client literal in card-grants.ts fails', () => {
+  it('card-grants.ts carries no client literal, so a grant row that names the client command outside the sandbox again fails, since the role policy owns that exclusion', () => {
     const grants = 'scripts/ports/card-grants.ts'
-    const table = 'allow: [\'Bash(codex *)\'],\n    homeWrites: [\'.codex\'],\n    excludedCommands: [\'codex exec *\'],\n'
-    const grown = ['homeWrites: [\'.codex\', \'.claude\'],', 'env: \'CLAUDE_CONFIG_DIR\',', 'allow: [\'Bash(claude --resume *)\'],', 'spawn: \'codex\',']
+    const table = 'allow: [\'Bash(codex *)\'],\n    homeWrites: [\'.codex\'],\n    excludedCommands: [],\n'
+    expect(CARRIERS.some(carrier => carrier.path === grants)).toBe(false)
     expect(sealOf(new Map([[grants, table]]), CARRIERS).outside).toEqual([])
-    for (const line of grown)
+    for (const line of ['excludedCommands: [\'codex exec *\'],', 'env: \'CLAUDE_CONFIG_DIR\',', 'spawn: \'codex\','])
       expect(sealOf(new Map([[grants, `${table}${line}\n`]]), CARRIERS).outside, line).toEqual([grants])
-    expect(sealOf(new Map([[grants, `${table}spawn: 'codex',\n`]]), [...CARRIERS, { path: grants, reason: 'a whole-file sample' }]).outside).toEqual([])
   })
 
   it('a table row with no literal left fails', () => {

@@ -8,9 +8,10 @@ import { pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { allowRule } from '../../../src/commands/attach/daemon-commands.js'
-import { LORE, PLAIN_LORE } from '../../../src/ui/lore.js'
+import { LORE, PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { daemonCatalog } from '../../cli/board-page/daemon-catalog.js'
 import { mikoBay, mikoPanel, mikoTerminal, TERMINAL_ID } from '../../cli/board-page/miko-panel.js'
+import { POPOVER_PLACEMENT_SCRIPT } from '../../cli/board-page/popover-placement.js'
 
 const LAB = path.resolve(import.meta.dirname, '../../construct/browser-lab.mjs')
 const LAB_CACHE = path.join(homedir(), '.construct', 'browser-lab', 'npm-cache')
@@ -22,7 +23,7 @@ const PROBE_PREFIX = 'POPOVER-PROBE:'
 const PROBE_FILE = 'popover-probe.html'
 const VIEWPORT = '1280x720'
 const SETTLE_MS = '3000'
-const SCRIPT = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')
+const SCRIPT = `${readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/script.js'), 'utf8')}\n${POPOVER_PLACEMENT_SCRIPT}`
 const STYLE = readFileSync(path.resolve(import.meta.dirname, '../../cli/board-page/style.css'), 'utf8')
 const PAGE_DIR = path.resolve(import.meta.dirname, '../../cli/board-page')
 const RENDERERS = [path.resolve(PAGE_DIR, '../board-page.ts'), ...readdirSync(PAGE_DIR).filter(name => /\.(?:ts|js)$/.test(name)).map(name => path.join(PAGE_DIR, name))]
@@ -136,6 +137,7 @@ class FakePane {
 class FakeSlot {
   readonly attributes = new Set<string>()
   readonly dataset: Record<string, string>
+  changed: (name: string) => void = () => {}
   constructor(name: string, private readonly bay: Bay, readonly pane: FakePane) {
     this.dataset = { daemonSlot: name }
   }
@@ -150,10 +152,12 @@ class FakeSlot {
 
   setAttribute(name: string): void {
     this.attributes.add(name)
+    this.changed(name)
   }
 
   removeAttribute(name: string): void {
-    this.attributes.delete(name)
+    if (this.attributes.delete(name))
+      this.changed(name)
   }
 
   hasAttribute(name: string): boolean {
@@ -166,6 +170,7 @@ class FakeSlot {
 }
 
 type Fired = (event: Record<string, unknown>) => void
+type Observed = (records: { target: FakeSlot }[]) => void
 
 interface Listening { listener: Fired, capture: boolean }
 
@@ -179,13 +184,21 @@ function scriptedPage(bays: Record<string, Bay>, scroll = { x: 0, y: 0 }, viewpo
     documentElement: { clientWidth: viewport.width, clientHeight: viewport.height },
     getElementById: (id: string) => id === 'drill' ? { open: false, addEventListener: () => {} } : null,
     querySelector: () => null,
-    querySelectorAll: (selector: string) => selector === '[data-daemon-slot]' ? slots : [],
+    querySelectorAll: (selector: string) => selector === '[data-daemon-slot]' ? slots : selector === '[data-daemon-slot][data-pop]' ? slots.filter(slot => slot.hasAttribute('data-pop')) : [],
     addEventListener: (type: string, listener: Fired, capture?: unknown) => listeners.set(type, [...listeners.get(type) ?? [], { listener, capture: capture === true }]),
   }
   const onWindow = (type: string, listener: Fired): void => {
     windowListeners.set(type, [...windowListeners.get(type) ?? [], listener])
   }
-  const context: Record<string, unknown> = { BOARD_NAMES: { drill: 'drill', backlog: 'backlog', viewKey: 'view', round: {} }, document, localStorage: { getItem: () => null, setItem: () => {} }, location: { hash: '' }, addEventListener: onWindow, setTimeout: () => 0, Date, scrollX: scroll.x, scrollY: scroll.y }
+  class FakeObserver {
+    constructor(private readonly observed: Observed) {}
+    observe(_root: unknown, { attributeFilter }: { attributeFilter: string[] }): void {
+      slots.forEach((slot) => {
+        slot.changed = name => attributeFilter.includes(name) && this.observed([{ target: slot }])
+      })
+    }
+  }
+  const context: Record<string, unknown> = { MutationObserver: FakeObserver, BOARD_NAMES: { drill: 'drill', backlog: 'backlog', viewKey: 'view', round: {} }, document, localStorage: { getItem: () => null, setItem: () => {} }, location: { hash: '' }, addEventListener: onWindow, setTimeout: () => 0, Date, scrollX: scroll.x, scrollY: scroll.y }
   context.window = context
   vm.runInNewContext(SCRIPT, context)
   const fire = (type: string, event: Record<string, unknown>): void => listeners.get(type)!.forEach(({ listener }) => listener(event))

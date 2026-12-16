@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url'
 import { repositoryRoot } from '../core/built-entry.js'
 import { gapRows, LAW_CELLS } from '../nodes/laws.js'
 import { processGit } from '../ports/git.js'
-import { FACTORY_CONTRACT, graphOfSection, MODULE_GRAPH, SOURCE_TREES } from './factory/modules.js'
+import { recordedFactory } from './factory/by-concept.js'
+import { graphOfSection, MODULE_GRAPH, SOURCE_TREES } from './factory/modules.js'
 import { findSites, overlapsSection } from './factory/overlaps.js'
 import { parsedFiles } from './factory/walk.js'
 import { BOUNDARY_PREFIX, boundaryNumbers, boundaryReport, exportedNames, identifiedViolations, movedRows } from './module-graph/boundary.js'
@@ -238,7 +239,7 @@ function treeAt(root: string, commit: string, git: GitRunner): string {
 }
 
 export function specInTree(tree: string): ModuleGraphSpec {
-  const { modules } = JSON.parse(readFileSync(path.join(tree, FACTORY_CONTRACT), 'utf8')) as { modules: PublishedModules }
+  const { modules } = recordedFactory(tree) as { modules: PublishedModules }
   return graphOfSection({ ...modules, composition_imports: modules.composition_imports ?? {} })
 }
 

@@ -3,28 +3,27 @@ import type { CardLife } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLines } from '../../core/bus-history.js'
+import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
 import { appendedOnCard } from '../../core/card-automaton.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus, openBusWait, openOwnerWait } from '../../core/db.js'
+import { appendEvent, openBus, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_DEFERRED, CARD_WAITING, DECISIONS_IMPORTED, MAIN_ADVANCED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, REJECTED, RELEASE_RUN, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
+import { ladderBusAt } from '../../core/journal.js'
 import { RED_CI } from '../../core/order/turn.js'
 import { linkRefusalOn } from '../../core/pr-folds.js'
 import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPSHOT } from '../../core/reducer.js'
 import { WATERMARKS } from '../../core/watermark.js'
-import { recordFall } from '../../ladder/supervise.js'
+import { fallRecorder } from '../../ladder/supervise.js'
 import { waitOnDroppedDependencies } from '../../nodes/launch/launch-candidates.js'
 import { shiftWaitAsk } from '../../nodes/launch/tree-pr-cli.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
 import { HEAL_ACTOR, HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, openComposedBus, waitLiftParts } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, openComposedBus, recordDecision, waitLiftParts } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
@@ -424,14 +423,7 @@ describe('the card automaton', () => {
     appendEvent(before, admitted(890))
     appendEvent(before, started(890))
     before.close()
-    const isolated = process.env[BUS_DB_VARIABLE]
-    process.env[BUS_DB_VARIABLE] = file
-    try {
-      recordFall(890, 'ladder-not-done', 's890')
-    }
-    finally {
-      process.env[BUS_DB_VARIABLE] = isolated
-    }
+    fallRecorder(ladderBusAt(file, BUS_CONTRACT, ghostLinesText))(890, 'ladder-not-done', 's890')
     const db = openBus(file)
     reduce(db, 'pending', busProjections())
     expect(cards(db).map(row => [row.card_id, row.state])).toEqual([[890, 'fallen']])
@@ -536,9 +528,9 @@ describe('the reducer of the owner_waits projection', () => {
     recordDecision(db, { ts, decisionId: 901, text: '[owner] the first path', cards: [1213] })
     expect(reduce(db, 'pending', busProjections())).toEqual({ applied: 5, rejected: 0 })
     expect(waits(db)).toEqual([
-      { id: live, need: 'command', command: 'pnpm owner:answer Q1 "…"', card_id: null, pr: null, state: 'closed', answer: 'D-900' },
-      { id: question, need: 'decision', command: 'pnpm owner:answer Q2 "…"', card_id: 1213, pr: null, state: 'closed', answer: 'D-901' },
-      { id: other, need: 'decision', command: 'pnpm owner:answer Q3 "…"', card_id: 1214, pr: null, state: 'open', answer: null },
+      { id: live, need: 'command', command: 'construct-answer Q1 "…"', card_id: null, pr: null, state: 'closed', answer: 'D-900' },
+      { id: question, need: 'decision', command: 'construct-answer Q2 "…"', card_id: 1213, pr: null, state: 'closed', answer: 'D-901' },
+      { id: other, need: 'decision', command: 'construct-answer Q3 "…"', card_id: 1214, pr: null, state: 'open', answer: null },
     ])
     expect([live, question, other]).toEqual(['Q1', 'Q2', 'Q3'])
     db.close()
@@ -552,6 +544,16 @@ describe('the reducer of the owner_waits projection', () => {
     recordDecision(db, { ts, decisionId: 902, text: '  allow-live merge ', cards: [] })
     reduce(db, 'pending', busProjections())
     expect(waits(db).map(wait => [wait.id, wait.state, wait.answer])).toEqual([[live, 'closed', 'D-902'], [review, 'open', null]])
+    db.close()
+  })
+
+  it('an allow-live wait opened before the cut-over with the checkout\'s decisions:add line closes on an allow-live decision when the projections are rebuilt', () => {
+    const db = newBus()
+    const ts = '2026-10-09T12:00:00.000Z'
+    const legacy = openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), ts, 'policy', { need: 'command', text: 'the merge queue merges unswitched', command: 'pnpm decisions:add "[owner] allow-live merge"' })
+    recordDecision(db, { ts, decisionId: 906, text: '[owner] allow-live merge', cards: [] })
+    reduce(db, 'rebuild', busProjections())
+    expect(waits(db).map(wait => [wait.id, wait.state, wait.answer])).toEqual([[legacy, 'closed', 'D-906']])
     db.close()
   })
 
@@ -595,7 +597,7 @@ describe('the reducer of the owner_waits projection', () => {
     const ts = '2026-10-09T12:00:00.000Z'
     expect(reduce(db, 'pending', busProjections())).toEqual({ applied: 2, rejected: 0 })
     const id = waits(db)[0]!.id as string
-    expect(waits(db)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', command: 'pnpm owner:answer #1216 "…"', card_id: 1216, pr: null, state: 'open', answer: null }])
+    expect(waits(db)).toEqual([{ id: expect.stringMatching(/^W\d+$/), need: 'decision', command: 'construct-answer #1216 "…"', card_id: 1216, pr: null, state: 'open', answer: null }])
     expect(openOwnerWait(db, ts, 'policy', { need: 'decision', text: 'which path?', card: 1300, request: 7 })).toBe('Q1')
     recordDecision(db, { ts, decisionId: 905, text: '[owner] разрешить понижение свидетеля w; red on main у #1216', cards: [1216] })
     reduce(db, 'pending', busProjections())
@@ -817,7 +819,7 @@ describe('the reducer of the owner_waits projection', () => {
     const db = newBus()
     const id = openOwnerWait(db, '2026-10-09T12:00:00.000Z', 'policy', { need: 'decision', text: lostRecutWaitText(1290, 904), card: 1290, pr: 904 })
     expect(reduce(db, 'pending', busProjections())).toEqual({ applied: 1, rejected: 0 })
-    expect(waits(db)).toEqual([{ id, need: 'decision', command: `pnpm owner:answer ${id} "…"`, card_id: 1290, pr: 904, state: 'open', answer: null }])
+    expect(waits(db)).toEqual([{ id, need: 'decision', command: `construct-answer ${id} "…"`, card_id: 1290, pr: 904, state: 'open', answer: null }])
     db.close()
   })
 
@@ -866,7 +868,7 @@ describe('the reducer of the owner_waits projection', () => {
     const db = busWith(event(CARD_DEFERRED, { cardId: 2196, actor: 'owner', payload: {} }))
     const ts = '2026-10-09T12:00:00.000Z'
     const lift = { on: ['decision', 'amend'] as const }
-    const named = openOwnerWait(db, ts, 'policy', { need: 'decision', text: 'route the deferred card', command: 'pnpm owner:answer #2196 "…"', card: 2196, lift })
+    const named = openOwnerWait(db, ts, 'policy', { need: 'decision', text: 'route the deferred card', command: 'construct-answer #2196 "…"', card: 2196, lift })
     const unnamed = openOwnerWait(db, ts, 'policy', { need: 'decision', text: 'card #2196 is at a dead end', card: 2196, lift })
     reduce(db, 'pending', busProjections())
 
@@ -913,7 +915,7 @@ describe('the reducer of the owner_waits projection', () => {
     reduce(db, 'pending', busProjections())
 
     expect(released).toHaveLength(2)
-    expect(waits(db).filter(wait => wait.card_id === 2449)).toHaveLength(1)
+    expect(waits(db).filter(wait => wait.card_id === 2449)).toEqual([])
     expect(rejections(db).map(row => String((row.payload as { reason?: string }).reason)).filter(reason => reason.includes('names no owner action'))).toEqual([])
     expect(opened.filter(id => !waits(db).some(wait => wait.id === id))).toEqual([])
     db.close()

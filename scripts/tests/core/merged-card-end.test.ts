@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BOARD_BUS } from '../../../src/commands/board/index.js'
 import { readBusTasks } from '../../../src/commands/cost/bus.js'
+import { BOARD_BUS } from '../../../src/program.js'
 import { cardChain } from '../../cli/card-chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, PR_CLOSED } from '../../core/events.js'
@@ -14,7 +14,7 @@ import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { reduce } from '../../core/reducer.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { mergesLinkedOnlyThroughThePr } from '../../release/evidence.js'
-import { busProjections, pullRequests } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, pullRequests } from '../../supervisor/composition.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
 import { sha } from '../bus/github-fake.js'
 
@@ -86,7 +86,7 @@ function stopLate(bench: Bench): void {
 }
 
 function board(bench: Bench): ReturnType<typeof readBoard> {
-  return readBoard({ db: bench.db, now: BOARD_READ_AT, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
+  return readBoard({ bus: boardReadsOfTheBus(bench.db), now: BOARD_READ_AT, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
 }
 
 function chainOf(bench: Bench): ReturnType<typeof cardChain> {

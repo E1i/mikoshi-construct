@@ -19,14 +19,14 @@ import { machineProcesses } from '../../core/machine-sessions.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
 import { cardLineIn, startContextOver, startOverheadOf, startOverLineDetail } from '../../ports/client/claude/adapter.js'
 import { launchPolicy } from '../../ports/client/role-policy.js'
-import { accountToken, recordedAccount } from '../../ports/gh.js'
 import { processGit } from '../../ports/git.js'
 import { spawnedIdentity, StoredProcessTable } from '../../ports/process-table.js'
-import { clientInvocation } from '../../ports/session.js'
+import { clientInvocation, withAccountToken } from '../../ports/session.js'
 import { restoreReport, shellWord } from '../../ports/tree-publish.js'
 import { freshenCardTree, gitIn } from '../../ports/worktree.js'
 import { HELD_TREE_CHANGED, technical } from './launch-executor.js'
 import { continuationBody } from './prompt.js'
+import { ownerPatchLine, recordedClosureIn, SANDBOX_UNMET, sessionSandbox } from './sandbox-contract.js'
 import { journalDoubt, parseSessionJournal } from './session-journal.js'
 
 export interface DetachedSpawn {
@@ -57,6 +57,7 @@ export interface StarterPorts {
   treeFile: (file: string) => TreeFile | null
   freshen?: (worktree: string) => FreshTree
   carry?: (session: string, from: string, to: string) => boolean
+  admissionOf?: (cardId: number) => Record<string, unknown> | null
 }
 
 export interface StarterPlaces {
@@ -101,13 +102,7 @@ export function launchArgv(session: { command: string, treePr: string, cardId: n
 export function launchEnv(session: NodeJS.ProcessEnv, launching: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const bus = launching[BUS_DB_VARIABLE]
   const onBus = bus === undefined || bus === '' ? session : { ...session, [BUS_DB_VARIABLE]: bus }
-  const account = recordedAccount(launching)
-  if (account === null)
-    return onBus
-  const token = accountToken(account)
-  if (token.kind === 'failed')
-    throw new Error(token.reason)
-  return { ...onBus, GH_TOKEN: token.token }
+  return withAccountToken(onBus, launching)
 }
 
 export function staleTreeLine(why: string): string {
@@ -288,16 +283,22 @@ export class ShiftCardStarter implements CardStarter, SessionContinuer {
     const parsed = parseParkingFile(`${card.cardId}.md`, text)
     if (parsed.kind === 'refused')
       return { kind: 'refused', denial: technical('card_unreadable', parsed.reason) }
-    const { task, tools } = parsed.parked
+    const { task, tools, creates } = parsed.parked
     try {
+      const verdict = sessionSandbox(card.cardId, { touches: task.touches, creates, closure: recordedClosureIn(this.ports.admissionOf?.(card.cardId)) })
+      if (verdict.kind === 'refused')
+        return { kind: 'refused', denial: { ...technical(SANDBOX_UNMET, verdict.reason), paths: verdict.paths } }
+      const { sandbox } = verdict
       const { worktree, base, body, resume } = treeOf(task)
       const session = resume ?? this.ports.uuid()
       const places = { worktree, report: treeReportPath(worktree), gate: readShiftGate(worktree) }
-      const prompt = this.ports.prompt({ ...task, body: body(task, places) }, places)
+      const ownerPatch = ownerPatchLine(sandbox.ownerPatch)
+      const text = body(task, places)
+      const prompt = this.ports.prompt({ ...task, body: ownerPatch === null ? text : `${text}\n\n${ownerPatch}` }, places)
       const over = this.startOver(card.cardId, worktree, task.card.size, prompt)
       if (over !== null)
         return { kind: 'refused', denial: technical('start_failed', over) }
-      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy(places.gate.prepush, tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
+      const client = chainedClient(this.ports.client, { kind: resume === undefined ? 'start' : 'resume', role: 'launch', session, cwd: worktree, prompt, addDirs: [], pick: { model: null }, policy: launchPolicy([...places.gate.prepush, ...sandbox.commands], tools) }, LAUNCH_POSITIONAL_WORDS, this.places.claude)
       const pid = this.ports.spawnDetached({
         command: 'sh',
         args: launchArgv({ command: client.command, treePr: this.places.treePr, cardId: card.cardId, worktree, report: this.reportOf(card.cardId), exit: exitCodePath(this.places.launchDir, String(card.cardId)), id: session }, client.positional),

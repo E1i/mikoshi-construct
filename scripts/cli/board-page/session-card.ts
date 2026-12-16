@@ -34,6 +34,10 @@ export interface EddiesLimits {
   modelWindows: ReadonlyMap<string, number>
 }
 
+export function positive(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
 export interface RoundStep {
   step: string
   seconds: number

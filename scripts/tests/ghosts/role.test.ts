@@ -12,7 +12,7 @@ import { reduceProjection } from '../../core/watermark.js'
 import { cloudOn } from '../../ladder/cloud-key.js'
 import { roleOutcome } from '../../ladder/role.js'
 import { observeRoleStop, returnEndedRole, returnSilentRole, ROLES_PROJECTION, roleToOwner, WINDOW_ENDS } from '../../nodes/restart/role.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { windowEndObserver } from '../../window/role-end.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
@@ -100,7 +100,7 @@ describe('the window role with the owner', () => {
     const beats = [0.5, 1, 1.5, 2, 2.5, 3].map(lease => at(1000 + lease * LEASE_MS))
     for (const beat of beats) {
       expect(returnSilentRole(bus.db, beat, 'worker:restart:w')).toBeNull()
-      expect(recordWindowHeartbeat(bus.db, beat, 'owner-session')).toBe(true)
+      expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, beat, 'owner-session')).toBe(true)
     }
     expect(returnSilentRole(bus.db, at(1000 + 3.9 * LEASE_MS), 'worker:restart:w')).toBeNull()
     expect(roleRow(bus.db)).toMatchObject({ state: 'owner' })
@@ -135,7 +135,7 @@ describe('the window role with the owner', () => {
   it.each(WINDOW_ENDS)('the end of a window session by Eddies, miko:exit or close returns the role as an event (%s)', (end) => {
     const bus = ownerBus()
     requestFromWindow(bus.db, at(1000), 'owner-session', { kind: 'status' })
-    recordWindowHeartbeat(bus.db, at(2000), 'owner-session')
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, at(2000), 'owner-session')
 
     expect(returnEndedRole(bus.db, at(3000), 'worker:miko:7', 'miko', end)).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: at(3000) })
     const returned = bus.db.prepare('SELECT ts, payload FROM events WHERE type = ?').all(ROLE_RETURNED) as { ts: string, payload: string }[]
@@ -161,7 +161,7 @@ describe('the window role with the owner', () => {
 
     const bus = ownerBus()
     const lines: string[] = []
-    windowEndObserver({ busPath: bus.file, pid: 7, now: () => new Date(at(5000)), err: line => lines.push(line) })('close')
+    windowEndObserver({ open: openBus, busPath: bus.file, pid: 7, now: () => new Date(at(5000)), err: line => lines.push(line) })('close')
     expect(roleRow(bus.db)).toMatchObject({ state: 'stopped' })
     expect(lines).toEqual(['the window ended by close: role miko returned to the bus'])
     bus.close()

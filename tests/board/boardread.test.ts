@@ -11,10 +11,10 @@ import { busCardEvents } from '../../scripts/intake/bus-intake.js'
 import { layLanes } from '../../scripts/nodes/launch/lane-assign.js'
 import { busProjections, cardReadsOfTheBus } from '../../scripts/supervisor/composition.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { runMove } from '../../src/commands/intake/move.js'
+import { BOARD_BUS } from '../../src/program.js'
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 const ADMITTED_LANE = 'lane-window'

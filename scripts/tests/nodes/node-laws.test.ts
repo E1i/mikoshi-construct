@@ -34,7 +34,7 @@ import { cardBodyText } from '../../core/card-bodies.js'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
 import { observeChain } from '../../core/chain.js'
 import { appendEvent, openBus } from '../../core/db.js'
-import { ARTIFACT_KEPT, BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, DECISION_RECORDED, LANE_HELD, MERGE_DONE, NETWATCH_SKIPPED, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_FAILED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
+import { ARTIFACT_KEPT, BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, DECISION_RECORDED, LANE_HELD, MERGE_DONE, NETWATCH_SKIPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_FAILED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { completeTask, failTask, leaseNext, leaseQueued, recordWorkerStarted } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
@@ -55,6 +55,7 @@ import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIREC
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
 import { RestartWorker } from '../../nodes/restart/restart-worker.js'
+import { CHAIN_LOG } from '../../nodes/restart/role.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { dryRun, ReviewNode } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
@@ -62,7 +63,6 @@ import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
 import { UNFIT } from '../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
-import { recordDecision } from '../../policy/decisions/index.js'
 import { GREEN, WITNESS_REASON } from '../../policy/policy.js'
 import { activeDecisionsShard, DECISIONS_SCOPE, WINDOW_SHARD_HOURS } from '../../policy/shards.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
@@ -70,7 +70,7 @@ import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { answerParts, busProjections, cardTransitions, nodeSupply, reviewLaunch, updateParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, cardTransitions, nodeSupply, recordDecision, reviewLaunch, RULE_READS, updateParts } from '../../supervisor/composition.js'
 import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -1174,6 +1174,32 @@ async function launchQueuedByTheDecision(): Promise<void> {
   }
 }
 
+function cardStateIn(db: DatabaseSync, cardId: number): string | undefined {
+  return (db.prepare('SELECT state FROM cards WHERE card_id = ?').get(cardId) as { state: string } | undefined)?.state
+}
+
+function statesAroundTheDecision(code: string, withOpenPullRequest: boolean): { stopped: string | undefined, decided: string | undefined } {
+  const made = mergeBench()
+  try {
+    const ts = (): string => made.clock.now().toISOString()
+    const text = decidedCardBody()
+    const pr = withOpenPullRequest ? DECIDED_PR : null
+    appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DECIDED_CARD}`, payload: { card: `#${DECIDED_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DECIDED_CARD}`, text, textSha: textSha(text) }, legacy: false })
+    appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DECIDED_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DECIDED_CARD}`, payload: { session: 'card-session-1', worktree: path.join(scratchDir('z9-guard-'), `mc-${DECIDED_CARD}`), branch: `feat/card-${DECIDED_CARD}`, base: sha('1') }, legacy: false })
+    if (withOpenPullRequest)
+      made.gitHub.open({ number: DECIDED_PR, head: sha('a'), review: 'success' })
+    made.tick()
+    appendEvent(made.db, { ts: ts(), type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: DECIDED_CARD, pr, head: pr === null ? null : sha('a'), dedupeKey: `${CARD_STOPPED}:${DECIDED_CARD}`, payload: { reason: QUESTION_AGENT, code, detail: DECIDED_QUESTION }, legacy: false })
+    made.tick()
+    const stopped = cardStateIn(made.db, DECIDED_CARD)
+    decideOnTheCard(made)
+    return { stopped, decided: cardStateIn(made.db, DECIDED_CARD) }
+  }
+  finally {
+    made.close()
+  }
+}
+
 async function decisionLiftsStopAndQueuesItsAnswer(node: LawNode): Promise<void> {
   if (node === 'answer')
     return answerQueuedByTheDecision()
@@ -1354,7 +1380,7 @@ const WINDOW_AMENDS = 'worker:intake:window'
 function underTheWindowShard(db: DatabaseSync, now: Date): void {
   const until = new Date(now.getTime() + WINDOW_SHARD_HOURS * 3_600_000).toISOString()
   appendEvent(db, { ts: now.toISOString(), type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:ws-z3`, payload: { id: 'ws-z3', by: 'window', run: null, window: true, scope: DECISIONS_SCOPE, until }, legacy: false })
-  if (activeDecisionsShard(db, now) === null)
+  if (activeDecisionsShard(db, RULE_READS, now) === null)
     throw new Error('the window holds no merge+decisions shard to decide under')
 }
 
@@ -1503,7 +1529,7 @@ function restartTakesTheWindowDrop(): void {
       appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${card}` }, legacy: false })
     made.tick()
     for (const card of [DROPPED_CARD_BY_THE_WINDOW, OPEN_CARD_BESIDE_IT])
-      observeChain(made.db, ts(), 'worker:chain:shift-1', { dir: `/shift/z3-${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('1'), pid: card, leader: null, boundary: true, state: 'running' })
+      observeChain(made.db, ts(), 'worker:chain:shift-1', { dir: `/shift/z3-${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('1'), pid: card, leader: null, boundary: true, state: 'running' }, CHAIN_LOG)
     underTheWindowShard(made.db, made.clock.now())
     appendEvent(made.db, { ts: ts(), type: CARD_DROPPED, actor: 'worker:window:z3', cardId: DROPPED_CARD_BY_THE_WINDOW, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:z3-${DROPPED_CARD_BY_THE_WINDOW}`, payload: { request: 1, reason: 'the window dropped it under its shard' }, legacy: false })
     made.tick()
@@ -1586,7 +1612,7 @@ function restartWaitsForTheBoundary(): void {
     const dir = `/shift/z4-${BOUNDARY_CARD}`
     appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: BOUNDARY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${BOUNDARY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${BOUNDARY_CARD}` }, legacy: false })
     made.tick()
-    const chainAt = (boundary: boolean): boolean => observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: BOUNDARY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary, state: 'running' })
+    const chainAt = (boundary: boolean): boolean => observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: BOUNDARY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary, state: 'running' }, CHAIN_LOG)
     chainAt(false)
     queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: BOUNDARY_CARD, head: NEW_MAIN })
     const signalled: number[] = []
@@ -1861,20 +1887,38 @@ async function launchContinuesInTheDirtyTree(): Promise<void> {
     const text = dirtyCardText('auto')
     appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:z6`, payload: { card: `#${DIRTY_CARD}`, lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: 'z6', text, textSha: textSha(text) }, legacy: false })
     made.tick()
-    const continuer = new RelaunchingStarter()
-    const starter: CardStarter = { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }
+    const freshTree = scratchDir('z6-launch-fresh-')
+    const trees = [worktree, freshTree]
+    let started = 0
+    const starter: CardStarter = { start: (card) => {
+      const tree = trees[Math.min(started, trees.length - 1)]!
+      started += 1
+      return { kind: 'started', card: { session: `s-${card.cardId}-${started}`, worktree: tree, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }
+    }, stop: () => {} }
+    const handedTrees: { tree: string, work: string | null }[] = []
+    const continuer: SessionContinuer = { continueFrom: (card, from) => {
+      const file = path.join(from.worktree, 'scripts/a.ts')
+      handedTrees.push({ tree: from.worktree, work: existsSync(file) ? readFileSync(file, 'utf8') : null })
+      return { kind: 'started', card: { ...from, session: `s-${card.cardId}-c${handedTrees.length}` } }
+    } }
+    const askedAtLine: string[] = []
     const launchDir = scratchDir('z6-launch-dir-')
-    const handoff = [`current card: #${DIRTY_CARD}`, `queue: #${DIRTY_CARD}`, 'done: half', 'not done: the rest', 'delegation: none', 'next task: finish scripts/a.ts', 'local decisions: none', 'owner waits: none', 'decisions: none', 'intake tokens: none', 'stop reason: the context line', 'continue when: now'].join('\n')
-    writeFileSync(path.join(launchDir, `report-${DIRTY_CARD}.md`), `${handoff}\n`)
-    const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer, clock: made.clock.now, session: 'node-z6', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: () => true, handedOff: handoffWrittenSince(launchDir), reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z6-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const launch = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer, clock: made.clock.now, session: 'node-z6', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, collected: () => null, atContextLine: (card) => {
+      askedAtLine.push(card.worktree)
+      return card.worktree === worktree
+    }, handedOff: () => false, reportOf: reportSince(launchDir), machine: new MachineSessions(scratchDir('z6-launch-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const controller = new AbortController()
     await launch.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
     made.tick()
     launch.stopOverdue()
     const continued = eventsOf(made.db, CARD_CONTINUED)
-    if (continuer.continued !== 1 || continued.length !== 1 || continued[0]!.worktree !== worktree || eventsOf(made.db, CARD_STOPPED).length > 0)
-      throw new Error(`a session that left its tree dirty at the context line was not continued in that tree: ${JSON.stringify(continued)}`)
-    if (readFileSync(path.join(worktree, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
+    if (askedAtLine.length === 0 || askedAtLine.some(tree => tree !== worktree))
+      throw new Error(`the launch node did not ask whether the session in the dirty tree reached the context line: ${JSON.stringify(askedAtLine)}`)
+    if (started !== 1 || handedTrees.length !== 1 || continued.length !== 1 || eventsOf(made.db, CARD_STOPPED).length > 0)
+      throw new Error(`a session that reached the context line with no handoff was not continued from it: ${started} starts, ${handedTrees.length} continuations, ${JSON.stringify(continued)}`)
+    if (handedTrees[0]!.tree !== worktree || continued[0]!.worktree !== worktree || continued[0]!.from !== `s-${DIRTY_CARD}-1`)
+      throw new Error(`the continuation ran in a tree other than the one its session left dirty: ${JSON.stringify({ handed: handedTrees, continued })}`)
+    if (handedTrees[0]!.work !== HALF_DONE || readFileSync(path.join(worktree, 'scripts/a.ts'), 'utf8') !== HALF_DONE)
       throw new Error('the continuation lost the uncommitted work of the card tree')
   }
   finally {
@@ -1915,7 +1959,7 @@ async function restartHandsTheDirtyTreeToLaunch(): Promise<void> {
     appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DIRTY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DIRTY_CARD}` }, legacy: false })
     appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DIRTY_CARD}`, payload: { session: 'card-session-1', worktree: dir, branch: `feat/card-${DIRTY_CARD}`, base: OLD_MAIN }, legacy: false })
     made.tick()
-    observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: DIRTY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary: true, state: 'running' })
+    observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: DIRTY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary: true, state: 'running' }, CHAIN_LOG)
     queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: DIRTY_CARD, head: NEW_MAIN })
     const signalled: number[] = []
     const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z6' })
@@ -2295,6 +2339,21 @@ describe('the laws of a node', () => {
     expect(await lawOutcome('Z9', 'answer', WITNESSES)).toBeNull()
     expect(await lawOutcome('Z9', 'launch', WITNESSES)).toBeNull()
     expect(Object.keys(recordedLawGaps()).filter(key => key.startsWith(`${LAW_GAP_PREFIX}Z9:`))).toEqual([])
+  })
+
+  const AGENT_STOPS_A_DECISION_MEETS = {
+    'an open question with no pull request goes back to work': { code: OPEN_QUESTION, withOpenPullRequest: false, lifted: true },
+    'an open question with an open pull request stays for the answer node': { code: OPEN_QUESTION, withOpenPullRequest: true, lifted: false },
+    'a stop outside the touches is not lifted by a decision': { code: OUTSIDE_TOUCHES, withOpenPullRequest: false, lifted: false },
+  }
+
+  it.each(Object.entries(AGENT_STOPS_A_DECISION_MEETS))('law Z9: a decision on a question.agent stop — %s', (_, { code, withOpenPullRequest, lifted }) => {
+    const { stopped, decided } = statesAroundTheDecision(code, withOpenPullRequest)
+    expect(stopped).toBe('stopped')
+    if (lifted)
+      expect(decided).not.toBe(stopped)
+    else
+      expect(decided).toBe(stopped)
   })
 
   it('a new gap row is a ratchet break', () => {

@@ -56,8 +56,8 @@ const core = (...names: string[]): string[] => within(factory('core'), ...names)
 const supervisor = (...names: string[]): string[] => within(factory('supervisor'), ...names.map(name => `${name}.ts`))
 
 const BUS_CONTRACT = [
-  ...core('db.ts', 'sqlite.ts', 'queue.ts', 'dependency-wait.ts', 'lease.ts', 'node.ts', 'stored.ts', 'bus-readings.ts', 'bus-version.ts', 'reducer.ts', 'every.ts', 'watermark.ts', 'events-query.ts', 'tasks-query.ts', 'entry.ts', 'observations.ts', 'task-must-wait.ts', 'bus-adapter.ts', 'identifiers.ts', 'legacy-history.ts', 'bus-history.ts', 'archive.ts'),
-  ...within(factory('ports'), 'bus-read.ts', 'worktree-home.ts'),
+  ...core('db.ts', 'sqlite.ts', 'queue.ts', 'dependency-wait.ts', 'lease.ts', 'node.ts', 'stored.ts', 'bus-readings.ts', 'bus-version.ts', 'reducer.ts', 'every.ts', 'watermark.ts', 'events-query.ts', 'tasks-query.ts', 'entry.ts', 'observations.ts', 'task-must-wait.ts', 'bus-adapter.ts', 'identifiers.ts', 'legacy-history.ts', 'bus-history.ts', 'archive.ts', 'bus-read/index.ts'),
+  factory('ports/worktree-home.ts'),
 ]
 
 const SESSION_CONTRACT = [
@@ -70,7 +70,7 @@ const SESSION_CONTRACT = [
   factory('cli/slot.ts'),
   'src/commands/liveness.ts',
   ...supervisor('bg', 'expected-time', 'heartbeat', 'liveness-sites', 'readmission', 'scheduler', 'stamp', 'workers'),
-  ...supervisor('bus-heal', 'bus-snapshot', 'dead-ends', 'derive-queues', 'executor-lease', 'gate-run-spool', 'generation-handover', 'liveness-judge', 'package-generation', 'recorded-worker', 'reducer-loop', 'release-waits', 'session-view', 'shard-term', 'signal-sent', 'stalled-sessions', 'wait-lifts'),
+  ...supervisor('bus-heal', 'bus-snapshot', 'dead-ends', 'derive-queues', 'executor-lease', 'gate-run-spool', 'generation-handover', 'liveness-judge', 'package-generation', 'process-groups', 'recorded-worker', 'reducer-loop', 'release-waits', 'session-view', 'shard-term', 'signal-sent', 'stalled-sessions', 'wait-lifts', 'worker-keeper'),
 ]
 
 const INTAKE_COMMAND = 'src/commands/intake'
@@ -86,7 +86,7 @@ const QUALITY_FOLDER = tree('quality')
 
 const QUALITY_CONTRACT = [
   ...(MODULE_OWNS.quality ?? []).filter(glob => glob !== QUALITY_CI && glob !== QUALITY_FOLDER),
-  ...within(factory('quality'), 'lock.ts', 'real-time-waits-excepted.json', 'table-owners.json', 'witness-records.ts'),
+  ...within(factory('quality'), 'lock.ts', 'pid-alive.ts', 'real-time-waits-excepted.json', 'table-owners.json', 'witness-records.ts'),
   ...within(factory('ci'), 'browser-tests-ran.mjs', 'card-automaton.ts', 'card-runs.ts', 'classify.ts', 'fast-path.ts', 'file-weights-reporter.ts', 'gate-mutations.ts', 'gate-runs.ts', 'layers.ts', 'no-match-reporter.ts', 'prepush.ts', 'sandbox-failing.jsonl', 'sandbox-failing.ts', 'sandbox-liveness.ts', 'sandbox-refusals.ts', 'sandbox-trace-child.mjs', 'sandbox-trace.config.ts', 'sandbox-trace.ts', 'select.ts', 'shard.ts', 'test-command.ts', 'test-weights.json', 'test-weights.ts', 'tree-scanners.ts', 'verdict.ts', 'vitest-report.ts', 'weights-law.ts'),
 ]
 
@@ -95,7 +95,7 @@ const PORTS_ADAPTERS = within(factory('ports'), 'git.ts', 'disk.ts', 'prompt-sto
 const PORTS_CONTRACT = [
   ...PORTS_ADAPTERS,
   factory('contract/contours.ts'),
-  ...within(factory('ports'), 'bus-process-flags.ts', 'bus-shapes.ts', 'card-grants.ts', 'ci-reading.ts', 'client/claude/adapter.ts', 'client/index.ts', 'diff.ts', 'gh.ts', 'github-status.ts', 'github.ts', 'identifier-shapes.ts', 'isolation.ts', 'main-merge.ts', 'meter.ts', 'process-table.ts', 'review-planner.ts', 'session-liveness.ts', 'session.ts', 'snapshot.ts', 'tree-publish.ts', 'wide-vitest-guard.ts', 'worktree.ts'),
+  ...within(factory('ports'), 'bus-process-flags.ts', 'bus-shapes.ts', 'card-grants.ts', 'ci-reading.ts', 'client/claude/adapter.ts', 'client/index.ts', 'diff.ts', 'gh.ts', 'github-status.ts', 'github.ts', 'identifier-shapes.ts', 'isolation.ts', 'machine-limit-file.ts', 'main-merge.ts', 'meter.ts', 'process-table.ts', 'review-planner.ts', 'session-liveness.ts', 'session.ts', 'snapshot.ts', 'tree-publish.ts', 'wide-vitest-guard.ts', 'worktree.ts'),
   ...core('bus-contract.ts', 'process-listing.ts'),
   factory('ci/required.ts'),
   'src/client-record.ts',
@@ -103,9 +103,9 @@ const PORTS_CONTRACT = [
   `${INTAKE_COMMAND}/command-word.ts`,
 ]
 
-const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'loop.ts', 'tab.ts', 'takeover-push-release.ts', 'watch.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
+const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'loop.ts', 'requests/limit.ts', 'tab.ts', 'takeover-push-release.ts', 'watch.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
 
-const UI_CONTRACT = within('src/ui', 'console.ts', 'expect-lore.ts', 'lore.ts', 'signal.ts', 'theme.ts')
+const UI_CONTRACT = within('src/ui', 'console.ts', 'limit-lore.ts', 'lore/index.ts', 'signal.ts', 'theme.ts')
 
 export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 
@@ -317,7 +317,8 @@ export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWith
 const WORKER_FILE = /-worker\.ts$/
 const WORKER_ENTRIES = [...Object.values(FACTORY_WORKERS).filter(file => WORKER_FILE.test(file)), ...Object.values(FACTORY_WORKERS).filter(file => !WORKER_FILE.test(file))]
 
-const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('window/handoff-write.ts'), factory('owner/inbox.ts')]
+const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('intake/witness-fields-backfill.ts'), factory('window/handoff-check.ts'), factory('window/card-measure.ts'), factory('window/window-subagents.ts'), factory('window/window-requests.ts'), factory('window/owner-command.ts'), ...within(factory('window'), 'watch.ts', 'turn-watch.ts', 'loop.ts', 'exit.ts', 'window.ts')]
+const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('window/handoff-write.ts'), factory('owner/inbox.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('policy/decisions/add.ts'), factory('owner/answer.ts')] }
 
@@ -389,7 +390,165 @@ export const NODE_MODULES_PARTS: Readonly<Record<string, readonly DrawnPart[]>> 
   'node-witness': workerAbove('nodes/witness', ['witness-worker.ts']),
 }
 
+const productTree = (entry: string): string => `src/${entry}${ANY_DEPTH}`
+
+function productBelowScripts(folder: string): readonly DrawnPart[] {
+  return [
+    { id: 'product', owns: [productTree(folder)], contract: OWNS_ARE_THE_CONTRACT },
+    { id: 'scripts', owns: [tree(folder)], contract: OWNS_ARE_THE_CONTRACT },
+  ]
+}
+
+const LAYOUT_PARTS: readonly DrawnPart[] = [
+  { id: 'paths', owns: core('built-entry.ts', 'generated-files.ts', 'factory-paths.ts', 'factory-paths-tail.ts', 'bus-path.ts', 'handoff-dir.ts', 'known-sites.ts', 'session-marks.ts', 'errors.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'declarations', owns: core('declarations.ts', 'declared-events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const EVENTS_PARTS: readonly DrawnPart[] = [
+  { id: 'stored-event', owns: core('stored-event.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'catalog', owns: core('events.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'entry-line', owns: core('entry-line.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const COMMAND_REGISTRY_PARTS: readonly DrawnPart[] = [
+  { id: 'consumer', owns: core('consumer-commands.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'owner', owns: core('owner-commands.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  atlas: productBelowScripts('atlas'),
+  layout: LAYOUT_PARTS,
+  model: productBelowScripts('model'),
+  events: EVENTS_PARTS,
+}
+
+const DECISIONS_PARTS: readonly DrawnPart[] = [
+  { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'inbox', owns: [...core('inbox.ts'), factory('owner/inbox.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'decisions', owns: [tree('policy/decisions'), factory('policy/live-decision.ts'), factory('cli/decisions-root.ts'), ...core('card-decisions.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const RELEASE_PARTS: readonly DrawnPart[] = [
+  { id: 'notes', owns: [tree('release-notes')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'docs', owns: [tree('docs')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'publish', owns: [tree('release')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const UI_PARTS: readonly DrawnPart[] = [
+  { id: 'style', owns: within('src/ui', 'theme.ts', 'signal.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'words', owns: within('src/ui', 'header-lore.ts', 'limit-lore.ts', 'lore/expect.ts', 'lore/index.ts', 'lore/lore.ts', 'lore/plain.ts', 'lore/shared.ts', 'lore/types.ts'), contract: within('src/ui', 'header-lore.ts', 'limit-lore.ts', 'lore/index.ts') },
+  { id: 'console', owns: within('src/ui', 'console.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const COST_PARTS: readonly DrawnPart[] = [
+  { id: 'readings', owns: within('src/commands/cost', 'daemon.ts', 'runtime.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'command', owns: within('src/commands/cost', 'report.ts', 'index.ts'), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const LEAF_B_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  'decisions': DECISIONS_PARTS,
+  'release': RELEASE_PARTS,
+  'ui': UI_PARTS,
+  'command-registry': COMMAND_REGISTRY_PARTS,
+  'cost': COST_PARTS,
+}
+
+const BOARD_PARTS: readonly DrawnPart[] = [
+  { id: 'command', owns: [productTree('commands/board')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'page', owns: [factory('cli/board-page.ts'), tree('cli/board-page'), factory('cli/board-root.ts'), factory('cli/board-warnings.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PLAN_PARTS: readonly DrawnPart[] = [
+  { id: 'order', owns: [tree('core/order')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'plan', owns: [...within(factory('window'), 'plan-export.ts', 'plan-folds.ts'), factory('core/plan-readings.ts'), factory('cli/card-chain.ts'), 'src/card/slice-depends.ts'], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const BOARD_PLAN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  board: BOARD_PARTS,
+  plan: PLAN_PARTS,
+}
+
+const RULES_PARTS: readonly DrawnPart[] = [
+  { id: 'morse', owns: [tree('policy/morse'), tree('morse')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'shards', owns: [...within(factory('policy'), 'shard.ts', 'shards.ts'), factory('cli/shard-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'policy', owns: [...within(factory('policy'), 'policy.ts', 'repeat-finding.ts', 'round-limit-decision.ts', 'version-branch.ts', 'widening.ts'), tree('policy/shredder'), ...core('push-policy.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PORTS_PARTS: readonly DrawnPart[] = [
+  { id: 'adapters', owns: PORTS_ADAPTERS, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'ports', owns: [...(MODULE_OWNS.ports ?? []), ...carving(...PORTS_ADAPTERS)], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const PR_PARTS: readonly DrawnPart[] = [
+  { id: 'readings', owns: [...core('merge-event.ts', 'pr-folds.ts', 'pr-readings.ts', 'pr-live-verdict.ts', 'cards-nobody-holds.ts', 'pr-status.ts', 'withdrawn-status.ts'), factory('nodes/answer/answer-source.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'actions', owns: [...within(factory('nodes/review'), 'pr-close.ts', 'pr-reopen.ts', 'pr-rerun.ts', 'ci-rerun-runs.ts', 'record-verdict.ts', 'dry-run-record.ts'), factory('nodes/launch/tree-pr.ts')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const QUALITY_PRODUCT = [...within('src/commands/mutate', 'apply.ts', 'journal.ts', 'judge.ts', 'lines.ts', 'record.ts'), 'src/commands/test-runner.ts', 'src/card/covering-tests.ts']
+
+const QUALITY_PARTS: readonly DrawnPart[] = [
+  { id: 'product', owns: QUALITY_PRODUCT, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'checks', owns: (MODULE_OWNS.quality ?? []).filter(glob => !QUALITY_PRODUCT.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const INTAKE_PARTS: readonly DrawnPart[] = [
+  { id: 'command', owns: [`${INTAKE_COMMAND}${ANY_DEPTH}`], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'bus', owns: [tree('intake')], contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const isProduct = (glob: string): boolean => glob.startsWith('src/')
+const PROJECT_OWNS = MODULE_OWNS.project ?? []
+
+const PROJECT_PARTS: readonly DrawnPart[] = [
+  { id: 'product', owns: PROJECT_OWNS.filter(isProduct), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'scripts', owns: PROJECT_OWNS.filter(glob => !isProduct(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const CLI_SHARED = ['src/failure.ts', 'src/known-flags.ts', 'src/ui/prompts.ts']
+
+const CLI_PARTS: readonly DrawnPart[] = [
+  { id: 'shared', owns: CLI_SHARED, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'commands', owns: (MODULE_OWNS.cli ?? []).filter(glob => !CLI_SHARED.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const CARD_SCOPE = within(factory('policy'), 'touch-scope.ts', 'derived-files.ts', 'placement-growth.ts')
+const CARD_GRAMMAR = within('src/card', 'grammar.ts', 'parking.ts', 'task-file.ts', 'risk.ts', 'complexity.ts', 'closed.ts', 'text-sha.ts', 'witness-fields.ts')
+
+const CARD_PARTS: readonly DrawnPart[] = [
+  { id: 'scope', owns: CARD_SCOPE, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'grammar', owns: CARD_GRAMMAR, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'records', owns: (MODULE_OWNS.card ?? []).filter(glob => !CARD_SCOPE.includes(glob) && !CARD_GRAMMAR.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const BUS_PRIMITIVES = core('sqlite.ts', 'bus-version.ts', 'tasks-query.ts', 'task-must-wait.ts', 'executor-holds.ts', 'identifiers.ts', 'stored.ts', 'projection-types.ts', 'entry.ts')
+
+const BUS_PARTS: readonly DrawnPart[] = [
+  { id: 'primitives', owns: BUS_PRIMITIVES, contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'bus', owns: (MODULE_OWNS.bus ?? []).filter(glob => !BUS_PRIMITIVES.includes(glob)), contract: OWNS_ARE_THE_CONTRACT },
+]
+
+const CONTRACT_COMMANDS = within(factory('contract'), 'action-inputs-fetch.ts', 'action-inputs.ts', 'bump.ts', 'declared.ts', 'factory-bump.ts', 'help.ts', 'json-samples.ts', 'overlaps.ts', 'ratchet.ts', 'semantic-diff.ts', 'surface.ts', 'target-closed-symbols.ts', 'target-closed.ts', 'update.ts')
+
+const CONTRACT_GENERATOR_PARTS: readonly DrawnPart[] = [
+  { id: 'factory', owns: [tree('contract/factory'), factory('contract/factory.ts'), factory('nodes/laws.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'module-graph', owns: [tree('contract/module-graph')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'commands', owns: CONTRACT_COMMANDS, contract: OWNS_ARE_THE_CONTRACT },
+]
+
 export const DRAWN_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
+  'bus': BUS_PARTS,
+  'card': CARD_PARTS,
+  ...LEAF_A_PARTS,
+  ...LEAF_B_PARTS,
+  ...BOARD_PLAN_PARTS,
+  'rules': RULES_PARTS,
+  'ports': PORTS_PARTS,
+  'pr': PR_PARTS,
+  'intake': INTAKE_PARTS,
+  'quality': QUALITY_PARTS,
+  'project': PROJECT_PARTS,
+  'cli': CLI_PARTS,
+  'contract-generator': CONTRACT_GENERATOR_PARTS,
   'ladder': LADDER_PARTS,
   'node-launch': NODE_LAUNCH_PARTS,
   'window': WINDOW_PARTS,
@@ -408,8 +567,6 @@ export interface FactoryModule extends ModuleSpec {
 export interface ModulesSection extends Omit<ModuleGraphSpec, 'modules'> {
   modules: Record<string, FactoryModule>
 }
-
-export const FACTORY_CONTRACT = 'contract/factory.json'
 
 const FOLDER_ENTRY = 'index.ts'
 

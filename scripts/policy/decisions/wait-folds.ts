@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { DecisionEventReads } from './index.js'
-import { allowLiveCommand, namesQueueLive } from '../live-decision.js'
+import { allowLiveCommandsEverPrinted, namesQueueLive } from '../live-decision.js'
 import { waitsTheDecisionNames } from './index.js'
 
 export interface DecisionAnswer {
@@ -14,7 +14,7 @@ const QUEUE_NAME = /^[\w-]+$/
 
 function commandsTheDecisionAnswers(text: string): string[] {
   const queue = text.trim().split(/\s+/).at(-1) ?? ''
-  return QUEUE_NAME.test(queue) && namesQueueLive(text, queue) ? [allowLiveCommand(queue)] : []
+  return QUEUE_NAME.test(queue) && namesQueueLive(text, queue) ? allowLiveCommandsEverPrinted(queue) : []
 }
 
 export function answersOfTheDecisions(db: DatabaseSync, eventId: number, reads: Pick<DecisionEventReads, 'waitIdsAmong'>): DecisionAnswer[] {

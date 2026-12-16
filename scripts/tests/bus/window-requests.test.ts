@@ -16,11 +16,12 @@ import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
 import { factoryMode } from '../../core/card-bodies.js'
 import { cardHoldOn } from '../../core/card-hold.js'
-import { appendEvent, openBus, readOnlyBusPortAt } from '../../core/db.js'
+import { appendEvent, closeOwnerWait, openBus, openOwnerWait, readOnlyBusPortAt } from '../../core/db.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
+import { REVIEW_ROUNDS, taskKey } from '../../core/identifiers.js'
 import { OWNER } from '../../core/inbox.js'
 import { failTask, leaseNext } from '../../core/lease.js'
+import { WINDOW_ACTOR } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask, withdrawTask } from '../../core/queue.js'
 import { reduce } from '../../core/reducer.js'
@@ -30,14 +31,14 @@ import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { stampOf } from '../../policy/decisions/decisions.js'
-import { inForceDecisions, recordDecision } from '../../policy/decisions/index.js'
+import { inForceDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardBusOfTheBus, cardTransitions, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
@@ -45,7 +46,7 @@ import { NO_REQUEST_BUS, RequestContext } from '../../window/requests/context.js
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
 import { HOLDS_READ_ONLY, holdsReadBy, productionDeps, STALL_MS } from '../../window/watch.js'
 import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
-import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, REQUEST_RULE, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
+import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
@@ -415,7 +416,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       executor.launch(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'launch', 'worker:launch:worker-1')!)
     bench.tick()
     expect(taskState(bench.db, key).state).toBe('stopped')
-    const { causeHolds } = realRequestTools(bench.db, bench.busPath, repo, { [WORKTREE_HOME_VARIABLE]: home }, busProjections(), DECISION_EVENT_READS)
+    const { causeHolds } = realRequestTools(windowRequestBus(), bench.db, bench.busPath, repo, { [WORKTREE_HOME_VARIABLE]: home }, busProjections(), DECISION_EVENT_READS)
 
     const plain = ask(made, { kind: 'requeue', task_key: key })
     expect(made.requests({ causeHolds }).run()[0]).toMatchObject({ kind: 'done', request: plain, detail: expect.stringContaining(`${CONTINUED_FROM_THE_TREE}: the card tree ${tree} has uncommitted changes`) })
@@ -467,17 +468,15 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     expect(made.requests().run()[0]).toMatchObject({ kind: 'done', request, detail: 'card.planned p-reopened #901' })
   })
 
-  it('a request of an unknown kind is refused and becomes an owner question', () => {
+  it('a request of an unknown kind is refused loudly with its name and opens no owner question', () => {
     const made = room()
     const lines: string[] = []
     expect(runRequest(['merge.now', '--pr', String(PR)], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(0)
     const request = Number(/window\.request (\d+)/.exec(lines[0]!)![1])
 
-    expect(made.requests().run()).toEqual([{ kind: 'owner', request, detail: `the window asked for "merge.now", not one of ${REQUEST_KINDS.join(', ')}; refused, the owner decides` }])
+    expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `unknown request kind "merge.now": the bus runs only ${REQUEST_KINDS.join(', ')}; refused, nothing moved` }])
     expect(answerOf(made, request).type).toBe(REQUEST_REFUSED)
-    const inbox = ownerInbox(made.bench.db)
-    expect(inbox).toHaveLength(1)
-    expect(JSON.parse(inbox[0]!.payload)).toMatchObject({ kind: 'authority', rule: REQUEST_RULE })
+    expect(ownerInbox(made.bench.db)).toEqual([])
     expect(made.cut).toEqual([])
     expect(made.requests().run()).toEqual([])
   })
@@ -552,7 +551,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
   it('the real tools read the count line from the report in the launch directory of the bus', () => {
     const made = room()
     const report = path.join(busDirOf(made.bench.busPath), 'launch', `report-${CARD}.md`)
-    expect(realRequestTools(made.bench.db, made.bench.busPath, process.cwd(), {}, busProjections(), DECISION_EVENT_READS).appendCountLine!(PR, CARD)).toEqual({ done: false, why: `card #${CARD} has no report at ${report}, so no count line to append to PR #${PR}` })
+    expect(realRequestTools(windowRequestBus(), made.bench.db, made.bench.busPath, process.cwd(), {}, busProjections(), DECISION_EVENT_READS).appendCountLine!(PR, CARD)).toEqual({ done: false, why: `card #${CARD} has no report at ${report}, so no count line to append to PR #${PR}` })
   })
 
   it('pnpm bus:request pr.body takes a --pr', () => {
@@ -1096,8 +1095,31 @@ describe('a hold withdraws every queued task of the card', () => {
 })
 
 describe('the window takes the bus contract from the composition root', () => {
-  it('the composition root hands out the bus contract and binds the hold port to the card bus', () => {
-    expect(windowRequestBus()).toEqual({ ...BUS_CONTRACT, holdsOf: cardBusOfTheBus })
+  it('the composition root hands out the bus contract, binds the hold port to the card bus and the card port to the card reads', () => {
+    expect(windowRequestBus()).toMatchObject({ ...BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus })
+  })
+
+  it('the request port carries the limits and the writes of the bus itself, never a copy of them', () => {
+    expect(windowRequestBus()).toMatchObject({ reviewRounds: REVIEW_ROUNDS, failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_ACTOR, queueTask, ownerWaits: { openOwnerWait, closeOwnerWait } })
+  })
+
+  it('a request context composed without the bus port refuses a card read and a task read alike', () => {
+    const made = room()
+    const bare = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, null)
+    expect(() => bare.cards).toThrow(NO_REQUEST_BUS)
+    expect(() => bare.liveTask(CARD)).toThrow(NO_REQUEST_BUS)
+  })
+
+  it('the settled flags name a task the legacy journal merged before its history ends, and no later or live line', () => {
+    const made = room()
+    const merged = (task: string, ts: string, legacy: boolean): void => {
+      appendEvent(made.bench.db, { ts, type: 'merge', actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `journal:${task}`, payload: { event: 'merge', task, ts }, legacy })
+    }
+    merged('731', '2026-10-01T00:00:00.000Z', true)
+    merged('732', '2026-11-01T00:00:00.000Z', true)
+    merged('733', '2026-10-01T00:00:00.000Z', false)
+    const context = new RequestContext(made.bench.db, made.bench.clock.now, {} as RequestTools, 'owner', () => null, made.root, made.bench.gitHub.client, windowRequestBus())
+    expect(context.settledFlags()).toEqual(['--settled', '#731'])
   })
 
   it('an amend on a request runner composed without the contract is refused and says why', () => {

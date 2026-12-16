@@ -1,5 +1,6 @@
 import type { BoardFiles } from '../../cli/board-page.js'
 import type { Board, LeaseOrders, Watched } from '../../window/board.js'
+import type { WindowGauges } from '../../window/window-heartbeat.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,35 +8,36 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busFacts } from '../../../src/commands/board/index.js'
 import { backlogCards } from '../../../src/commands/board/screens.js'
-import { BOARD_DATA_FILE, boardProjection, DISK_FILES, FLOW_META, printBoard, runBoardCli } from '../../cli/board-page.js'
+import { BOARD_DATA_FILE, DISK_FILES, FLOW_META } from '../../cli/board-page.js'
 import { liveCardsOf } from '../../cli/board-page/live-cards.js'
+import { boardProjection, busFacts, printBoard, runBoardCli } from '../../cli/board-root.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { DROPPED_LANE, MERGED_CARD } from '../../core/card-automaton.js'
 import { observeChain } from '../../core/chain.js'
 import { appendEvent, defaultBusPath, openBus } from '../../core/db.js'
 import { byId, lastEventId } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, CUTOVER, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, RESTARTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, CUTOVER, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, RESTARTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { OWNER, RESTART_MISSED } from '../../core/inbox.js'
-import { completeTask, leaseNext, leaseWhileFree } from '../../core/lease.js'
+import { completeTask, leaseNext, leaseWhileFree, RENEW_MS } from '../../core/lease.js'
 import { queueTask } from '../../core/queue.js'
 import { SNAPSHOT } from '../../core/reducer.js'
 import { payloadOf, storedByKey } from '../../core/stored.js'
 import { markReduced } from '../../core/watermark.js'
 import { importJournal } from '../../intake/import.js'
 import { answerLeaseOrder } from '../../nodes/answer/answer-worker.js'
+import { CHAIN_LOG } from '../../nodes/restart/role.js'
 import { busReviewPulse } from '../../nodes/review/review-worker.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { windowShardEnded } from '../../policy/shards.js'
-import { busProjections, cardTransitions, pullRequests } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, cardTransitions, pullRequests, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { busSessionPulse, measureCardSession, recordHeartbeat, recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
 import { BusTick } from '../../supervisor/run.js'
-import { cardGauges, MERGE_PAST_THE_BUS, readBoard, SILENT_PROCESS, windowGauges } from '../../window/board.js'
+import { FRESH_MS, MERGE_PAST_THE_BUS, readBoard, SILENT_PROCESS } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
-import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
+import { cardGauges, recordWindowHeartbeat, WINDOW_GAUGE_FIELDS, windowGauges } from '../../window/window-heartbeat.js'
 import { projectedBoard, projectedScript } from '../cli/projected-board.js'
 import { claudeClient } from '../client/claude-client.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
@@ -73,6 +75,10 @@ afterEach(() => {
   }
 })
 
+function windowGaugesOn(db: DatabaseSync): WindowGauges | null {
+  return windowGauges(boardReadsOfTheBus(db).slices.slice(WINDOW_HEARTBEAT, WINDOW_GAUGE_FIELDS, 'last')[0])
+}
+
 function reviewWorker(pid: number | null): Watched {
   return { name: 'review', actor: 'worker:review:', queue: 'review', pid, wanted: true }
 }
@@ -88,7 +94,7 @@ function boardBench(): BoardBench {
   bench.tick = () => {
     const before = bench.boards.length
     busTick.run()
-    bench.boards.push(readBoard({ db, now: clock.now(), watched: bench.watched, leaseOrders: bench.leaseOrders, projections: busProjections(), pulls: pullRequests(db) }))
+    bench.boards.push(readBoard({ bus: boardReadsOfTheBus(db), now: clock.now(), watched: bench.watched, leaseOrders: bench.leaseOrders, projections: busProjections(), pulls: pullRequests(db) }))
     detectReview({ db, gitHub, clock })
     clock.advance(TICK_MS)
     expect(bench.boards.length).toBe(before + 1)
@@ -168,7 +174,7 @@ describe('the factory board', () => {
     const bench = boardBench()
     conflictingSources()
     seedProjections(bench)
-    const board = readBoard({ db: bench.db, now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
+    const board = readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
     const shown = (cards: Board['ready']): string[] => cards.map(card => `${card.card} ${card.lane} ${card.wait.kind} ${card.wait.lifter} ${card.reason}`)
     expect(shown(board.ready)).toEqual([expect.stringMatching(/^861 lane-1 launch bus launch startable, the bus lifts it by /), expect.stringMatching(/^860 lane-1 launch bus /)])
     expect(shown(board.waiting)).toEqual([expect.stringMatching(/^862 lane-2 depends bus depends #860 not merged, the bus lifts it by /)])
@@ -187,7 +193,7 @@ describe('the factory board', () => {
     expect(printed.join('')).not.toContain('#999')
 
     bench.db.prepare('UPDATE cards SET state = ? WHERE card_id = ?').run('merged', 860)
-    expect(readBoard({ db: bench.db, now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).waiting).toEqual([])
+    expect(readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).waiting).toEqual([])
   })
 
   function liveBusCopy(): string {
@@ -309,7 +315,7 @@ describe('the factory board', () => {
     ]
     const bench = boardBench()
     cases.forEach((each, index) => bodyRow(bench, 900 + index, each.columns))
-    const board = readBoard({ db: bench.db, now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
+    const board = readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
     const found = (queue: 'ready' | 'waiting' | 'blocked'): string[] => board[queue].map(card => cases[Number(card.card) - 900]!.name)
     expect(found('ready')).toEqual(cases.filter(each => each.queue === 'ready').map(each => each.name))
     expect(found('blocked')).toEqual(['stopped without a stop event'])
@@ -323,7 +329,7 @@ describe('the factory board', () => {
     bodyRow(bench, 911, { lane: 'lane-1' })
     bodyRow(bench, 912, { lane: 'lane-2', priority: 'p0' })
     bodyRow(bench, 913, { lane: 'lane-1' })
-    expect(readBoard({ db: bench.db, now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).ready.map(card => card.card)).toEqual(['912', '910', '911', '913'])
+    expect(readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).ready.map(card => card.card)).toEqual(['912', '910', '911', '913'])
   })
 
   it('the answer queue lists its leased task with holder, lease_gen and since, and its waiting tasks #849, #837, #847 in grant order', () => {
@@ -381,7 +387,7 @@ describe('the factory board', () => {
     expect(before.ready.map(card => card.card)).toEqual(['850'])
     expect(before.execution).toEqual([])
     const takenAt = bench.ts()
-    observeChain(bench.db, takenAt, 'worker:shift:s1', { dir: '/trees/mc-850', parking: '/parking/lane-1', cardId: 850, sha: sha('c'), pid: 99, leader: null, boundary: false, state: 'running' })
+    observeChain(bench.db, takenAt, 'worker:shift:s1', { dir: '/trees/mc-850', parking: '/parking/lane-1', cardId: 850, sha: sha('c'), pid: 99, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
     const after = [bench.tick(), bench.tick()]
     expect(after.some(board => board.ready.length === 0 && board.execution[0]?.card === 850)).toBe(true)
     expect(after[1]!.execution.find(row => row.card === 850)).toMatchObject({ pr: null, stage: 'writing', since: takenAt })
@@ -419,7 +425,7 @@ describe('the factory board', () => {
 
   it('the board shows the active shard, its scope and the time left', () => {
     const bench = boardBench()
-    const read = (at: string): Board => readBoard({ db: bench.db, now: new Date(at), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
+    const read = (at: string): Board => readBoard({ bus: boardReadsOfTheBus(bench.db), now: new Date(at), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
     expect(read('2026-10-18T09:00:00.000Z').shard).toBeNull()
     appendEvent(bench.db, { ts: '2026-10-18T09:00:00.000Z', type: SHARD_ISSUED, actor: 'owner', cardId: null, pr: null, head: null, dedupeKey: `${SHARD_ISSUED}:w1`, payload: { id: 'w1', by: 'Eli', run: null, window: true, scope: 'merge+decisions', until: '2026-10-18T15:00:00.000Z' }, legacy: false })
     const board = read('2026-10-18T10:30:00.000Z')
@@ -450,24 +456,28 @@ describe('the factory board', () => {
     bench.clock.advance(1000)
     recordHeartbeat(bench.db, bench.ts(), { card: 870, pr: null, head: null, step: 'implement', session: 's-870', lease: null }, () => ({ context: 120_000, spent: 1_000_000 }))
     recordHeartbeat(bench.db, bench.ts(), { card: 871, pr: null, head: null, step: 'implement', session: 's-871', lease: null }, () => ({ spent: 50 }))
-    expect(cardGauges(bench.db)).toEqual([
+    expect(cardGauges(boardReadsOfTheBus(bench.db))).toEqual([
       { card: 870, ts: bench.ts(), context: 120_000, spent: 1_000_000, model: null, unread: ['model'] },
       { card: 871, ts: bench.ts(), context: null, spent: 50, model: null, unread: ['model'] },
     ])
-    expect(bench.tick().gauges).toEqual(cardGauges(bench.db))
+    expect(bench.tick().gauges).toEqual(cardGauges(boardReadsOfTheBus(bench.db)))
+  })
+
+  it('a sign stays fresh on the board exactly as long as a lease renewal takes', () => {
+    expect(FRESH_MS).toBe(RENEW_MS)
   })
 
   it('the projection beside pulse gives the gauges of the latest window heartbeat, and none when it carries no fields', () => {
     const bench = boardBench()
-    expect(windowGauges(bench.db)).toBeNull()
-    recordWindowHeartbeat(bench.db, bench.ts(), 'w-1', { context: 50_000, spent: 70_000 })
+    expect(windowGaugesOn(bench.db)).toBeNull()
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bench.db, bench.ts(), 'w-1', { context: 50_000, spent: 70_000 })
     bench.clock.advance(1000)
-    recordWindowHeartbeat(bench.db, bench.ts(), 'w-2', { spent: 90_000 })
-    expect(windowGauges(bench.db)).toEqual({ session: 'w-2', ts: bench.ts(), context: null, spent: 90_000, model: null })
-    expect(bench.tick().windowGauges).toEqual(windowGauges(bench.db))
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bench.db, bench.ts(), 'w-2', { spent: 90_000 })
+    expect(windowGaugesOn(bench.db)).toEqual({ session: 'w-2', ts: bench.ts(), context: null, spent: 90_000, model: null })
+    expect(bench.tick().windowGauges).toEqual(windowGaugesOn(bench.db))
     bench.clock.advance(1000)
-    recordWindowHeartbeat(bench.db, bench.ts(), 'w-1')
-    expect(windowGauges(bench.db)).toBeNull()
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, bench.db, bench.ts(), 'w-1')
+    expect(windowGaugesOn(bench.db)).toBeNull()
   })
 
   it('review and answer tiles show the context and spent bars', () => {
@@ -493,8 +503,8 @@ describe('the factory board', () => {
     recordHeartbeat(bench.db, bench.ts(), { card: 872, pr: null, head: null, step: 'implement', session: 's-872', lease: null }, measureCardSession(claudeClient))
     recordHeartbeat(bench.db, bench.ts(), { card: 873, pr: null, head: null, step: 'implement', session: 's-873', lease: null }, () => ({}))
     const unread = { ts: bench.ts(), context: null, spent: null, model: null, unread: ['model', 'spent'] }
-    expect(cardGauges(bench.db)).toEqual([{ card: 872, ...unread }, { card: 873, ...unread }])
-    expect(bench.tick().gauges).toEqual(cardGauges(bench.db))
+    expect(cardGauges(boardReadsOfTheBus(bench.db))).toEqual([{ card: 872, ...unread }, { card: 873, ...unread }])
+    expect(bench.tick().gauges).toEqual(cardGauges(boardReadsOfTheBus(bench.db)))
   })
 
   it('the board shows no progress for N minutes at step X from the last heartbeat', () => {
@@ -529,7 +539,7 @@ describe('the factory board', () => {
   it('silence counts only for the card in work, and a card blocked waiting on #N raises no alarm', () => {
     const working = boardBench()
     appendEvent(working.db, { ts: working.ts(), type: CARD_STARTED, actor: 'policy', cardId: 850, pr: null, head: null, dedupeKey: `${CARD_STARTED}:850`, payload: {}, legacy: false })
-    observeChain(working.db, working.ts(), 'worker:chain:1', { dir: '/trees/lane-1', parking: '/parking/lane-1', cardId: 850, sha: sha('c'), pid: 99, leader: null, boundary: false, state: 'running' })
+    observeChain(working.db, working.ts(), 'worker:chain:1', { dir: '/trees/lane-1', parking: '/parking/lane-1', cardId: 850, sha: sha('c'), pid: 99, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
     const busyElsewhere = (minute: number): void => {
       appendEvent(working.db, { ts: working.ts(), type: CARD_ADMITTED, actor: 'policy', cardId: 900 + minute, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${900 + minute}`, payload: {}, legacy: false })
     }
@@ -542,7 +552,7 @@ describe('the factory board', () => {
 
     const blocked = boardBench()
     admitCard(blocked, 852, 'lane-2', [849])
-    observeChain(blocked.db, blocked.ts(), 'worker:chain:2', { dir: '/trees/lane-2', parking: '/parking/lane-2', cardId: 852, sha: sha('d'), pid: 98, leader: null, boundary: true, state: 'waiting', waitingOn: [849] })
+    observeChain(blocked.db, blocked.ts(), 'worker:chain:2', { dir: '/trees/lane-2', parking: '/parking/lane-2', cardId: 852, sha: sha('d'), pid: 98, leader: null, boundary: true, state: 'waiting', waitingOn: [849] }, CHAIN_LOG)
     for (let minute = 0; minute < 40; minute++)
       blocked.tick()
     const quiet = blocked.tick()
@@ -635,7 +645,7 @@ describe('the factory board', () => {
     for (const card of [916, 917]) {
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { lane: 'lane-1', depends: [] }, legacy: false })
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_STARTED, actor: 'worker:launch:s1', cardId: card, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${card}`, payload: {}, legacy: false })
-      observeChain(bench.db, bench.ts(), 'worker:chain:1', { dir: `/trees/${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('e'), pid: card, leader: null, boundary: false, state: 'running' })
+      observeChain(bench.db, bench.ts(), 'worker:chain:1', { dir: `/trees/${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('e'), pid: card, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
     }
     expect(bench.tick().execution.map(row => row.card)).toEqual([916, 917])
     appendEvent(bench.db, { ts: bench.ts(), type: CARD_MOVED, actor: 'worker:intake:by-hand', cardId: 916, pr: null, head: null, dedupeKey: `${CARD_MOVED}:916`, payload: { lane: DROPPED_LANE }, legacy: false })
@@ -648,7 +658,7 @@ describe('the factory board', () => {
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_ADMITTED, actor: 'policy', cardId: 916, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:916`, payload: { lane: 'lane-1', depends: [] }, legacy: false })
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_STARTED, actor: 'worker:launch:s1', cardId: 916, pr: null, head: null, dedupeKey: `${CARD_STARTED}:916`, payload: {}, legacy: false })
       if (withChain)
-        observeChain(bench.db, bench.ts(), 'worker:chain:1', { dir: '/trees/916', parking: '/parking/lane-1', cardId: 916, sha: sha('e'), pid: 916, leader: null, boundary: false, state: 'running' })
+        observeChain(bench.db, bench.ts(), 'worker:chain:1', { dir: '/trees/916', parking: '/parking/lane-1', cardId: 916, sha: sha('e'), pid: 916, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
       appendEvent(bench.db, { ts: bench.ts(), type: CARD_MOVED, actor: 'worker:intake:by-hand', cardId: 916, pr: null, head: null, dedupeKey: `${CARD_MOVED}:916`, payload: { lane: DROPPED_LANE }, legacy: false })
       for (let minute = 0; minute < 31; minute++)
         bench.tick()
@@ -658,7 +668,7 @@ describe('the factory board', () => {
 
   it('the header goal comes from the cards of the open release, never from a decision or a Path line', () => {
     const bench = boardBench()
-    const read = (): Board => readBoard({ db: bench.db, now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
+    const read = (): Board => readBoard({ bus: boardReadsOfTheBus(bench.db), now: bench.clock.now(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) })
     bodyRow(bench, 920, { lane: 'lane-1', state: MERGED_CARD, text: 'do it\n\nPath (D-76): cheap — 0.44, slice S\n' })
     bodyRow(bench, 921, { lane: 'lane-1', state: 'queued' })
     bodyRow(bench, 922, { lane: 'lane-1', state: 'queued' })
@@ -677,7 +687,7 @@ describe('the factory board', () => {
     const written: string[] = []
     expect(printBoard(bench.db.location()!, bench.clock.now(), text => written.push(text), undefined, 'html')).toBe(0)
     const page = written.join('')
-    expect(page).toContain('<div class="goal" id="slot-goal"><div class="goal-top"><span class="goal-k">release</span><span class="goal-name">Plan 0.45: merged 1 of 2 · in work 0 · review 0 · queue 1 · remainder 1 · gate VEDETIRUN: open · +1 in 24 h · backlog: 0</span></div>')
+    expect(page).toMatch(/<div class="goal" id="slot-goal"><div class="goal-top"><span class="goal-k">release<\/span><span class="goal-name">Plan 0\.45: merged 1 of 2 · in work 0 · review 0 · queue 1 · remainder 1 · gate VEDETIRUN: open · ratchet: [^<]+ · \+1 in 24 h · backlog: 0<\/span><\/div>/)
     expect(page).toContain('<div class="bar" role="img" aria-label="Release cards by stage"><i class="sw" data-stage="delivered" style="--_n: 1" title="delivered: 1"></i><i class="sw" data-stage="queued" style="--_n: 1" title="queued: 1"></i></div><div class="goal-dropped">dropped 1: #932</div>')
     expect(page).toContain(`<h2 id="h-flow">Flow</h2><span class="meta">${FLOW_META}</span></div>`)
     planEvent(bench, PLAN_CLOSED, { plan: 'p-045' })
@@ -741,7 +751,7 @@ function openPr(db: DatabaseSync, row: OpenPr): void {
 }
 
 function boardOf(db: DatabaseSync): Board {
-  return readBoard({ db, now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
+  return readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
 }
 
 function executionOf(db: DatabaseSync, card: number): Board['execution'][number] | undefined {
@@ -809,14 +819,14 @@ describe('the window board reads each surviving mutation of card #2139 as a beha
   it('a waiting chain whose waitingOn changed reads the last waiting observation', () => {
     const db = freshBus()
     for (const [minute, waitingOn] of [[1, [849]], [2, [850]]] as const)
-      observeChain(db, minuteTs(minute), 'worker:chain:1', { dir: '/trees/852', parking: '/parking/lane-1', cardId: 852, sha: sha('c'), pid: 98, leader: null, boundary: true, state: 'waiting', waitingOn: [...waitingOn] })
+      observeChain(db, minuteTs(minute), 'worker:chain:1', { dir: '/trees/852', parking: '/parking/lane-1', cardId: 852, sha: sha('c'), pid: 98, leader: null, boundary: true, state: 'waiting', waitingOn: [...waitingOn] }, CHAIN_LOG)
     expect(executionOf(db, 852)?.stage).toBe('waiting on #850')
   })
 
   it('a chain observed twice writes since its first observation', () => {
     const db = freshBus()
     for (const minute of [1, 3])
-      observeChain(db, minuteTs(minute), 'worker:chain:1', { dir: '/trees/853', parking: '/parking/lane-1', cardId: 853, sha: sha('c'), pid: 97, leader: null, boundary: false, state: 'running' })
+      observeChain(db, minuteTs(minute), 'worker:chain:1', { dir: '/trees/853', parking: '/parking/lane-1', cardId: 853, sha: sha('c'), pid: 97, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
     expect(executionOf(db, 853)).toMatchObject({ stage: 'writing', since: minuteTs(1) })
   })
 

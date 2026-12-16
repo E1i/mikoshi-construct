@@ -89,8 +89,8 @@ function world(journalLines: object[]): { root: string, repo: string, deps: Task
     now: () => NOW,
     session: undefined,
   }
-  admitCards(deps.bus, [CARD])
-  journalInBus(deps.bus, journalLines.map(line => JSON.stringify(line)))
+  admitCards(deps.bus, [CARD], BUS_CONTRACT)
+  journalInBus(deps.bus, journalLines.map(line => JSON.stringify(line)), BUS_CONTRACT)
   return { root, repo, deps }
 }
 

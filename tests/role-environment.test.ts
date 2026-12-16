@@ -11,19 +11,20 @@ import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
 import { OWNER_CHANNEL_HOME } from '../scripts/owner/channel.js'
 import { windowCommand } from '../scripts/ports/client/claude/adapter.js'
 import { shiftSettings } from '../scripts/ports/shift-settings.js'
+import { CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, WINDOW_COMMANDS } from '../src/client-record.js'
 import { allowRule, cardTreeGitWrites, shippedDaemonCommands } from '../src/commands/attach/daemon-commands.js'
-import { excludedBrowserLabInTheConstruct, settledProjectSettings } from '../src/commands/attach/index.js'
+import { excludedBrowserLabInTheConstruct, roleEnvironment, settledProjectSettings } from '../src/commands/attach/index.js'
 import { browserLabExcludedCommand, browserLabInstalledScript, GITHUB_API_DOMAIN, OWNER_CHANNEL_ENTRY, PROCESS_TABLE_COMMAND, RECORDED_BY_AN_EARLIER_ATTACH, ROLE_DOMAINS, SETTINGS_FILE, wroteLocally } from '../src/commands/attach/settings.js'
-import { LIVENESS_BUS } from '../src/commands/board/index.js'
 import { browserLabStep, cardFirstSteps, factoryChecklist, LAB_ROLES, readStep, roleSituations, windowFirstSteps } from '../src/commands/doctor/factory.js'
 import { FileReadings } from '../src/commands/doctor/readings.js'
 import { printFactoryChecklist } from '../src/commands/doctor/report.js'
 import { runInit } from '../src/commands/init.js'
 import { applySync, runSync } from '../src/commands/sync/index.js'
 import { readManifest } from '../src/manifest.js'
+import { LIVENESS_BUS } from '../src/program.js'
 import { ownedSha } from '../src/sync/ownership.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 
@@ -227,7 +228,7 @@ describe('browser-lab is called only at its installed path, and starts where a r
     applySync(made.dir, VERSION, made.home)
 
     expect(readFileSync(path.join(made.dir, SETTINGS_FILE), 'utf8')).toBe(`{\n  "sandbox": {\n    "excludedCommands": [\n      "${entry}",\n      "${PROCESS_TABLE_COMMAND}"\n    ]\n  },\n  "model": "opus",\n  "permissions": {\n    "allow": [\n      "${allowRule(entry)}"\n    ]\n  }\n}\n`)
-    expect(json(made.dir, PROJECT_SETTINGS).sandbox.excludedCommands).toBeUndefined()
+    expect(json(made.dir, PROJECT_SETTINGS).sandbox.excludedCommands).toEqual([...SANDBOX_EXCLUDED_COMMANDS, ...WINDOW_COMMANDS])
   })
 
   it('a rewrite that only drops the dead entry is reported as written', async () => {
@@ -312,7 +313,7 @@ describe('browser-lab is called only at its installed path, and starts where a r
     installTheLab(made.home)
     const card = cardTreeOf(made)
     const settings = shiftSettings(card.tree, { prepush: [], handoffWrite: null, codeMatrix: null }, [], made.home)
-    expect(settings.sandbox.excludedCommands).toEqual([browserLabExcludedCommand(made.home), PROCESS_TABLE_COMMAND])
+    expect(settings.sandbox.excludedCommands).toEqual([browserLabExcludedCommand(made.home), ...SANDBOX_EXCLUDED_COMMANDS, PROCESS_TABLE_COMMAND])
     for (const entry of settings.sandbox.excludedCommands ?? []) {
       expect(entry).not.toBe(RECORDED_BY_AN_EARLIER_ATTACH)
       expect(entry.startsWith('node scripts/')).toBe(false)
@@ -423,12 +424,25 @@ describe('the role environment is a planned write of sync and init, never a side
     expect(settledProjectSettings(made.dir, readFileSync(path.join(made.dir, PROJECT_SETTINGS), 'utf8'))).not.toBeNull()
   })
 
+  it('carries the window command rows and the wrapper deny only in a tree that carries the read-only wrapper', () => {
+    const attached = scratch('role-environment-attached-')
+    const bare = roleEnvironment(attached).sandbox
+    expect(bare.excludedCommands).toEqual([...SANDBOX_EXCLUDED_COMMANDS])
+    expect(bare.filesystem.denyWrite).not.toContain(`./${CODEX_READ_ONLY_WRAPPER}`)
+
+    mkdirSync(path.dirname(path.join(attached, CODEX_READ_ONLY_WRAPPER)), { recursive: true })
+    writeFileSync(path.join(attached, CODEX_READ_ONLY_WRAPPER), '')
+    const carried = roleEnvironment(attached).sandbox
+    expect(carried.excludedCommands).toEqual([...SANDBOX_EXCLUDED_COMMANDS, ...WINDOW_COMMANDS])
+    expect(carried.filesystem.denyWrite[0]).toBe(`./${CODEX_READ_ONLY_WRAPPER}`)
+  })
+
   it('never rewrites the project settings of the owner checkout', async () => {
     const made = await consumer()
     const text = readFileSync(path.join(made.dir, PROJECT_SETTINGS), 'utf8')
     withoutTheEnvironment(made.dir)
     const bare = readFileSync(path.join(made.dir, PROJECT_SETTINGS), 'utf8')
-    expect(settledProjectSettings(made.dir, bare)).toBe(text)
+    expect(JSON.parse(settledProjectSettings(made.dir, bare)!)).toEqual(JSON.parse(text))
     mkdirSync(path.dirname(path.join(made.dir, OWNER_AGENT_FILE)), { recursive: true })
     writeFileSync(path.join(made.dir, OWNER_AGENT_FILE), '')
     expect(settledProjectSettings(made.dir, bare)).toBeNull()

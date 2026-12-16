@@ -5,11 +5,11 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_STARTED, SESSION_HEARTBEAT } from '../../scripts/core/events.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
-import { BOARD_BUS } from '../../src/commands/board/index.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { queuedLine } from '../../src/commands/board/sessions.js'
 import { readTranscript, sessionTimeLine } from '../../src/commands/liveness.js'
-import { PLAIN_LORE } from '../../src/ui/lore.js'
+import { BOARD_BUS } from '../../src/program.js'
+import { PLAIN_LORE } from '../../src/ui/lore/index.js'
 import { writeBus } from './bus-fixture.js'
 
 const NOW = new Date('2026-11-15T11:00:00.000Z')

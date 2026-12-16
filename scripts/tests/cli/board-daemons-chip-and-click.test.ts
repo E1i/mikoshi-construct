@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
-import { LORE } from '../../../src/ui/lore.js'
+import { LORE } from '../../../src/ui/lore/index.js'
 import { daemonOf } from '../../cli/board-page/daemon-catalog.js'
 import { daemonsCell } from '../../cli/board-page/miko-panel.js'
 

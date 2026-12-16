@@ -15,14 +15,15 @@ import process from 'node:process'
 import { parseParkingFile, PRIORITIES, WINDOW_WHO } from '../../../src/card/parking.js'
 import { isBackfill } from '../../core/backfill-source.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ANY, BusRead } from '../../core/bus-read/index.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { AMEND_SOURCE, CARD_MOVES, dependencyReadings as coreDependencyReadings, DEFERRED_CARD, generationQueuedBy, isQueued, QUEUED_CARD, settledOf, unsatisfiedDependencies } from '../../core/card-automaton.js'
 import { bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, outsideTouchesReason, pathsStillOutsideOn, SESSION_STOP_CODES } from '../../core/card-hold.js'
 import { cardReadsOf } from '../../core/card-reads.js'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
+import { appendEvent } from '../../core/db.js'
 import { BY_CARD, EITHER_JOURNAL, events, lastPer } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, CARD_WAITING, COMMAND_EXECUTED, DECISION_RECORDED, GHOST_ROW, LANE_HELD, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, SESSION_HEARTBEAT, TASK_REQUEUED } from '../../core/events.js'
 import { prOf } from '../../core/identifiers.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { busNameOfDb, machineHoldLine, machineSessions } from '../../core/machine-sessions.js'
@@ -31,14 +32,13 @@ import { objectOrEmpty } from '../../core/stored.js'
 import { ofQueue } from '../../core/tasks-query.js'
 import { decisionRecordedAfter, inForceDecisions } from '../../policy/decisions/index.js'
 import { namesQueueLive } from '../../policy/live-decision.js'
-import { cardDecisionCommand } from '../../policy/shards.js'
-import { ANY, BusRead } from '../../ports/bus-read.js'
 import { thermalFree, UNREAD_THERMAL } from '../../ports/host-thermal.js'
 import { isAlive } from '../../quality/lock.js'
 import { beatsLive } from '../../supervisor/liveness-sites.js'
 import { holderOf, HoldRule, observedDiff, pullRequestHold, unclearField } from './holders.js'
 import { chainLaneNumber, currentLane, heldByStall, ownerMergeHolders, releaseRankOf, repositoryLanes, stalledCards, startOrder, withoutDerived } from './lane-assign.js'
 import { overlapHold, overlapPath, OverlapVerdict } from './overlap.js'
+import { releaseScopeOf } from './release-scope.js'
 import { sharedAppendFiles } from './shared-files.js'
 import { StartPick } from './start-pick.js'
 
@@ -373,15 +373,13 @@ export function droppedDependencyWaitText(cardId: number, dropped: number): stri
   return `card #${cardId} depends on #${dropped}, which is dropped, so #${cardId} can never launch and every lane chain leaves it: amend its depends to the card that replaces #${dropped}, or drop #${cardId}`
 }
 
+export const DEPENDENCY_DROPPED = 'dependency_dropped'
+
 export function waitOnDroppedDependencies(db: DatabaseSync, queued: readonly CardLife[], stamp: LaunchCatch['stamp']): void {
   const dropped = droppedCards(db)
   for (const life of queued) {
-    const asked = new Set(new BusRead(db).where({ card: life.cardId }).slice(OWNER_WAIT_OPENED, ['text']).map(opened => opened.fields.text))
-    for (const parent of life.depends.filter(each => dropped.has(each))) {
-      const text = droppedDependencyWaitText(life.cardId, parent)
-      if (!asked.has(text))
-        openOwnerWait(db, stamp.ts, stamp.actor, { need: 'decision', text, command: cardDecisionCommand(life.cardId), card: life.cardId, lift: { on: ['amend', 'decision'] } })
-    }
+    for (const parent of life.depends.filter(each => dropped.has(each)))
+      appendEvent(db, { ts: stamp.ts, type: BOARD_ALARM, actor: stamp.actor, cardId: life.cardId, pr: null, head: null, dedupeKey: `${BOARD_ALARM}:${DEPENDENCY_DROPPED}:${life.cardId}:${parent}`, payload: { reason: DEPENDENCY_DROPPED, detail: droppedDependencyWaitText(life.cardId, parent) }, legacy: false })
   }
 }
 
@@ -587,8 +585,7 @@ function queuedView(db: DatabaseSync, treeLive: TreeReader, nowMs: number, share
   const beating = cardsBeatingLive(db, nowMs)
   const noLongerCandidates = cardSet(db, NO_LONGER_CANDIDATES)
   const falls = fallCounts(db)
-  const queued = [...lives.values()]
-    .filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(holdsOfTheLaunch(db), life.cardId) === null)
+  const queued = [...lives.values()].filter(releaseScopeOf(db, lives)).filter(life => !noLongerCandidates.has(life.cardId) && (withWindowCards || !life.windowsToWork) && (falls.get(life.cardId) ?? 0) < FALLS_BEFORE_CUT && isQueued(life, settled) && !heldOutside(life, openPrs, trees, beating) && cardHoldOn(holdsOfTheLaunch(db), life.cardId) === null)
   return { queued, unsatisfied: unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(db)), holds: holdsOf(db, lives, merged, openPrs, beating, shared), prNumbers: openPrNumbers(db) }
 }
 
@@ -726,6 +723,7 @@ function logSkips(db: DatabaseSync, onSkip: LaunchCatch['skipped'], verdict: Ove
 
 export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = existsSync, now: () => number = Date.now, onOverlap: OverlapCatch | LaunchCatch = () => {}, shared: readonly string[] = sharedAppendFiles(), lanes: () => number = repositoryLanes(process.cwd()), machine: MachineReader = machineSessions(isAlive), thermal: LaunchHost['thermal'] = UNREAD_THERMAL): LaunchCandidate[] {
   const lives = withAssignedLanes(db, cardLives(db))
+  const inScope = releaseScopeOf(db, lives)
   const laneLimit = lanes()
   let free = thermalFree(machine.free(), thermal.level())
   const merged = cardSet(db, MERGED_CARDS)
@@ -759,7 +757,7 @@ export function launchCandidates(db: DatabaseSync, treeLive: TreeReader = exists
         onOverlap(life.cardId, life.generation)
       continue
     }
-    if (!isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
+    if (!inScope(life) || !isQueued(life, settled) || unsatisfied(life.depends).length > 0 || heldOutside(life, openPrs, trees, beating))
       continue
     const held = (START_PICK.startsFirst(life.priority) ? null : laneHold(life, laneLimit, busy, heldByStalls, shared)) ?? stoppedOutsideTouches(db, life.cardId)
     if (held !== null) {

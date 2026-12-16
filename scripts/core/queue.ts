@@ -166,7 +166,7 @@ export function mergeCandidateRows(db: DatabaseSync, prs: readonly CandidatePr[]
 }
 
 export function mergeCandidateRowsWithoutPass(db: DatabaseSync, prs: readonly CandidatePr[], mergedCards: readonly number[]): Candidate[] {
-  return mergeCandidatesWhere(db, prs, mergedCards, verdict => verdict !== 'pass', ['clean', 'blocked'])
+  return mergeCandidatesWhere(db, prs, mergedCards, verdict => verdict !== 'pass', ['clean', 'blocked', 'behind'])
 }
 
 const LATEST = 'id DESC LIMIT 1'
@@ -278,30 +278,7 @@ export function latestTurnOf(card: string): string {
   return `(SELECT id FROM events AS turn WHERE turn.card_id = ${card} AND turn.legacy = 0 AND (${CARD_TURNS}) ORDER BY turn.id DESC LIMIT 1)`
 }
 
-export const ASKS_TO_WIDEN_THE_TOUCHES = `EXISTS (
-  SELECT 1 FROM json_each(stop.payload, '$.widen') AS widen WHERE widen.type = 'text' AND widen.value != ''
-)`
-
-const THE_TURN_BEFORE_THE_STOP = `(
-  SELECT id FROM events AS turn WHERE turn.card_id = stop.card_id AND turn.legacy = 0 AND (${CARD_TURNS}) AND turn.id < stop.id
-  ORDER BY turn.id DESC LIMIT 1
-)`
-
-const ASKED_THE_SAME_QUESTION_JUST_BEFORE = `EXISTS (
-  SELECT 1 FROM events AS before WHERE before.id = ${THE_TURN_BEFORE_THE_STOP} AND before.type = '${CARD_STOPPED}'
-    AND json_extract(before.payload, '$.reason') = '${QUESTION_AGENT}'
-    AND json_extract(before.payload, '$.detail') IS json_extract(stop.payload, '$.detail')
-)`
-
-export const ADMITTED_AFTER_THE_STOP = `EXISTS (
-  SELECT 1 FROM events AS admitted WHERE admitted.type = '${CARD_ADMITTED}' AND admitted.legacy = 0 AND admitted.card_id = stop.card_id AND admitted.id > stop.id
-)`
-
-export const THE_WINDOW_AMENDS_THE_CARD_FIRST = `((${ASKS_TO_WIDEN_THE_TOUCHES} OR ${ASKED_THE_SAME_QUESTION_JUST_BEFORE}) AND NOT ${ADMITTED_AFTER_THE_STOP})`
-
 export const LAUNCH_STOP_WITH_NO_PULL_REQUEST = `${CARD_STOPPED}:no-pull-request:`
-
-export const A_LAUNCH_STOP_WITH_NO_PULL_REQUEST = `(stop.pr IS NULL AND substr(stop.dedupe_key, 1, ${LAUNCH_STOP_WITH_NO_PULL_REQUEST.length}) = '${LAUNCH_STOP_WITH_NO_PULL_REQUEST}')`
 
 export const DOWNGRADE_WAIT_OPEN = 'downgrade_wait_open'
 

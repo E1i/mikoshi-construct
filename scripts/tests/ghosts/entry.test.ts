@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ENTRY_RESULT, entryLine, entryOf } from '../../core/entry.js'
+import { ENTRY_RESULT, entryLine, entryOf, startedEntryOf } from '../../core/entry-line.js'
 
 const SIGNAL = { CONTRACT: 'c', EXPECT: 'e', ACTION: 'a', RESULT: ENTRY_RESULT }
 
@@ -21,5 +21,18 @@ describe('the entry line', () => {
 
   it('does not read an entry line missing a field', () => {
     expect(entryOf(JSON.stringify({ event: 'entry', task: '7', CONTRACT: 'c' }), '7')).toBeUndefined()
+  })
+
+  it('reads the entry of card.started for its own card only, the latest start winning', () => {
+    const starts = [
+      { task: '7', entry: { ...SIGNAL, CONTRACT: 'first start of 7' } },
+      { task: '8', entry: { ...SIGNAL, CONTRACT: 'start of 8' } },
+      { task: '7', entry: { ...SIGNAL, CONTRACT: 'second start of 7' } },
+      { task: '9', entry: { CONTRACT: 'not a signal' } },
+    ]
+    expect(startedEntryOf(starts, '7')).toMatchObject({ CONTRACT: 'second start of 7' })
+    expect(startedEntryOf(starts, '8')).toMatchObject({ CONTRACT: 'start of 8' })
+    expect(startedEntryOf(starts, '9')).toBeUndefined()
+    expect(startedEntryOf(starts, '10')).toBeUndefined()
   })
 })

@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { machineSessions, MEASURED_LOAD } from '../core/machine-sessions.js'
 import { CLIENT_SANDBOX_DIRECTORY } from '../ports/client/claude/adapter.js'
+import { pidAlive } from './pid-alive.js'
 
 export const LOCK_DIR_VARIABLE = 'CONSTRUCT_QUALITY_LOCK_DIR'
 export const HELD_VARIABLE = 'CONSTRUCT_QUALITY_LOCK_HELD'
@@ -148,15 +149,7 @@ export async function withQualityLock(deps: LockDeps): Promise<number> {
   return exitCode
 }
 
-export function isAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  }
-  catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM'
-  }
-}
+export const isAlive = pidAlive
 
 function canWrite(dir: string): boolean {
   try {
@@ -238,6 +231,11 @@ function liveRuns(deps: BudgetDeps): SessionRecord[] {
     }
   }
   return runs
+}
+
+export function grantedWorkers(reads: readonly string[], isLive: (pid: number) => boolean): number {
+  const runs = reads.flatMap(dir => namesIn(path.join(dir, SESSIONS_DIR)).map(name => readSession(path.join(dir, SESSIONS_DIR, name))))
+  return runs.reduce((sum, run) => run !== null && isLive(run.pid) ? sum + (run.workers ?? 0) : sum, 0)
 }
 
 function largestGrantByTree(runs: readonly SessionRecord[], fair: number): Map<string, number> {

@@ -13,13 +13,13 @@ import { layerMasksOf, runsOf } from '../../../src/card/grammar.js'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { busCheckCatalog, cardReadingOf } from '../../ci/card-runs.js'
 import { CAPABILITIES, declaredCapabilities } from '../../ci/sandbox-failing.js'
+import { ANY, BusRead } from '../../core/bus-read/index.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_FELL, CARD_STARTED, CARD_STOPPED, MERGE_DONE, PR_OPENED, SCOPE_WIDENED, WITNESS_RECORDED } from '../../core/events.js'
 import { reviewInputOfKey } from '../../core/identifiers.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { predict } from '../../policy/morse/predict.js'
 import { createdPaths } from '../../policy/touch-scope.js'
-import { ANY, BusRead } from '../../ports/bus-read.js'
 import { portGit as git, GIT_BACKOFF, syncThroughPort } from '../../ports/git.js'
 import { planReview } from './review-depth.js'
 import { TAIL_ACTOR, TAIL_SOURCE } from './tail-card.js'
@@ -222,6 +222,8 @@ export function busWidenedPaths(busPath: string): WidenedReader {
   }
 }
 
+const catalogOfTheBus = (): BusCatalog => busCheckCatalog({ openReadOnly: file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }) })
+
 function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: number, catalog: () => BusCatalog): CardScope | null {
   const text = bodyOf(cardId)
   if (text === null)
@@ -234,7 +236,7 @@ function cardScope(bodyOf: CardBodyReader, widenedOf: WidenedReader, cardId: num
   return { touches, creates: createdPaths(parsed.parked.creates), ...cardReadingOf(touches, runsOf(body), layerMasksOf(body), catalog()) }
 }
 
-export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, catalog: () => BusCatalog = busCheckCatalog, widenedOf: WidenedReader = NOTHING_WIDENED): DepthSources {
+export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, catalog: () => BusCatalog = catalogOfTheBus, widenedOf: WidenedReader = NOTHING_WIDENED): DepthSources {
   return {
     base: head => run(repo, ['merge-base', MAIN, head]).trim(),
     changed: (from, to) => run(repo, ['diff', '--no-renames', '--name-only', '-z', from, to]).split('\0').filter(file => file !== ''),
@@ -247,7 +249,7 @@ export function gitDepthSources(repo: string, journal: string, bodyOf: CardBodyR
 }
 
 export function gitReviewPlanner(repo: string, journal: string, bodyOf: CardBodyReader, run: GitRun = git, widenedOf: WidenedReader = busWidenedPaths(defaultBusPath()), backoff: Backoff = GIT_BACKOFF): ReviewPlanner {
-  const sources = gitDepthSources(repo, journal, bodyOf, run, busCheckCatalog, widenedOf)
+  const sources = gitDepthSources(repo, journal, bodyOf, run, catalogOfTheBus, widenedOf)
   return (lease, earlier) => {
     if (lease.pr !== null)
       fetchPr(run, repo, lease.pr, backoff)

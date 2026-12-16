@@ -5,7 +5,7 @@ import { EVERY_CHANGE_READERS } from '../../../src/card/covering-tests.js'
 import { NARROW_WHY, REGISTRY_TIER_FOLDERS, REGISTRY_TIER_NAMED, selectRun, touchesShared } from '../../ci/layers.js'
 import { GATE_ENV, gateSelection, gateWidthOf, NARROW_ONLY_WHY } from '../../ci/prepush.js'
 
-const LORE = 'src/ui/lore.ts'
+const LORE = 'src/ui/lore/lore.ts'
 const LORE_TEST = 'tests/ui/lore.test.ts'
 const BOARD = 'scripts/board/board-page.ts'
 const BOARD_TEST = 'scripts/tests/board/board-page.test.ts'

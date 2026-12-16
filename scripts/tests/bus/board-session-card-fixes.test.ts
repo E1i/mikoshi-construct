@@ -6,8 +6,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard } from '../../cli/board-page.js'
 import { modelLabel } from '../../cli/board-page/session-card.js'
+import { printBoard } from '../../cli/board-root.js'
 import { PROCESS_HEARTBEAT, SESSION_HEARTBEAT, TASK_LEASED, WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')

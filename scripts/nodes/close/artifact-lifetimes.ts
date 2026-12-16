@@ -14,6 +14,7 @@ export type ArtifactEnd
     | 'probe closed, only its report stays'
     | 'term passed'
     | 'kept as the closing record'
+    | 'smoke run ended'
 
 export interface ArtifactLifetime {
   kind: string
@@ -30,6 +31,7 @@ export const DRY_RUN_TREES = 'dry-run review trees'
 export const PROBES = 'probes'
 export const REPORTS = 'reports'
 export const ENDED_TREE_PATCHES = 'ended card tree patches'
+export const CONSUMER_SMOKE_ROOTS = 'consumer smoke roots'
 
 export const ARTIFACT_LIFETIMES: readonly ArtifactLifetime[] = [
   { kind: CARD_TREES, base: 'bus', segments: ['worktrees'], owner: 'close', end: 'card ended' },
@@ -39,6 +41,7 @@ export const ARTIFACT_LIFETIMES: readonly ArtifactLifetime[] = [
   { kind: PROBES, base: 'home', segments: ['probes'], owner: 'close', end: 'probe closed, only its report stays' },
   { kind: REPORTS, base: 'home', segments: ['reports'], owner: 'close', end: 'kept as the closing record' },
   { kind: ENDED_TREE_PATCHES, base: 'bus', segments: ['probes', 'ended-trees'], owner: 'close', end: 'term passed' },
+  { kind: CONSUMER_SMOKE_ROOTS, base: 'bus', segments: ['smoke'], owner: 'consumer smoke', end: 'smoke run ended' },
 ]
 
 export const ENDED_TREE_PATCH_DAYS = 30

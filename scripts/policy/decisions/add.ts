@@ -8,9 +8,9 @@ import { defaultBusPath, openBus } from '../../core/db.js'
 import { REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
 import { asksForHelp, ownerChannelOfBus, sayToOwnerChannel } from '../../owner/channel.js'
 import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from '../../owner/say.js'
-import { runRequest, SESSION_VARIABLE } from '../../window/window-door.js'
+import { observedHeadsOnTheBus, runRequest, SESSION_VARIABLE } from '../../window/window-door.js'
 import { OWNER_SOURCE, PREFIX } from './decisions.js'
-import { continueFixesDecisionOf, namesPrAtHead, observedHeadsOf } from './read.js'
+import { continueFixesDecisionOf, namesPrAtHead } from './read.js'
 import { ADD_COMMAND, CARD_FLAG, CARD_REFERENCE, FILE_FLAG, parseArgs, SETTLED_FLAG, sourceRefusal, SUPERSEDES_FLAG, UNTIL_FLAG } from './writer.js'
 
 export { ARCHIVE_HEADER, lockFileOf, planAdd, runDecisionsAdd, takeFileLock } from './writer.js'
@@ -78,7 +78,7 @@ export function roundLimitHeadRefusal(text: string, observedHeads: (pr: number) 
 }
 
 function headRefusalIn(args: readonly string[], db: DatabaseSync): string | null {
-  return args.filter(arg => !arg.startsWith('--')).map(arg => roundLimitHeadRefusal(arg.trim(), pr => observedHeadsOf(db, pr))).find(refusal => refusal !== null) ?? null
+  return args.filter(arg => !arg.startsWith('--')).map(arg => roundLimitHeadRefusal(arg.trim(), pr => observedHeadsOnTheBus(db, pr))).find(refusal => refusal !== null) ?? null
 }
 
 function requestWidening(db: DatabaseSync, cards: readonly number[], creates: readonly string[], now: Date, session: string, out: (line: string) => void, run: WindowRequestRun): boolean {

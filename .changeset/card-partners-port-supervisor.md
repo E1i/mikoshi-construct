@@ -1,5 +1,0 @@
----
-'mikoshi-construct': patch
----
-
-The supervisor's card partners — `scripts/core/card-hold.ts`, `scripts/core/cards-nobody-holds.ts`, `scripts/core/pr-folds.ts`, `scripts/core/inbox.ts` and `scripts/supervisor/card-waits.ts` — gain, for every export that reads or writes the bus, a form that takes an injected bus port (`CardBus`: the `CardReads` contract grown by the event, task and append operations these partners make, with the SQL kept in `scripts/core/bus-readings.ts`). `scripts/supervisor/composition.ts` binds the port as `cardBusOfTheBus` beside `busCardReads`, and the supervisor importers (`composition.ts`, `dead-ends.ts`, `derive-queues.ts`, `wait-lifts.ts`, `run.ts`) pass it instead of a bare database. The ended-card close of owner waits gets its own narrow port bound only inside the owner-wait folds, so its write stays reachable from the reducer alone. The db forms stay, now delegating to the port forms, for the importers whose slices have not moved yet; gate:bus measured by gateNumbers is 666, equal to `contract/ratchet.json`, unchanged.

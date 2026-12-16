@@ -3,6 +3,7 @@ import type { HoldBus, LiftableHold } from '../core/card-hold.js'
 import type { WaitLift, WaitLiftKind } from '../core/db.js'
 import type { EventRow } from '../core/events-query.js'
 import type { QueuedTask } from '../core/queue.js'
+import type { ShardOnTerm } from './shard-term.js'
 import { busCardReads } from '../core/bus-readings.js'
 import { liftHoldsOn, outsideTouchesLift } from '../core/card-hold.js'
 import { cardReadsOf } from '../core/card-reads.js'
@@ -10,6 +11,7 @@ import { closeOwnerWait, currentHeadOf, headPassed, inTransaction, isWaitLift, m
 import { events } from '../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED } from '../core/events.js'
 import { queueTask } from '../core/queue.js'
+import { renewalOf, renewedShardAnswer, SHARD_TERM_ACTOR } from './shard-term.js'
 
 export const WAIT_LIFT_ACTOR = 'worker:supervisor:wait-lifts'
 
@@ -40,6 +42,7 @@ export interface WaitLiftParts {
   pathsOutsideTheTouches: (card: number, paths: readonly string[]) => readonly string[]
   taskAfterALiftedStop: (stop: LiftedStop) => QueuedTask | null
   holds: HoldBus
+  liveShards?: () => readonly ShardOnTerm[]
 }
 
 export interface OpenedWait {
@@ -156,7 +159,7 @@ export class WaitLifts {
       const wait = this.openedWaitOf(event)
       if (wait === null || closed.has(wait.id))
         return []
-      const answer = this.refusalOf(event) ?? this.liftOf(wait)
+      const answer = this.refusalOf(event) ?? this.liftOf(wait) ?? this.renewal(event)
       if (answer === null)
         return []
       return inTransaction(this.db, () => closeOwnerWait(this.db, ts, WAIT_LIFT_ACTOR, wait.id, answer, wait.event)) ? [`${wait.id}${wait.card === null ? '' : ` #${wait.card}`} ${answer}`] : []
@@ -202,6 +205,13 @@ export class WaitLifts {
         return answer
     }
     return null
+  }
+
+  private renewal(opened: EventRow): string | null {
+    if (opened.actor !== SHARD_TERM_ACTOR || this.parts.liveShards === undefined)
+      return null
+    const by = renewalOf(String(opened.data?.text ?? ''), this.parts.liveShards())
+    return by === null ? null : renewedShardAnswer(by)
   }
 
   private refusalOf(opened: EventRow): string | null {

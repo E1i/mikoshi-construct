@@ -2,11 +2,9 @@ import type { OwnerWaitRow } from '../../core/card-reads.js'
 import type { RequestContext, RequestExecutor } from './context.js'
 import type { GeneralDecision } from './general-decision.js'
 import type { Executed } from './request.js'
-import { events } from '../../core/events-query.js'
 import { askedOwnerMoveOf, mergeWaitRefusal, ownerMoveReasonOf } from '../../core/owner-commands.js'
-import { payloadOf } from '../../core/stored.js'
 import { writtenGeneralDecision } from './general-decision.js'
-import { ANSWER_SOURCE, cardIdOf, changesRoundsOf, closeOwnerWait, consumeOwnerWordClosing, decisionOnAWait, decisionsInForceAt, inTransaction, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WAIT_OPENED, OWNER_WORD_NOT_FOUND, QUEUE_ACTOR, REQUEST_DONE, REQUEST_REFUSED, REVIEW_ROUNDS, storedByKey, WINDOW_REQUEST } from './reach.js'
+import { ANSWER_SOURCE, cardIdOf, changesRoundsOf, consumeOwnerWordClosing, decisionOnAWait, decisionsInForceAt, OPEN_WAIT, openPrOfCard, OWNER_SOURCE, OWNER_WAIT_OPENED, OWNER_WORD_NOT_FOUND, payloadOf, QUEUE_ACTOR, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './reach.js'
 import { flagsOf, text, unreleasedWord } from './request.js'
 
 type Wait = Omit<OwnerWaitRow, 'state'>
@@ -30,7 +28,7 @@ function roundLimitedPr(context: RequestContext, wait: Wait | null, card: number
   if (wait !== null && !NEEDS_A_DECISION_ANSWERS.has(wait.need))
     return null
   const pr = wait?.pr ?? (card === null ? null : openPrOfCard(context.db, card))
-  return pr !== null && changesRoundsOf(context.db, pr) >= REVIEW_ROUNDS ? pr : null
+  return pr !== null && changesRoundsOf(context.db, context.port, pr) >= context.port.reviewRounds ? pr : null
 }
 
 function bound(context: RequestContext, words: string, card: number | null): { done: boolean, why: string } {
@@ -61,16 +59,16 @@ function sameMoveTarget(asked: Record<string, unknown>, written: Record<string, 
 }
 
 function moveNotDone(context: RequestContext, request: number, waitId: string, words: string): string | null {
-  const [opened] = events(context.db, { types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${waitId}`], limit: 1 })
+  const [opened] = context.port.events(context.db, { types: [OWNER_WAIT_OPENED], keys: [`${OWNER_WAIT_OPENED}:${waitId}`], limit: 1 })
   const command = opened?.data?.command
   const asked = askedOwnerMoveOf(typeof command === 'string' ? command : null)
   if (opened === undefined || asked === null || ownerMoveReasonOf(asked.move, words) === null)
     return null
   const kind = String(asked.request.kind)
-  const [moved] = events(context.db, { types: [WINDOW_REQUEST], since: opened.id, before: request, newestFirst: true }).filter(written => sameMoveTarget(asked.request, written.data))
+  const [moved] = context.port.events(context.db, { types: [WINDOW_REQUEST], since: opened.id, before: request, newestFirst: true }).filter(written => sameMoveTarget(asked.request, written.data))
   if (moved === undefined)
     return `the owner's answer confirms ${kind} ${asked.target}, and no ${kind} request of the owner's answer follows ${waitId}; ${waitId} stays open`
-  const answered = storedByKey(context.db, `${WINDOW_REQUEST}:${moved.id}:answered`) as ReturnType<typeof storedByKey> | undefined
+  const answered = context.port.storedByKey(context.db, `${WINDOW_REQUEST}:${moved.id}:answered`)
   if (answered?.type === REQUEST_DONE)
     return null
   if (answered?.type === REQUEST_REFUSED)
@@ -85,7 +83,7 @@ function binds(binding: Binding, wait: Wait): boolean {
 }
 
 function closed(context: RequestContext, request: number, wait: Wait, answer: string, binding: Binding): Executed {
-  const shut = inTransaction(context.db, () => closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, wait.id, answer, request))
+  const shut = context.port.inTransaction(context.db, () => context.port.ownerWaits.closeOwnerWait(context.db, context.now(), QUEUE_ACTOR, wait.id, answer, request))
   if (!shut)
     return { done: false, why: `${wait.id} is closed already` }
   if (!binds(binding, wait))

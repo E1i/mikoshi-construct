@@ -14,6 +14,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { AnswerNode, STALE_ANSWER_HEAD } from '../../nodes/answer/answer-worker.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
+import { RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench, taskState } from './merge-bench.js'
@@ -68,7 +69,7 @@ describe('an answer whose review head the pull request has moved past', () => {
     const card = reviewedCard()
     const lease = card.lease()
     expect(lease).toMatchObject({ taskKey: card.key, head: REVIEWED })
-    const rounds = changesRoundsOf(card.made.db, PR)
+    const rounds = changesRoundsOf(card.made.db, RULE_READS, PR)
 
     card.made.gitHub.open({ number: PR, review: 'failure', head: FIXED })
     card.made.tick()
@@ -79,7 +80,7 @@ describe('an answer whose review head the pull request has moved past', () => {
     expect(taskState(card.made.db, card.key).state).toBe('superseded')
     expect(eventsOf(card.made.db, POLICY_DENIED)).toEqual([expect.objectContaining({ command: 'answer', reason: STALE_ANSWER_HEAD })])
     expect(eventsOf(card.made.db, CARD_ANSWERED)).toEqual([])
-    expect(changesRoundsOf(card.made.db, PR)).toBe(rounds)
+    expect(changesRoundsOf(card.made.db, RULE_READS, PR)).toBe(rounds)
     card.close()
   })
 

@@ -1139,21 +1139,41 @@ when no words were given. On a refusal and on `2` nothing is written.
 ## construct limit
 
 The machine-wide limits every bus on this machine reads, kept in `limit.json` in the machine directory
-(`~/.construct/machine`, or the directory `CONSTRUCT_MACHINE_DIR` names). The one limit it writes so far is
-`quiet`: `--quiet on` writes `"quiet": true`, `--quiet off` writes `"quiet": false`, and every other
-field already in the file (`sessions`, `loadPerCore`, `workers`) is kept as it was. A file with no
-`quiet`, or no file at all, reads as `false`. The window's wake filter is what reads the flag.
+(`~/.construct/machine`, or the directory `CONSTRUCT_MACHINE_DIR` names). `--quiet on` writes
+`"quiet": true`, `--quiet off` writes `"quiet": false`; a file with no `quiet`, or no file at all, reads
+as `false`, and the window's wake filter is what reads the flag. Every write keeps the fields it was
+not given.
+
+`--sessions`, `--workers`, `--load-per-core` and `--review-model` write `sessions`, `workers`,
+`loadPerCore` and `reviewModel`, and each value that changes is a `machine.limit` event on the bus:
+who changed it, the key, the value it was and the value it became, and the time. The published
+`construct` reaches no bus, so for these four it writes nothing and names `construct-intake limit`, the
+factory's build of the same command, which takes the same flags, writes `limit.json` and logs each
+change: `owner` when run from a terminal, `miko` when run inside a window session (as
+`pnpm bus:request limit` is). The review model lives in `limit.json`; `CONSTRUCT_REVIEW_MODEL`, when set
+and not empty, overrides it.
 
 ```bash
 construct limit --quiet on
+construct-intake limit --sessions 3 --load-per-core 1.5 --review-model claude-sonnet-5-5
 ```
 
 | Option | Default | What it does |
 |---|---|---|
 | `--quiet <on\|off>` | — | Write `quiet` into `limit.json`: `true` for `on`, `false` for `off`. |
+| `--sessions <n>` | one per four cores | Live card sessions across every bus on this machine; a whole number above 0. |
+| `--workers <n>` | no cap | Bus workers; a whole number above 0. |
+| `--load-per-core <n>` | `1` (`DEFAULT_LOAD_PER_CORE`) | The load per core past which no session starts; a number above 0. |
+| `--review-model <model>` | the client's own | The model review sessions run on. |
 
-Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is missing or is
-neither `on` nor `off`, and nothing is written.
+The board shows the four under DAEMONS as the CONFIG tree: each value with how many are live or busy
+now, or where its default comes from; a default value dashed; and a `CHANGES · N` branch from the
+`machine.limit` events. With no `limit.json` it shows `NO limit.json · DEFAULTS`. A row edits nothing
+itself: a click puts `construct-intake limit --<key> <value>` into the board terminal's prompt, unrun.
+
+Exit `0` when the file was written; `1` when the write failed; `2` when `--quiet` is neither `on` nor
+`off`, a value is not one its key takes, or no bus is wired for the four bus-logged limits, and
+nothing is written.
 
 ## pnpm owner:answer
 
@@ -1986,7 +2006,10 @@ the screen, so none of them is silently dropped.
 | `--every <seconds>` | | Redraw every `<seconds>`, re-reading each source; refused with `--json` and with `--prs -`. |
 | `--geek` | `false` | The raw sections of the earlier board in place of the screen. |
 | `--json` | `false` | The raw board as a JSON object (`user-board/1`); it does not read the bus. |
-| `--terminal <port>` | not started | Start the board terminal server on `127.0.0.1:<port>` instead of drawing the board (see below); `0` or no value lets the system choose, and the line it prints names the port taken; refused with `--json`, `--every` and `--prs`. |
+
+With no flag at all, outside a window or card session, `construct board` draws nothing in the terminal: it
+serves the live board and its owner terminal (see [The live board](#the-live-board)). Any flag above, or a
+run inside a window or card session, draws the board as described here.
 
 ```bash
 gh pr list --state all --limit 100 --json number,title,state,createdAt,closedAt,mergedAt,statusCheckRollup | npx mikoshi-construct board --prs -
@@ -2028,19 +2051,33 @@ carries only live cards — those not merged, dropped or closed — and the card
 hours. History is not on it: `pnpm board --all` writes `board-history.html` beside `bus.db` on demand,
 every card included, and prints its path.
 
-### The terminal server
+### The live board
 
-`construct board --terminal <port>` starts a local server for the owner's shell and draws no board. It listens
-on `127.0.0.1` only, and runs until you stop it with Ctrl-C. It refuses to start in a window or card
-session, and refuses with `403` any request that carries a window or card session's marks (the headers
-`construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`). It admits a request only with
-`Authorization: Bearer <token>`, the token in `~/.construct-owner/board-terminal.token`, which the first
-start writes for you alone (mode `0600`) and every later start reads, setting a looser file back to
-`0600` (the directory `~/.construct-owner` keeps the mode it had); an empty token file admits nobody,
-and any other request is answered
-`401`. A shell is asked for only by an admitted `POST /shell`, so the server costs nothing until then and
-stays outside the board's own read and render loop. This build carries no terminal yet: `POST /shell`
-answers `501` with `{"shell":"absent"}` and starts nothing.
+`construct board` with no flag serves the live board — the `board.html` beside `bus.db` and its
+`board-*.js` files — and the owner terminal from one local server on `127.0.0.1`, on a port the system
+chooses, prints the address and opens it in your browser (`open` on macOS, `xdg-open` on Linux; on another
+system open it yourself): `http://127.0.0.1:<port>/board.html?token=<token>`. The address
+carries the token, so keep it to yourself; the page reads it once and takes it out of the address bar. When
+a live board already answers to your token on the port recorded in
+`~/.construct-owner/board-terminal.port`, it opens that board and starts no second server;
+otherwise the server runs until you stop it with Ctrl-C. The factory's keep-alive runs the same command as a
+daemon, shown as `BOARD_SERVER` under DAEMONS on the board, and starts it again within 20 seconds of a failed
+exit, and a minute after an exit 0, which means a live board already answers, so it takes over once that board stops; the daemon never opens a browser, and its output goes nowhere, so its address and token are written to no log.
+
+The server refuses with `403` any request that carries a window or card session's marks (the headers
+`construct-card`, `miko-window`, `miko-loop-pid` and `miko-exit-request`), and does not start in a window
+or card session at all. It admits a request only with `Authorization: Bearer <token>`, the token in
+`~/.construct-owner/board-terminal.token`, which the first start writes for you alone (mode `0600`) and
+every later start reads, setting a looser file back to `0600` (the directory `~/.construct-owner` keeps the
+mode it had); an empty token file admits nobody, and any other request is answered `401`. The page, its
+`board-*.js` files and the xterm assets are served only same-origin (`Host` exactly `127.0.0.1:<port>`) and
+only with the token in the address or the cookie that address sets.
+
+`board.html` on disk never carries the token, so a window or card session that reads it learns nothing it
+could use. Opened from disk, its terminal shows **open the live board** in place of `«+»`, and a click on it
+names `construct board`. On the live page `«+»` opens a terminal tab: an admitted `POST /shell` opens your
+default shell in the folder the server was started in, through `node-pty`; without `node-pty` the request
+is answered `501` and the page names the install line.
 
 ## construct graph
 
@@ -2479,13 +2516,38 @@ Then it installs the keep-alive. On macOS that is a launchd agent,
 `dev.mikoshi.factory.<repository>-<hash>.plist` in the `Library/LaunchAgents` of your home, loaded into your login
 session with `launchctl bootstrap`: it runs the factory starter in your repository with the `PATH`
 of the shell you ran the command from and `CONSTRUCT_BUS_DB` set to the bus it started on, at login and within 20 s of the starter exiting. An agent
-already installed with the same content and loaded is left as it is. Elsewhere no agent is installed,
+already installed with the same content and loaded is left as it is; otherwise the command enables the
+agent, also one you disabled with `launchctl disable`, unloads a loaded one, loads it, and prints in one
+line which of these it did. Elsewhere no agent is installed,
 and after a restart of the machine you run `construct-factory` again. In the checkout of
 mikoshi-construct itself no agent is installed: its keep-alive is the agent
 `scripts/supervisor/launchd/dev.mikoshi.bus.plist`, which its owner installs by hand. From that checkout
 the same command is `pnpm factory:start`, and it starts each process as `pnpm --silent <script>`.
 
 To remove the agent: `launchctl bootout gui/$(id -u)/<label>` and delete its file.
+
+### The GitHub account
+
+By default the factory writes to GitHub under the active `gh` account, and follows `gh auth switch`.
+Choose an account to keep it on one, whichever is active:
+
+```bash
+construct-factory --gh-account <login>
+construct-factory --gh-account none
+```
+
+The choice is recorded as `CONSTRUCT_GH_ACCOUNT` in the keep-alive agent of the repository you run it
+in, and the agent is reloaded, so a running factory restarts on it; a factory that was not started
+stays stopped. In the checkout of mikoshi-construct the agent is the one its owner installs: install it
+before choosing an account, and `pnpm bus:agent --apply` keeps the choice. `none` clears it. An account
+an earlier version recorded by itself counts as chosen until you clear it. Where no launchd exists
+nothing is recorded: start the factory with `CONSTRUCT_GH_ACCOUNT` in its environment.
+
+Every `gh` call the factory makes itself then carries the token `gh` holds for that account, and so do
+the launch, answer, review and ladder sessions it starts. Resumed card sessions and the `git` pushes of
+the nodes do not: they still follow the active account. When `gh` holds no token of the chosen account,
+the call fails with `gh holds no token of <login>; gh auth login as <login>` and is not made under
+another account. A write GitHub answers with 404 names the account it ran under and this flag.
 
 ### Modes
 
@@ -2520,8 +2582,8 @@ A worker's queue goes live the same way: `--live <worker>` needs an unused owner
 `allow-live <worker>` from `construct say`, and `--shadow <worker>` returns it to shadow without one.
 
 Exit `0` when the factory was started or was already running and the keep-alive is in place or does
-not apply, or when the mode or queue was switched; `1` when a process did not start, `launchctl`
-refused the agent, a switch found no unused owner word, or `bus/workers.json` could not be read or
+not apply, or when the mode or queue was switched or the GitHub account recorded; `1` when a process
+did not start, `launchctl` refused the agent, there was no keep-alive to record the account in, a switch found no unused owner word, or `bus/workers.json` could not be read or
 written, naming which; `2` when an argument is not
 one of the forms above.
 

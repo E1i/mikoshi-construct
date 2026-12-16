@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATE_RUN_SPOOL } from '../../ci/gate-runs.js'
 import { LAYERS_WHY, NARROW_WHY } from '../../ci/layers.js'
 import { CENTRAL_REACH, centralFiles, gateRecorder, gateSelection, SESSION_SLOW_TESTS, sessionRecord, testStep } from '../../ci/prepush.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events.js'
 import { leaseNext } from '../../core/lease.js'
@@ -155,7 +156,7 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     const tree = freshRoot()
     busFilesMode(busRoot, 0o444)
     const lines: string[] = []
-    gateRecorder(HEAD, HEAD, { kind: 'card', card: 2010, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(line => lines.push(line), tree, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 3, tests: 2 })
+    gateRecorder(HEAD, HEAD, { kind: 'card', card: 2010, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(line => lines.push(line), tree, BUS_CONTRACT, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 3, tests: 2 })
     expect(lines[0]).toMatch(/kept in .*the launch or answer node drains it/)
     busFilesMode(busRoot, 0o644)
     expect(gateRunsOn(busPath)).toBe(0)
@@ -170,7 +171,7 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(gateRunsOn(busPath)).toBe(1)
 
     busFilesMode(busRoot, 0o444)
-    gateRecorder(HEAD, HEAD, null, sessionRecord(() => {}, tree, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 1, tests: 1 })
+    gateRecorder(HEAD, HEAD, null, sessionRecord(() => {}, tree, BUS_CONTRACT, busPath))({ mode: 'layered', reason: LAYERS_WHY, seconds: 1, tests: 1 })
     busFilesMode(busRoot, 0o644)
     const db = openBus(busPath)
     try {
@@ -203,7 +204,7 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     expect(lease).toMatchObject({ cardId: ANSWERED_CARD, pr: ANSWERED_PR })
     const answerer: Answerer = async (request) => {
       busFilesMode(spoolBusRoot, 0o444)
-      gateRecorder(HEAD, HEAD, { kind: 'card', card: ANSWERED_CARD, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(() => {}, request.card.worktree, spoolBus))({ mode: 'layered', reason: LAYERS_WHY, seconds: 2, tests: 1 })
+      gateRecorder(HEAD, HEAD, { kind: 'card', card: ANSWERED_CARD, touches: [], reading: NO_CARD_READING, witnesses: [WITNESS] }, sessionRecord(() => {}, request.card.worktree, BUS_CONTRACT, spoolBus))({ mode: 'layered', reason: LAYERS_WHY, seconds: 2, tests: 1 })
       busFilesMode(spoolBusRoot, 0o644)
       expect(existsSync(path.join(request.card.worktree, ANSWER_TREE_GATE_RUN_SPOOL))).toBe(true)
       return { session: 'card-session-1', resumed: true, before: HEAD, after: HEAD, owner: null }

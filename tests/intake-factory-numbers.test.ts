@@ -1,25 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { GhResponse, GitHub, GitHubPut } from '../scripts/ports/github.js'
 import type { RequestTools } from '../scripts/window/window-requests.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
-import { appendEvent, openBus } from '../scripts/core/db.js'
-import { cardIdsInEvents } from '../scripts/core/events-query.js'
 import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
-import { reduce } from '../scripts/core/reducer.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { busHeldCards } from '../scripts/intake/bus-intake.js'
 import { cardContract } from '../scripts/intake/card-contract.js'
 import { busIntakePorts } from '../scripts/intake/intake.js'
 import { RoundLimitRecutter } from '../scripts/nodes/review/pr-close.js'
-import { busProjections, cardReadsOfTheBus, planOfCard } from '../scripts/supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, planOfCard, windowRequestBus } from '../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../scripts/window/window-requests.js'
 import { parkingFileText, parseParkingFile } from '../src/card/parking.js'
 import { admittedRecord, runIntake } from '../src/commands/intake/index.js'
 import { nextCardNumbers } from '../src/commands/intake/numbers.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const A_MAX = 1450
 const B_MAX = 29
@@ -30,7 +30,7 @@ const GOAL_FILE = 'src/commands/board/goal.ts'
 const roots: string[] = []
 
 function heldCards(db: DatabaseSync): ReturnType<typeof busHeldCards> {
-  return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => cardIdsInEvents(db) })
+  return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => windowRequestBus().cardIdsInEvents(db) })
 }
 const buses: DatabaseSync[] = []
 
@@ -57,7 +57,7 @@ function admitInto(db: DatabaseSync, cardId: number): void {
   const parsed = parseParkingFile(`${cardId}.md`, text)
   if (parsed.kind === 'refused')
     throw new Error(parsed.reason)
-  appendCardEvent(BUS_CONTRACT, db, 'worker:intake:test', admittedRecord({ id: cardId, file: `${cardId}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', NOW))
+  appendCardEvent(busContract(), db, 'worker:intake:test', admittedRecord({ id: cardId, file: `${cardId}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', NOW))
   reduce(db, 'pending', busProjections())
 }
 

@@ -8,15 +8,18 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { readTranscript } from '../../../src/commands/liveness.js'
-import { LORE } from '../../../src/ui/lore.js'
+import { LORE } from '../../../src/ui/lore/index.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { escaped, printBoard } from '../../cli/board-page.js'
+import { escaped } from '../../cli/board-page.js'
 import { mikoPanel } from '../../cli/board-page/miko-panel.js'
 import { ROUND_COLOURS, roundColour, sessionCard, terminalOf } from '../../cli/board-page/session-card.js'
-import { BUS_VERSION } from '../../core/bus-version.js'
+import { printBoard } from '../../cli/board-root.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { ANSWER_STEP, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, MERGE_DONE, SESSION_HEARTBEAT, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED, TASK_LEASED, WINDOW_HEARTBEAT, WITNESS_PHASE, WITNESS_RECORDED } from '../../core/events.js'
 import { promptTokens } from '../../ports/client/claude/adapter.js'
+import { busVersionOfTheContract } from './bus-fake.js'
 
+const BUS_VERSION = busVersionOfTheContract(JSON.stringify(recordedFactory(path.resolve(import.meta.dirname, '../../..'))))
 const NOW = new Date('2026-10-20T08:00:00.000Z')
 const CARD = 861
 const EXPECTED_MS = 20 * 60_000

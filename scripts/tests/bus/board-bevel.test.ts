@@ -4,7 +4,8 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard, renderBusDown } from '../../cli/board-page.js'
+import { renderBusDown } from '../../cli/board-page.js'
+import { printBoard } from '../../cli/board-root.js'
 
 const NOW = new Date('2026-11-05T12:00:00.000Z')
 const ANIMATED = ['header.panel::before', '.waits-block::before', '.owner-strip::before', 'dialog.drill[open]::before']

@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
 import { waitsLines } from '../../../src/commands/board/screens.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { plannedStallLines } from '../../cli/board-warnings.js'
 import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OPEN_QUESTION, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, SESSION_HEARTBEAT } from '../../core/events.js'
@@ -112,7 +113,7 @@ class Bench {
   }
 
   linesAfter(minutes: number): string[] {
-    return plannedStallLines(this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
+    return plannedStallLines(BOARD_BUS, this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
   }
 
   private reduced(): this {

@@ -173,10 +173,10 @@ describe('scenario 15, the validator part: what the validator refuses', () => {
     expect(problemsOf({ modules: { a: module('a', ['scripts/']) } }, ['scripts/a.ts', 'README.md'])).toEqual(['README.md: no module owns it'])
   })
 
-  it('takes a composition root of contract/factory.json as owned by no module, and still refuses any other unowned file', () => {
+  it('takes a composition root of contract/factory/modules.json as owned by no module, and still refuses any other unowned file', () => {
     const root = fixture({ modules: { a: module('a', ['scripts/core/']) } })
-    mkdirSync(path.join(root, 'contract'), { recursive: true })
-    writeFileSync(path.join(root, 'contract', 'factory.json'), JSON.stringify({ modules: { composition_roots: ['scripts/cli/root.ts'] } }))
+    mkdirSync(path.join(root, 'contract', 'factory'), { recursive: true })
+    writeFileSync(path.join(root, 'contract', 'factory', 'modules.json'), JSON.stringify({ composition_roots: ['scripts/cli/root.ts'] }))
     const declarations = readDeclarations(root)
     expect(declarations.compositionRoots).toEqual(['scripts/cli/root.ts'])
     expect(validateDeclarations(declarations, ['scripts/core/a.ts', 'scripts/cli/root.ts', 'scripts/cli/other.ts'])).toEqual(['scripts/cli/other.ts: no module owns it'])
@@ -184,14 +184,14 @@ describe('scenario 15, the validator part: what the validator refuses', () => {
 
   it('still reports a composition root two modules match with equal specificity as tied', () => {
     const root = fixture({ modules: { a: module('a', ['scripts/cli/*.ts']), b: module('b', ['scripts/cli/']) } })
-    mkdirSync(path.join(root, 'contract'), { recursive: true })
-    writeFileSync(path.join(root, 'contract', 'factory.json'), JSON.stringify({ modules: { composition_roots: ['scripts/cli/root.ts'] } }))
+    mkdirSync(path.join(root, 'contract', 'factory'), { recursive: true })
+    writeFileSync(path.join(root, 'contract', 'factory', 'modules.json'), JSON.stringify({ composition_roots: ['scripts/cli/root.ts'] }))
     const declarations = readDeclarations(root)
     expect(declarations.compositionRoots).toEqual(['scripts/cli/root.ts'])
     expect(validateDeclarations(declarations, ['scripts/cli/root.ts'])).toEqual(['scripts/cli/root.ts: a, b match it with equal specificity'])
   })
 
-  it('reads no composition root where contract/factory.json is absent, so the root is unowned again', () => {
+  it('reads no composition root where contract/factory/modules.json is absent, so the root is unowned again', () => {
     expect(problemsOf({ modules: { a: module('a', ['scripts/core/']) } }, ['scripts/core/a.ts', 'scripts/cli/root.ts'])).toEqual(['scripts/cli/root.ts: no module owns it'])
   })
 

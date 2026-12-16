@@ -12,7 +12,7 @@ import { INTAKE_EXIT } from '../src/commands/intake/index.js'
 import { printMove, runMove } from '../src/commands/intake/move.js'
 import { createMain } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
-import { PLAIN_LORE } from '../src/ui/lore.js'
+import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const roots: string[] = []

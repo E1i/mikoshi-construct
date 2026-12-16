@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_CLOSED, CARD_STOPPED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, WORKER_DOWN } from '../../core/events.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { WatchRefusal } from '../../window/watch-refusal.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { busLine, CATCHUP_LAG, caughtUpLine, deliverOnce, parseWatchArgs, runTail, selectOnce, TAIL, tailLine } from '../../window/watch.js'
@@ -55,7 +56,7 @@ function event(id: number, type: string, cardId: number | null, pr: number | nul
 }
 
 function storeAt(handoff: string, busId: number): OnceStore {
-  return OnceStore.open(path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'none.json'), text: undefined }, () => ({ offset: 0, busId }))
+  return OnceStore.open(WINDOW_SESSION_BUS.openStore, path.join(handoff, ONCE_STORE), { file: path.join(handoff, 'none.json'), text: undefined }, () => ({ offset: 0, busId }))
 }
 
 describe('watch --once catches up a lagging cursor', () => {

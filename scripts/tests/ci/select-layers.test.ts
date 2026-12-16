@@ -96,12 +96,12 @@ describe('the checks a change reaches follow the layers of the dependency graph'
     expect(run.tests).toEqual(['scripts/tests/bus/merge-worker.test.ts', 'scripts/tests/notes/spawn.test.ts'])
   })
 
-  it('a change in src/ui/lore.ts selects tests/dependency-policy.test.ts, which scans src without importing it', () => {
+  it('a change in src/ui/lore/lore.ts selects tests/dependency-policy.test.ts, which scans src without importing it', () => {
     const graph: Graph = new Map([
-      ['src/ui/lore.ts', []],
+      ['src/ui/lore/lore.ts', []],
       ['tests/dependency-policy.test.ts', []],
     ])
-    const run = selectRun(['src/ui/lore.ts'], graph, () => '')
+    const run = selectRun(['src/ui/lore/lore.ts'], graph, () => '')
     expect(run).toMatchObject({ kind: 'layers', tests: ['tests/dependency-policy.test.ts'] })
   })
 
@@ -119,12 +119,12 @@ describe('the checks a change reaches follow the layers of the dependency graph'
     expect(run).toMatchObject({ kind: 'layers', tests: ['tests/cli-exit-codes.test.ts'] })
   })
 
-  it('a change in src/ui/lore.ts selects tests/delivery-boundary.test.ts, which builds the bundle from the tsup config', () => {
+  it('a change in src/ui/lore/lore.ts selects tests/delivery-boundary.test.ts, which builds the bundle from the tsup config', () => {
     const graph: Graph = new Map([
-      ['src/ui/lore.ts', []],
+      ['src/ui/lore/lore.ts', []],
       ['tests/delivery-boundary.test.ts', []],
     ])
-    expect(selectRun(['src/ui/lore.ts'], graph, () => '')).toMatchObject({ kind: 'layers', tests: ['tests/delivery-boundary.test.ts'] })
+    expect(selectRun(['src/ui/lore/lore.ts'], graph, () => '')).toMatchObject({ kind: 'layers', tests: ['tests/delivery-boundary.test.ts'] })
   })
 
   it('a change in scripts/ladder/launch.ts selects scripts/tests/shredder/owner-merges.test.ts, which lists the directory', () => {

@@ -1,17 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { WaitKind } from '../../core/events.js'
 import type { CardWait } from '../../window/board.js'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { cardSection } from '../../contract/factory/card.js'
 import { CARDS, copyEvent, IN_ORDER_MARK, OWNER_WAITS, readCurrent } from '../../core/bus-readings.js'
 import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STOPPED, CARD_WAITS, PR_OPENED, WAIT_LIFTERS } from '../../core/events.js'
 import { markReduced } from '../../core/watermark.js'
-import { busProjections, pullRequests } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busProjections, pullRequests } from '../../supervisor/composition.js'
 import { cardWaits, readAtLine, readBoard, waitText } from '../../window/board.js'
 import { stateLines } from '../../window/handoff-write.js'
 
@@ -108,7 +109,7 @@ function byCard(waits: readonly CardWait[]): Map<number, CardWait> {
 describe('card wait states', () => {
   it('every standing card has a wait kind, a lifter and a deadline from the contract', () => {
     const { db, events, ownerWait } = standingCards()
-    const reading = cardWaits(db, NOW)
+    const reading = cardWaits(boardReadsOfTheBus(db), NOW)
     const waits = byCard(reading.waits)
 
     expect([...waits.keys()].sort()).toEqual([900, 901, 903, STOPPED_CARD_ID, OWNER_CARD])
@@ -127,7 +128,7 @@ describe('card wait states', () => {
     expect(waits.get(STOPPED_CARD_ID)!.event).toBe(events.stopped)
     expect(waits.get(OWNER_CARD)!.event).toBe(events.owner)
 
-    const contract = JSON.parse(readFileSync(path.join(REPO_ROOT, 'contract/factory.json'), 'utf8')) as { card: { waits: unknown } }
+    const contract = recordedFactory(REPO_ROOT) as { card: { waits: unknown } }
     expect(cardSection(REPO_ROOT).waits).toEqual(CARD_WAITS)
     expect(contract.card.waits).toEqual(JSON.parse(JSON.stringify(CARD_WAITS)))
     expect(Object.values(CARD_WAITS).every(term => term.deadlineMinutes > 0)).toBe(true)
@@ -135,8 +136,8 @@ describe('card wait states', () => {
 
   it('the board and the handoff print the wait the contract record holds and nothing else', () => {
     const { db } = standingCards()
-    const records = byCard(cardWaits(db, NOW).waits)
-    const board = readBoard({ db, now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
+    const records = byCard(cardWaits(boardReadsOfTheBus(db), NOW).waits)
+    const board = readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
     const queued = [...board.ready, ...board.waiting, ...board.blocked]
 
     expect(queued.map(card => Number(card.card)).sort()).toEqual([...records.keys()].sort())
@@ -159,20 +160,20 @@ describe('card wait states', () => {
   it('a reading from a copy names the event it was taken at', () => {
     const { db } = standingCards()
     const last = Number((db.prepare('SELECT max(id) AS id FROM events').get() as { id: number }).id)
-    const boardAt = (): number => readBoard({ db, now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) }).waitsAt
+    const boardAt = (): number => readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) }).waitsAt
 
     expect(readCurrent(db, [CARDS], () => 'rows').stale).toMatchObject({ through: 0 })
-    expect(cardWaits(db, NOW).at).toBe(0)
+    expect(cardWaits(boardReadsOfTheBus(db), NOW).at).toBe(0)
     expect(boardAt()).toBe(0)
 
     markReduced(db, IN_ORDER_MARK, last)
     expect(copyEvent(db, [CARDS, OWNER_WAITS])).toBe(last)
-    expect(cardWaits(db, NOW).at).toBe(last)
+    expect(cardWaits(boardReadsOfTheBus(db), NOW).at).toBe(last)
     expect(boardAt()).toBe(last)
     const fresh = readCurrent(db, [CARDS], () => 'rows')
     expect(fresh.stale === null ? fresh.at : null).toBe(copyEvent(db, [CARDS]))
 
-    const board = readBoard({ db, now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
+    const board = readBoard({ bus: boardReadsOfTheBus(db), now: NOW, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) })
     expect(stateLines(board).find(line => line.startsWith('blocked:'))).toMatch(new RegExp(`\\(${readAtLine(last)}\\)$`))
     for (const card of [...board.ready, ...board.waiting, ...board.blocked])
       expect(card.wait.event, `#${card.card}`).toBeGreaterThan(0)

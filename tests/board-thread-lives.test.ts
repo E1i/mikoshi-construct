@@ -19,6 +19,7 @@ const BUS_RUN = 'scripts/supervisor/run.ts'
 const BOARD_PAGE = 'scripts/cli/board-page.ts'
 const BOARD_WINDOW = 'scripts/window/board.ts'
 const EVENTS = 'scripts/core/events.ts'
+const BOARD_TIMER_PERIOD = 'scripts/core/db.ts'
 const BOARD_TIMER = 'scripts/cli/board-page/timer.ts'
 const BUS_DB = 'bus.db'
 const PROJECTED = 'board projected'
@@ -42,7 +43,7 @@ interface KilledBusRun {
 interface Shipped {
   BOARD_DATA_FILE: string
   BOARD_FILE: string
-  BOARD_PERIOD_MS: number
+  BOARD_TIMER_PERIOD_MS: number
   BOARD_THREAD: string
   WORKER_DOWN: string
   BOARD_RESTART_CAP_MS: number
@@ -103,12 +104,12 @@ async function packIntoAnEmptyConsumer(): Promise<Consumer> {
 }
 
 async function shippedReadings(): Promise<Shipped> {
-  const imported = await Promise.all([BOARD_PAGE, BOARD_WINDOW, BUS_RUN, EVENTS].map(async source => import(pathToFileURL(builtPathOf(source)).href) as Promise<Partial<Shipped>>))
+  const imported = await Promise.all([BOARD_PAGE, BOARD_WINDOW, BUS_RUN, EVENTS, BOARD_TIMER_PERIOD].map(async source => import(pathToFileURL(builtPathOf(source)).href) as Promise<Partial<Shipped>>))
   return Object.assign({}, ...imported) as Shipped
 }
 
 function twoPeriodsMs(): number {
-  return 2 * shipped.BOARD_PERIOD_MS
+  return 2 * shipped.BOARD_TIMER_PERIOD_MS
 }
 
 async function runTheBusForTwoPeriods(): Promise<BusRun> {
@@ -163,7 +164,7 @@ async function runTheBusWithAThreadKilledOnce(): Promise<KilledBusRun> {
   let restored = false
   let projectedAfterRestore = 0
   try {
-    const child = spawn(process.execPath, [builtPathOf(BUS_RUN)], { cwd: consumer.directory, env, stdio: ['ignore', 'pipe', 'pipe'], signal: AbortSignal.timeout(KILLED_BUS_RUN_PERIODS * shipped.BOARD_PERIOD_MS), killSignal: 'SIGKILL' })
+    const child = spawn(process.execPath, [builtPathOf(BUS_RUN)], { cwd: consumer.directory, env, stdio: ['ignore', 'pipe', 'pipe'], signal: AbortSignal.timeout(KILLED_BUS_RUN_PERIODS * shipped.BOARD_TIMER_PERIOD_MS), killSignal: 'SIGKILL' })
     const ended = once(child, 'close')
     const read = (text: string): void => {
       output += text

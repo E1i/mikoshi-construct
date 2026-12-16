@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 
 export const MERGED_SHOWN_HOURS = 24
 export const BOARD_HISTORY_FILE = 'board-history.html'

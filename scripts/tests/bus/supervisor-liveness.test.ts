@@ -21,7 +21,8 @@ import { GH_ATTEMPTS, GhBudgetWindow, ghPort } from '../../ports/gh.js'
 import { ghApi } from '../../ports/github.js'
 import { Meter } from '../../ports/meter.js'
 import { BUS_RUN_LAUNCH, launchName, PREFIX, runningInstance, startDetached } from '../../supervisor/bg.js'
-import { busProjections, cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
+import { REDUCE_IN_PROCESS } from '../../supervisor/bus-heal.js'
+import { busProjections, cardTransitions, reviewLaunch, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { CARD_PROCESS, lastProcessBeats, measureCardSession, recordHeartbeat, recordProcessHeartbeat, stillSilent, WINDOW_PROCESS } from '../../supervisor/heartbeat.js'
 import { expectedRunning, JUDGE_ACTOR, JUDGED_HORIZON_MS, LivenessJudge, processName, RESTART_RETRY_MS, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from '../../supervisor/liveness-judge.js'
 import { LIVENESS_JUDGE, livenessSources, SILENT_MS } from '../../supervisor/liveness-sites.js'
@@ -214,7 +215,7 @@ describe('the supervisor keeps every switched-on worker alive', () => {
     const lines = s.keeper.step()
     expect(s.reduces).toHaveLength(1)
     expect(s.starts).toEqual([launchName(review), launchName(review)])
-    expect(lines.join('\n')).toContain('refused by the projection preflight; running bus:reduce once')
+    expect(lines.join('\n')).toContain(`refused by the projection preflight; running ${REDUCE_IN_PROCESS} once`)
     expect(lines).toContain('[bus:reduce] bus.db: applied 12, rejected 0')
     expect(lines.join('\n')).toContain(`is already running as pid ${startedAfterReduce.pid}`)
     expect(lines.join('\n')).not.toContain('failed to start')
@@ -1115,7 +1116,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     recordProcessHeartbeat(db, at(0), 'bus:merge')
     recordProcessHeartbeat(db, at(SILENT_MS), 'netwatch')
     recordHeartbeat(db, at(0), { card: 1160, pr: null, head: null, step: 'launch', session: 's-1160', lease: null }, measureCardSession(claudeClient))
-    recordWindowHeartbeat(db, at(SILENT_MS), 'w-1')
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(SILENT_MS), 'w-1')
     expect(lastProcessBeats(db).map(beat => beat.process)).toEqual(['bus:merge', `${CARD_PROCESS}1160`, 'netwatch', `${WINDOW_PROCESS}w-1`])
     const restarted: string[] = []
     const judge = new LivenessJudge(db, () => clock.now, expecting('bus:merge', 'netwatch', `${CARD_PROCESS}1160`, SUPERVISOR_PROCESS), async (name) => {
@@ -1148,7 +1149,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     const db = openBus(path.join(root, 'bus.db'))
     recordProcessHeartbeat(db, at(0), 'bus:merge')
     recordHeartbeat(db, at(0), { card: 1170, pr: null, head: null, step: 'launch', session: 's-1170', lease: null }, measureCardSession(claudeClient))
-    recordWindowHeartbeat(db, at(0), 'w-2')
+    recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(0), 'w-2')
     const judge = new LivenessJudge(db, () => BEAT_AT + 2 * SILENT_MS, () => expectedRunning(db, [workerLaunches(reviewLaunch(() => [])).review]))
 
     expect(await judge.step()).toEqual([])

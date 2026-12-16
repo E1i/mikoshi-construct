@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { BOARD_BUS } from '../../../src/commands/board/bus-binding.js'
 import { boardWarnings, plannedStallLines } from '../../cli/board-warnings.js'
 import { latestAssignment } from '../../core/bus-readings.js'
 import { appendEvent, openBus } from '../../core/db.js'
@@ -92,7 +93,7 @@ class Bench {
   }
 
   linesAfter(minutes: number): string[] {
-    return plannedStallLines(this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
+    return plannedStallLines(BOARD_BUS, this.db, new Date(Date.parse(TS) + minutes * MINUTE_MS))
   }
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): void {

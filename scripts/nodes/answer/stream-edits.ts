@@ -1,5 +1,6 @@
 import { existsSync, realpathSync, rmSync } from 'node:fs'
 import path from 'node:path'
+import { admittedBySource } from '../../core/generated-files.js'
 import { pathsIn } from '../../policy/touch-scope.js'
 import { processGit } from '../../ports/git.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
@@ -120,6 +121,11 @@ export function removedProbesNote(probes: readonly string[]): string {
 
 export function probeRemovedLine(cardId: number, probes: readonly string[]): string {
   return `card #${cardId}: the answer session created ${probes.join(', ')} in this round, untracked, absent from the base and outside the touches and creates the card names; the bus removed it from the tree and commits the rest of the answer`
+}
+
+export function twinsAdmittedBySource(outside: readonly string[], touches: readonly string[]): { bySource: string[], outside: string[] } {
+  const bySource = outside.filter(file => admittedBySource(file, touches))
+  return { bySource, outside: outside.filter(file => !bySource.includes(file)) }
 }
 
 export function outsideAtTheEditLine(cardId: number, outside: readonly string[]): string {

@@ -1,17 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { witnessFieldsLine } from '../../../src/card/witness-fields.js'
 import { CARD_BODIES } from '../../core/card-bodies.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, REJECTED, WITNESS_FIELDS_BACKFILLED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { backfillWitnessFields, recordedWitnessFieldsBackfill, witnessFieldsBackfillOf, witnessFieldsOfCard } from '../../intake/witness-fields-backfill.js'
 import { cardWitnessesOf } from '../../policy/policy.js'
 import { busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = '2026-11-04T12:00:00.000Z'
 const NAMED_RUN = 'pnpm exec vitest run tests/a.test.ts -t \'the thing is done\''

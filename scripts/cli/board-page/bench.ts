@@ -1,14 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BenchBus } from '../board-root.js'
 import { chmodSync, copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { SNAPSHOT_FILE } from '../../core/bus-path.js'
-import { appendEvent, BUSY_TIMEOUT_MS, openBus } from '../../core/db.js'
-import { events } from '../../core/events-query.js'
 import { ANSWER_STEP } from '../../core/events.js'
-import { openDatabase } from '../../core/sqlite.js'
-import { boardProjection, DISK_FILES } from '../board-page.js'
+import { DISK_FILES } from '../board-page.js'
+import { BENCH_BUS, boardProjection } from '../board-root.js'
 import { MainUpToDate } from '../board-warnings.js'
 
 export const BENCH_PREFIX = '[board:bench] '
@@ -86,10 +85,6 @@ export function readBenchRun(file: string): BenchRun {
   return run as BenchRun
 }
 
-function newestCard(db: DatabaseSync): number {
-  return events(db, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id ?? NO_CARD
-}
-
 class BenchCopy {
   readonly dir: string
   readonly bus: string
@@ -98,13 +93,13 @@ class BenchCopy {
   private builds = 0
   private touches = 0
 
-  constructor(source: string) {
+  constructor(source: string, private readonly port: BenchBus) {
     this.dir = mkdtempSync(path.join(os.tmpdir(), 'board-bench-'))
     this.bus = path.join(this.dir, COPY_NAME)
     copyFileSync(source, this.bus)
     chmodSync(this.bus, COPY_MODE)
-    this.writer = openBus(this.bus)
-    this.reader = openDatabase(this.bus, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    this.writer = port.openWriter(this.bus)
+    this.reader = port.openReader(this.bus)
   }
 
   projection(): (now: Date) => number {
@@ -125,11 +120,11 @@ class BenchCopy {
 
   touchCard(card: number, at: Date): void {
     this.touches += 1
-    appendEvent(this.writer, { ts: at.toISOString(), type: ANSWER_STEP, actor: BENCH_ACTOR, cardId: card, pr: null, head: null, dedupeKey: `${BENCH_ACTOR}:${ANSWER_STEP}:${this.touches}`, payload: { step: BENCH_STEP, seconds: 0 }, legacy: false })
+    this.port.touch(this.writer, { ts: at.toISOString(), type: ANSWER_STEP, actor: BENCH_ACTOR, card, dedupeKey: `${BENCH_ACTOR}:${ANSWER_STEP}:${this.touches}`, payload: { step: BENCH_STEP, seconds: 0 } })
   }
 
   card(): number {
-    return newestCard(this.reader)
+    return this.port.newestCard(this.reader) ?? NO_CARD
   }
 
   close(): void {
@@ -155,8 +150,8 @@ function cardsTimes(copy: BenchCopy, runs: number): number[] {
   })
 }
 
-export function measureBoard(source: string, runs: number): BenchRun {
-  const copy = new BenchCopy(source)
+export function measureBoard(source: string, runs: number, port: BenchBus = BENCH_BUS): BenchRun {
+  const copy = new BenchCopy(source, port)
   try {
     return { full: planTimes(fullTimes(copy, runs)), cards: planTimes(cardsTimes(copy, runs)) }
   }

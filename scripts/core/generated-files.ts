@@ -28,15 +28,16 @@ const LIST_FIELDS = ['rebuild', 'check', 'seamSources', 'followSources'] as cons
 type ListField = typeof LIST_FIELDS[number]
 
 const ROWS_THE_CODE_NAMES = {
-  earlierCarriers: ['rebuild', 'check'],
-  surface: ['rebuild', 'followSources'],
-  factory: ['rebuild', 'followSources'],
-  model: ['rebuild'],
-  addPopulation: ['followSources'],
-  selfHostingDrift: ['followSources'],
-  knownViolations: ['rebuild', 'followSources'],
-  moduleFiles: ['rebuild'],
-  moduleOwns: ['rebuild'],
+  'earlierCarriers': ['rebuild', 'check'],
+  'surface': ['rebuild', 'followSources'],
+  'factory': ['rebuild', 'followSources'],
+  'model': ['rebuild'],
+  'addPopulation': ['followSources'],
+  'selfHostingDrift': ['followSources'],
+  'knownViolations': ['rebuild', 'followSources'],
+  'moduleFiles': ['rebuild'],
+  'moduleOwns': ['rebuild'],
+  'ui-version': ['followSources'],
 } as const satisfies Record<string, readonly ListField[]>
 
 export const SCRIPTS_THE_ROWS_RUN: readonly string[] = ['scripts/attach/earlier-carriers.ts']
@@ -135,6 +136,8 @@ function namedRows(rows: readonly GeneratedRow[]): NamedRows {
 
 const ROWS: readonly GeneratedRow[] = readGeneratedRows(rowsFolder())
 
+export const GENERATED_ROWS: readonly GeneratedRow[] = ROWS
+
 export const GENERATED_FILES: NamedRows = namedRows(ROWS)
 
 export const RATCHET_FILE = {
@@ -146,7 +149,21 @@ export const RATCHET_FILE = {
 
 export const NAMED_BY_THEIR_READERS: readonly string[] = [GENERATED_FILES.knownViolations.path]
 
-export const GENERATED_PATHS: readonly string[] = ROWS.map(row => row.path).filter(file => !NAMED_BY_THEIR_READERS.includes(file))
+export const NAMED_BY_AN_UNMOVED_READER: readonly string[] = [GENERATED_FILES['ui-version'].path]
+
+export interface Twin {
+  path: string
+  sources: readonly string[]
+}
+
+const EVERY_FILE_UNDER = '/**'
+
+export const UNREGISTERED_TWINS: readonly Twin[] = [
+  { path: GENERATED_FILES['ui-version'].path, sources: GENERATED_FILES['ui-version'].followSources },
+  { path: `tests/fixtures/cli-help${EVERY_FILE_UNDER}`, sources: ['src/program.ts', 'src/commands'] },
+]
+
+export const GENERATED_PATHS: readonly string[] = ROWS.map(row => row.path).filter(file => !NAMED_BY_THEIR_READERS.includes(file) && !NAMED_BY_AN_UNMOVED_READER.includes(file))
 
 export const REBUILT_ON_UPDATE: readonly { path: string, rebuild: readonly string[] }[] = [
   ...ROWS.flatMap(row => row.rebuiltOnUpdate && row.rebuild !== null ? [{ path: row.path, rebuild: row.rebuild }] : []),
@@ -157,6 +174,78 @@ export const REBUILD_COMMANDS: readonly (readonly string[])[] = [
   ...ROWS.flatMap(row => row.rebuild === null ? [] : [row.rebuild]),
   RATCHET_FILE.rebuild,
 ]
+
+export const FACTORY_CONCEPT_FOLDER = path.posix.join(path.posix.dirname(GENERATED_FILES.factory.path), path.posix.basename(GENERATED_FILES.factory.path, DECLARATION_SUFFIX))
+
+export const REBUILT_FOLDERS: readonly { path: string, rebuild: readonly string[], twin: string }[] = [
+  { path: `${FACTORY_CONCEPT_FOLDER}/`, rebuild: GENERATED_FILES.factory.rebuild, twin: GENERATED_FILES.factory.path },
+]
+
+const REBUILT_PATHSPECS = [...REBUILT_ON_UPDATE, ...REBUILT_FOLDERS]
+
+export const REBUILT_FOLDER_PATHS: readonly string[] = REBUILT_FOLDERS.map(row => row.path)
+
+export function pathCovers(spec: string, file: string): boolean {
+  return spec.endsWith('/') ? file.startsWith(spec) : file === spec
+}
+
+export function twinOf(file: string): string {
+  return REBUILT_FOLDERS.find(row => pathCovers(row.path, file))?.twin ?? file
+}
+
+export interface GeneratorOfFile {
+  twin: string
+  inputs: readonly string[]
+}
+
+const ENTRY_GLOB_TAIL = /\/(?:\*\*?)?$/
+
+const ADMITTED_ONLY_BY_THE_OWNER: readonly string[] = [GENERATED_FILES.knownViolations.path]
+
+function inputsOfRow(row: GeneratedRow): string[] {
+  return [...new Set([...row.followSources ?? [], ...row.seamSources ?? []])]
+}
+
+function inputsOfTwin(twin: string): string[] {
+  const row = ROWS.find(each => each.path === twin)
+  return row === undefined ? [] : inputsOfRow(row)
+}
+
+export const GENERATORS_OF_FILES: readonly GeneratorOfFile[] = [
+  ...ROWS.filter(row => !ADMITTED_ONLY_BY_THE_OWNER.includes(row.path)).map(row => ({ twin: row.path, inputs: inputsOfRow(row) })),
+  ...REBUILT_FOLDERS.map(folder => ({ twin: folder.path, inputs: inputsOfTwin(folder.twin) })),
+]
+
+export function generatorOf(file: string): GeneratorOfFile | null {
+  return GENERATORS_OF_FILES.find(entry => pathCovers(entry.twin, file)) ?? null
+}
+
+export function judgedBySource(file: string): boolean {
+  return (generatorOf(file)?.inputs.length ?? 0) > 0
+}
+
+function scopeOfEntry(entry: string): string {
+  return entry.replace(ENTRY_GLOB_TAIL, '')
+}
+
+function entriesMeet(touch: string, input: string): boolean {
+  const touched = scopeOfEntry(touch)
+  const source = scopeOfEntry(input)
+  return touched === source || touched.startsWith(`${source}/`) || source.startsWith(`${touched}/`)
+}
+
+export function sourcesOf(entries: readonly string[]): string[] {
+  return entries.filter(entry => generatorOf(scopeOfEntry(entry)) === null)
+}
+
+export function sourceTouched(file: string, touches: readonly string[]): boolean {
+  const generator = generatorOf(file)
+  return generator !== null && sourcesOf(touches).some(touch => generator.inputs.some(input => entriesMeet(touch, input)))
+}
+
+export function admittedBySource(file: string, touches: readonly string[], regeneratedOnMain: (file: string) => boolean = () => false): boolean {
+  return generatorOf(file) !== null && (sourceTouched(file, touches) || regeneratedOnMain(file))
+}
 
 export const APPEND_ONLY_LOGS: readonly string[] = ['scripts/ci/sandbox-failing.jsonl']
 
@@ -173,14 +262,89 @@ export function commandLine(args: readonly string[]): string {
 }
 
 export function isRebuiltOnUpdate(file: string): boolean {
-  return REBUILT_ON_UPDATE.some(row => row.path === file)
+  return REBUILT_PATHSPECS.some(row => pathCovers(row.path, file))
 }
 
 export function pathsRebuiltBy(rebuild: readonly string[]): string[] {
-  return REBUILT_ON_UPDATE.filter(row => commandLine(row.rebuild) === commandLine(rebuild)).map(row => row.path)
+  return REBUILT_PATHSPECS.filter(row => commandLine(row.rebuild) === commandLine(rebuild)).map(row => row.path)
 }
 
 export function rebuildsOf(files: readonly string[]): (readonly string[])[] {
-  const selected = REBUILT_ON_UPDATE.filter(row => files.includes(row.path)).map(row => row.rebuild)
+  const selected = REBUILT_PATHSPECS.filter(row => files.some(file => pathCovers(row.path, file))).map(row => row.rebuild)
   return [...new Map(selected.map(rebuild => [commandLine(rebuild), rebuild])).values()]
+}
+
+export type ConceptJson = string | number | boolean | null | ConceptJson[] | ConceptObject
+export interface ConceptObject { [key: string]: ConceptJson }
+
+export interface ConceptLine {
+  key: string
+  value: ConceptJson
+}
+
+export type ConceptFiles = Readonly<Record<string, string>>
+
+export const ROOT_CONCEPT = 'index'
+export const NESTED_SUFFIX = '.json'
+export const RECORDS_SUFFIX = '.jsonl'
+export const BUCKET_MARK = '~'
+
+export function byCodePoint(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+export function isConceptObject(value: ConceptJson | undefined): value is ConceptObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function parsedConcept(file: string, text: string): ConceptJson {
+  if (file.endsWith(RECORDS_SUFFIX)) {
+    const lines = text.split('\n').filter(line => line !== '')
+    return Object.fromEntries(lines.map((line) => {
+      const { key, value } = JSON.parse(line) as ConceptLine
+      return [key, value]
+    }))
+  }
+  return JSON.parse(text) as ConceptJson
+}
+
+function conceptPath(file: string): string[] {
+  const name = file.endsWith(RECORDS_SUFFIX) ? file.slice(0, -RECORDS_SUFFIX.length).split(BUCKET_MARK)[0]! : file.slice(0, -NESTED_SUFFIX.length)
+  return name === ROOT_CONCEPT ? [] : name.split('.')
+}
+
+function placed(target: ConceptObject, segments: readonly string[], value: ConceptJson, file: string): void {
+  const [head, ...rest] = segments
+  if (head === undefined) {
+    if (!isConceptObject(value))
+      throw new Error(`${FACTORY_CONCEPT_FOLDER}/${file} is not an object, so it cannot sit at the root of the contract`)
+    Object.assign(target, value)
+    return
+  }
+  if (rest.length === 0 && !(isConceptObject(target[head]) && isConceptObject(value))) {
+    if (head in target)
+      throw new Error(`${FACTORY_CONCEPT_FOLDER}/${file} sets ${head}, which another concept file already set`)
+    target[head] = value
+    return
+  }
+  if (!(head in target))
+    target[head] = {}
+  const next = target[head]
+  if (!isConceptObject(next))
+    throw new Error(`${FACTORY_CONCEPT_FOLDER}/${file} nests under ${head}, which another concept file set to a value that is not an object`)
+  if (rest.length === 0)
+    Object.assign(next, value)
+  else
+    placed(next, rest, value, file)
+}
+
+export function assembleConcepts(files: ConceptFiles): ConceptObject {
+  const contract: ConceptObject = {}
+  for (const file of Object.keys(files).sort((left, right) => conceptPath(left).length - conceptPath(right).length || byCodePoint(left, right)))
+    placed(contract, conceptPath(file), parsedConcept(file, files[file]!), file)
+  return contract
+}
+
+export function sectionOf(file: string): string | null {
+  return conceptPath(file)[0] ?? null
 }

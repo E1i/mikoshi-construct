@@ -1,13 +1,18 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { Invocation, Refusal, SessionSpec } from '../../ports/client/contract.js'
 import type { ConsumerSmokeOptions, ConsumerSmokeParts, RoleSession, SmokeRole, SmokeRun, SmokeSetting, SmokeStep, StepRecord } from '../../release/consumer-smoke.js'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import process from 'node:process'
+import { describe, expect, it, vi } from 'vitest'
+import { CAPABILITY_SANDBOX_RULES } from '../../../src/client-record.js'
 import { readShiftGate } from '../../../src/manifest.js'
+import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
+import { claudeAdapterWith, CONFIG_DIR_VARIABLE, transcriptFile } from '../../ports/client/claude/adapter.js'
 import { answerPolicy, launchPolicy } from '../../ports/client/role-policy.js'
 import { InMemoryGh } from '../../ports/gh.js'
+import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import {
   AdapterRoleSession,
   answerOwnerQuestionOf,
@@ -15,15 +20,34 @@ import {
   CARD_SESSION_ROLE,
   cardBranchOf,
   CLAIMED_CAPABILITIES,
+  consumerSmoke,
+  consumerSmokeArgsOf,
+  defaultSmokeRecord,
   headlessArgs,
+  MACHINE_SMOKE_PARTS,
+  NO_DOMAINS_LINE,
+  OUTSIDE_SANDBOX,
+  packedCheckoutOf,
   postSmokeStatus,
+  prepareConsumer,
+  READING_DEFECT,
+  recordSmokeTrust,
   recordsOfTranscript,
   runSmoke,
+  sandboxHostsOf,
+  sessionPrompt,
+  sessionPromptHead,
+  sessionTranscript,
   SMOKE_ROLES,
   smokeAndPost,
   smokePlan,
+  smokeRootBeside,
+  smokeRootsOf,
+  smokeSessionPaths,
   smokeStatus,
+  smokeVerdict,
   STATUS_DESCRIPTION_LIMIT,
+  withSandboxHosts,
 } from '../../release/consumer-smoke.js'
 import { SMOKE_STATUS_CONTEXT } from '../../release/version-pr-guard.js'
 
@@ -33,7 +57,7 @@ const RUN = 'run00001'
 
 const SETTING: SmokeSetting = { head: HEAD, run: RUN, browserLab: '/opt/construct/bin/browser-lab', url: 'https://example.com', remote: 'https://github.com/o/scratch.git', ghRepo: 'o/scratch', secondClient: role => `second-client exec -C /scratch/trees/${role} ok` }
 
-const SMOKE_OPTIONS: ConsumerSmokeOptions = { head: HEAD, scratchRepo: 'o/scratch', remote: SETTING.remote, browserLab: SETTING.browserLab, url: SETTING.url, construct: 'construct', preset: 'node-backend', out: null }
+const SMOKE_OPTIONS: ConsumerSmokeOptions = { head: HEAD, scratchRepo: 'o/scratch', remote: SETTING.remote, browserLab: SETTING.browserLab, url: SETTING.url, checkout: '/factory/checkout', preset: 'node-backend', out: null }
 
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -226,23 +250,128 @@ describe('the smoke posts its verdict as a commit status', () => {
       prepared.push(head)
       return role => path.join(root, role)
     }
-    const parts: ConsumerSmokeParts = { root: () => root, prepare, sessionOf: () => new StubSession(), secondClientOf: () => role => `second ${role}` }
+    const parts: ConsumerSmokeParts = { root: () => root, install: (_, at) => path.join(at, 'prefix', 'bin', 'construct'), prepare, sessionOf: () => new StubSession(), secondClientOf: () => role => `second ${role}` }
     const gh = new InMemoryGh(() => '{}')
 
     const { smoke, out } = smokeAndPost(SMOKE_OPTIONS, 'o/r', parts, gh.port())
 
     expect(prepared).toEqual([HEAD])
     expect(smoke.verdict.passed).toBe(true)
-    expect(out).toBe(path.join(root, 'consumer-smoke.json'))
+    expect(out).toBe(defaultSmokeRecord(root))
+    expect(existsSync(out)).toBe(true)
     expect(gh.calls.map(call => call.args[3])).toEqual([`repos/o/r/statuses/${HEAD}`])
     expect(gh.calls[0]!.args).toContain('state=success')
+  })
+
+  it('keeps the consumer and role trees at fixed paths under the smoke directory', () => {
+    const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'consumer-smoke-bus-')), 'bus.db')
+    const configDir = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-client-'))
+    vi.stubEnv(BUS_DB_VARIABLE, busPath)
+    vi.stubEnv(CONFIG_DIR_VARIABLE, configDir)
+    try {
+      const first = MACHINE_SMOKE_PARTS.root()
+      writeFileSync(path.join(first, 'left-by-the-last-run'), '')
+      const second = MACHINE_SMOKE_PARTS.root()
+
+      expect(first).toBe(path.join(busDirOf(busPath), 'smoke', 'consumer-smoke'))
+      expect(path.dirname(first)).toBe(smokeRootsOf(busPath))
+      expect(second).toBe(first)
+      expect(readdirSync(second)).toEqual([])
+      expect(smokeSessionPaths(first)).toEqual([path.join(first, 'consumer'), ...SMOKE_ROLES.map(role => path.join(first, 'trees', role))])
+      expect(smokeRootBeside(busPath)).toBe(first)
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('records the trust dialog only for missing fixed smoke paths and touches no other key', () => {
+    const configFile = path.join(mkdtempSync(path.join(tmpdir(), 'consumer-smoke-trust-')), '.claude.json')
+    const [trusted, kept, fresh] = smokeSessionPaths('/smoke/consumer-smoke')
+    const before = { numStartups: 7, projects: { [trusted!]: { hasTrustDialogAccepted: true, allowedTools: ['x'] }, [kept!]: { allowedTools: ['y'] }, '/elsewhere': { hasTrustDialogAccepted: false } } }
+    writeFileSync(configFile, JSON.stringify(before))
+
+    const written = recordSmokeTrust([trusted!, kept!, fresh!], configFile)
+
+    expect(written).toEqual([kept, fresh])
+    const after = JSON.parse(readFileSync(configFile, 'utf8')) as typeof before & { projects: Record<string, unknown> }
+    expect(after.numStartups).toBe(7)
+    expect(after.projects[trusted!]).toEqual(before.projects[trusted!])
+    expect(after.projects[kept!]).toEqual({ allowedTools: ['y'], hasTrustDialogAccepted: true })
+    expect(after.projects[fresh!]).toEqual({ hasTrustDialogAccepted: true })
+    expect(after.projects['/elsewhere']).toEqual({ hasTrustDialogAccepted: false })
+    expect(readdirSync(path.dirname(configFile))).toEqual(['.claude.json'])
+    const unchanged = readFileSync(configFile, 'utf8')
+    expect(recordSmokeTrust([trusted!, kept!, fresh!], configFile)).toEqual([])
+    expect(readFileSync(configFile, 'utf8')).toBe(unchanged)
+  })
+
+  it('never passes allowed domains to a command outside the sandbox', () => {
+    const plan = smokePlan(SETTING)
+    const outside = plan.filter(step => OUTSIDE_SANDBOX.has(step.capability))
+    const settingsOf = (invocation: Invocation): { sandbox: { network: { allowedDomains: string[] } } } => JSON.parse(invocation.args[invocation.args.indexOf('--settings') + 1]!) as { sandbox: { network: { allowedDomains: string[] } } }
+
+    const domains = settingsOf(withSandboxHosts({ command: 'client-bin', args: [], env: {}, stdin: null }, sandboxHostsOf(plan))).sandbox.network.allowedDomains
+    const outsideHosts = [...new Set(outside.flatMap(step => step.hosts))]
+
+    expect([...new Set(outside.map(step => step.capability))]).toEqual(['browser-lab', 'codex-exec'])
+    expect(outsideHosts).toEqual(expect.arrayContaining(['example.com', 'api.openai.com']))
+    expect(domains.filter(host => outsideHosts.includes(host))).toEqual([])
+    expect(domains).toEqual(['api.github.com', 'github.com'])
+    expect(sessionPrompt(outside)).toContain(NO_DOMAINS_LINE)
+    expect(NO_DOMAINS_LINE).toContain('allowed_domains')
+  })
+
+  it('drops an allowed domain the product passed that is not a host name, and keeps the hosts that are', () => {
+    const passed = { sandbox: { network: { allowedDomains: ['kept.example', 42, null] } } }
+    const reached = withSandboxHosts({ command: 'client-bin', args: ['--settings', JSON.stringify(passed)], env: {}, stdin: null }, ['api.github.com'])
+    const settings = JSON.parse(reached.args[reached.args.indexOf('--settings') + 1]!) as { sandbox: { network: { allowedDomains: unknown[] } } }
+    expect(settings.sandbox.network.allowedDomains).toEqual(['kept.example', 'api.github.com'])
+  })
+
+  it('posts the status to the repository of the checkout and marks a failed post failure', () => {
+    const refused = new InMemoryGh(args => args.includes('state=success') ? { status: 1, stdout: '', stderr: 'HTTP 422: Validation Failed' } : '{}')
+
+    expect(() => postSmokeStatus('owner/product', HEAD, { state: 'success', context: SMOKE_STATUS_CONTEXT, description: 'ok' }, refused.port({ attempts: 1 }))).toThrow(/HTTP 422/)
+    expect(refused.calls.map(call => call.args[3])).toEqual([`repos/owner/product/statuses/${HEAD}`, `repos/owner/product/statuses/${HEAD}`])
+    expect(refused.calls[1]!.args).toContain('state=failure')
+    expect(refused.calls[1]!.args.find(arg => arg.startsWith('description='))).toContain('HTTP 422')
+
+    const placeholder = new InMemoryGh(() => '{}')
+    expect(() => postSmokeStatus('{owner}/{repo}', HEAD, { state: 'success', context: SMOKE_STATUS_CONTEXT, description: 'ok' }, placeholder.port())).toThrow(/explicit owner\/name/)
+    expect(placeholder.calls).toEqual([])
+  })
+
+  it('the consumer smoke removes its consumer folder after a run that throws', () => {
+    const made: string[] = []
+    const root = (): string => {
+      const folder = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-removed-'))
+      made.push(folder)
+      return folder
+    }
+    const throwing: RoleSession = {
+      run: () => {
+        throw new Error('the launch session threw')
+      },
+    }
+    const throws: ConsumerSmokeParts = { root, install: (_, at) => path.join(at, 'prefix', 'bin', 'construct'), prepare: () => role => path.join(made.at(-1)!, role), sessionOf: () => throwing, secondClientOf: () => role => role }
+    const fails: ConsumerSmokeParts = { ...throws, sessionOf: () => new StubSession(() => ({ exit: 1, output: 'refused' })) }
+    const passes: ConsumerSmokeParts = { ...throws, sessionOf: () => new StubSession() }
+
+    expect(() => consumerSmoke(SMOKE_OPTIONS, throws)).toThrow('the launch session threw')
+    expect(consumerSmoke(SMOKE_OPTIONS, fails).smoke.verdict.passed).toBe(false)
+    expect(consumerSmoke(SMOKE_OPTIONS, passes).smoke.verdict.passed).toBe(true)
+
+    expect(made).toHaveLength(3)
+    for (const folder of made)
+      expect(existsSync(folder), folder).toBe(false)
   })
 
   it('smokeAndPost posts error when the smoke cannot finish, so the head does not stay pending', () => {
     const fails = (): never => {
       throw new Error('construct init failed')
     }
-    const parts: ConsumerSmokeParts = { root: () => tmpdir(), prepare: fails, sessionOf: () => new StubSession(), secondClientOf: () => role => role }
+    const parts: ConsumerSmokeParts = { root: () => mkdtempSync(path.join(tmpdir(), 'consumer-smoke-error-')), install: (_, at) => path.join(at, 'prefix', 'bin', 'construct'), prepare: fails, sessionOf: () => new StubSession(), secondClientOf: () => role => role }
     const gh = new InMemoryGh(() => '{}')
 
     expect(() => smokeAndPost(SMOKE_OPTIONS, 'o/r', parts, gh.port())).toThrow('construct init failed')
@@ -324,5 +453,200 @@ describe('a live session transcript becomes the step records', () => {
     const records = session.run('window', smokePlan(SETTING).filter(step => step.role === 'window'))
 
     expect(records.every(record => record.exit === null && record.output === 'the client refused the window session: this client opens no window')).toBe(true)
+  })
+})
+
+interface SmokeSandbox {
+  excludedCommands?: string[]
+  network?: { allowMachLookup?: string[] }
+}
+
+function sandboxLayer(args: readonly string[]): SmokeSandbox {
+  const at = args.indexOf('--settings')
+  return at === -1 ? {} : (JSON.parse(args[at + 1]!) as { sandbox?: SmokeSandbox }).sandbox ?? {}
+}
+
+function projectLayer(): SmokeSandbox {
+  return (JSON.parse(readFileSync(path.join(REPOSITORY_ROOT, 'templates/ai/claude/_claude/settings.json'), 'utf8')) as { sandbox?: SmokeSandbox }).sandbox ?? {}
+}
+
+function rulesHeld(layers: SmokeSandbox[]): string[] {
+  const excluded = new Set(layers.flatMap(layer => layer.excludedCommands ?? []))
+  const lookups = new Set(layers.flatMap(layer => layer.network?.allowMachLookup ?? []))
+  return Object.entries(CAPABILITY_SANDBOX_RULES).filter(([, rule]) => rule.excludedCommands.every(command => excluded.has(command)) && rule.allowMachLookup.every(service => lookups.has(service))).map(([capability]) => capability)
+}
+
+describe('the window session runs codex-exec and gh-read under the same sandbox rules as launch', () => {
+  it('the settings the window smoke session loads carry every row of the capability sandbox table the launch session carries', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-window-rules-'))
+    const treeOf = (role: SmokeRole): string => path.join(root, role)
+    for (const role of SMOKE_ROLES)
+      mkdirSync(treeOf(role))
+    const claude = claudeAdapterWith({ shiftSettings, settingsFlag })
+    const argsOf = new Map<SmokeRole, string[]>()
+    const session = new AdapterRoleSession(treeOf, {
+      sessionId: () => 'session-1',
+      policyOf: role => role === 'launch' ? launchPolicy(['pnpm run quality']) : role === 'answer' ? answerPolicy(['pnpm run quality'], []) : { profile: 'client-default', gateCommands: [], writePaths: [], mcpOff: true },
+      invocationOf: spec => claude.invocation(spec),
+      spawn: (_, args, cwd) => {
+        argsOf.set(path.basename(cwd) as SmokeRole, args)
+        return spawned('')
+      },
+      transcriptOf: () => '',
+    })
+    for (const role of SMOKE_ROLES)
+      session.run(role, smokePlan(SETTING).filter(step => step.role === role))
+
+    const launch = rulesHeld([sandboxLayer(argsOf.get('launch')!)])
+    expect(launch).toEqual(Object.keys(CAPABILITY_SANDBOX_RULES))
+    expect(launch).toEqual(expect.arrayContaining(['codex-exec', 'gh-read']))
+    const window = argsOf.get('window')!
+    expect(rulesHeld([sandboxLayer(window), projectLayer()])).toEqual(launch)
+  })
+})
+
+describe('the smoke reads the transcript of the session it started and never reports a worked session as never ran', () => {
+  const windowSteps = (): SmokeStep[] => smokePlan(SETTING).filter(step => step.role === 'window')
+
+  function transcriptOfSteps(prompt: string, steps: SmokeStep[]): string {
+    return [
+      line({ type: 'user', message: { role: 'user', content: prompt } }),
+      ...steps.flatMap((step, index) => [bashUse(`t${index}`, step.command), bashResult(`t${index}`, `${step.capability} ok`)]),
+    ].join('\n')
+  }
+
+  function clientHomeWith(): string {
+    const home = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-client-home-'))
+    vi.stubEnv(CONFIG_DIR_VARIABLE, home)
+    return home
+  }
+
+  function writeTranscript(home: string, cwd: string, session: string, text: string): void {
+    const file = transcriptFile(home, cwd, session)!
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, text)
+  }
+
+  it('a session whose client wrote its transcript under the session id the smoke passed is read from that file', () => {
+    const home = clientHomeWith()
+    try {
+      const steps = windowSteps()
+      const cwd = '/smoke/consumer-smoke/trees/window'
+      const session = new AdapterRoleSession(() => cwd, {
+        sessionId: () => '11111111-2222-3333-4444-555555555555',
+        invocationOf: spec => ({ command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }),
+        spawn: () => {
+          writeTranscript(home, cwd, '11111111-2222-3333-4444-555555555555', transcriptOfSteps('a prompt that names no session', steps))
+          return spawned('plain text the window printed')
+        },
+      })
+
+      const records = session.run('window', steps)
+
+      expect(records.map(record => [record.capability, record.exit])).toEqual(steps.map(step => [step.capability, 0]))
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('a session that wrote its transcript under an id of its own is found by the session line the smoke put first in its prompt, never by an older session in the same folder', () => {
+    const home = clientHomeWith()
+    try {
+      const steps = windowSteps()
+      const cwd = '/smoke/consumer-smoke/trees/window'
+      writeTranscript(home, cwd, '00000000-0000-0000-0000-000000000000', transcriptOfSteps(sessionPrompt(steps, 'an-earlier-run'), []))
+      const prompts: string[] = []
+      const session = new AdapterRoleSession(() => cwd, {
+        sessionId: () => 'the-id-the-smoke-passed',
+        invocationOf: (spec) => {
+          prompts.push(spec.prompt)
+          return { command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }
+        },
+        spawn: () => {
+          writeTranscript(home, cwd, '95087ed8-0000-0000-0000-000000000000', transcriptOfSteps(prompts[0]!, steps))
+          return spawned('plain text the window printed')
+        },
+      })
+
+      const records = session.run('window', steps)
+
+      expect(prompts[0]!.startsWith(sessionPromptHead('the-id-the-smoke-passed'))).toBe(true)
+      expect(records.map(record => [record.capability, record.exit])).toEqual(steps.map(step => [step.capability, 0]))
+      expect(sessionTranscript(cwd, 'an-unknown-session', { [CONFIG_DIR_VARIABLE]: home })).toBe('')
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('a session that worked and left no call the smoke could read is a reading defect, not a command that never ran', () => {
+    clientHomeWith()
+    try {
+      const steps = windowSteps()
+      const session = new AdapterRoleSession(() => '/smoke/consumer-smoke/trees/window', {
+        invocationOf: spec => ({ command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }),
+        spawn: () => spawned('all four commands ran'),
+      })
+
+      const records = session.run('window', steps)
+      const verdict = smokeVerdict(records).lines.join('\n')
+
+      expect(records.every(record => record.exit === null && record.output.startsWith(READING_DEFECT))).toBe(true)
+      expect(records.some(record => record.output.includes('never ran'))).toBe(false)
+      expect(verdict).toContain('window: codex-exec was not read')
+      expect(verdict).not.toContain('did not run')
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('a session that failed, or ran other commands but not this one, still reads as never ran', () => {
+    const steps = windowSteps()
+    const failed: SpawnSyncReturns<string> = { ...spawned(''), status: 1 }
+    const session = new AdapterRoleSession(() => '/scratch/trees/window', { invocationOf: spec => ({ command: 'client-bin', args: [spec.prompt], env: {}, stdin: null }), spawn: () => failed, transcriptOf: () => '' })
+
+    expect(session.run('window', steps).every(record => record.output.startsWith('the session never ran this command'))).toBe(true)
+    const partial = recordsOfTranscript(steps, [bashUse('a', steps[0]!.command), bashResult('a', 'ok')].join('\n'), null, true)
+    expect(partial.slice(1).every(record => record.output === 'the session never ran this command')).toBe(true)
+  })
+})
+
+describe('the consumer is materialized by the package the smoke certifies', () => {
+  it('init runs the given construct bin under this node, never a construct on PATH', () => {
+    const calls: { command: string, args: string[] }[] = []
+    const cli = '/smoke/prefix/bin/construct'
+
+    prepareConsumer(HEAD, RUN, { root: mkdtempSync(path.join(tmpdir(), 'consumer-smoke-init-')), remote: SETTING.remote, construct: cli, preset: 'node-backend' }, (command, args) => {
+      calls.push({ command, args })
+      return ''
+    })
+
+    const init = calls.find(call => call.args.includes('init'))!
+    expect(init.command).toBe(process.execPath)
+    expect(init.args.slice(0, 4)).toEqual([cli, 'init', '--yes', '--preset'])
+    expect(calls.map(call => call.command)).not.toContain('construct')
+  })
+
+  it('the smoke command line packs its own checkout by default or the one --checkout names, and refuses one with no package.json', () => {
+    const checkout = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-args-'))
+    const args = ['--head', HEAD, '--repo', 'owner/product', '--scratch-repo', 'scratch/consumer', '--remote', SETTING.remote, '--browser-lab', '/opt/browser-lab/cli.js']
+
+    expect(() => consumerSmokeArgsOf(args, checkout)).toThrow(`${checkout} holds no package.json to pack`)
+    writeFileSync(path.join(checkout, 'package.json'), '{}')
+
+    expect(consumerSmokeArgsOf(args, checkout).options.checkout).toBe(checkout)
+    expect(consumerSmokeArgsOf([...args, '--checkout', checkout], '/elsewhere').options.checkout).toBe(checkout)
+    expect(packedCheckoutOf(undefined, checkout)).toBe(checkout)
+  })
+
+  it('the smoke posts its status to the repository it is given, and to none with --no-status', () => {
+    const checkout = mkdtempSync(path.join(tmpdir(), 'consumer-smoke-status-'))
+    writeFileSync(path.join(checkout, 'package.json'), '{}')
+    const args = ['--head', HEAD, '--repo', 'owner/product', '--scratch-repo', 'scratch/consumer', '--remote', SETTING.remote, '--browser-lab', '/opt/browser-lab/cli.js']
+
+    expect(consumerSmokeArgsOf(args, checkout).repo).toBe('owner/product')
+    expect(consumerSmokeArgsOf([...args, '--no-status'], checkout).repo).toBeNull()
   })
 })

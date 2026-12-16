@@ -1,11 +1,8 @@
 {
-  "gate:bus": 610,
+  "gate:bus": 516,
   "lines-scope:non-test-code-in-scripts-and-src": 1,
-  "lines:scripts/cli/board-page.ts": 1187,
-  "lines:scripts/supervisor/supervisor.ts": 997,
-  "lines:src/ui/lore.ts": 1321,
   "overlaps:answer-duties": 0,
-  "overlaps:bus-read": 141,
+  "overlaps:bus-read": 0,
   "overlaps:ci-reading": 0,
   "overlaps:generated-files": 0,
   "overlaps:git": 0,
@@ -13,10 +10,10 @@
   "overlaps:layers": 0,
   "overlaps:live-session": 0,
   "overlaps:owner-commands": 0,
-  "overlaps:owner-decisions": 2,
-  "overlaps:pid-liveness": 4,
+  "overlaps:owner-decisions": 0,
+  "overlaps:pid-liveness": 0,
   "overlaps:process-table": 0,
   "overlaps:window-requests": 0,
-  "parts-undeclared": 20,
+  "parts-undeclared": 0,
   "threshold": 800
 }

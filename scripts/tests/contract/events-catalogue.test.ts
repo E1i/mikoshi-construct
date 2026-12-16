@@ -1,12 +1,13 @@
 import type { ParsedFile } from '../../contract/factory/walk.js'
 import type { Fold } from '../../core/stored.js'
 import type { MergeBench } from '../bus/merge-bench.js'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import ts from 'typescript'
 import { afterAll, describe, expect, it } from 'vitest'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
 import { catalogueOf, typedReading, writtenEvents } from '../../contract/factory/payloads.js'
 import { parsedFiles } from '../../contract/factory/walk.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
@@ -26,6 +27,7 @@ const CORE_EVENTS = ['card.admitted', 'card.started', 'task.leased', 'task.compl
 const STOP_REASONS = ['question.agent', 'question.owner', 'ladder.approval', 'witness.downgrade']
 
 const WRITTEN_UNDER_A_TYPE_CHOSEN_AT_RUN_TIME: Record<string, { keys: string[], writer: string }> = {
+  'card.answered': { keys: ['card_body_sha', 'from', 'head', 'minutes', 'pr', 'prompt_path', 'prompt_sha', 'prompt_unstored', 'published', 'reentry', 'resumed', 'session', 'steps', 'to', 'tokens', 'worktree'], writer: 'scripts/nodes/answer/duties/publishing.ts: the type is a parameter of outcomes.event' },
   'card.planned': { keys: ['request'], writer: 'scripts/window/window-requests.ts plan(): the type is PLAN_OPS.get(op)' },
   'plan.opened': { keys: ['gate', 'request', 'version'], writer: 'scripts/window/window-requests.ts plan(): the type is PLAN_OPS.get(op)' },
   'task.expired': { keys: ['withdraw'], writer: 'scripts/core/lease.ts: the type is a parameter passed down two helpers' },
@@ -38,7 +40,7 @@ interface FactoryBus {
 }
 
 function factoryBus(): FactoryBus {
-  return (JSON.parse(readFileSync(path.join(ROOT, 'contract/factory.json'), 'utf8')) as { bus: FactoryBus }).bus
+  return (recordedFactory(ROOT) as { bus: FactoryBus }).bus
 }
 
 function parsed(file: string, text: string): ParsedFile {

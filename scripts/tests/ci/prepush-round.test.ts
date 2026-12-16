@@ -15,6 +15,10 @@ import { weightOf } from '../../ci/shard.js'
 import { InMemoryCi } from '../../ports/ci-reading.js'
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
+const NO_BUS: PrepushParts['bus'] = {
+  open: () => { throw new Error('no bus here') },
+  appendEvent: () => { throw new Error('no bus here') },
+}
 const ROUND = 'abc1234'
 const NO_LAYER = 'notes/loose.txt'
 const PRINT = 'scripts/notes/print.ts'
@@ -105,6 +109,7 @@ describe('a gate run carries its tree and verdict, and a green tree is not gated
       suite: { vitest: gate.vitest, liveness: gate.liveness, queue: gate.queue },
       log: gate.log,
       root: path.join(REPO_ROOT, 'no-such-tree'),
+      bus: NO_BUS,
       busPath: path.join(REPO_ROOT, 'no-such-tree', 'bus.db'),
       tree: () => TREE,
       recordedGreen: tree => greenOnTree(recorded, tree),
@@ -253,6 +258,7 @@ function roundParts(round: Round, size: string | undefined, lines: string[]): Pr
     suite: { vitest: vi.fn(passingAll), liveness: () => [], queue: vi.fn(async (step: () => Promise<number>) => step()) },
     log: line => lines.push(line),
     root,
+    bus: NO_BUS,
     busPath: path.join(root, 'missing.db'),
     map: MAP,
   }

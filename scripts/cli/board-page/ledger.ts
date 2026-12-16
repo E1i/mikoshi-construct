@@ -1,6 +1,6 @@
 import type { Ledger, LedgerCard, LedgerEddies, LedgerSession, OverheadSplit } from '../../../src/commands/board/ledger-reading.js'
 import { SIZES } from '../../../src/card/grammar.js'
-import { PLAIN_LORE } from '../../../src/ui/lore.js'
+import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { compact, escaped } from './session-card.js'
 
 interface CardLine {
@@ -280,7 +280,7 @@ function chips(split: OverheadSplit, eddies: readonly LedgerEddies[]): string {
 
 export function ledgerSection(facts: LedgerFacts): string {
   const ledger = facts.overhead?.ledger
-  if (ledger === undefined || ledger.cards.length === 0)
+  if (ledger === undefined)
     return ''
   const split = summedSplit(ledger.cards)
   const sessions = sum(ledger.eddies.map(row => row.sessions))

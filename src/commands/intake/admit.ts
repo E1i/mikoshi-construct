@@ -4,7 +4,7 @@ import type { Card, Decision } from '../../card/grammar.js'
 import type { ParkedTask } from '../../card/parking.js'
 import type { WitnessExpectation, WitnessField } from '../../card/witness-fields.js'
 import type { Ui } from '../../ui/console.js'
-import type { Lore } from '../../ui/lore.js'
+import type { Lore } from '../../ui/lore/index.js'
 import type { CardScope } from '../test-runner.js'
 import type { CheckedCard } from './check.js'
 import type { Confirmation } from './confirm.js'
@@ -35,7 +35,7 @@ import { DirectoryFacts } from './facts.js'
 import { admittedRecord, defaultParking, downgradeEvent, heldEvent, INTAKE_EXIT, knownCards, openCardTextsBeside, recordIntake, waitingEvent, windowEvent } from './index.js'
 import { parkedNumbers } from './numbers.js'
 import { isWithin, parkingTree } from './parking-tree.js'
-import { needsPersonAtAdmit, seamRefusal, settleTouches, withoutNotes } from './settle-touches.js'
+import { bodyCorrections, needsPersonAtAdmit, noteBlock, seamRefusal, settleTouches, withoutNotes, withoutSharedNotes } from './settle-touches.js'
 import { defaultContourMap, readContourMap, sharedCodeMaskRefusals } from './shared-code-masks.js'
 import { CORRECTED_PREFIX } from './slice.js'
 
@@ -518,7 +518,7 @@ function admittedLine(card: Card, checked: CheckedCard): string {
 }
 
 function admittedText(text: string, line: string, checked: CheckedCard): string {
-  const lines = text.replace(/\n+$/, '').split('\n')
+  const lines = withoutSharedNotes(text).replace(/\n+$/, '').split('\n')
   const headerEnd = lines.findIndex(entry => entry.trim() === '')
   const rewritten = lines.map((entry, index) => {
     if (index >= headerEnd)
@@ -531,9 +531,9 @@ function admittedText(text: string, line: string, checked: CheckedCard): string 
   })
   const notes = [
     ...checked.unclear.map(entry => `${UNCLEAR_PREFIX}${entry.field} — ${entry.reason}`),
-    ...checked.corrections.map(correction => `${CORRECTED_PREFIX}${correctionText(correction)}`),
+    ...bodyCorrections(checked.corrections).map(correction => `${CORRECTED_PREFIX}${correctionText(correction)}`),
   ].filter(note => !lines.includes(note))
-  return [...rewritten, ...(notes.length === 0 ? [] : ['', ...notes]), ''].join('\n')
+  return [...rewritten, ...noteBlock(rewritten, notes), ''].join('\n')
 }
 
 function sameCardLine(recorded: string, line: string): boolean {

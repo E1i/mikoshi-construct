@@ -5,21 +5,21 @@ import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { boardProjection } from '../scripts/cli/board-page.js'
+import { boardProjection } from '../scripts/cli/board-root.js'
 import { BUS_DB_VARIABLE, busDirOf, busPathOf, machineBusPath, pinBus, repoIdOf, repoSlugOf, repoSlugOfUrl } from '../scripts/core/bus-path.js'
 import { appendEvent, openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED } from '../scripts/core/events.js'
 import { ghInRepositoryOf, noGitRemoteReason } from '../scripts/core/places.js'
 import { keepDryRun } from '../scripts/nodes/review/dry-run-record.js'
 import { reviewsDir } from '../scripts/nodes/review/review-worker.js'
-import { busProjections, DECISION_EVENT_READS } from '../scripts/supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, windowRequestBus } from '../scripts/supervisor/composition.js'
 import { renderAgent } from '../scripts/supervisor/launchd/install.js'
 import { gitCode, recordStarted, switchCommand } from '../scripts/supervisor/supervisor.js'
 import { switchedOn } from '../scripts/supervisor/workers.js'
 import { BOARD_FILE } from '../scripts/window/board.js'
 import { realRequestTools } from '../scripts/window/window-request-tools.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
-import { BOARD_BUS } from '../src/commands/board/index.js'
+import { BOARD_BUS } from '../src/program.js'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PLIST = path.join(ROOT, 'scripts/supervisor/launchd/dev.mikoshi.bus.plist')
@@ -232,7 +232,7 @@ describe('per-repository bus home', () => {
     keepDryRun(dir)('session-1', record)
     const db = openBus(busPath)
     try {
-      expect(realRequestTools(db, busPath, repo, env, busProjections(), DECISION_EVENT_READS).dryRunOf('session-1')).toEqual(record)
+      expect(realRequestTools(windowRequestBus(), db, busPath, repo, env, busProjections(), DECISION_EVENT_READS).dryRunOf('session-1')).toEqual(record)
     }
     finally {
       db.close()

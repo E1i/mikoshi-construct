@@ -25,10 +25,11 @@ import { isBackfill } from '../../core/backfill-source.js'
 import { ghostLines } from '../../core/bus-history.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { cardReadsOf } from '../../core/card-reads.js'
-import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus } from '../../core/db.js'
-import { ENTRY_EVENT, entryOf, startedEntryOf } from '../../core/entry.js'
-import { events } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_VERIFIED } from '../../core/events.js'
+import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus, readOnlyBusPortAt } from '../../core/db.js'
+import { ENTRY_EVENT, entryOf } from '../../core/entry-line.js'
+import { startedEntryOf } from '../../core/entry.js'
+import { events, mergeRecordOf, ofCard } from '../../core/events-query.js'
+import { CARD_ADMITTED, CARD_STARTED, CARD_VERIFIED } from '../../core/events.js'
 import { legacyHistory } from '../../core/legacy-history.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { ghInRepositoryOf } from '../../core/places.js'
@@ -267,7 +268,7 @@ function witnessRefusal(busPath: string, id: string, pr: number): string | null 
   const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
   try {
     const head = headOf(db, pr)
-    const denial = closeWitnessDenial(db, Number(id), pr, head)
+    const denial = closeWitnessDenial(db, { ofCard, mergeRecordOf }, Number(id), pr, head)
     return denial === null ? null : `#${id} closes PR #${pr} only on a green witness record, not on a reported verification: ${denial.detail}; nothing written`
   }
   finally {
@@ -543,7 +544,8 @@ export function runTaskClose(argv: string[], deps: TaskCloseDeps): TaskCloseResu
     return refuse(`--verification is required: one of ${VERIFICATION_WORDS.join(', ')}; nothing written`)
   if (!(VERIFICATION_WORDS as readonly string[]).includes(verification))
     return refuse(`verification '${verification}' is not one of ${VERIFICATION_WORDS.join(', ')}; nothing written`)
-  const lines = [...legacyLines(deps.busPath), ...ghostLines(deps.busPath), ...cardStartedLines(deps.busPath)]
+  const cardStarts = readOnlyBusPortAt(deps.busPath)<EventRow[]>([], db => events(db, { types: [CARD_STARTED] }))
+  const lines = [...legacyLines(deps.busPath), ...ghostLines(deps.busPath), ...cardStartedLines(cardStarts)]
   const start = startLineOf(lines, id) ?? launchStartOf(lines, id) ?? launchNodeStartOf(lines, deps.busPath, id)
   if (start === undefined)
     return refuse(`the journal lines in the bus ${deps.busPath} have no task:start line with a card for #${id}, no ghosts:launch entry line with one, and the bus ${deps.busPath} has no card.started with one; start the task with ${pnpmCommand('task:start', '<branch> --card "<card>"')}; nothing written`)

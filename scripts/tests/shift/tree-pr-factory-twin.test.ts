@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { GENERATED_FILES } from '../../core/generated-files.js'
+import { FACTORY_CONCEPT_FOLDER, GENERATED_FILES } from '../../core/generated-files.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
 
 const FACTORY_TWIN = GENERATED_FILES.factory.path
@@ -12,6 +12,8 @@ const PORT = 'scripts/ports/gh.ts'
 const OTHER_PORT = 'scripts/ports/git.ts'
 const PORTS_DIR = 'scripts/ports'
 const BRANCH = 'feat/port'
+const CONCEPT_FILE = `${FACTORY_CONCEPT_FOLDER}/ports.jsonl`
+const ROOT_CONCEPT_FILE = `${FACTORY_CONCEPT_FOLDER}/index.json`
 
 const roots: string[] = []
 
@@ -42,6 +44,26 @@ const regenerate: TwinRebuild = (cwd, args) => {
   expect(args).toEqual(GENERATED_FILES.factory.rebuild)
   writeFileSync(path.join(cwd, FACTORY_TWIN), contractOf(cwd))
   return { status: 0, stderr: '' }
+}
+
+function conceptOf(root: string): string {
+  return readdirSync(path.join(root, PORTS_DIR)).sort().map(file => `${JSON.stringify({ key: file, value: readFileSync(path.join(root, PORTS_DIR, file), 'utf8').trim() })}\n`).join('')
+}
+
+const regenerateWithConcepts: TwinRebuild = (cwd, args) => {
+  regenerate(cwd, args)
+  write(cwd, CONCEPT_FILE, conceptOf(cwd))
+  return { status: 0, stderr: '' }
+}
+
+function withConcepts(at: CardTree): CardTree {
+  write(at.seed, CONCEPT_FILE, conceptOf(at.seed))
+  git(at.seed, ['add', '-A'])
+  git(at.seed, ['commit', '-q', '-m', 'concept files'])
+  git(at.seed, ['push', '-q', at.origin, 'main'])
+  git(at.tree, ['fetch', '-q', 'origin'])
+  git(at.tree, ['reset', '-q', '--hard', 'origin/main'])
+  return at
 }
 
 interface CardTree {
@@ -236,11 +258,68 @@ describe('the bus rebuilds the factory contract in the card tree', () => {
     expect(outcome.kind).toBe('pr')
   })
 
+  it('a tree that carries the root concept file of the factory contract is rebuilt even without contract/factory.json', () => {
+    const tree = cardTree()
+    git(tree, ['rm', '-q', FACTORY_TWIN])
+    write(tree, ROOT_CONCEPT_FILE, '{}\n')
+    write(tree, PORT, 'export const port = 9\n')
+    let calls = 0
+    const counted: TwinRebuild = (cwd, args) => {
+      calls += 1
+      return regenerate(cwd, args)
+    }
+    const outcome = treePr(ports(counted, []), { ...CARD, touches: [PORT, FACTORY_TWIN, ROOT_CONCEPT_FILE] }, tree, null)
+    expect(calls).toBe(1)
+    expect(outcome.kind).toBe('pr')
+    expect(git(tree, ['show', `origin/${BRANCH}:${FACTORY_TWIN}`])).toBe(contractText('export const port = 9', 'export const other = 1'))
+  })
+
   it('without a rebuild port the shift commits the tree as the session left it', () => {
     const tree = cardTree()
     write(tree, PORT, 'export const port = 6\n')
     const outcome = treePr(ports(undefined, []), CARD, tree, null)
     expect(outcome).toEqual({ kind: 'pr', number: '7', followed: [] })
     expect(git(tree, ['show', `origin/${BRANCH}:${FACTORY_TWIN}`])).toBe(contractText('export const port = 1', 'export const other = 1'))
+  })
+
+  it('a conflict on a concept file of the factory contract takes main\'s side and is rebuilt in the merge commit like the twin', () => {
+    const at = withConcepts(cardTreeAt())
+    moveMain(at, OTHER_PORT, 'export const other = 2\n')
+    write(at.seed, CONCEPT_FILE, conceptOf(at.seed))
+    git(at.seed, ['commit', '-q', '-am', 'main rebuilds its concept file'])
+    git(at.seed, ['push', '-q', at.origin, 'main'])
+    write(at.tree, PORT, 'export const port = 2\n')
+    const outcome = treePr(ports(regenerateWithConcepts, []), CARD, at.tree, null)
+    expect(outcome.kind).toBe('pr')
+    expect(git(at.tree, ['rev-list', '--parents', '-n', '1', 'HEAD']).trim().split(' ')).toHaveLength(3)
+    expect(git(at.tree, ['show', `origin/${BRANCH}:${CONCEPT_FILE}`])).toBe(conceptOf(at.tree))
+    expect(git(at.tree, ['show', `origin/${BRANCH}:${CONCEPT_FILE}`])).toContain('export const other = 2')
+    expect(git(at.tree, ['show', `origin/${BRANCH}:${CONCEPT_FILE}`])).toContain('export const port = 2')
+    expect(git(at.tree, ['status', '--porcelain'])).toBe('')
+  })
+
+  it('a moved main with no conflict gets the concept files rebuilt and staged in the merge commit, not left as git merged them', () => {
+    const at = withConcepts(cardTreeAt())
+    write(at.seed, 'scripts/ports/new.ts', 'export const fresh = 1\n')
+    git(at.seed, ['add', '-A'])
+    git(at.seed, ['commit', '-q', '-m', 'main adds a port without its twin'])
+    git(at.seed, ['push', '-q', at.origin, 'main'])
+    write(at.tree, PORT, 'export const port = 2\n')
+    const outcome = treePr(ports(regenerateWithConcepts, []), CARD, at.tree, null)
+    expect(outcome.kind).toBe('pr')
+    expect(git(at.tree, ['show', `origin/${BRANCH}:${CONCEPT_FILE}`])).toContain('export const fresh = 1')
+    expect(git(at.tree, ['status', '--porcelain'])).toBe('')
+  })
+
+  it('a concept file the rebuild writes in the card tree is committed with the sources and never asked of the session', () => {
+    const tree = withConcepts(cardTreeAt()).tree
+    write(tree, PORT, 'export const port = 8\n')
+    const created: string[][] = []
+    const outcome = treePr(ports(regenerateWithConcepts, created), CARD, tree, null)
+    expect(outcome).toEqual({ kind: 'pr', number: '7', followed: [FACTORY_TWIN, CONCEPT_FILE] })
+    expect(git(tree, ['show', '--name-only', '--format=', 'HEAD']).trim().split('\n').sort()).toEqual([CONCEPT_FILE, FACTORY_TWIN, PORT].sort())
+    expect(git(tree, ['show', `origin/${BRANCH}:${CONCEPT_FILE}`])).toContain('export const port = 8')
+    expect(git(tree, ['status', '--porcelain'])).toBe('')
+    expect(created).toHaveLength(1)
   })
 })

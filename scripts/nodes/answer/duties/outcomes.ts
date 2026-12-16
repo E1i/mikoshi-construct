@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { WindowDecisionOf } from '../../../core/bus-contract.js'
 import type { BusEvent, WaitLift } from '../../../core/db.js'
 import type { EventPayload } from '../../../core/events.js'
 import type { AfterFailure, CardTransitions, Lease } from '../../../core/lease.js'
@@ -8,6 +9,7 @@ import { busCardReads } from '../../../core/bus-readings.js'
 import { TICK_MS } from '../../../core/cadence.js'
 import { cardReadsOf } from '../../../core/card-reads.js'
 import { openBusWait } from '../../../core/db.js'
+import { unspentShardRows } from '../../../core/events-query.js'
 import { CARD_STOPPED, POLICY_DENIED, QUESTION_OWNER } from '../../../core/events.js'
 import { completeTask, cutByRestart, failTask, releaseTask, RESTART_CUT, supersedeLease, waitTask } from '../../../core/lease.js'
 import { DOWNGRADE_WAIT_OPEN, QUEUED, supersededAnswerWithinItsLease } from '../../../core/queue.js'
@@ -51,6 +53,7 @@ export interface CardPaths {
   pathsIn: (text: string) => string[]
   ownerBoundary: (paths: readonly string[]) => string | undefined
   wideningAsked: (question: string, scope: AdmittedScope | null, underAShard: boolean) => string[]
+  windowDecision?: WindowDecisionOf
 }
 
 const SUPERSEDED_SESSION_ENDING = 'superseded_session_ending'
@@ -80,7 +83,8 @@ export class AnswerOutcomes {
   }
 
   ownersStop(lease: Lease, detail: string, scope: BusEvent[] = [], text = `card #${lease.cardId} asks: ${detail}`, widen = this.windowWidens(lease, detail)): AnswerOutcome {
-    const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }) }
+    const decision = widen.length === 0 ? null : (this.paths.windowDecision?.({ kind: 'widen', paths: widen }) ?? null)
+    const ask = { need: 'decision' as const, text, command: cardDecisionCommand(lease.cardId), card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), ...(decision === null ? {} : { decision }) }
     return this.stopped(lease, QUESTION_OWNER, detail, widen.length === 0 ? {} : { widen }, scope, db => openBusWait(db, cardReadsOf(db, busCardReads(db)).closedWaitIds(), this.ts(), lease.actor, { ...ask, lift: OWNER_QUESTION_LIFT }))
   }
 
@@ -94,7 +98,7 @@ export class AnswerOutcomes {
   private windowWidens(lease: Lease, question: string): string[] {
     if (this.namesAnOwnerPath(this.paths.pathsIn(question)))
       return []
-    const shard = unspentShard(this.parts.db, lease.cardId, lease.pr, decisionsInForceAt(this.parts.db, this.parts.clock()))
+    const shard = unspentShard(this.parts.db, { unspentShardRows }, lease.cardId, lease.pr, decisionsInForceAt(this.parts.db, this.parts.clock()))
     return this.paths.wideningAsked(question, admittedScopeOf(this.parts.db, lease.cardId), shard !== null)
   }
 

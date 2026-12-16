@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
-import { carvedOut, FACTORY_CONTRACT, MODULE_GRAPH } from '../../contract/factory/modules.js'
+import { recordedFactory } from '../../contract/factory/by-concept.js'
+import { carvedOut, MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { BOUNDARY_PREFIX, boundaryKey, boundaryNumbers, boundaryReport, exportedNames, identifiedViolations, movedRows, renderBoundaryReport, violationLine } from '../../contract/module-graph/boundary.js'
 import { buildImportGraph } from '../../contract/module-graph/imports.js'
 import { checkRatchet, ratchetBreaks, readRatchet } from '../../contract/ratchet.js'
@@ -180,7 +181,7 @@ describe('module graph boundary: composition_imports', () => {
 
   it('the dependency-cruiser config takes composition_imports from contract/factory.json and spawns no process', async () => {
     const config = path.join(REPO_ROOT, '.dependency-cruiser.mjs')
-    const { modules: published } = JSON.parse(readFileSync(path.join(REPO_ROOT, FACTORY_CONTRACT), 'utf8')) as { modules: ModuleGraphSpec }
+    const { modules: published } = recordedFactory(REPO_ROOT) as { modules: ModuleGraphSpec }
     const { default: { forbidden } } = await import(pathToFileURL(config).href) as { default: { forbidden: CruiserRule[] } }
     const guards = forbidden.filter(rule => rule.name === 'composition-module-only-from-its-listed-roots')
 
@@ -336,7 +337,7 @@ describe('module graph boundary: the status of each side of an edge', () => {
   })
 
   it('an owner-commands reader imports the command-registry contract with no violation', () => {
-    const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore.ts']
+    const readers = ['src/atlas/chrome.ts', 'src/commands/board/screens.ts', 'src/commands/doctor/factory.ts', 'src/commands/intake/check.ts', 'src/ui/lore/lore.ts']
     const registry = 'scripts/core/owner-commands.ts'
     const root = treeOf({
       [registry]: 'export const commands = 1\n',

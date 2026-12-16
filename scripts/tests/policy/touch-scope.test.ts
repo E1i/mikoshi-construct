@@ -4,13 +4,15 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import * as coveringTests from '../../../src/card/covering-tests.js'
 import * as intakeCheck from '../../../src/commands/intake/check.js'
-import { GENERATED_FILES } from '../../core/generated-files.js'
+import { GENERATED_FILES, UNREGISTERED_TWINS } from '../../core/generated-files.js'
 import { FACTORY_MANIFEST, FOLLOWING_TABLE, followsTouches, narrowestMask, pathsIn, pathsOutside, refusedTwinAnswer, runsCover } from '../../policy/touch-scope.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..', '..', '..')
 const TOUCH_SCOPE = path.join(REPOSITORY, 'scripts', 'policy', 'touch-scope.ts')
 const SPECIFIER = /\bfrom\s+'([^']+)'/g
 const NO_REACH = { touches: [], added: new Set<string>(), compositionRecords: [] }
+const UI_VERSION = 'scripts/cli/board-page/ui-version.json'
+const TWIN_ROW = 'an unregistered twin of a reached source'
 
 function specifiersOf(file: string): string[] {
   return [...readFileSync(file, 'utf8').matchAll(SPECIFIER)].map(([, specifier]) => specifier!)
@@ -44,6 +46,18 @@ describe('the touch scope of a card is decided in scripts/policy/touch-scope.ts,
     expect(Object.values(GENERATED_FILES).map(row => row.path).filter(file => !existsSync(path.join(REPOSITORY, file)))).toEqual([])
     expect(FOLLOWING_TABLE.map(row => row.kind)).not.toContain('the factory manifest')
     expect(FACTORY_MANIFEST.some(listed => followsTouches(path.relative(REPOSITORY, TOUCH_SCOPE), { ...NO_REACH, touches: [listed] }))).toBe(false)
+    expect(followsTouches('scripts/cli/board-page/not-a-twin.json', { ...NO_REACH, touches: ['scripts/cli/board-page/app.ts'] })).toBe(false)
+  })
+
+  it('an unregistered twin follows the touch that reaches its source', () => {
+    expect(followsTouches(UI_VERSION, { ...NO_REACH, touches: ['scripts/cli/board-page/app.ts'] })).toBe(true)
+    const twinRow = FOLLOWING_TABLE.find(row => row.kind === TWIN_ROW)!
+    expect(twinRow.follows(UI_VERSION, { ...NO_REACH, touches: ['scripts/cli/board-page/app.ts'] })).toBe(true)
+    expect(twinRow.follows(UI_VERSION, { ...NO_REACH, touches: ['scripts/cli/board-page.ts'] })).toBe(true)
+    expect(twinRow.follows('tests/fixtures/cli-help/init.txt', { ...NO_REACH, touches: ['src/commands/**'] })).toBe(true)
+    expect(twinRow.follows(UI_VERSION, { ...NO_REACH, touches: ['scripts/policy/policy.ts'] })).toBe(false)
+    expect(twinRow.follows('scripts/cli/board-page/not-a-twin.json', { ...NO_REACH, touches: ['scripts/cli/board-page/app.ts'] })).toBe(false)
+    expect(UNREGISTERED_TWINS.map(twin => twin.path)).toContain(UI_VERSION)
   })
 })
 

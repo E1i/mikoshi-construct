@@ -21,6 +21,8 @@ import { COVERING_REASON } from '../../../src/card/grammar.js'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
+import { ghostLinesText } from '../../core/bus-history.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { DROPPED_CARD, DROPPED_LANE, STOPPED_CARD } from '../../core/card-automaton.js'
 import { cardBodyText } from '../../core/card-bodies.js'
@@ -28,7 +30,7 @@ import { appendEvent, BUS_DB_VARIABLE, OPEN_WAIT, OWNER_WAITS } from '../../core
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_FELL, CARD_MOVED, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, NODE_DETECTED, NODE_EQUIVALENCE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OPENED, TASK_ENQUEUED, TASK_FAILED, TASK_RELEASED } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { recordGhostLine } from '../../core/journal.js'
+import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { leaseNext } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { NODE_CURSORS } from '../../core/node.js'
@@ -1374,7 +1376,7 @@ function ladderWorld(made: MergeBench, handoffState: { brief: string, approved: 
     mkdirSync(tree, { recursive: true })
     writeFileSync(briefFile, handoffState.brief)
     const sha256 = approvalSha256(canonicalImplementText(handoffState.approved)!)
-    recordGhostLine('test', { event: 'approval', by: 'morse', card: LADDER_CARD, sha256 }, made.busPath)
+    recordGhostLine(ghostJournalAt(made.busPath, BUS_CONTRACT, ghostLinesText), 'test', { event: 'approval', by: 'morse', card: LADDER_CARD, sha256 })
   }
   const spawned: DetachedSpawn[] = []
   const ports: StarterPorts = {

@@ -1,4 +1,4 @@
-import type { Lease } from '../../core/lease.js'
+import type { BusLease } from '../../core/bus-contract.js'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readBodyCard, SIZES } from '../../../src/card/grammar.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard } from '../../cli/board-page.js'
+import { printBoard } from '../../cli/board-root.js'
 import { SESSION_HEARTBEAT } from '../../core/events.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { reachedContextLine } from '../../nodes/launch/continuation.js'
@@ -72,7 +72,7 @@ function hookOn(root: string, session: string, context: number, size: string | n
 }
 
 function warnOf(root: string, size: string | null): unknown {
-  return realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db')).contextWarn
+  return realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db'), () => null).contextWarn
 }
 
 function cardLine(id: number, size: string): string {
@@ -133,14 +133,14 @@ describe('the line follows the size of the card', () => {
 
   it('the source of the line names the size it was read for', () => {
     const root = treeWithLimits()
-    const source = (size: string | null): unknown => realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db')).contextWarnSource
+    const source = (size: string | null): unknown => realExitReadings(claudeClient, { CONSTRUCT_CARD: '1', ...(size === null ? {} : { [CARD_SIZE_VARIABLE]: size }) }, root, root, path.join(root, 'bus.db'), () => null).contextWarnSource
     expect(source('L')).toBe('.claude/eddies.json cardContextLineBySize.L')
     expect(source(null)).toBe('.claude/eddies.json cardContextLine')
   })
 
   it('the coordinating window ignores a size in its environment', () => {
     const root = treeWithLimits()
-    expect(realExitReadings(claudeClient, { [CARD_SIZE_VARIABLE]: 'L' }, root, root, path.join(root, 'bus.db')).contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
+    expect(realExitReadings(claudeClient, { [CARD_SIZE_VARIABLE]: 'L' }, root, root, path.join(root, 'bus.db'), () => null).contextWarn).toBe(LIMITS.contextLimit * LIMITS.warnRatio)
   })
 })
 
@@ -230,7 +230,7 @@ describe('the session carries the size of its card', () => {
         return L_LINE
       },
     })
-    const lease = { cardId: 7, leaseGen: 1, head: 'a'.repeat(40), pr: 3, queue: 'answer', taskKey: 'answer:7' } as unknown as Lease
+    const lease = { cardId: 7, leaseGen: 1, head: 'a'.repeat(40), pr: 3, queue: 'answer', taskKey: 'answer:7' } as unknown as BusLease<'answer'>
     const source = { kind: 'changes', findings: [], events: [], decisions: [] }
     await answerer({ card: { session: 'card-session', worktree: root, branch: 'feat/x', pr: 3 }, lease, source, widened: null } as unknown as Parameters<typeof answerer>[0])
     expect(seen[0]).toMatchObject({ [CARD_SIZE_VARIABLE]: 'L' })
