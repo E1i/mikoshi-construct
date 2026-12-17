@@ -156,16 +156,7 @@ export const REVIEW_START_LOCK = 'bus-review-bg.lock'
 export const REVIEW_WORKER_MARKERS = [`${FACTORY_WORKERS.review} ${SWITCH_FLAG}`, `--silent ${REVIEW_SCRIPT} ${SWITCH_FLAG}`] as const
 
 export function reviewLaunch(preflight: () => string[]): DetachedLaunch {
-  return {
-    prefix: REVIEW_PREFIX,
-    script: REVIEW_SCRIPT,
-    args: Array.of(SWITCH_FLAG),
-    markers: REVIEW_WORKER_MARKERS,
-    instanceFile: REVIEW_INSTANCE_FILE,
-    startLock: REVIEW_START_LOCK,
-    log: REVIEW_LOG,
-    preflight,
-  }
+  return { prefix: REVIEW_PREFIX, script: REVIEW_SCRIPT, args: Array.of(SWITCH_FLAG), markers: REVIEW_WORKER_MARKERS, instanceFile: REVIEW_INSTANCE_FILE, startLock: REVIEW_START_LOCK, log: REVIEW_LOG, preflight }
 }
 
 export interface NodeLiveness {
@@ -270,10 +261,7 @@ export function cardBusOfTheBus(db: DatabaseSync): CardBus<OwnerWaitNeed> {
 }
 
 function endedCardBusOf(db: DatabaseSync): EndedCardBus {
-  return {
-    cardStatesAmong: cardIds => cardReadsOfTheBus(db).cardStatesAmong(cardIds),
-    closeOpenWaitsOfCard: (cardId, answer, eventId) => closeOpenWaitsOfCard(db, cardId, answer, eventId),
-  }
+  return { cardStatesAmong: cardIds => cardReadsOfTheBus(db).cardStatesAmong(cardIds), closeOpenWaitsOfCard: (cardId, answer, eventId) => closeOpenWaitsOfCard(db, cardId, answer, eventId) }
 }
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: DatabaseSync, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
@@ -519,38 +507,7 @@ const mergeReadsUnder = (rules: CandidateRules): MergeBusReads => ({ eitherJourn
 const updateBusUnder = (rules: CandidateRules): UpdateBus => ({ ...BUS_CONTRACT, cardReads: busCardReads, taskRow, decisionKeyOf: (db, ts, cardId) => cardDecisionKeyOf('update', cardId, () => rules.decisionsAt(db, ts)), recordedOrder, holdsTheTurn, noTurnHeldBeside, rerunDueOn, withTheHeadsARerunIsDueOn, aMergeCandidate: (db, ts) => aMergeCandidate(db, ts, rules), decidedPastRoundLimit: (db, ts) => decidedPastRoundLimit(db, ts, rules), rowsAdmitted: (db, query, admits) => candidateRows(db, query, admits, rules.mergedCards(db)), openUpdates: (db, ts, rows) => openCandidates(db, ts, 'update', rows, rules), aDependencyUpdateDue: A_DEPENDENCY_UPDATE_DUE, aMergeSentToUpdate: A_MERGE_SENT_TO_UPDATE_ON_THE_HEAD, aTaskInFlight, completed: COMPLETED, mergeRefused: MERGE_REFUSED })
 const witnessBusUnder = (rules: CandidateRules): WitnessReads => ({ cardBodyShaOf, anEventWhere, eventsWhere, latestEventIdWhere, events, allTasks: tasks.all, rowsAdmitted: (db, query, admits) => candidateRows(db, query, admits, rules.mergedCards(db)), openWitnesses: (db, ts, rows) => openCandidates(db, ts, 'witness', rows, rules) })
 
-export const QUEUE_BUS: QueueBus = {
-  events,
-  byId,
-  latest,
-  appendEvent,
-  inTransaction,
-  openOwnerWait,
-  allTasks: tasks.all,
-  tasksOfQueue: tasks.ofQueue,
-  cards: cardReadsOfTheBus,
-  reviewTasks,
-  withTheCardBody,
-  openCandidates,
-  mergeCandidateRows,
-  closeCandidateRows,
-  answersOfAnOldCardBody,
-  deriveQueues,
-  supersedeTask,
-  withdrawTask,
-  identityOfRow,
-  keyOf,
-  inPrOrder,
-  onTheHead: onTheReviewedHead,
-  reviewInputOf,
-  supersededByTheHeadOrTheCardDecision: tasksTheHeadOrTheCardDecisionSupersedes,
-  states: { leased: LEASED, completed: COMPLETED, stopped: STOPPED, superseded: SUPERSEDED, fault: FAULT },
-  liveStates: LIVE_STATES,
-  underAPrBody: UNDER_A_PR_BODY,
-  failuresToStop: FAILURES_TO_STOP,
-  downgradeWaitOpen: DOWNGRADE_WAIT_OPEN,
-  launchStopKey: LAUNCH_STOP_WITH_NO_PULL_REQUEST,
-}
+export const QUEUE_BUS: QueueBus = { events, byId, latest, appendEvent, inTransaction, openOwnerWait, allTasks: tasks.all, tasksOfQueue: tasks.ofQueue, cards: cardReadsOfTheBus, reviewTasks, withTheCardBody, openCandidates, mergeCandidateRows, closeCandidateRows, answersOfAnOldCardBody, deriveQueues, supersedeTask, withdrawTask, identityOfRow, keyOf, inPrOrder, onTheHead: onTheReviewedHead, reviewInputOf, supersededByTheHeadOrTheCardDecision: tasksTheHeadOrTheCardDecisionSupersedes, states: { leased: LEASED, completed: COMPLETED, stopped: STOPPED, superseded: SUPERSEDED, fault: FAULT }, liveStates: LIVE_STATES, underAPrBody: UNDER_A_PR_BODY, failuresToStop: FAILURES_TO_STOP, downgradeWaitOpen: DOWNGRADE_WAIT_OPEN, launchStopKey: LAUNCH_STOP_WITH_NO_PULL_REQUEST }
 
 export function candidateRules(): QueueRules & MergeRules {
   const rules: QueueRules = {
@@ -672,20 +629,7 @@ export function nodeCandidates(sources: readonly NamedQueueSource[] = namedQueue
 const TASK_KEY_NAMED_BY = [TASK_ENQUEUED, TASK_REQUEUED] as const
 const TASK_KEY_FIELD = ['task_key'] as const
 
-export const DEAD_END_BUS: DeadEndBus = {
-  appendEvent,
-  inTransaction,
-  byId,
-  events,
-  ofCard,
-  currentHeadOf,
-  liftHeldAtOpen,
-  openOwnerWait,
-  tasksOfCard: (db, card) => tasks.ofCard(db, card),
-  cards: cardReadsOfTheBus,
-  ownerWaitsReduced: (db, read) => readLastReduced(db, [OWNER_WAITS], read),
-  leased: LEASED,
-}
+export const DEAD_END_BUS: DeadEndBus = { appendEvent, inTransaction, byId, events, ofCard, currentHeadOf, liftHeldAtOpen, openOwnerWait, tasksOfCard: (db, card) => tasks.ofCard(db, card), cards: cardReadsOfTheBus, ownerWaitsReduced: (db, read) => readLastReduced(db, [OWNER_WAITS], read), leased: LEASED }
 
 export function deadEndEvents(db: DatabaseSync): DeadEndEvents {
   const read = new BusRead(db)
