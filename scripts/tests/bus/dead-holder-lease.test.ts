@@ -1,25 +1,31 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { HolderProcess, HolderStart, Lease } from '../../core/lease.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
+import type { HolderProcess, HolderStart } from '../../supervisor/composition.js'
+import type { Lease } from './bus-fake.js'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { BOARD_ALARM, TASK_EXPIRED, WORKER_STARTED } from '../../core/events.js'
-import { completeTask, HOLDER_DEAD, HOLDER_UNPROVEN, judgeHolders, LEASE_MS, leaseNext, leaseQueued, leaseWhileFree, recordWorkerStarted, releaseTask, renewLease, SAME_START_MS, StaleLease, WORKER_HUNG } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { ownStart } from '../../supervisor/heartbeat.js'
 import { LivenessJudge } from '../../supervisor/liveness-judge.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { SAME_START_MS } from '../../supervisor/recorded-worker.js'
 import { busDrain, BusSupervisor, freeLeasesOf, lstartToIso, psStartOf } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, HOLDER_DEAD, HOLDER_UNPROVEN, LEASE_MS, WORKER_HUNG } from './bus-fake.js'
 import { sha } from './github-fake.js'
+
+const { judgeHolders } = SUPERVISOR_BUS
+const { StaleLease } = LAUNCH_BUS
+const { completeTask, leaseNext, leaseQueued, leaseWhileFree, openBus, recordWorkerStarted, releaseTask, renewLease } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
 
 const roots: string[] = []
 

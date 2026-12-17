@@ -1,27 +1,29 @@
 import type { ShiftGate } from '../../../src/manifest.js'
-import type { Lease } from '../../core/lease.js'
 import type { AnswerOutcome } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, DECISIONS_IMPORTED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_AGENT, QUESTION_OWNER } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { NETWATCH } from '../../core/observations.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer, ownerQuestionPath, windowGateRule } from '../../nodes/answer/answerer.js'
 import { answerPrompt } from '../../nodes/answer/duties/index.js'
-import { ANSWER_BUS, busProjections, cardTransitions, recordDecision } from '../../supervisor/composition.js'
+import { ANSWER_BUS, busProjections, cardTransitions, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH = DECISION_EVENT_READS.netwatch
 
 const CARD = 1917
 const PR = CARD - 100

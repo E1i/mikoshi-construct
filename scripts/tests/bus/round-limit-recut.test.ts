@@ -1,27 +1,30 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardAdmit, RecutOutcome } from '../../nodes/review/pr-close.js'
 import type { GhResponse, GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REVIEW_RECORDED, WITNESS_RECORDED } from '../../core/events.js'
-import { REVIEW_ROUNDS } from '../../core/identifiers.js'
+import { Rejection } from '../../core/stored-event.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { repeatStopLine } from '../../nodes/review/review-executor.js'
 import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
 import { LIMIT_CHOICES, limitChoiceLine } from '../../nodes/review/tail-card.js'
 import { changesRoundsOf, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
-import { cardReadsOfTheBus, cardStatesOfTheBus, planOfCard, RULE_READS } from '../../supervisor/composition.js'
+import { busContract, cardReadsOfTheBus, cardStatesOfTheBus, planOfCard, REVIEW_BUS, RULE_READS } from '../../supervisor/composition.js'
 import { RECUT_GRACE_MS } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench } from './merge-bench.js'
+
+const BUS_CONTRACT = busContract()
+const REVIEW_ROUNDS = RULE_READS.reviewRounds
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 970
 const CARD = PR + 100
@@ -109,7 +112,7 @@ function fixture(text: string, options: FixtureOptions = {}): Fixture {
     return { status: 201, headers: {}, body: { number } }
   }
   const gitHub: GitHub = endpoint => endpoint.startsWith(ISSUES) ? options.latestOnGitHub ?? { status: 200, headers: {}, body: [{ number: Math.max(...bench.gitHub.pulls.keys()) }] } : bench.gitHub.client(endpoint)
-  const recutter = new RoundLimitRecutter({ db: bench.db, gitHub, post, patch: options.patch ?? bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardReadsOfTheBus(bench.db).closedWaitIds(), planOfCard, admit: options.admit, waitText: limitChoiceLine })
+  const recutter = new RoundLimitRecutter({ bus: REVIEW_BUS, db: bench.db, gitHub, post, patch: options.patch ?? bench.gitHub.patch, clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), closedWaits: () => cardReadsOfTheBus(bench.db).closedWaitIds(), planOfCard, admit: options.admit, waitText: limitChoiceLine })
   const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer: async () => ({ verdict: reviewer.verdict, findings: reviewer.findings, session: 'reviewer-1' }), plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1', ...(options.noRecut === true
     ? {}
     : { recut: { recut: (at) => {

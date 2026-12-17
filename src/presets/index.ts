@@ -40,6 +40,13 @@ export interface ServeRecord {
   readyTimeoutMs: number
 }
 
+export interface VisualRecord {
+  name: string
+  styles: string[]
+  markup: string[]
+  logic: string[]
+}
+
 export interface Preset {
   id: PresetId
   label: string
@@ -236,6 +243,7 @@ export const ATTACH_CARRIERS = {
     'scripts/construct/implement.workflow',
     'scripts/construct/check-acceptance.mjs',
     'scripts/construct/browser-witness.mjs',
+    'scripts/construct/geometry-witness.mjs',
     'scripts/construct/check-baseline.mjs',
     '.claude/skills/browser-lab/SKILL.md',
     'scripts/construct/browser-lab.mjs',

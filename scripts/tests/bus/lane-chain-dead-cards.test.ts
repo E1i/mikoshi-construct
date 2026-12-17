@@ -8,9 +8,9 @@ import { QUEUED_CARD } from '../../core/card-automaton.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_ASSIGNED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
-import { cannotLaunch, currentLane, laneOverlapRecorder, layLanes, relayBehindStalls } from '../../nodes/launch/lane-assign.js'
+import { cannotLaunch, laneOverlapRecorder, layLanes, relayBehindStalls } from '../../nodes/launch/lane-assign.js'
 import { droppedDependencyWaitText, launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
+import { busContract, busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { routeOf } from '../../supervisor/route-table.js'
 import { busOnFakeStore } from './bus-fake.js'
 
@@ -44,7 +44,7 @@ class Board {
     const text = cardText(id, touches, depends)
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, this.lanes, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'worker:launch:s1', id)
     return this.lay()
   }
 
@@ -61,11 +61,11 @@ class Board {
   }
 
   relayBehind(stalled: number): number {
-    return relayBehindStalls(this.db, [{ cardId: stalled, pr: stalled + 1000, head: null, cause: 'test', detail: 'test' }], this.lanes, TS, 'policy', [])
+    return relayBehindStalls(LAUNCH_BUS, this.db, [{ cardId: stalled, pr: stalled + 1000, head: null, cause: 'test', detail: 'test' }], this.lanes, TS, 'policy', [])
   }
 
   lane(id: number): string | null {
-    return currentLane(this.db, id)
+    return LAUNCH_BUS.currentLane(this.db, id)
   }
 
   reason(id: number): unknown {
@@ -88,7 +88,7 @@ class Board {
 
   lay(): this {
     reduce(this.db, 'pending', busProjections())
-    layLanes(this.db, this.lanes, TS, 'policy')
+    layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'policy')
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -100,7 +100,7 @@ class Board {
   }
 
   tick(): void {
-    launchCandidates(this.db, () => false, Date.now, laneOverlapRecorder(this.db, TS, 'worker:launch:w1'))
+    launchCandidates(LAUNCH_BUS, this.db, () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'))
     reduce(this.db, 'pending', busProjections())
   }
 
@@ -117,7 +117,7 @@ class Board {
 describe('a lane chain orders a card only after cards that can still launch', () => {
   it('a card is never chained behind a card whose dependency is dropped', () => {
     const fresh = new Board().admit(1, 'scripts/a.ts').admit(2, 'scripts/a.ts', [1]).drop(1).admit(3, 'scripts/a.ts')
-    expect(cannotLaunch(fresh.db)).toEqual(new Set([1, 2]))
+    expect(cannotLaunch(LAUNCH_BUS, fresh.db)).toEqual(new Set([1, 2]))
     expect(fresh.after(3)).not.toContain(1)
     expect(fresh.after(3)).not.toContain(2)
 
@@ -126,12 +126,12 @@ describe('a lane chain orders a card only after cards that can still launch', ()
     assigned.drop(1)
     expect(assigned.after(3)).not.toContain(1)
     expect(assigned.after(3)).not.toContain(2)
-    expect(currentLane(assigned.db, 3)).not.toBeNull()
+    expect(LAUNCH_BUS.currentLane(assigned.db, 3)).not.toBeNull()
   })
 
   it('a card depending on a dropped card through another card cannot launch either', () => {
     const board = new Board().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [1]).admit(4, 'scripts/c.ts', [2]).drop(1)
-    expect(cannotLaunch(board.db)).toEqual(new Set([1, 2, 4]))
+    expect(cannotLaunch(LAUNCH_BUS, board.db)).toEqual(new Set([1, 2, 4]))
   })
 
   it('a re-laid card counts no card that cannot launch as an occupant of a lane', () => {

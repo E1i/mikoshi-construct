@@ -1,5 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../src/commands/attach/record.js'
+import type { CloseBus } from '../nodes/review/pr-close.js'
+import type { ReopenBus } from '../nodes/review/pr-reopen.js'
+import type { RerunBus } from '../nodes/review/pr-rerun.js'
 import type { GitHub, GitHubPut } from '../ports/github.js'
 import type { CardBodiesBus, RequestBusReads } from './requests/context.js'
 import type { CardTask, RequestTools } from './requests/request.js'
@@ -21,7 +24,7 @@ import { processGit, readThroughPort } from '../ports/git.js'
 import { ghApi, ghApiPatch, ghApiPost } from '../ports/github.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_VARIABLE } from '../ports/session.js'
 
-export type RequestToolsBus = Pick<RequestBusReads, 'cardsOf' | 'cardTree'> & CardBodiesBus
+export type RequestToolsBus = Pick<RequestBusReads, 'cardsOf' | 'cardTree'> & CardBodiesBus & CloseBus & ReopenBus & RerunBus
 
 const WORKTREE_LINE = /^worktree (.+)$/
 const BRANCH_LINE = /^branch refs\/heads\/(.+)$/
@@ -72,10 +75,10 @@ export function realRequestTools(bus: RequestToolsBus, db: DatabaseSync, busPath
   const gitHub = ghApi(repo)
   const patch = ghApiPatch(repo)
   const pushPolicy = (): PushPolicy => pushPolicyOf(readThroughPort, repo)
-  const closer = new PrCloser(db, gitHub, patch, () => new Date(), pushPolicy)
-  const reopener = new PrReopener(db, gitHub, patch, () => new Date(), pushPolicy)
+  const closer = new PrCloser(bus, db, gitHub, patch, () => new Date(), pushPolicy)
+  const reopener = new PrReopener(bus, db, gitHub, patch, () => new Date(), pushPolicy)
   const treeOf = (cardId: number): string => bus.cardTree(env, busPath, String(cardId))
-  const parts = { db, gitHub, clock: () => new Date(), pushPolicy }
+  const parts = { bus, db, gitHub, clock: () => new Date(), pushPolicy }
   const rerunner = new CiRerunner(parts, ghApiPost(repo), patch)
   const bodyAppender = new PrBodyFileAppender(parts, patch, treeOf)
   return {

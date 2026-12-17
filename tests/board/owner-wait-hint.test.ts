@@ -2,13 +2,17 @@ import type { OwnerWait } from '../../src/commands/board/bus.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus, openBusWait } from '../../scripts/core/db.js'
-import { reduce } from '../../scripts/core/reducer.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
 import { allowLiveCommand } from '../../scripts/policy/live-decision.js'
-import { busProjections, cardReadsOfTheBus } from '../../scripts/supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { waitHint, waitsLines } from '../../src/commands/board/screens.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
+
+const { openOwnerWait: openBusWait } = busContract()
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const SINCE = '2026-11-14T22:00:00.000Z'
 const HEAD = '0123456789abcdef0123456789abcdef01234567'

@@ -5,9 +5,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import { eddiesJournalPath } from '../../core/places.js'
 import { reportRefusals } from '../../window/handoff-check.js'
 
+export { CONTINUE_PROMPT } from '../../core/handoff-fields.js'
+
 export const MAX_RESTARTS = 3
 export const HANDOFF_INVALID = 'handoff-invalid'
-export const CONTINUE_PROMPT = 'Прочитай handoff задачи целиком и продолжай с места остановки'
 export const QUESTION_LINE = /^question:/m
 export const BOUNDARY_LINE = /^boundary:\s*\S/m
 

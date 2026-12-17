@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCatalog, QualityBus } from '../../ci/card-runs.js'
-import type { OwnerWaitAsk } from '../../core/db.js'
 import type { ClientAdapter } from '../../ports/client/contract.js'
+import type { LaunchWaitAsk } from './launch-executor.js'
 import type { ReportCollection } from './report-collect.js'
 import type { OwnerWaitOpener, Refusal, RefusalReason, TreeCard, TreePr, TreePrPorts } from './tree-pr.js'
 import { spawnSync } from 'node:child_process'
@@ -13,17 +13,13 @@ import { readShiftGate } from '../../../src/manifest.js'
 import { busCheckCatalog, EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { busCardReads } from '../../core/bus-readings.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
-import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath, openBus, openOwnerWait } from '../../core/db.js'
-import { events, latest } from '../../core/events-query.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
 import { pnpmCommand } from '../../core/owner-commands.js'
 import { treeReportPath } from '../../core/places.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
-import { openDatabase } from '../../core/sqlite.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
 import { claudeAdapterWith } from '../../ports/client/claude/adapter.js'
@@ -34,9 +30,11 @@ import { clientInvocation, sessionEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
-import { busAllowances, busClosedWaitTexts } from './launch-root.js'
+import { busAllowances, busClosedWaitTexts, LAUNCH_BUS } from './launch-root.js'
 import { collectReport, missingReportDetail, REPORT_MISSING } from './report-collect.js'
 import { followedLine, refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
+
+const { appendEvent, cardReads, events, latest, open: openBus, openReadOnly, ownerWait } = LAUNCH_BUS
 
 export const PREFIX = '[shift:tree-pr] '
 
@@ -152,7 +150,7 @@ export function busLastRefusal(busPath: string): TreePrCliPorts['lastRefusal'] {
   return (cardId) => {
     if (!existsSync(busPath))
       return null
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    const db = openReadOnly(busPath)
     try {
       const start = latestStartOrNull(db, cardId)
       return start === null ? null : refusalCodesSince(db, cardId, start)[0] ?? null
@@ -164,18 +162,18 @@ export function busLastRefusal(busPath: string): TreePrCliPorts['lastRefusal'] {
 }
 
 function cardTextOf(db: DatabaseSync, cardId: number): string | null {
-  return cardContract(db, cardReadsOf(db, busCardReads(db)), cardId)?.text ?? null
+  return cardContract(db, cardReadsOf(db, cardReads(db)), cardId)?.text ?? null
 }
 
 export function claudeResume(client: ClientAdapter, busPath: string, binary?: string, ceilingMs = RETURN_CEILING_MINUTES * 60_000): TreePrCliPorts['resume'] {
   return (cardId, worktree, prompt) => {
     if (!existsSync(busPath))
       return false
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    const db = openReadOnly(busPath)
     let session: string | undefined
     let cardText: string | null = null
     try {
-      session = cardSessionOf(BUS_CONTRACT, db, cardId)?.session
+      session = cardSessionOf(LAUNCH_BUS, db, cardId)?.session
       cardText = cardTextOf(db, cardId)
     }
     finally {
@@ -195,7 +193,7 @@ export function busAtContextLine(busPath: string): NonNullable<TreePrCliPorts['a
   return (cardId, worktree) => {
     if (!existsSync(busPath))
       return false
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    const db = openReadOnly(busPath)
     try {
       const turn = latest(db, { card: cardId, types: CARD_TURNS })
       const session = turn?.data?.session
@@ -211,7 +209,7 @@ export function busCardText(busPath: string): TreePrCliPorts['card'] {
   return (cardId) => {
     if (!existsSync(busPath))
       return null
-    const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+    const db = openReadOnly(busPath)
     try {
       return cardTextOf(db, cardId)
     }
@@ -223,11 +221,11 @@ export function busCardText(busPath: string): TreePrCliPorts['card'] {
 
 const REAL_BUS: PrOpenedBus = { busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => process.stderr.write(`${line}\n`) }
 
-const QUALITY_BUS: QualityBus = { openReadOnly: file => openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS }), open: openBus, appendEvent, events }
+const QUALITY_BUS: QualityBus = { openReadOnly, open: openBus, appendEvent, events }
 
 const REAL_GIT: TreePrPorts['git'] = (cwd, args) => processGit.read(cwd, args)
 
-export function shiftWaitAsk(cardId: number | null, text: string): OwnerWaitAsk {
+export function shiftWaitAsk(cardId: number | null, text: string): LaunchWaitAsk {
   return { need: 'decision', text, ...(cardId === null ? { command: OWNER_ANSWER_START } : { command: cardDecisionCommand(cardId), card: cardId }) }
 }
 
@@ -235,7 +233,7 @@ function busOwnerWait(bus: PrOpenedBus): OwnerWaitOpener {
   return (cardId, text) => {
     const db = openBus(bus.busPath)
     try {
-      return openOwnerWait(db, bus.now().toISOString(), `worker:shift:${bus.pid}`, { ...shiftWaitAsk(cardId, text), lift: { on: ['decision', 'amend'] } })
+      return ownerWait(db, bus.now().toISOString(), `worker:shift:${bus.pid}`, { ...shiftWaitAsk(cardId, text), lift: { on: ['decision', 'amend'] } })
     }
     finally {
       db.close()
@@ -260,7 +258,7 @@ function realPorts(client: ClientAdapter): TreePrCliPorts {
     lastRefusal: busLastRefusal(REAL_BUS.busPath),
     returned: busCardReturned(REAL_BUS),
     resume: claudeResume(client, REAL_BUS.busPath),
-    collect: collectReport,
+    collect: (worktree, saved) => collectReport(LAUNCH_BUS, worktree, saved),
     atContextLine: busAtContextLine(REAL_BUS.busPath),
     greenGate: (cardId, worktree) => greenGateOfCard(worktree, cardId, QUALITY_BUS, REAL_BUS.busPath),
     catalog: () => busCheckCatalog(QUALITY_BUS, REAL_BUS.busPath),

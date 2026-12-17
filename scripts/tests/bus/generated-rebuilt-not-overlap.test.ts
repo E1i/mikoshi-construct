@@ -1,31 +1,33 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { Lease } from '../../core/lease.js'
 import type { CardStart, CardStarter, QueuedCard } from '../../nodes/launch/launch-executor.js'
 import type { DiskReader } from '../../ports/disk.js'
 import type { IsolationReader } from '../../ports/isolation.js'
+import type { Lease } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STOPPED, POLICY_DENIED, UPDATE_DONE } from '../../core/events.js'
 import { GENERATED_FILES } from '../../core/generated-files.js'
-import { taskKey } from '../../core/identifiers.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { currentLane, layLanes, withoutDerived } from '../../nodes/launch/lane-assign.js'
+import { Rejection } from '../../core/stored-event.js'
+import { layLanes, withoutDerived } from '../../nodes/launch/lane-assign.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { sharedAppendFiles } from '../../nodes/launch/shared-files.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
-import { cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, taskKey } from './bus-fake.js'
 import { eventsOf, liveBench, mergeBench, taskState } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const MODULE_FILES = GENERATED_FILES.moduleFiles.path
 const KNOWN_VIOLATIONS = GENERATED_FILES.knownViolations.path
@@ -61,7 +63,7 @@ class RecordingStarter implements CardStarter {
 function launchBench() {
   const bench = mergeBench()
   const starter = new RecordingStarter()
-  const executor = new LaunchExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
+  const executor = new LaunchExecutor({ bus: LAUNCH_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, disk: roomy, isolation: sandboxed })
   const ts = (): string => bench.clock.now().toISOString()
   return {
     ...bench,
@@ -71,7 +73,7 @@ function launchBench() {
       appendEvent(bench.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane: 'lane-1', decision: 'auto', contour: 'cheap', depends: [], admission: admission(cardId), text }, legacy: false })
     },
     layOut: (): void => {
-      layLanes(bench.db, LANES, ts(), 'policy')
+      layLanes(LAUNCH_BUS, bench.db, LANES, ts(), 'policy')
     },
     startQueued: (): void => {
       for (let lease = leaseNext(bench.db, pullRequests(bench.db), ts(), 'launch', 'worker:launch:worker-1'); lease !== null; lease = leaseNext(bench.db, pullRequests(bench.db), ts(), 'launch', 'worker:launch:worker-1'))
@@ -100,7 +102,7 @@ function twoCardsSharing(file: string) {
 function startsOneAtATime(file: string): void {
   expect(withoutDerived({ touches: ['scripts/first/**', file] } as unknown as ShiftTask).touches).toEqual(['scripts/first/**', file].sort())
   const bench = twoCardsSharing(file)
-  expect(currentLane(bench.db, 1)).toBe(currentLane(bench.db, 2))
+  expect(LAUNCH_BUS.currentLane(bench.db, 1)).toBe(LAUNCH_BUS.currentLane(bench.db, 2))
   expect(startedCards(bench)).toEqual([1])
   expect(taskState(bench.db, launchKey(2))).toBeUndefined()
   bench.closeCard(1)
@@ -156,7 +158,7 @@ describe('a generated file the update rebuilds is no overlap at launch', () => {
   it('two cards sharing only contract/module-files.json start at once', () => {
     expect(withoutDerived({ touches: ['scripts/first/**', MODULE_FILES] } as unknown as ShiftTask).touches).toEqual(['scripts/first/**'])
     const bench = twoCardsSharing(MODULE_FILES)
-    expect(currentLane(bench.db, 1)).not.toBe(currentLane(bench.db, 2))
+    expect(LAUNCH_BUS.currentLane(bench.db, 1)).not.toBe(LAUNCH_BUS.currentLane(bench.db, 2))
     expect(startedCards(bench)).toEqual([1, 2])
     bench.close()
   })
@@ -201,7 +203,7 @@ describe('a generated file the update rebuilds is no overlap at launch', () => {
     expect(KNOWN_VIOLATIONS).toBe('.dependency-cruiser-known-violations.json')
     expect(sharedAppendFiles()).toContain(KNOWN_VIOLATIONS)
     const bench = twoCardsSharing(KNOWN_VIOLATIONS)
-    expect(currentLane(bench.db, 1)).not.toBe(currentLane(bench.db, 2))
+    expect(LAUNCH_BUS.currentLane(bench.db, 1)).not.toBe(LAUNCH_BUS.currentLane(bench.db, 2))
     expect(startedCards(bench)).toEqual([1, 2])
     bench.close()
   })

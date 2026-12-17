@@ -2,17 +2,22 @@ import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { OPEN_OWNER_STOP_OF_CARD } from '../../core/bus-readings.js'
-import { appendEvent, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_STOPPED, OWNER_WAIT_CLOSED, QUESTION_OWNER, SHARD_DECIDED, SHARD_ISSUED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { decisionOnAWait, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { OWNER_WORD_NEEDED, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { openOwnerWait: openBusWait } = busContract()
+const { openOwnerStopOf } = windowRequestBus()
+const openOwnerWait = LAUNCH_BUS.ownerWait
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1680
 const WORDS = 'Q: the owner says go'
@@ -73,7 +78,7 @@ function stateOf({ made }: Room, wait: string): string {
 
 function openStopOf({ made }: Room): number | null {
   reduce(made.db, 'pending', busProjections())
-  return (made.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(CARD) as { id: number } | undefined)?.id ?? null
+  return openOwnerStopOf(made.db, CARD)?.id ?? null
 }
 
 describe('closing an owner wait needs the owner\'s word', () => {

@@ -1,8 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { LockReading } from '../../core/db.js'
 import type { DetectionMode } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { CardStarter } from '../../nodes/launch/launch-executor.js'
+import type { CardStarter, QueuedLaunch } from '../../nodes/launch/launch-executor.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,7 +11,8 @@ import { openBus, watchLocks } from '../../core/db.js'
 import { NODE_DETECTED, TASK_ENQUEUED } from '../../core/events.js'
 import { NODE_CURSORS } from '../../core/node.js'
 import { keyOf, queueTask } from '../../core/queue.js'
-import { LAUNCH_ON, LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LAUNCH_ON } from '../../nodes/launch/launch-worker.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { Clock } from './github-fake.js'
@@ -80,12 +80,12 @@ function subscribedOne(db: DatabaseSync, from: number): number {
   return subscribed(db, 1, from)[0] ?? 0
 }
 
-function task(cardId: number): QueuedTask {
+function task(cardId: number): QueuedLaunch {
   return { queue: 'launch', cardId, generation: `admission-${cardId}` }
 }
 
 class CountingLaunchNode extends LaunchNode {
-  found: QueuedTask[] = []
+  found: QueuedLaunch[] = []
   computes = 0
   computed: () => void = () => {}
 
@@ -93,7 +93,7 @@ class CountingLaunchNode extends LaunchNode {
     super({ silentMs: SILENT_MS, db, starter: noLaunch, clock: clock.now, session, mode, env: {}, isolation: sandboxed, lanes: () => 1 })
   }
 
-  protected override candidates(): QueuedTask[] {
+  protected override candidates(): QueuedLaunch[] {
     this.computes += 1
     this.db.prepare(OPEN_FILLER_CARDS).all()
     const found = this.found

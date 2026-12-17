@@ -7,17 +7,21 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TURN_JOURNAL_FILE } from '../../../src/commands/cost/turns.js'
 import { CLOSED_CARD, MERGED_CARD } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_CLOSED, CARD_DROPPED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, QUESTION_OWNER, WINDOW_HEARTBEAT } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { superviseUntilReplaced } from '../../supervisor/supervisor.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { lastEndsOfSessions, SESSION_JOURNAL, WINDOW_SESSION_END_ACTOR, WINDOW_SESSION_SWEEP_MS, WindowSessionEnds } from '../../window/window-session-end.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1624
 const SESSION = 'f128fb23'

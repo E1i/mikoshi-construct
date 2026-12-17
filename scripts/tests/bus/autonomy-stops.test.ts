@@ -2,16 +2,20 @@ import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RISK_LEVELS } from '../../../src/card/risk.js'
-import { appendEvent, openBusWait } from '../../core/db.js'
 import { CARD_STOPPED, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../policy/decisions/read.js'
 import { AGENT_QUESTION, cardDecisionCommand, deciderUnderAShard, DECISIONS_SCOPE, DROPPED_WITNESS, OWNER_DECIDES, OWNERS_OF_A_STOP, OWNERS_UNDER_ANY_SHARD, ownersUnderAnyShard, RATCHET_GROWTH, STOP_DECIDERS_UNDER_A_SHARD, STOP_KINDS, stopKindOf, WINDOW_DECIDES, WITNESS_MOVED, witnessMoved } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { mergeBench } from './merge-bench.js'
+
+const { openOwnerWait: openBusWait } = busContract()
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1743
 

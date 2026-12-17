@@ -1,29 +1,40 @@
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { CardTreeRemover } from '../../nodes/close/close-executor.js'
 import type { CloseNodeParts } from '../../nodes/close/close-worker.js'
 import type { EndedTree } from '../../nodes/close/ended-card-trees.js'
+import type { QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, CARD_STARTED, CARD_VERIFIED, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_DENIED, REVIEW_RECORDED, SESSION_HEARTBEAT, TASK_ENQUEUED } from '../../core/events.js'
-import { completeTask, failTask, leaseNext, StaleLease } from '../../core/lease.js'
-import { NODE_CURSORS, TREE_LEFT } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { CloseNode } from '../../nodes/close/close-worker.js'
-import { candidateRules, cardTransitions } from '../../supervisor/composition.js'
+import { candidateRules, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { cardVerified, eventsOf, mergeBench } from './merge-bench.js'
 import { detectReview } from './review-detection.js'
+
+const { StaleLease } = LAUNCH_BUS
+const { appendEvent, completeTask, failTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
+
+interface Scope {
+  pr?: number
+  cardId?: number
+}
+
+const NODE_CURSORS = 'node_cursors'
+const TREE_LEFT = 'tree_left'
+
+type DetectionMode = 'shadow' | 'live'
 
 interface CloseBench extends MergeBench {
   root: string

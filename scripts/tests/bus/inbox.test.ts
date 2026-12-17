@@ -1,17 +1,20 @@
 import type { CardBusEvent } from '../../core/card-reads.js'
-import type { BusEvent } from '../../core/db.js'
 import type { InboxBus, InboxPrReadings } from '../../core/inbox.js'
+import type { BusEvent } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { OPEN_OWNER_STOP_OF_CARD } from '../../core/bus-readings.js'
-import { appendEvent } from '../../core/db.js'
 import { ownerInboxOn, ownerQuestionAnsweredOn, runInboxOn } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
-import { lastEventId } from '../../core/watermark.js'
-import { busProjections, cardBusOfTheBus, INBOX_PR_READINGS, openComposedBus } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract, busProjections, cardBusOfTheBus, composeBus, INBOX_PR_READINGS, windowRequestBus } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { ownerInbox, runInbox } from './merge-bench.js'
+
+const { lastEventId } = busContract()
+const { openOwnerStopOf } = windowRequestBus()
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const TS = '2026-10-10T08:00:00.000Z'
@@ -23,14 +26,14 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-function ownerQuestionAnsweredAt(db: ReturnType<typeof openComposedBus>, stopId: number, prs: InboxPrReadings): boolean {
+function ownerQuestionAnsweredAt(db: DatabaseSync, stopId: number, prs: InboxPrReadings): boolean {
   return ownerQuestionAnsweredOn(cardBusOfTheBus(db), stopId, cardId => prs.mergedAt(db, cardId))
 }
 
-function newBus(): ReturnType<typeof openComposedBus> {
+function newBus(): DatabaseSync {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-inbox-'))
   roots.push(root)
-  return openComposedBus(path.join(root, 'bus.db'))
+  return composeBus(openBus(path.join(root, 'bus.db')))
 }
 
 function event(type: string, fields: Partial<BusEvent>): BusEvent {
@@ -105,11 +108,11 @@ describe('an owner question is answered by values, on a bus the composition open
   const CARD = 2124
   const BLOCKER = 2123
 
-  function openStopOf(db: ReturnType<typeof openComposedBus>): number | null {
-    return (db.prepare(OPEN_OWNER_STOP_OF_CARD).get(CARD) as { id: number } | undefined)?.id ?? null
+  function openStopOf(db: DatabaseSync): number | null {
+    return openOwnerStopOf(db, CARD)?.id ?? null
   }
 
-  function appended(db: ReturnType<typeof openComposedBus>, each: BusEvent): number {
+  function appended(db: DatabaseSync, each: BusEvent): number {
     appendEvent(db, each)
     return lastEventId(db)
   }

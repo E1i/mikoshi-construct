@@ -1,14 +1,16 @@
-import type { BusEvent } from '../../core/db.js'
+import type { BusEvent } from '../../ports/bus-shapes.js'
+import type { LaunchBus } from './launch-executor.js'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { appendEvent, BUSY_TIMEOUT_MS, defaultBusPath } from '../../core/db.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { messageOf } from '../../core/errors.js'
 import { exitCodePath, treeReportPath } from '../../core/places.js'
-import { openDatabase } from '../../core/sqlite.js'
 
 export const REPORT_MISSING = 'report-missing'
 
 export const TREE_GATE_RUN_SPOOL = path.join('.construct', 'gate-runs.jsonl')
+
+export type GateRunBus = Pick<LaunchBus, 'appendEvent' | 'openExisting'>
 
 export type GateRunDrain
   = | { kind: 'drained', count: number }
@@ -29,14 +31,14 @@ export function drainTreeGateRuns(worktree: string, append: (event: BusEvent) =>
   }
 }
 
-export function drainTreeGateRunsInto(worktree: string, busPath: string = defaultBusPath()): GateRunDrain {
+export function drainTreeGateRunsInto(bus: GateRunBus, worktree: string, busPath: string = defaultBusPath()): GateRunDrain {
   if (!existsSync(path.join(worktree, TREE_GATE_RUN_SPOOL)))
     return { kind: 'drained', count: 0 }
   if (!existsSync(busPath))
     return { kind: 'kept', reason: `no bus file at ${busPath}` }
-  const db = openDatabase(busPath, { timeout: BUSY_TIMEOUT_MS })
+  const db = bus.openExisting(busPath)
   try {
-    return drainTreeGateRuns(worktree, event => appendEvent(db, event))
+    return drainTreeGateRuns(worktree, event => bus.appendEvent(db, event))
   }
   finally {
     db.close()
@@ -52,17 +54,17 @@ function removeFromTree(tree: string): void {
   rmSync(tree, { recursive: true, force: true })
 }
 
-function drainedOnCollection(worktree: string, busPath: string | undefined): GateRunDrain {
+function drainedOnCollection(bus: GateRunBus, worktree: string, busPath: string | undefined): GateRunDrain {
   try {
-    return drainTreeGateRunsInto(worktree, busPath)
+    return drainTreeGateRunsInto(bus, worktree, busPath)
   }
   catch (error) {
     return { kind: 'kept', reason: messageOf(error) }
   }
 }
 
-export function collectReport(worktree: string, saved: string, busPath?: string): ReportCollection {
-  const gateRuns = drainedOnCollection(worktree, busPath)
+export function collectReport(bus: GateRunBus, worktree: string, saved: string, busPath?: string): ReportCollection {
+  const gateRuns = drainedOnCollection(bus, worktree, busPath)
   const report = reportOf(worktree, saved)
   return gateRuns.kind === 'drained' && gateRuns.count === 0 ? report : { ...report, gateRuns }
 }

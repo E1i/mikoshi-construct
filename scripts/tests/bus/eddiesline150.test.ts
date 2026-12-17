@@ -12,23 +12,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { readEddiesLimits } from '../../cli/board-page.js'
 import { printBoard } from '../../cli/board-root.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { eddiesJournalPath } from '../../core/places.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerHandoffPath, claudeAnswerer, contextWarnOfEddies } from '../../nodes/answer/answerer.js'
 import { reachedContextLine } from '../../nodes/launch/continuation.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { realExitReadings, sessionGauges } from '../../window/eddies-measure.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const HOOK = path.resolve(import.meta.dirname, '../../../templates/ai/claude/scripts/construct/eddies.mjs')
 const LIVE_HOOK = path.resolve(import.meta.dirname, '../../../.claude/hooks/eddies.mjs')

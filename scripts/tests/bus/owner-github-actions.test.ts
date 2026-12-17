@@ -7,14 +7,17 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MERGED_CARD } from '../../core/card-automaton.js'
-import { CLOSED_WAIT, openOwnerWait, OWNER_WAITS } from '../../core/db.js'
 import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
-import { QUEUE_ACTOR } from '../../core/queue.js'
+import { CLOSED_WAIT, QUEUE_ACTOR } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { CiRerunner, NO_RUN_ALARM, NO_RUN_BOUND_MS, PrBodyFileAppender } from '../../nodes/review/pr-rerun.js'
+import { LAUNCH_BUS, REVIEW_BUS } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
+import { OWNER_WAITS_TABLE } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const openOwnerWait = LAUNCH_BUS.ownerWait
 
 const PR = 995
 const CARD = PR + 100
@@ -51,8 +54,8 @@ function cardTree(): string {
 }
 
 function requests(bench: MergeBench, tree = '/nowhere', pushPolicy: () => PushPolicy = () => 'bus', gitHub: GitHub = bench.gitHub.client, patch: GitHubPut = bench.gitHub.patch): WindowRequests {
-  const closer = new PrCloser(bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
-  const parts = { db: bench.db, gitHub, clock: bench.clock.now, pushPolicy }
+  const closer = new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
+  const parts = { bus: REVIEW_BUS, db: bench.db, gitHub, clock: bench.clock.now, pushPolicy }
   const appender = new PrBodyFileAppender(parts, bench.gitHub.patch, cardId => cardId === CARD ? tree : '/nowhere')
   const rerunner = new CiRerunner(parts, bench.gitHub.post, patch)
   return new WindowRequests(bench.db, bench.clock.now, {
@@ -285,6 +288,6 @@ describe('the owner\'s GitHub actions go through bus:request', () => {
     expect(eventsOf(bench.db, PR_CLOSED).map(payload => payload.merged)).toEqual([false, true])
     expect(bench.db.prepare('SELECT state FROM prs WHERE pr = ?').get(PR)).toEqual({ state: 'merged' })
     expect(bench.db.prepare('SELECT state FROM cards WHERE card_id = ?').get(CARD)).toEqual({ state: MERGED_CARD })
-    expect(bench.db.prepare(`SELECT state FROM ${OWNER_WAITS} WHERE id = ?`).get(wait)).toEqual({ state: CLOSED_WAIT })
+    expect(bench.db.prepare(`SELECT state FROM ${OWNER_WAITS_TABLE} WHERE id = ?`).get(wait)).toEqual({ state: CLOSED_WAIT })
   })
 })

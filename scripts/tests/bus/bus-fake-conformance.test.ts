@@ -2,21 +2,28 @@ import type { BusEvent } from '../../core/db.js'
 import type { EventRow, EventsQuery } from '../../core/events-query.js'
 import type { Projections, ReduceCount, ReduceScope } from '../../core/reducer.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
-import type { FakeFold } from './bus-fake.js'
+import type { BusOnFakeStore, FakeFold, Lease, QueuedTask } from './bus-fake.js'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
+import { archivedInState } from '../../core/archive.js'
+import { IN_ORDER_MARK } from '../../core/bus-readings.js'
+import * as versionModule from '../../core/bus-version.js'
+import { appendEvent, HEARTBEATS, openBus } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, DECISIONS_IMPORTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_OWNER, REJECTED, TASK_ENQUEUED } from '../../core/events.js'
-import { answerDecisionOfKey, decisionOfKey, decisionSegment } from '../../core/identifiers.js'
+import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_OWNER, REJECTED, RESTARTED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, WORKER_RETIRING } from '../../core/events.js'
+import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
+import * as leaseModule from '../../core/lease.js'
+import { NODE_CURSORS, nodeProcess } from '../../core/node.js'
+import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
-import { reject, Rejection } from '../../core/stored.js'
+import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { busWorktreeHome } from '../../ports/worktree-home.js'
-import { busProjections } from '../../supervisor/composition.js'
-import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf } from './bus-fake.js'
+import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import * as fakeModule from './bus-fake.js'
+import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf, FakeStaleLease } from './bus-fake.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const WORKER = 'worker:launch:s1'
@@ -478,6 +485,41 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
     }
   })
 
+  it('a bus version is stamped, read and refused as the real bus does', () => {
+    const answersOf = (versions: Pick<typeof versionModule, 'busVersionOf' | 'stampBusVersion'>): unknown[] => {
+      const db = new DatabaseSync(':memory:')
+      const stamped = [null, versionModule.BUS_VERSION, 0, -1, 1.5].map((version) => {
+        const refusal = version === null ? undefined : attempt(() => versions.stampBusVersion(db, version))
+        return [refusal, versions.busVersionOf(db)]
+      })
+      db.exec(`${versionModule.BUS_VERSION_RECORD} = -1`)
+      const answers = [...stamped, versions.busVersionOf(db)]
+      db.close()
+      return answers
+    }
+    expect(answersOf(fakeModule)).toEqual(answersOf(versionModule))
+    expect(() => versionModule.stampBusVersion(new DatabaseSync(':memory:'), 0)).toThrow('positive integer')
+    expect(() => fakeModule.stampBusVersion(new DatabaseSync(':memory:'), 0)).toThrow('positive integer')
+    expect([fakeModule.BUS_VERSION_RECORD, fakeModule.UNRECORDED_VERSION]).toEqual([versionModule.BUS_VERSION_RECORD, versionModule.UNRECORDED_VERSION])
+  })
+
+  it('the fake names the tables a node and a process beat write as the real bus names them', () => {
+    expect([fakeModule.HEARTBEATS, fakeModule.NODE_CURSORS]).toEqual([HEARTBEATS, NODE_CURSORS])
+    expect(nodeProcess('merge')).toBe('bus:merge')
+  })
+
+  it('the fake names the in-order mark of a reduce as the real bus names it', () => {
+    expect(fakeModule.IN_ORDER_MARK).toBe(IN_ORDER_MARK)
+  })
+
+  it('the latest stored event of the fake is the last event under the columns the real bus stores', () => {
+    const db = openBus(':memory:')
+    for (const id of [1, 2])
+      appendEvent(db, decision(id, []))
+    expect(fakeModule.latestStoredEvent(db)).toEqual(storedByKey(db, `${DECISION_RECORDED}:2`))
+    db.close()
+  })
+
   it('the fake names the bus worktree home the real bus names for every bus path', () => {
     const busPaths = ['/b/bus.db', '/Users/someone/.construct/bus.db', 'relative/bus.db', '/bus.db', 'bus.db']
     expect(busPaths.map(busWorktreeHomeOf)).toEqual(busPaths.map(busWorktreeHome))
@@ -488,5 +530,480 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
     const imports = source.split('\n').filter(line => line.startsWith('import '))
     expect(imports.length).toBeGreaterThan(0)
     expect(imports.every(line => line.startsWith('import type '))).toBe(true)
+  })
+})
+
+const { StaleLease } = leaseModule
+const REAL_TASK_BUS: BusOnFakeStore = { openBus, appendEvent, reduce: (db, scope, projections) => reduce(db, scope, projections as Projections), projectionDump, ...queueModule, ...leaseModule }
+const FAKE_TASK_BUS = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease, archivedMerged: db => archivedInState(db, 'merged') })
+const CARDS = cardTransitions()
+const SILENT_MS = 20 * 60_000
+const OTHER_HEAD = 'f'.repeat(40)
+const THIRD_HEAD = 'd'.repeat(40)
+const BODY = 'abcdef0123456789'
+const TREE = { path: '/trees/mc-7', head: HEAD, localCommits: [], dirty: true }
+const ACTOR = 'worker:merge:w1'
+const OTHER_ACTOR = 'worker:merge:w2'
+const START = Date.parse(NOW)
+
+const at = (minutes: number): string => new Date(START + minutes * 60_000).toISOString()
+const open = (pr: number, head = HEAD): leaseModule.PullHead => ({ pr, state: 'open', head })
+const merged = (pr: number, head = HEAD): leaseModule.PullHead => ({ pr, state: 'merged', head })
+const task = (queue: QueuedTask['queue'], cardId: number, fields: Partial<QueuedTask> = {}): QueuedTask => ({ queue, cardId, ...fields })
+const onPr = (queue: QueuedTask['queue'], cardId: number, pr: number, fields: Partial<QueuedTask> = {}): QueuedTask => task(queue, cardId, { pr, head: HEAD, ...fields })
+
+interface TaskBench {
+  bus: BusOnFakeStore
+  db: DatabaseSync
+  append: (type: string, key: string, fields?: Partial<BusEvent>) => boolean
+  taskEvent: (type: string, of: QueuedTask, key: string, payload?: Record<string, unknown>, fields?: Partial<BusEvent>) => boolean
+  states: () => unknown[]
+}
+
+function taskBench(bus: BusOnFakeStore): TaskBench {
+  const db = bus.openBus(':memory:')
+  return {
+    bus,
+    db,
+    append: (type, key, fields = {}) => bus.appendEvent(db, event({ type, dedupeKey: key, ...fields })),
+    taskEvent: (type, of, key, payload = {}, fields = {}) => bus.appendedAndReduced(db, event({
+      type,
+      dedupeKey: key,
+      actor: 'policy',
+      cardId: of.cardId,
+      pr: of.pr ?? null,
+      head: of.head ?? null,
+      payload: { task_key: keyOf(of), queue: of.queue, ...(of.generation === undefined ? {} : { generation: of.generation }), ...payload },
+      ...fields,
+    })),
+    states: () => db.prepare('SELECT task_key, state, lease_gen, lease_until, failures, event_id FROM tasks ORDER BY id').all(),
+  }
+}
+
+function answerOf(work: () => unknown): unknown {
+  try {
+    return work()
+  }
+  catch (error) {
+    return { thrown: (error as Error).constructor.name, message: (error as Error).message }
+  }
+}
+
+function leasedInTurn({ bus, db }: TaskBench, count: number, ...rest: leaseNextRest): (string | null)[] {
+  return Array.from({ length: count }, () => bus.leaseNext(db, ...rest)?.taskKey ?? null)
+}
+
+type leaseNextRest = BusOnFakeStore['leaseNext'] extends (db: DatabaseSync, ...rest: infer Rest) => unknown ? Rest : never
+
+function ofStates(bench: TaskBench, type: string, of: QueuedTask, payload: Record<string, unknown> = {}): unknown {
+  const { bus, db } = bench
+  const key = keyOf(of)
+  const tried = (state: string): unknown => ({ state, appended: bench.taskEvent(type, of, `${type}:${state}`, payload), after: bench.states() })
+  const answers = [tried('never queued')]
+  bus.queueTask(db, NOW, of)
+  answers.push(tried('queued'))
+  const lease = bus.leaseQueued(db, at(1), key, ACTOR)
+  answers.push(tried('leased'))
+  if (lease !== null)
+    answers.push(answerOf(() => bus.completeTask(db, CARDS, at(2), lease, [])), tried('completed'))
+  bus.supersedeTask(db, at(3), of)
+  answers.push(tried('superseded'))
+  bus.withdrawTask(db, at(4), of)
+  answers.push(tried('withdrawn'))
+  return answers
+}
+
+const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = {
+  'a task is queued once, superseded once and withdrawn with its reason': ({ bus, db, states }) => {
+    const review = onPr('review', 7, 40, { input: { prBody: BODY, cardBody: null } })
+    const launch = task('launch', 7, { generation: 'g1' })
+    return [
+      bus.queueTask(db, NOW, review),
+      bus.queueTask(db, at(1), review),
+      bus.queueTaskWithin(db, at(1), launch),
+      states(),
+      bus.supersedeTask(db, at(2), review),
+      bus.supersedeTask(db, at(2), review),
+      bus.withdrawTask(db, at(3), launch, 'legacy'),
+      bus.withdrawTask(db, at(4), launch),
+      bus.withdrawTask(db, at(4), onPr('merge', 8, 41)),
+      bus.supersedeTask(db, at(4), onPr('merge', 8, 41)),
+      states(),
+    ]
+  },
+  'a key of every kind is queued and read back from its event': ({ bus, db, states }) => {
+    const tasks = [
+      onPr('answer', 7, 40, { cardBody: BODY, action: 'verdict-9', decision: 5, stop: 9 }),
+      onPr('answer', 7, 40, { cardBody: BODY, action: 'verdict-9', decision: 5 }),
+      onPr('answer', 7, 40, { cardBody: BODY, action: 'verdict-9', stop: 9 }),
+      task('answer', 7, { stop: 3 }),
+      onPr('merge', 7, 40, { prBody: BODY, decision: 5 }),
+      onPr('update', 7, 40, { action: 'rerun', decision: 5 }),
+      onPr('witness', 7, 40, { cardBody: BODY, base: OTHER_HEAD }),
+      onPr('close', 7, 40, { cardBody: BODY }),
+      onPr('review', 7, 40, { input: { prBody: BODY, cardBody: BODY } }),
+      task('quality', 7, { generation: 'run:stop-3' }),
+      task('restart', 7, { head: HEAD }),
+    ]
+    return [tasks.map(each => [bus.queueTask(db, NOW, each), bus.leaseQueued(db, at(1), keyOf(each), ACTOR)]), states()]
+  },
+  'an event whose key is not the key of its task is rejected with the reason': ({ append, bus, db, states }) => {
+    const tries: [string, Partial<BusEvent>][] = [
+      ['no card', { payload: { task_key: 'x', queue: 'merge' } }],
+      ['unknown queue', { cardId: 7, payload: { task_key: 'x', queue: 'nowhere' } }],
+      ['another key', { cardId: 7, payload: { task_key: 'x', queue: 'merge' } }],
+      ['a stop on a merge', { cardId: 7, pr: 40, head: HEAD, payload: { task_key: `merge:7:40:${HEAD}:stop-9`, queue: 'merge' } }],
+      ['a decision on a review', { cardId: 7, pr: 40, head: HEAD, payload: { task_key: `review:7:40:${HEAD}:decision-9`, queue: 'review' } }],
+      ['a review input with no head', { cardId: 7, payload: { task_key: `review:7:-:-:pr-body-${BODY}:card-body--`, queue: 'review' } }],
+      ['a list', { cardId: 7, payload: [1] }],
+      ['no json', { cardId: 7, payload: 'not json' }],
+    ]
+    const tried = tries.flatMap(([name, fields]) => [TASK_ENQUEUED, TASK_LEASED].map(type => bus.appendedAndReduced(db, event({ type, dedupeKey: `${type}:${name}`, actor: 'policy', ...fields }))))
+    return [tried, append(TASK_ENQUEUED, 'legacy', { legacy: true, cardId: 7 }), states()]
+  },
+  'a requeue takes an answer from every state but the live ones': bench => ofStates(bench, TASK_REQUEUED, onPr('answer', 7, 40)),
+  'a requeue takes a merge from no completed state': bench => ofStates(bench, TASK_REQUEUED, onPr('merge', 7, 40)),
+  'a requeue takes a completed review only by the card decision': bench => ofStates(bench, TASK_REQUEUED, onPr('review', 7, 40), { cause: 'card_decision' }),
+  'a requeue after a fault keeps counting the failures': bench => ofStates(bench, TASK_REQUEUED, onPr('update', 7, 40), { fault: true }),
+  'a withdrawal takes only an unfinished task': bench => ofStates(bench, TASK_WITHDRAWN, onPr('close', 7, 40)),
+  'a lease event follows the queued state and the last generation': bench => ofStates(bench, TASK_LEASED, onPr('merge', 7, 40), { lease_gen: 2 }),
+  'a completion under another lease generation is rejected': bench => ofStates(bench, TASK_COMPLETED, onPr('merge', 7, 40), { lease_gen: 2 }),
+  'a renewal with no lease generation is rejected': bench => ofStates(bench, TASK_RENEWED, onPr('merge', 7, 40), { lease_gen: 0 }),
+  'a failure that names no next state is rejected': bench => ofStates(bench, TASK_FAILED, onPr('merge', 7, 40), { lease_gen: 1, next: 'nowhere' }),
+  'a requeue of a task of a replaced admission is rejected': ({ append, bus, db, states, taskEvent }) => {
+    const first = task('launch', 7, { generation: 'admission-1' })
+    const ofADecision = task('launch', 7, { generation: 'admission-1:decision-3' })
+    const unknown = task('launch', 7, { generation: 'by-hand' })
+    const second = task('launch', 7, { generation: 'card.admitted:7:b' })
+    append(CARD_ADMITTED, 'card.admitted:7:a', { cardId: 7, payload: { admission: 'admission-1' } })
+    for (const each of [first, ofADecision, unknown, second]) {
+      bus.queueTask(db, NOW, each)
+      bus.withdrawTask(db, at(1), each)
+    }
+    taskEvent(TASK_REQUEUED, first, 'before')
+    const before = states()
+    bus.withdrawTask(db, at(2), first)
+    append(CARD_ADMITTED, 'card.admitted:7:b', { cardId: 7, payload: { admission: '' } })
+    append(CARD_ADMITTED, 'card.admitted:8:a', { cardId: 8, payload: { admission: 'admission-9' } })
+    for (const each of [first, ofADecision, unknown, second])
+      taskEvent(TASK_REQUEUED, each, `after:${keyOf(each)}`)
+    return [before, states()]
+  },
+  'the next lease goes to an owner task, then to a first card, then by arrival': (bench) => {
+    const { bus, db } = bench
+    for (const generation of ['a', 'b'])
+      bus.queueTask(db, NOW, task('launch', generation === 'a' ? 7 : 8, { generation }))
+    bus.queueTask(db, NOW, task('launch', 9, { generation: 'c' }))
+    bus.queueTask(db, NOW, task('launch', 10, { generation: 'owner-1' }))
+    return [leasedInTurn(bench, 5, [], at(1), 'launch', ACTOR, { onePerCard: false, firstCards: [9] }), bench.states()]
+  },
+  'a requeued review goes to the back, another queue keeps its place': (bench) => {
+    const { bus, db } = bench
+    const order = (['review', 'update'] as const).map((queue) => {
+      for (const [card, pr] of [[7, 40], [8, 41]] as const)
+        bus.queueTask(db, NOW, onPr(queue, card, pr))
+      const lease = bus.leaseNext(db, [open(40), open(41)], at(1), queue, ACTOR)!
+      bus.releaseTask(db, CARDS, at(2), lease, 'handed over')
+      return leasedInTurn(bench, 3, [open(40), open(41)], at(3), queue, ACTOR)
+    })
+    return order
+  },
+  'a lease needs its pull request open on the head, a close needs it merged': (bench) => {
+    const { bus, db } = bench
+    for (const queue of ['merge', 'close'] as const)
+      bus.queueTask(db, NOW, onPr(queue, 7, 40))
+    bus.queueTask(db, NOW, task('merge', 8, { pr: 41 }))
+    const pulls = [[], [open(40, OTHER_HEAD)], [merged(40, OTHER_HEAD)], [{ pr: 40, state: 'open', head: null }], [{ pr: 41, state: 'open', head: null }], [open(41)]]
+    return (['merge', 'close'] as const).map(queue => [...pulls, queue === 'merge' ? [merged(40)] : [open(40)], queue === 'merge' ? [open(40)] : [merged(40)]].map(each => bus.leaseNext(db, each, at(1), queue, ACTOR)))
+  },
+  'one task per card waits for the leased one, and so does a task a live executor holds': (bench) => {
+    const { bus, db } = bench
+    const onePerCard = { onePerCard: true, firstCards: [] }
+    for (const stop of [1, 2])
+      bus.queueTask(db, NOW, task('answer', 7, { stop }))
+    bus.queueTask(db, NOW, task('answer', 8, { stop: 3 }))
+    bus.queueTask(db, NOW, onPr('merge', 9, 40))
+    const held = [{ tasks: [keyOf(task('answer', 7, { stop: 1 }))], cards: [], prs: [] }, { tasks: [], cards: [7, 8], prs: [] }, { tasks: [], cards: [9], prs: [40] }]
+    return [
+      bus.leaseNext(db, [open(40)], at(1), 'answer', ACTOR, undefined, held[1]),
+      bus.leaseNext(db, [open(40)], at(1), 'merge', ACTOR, undefined, held[2]),
+      bus.leaseNext(db, [open(40)], at(1), 'answer', ACTOR, undefined, held[0]),
+      leasedInTurn(bench, 3, [], at(1), 'answer', ACTOR, onePerCard),
+      leasedInTurn(bench, 2, [], at(1), 'answer', ACTOR),
+      bus.leaseNext(db, [open(40)], at(1), 'merge', ACTOR, undefined, { tasks: [], cards: [9], prs: [41] }),
+    ]
+  },
+  'a lease is taken while a slot is free, and the count follows': ({ bus, db, states }) => {
+    const [first, second] = [onPr('merge', 7, 40), onPr('merge', 8, 41)]
+    const lease = bus.leaseWhileFree(db, NOW, first, ACTOR, 1)
+    const answers = [lease, bus.leasedCount(db, 'merge'), bus.leaseWhileFree(db, at(1), second, ACTOR, 1), states(), bus.leaseWhileFree(db, at(1), first, ACTOR, 2)]
+    bus.completeTask(db, CARDS, at(2), lease!, [])
+    return [...answers, bus.leaseWhileFree(db, at(3), second, ACTOR, 1), bus.leasedCount(db, 'merge'), bus.leasedCount(db, 'review'), answerOf(() => bus.leaseWhileFree(db, at(3), onPr('merge', 9, 42, { decision: 4 }), ACTOR, 9)), states()]
+  },
+  'a lease the journal already holds is not given, and the board hears of it': (bench) => {
+    const { append, bus, db } = bench
+    for (const [card, pr] of [[7, 40], [8, 41]] as const)
+      bus.queueTask(db, NOW, onPr('merge', card, pr))
+    append(TASK_LEASED, `${TASK_LEASED}:${keyOf(onPr('merge', 7, 40))}:1`, { legacy: true })
+    return [bus.leaseNext(db, [open(40), open(41)], at(1), 'merge', ACTOR), bus.leaseQueued(db, at(1), keyOf(onPr('merge', 7, 40)), ACTOR), bus.leaseQueued(db, at(1), 'merge:nowhere', ACTOR), bench.states()]
+  },
+  'a retiring worker is given nothing': ({ append, bus, db }) => {
+    bus.queueTask(db, NOW, onPr('merge', 7, 40))
+    append(WORKER_RETIRING, `${WORKER_RETIRING}:${ACTOR}`, { payload: { worker: ACTOR } })
+    return [ACTOR, OTHER_ACTOR].map(actor => [bus.workerRetiring(db, actor), bus.leaseNext(db, [open(40)], at(1), 'merge', actor)])
+  },
+  'only the lease in force is held, renewed and completed, with its outcome': ({ bus, db, states }) => {
+    const of = onPr('merge', 7, 40)
+    const lease = bus.leaseWhileFree(db, NOW, of, ACTOR, 1)!
+    const outcome = [event({ type: MERGE_DONE, dedupeKey: 'merged', actor: ACTOR, cardId: 7, pr: 40, head: HEAD })]
+    const stale: Lease = { ...lease, leaseGen: 2 }
+    const refused = [stale, { ...lease, taskKey: 'merge:nowhere' }].flatMap(each => [() => bus.assertHeld(db, each), () => bus.renewLease(db, at(1), each), () => bus.completeTask(db, CARDS, at(1), each, outcome), () => bus.waitTask(db, CARDS, at(1), each, { reason: 'r', until: at(9) })].map(answerOf))
+    const noLongerDue = answerOf(() => bus.completeTask(db, CARDS, at(1), lease, outcome, () => {
+      throw new Error('no longer due')
+    }))
+    bus.assertHeld(db, lease)
+    bus.renewLease(db, at(5), lease)
+    const renewed = states()
+    bus.completeTask(db, CARDS, at(6), lease, outcome)
+    return [refused, noLongerDue, renewed, states(), answerOf(() => bus.assertHeld(db, lease))]
+  },
+  'the third failure in a row stops the task and its card': ({ bus, db, states }) => {
+    const of = onPr('merge', 7, 40)
+    bus.queueTask(db, NOW, of)
+    return [1, 2, 3].map((minute) => {
+      const lease = bus.leaseQueued(db, at(minute), keyOf(of), ACTOR)!
+      const context = [event({ type: 'policy.denied', dedupeKey: `denied:${minute}`, actor: 'policy', cardId: 7, pr: 40, head: HEAD, payload: { detail: 'red' } })]
+      return [bus.failTask(db, CARDS, at(minute), lease, { reason: 'github_error', withdraw: false, tree: TREE }, SILENT_MS, context), states()]
+    })
+  },
+  'a failure withdraws, supersedes or waits by its reason': ({ bus, db, states }) => {
+    const limited = [event({ type: 'policy.denied', dedupeKey: 'limited', actor: 'policy', cardId: 7, payload: { detail: 'rate limited, retry after 90 s' } })]
+    const cases = [
+      [{ reason: 'not_mine', withdraw: true }, []],
+      [{ reason: 'stale_head', withdraw: false }, []],
+      [{ reason: 'stale_head', withdraw: true }, []],
+      [{ reason: 'github_error', withdraw: false, tree: TREE }, limited],
+      [{ reason: 'github_error', withdraw: true }, [{ ...limited[0]!, dedupeKey: 'limited-withdrawn' }]],
+    ] as const
+    return cases.map(([failure, context], index) => {
+      const of = onPr('merge', 7 + index, 40 + index)
+      const lease = bus.leaseWhileFree(db, NOW, of, ACTOR, 9)!
+      const next = bus.failTask(db, CARDS, at(1), lease, failure, SILENT_MS, [...context])
+      return [next, bus.leaseQueued(db, at(2), keyOf(of), ACTOR), bus.leaseQueued(db, at(3), keyOf(of), ACTOR), states()]
+    })
+  },
+  'a merge behind its base is not counted while an update of the head is due': ({ bus, db, states }) => {
+    const failure = { reason: 'not_mergeable', withdraw: false, behind: true }
+    const failedOnce = (of: QueuedTask, minute: number): unknown => bus.failTask(db, CARDS, at(minute), bus.leaseWhileFree(db, at(minute), of, ACTOR, 9)!, failure, SILENT_MS)
+    const counted = failedOnce(onPr('merge', 7, 40), 1)
+    bus.queueTask(db, at(2), onPr('update', 7, 40))
+    const uncounted = failedOnce(onPr('merge', 7, 40), 3)
+    bus.queueTask(db, at(4), task('merge', 9, { pr: 42 }))
+    bus.queueTask(db, at(4), task('update', 9, { pr: 42 }))
+    return [counted, uncounted, failedOnce(task('merge', 9, { pr: 42 }), 5), states()]
+  },
+  'a task whose session still beats waits instead of stopping': ({ append, bus, db, states }) => {
+    const beat = (key: string, ts: string, payload: Record<string, unknown>): boolean => append(SESSION_HEARTBEAT, key, { ts, cardId: 7, payload })
+    const failedThrice = (of: QueuedTask, minute: number): unknown => {
+      bus.queueTask(db, at(minute), of)
+      return [1, 2, 3].map(failure => bus.failTask(db, CARDS, at(minute + failure), bus.leaseQueued(db, at(minute + failure), keyOf(of), ACTOR)!, { reason: 'left_nothing', withdraw: false }, SILENT_MS))
+    }
+    beat('plain', at(2), { step: 'answer' })
+    const ofTheCardSession = failedThrice(task('answer', 7, { stop: 1 }), 0)
+    const ofAnotherQueue = failedThrice(onPr('review', 7, 40), 4)
+    beat('named', at(8), { task_key: keyOf(onPr('merge', 7, 40)), lease_gen: 1 })
+    const named = failedThrice(onPr('merge', 7, 40), 8)
+    return [ofTheCardSession, ofAnotherQueue, named, failedThrice(task('answer', 7, { stop: 2 }), 40), states()]
+  },
+  'a released answer holds its update back until the tree it carries is taken': ({ bus, db }) => {
+    const [answer, update] = [onPr('answer', 7, 40), onPr('update', 7, 40)]
+    bus.queueTask(db, NOW, answer)
+    bus.queueTask(db, NOW, update)
+    const tried = (minute: number): unknown => {
+      const lease = bus.leaseNext(db, [open(40)], at(minute), 'update', ACTOR)
+      if (lease !== null)
+        bus.releaseTask(db, CARDS, at(minute), lease, 'tried')
+      return lease
+    }
+    const answered = (minute: number): Lease => bus.leaseQueued(db, at(minute), keyOf(answer), ACTOR)!
+    bus.releaseTask(db, CARDS, at(1), answered(1), 'restart_cut')
+    const noTree = tried(2)
+    bus.releaseTask(db, CARDS, at(3), answered(3), 'restart_cut', [], TREE)
+    const carried = tried(4)
+    bus.failTask(db, CARDS, at(5), answered(5), { reason: 'fault', withdraw: false, tree: TREE }, SILENT_MS)
+    const failedWithTheTree = tried(6)
+    bus.releaseTask(db, CARDS, at(7), answered(7), 'restart_cut')
+    const stillCarried = tried(8)
+    bus.completeTask(db, CARDS, at(9), answered(9), [])
+    return [noTree, carried, failedWithTheTree, stillCarried, tried(10)]
+  },
+  'a waiting task is leased again once its time has come': ({ bus, db, states }) => {
+    const of = onPr('merge', 7, 40)
+    const lease = bus.leaseWhileFree(db, NOW, of, ACTOR, 1)!
+    const waited = bus.waitTask(db, CARDS, at(1), lease, { reason: 'ci pending', until: at(10) }, [event({ type: 'policy.denied', dedupeKey: 'waits', actor: 'policy', cardId: 7 })], TREE)
+    return [waited, states(), [at(9), at(10), at(11)].map(ts => [bus.leaseNext(db, [open(40)], ts, 'merge', ACTOR), bus.leaseQueued(db, ts, keyOf(of), ACTOR)])]
+  },
+  'a lapsed lease expires unless a child of it still runs': ({ append, bus, db, states }) => {
+    const leases = [40, 41, 42, 43].map(pr => bus.leaseWhileFree(db, NOW, onPr('merge', pr - 33, pr), ACTOR, 9)!)
+    const child = (type: string, key: string, lease: Lease, pid: number, instance = 'i1'): boolean => append(type, key, { payload: { instance, pid, lstart: NOW, task_key: lease.taskKey } })
+    child(CHILD_STARTED, 'one', leases[0]!, 11)
+    child(CHILD_STARTED, 'two', leases[1]!, 12)
+    child(CHILD_ENDED, 'two-ended', leases[1]!, 12)
+    child(CHILD_STARTED, 'three', leases[2]!, 13)
+    child(CHILD_ENDED, 'three-of-another', leases[2]!, 13, 'i2')
+    const onTime = bus.expireLeases(db, CARDS, at(30), SILENT_MS)
+    const late = bus.expireLeases(db, CARDS, at(31), SILENT_MS)
+    return [onTime, late, states()]
+  },
+  'a heartbeat of the lease in force moves its end, another one does not': ({ bus, db, states }) => {
+    const lease = bus.leaseWhileFree(db, NOW, onPr('review', 7, 40), ACTOR, 1)!
+    const beats: [string, number | null, unknown][] = [['in force', 7, { task_key: lease.taskKey, lease_gen: 1 }], ['of another card', 8, { task_key: lease.taskKey, lease_gen: 1 }], ['of another lease', 7, { task_key: lease.taskKey, lease_gen: 2 }], ['of no lease', 7, { task_key: lease.taskKey }], ['plain', 7, {}], ['of no card', null, {}], ['of no object', 7, [1]]]
+    return beats.map(([name, cardId, payload], index) => [bus.appendedAndReduced(db, event({ type: SESSION_HEARTBEAT, dedupeKey: name, ts: at(index + 1), cardId, payload })), states()])
+  },
+  'a retiring holder keeps its lease and the slots of an inline queue': ({ append, bus, db }) => {
+    const starter = { worker: 'worker:merge:new', pid: 22, generation: 'g2' }
+    const running = (lstart: string) => (pid: number): { lstart: string } | null => pid === 11 ? { lstart } : null
+    const slots = (): unknown => (['merge', 'answer'] as const).map(queue => [bus.leasedByRetiring(db, queue), ...[undefined, () => null, running(NOW), running(at(1))].map(identityOf => bus.slotsHeldInHandover(db, queue, 3, starter, identityOf))])
+    const started = [bus.recordWorkerStarted(db, NOW, ACTOR, { pid: 11, started: NOW }), bus.recordWorkerStarted(db, at(1), ACTOR, { pid: 12, started: NOW }), bus.recordWorkerStarted(db, NOW, 'worker:answer:w1', { pid: 11, started: NOW })]
+    const before = slots()
+    for (const worker of [ACTOR, 'worker:answer:w1'])
+      append(WORKER_RETIRING, `${WORKER_RETIRING}:${worker}`, { payload: { worker } })
+    const idle = slots()
+    const ofItself = bus.slotsHeldInHandover(db, 'merge', 3, { ...starter, pid: 11 }, running(NOW))
+    bus.leaseWhileFree(db, at(2), onPr('merge', 7, 40), ACTOR, 1)
+    bus.leaseWhileFree(db, at(2), task('answer', 7), 'worker:answer:w1', 1)
+    const holding = slots()
+    append(GENERATION_ENDED, `${GENERATION_ENDED}:`)
+    return [started, before, idle, ofItself, holding, slots()]
+  },
+  'a drain is open for its node until its time, until a restart and for older code': ({ append, bus, db }) => {
+    const drains = (): unknown => ['merge', 'close'].flatMap(node => [null, HEAD, OTHER_HEAD].flatMap(sha => [at(5), at(10), at(11)].map(ts => bus.drainOpen(db, ts, node, sha))))
+    const none = drains()
+    append(LEASES_DRAINING, 'of merge', { payload: { sha: HEAD, until: at(10), node: 'merge' } })
+    const ofMerge = drains()
+    append(LEASES_DRAINING, 'of every node', { payload: { sha: OTHER_HEAD, until: at(11) } })
+    const ofEvery = drains()
+    append(LEASES_DRAINING, 'closed', { payload: { sha: OTHER_HEAD, until: at(1), node: 'merge' } })
+    const closed = drains()
+    append(LEASES_DRAINING, 'again', { payload: { sha: OTHER_HEAD, until: at(11), node: 'merge' } })
+    append(RESTARTED, 'restarted')
+    return [none, ofMerge, ofEvery, closed, drains()]
+  },
+  'a dependency holds its card until a merge, a report close or the archive ends it': ({ append, bus, db }) => {
+    const admit = (key: string, payload: Record<string, unknown>, fields: Partial<BusEvent> = {}): boolean => append(CARD_ADMITTED, key, { cardId: 7, payload, ...fields })
+    const read = (mergedCards: number[] = []): unknown => [bus.unmergedDependenciesOf(db, mergedCards, 7), [HEAD, OTHER_HEAD, THIRD_HEAD].map(head => bus.dependencyUpdateDueOn(db, mergedCards, { card: 7, pr: 40, head }))]
+    const steps: [string, () => unknown][] = [
+      ['never admitted', () => null],
+      ['an admission without depends', () => admit('none', {})],
+      ['the first head', () => append(PR_OBSERVED, 'seen', { pr: 40, head: HEAD })],
+      ['the admission', () => admit('real', { depends: [14, 11, 12, 'x', 13, 13] })],
+      ['a later backfill', () => admit('backfill', { depends: [], source: 'backfill' })],
+      ['a legacy admission', () => admit('legacy', { depends: [] }, { legacy: true })],
+      ['a merge', () => append(MERGE_DONE, 'merged 11', { cardId: 11 })],
+      ['a legacy merge.done', () => append(MERGE_DONE, 'merged 12', { cardId: 12, legacy: true })],
+      ['closed unmerged', () => append(PR_CLOSED, 'closed 12', { cardId: 12, payload: { merged: false } })],
+      ['closed merged', () => append(PR_CLOSED, 'merged 12 by close', { cardId: 12, payload: { merged: true } })],
+      ['verified on a pull request', () => append(CARD_VERIFIED, 'verified 13 pr', { cardId: 13, pr: 50, payload: { report: 'r.md' } })],
+      ['verified without a report', () => append(CARD_VERIFIED, 'verified 13', { cardId: 13, payload: {} })],
+      ['closed by a report', () => append(CARD_VERIFIED, 'verified 13 report', { cardId: 13, payload: { report: 'r.md' } })],
+      ['a new merge event of the journal before the bus', () => append('merge', 'live merge 14', { cardId: 14 })],
+      ['a merge of the journal before the bus', () => append('merge', 'legacy merge 14', { cardId: 14, legacy: true })],
+      ['a head seen after the merges', () => append(PR_OBSERVED, 'seen again', { pr: 40, head: OTHER_HEAD })],
+      ['an update queued on the head', () => bus.queueTask(db, at(1), onPr('update', 7, 40))],
+      ['an update completed on the head', () => bus.completeTask(db, CARDS, at(2), bus.leaseQueued(db, at(2), keyOf(onPr('update', 7, 40)), ACTOR)!, [])],
+      ['a merge after that update', () => append(MERGE_DONE, 'merged 13 late', { cardId: 13 })],
+    ]
+    return steps.map(([name, step]) => [name, step(), read(), read([13, 14])])
+  },
+}
+
+const KEYED_TASKS: readonly QueuedTask[] = [
+  onPr('merge', 7, 40),
+  task('launch', 7),
+  task('launch', 7, { generation: 'g:1' }),
+  task('restart', 7, { head: HEAD }),
+  task('nowhere' as 'merge', 7),
+  task('merge', 0),
+  task('merge', 7, { pr: 1.5 }),
+  task('merge', 7, { pr: 40, head: 'abc' }),
+  task('launch', 7, { generation: '' }),
+  onPr('launch', 7, 40, { generation: 'g' }),
+  onPr('review', 7, 40, { input: { prBody: BODY, cardBody: null } }),
+  onPr('review', 7, 40, { input: { prBody: BODY, cardBody: BODY } }),
+  onPr('review', 7, 40, { input: { prBody: 'x', cardBody: null } }),
+  onPr('review', 7, 40, { input: { prBody: BODY, cardBody: 'x' } }),
+  onPr('merge', 7, 40, { input: { prBody: BODY, cardBody: null } }),
+  task('review', 7, { input: { prBody: BODY, cardBody: null } }),
+  onPr('answer', 7, 40, { cardBody: BODY, action: 'verdict-9', decision: 5, stop: 9 }),
+  ...(['review', 'update', 'merge', 'answer', 'witness', 'close'] as const).flatMap(queue => [{ cardBody: BODY }, { cardBody: 'x' }, { cardBody: BODY, base: HEAD }, { base: HEAD }, { cardBody: BODY, base: 'x' }, { prBody: BODY }, { prBody: 'x' }, { action: 'rerun' }, { action: 'Bad' }, { decision: 5 }, { decision: 0 }, { stop: 4 }].map(fields => onPr(queue, 7, 40, fields))),
+  task('merge', 7, { prBody: BODY }),
+]
+
+describe('the task queue and the lease of the fake answer as core/queue.ts and core/lease.ts', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(NOW))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it.each(Object.entries(TASK_SCENARIOS))('%s', (_name, scenario) => {
+    const [real, fake] = [taskBench(REAL_TASK_BUS), taskBench(FAKE_TASK_BUS)]
+    try {
+      const expected = scenario(real)
+      expect(scenario(fake)).toEqual(expected)
+      expect(fake.states()).toEqual(real.states())
+      expect(storedEvents(fake.db)).toEqual(storedEvents(real.db))
+      expect(storedEvents(real.db).length).toBeGreaterThan(0)
+      expect(watermarkOf(fake.db, 'tasks')).toBe(watermarkOf(real.db, 'tasks'))
+    }
+    finally {
+      real.db.close()
+      fake.db.close()
+    }
+  })
+
+  it('every key is built, and refused, as the real bus does', () => {
+    const keys = KEYED_TASKS.map(each => answerOf(() => keyOf(each)))
+    expect(KEYED_TASKS.map(each => answerOf(() => fakeModule.keyOf(each)))).toEqual(keys)
+    expect(keys.some(key => typeof key === 'string')).toBe(true)
+    expect(keys.some(key => typeof key !== 'string')).toBe(true)
+    expect(KEYED_TASKS.map(each => answerOf(() => fakeModule.taskKey(each)))).toEqual(KEYED_TASKS.map(each => answerOf(() => taskKey(each))))
+    const bodies = [BODY, 'x', '', null, 5, undefined].map(card_body => ({ card_body }))
+    expect(bodies.map(fakeModule.answerCardBodyOf)).toEqual(bodies.map(queueModule.answerCardBodyOf))
+  })
+
+  it('every constant of the queue and the lease has the value of the real one', () => {
+    const real: Readonly<Record<string, unknown>> = { ...queueModule, ...leaseModule }
+    const shared = Object.entries(fakeModule).filter(([name, value]) => name in real && typeof value !== 'function')
+    expect(shared.map(([name]) => name).sort()).toEqual(['COMPLETED', 'DOWNGRADE_WAIT_OPEN', 'FAILURES_TO_STOP', 'HOLDER_DEAD', 'HOLDER_UNPROVEN', 'LAUNCH_STOP_WITH_NO_PULL_REQUEST', 'LEASED', 'LEASE_EXPIRED', 'LEASE_MS', 'LEASE_NOT_RECORDED', 'MERGE_REFUSED', 'QUEUE_HELD', 'RENEW_MS', 'RESTART_CUT', 'STALE_ADMISSION', 'STOPPED', 'WORKER_HUNG'])
+    expect(Object.fromEntries(shared)).toEqual(Object.fromEntries(shared.map(([name]) => [name, real[name]])))
+  })
+
+  it('a stale lease is the class the caller names, its own without one', () => {
+    const lease: Lease = { taskKey: 'merge:7:-:-', queue: 'merge', cardId: 7, pr: null, head: null, leaseGen: 1, actor: ACTOR }
+    for (const [bus, refusal] of [[FAKE_TASK_BUS, StaleLease], [busOnFakeStore(DatabaseSync, Rejection), FakeStaleLease]] as const) {
+      const db = bus.openBus(':memory:')
+      expect(() => bus.assertHeld(db, lease)).toThrow(refusal)
+      db.close()
+    }
+  })
+
+  it('the rows the fake queue wrote are the rows a real rebuild folds, and a fake reduce after a real one keeps their ids', () => {
+    const { bus, db, append } = taskBench(FAKE_TASK_BUS)
+    const of = onPr('answer', 7, 40)
+    bus.queueTask(db, NOW, of)
+    bus.completeTask(db, CARDS, at(1), bus.leaseQueued(db, NOW, keyOf(of), ACTOR)!, [])
+    bus.queueTask(db, at(2), onPr('merge', 7, 40))
+    const rows = (): unknown[] => db.prepare('SELECT * FROM tasks ORDER BY id').all()
+    const written = rows()
+    reduce(db, 'rebuild', busProjections())
+    expect(rows()).toEqual(written)
+    append(CARD_ADMITTED, 'admitted', { cardId: 7 })
+    bus.reduce(db, 'pending', busProjections())
+    expect(rows()).toEqual(written)
+    db.close()
   })
 })

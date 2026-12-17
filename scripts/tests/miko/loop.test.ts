@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, uti
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { PROCESS_ENDED, PROCESS_REFUSED, ROLE_RETURNED } from '../../core/events.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { observeRoleStop, roleToOwner } from '../../nodes/restart/role.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { busProjections } from '../../supervisor/composition.js'
@@ -17,8 +17,11 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { LOADED_CORE_VARIABLE, PROJECT_VARIABLE, THRESHOLDS } from '../../window/eddies-measure.js'
 import { STATE_LABELS } from '../../window/handoff-check.js'
 import { claimLoop, compoundCommandRefusal, CONTINUE_PROMPT, CTRL_C_COUNT_FILE_VARIABLE, DOUBLE_CTRL_C_WINDOW_MS, DOUBLE_CTRL_C_WINDOW_VARIABLE, doubleCtrlCWatcher, doubleCtrlCWindowOf, exitRequestFile, HANGUPS, liveLoop, loopProcess, MIKO_HANDOFF_NAME, mikoHandoff, once, PAUSE_MS, pauseUntilCtrlC, PREFIX, pressCountedIn, recordLoopEnded, requestEndsSession, requesterOf, runMikoLoop, runSession, sessionAndPauseSharingCtrlCs, sessionCtrlCsStillInFlight, sessionScript, takeExitRequest } from '../../window/loop.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from '../client/claude-window.js'
 import { waitFor } from '../wait-for.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop.ts')

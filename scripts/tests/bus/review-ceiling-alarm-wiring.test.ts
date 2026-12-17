@@ -1,20 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
 import type { Review, ReviewStart, TreeTools } from '../../nodes/review/reviewer.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
+import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { BOARD_ALARM, SESSION_STALLED } from '../../core/events.js'
-import { leaseQueued } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, missedCeilingAlarmLine, osDescendants, realReviewStart, REVIEW_AT_CEILING, REVIEW_CEILING_MS, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { REVIEW_BUS } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
 import { eventsOf } from './merge-bench.js'
+
+const { leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PASS = '{"verdict":"pass","findings":[]}'
 const cleanups: (() => void)[] = []
@@ -44,7 +46,7 @@ function readBus<T>(busPath: string, read: (db: DatabaseSync) => T): T {
 
 function productionWiring(busPath: string): ReviewStart {
   return {
-    ...realReviewStart(busPath),
+    ...realReviewStart(REVIEW_BUS, busPath),
     gate: { start: async () => true, release: () => {} },
     keep: () => true,
     joinWorkers: () => 1,
@@ -64,7 +66,7 @@ async function reviewRunningPastTheCeiling(busPath: string, lease: Lease, atTheC
     return 0
   }
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  return claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), spawn, () => {}, REVIEW_CEILING_MS * 2, () => null, productionWiring(busPath))(lease, fullReview('plan'))
+  return claudeReviewer(claudeClient, new ReviewTrees('/repo', dir, tools), productionWiring(busPath), spawn, () => {}, REVIEW_CEILING_MS * 2)(lease, fullReview('plan'))
 }
 
 describe('the review ceiling as production wires it', () => {

@@ -23,7 +23,7 @@ import { allowLiveCommand } from '../../policy/live-decision.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
 import { HEAL_ACTOR, HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, openComposedBus, recordDecision, waitLiftParts } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, LAUNCH_BUS, openComposedBus, recordDecision, waitLiftParts } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
@@ -903,7 +903,7 @@ describe('the reducer of the owner_waits projection', () => {
     const db = busWith(redRelease, event(MAIN_ADVANCED, { payload: { sha: MAIN, ci: RED_CI } }), event('card.dropped', { actor: 'owner', cardId: 2450, payload: { lane: 'dropped' } }))
     const ts = '2026-10-09T12:00:00.000Z'
     const released = [...openReleaseWaits(db, ts), ...openRedMainWaits(db, ts)].map(line => line.slice(0, line.indexOf(':')))
-    waitOnDroppedDependencies(db, [{ cardId: 2449, depends: [2450] } as CardLife], { ts, actor: 'worker:launch:s1' })
+    waitOnDroppedDependencies(LAUNCH_BUS, db, [{ cardId: 2449, depends: [2450] } as CardLife], { ts, actor: 'worker:launch:s1' })
     const opened = [
       ...released,
       openOwnerWait(db, ts, HEAL_ACTOR, healWaitAsk('the bus was not healed', path.join('bus', HEAL_FLAG))),

@@ -1,22 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { GateRun } from '../../ci/gate-runs.js'
 import type { Poll } from '../../ports/netwatch.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { DEFAULT_WORKTREE_HOME, worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { GATE_RUN_SPOOL, gateRunEvent } from '../../ci/gate-runs.js'
-import { openBus } from '../../core/db.js'
 import { GATE_RUN } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
-import { cardTreeRoots } from '../../ports/worktree-home.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { busPrFolds, gateRunSpoolPlaces } from '../../supervisor/composition.js'
 import { GateRunSpool } from '../../supervisor/gate-run-spool.js'
 import { BusTick, PREFIX, TICK_STEPS, tickLines } from '../../supervisor/run.js'
+import { busOnFakeStore, busWorktreeHomeOf } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub } from '../bus/github-fake.js'
 import { NO_PR_HISTORY } from '../bus/net-watch-bench.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-18T00:00:00.000Z'
 const RUN: GateRun = { source: 'prepush', mode: 'layered', reason: 'touched layers', seconds: 42, round: null, card: 2011, moduleFiles: false, tests: 3 }
@@ -137,10 +140,10 @@ describe('the bus tick imports the gate-run spools of the card trees', () => {
     expect(existsSync(unreadable)).toBe(true)
   })
 
-  it('the spool step is timed with the others and the bus tick reads the roots cardTreeRoots names', () => {
+  it('the spool step is timed with the others and the bus tick reads the roots the card trees stand under', () => {
     expect(TICK_STEPS).toContain('GateRunSpool')
     const bus = path.join(home(), 'bus', 'bus.db')
     const repo = path.join(home(), 'repo')
-    expect(gateRunSpoolPlaces({}, bus, repo)).toEqual({ homes: cardTreeRoots({}, bus, repo).homes, spool: GATE_RUN_SPOOL })
+    expect(gateRunSpoolPlaces({}, bus, repo)).toEqual({ homes: [worktreeHome({}), DEFAULT_WORKTREE_HOME, busWorktreeHomeOf(bus), path.dirname(repo)], spool: GATE_RUN_SPOOL })
   })
 })

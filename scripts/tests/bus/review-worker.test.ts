@@ -1,5 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
 import type { HeadReading } from '../../nodes/review/reachability.js'
 import type { DepthSources, ReviewDepth, ReviewPlan, ReviewPlanner } from '../../nodes/review/review-depth.js'
 import type { ReviewRun } from '../../nodes/review/review-worker.js'
@@ -8,43 +6,46 @@ import type { ChangedFile } from '../../policy/morse/rules.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
+import type { Lease } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { completeTask, expireLeases, failTask, LEASE_MS, leaseNext, RENEW_MS, renewLease, StaleLease } from '../../core/lease.js'
-import { DRY_RUN_ACTOR, TREE_LEFT } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { keyOf, queueTaskWithin } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { UNREACHED_FINDING_HEAD } from '../../nodes/review/reachability.js'
 import { authorSessions } from '../../nodes/review/record-verdict.js'
 import { fullReview, planReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_RULES_VERSION } from '../../nodes/review/review-executor.js'
 import { busCardBody, dryRun, earlierVerdict, ghNotePr, gitHubPrBody, reviewIsolationCommand, reviewMode, ReviewNode, reviewsDir, ReviewWorker, runReview, ShadowNotClean, sparingLiveLeases, startReviewWorkers, stepLine } from '../../nodes/review/review-worker.js'
-import { BUS_FINDINGS_LINE, claudeReviewer, GIT_TREE_TOOLS, reviewPrompt, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { BUS_FINDINGS_LINE, claudeReviewer, GIT_TREE_TOOLS, realReviewStart, reviewPrompt, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { classify } from '../../policy/morse/rules.js'
 import { withinTouches } from '../../policy/touch-scope.js'
 import { GhBudgetWindow, GhFailed, ghPort } from '../../ports/gh.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { headlessInvocation } from '../../ports/session.js'
-import { busProjections, candidateRules, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, candidateRules, cardTransitions, LAUNCH_BUS, REVIEW_BUS } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, keyOf, LEASE_MS, RENEW_MS, taskKey } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, sha } from './github-fake.js'
 import { ownerInbox } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
+
+const { StaleLease } = LAUNCH_BUS
+const { appendEvent, completeTask, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTaskWithin, reduce, renewLease } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
+const DRY_RUN_ACTOR = 'worker:review:dry-run'
+const TREE_LEFT = 'tree_left'
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 
@@ -248,7 +249,7 @@ describe('review worker', () => {
     tick()
     appendEvent(db, { ts: clock.now().toISOString(), type: 'card.started', actor: 'worker:launch:author-1', cardId: 1043, pr: null, head: null, dedupeKey: 'card.started:1043', payload: { session: 'author-1' }, legacy: false })
     importJournal(db, JSON.stringify({ event: 'path', task: '1043', card: { id: 1043 }, sessions: [{ id: 'author-2' }] }))
-    expect(authorSessions(db, 1043)).toEqual(new Set(['author-1', 'author-2']))
+    expect(authorSessions(REVIEW_BUS, db, 1043)).toEqual(new Set(['author-1', 'author-2']))
 
     const step = await worker(reviewing('author-2')).step()
     expect(step).toMatchObject({ kind: 'denied', denial: { kind: 'authority', rule: 'reviewer_is_author' }, next: 'withdrawn' })
@@ -451,7 +452,7 @@ describe('review worker', () => {
     gitHub.open({ number: 965 })
     tick()
     const prompts: string[] = []
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(tmpdir(), 'bus-review-card'), { git: () => {}, worktrees: () => [], ...cleanTree }), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(tmpdir(), 'bus-review-card'), { git: () => {}, worktrees: () => [], ...cleanTree }), realReviewStart(REVIEW_BUS), async (params) => {
       gitHub.failing = true
       prompts.push(params.prompt)
       throw new Error('stop after the spawn')
@@ -481,7 +482,7 @@ describe('review worker', () => {
     const amended = reviewCandidates(db, ts, candidateRules()).find(candidate => candidate.pr === 967)!
     queueTaskWithin(db, ts, amended)
     const prompts: string[] = []
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(tmpdir(), 'bus-review-keyed-card'), { git: () => {}, worktrees: () => [], ...cleanTree }), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(tmpdir(), 'bus-review-keyed-card'), { git: () => {}, worktrees: () => [], ...cleanTree }), realReviewStart(REVIEW_BUS), async (params) => {
       prompts.push(params.prompt)
       throw new Error('stop after the spawn')
     })
@@ -774,7 +775,7 @@ describe('review worker', () => {
       ...cleanTree,
     })
     const seen: string[][] = []
-    const reviewer = claudeReviewer(claudeClient, trees, async (params) => {
+    const reviewer = claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async (params) => {
       seen.push([...listed])
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
@@ -878,7 +879,7 @@ describe('review worker', () => {
     const { db, gitHub, statuses, tick, worker } = setUp()
     const { repo, head } = oneCommitRepo(roots.at(-1)!)
     const dir = path.join(roots.at(-1)!, 'reviews')
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_BUS), async (params) => {
       writeFileSync(params.stdoutPath, WRITING_TRANSCRIPT)
       writeFileSync(path.join(dir, params.sessionId, 'planted.txt'), 'planted\n')
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
@@ -899,7 +900,7 @@ describe('review worker', () => {
     const { db, gitHub, tick, worker } = setUp()
     const { repo, head } = oneCommitRepo(roots.at(-1)!)
     const dir = path.join(roots.at(-1)!, 'reviews')
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_BUS), async (params) => {
       writeFileSync(params.stdoutPath, WRITING_TRANSCRIPT)
       writeFileSync(path.join(dir, params.sessionId, 'planted.txt'), 'planted\n')
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"changes","findings":["a finding"]}')
@@ -919,12 +920,12 @@ describe('review worker', () => {
     const { repo, head } = oneCommitRepo(roots.at(-1)!)
     const dir = path.join(roots.at(-1)!, 'reviews')
     const usage = { input_tokens: 40, cache_creation_input_tokens: 12_000, cache_read_input_tokens: 340_000, output_tokens: 900 }
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_BUS), async (params) => {
       writeFileSync(params.stdoutPath, `${JSON.stringify({ type: 'result', usage })}\n`)
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
     })
-    const silent = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), async (params) => {
+    const silent = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_BUS), async (params) => {
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
     })
@@ -942,7 +943,7 @@ describe('review worker', () => {
     const { db, gitHub, tick, worker } = setUp()
     const { repo, head } = oneCommitRepo(roots.at(-1)!)
     const dir = path.join(roots.at(-1)!, 'reviews')
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_BUS), async (params) => {
       const tree = path.join(dir, params.sessionId)
       writeFileSync(params.stdoutPath, WRITING_TRANSCRIPT)
       writeFileSync(path.join(tree, 'a.txt'), 'b\n')
@@ -976,7 +977,7 @@ describe('review worker', () => {
     gitHub.open({ number: 967 })
     tick()
 
-    expect(await worker(claudeReviewer(claudeClient, trees, async () => 0)).step()).toMatchObject({ kind: 'denied', denial: { reason: 'review_failed' } })
+    expect(await worker(claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async () => 0)).step()).toMatchObject({ kind: 'denied', denial: { reason: 'review_failed' } })
     expect(removed).toEqual([])
     expect(events(db, 'review.tree.orphaned')).toEqual([])
     db.close()
@@ -990,7 +991,7 @@ describe('review worker', () => {
     gitRun(repo, 'config', 'filter.failing.required', 'true')
     const dir = path.join(roots.at(-1)!, 'reviews')
     const sessions: string[] = []
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, localTrees()), realReviewStart(REVIEW_BUS), async (params) => {
       sessions.push(params.sessionId)
       return 0
     })
@@ -1013,7 +1014,7 @@ describe('review worker', () => {
     const reviewer = claudeReviewer(claudeClient, new ReviewTrees(repo, dir, { ...localTrees((args) => {
       if (args[0] === 'worktree' && args[1] === 'remove')
         recordedAtRemoval.push(events(db, 'review.recorded').length)
-    }), freeTrees: 0 }), async (params) => {
+    }), freeTrees: 0 }), realReviewStart(REVIEW_BUS), async (params) => {
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
     })
@@ -1040,7 +1041,7 @@ describe('review worker', () => {
       ...cleanTree,
     })
     const sessions: string[] = []
-    const reviewer = claudeReviewer(claudeClient, trees, async (params) => {
+    const reviewer = claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async (params) => {
       sessions.push(params.sessionId)
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
@@ -1066,7 +1067,7 @@ describe('review worker', () => {
       ...cleanTree,
     })
     const sessions: string[] = []
-    const reviewer = claudeReviewer(claudeClient, trees, async (params) => {
+    const reviewer = claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async (params) => {
       sessions.push(params.sessionId)
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
@@ -1096,7 +1097,7 @@ describe('review worker', () => {
     gitHub.open({ number: 964 })
     tick()
 
-    expect(await worker(claudeReviewer(claudeClient, trees, async (params) => {
+    expect(await worker(claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async (params) => {
       sessions.push(params.sessionId)
       return 1
     })).step()).toMatchObject({ kind: 'denied', denial: { reason: 'review_failed' } })
@@ -1121,7 +1122,7 @@ describe('review worker', () => {
     gitHub.open({ number: 965 })
     tick()
 
-    await dryRun(gitHub.client, claudeReviewer(claudeClient, trees, async (params) => {
+    await dryRun(gitHub.client, claudeReviewer(claudeClient, trees, realReviewStart(REVIEW_BUS), async (params) => {
       sessions.push(params.sessionId)
       writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
       return 0
@@ -1133,7 +1134,7 @@ describe('review worker', () => {
   it('the review session runs in the mode the contract names, not the window SHIFT_CLAUDE', async () => {
     vi.stubEnv('SHIFT_CLAUDE', 'claude --permission-mode bypassPermissions')
     const spawned: SpawnSessionParams[] = []
-    const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(tmpdir(), 'bus-review-mode'), { git: () => {}, worktrees: () => [], ...cleanTree }), async (params) => {
+    const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(tmpdir(), 'bus-review-mode'), { git: () => {}, worktrees: () => [], ...cleanTree }), realReviewStart(REVIEW_BUS), async (params) => {
       spawned.push(params)
       throw new Error('stop after the spawn')
     })
@@ -1411,7 +1412,7 @@ describe('review depth by MORSE', () => {
 
     expect(await bench.worker(timedReviewer(bench.clock, seen), undefined, world.planner).step()).toMatchObject({ kind: 'recorded', taskKey: review(967, sha('b')), depth: 'diff' })
     expect(task(bench.db, review(967)).state).toBe('superseded')
-    expect(earlierVerdict(bench.db, seen[0]!.lease)).toBeNull()
+    expect(earlierVerdict(REVIEW_BUS, bench.db, seen[0]!.lease)).toBeNull()
     expect(world.asked).toEqual([`${MERGE_BASE}..${sha('b')}`])
     expect(seen[0]!.plan).toMatchObject({ depth: 'diff', round: 'first', since: MERGE_BASE })
     bench.db.close()

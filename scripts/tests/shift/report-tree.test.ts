@@ -13,14 +13,13 @@ import { parkingFileText } from '../../../src/card/parking.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { exitCodePath, reportPath, treeReportPath } from '../../core/places.js'
-import { reportCollector, reportSince } from '../../nodes/launch/launch-root.js'
+import { LaunchNode, reportCollector, reportSince } from '../../nodes/launch/launch-root.js'
 import { launchArgv } from '../../nodes/launch/launch-starter.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
 import { collectReport, REPORT_MISSING } from '../../nodes/launch/report-collect.js'
 import { busCardReturned, busCardStopped, busCardWaited, busLastRefusal, busPrOpened, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { restoreReport } from '../../ports/tree-publish.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
@@ -110,7 +109,7 @@ function treePrIn(tree: CardTree): { code: number, stops: { code?: string, detai
     git,
     gh: openingGh(),
     resume: () => false,
-    collect: collectReport,
+    collect: (tree, saved) => collectReport(LAUNCH_BUS, tree, saved),
   }, () => {})
   const read = openBus(busPath)
   const rows = read.prepare(`SELECT type, pr, payload FROM events WHERE card_id = ? AND type IN ('${CARD_STOPPED}', 'pr.opened') ORDER BY id`).all(CARD) as { type: string, pr: number | null, payload: string }[]
@@ -186,7 +185,7 @@ describe('the shift report lives in the card tree and the bus collects it', () =
     writeFileSync(treeReportPath(tree.worktree), '  \n')
     const saved = reportPath(tree.launchDir, String(CARD))
 
-    const empty = collectReport(tree.worktree, saved)
+    const empty = collectReport(LAUNCH_BUS, tree.worktree, saved)
     writeFileSync(saved, REPORT_TEXT)
     restoreReport(saved, tree.worktree)
 

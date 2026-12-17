@@ -16,12 +16,12 @@ import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, MACHINE_POLL_MS, machineDir, 
 import { reduce } from '../../core/reducer.js'
 import { AnswerWithdrawn, claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { holdReason, launchCandidates, plannedStalls } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { sessionLiveness } from '../../ports/session-liveness.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
@@ -87,7 +87,7 @@ function admittedBus(cardId: number): DatabaseSync {
 }
 
 function candidatesIn(db: DatabaseSync, machine: MachineSessions): number[] {
-  return launchCandidates(db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, machine).map(candidate => candidate.cardId)
+  return launchCandidates(LAUNCH_BUS, db, () => false, () => Date.parse(TS), () => {}, [], () => LANES, machine).map(candidate => candidate.cardId)
 }
 
 class CountingStarter implements CardStarter {
@@ -187,16 +187,16 @@ function answererWith(root: string, runs: AnswerRun[], tools: Partial<Parameters
 
 function reviewerWith(dir: string, spawned: SpawnSessionParams[], pause: () => Promise<void>, machine: MachineSessions) {
   const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: HEAD, status: [] }) })
-  return claudeReviewer(claudeClient, trees, async (params) => {
-    spawned.push(params)
-    writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
-    return 0
-  }, () => {}, 50, () => null, {
+  return claudeReviewer(claudeClient, trees, {
     gate: machineGate(BUS_B, 'review', { machine, pause, say: () => {} }),
     keep: () => true,
     joinWorkers: () => 1,
     leaveWorkers: () => {},
-  })
+  }, async (params) => {
+    spawned.push(params)
+    writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+    return 0
+  }, () => {}, 50)
 }
 
 const reviewLease = { taskKey: `review:9:950:${HEAD}`, queue: 'review' as const, cardId: 9, pr: 950, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }
@@ -291,7 +291,7 @@ describe('the machine limit', () => {
     expect(bench.machine.claim({ bus: BUS_B, role: 'answer', cardId: 5 })).toEqual({ kind: 'refused', hold: { live: LIMIT, limit: LIMIT } })
     expect(machineHoldLine({ live: LIMIT, limit: LIMIT })).toBe(line)
     expect(holdReason({ kind: 'machine', live: LIMIT, limit: LIMIT })).toBe(line)
-    expect(plannedStalls(admittedBus(7), Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => [card.cardId, holdReason(card.hold)])).toEqual([[7, line]])
+    expect(plannedStalls(LAUNCH_BUS, admittedBus(7), Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => [card.cardId, holdReason(card.hold)])).toEqual([[7, line]])
   })
 
   it('the board names a held answer or review session of its own bus', () => {
@@ -299,7 +299,7 @@ describe('the machine limit', () => {
     const db = openBus(path.join(scratch(), 'bus.db'))
     bench.machine.waits({ bus: db.location()!, role: 'answer', cardId: 5 })
     bench.machine.waits({ bus: BUS_B, role: 'review', cardId: 6 })
-    expect(plannedStalls(db, Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => card.cardId)).toEqual([5])
+    expect(plannedStalls(LAUNCH_BUS, db, Date.parse(TS), () => false, [], () => LANES, bench.machine).map(card => card.cardId)).toEqual([5])
   })
 
   it('a running session is never ended by the limit, even when the value drops below the count', () => {

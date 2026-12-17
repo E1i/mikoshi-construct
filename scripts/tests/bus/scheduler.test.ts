@@ -1,8 +1,8 @@
-import type { Lease } from '../../core/lease.js'
 import type { Reviewer } from '../../nodes/review/reviewer.js'
 import type { ReviewStatus, StatusPublisher } from '../../ports/github-status.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { HeavyRunParts } from '../../supervisor/scheduler.js'
+import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -11,18 +11,19 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runSlot, slotCall, spawnInherited } from '../../cli/slot.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
-import { completeTask, LEASE_MS, leasedCount } from '../../core/lease.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { startReviewWorkers } from '../../nodes/review/review-worker.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick, tickOrLocked } from '../../supervisor/run.js'
 import { SLOT_POLL_MS, SLOTS, SlotScheduler, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
+import { busOnFakeStore, LEASE_MS } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
+
+const { completeTask, leasedCount, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 

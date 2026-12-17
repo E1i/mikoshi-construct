@@ -11,7 +11,7 @@ import { CARD_ADMITTED, CARD_STARTED, CARD_VERIFIED, PR_OBSERVED, REQUEST_DONE, 
 import { Rejection } from '../../core/stored-event.js'
 import { busCardAdmissions, busCardEvents } from '../../intake/bus-intake.js'
 import { launchWaitsOf, layLanes } from '../../nodes/launch/lane-assign.js'
-import { busProjections, cardStatesOfTheBus, composeBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardStatesOfTheBus, composeBus, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from './bus-fake.js'
 
@@ -64,7 +64,7 @@ function admitWith(w: World, id: number, touches: string, depends: readonly numb
 }
 
 function admitted(w: World, id: number, touches: string, depends: readonly number[] = []): void {
-  expect(admitWith(w, id, touches, depends, launchWaitsOf(w.db, w.repo)).status).toBe('admitted')
+  expect(admitWith(w, id, touches, depends, launchWaitsOf(LAUNCH_BUS, w.db, w.repo)).status).toBe('admitted')
 }
 
 function waitsFrom(table: Record<number, readonly CardWait[]>): CardWaitsPort {
@@ -102,7 +102,7 @@ describe('binding a wait of one card on another refuses a cycle and names both c
     admitted(w, BOUND, SHARED)
     withOpenPr(w, BOUND, OPEN_PR)
     admitted(w, HELD, SHARED)
-    expect(launchWaitsOf(w.db, w.repo)(HELD)).toEqual([{ card: BOUND, why: `overlap with open PR #${OPEN_PR} on ${SHARED}` }])
+    expect(launchWaitsOf(LAUNCH_BUS, w.db, w.repo)(HELD)).toEqual([{ card: BOUND, why: `overlap with open PR #${OPEN_PR} on ${SHARED}` }])
     const before = admissions(w, BOUND)
     const answer = amended(w, { card: BOUND, depends: `+#${HELD}` })
     expect(answer.type).toBe(REQUEST_REFUSED)
@@ -117,7 +117,7 @@ describe('binding a wait of one card on another refuses a cycle and names both c
     started(w, BOUND)
     admitted(w, HELD, SHARED)
     const why = `overlap with the session of #${BOUND} on ${SHARED}`
-    expect(launchWaitsOf(w.db, w.repo)(HELD)).toEqual([{ card: BOUND, why }])
+    expect(launchWaitsOf(LAUNCH_BUS, w.db, w.repo)(HELD)).toEqual([{ card: BOUND, why }])
     const before = admissions(w, BOUND)
     const answer = amended(w, { card: BOUND, depends: `+#${HELD}` })
     expect(answer.type).toBe(REQUEST_REFUSED)
@@ -130,10 +130,10 @@ describe('binding a wait of one card on another refuses a cycle and names both c
     const w = world()
     admitted(w, BOUND, APART)
     admitted(w, HELD, ELSEWHERE)
-    layLanes(w.db, 1, NOW.toISOString(), 'policy', null, [])
+    layLanes(LAUNCH_BUS, w.db, 1, NOW.toISOString(), 'policy', null, [])
     reduce(w.db, 'pending', busProjections())
     started(w, BOUND)
-    const [wait] = launchWaitsOf(w.db, w.repo)(HELD)
+    const [wait] = launchWaitsOf(LAUNCH_BUS, w.db, w.repo)(HELD)
     expect(wait?.card).toBe(BOUND)
     expect(wait?.why).toMatch(new RegExp(`^#${BOUND} at the head of `))
     const before = admissions(w, BOUND)
@@ -162,7 +162,7 @@ describe('binding a wait of one card on another refuses a cycle and names both c
     withOpenPr(w, THIRD, OPEN_PR)
     admitted(w, HELD, SHARED)
     admitted(w, BOUND, ELSEWHERE)
-    expect(launchWaitsOf(w.db, w.repo)(HELD)).toEqual([{ card: THIRD, why: `overlap with open PR #${OPEN_PR} on ${SHARED}` }])
+    expect(launchWaitsOf(LAUNCH_BUS, w.db, w.repo)(HELD)).toEqual([{ card: THIRD, why: `overlap with open PR #${OPEN_PR} on ${SHARED}` }])
     expect(amended(w, { card: BOUND, depends: `+#${HELD}` }).type).toBe(REQUEST_DONE)
     w.db.close()
   })
@@ -202,9 +202,9 @@ describe('binding a wait of one card on another refuses a cycle and names both c
     const w = world()
     admitted(w, HELD, APART)
     admitted(w, BOUND, SHARED, [HELD])
-    expect(launchWaitsOf(w.db, w.repo)(BOUND)).toEqual([{ card: HELD, why: `depends on #${HELD}` }])
+    expect(launchWaitsOf(LAUNCH_BUS, w.db, w.repo)(BOUND)).toEqual([{ card: HELD, why: `depends on #${HELD}` }])
     appendEvent(w.db, { ts: NOW.toISOString(), type: CARD_VERIFIED, actor: 'policy', cardId: BOUND, pr: null, head: null, dedupeKey: `${CARD_VERIFIED}:${BOUND}:test`, payload: { report: 'probe.md', verification: 'run' }, legacy: false })
-    expect(launchWaitsOf(w.db, w.repo)(BOUND)).toEqual([])
+    expect(launchWaitsOf(LAUNCH_BUS, w.db, w.repo)(BOUND)).toEqual([])
     w.db.close()
   })
 
@@ -213,7 +213,7 @@ describe('binding a wait of one card on another refuses a cycle and names both c
     admitted(w, BOUND, SHARED)
     withOpenPr(w, BOUND, OPEN_PR)
     admitted(w, HELD, SHARED, [BOUND])
-    expect(launchWaitsOf(w.db, w.repo)(HELD)).toEqual([{ card: BOUND, why: `depends on #${BOUND}` }])
+    expect(launchWaitsOf(LAUNCH_BUS, w.db, w.repo)(HELD)).toEqual([{ card: BOUND, why: `depends on #${BOUND}` }])
     w.db.close()
   })
 })

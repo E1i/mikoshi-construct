@@ -12,8 +12,8 @@ import { CARD_ADMITTED, CARD_STARTED, POLICY_DENIED } from '../../core/events.js
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
-import { busProjections, nodeSupply } from '../../supervisor/composition.js'
+import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { busProjections, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
@@ -66,7 +66,7 @@ const FREE_MACHINE: MachineReader = { free: () => 4, held: () => null, waiting: 
 
 function candidates(made: MergeBench): number[] {
   reduce(made.db, 'pending', busProjections())
-  return launchCandidates(made.db, () => false, () => made.clock.now().getTime(), () => {}, [], () => 4, FREE_MACHINE).map(candidate => candidate.cardId)
+  return launchCandidates(LAUNCH_BUS, made.db, () => false, () => made.clock.now().getTime(), () => {}, [], () => 4, FREE_MACHINE).map(candidate => candidate.cardId)
 }
 
 describe('launch no longer needs a lane', () => {
@@ -75,7 +75,7 @@ describe('launch no longer needs a lane', () => {
     try {
       admit(made, 2101, null, 'scripts/a.ts')
       made.tick()
-      expect(launchableCard(made.db, 2101)).toEqual({ lane: null, contour: 'cheap' })
+      expect(launchableCard(LAUNCH_BUS, made.db, 2101)).toEqual({ lane: null, contour: 'cheap' })
       const starter = new Starter()
       await runOnce(launchNode(made, starter))
       expect(eventsOf(made.db, CARD_STARTED)).toHaveLength(1)
@@ -92,7 +92,7 @@ describe('launch no longer needs a lane', () => {
     try {
       admit(made, 2102, 'lane-1', 'scripts/b.ts')
       made.tick()
-      expect(launchableCard(made.db, 2102)).toEqual({ lane: 'lane-1', contour: 'cheap' })
+      expect(launchableCard(LAUNCH_BUS, made.db, 2102)).toEqual({ lane: 'lane-1', contour: 'cheap' })
       const starter = new Starter()
       await runOnce(launchNode(made, starter))
       expect(eventsOf(made.db, CARD_STARTED)).toHaveLength(1)

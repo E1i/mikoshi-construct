@@ -2,24 +2,27 @@ import type { IsolationReader } from '../../ports/isolation.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { keyOf, queueTaskWithin } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
-import { claudeReviewer, DECISIONS_BAR_LINE, ReviewTrees } from '../../nodes/review/reviewer.js'
+import { claudeReviewer, DECISIONS_BAR_LINE, realReviewStart, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { namesCard } from '../../policy/decisions/decisions.js'
-import { busProjections, candidateRules, recordDecision } from '../../supervisor/composition.js'
+import { busProjections, candidateRules, recordDecision, REVIEW_BUS } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
+import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
 import { benchNetWatch } from '../bus/net-watch-bench.js'
 import { detectReview } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, openBus, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 2056
 const PR = CARD - 100
@@ -58,7 +61,7 @@ async function promptOfTheReview(decisions: readonly Recorded[]): Promise<string
   const candidate = reviewCandidates(db, ts(), candidateRules()).find(each => each.pr === PR)!
   queueTaskWithin(db, ts(), candidate)
   const prompts: string[] = []
-  const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(root, 'reviews'), { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [] }) }), async (params) => {
+  const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(root, 'reviews'), { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [] }) }), realReviewStart(REVIEW_BUS), async (params) => {
     prompts.push(params.prompt)
     throw new Error('stop after the spawn')
   })

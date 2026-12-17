@@ -1,21 +1,25 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { NodeStep } from '../../core/node.js'
 import type { CardTreeRemover } from '../../nodes/close/close-executor.js'
 import type { CloseNodeParts } from '../../nodes/close/close-worker.js'
 import type { EndedTree } from '../../nodes/close/ended-card-trees.js'
+import type { NodeStep } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { ARTIFACT_KEPT, ARTIFACT_REMOVED, BOARD_ALARM, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
-import { TREE_LEFT } from '../../core/node.js'
+import { Rejection } from '../../core/stored-event.js'
 import { gitTreeRemover } from '../../nodes/close/close-executor.js'
 import { CloseNode } from '../../nodes/close/close-worker.js'
+import { REVIEW_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
 import { cardVerified, eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { TREE_LEFT } = REVIEW_BUS
 
 const PR = 993
 const CARD = PR + 100

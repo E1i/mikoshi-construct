@@ -1,24 +1,26 @@
-import type { Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
+import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TICK_MS } from '../../core/cadence.js'
 import { CARD_CLOSED, NODE_DETECTED, TASK_ENQUEUED } from '../../core/events.js'
-import { detectionMode } from '../../core/node.js'
-import { keyOf } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { CloseNode } from '../../nodes/close/close-worker.js'
-import { busProjections, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, MERGE_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { bgCommand, detectionCommand } from '../../supervisor/supervisor.js'
 import { liveWorkers, switchDetection, switchWorker, wantedLaunches, WORKERS, WORKERS_FILE } from '../../supervisor/workers.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
 import { sha } from './github-fake.js'
 import { cardVerified, eventsOf, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
+
+const { reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const MODE_READ = 'the mode of the launch was read'
 
 interface Bench extends MergeBench {
   root: string
@@ -47,7 +49,7 @@ class ProbedCloseNode extends CloseNode {
     this.failOnCall = this.calls + after
   }
 
-  protected override candidates(scope?: Scope): QueuedTask[] {
+  protected override candidates(scope?: DetectionScope): QueuedTask[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')
@@ -68,6 +70,23 @@ function liveNode(made: Bench): ProbedCloseNode {
 async function once(node: CloseNode): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
+}
+
+async function modeOf(root: string, args: readonly string[]): Promise<DetectionMode> {
+  const modes: DetectionMode[] = []
+  const started = MERGE_BUS.runNode(args, 'close', path.join(root, 'bus.db'), (_db, mode) => {
+    modes.push(mode)
+    throw new Error(MODE_READ)
+  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  await expect(started).rejects.toThrow(MODE_READ)
+  return modes[0]!
+}
+
+async function modesOfTheLaunches(root: string): Promise<Record<string, DetectionMode>> {
+  const modes: Record<string, DetectionMode> = {}
+  for (const { script, args } of wantedLaunches(root, NO_PREFLIGHT).filter(launch => launch.script !== 'bus:run'))
+    modes[script] = await modeOf(root, args)
+  return modes
 }
 
 function mergedAndVerified(made: Bench, pr: number): void {
@@ -198,30 +217,31 @@ describe('close live', () => {
     expect(eventsOf(made.db, CARD_CLOSED)).toEqual([{ verification: 'run' }, { verification: 'run' }])
   })
 
-  it('with no switch set every node starts in shadow, and the switch for one worker changes only that worker with no code edit', () => {
+  it('with no switch set every node starts in shadow, and the switch for one worker changes only that worker with no code edit', async () => {
     const root = mkdtempSync(path.join(tmpdir(), 'bus-close-switch-'))
     try {
       for (const worker of WORKERS)
         switchWorker(root, worker, true)
-      const modes = (): Record<string, string> => Object.fromEntries(wantedLaunches(root, NO_PREFLIGHT).filter(launch => launch.script !== 'bus:run').map(launch => [launch.script, detectionMode(launch.args)]))
       const shadowEverywhere = Object.fromEntries(WORKERS.map(worker => [`bus:${worker}`, 'shadow']).filter(([script]) => script !== 'bus:review'))
-      expect(Object.keys(modes()).sort()).toEqual(expect.arrayContaining(Object.keys(shadowEverywhere)))
-      expect(Object.values(modes()).every(mode => mode === 'shadow')).toBe(true)
+      const unswitched = await modesOfTheLaunches(root)
+      expect(Object.keys(unswitched).sort()).toEqual(expect.arrayContaining(Object.keys(shadowEverywhere)))
+      expect(Object.values(unswitched).every(mode => mode === 'shadow')).toBe(true)
 
       expect(bgCommand(['--live', 'close'])).toEqual({ kind: 'detection', worker: 'close', live: true })
       expect(bgCommand(['--shadow', 'close'])).toEqual({ kind: 'detection', worker: 'close', live: false })
 
       expect(switchDetection(root, 'close', true)).toEqual(['close'])
-      expect(modes()).toEqual({ ...Object.fromEntries(Object.keys(modes()).map(script => [script, 'shadow'])), 'bus:close': 'live' })
+      const closeLive = await modesOfTheLaunches(root)
+      expect(closeLive).toEqual({ ...Object.fromEntries(Object.keys(closeLive).map(script => [script, 'shadow'])), 'bus:close': 'live' })
       const closeArgs = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:close')!.args
       expect(closeArgs).toEqual(['--on', '--live'])
 
       switchWorker(root, 'merge', false)
       expect(liveWorkers(root)).toEqual(['close'])
-      expect(modes()['bus:close']).toBe('live')
+      expect((await modesOfTheLaunches(root))['bus:close']).toBe('live')
 
       expect(switchDetection(root, 'close', false)).toEqual([])
-      expect(Object.values(modes()).every(mode => mode === 'shadow')).toBe(true)
+      expect(Object.values(await modesOfTheLaunches(root)).every(mode => mode === 'shadow')).toBe(true)
     }
     finally {
       rmSync(root, { recursive: true, force: true })

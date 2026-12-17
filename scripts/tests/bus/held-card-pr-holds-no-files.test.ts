@@ -10,7 +10,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
@@ -45,7 +45,7 @@ class Bench {
   admit(id: number, touches: readonly string[], priority: string): this {
     const text = cardText(id, touches, priority)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.reduced()
   }
 
@@ -71,11 +71,11 @@ class Bench {
   }
 
   candidates(): number[] {
-    return launchCandidates(this.db, () => false, () => NOW_MS, () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
+    return launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW_MS, () => {}, [], () => LANES, this.machine()).map(candidate => candidate.cardId).sort()
   }
 
   reasons(): string[] {
-    return startableCards(this.db, () => false, () => NOW_MS, [], () => LANES, this.machine()).map(card => holdReason(card.hold))
+    return startableCards(LAUNCH_BUS, this.db, () => false, () => NOW_MS, [], () => LANES, this.machine()).map(card => holdReason(card.hold))
   }
 
   private machine(): MachineSessions {

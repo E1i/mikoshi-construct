@@ -1,20 +1,22 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BusFacts } from '../../src/commands/board/bus.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { currentLane, withReadOnlyBus } from '../../scripts/core/bus-readings.js'
-import { closeOwnerWait, openBus, openOwnerWait } from '../../scripts/core/db.js'
-import { reduce } from '../../scripts/core/reducer.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
 import { busCardEvents } from '../../scripts/intake/bus-intake.js'
 import { layLanes } from '../../scripts/nodes/launch/lane-assign.js'
-import { busProjections, cardReadsOfTheBus } from '../../scripts/supervisor/composition.js'
+import { busPortAt, busProjections, cardReadsOfTheBus, LAUNCH_BUS, windowRequestBus } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
-import { openReadOnlyBus } from '../../src/commands/cost/bus.js'
 import { runAdmit } from '../../src/commands/intake/admit.js'
 import { runMove } from '../../src/commands/intake/move.js'
 import { BOARD_BUS } from '../../src/program.js'
+
+const { currentLane, ownerWait: openOwnerWait } = LAUNCH_BUS
+const { closeOwnerWait } = windowRequestBus().ownerWaits
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 const ADMITTED_LANE = 'lane-window'
@@ -79,10 +81,10 @@ describe('the board reads the bus through the bus readers', () => {
       for (const card of cards)
         expect(runAdmit({ file: parkedCard(parking, card, `src/${card}.ts`), dir: repo, dryRun: false, autoConfirm: true, parkingRoot: parking, events }, () => NOW).status).toBe('admitted')
       expect(runMove({ move: '#1504', to: 'lane-2', draft: undefined, taken: undefined, admit: undefined, parking, events }, () => NOW).status).toBe('moved')
-      layLanes(db, LANES, NOW.toISOString(), 'worker:launch:by-hand')
+      layLanes(LAUNCH_BUS, db, LANES, NOW.toISOString(), 'worker:launch:by-hand')
       reduce(db, 'pending', busProjections())
       const board = factsOf(file).cards
-      const bus = withReadOnlyBus(openReadOnlyBus, file, read => cards.map(card => [card, currentLane(read, card)]))
+      const bus = busPortAt(file)([], read => cards.map(card => [card, currentLane(read, card)]))
       expect(board.map(card => [card.id, card.lane])).toEqual(bus)
       expect(board.every(card => card.lane !== null && card.lane !== ADMITTED_LANE)).toBe(true)
     })
@@ -93,7 +95,7 @@ describe('the board reads the bus through the bus readers', () => {
       const [first, second] = openTwoWaits(db)
       closeOwnerWait(db, NOW.toISOString(), 'owner', first, 'the first path', 3)
       reduce(db, 'pending', busProjections())
-      const bus = withReadOnlyBus(openReadOnlyBus, file, db => cardReadsOfTheBus(db).openOwnerWaits())
+      const bus = busPortAt(file)([], read => cardReadsOfTheBus(read).openOwnerWaits())
       expect(bus.map(wait => wait.id)).toEqual([second])
       expect(factsOf(file).waits).toEqual(bus)
     })

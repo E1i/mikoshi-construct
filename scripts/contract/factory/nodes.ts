@@ -1,7 +1,7 @@
 import type { NodeDeclaration } from '../../core/node.js'
 import { ANSWER_NODE } from '../../nodes/answer/answer-worker.js'
 import { CLOSE_NODE } from '../../nodes/close/close-worker.js'
-import { LAUNCH_NODE } from '../../nodes/launch/launch-worker.js'
+import { LAUNCH_NODE } from '../../nodes/launch/launch-root.js'
 import { MERGE_NODE } from '../../nodes/merge/merge-worker.js'
 import { REVIEW_NODE } from '../../nodes/review/review-worker.js'
 import { UPDATE_NODE } from '../../nodes/update/update-worker.js'

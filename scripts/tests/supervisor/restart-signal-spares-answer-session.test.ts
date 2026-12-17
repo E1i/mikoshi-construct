@@ -1,5 +1,4 @@
 import type { ChildProcess } from 'node:child_process'
-import type { DatabaseSync } from 'node:sqlite'
 import type { ProcessRow, ProcessTable } from '../../ports/process-table.js'
 import type { BgResult } from '../../supervisor/bg.js'
 import { spawn } from 'node:child_process'
@@ -9,18 +8,20 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { CARD_ANSWERED, TASK_RELEASED } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
-import { completeTask, leaseWhileFree, recordWorkerStarted, RESTART_CUT } from '../../core/lease.js'
-import { keyOf } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerOutcomes } from '../../nodes/answer/duties/outcomes.js'
 import { BUS_RUN_LAUNCH, PREFIX } from '../../supervisor/bg.js'
 import { cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busDrain, BusSupervisor, groupedPsList, stopInstance, withoutRetiring } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, keyOf, RESTART_CUT } from '../bus/bus-fake.js'
+
+const { completeTask, leaseWhileFree, openBus, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)

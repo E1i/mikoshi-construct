@@ -38,6 +38,7 @@ import { BusDecisions } from '../policy/decisions/index.js'
 import { activeWindowShards } from '../policy/shards.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { LAUNCH_BUS } from '../supervisor/composition.js'
 import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
@@ -178,7 +179,7 @@ export class BusWeightsRecompute implements RecomputeLedger {
 }
 
 export function busIntakePorts(db: DatabaseSync, session?: string, release?: string, declarationsRoot?: string): BusPorts {
-  return { cardEvents: busCardEvents(db, session, release, declarationsRoot), cardStates: () => heldCardsOf(db), cardHistory: () => busCardHistory(db), cardAdmissions: busCardAdmissions(db), decisions: new BusDecisions(db), cardWaits: launchWaitsOf(db) }
+  return { cardEvents: busCardEvents(db, session, release, declarationsRoot), cardStates: () => heldCardsOf(db), cardHistory: () => busCardHistory(db), cardAdmissions: busCardAdmissions(db), decisions: new BusDecisions(db), cardWaits: launchWaitsOf(LAUNCH_BUS, db) }
 }
 
 export async function runBusIntake(db: DatabaseSync, argv: readonly string[], session?: string, declarationsRoot?: string): Promise<void> {

@@ -35,7 +35,7 @@ import { liveSessionIn } from '../../ports/session-liveness.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { launchDirOf, restoreReport, savedReportOf, treeHoldsACommit, treePrOfThisBuild, treePrPublisher } from '../../ports/tree-publish.js'
-import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardTransitions, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { answerCandidates } from './answer-candidates.js'
 import { AnswerExecutor } from './answer-executor.js'
@@ -161,7 +161,7 @@ export class AnswerNode extends Node<AnswerStep> {
 
   constructor(private readonly answerParts: AnswerNodeParts) {
     super('answer', { db: answerParts.db, clock: answerParts.clock, session: answerParts.session, mode: answerParts.mode, env: answerParts.env, silentMs: answerParts.silentMs, supply: nodeSupply() })
-    this.executor = new AnswerExecutor({ ...answerParts, cards: { ...cardTransitions(), ...this.suppliedCards } })
+    this.executor = new AnswerExecutor({ ...answerParts, cards: { bus: ANSWER_BUS, ...this.suppliedCards, busOf: cardBusOfTheBus } })
     this.declare(ANSWER_NODE, scopeOf)
   }
 

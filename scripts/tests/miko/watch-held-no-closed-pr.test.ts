@@ -1,18 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { RUNNING_CARD } from '../../core/card-automaton.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
-import { prClosed } from '../../core/observations.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
 import { productionDeps, STALL_MS } from '../../window/watch.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { closedPrEvent } = windowRequestBus()
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1703
 const PR = 1433
@@ -40,7 +42,7 @@ function started(db: DatabaseSync, ordinal: number): void {
 
 function merged(db: DatabaseSync): void {
   appendEvent(db, prObserved(LONG_AGO, { pr: PR, cardId: CARD, base: 'main', head: HEAD, branch: null, mergeable: 'clean', ciFields: { ci: 'green' }, verdictOnHead: null, autoMerge: false, draft: false, bodySha: 'body' }, null))
-  appendEvent(db, prClosed(LONG_AGO, { pr: PR, cardId: CARD, merged: true, commit: COMMIT, mergedBy: 'bus', mergedAt: LONG_AGO }))
+  appendEvent(db, closedPrEvent(db, LONG_AGO, { pr: PR, cardId: CARD, merged: true, commit: COMMIT, mergedBy: 'bus', mergedAt: LONG_AGO }))
 }
 
 function stoppedAndAnswered(db: DatabaseSync): void {

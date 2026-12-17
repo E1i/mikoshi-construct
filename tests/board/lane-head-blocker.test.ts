@@ -1,22 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { StartableHold } from '../../scripts/nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busJson } from '../../scripts/cli/board-root.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, PR_OBSERVED } from '../../scripts/core/events.js'
-import { reduce } from '../../scripts/core/reducer.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
 import { busCardEvents } from '../../scripts/intake/bus-intake.js'
-import { currentLane, laneOverlapRecorder, layLanes } from '../../scripts/nodes/launch/lane-assign.js'
+import { laneOverlapRecorder, layLanes } from '../../scripts/nodes/launch/lane-assign.js'
 import { holdReason, launchCandidates } from '../../scripts/nodes/launch/launch-candidates.js'
-import { busProjections } from '../../scripts/supervisor/composition.js'
+import { busProjections, LAUNCH_BUS } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { textSha } from '../../src/card/text-sha.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { screenLines } from '../../src/commands/board/screens.js'
 import { BOARD_BUS } from '../../src/program.js'
 import { PLAIN_LORE } from '../../src/ui/lore/index.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-17T10:00:00.000Z'
 const NOW = new Date(TS)
@@ -53,7 +55,7 @@ class FixtureBus {
   admit(id: number, touches: string, depends: number[] = []): this {
     const text = cardText(id, touches, depends)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', id)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', id)
     return this.settle()
   }
 
@@ -68,14 +70,14 @@ class FixtureBus {
   }
 
   tick(): this {
-    launchCandidates(this.db, () => false, () => NOW.getTime(), laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
+    launchCandidates(LAUNCH_BUS, this.db, () => false, () => NOW.getTime(), laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
     reduce(this.db, 'pending', busProjections())
     return this
   }
 
   private settle(): this {
     reduce(this.db, 'pending', busProjections())
-    layLanes(this.db, LANES, TS, 'policy')
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'policy')
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -95,7 +97,7 @@ function heldBus(): FixtureBus {
 
 function expectedHeads(bus: FixtureBus): { lane: string, card: number, reason: string }[] {
   const heads: [number, StartableHold][] = [[PR_HELD, { kind: 'open-pr', pr: OPEN_PR, cardId: PR_CARD, path: SHARED_PATH }], [DROP_HELD, { kind: 'dropped-depends', dropped: DROPPED }]]
-  return heads.map(([card, hold]) => ({ lane: currentLane(bus.db, card)!, card, reason: holdReason(hold) }))
+  return heads.map(([card, hold]) => ({ lane: LAUNCH_BUS.currentLane(bus.db, card)!, card, reason: holdReason(hold) }))
 }
 
 describe('the board prints no lane head, though the bus still reads what holds each one', () => {

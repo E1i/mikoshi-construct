@@ -140,12 +140,7 @@ describe('one worker budget for the machine', () => {
     const left: string[] = []
     const spawned: (string | undefined)[] = []
     const trees = new ReviewTrees('/repo', dir, { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: HEAD, status: [] }) })
-    const review = claudeReviewer(claudeClient, trees, async (params) => {
-      expect(left).toEqual([])
-      spawned.push(params.env?.[WORKER_LIMIT_VARIABLE])
-      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
-      return 0
-    }, () => {}, 50, () => null, {
+    const review = claudeReviewer(claudeClient, trees, {
       gate: { start: async () => true, release: () => {} },
       keep: () => true,
       joinWorkers: (tree) => {
@@ -153,7 +148,12 @@ describe('one worker budget for the machine', () => {
         return 3
       },
       leaveWorkers: tree => left.push(tree),
-    })
+    }, async (params) => {
+      expect(left).toEqual([])
+      spawned.push(params.env?.[WORKER_LIMIT_VARIABLE])
+      writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
+      return 0
+    }, () => {}, 50)
     await review({ taskKey: `review:1050:950:${HEAD}`, queue: 'review', cardId: 1050, pr: 950, head: HEAD, leaseGen: 1, actor: 'worker:review:w' }, fullReview('a fixed plan'))
     expect(spawned).toEqual(['3'])
     expect(joined).toHaveLength(1)

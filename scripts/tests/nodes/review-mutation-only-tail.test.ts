@@ -1,16 +1,15 @@
 import type { GitHub } from '../../ports/github.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { cardRiskOf } from '../../../src/commands/intake/check.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
-import { cardIdsInEvents } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, REVIEW_RECORDED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busHeldCards } from '../../intake/bus-intake.js'
 import { cardContract } from '../../intake/card-contract.js'
 import { BusTailIntake } from '../../nodes/review/bus-tail-intake.js'
@@ -18,10 +17,15 @@ import { busUnstartedTails } from '../../nodes/review/depth-sources.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewWorker } from '../../nodes/review/review-worker.js'
 import { nextTailNumber, SUPERSEDED_TARGET, TAIL_ACTOR, TAIL_PRIORITY, TAIL_SOURCE, tailBodySha, tailCardText, tailParentOf, tailTextSha, tailTouches } from '../../nodes/review/tail-card.js'
-import { cardReadsOfTheBus, cardStatesOfTheBus } from '../../supervisor/composition.js'
+import { busContract, cardReadsOfTheBus, cardStatesOfTheBus, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { eventsOf, liveBench } from '../bus/merge-bench.js'
+
+const BUS_CONTRACT = busContract()
+const { cardIdsInEvents } = windowRequestBus()
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const PR = 977
 const CARD = 1077
@@ -50,7 +54,7 @@ function withIssues(client: GitHub): GitHub {
 }
 
 function busTail(bench: MergeBench): BusTailIntake {
-  return new BusTailIntake({ db: bench.db, gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), unstartedTails: busUnstartedTails(bench.db) })
+  return new BusTailIntake({ bus: REVIEW_BUS, db: bench.db, gitHub: withIssues(bench.gitHub.client), clock: bench.clock.now, cardStates: () => cardStatesOfTheBus(bench.db), unstartedTails: busUnstartedTails(REVIEW_BUS, bench.db) })
 }
 
 interface Reviewed {

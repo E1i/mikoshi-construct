@@ -1,27 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import type { Queue } from '../../core/identifiers.js'
-import type { Lease } from '../../core/lease.js'
-import type { StoredEvent } from '../../core/stored.js'
+import type { StoredEvent } from '../../core/stored-event.js'
 import type { Answerer, AnswerRequest } from '../../nodes/answer/answerer.js'
 import type { AnswerOutcome, AnswerRun, TreeMerge } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease, Queue } from './bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { SECURITY_INVARIANTS, WIDEN_DECIDED_BY_THE_WINDOW } from '../../core/bus-contract.js'
 import { CARD_DECISIONS_HEADING, cardDecisionBlock, withCardDecisions } from '../../core/card-decisions.js'
-import { appendEvent } from '../../core/db.js'
 import { ANSWER_STEP, BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OWNER_WAIT_OPENED, POLICY_DENIED, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, SCOPE_WIDENED, SHARD_ISSUED, TASK_ENQUEUED, TASK_RELEASED, TASK_REQUEUED } from '../../core/events.js'
-import { REVIEW_ROUNDS, taskKey } from '../../core/identifiers.js'
 import { inboxText } from '../../core/inbox.js'
-import { completeTask, expireLeases, failTask, LEASE_MS, leaseNext } from '../../core/lease.js'
-import { answerCardBodyOf, appendedAndReduced, cardBodyShaOfCard, FAILURES_TO_STOP, identityOf, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MERGE_REFUSED, queueTask } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
-import { Rejection } from '../../core/stored.js'
+import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { AnswerExecutor, questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
@@ -31,13 +25,18 @@ import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.j
 import { treeMergeOf } from '../../nodes/answer/duties/index.js'
 import { cardDecisionCommand, cardDecisionLines } from '../../policy/shards.js'
 import { transcriptFile } from '../../ports/client/claude/adapter.js'
-import { ANSWER_BUS, boardReadsOfTheBus, busProjections, cardTransitions, pullRequests, recordDecision } from '../../supervisor/composition.js'
+import { ANSWER_BUS, boardReadsOfTheBus, busProjections, cardTransitions, pullRequests, recordDecision, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { admitCommandOf } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { readBoard } from '../../window/board.js'
 import { claudeClient } from '../client/claude-client.js'
+import { answerCardBodyOf, busOnFakeStore, FAILURES_TO_STOP, keyOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, MERGE_REFUSED, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventCount, eventsOf, mergeBench, ownerInbox, taskState } from './merge-bench.js'
+
+const { cardBodyShaOfCard } = windowRequestBus()
+const { appendEvent, appendedAndReduced, completeTask, expireLeases, failTask, leaseNext, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_ROUNDS = RULE_READS.reviewRounds
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -678,13 +677,17 @@ describe('the answer queue', () => {
   })
 
   it('a stop suffix on a review, merge or update task key fails the identity check', () => {
+    const bench = answerBench()
+    const foldEnqueued = busProjections().incremental.find(projection => projection.table === 'tasks')!.folds[TASK_ENQUEUED]!
     const stored = (queue: string, suffix: string): StoredEvent => {
       const key = `${taskKey({ queue: queue as Queue, cardId: 1090, pr: 990, head: sha('a') })}${suffix}`
       return { id: 1, ts: '2026-10-10T00:00:00.000Z', type: TASK_ENQUEUED, card_id: 1090, pr: 990, head: sha('a'), dedupe_key: `${TASK_ENQUEUED}:${key}`, payload: JSON.stringify({ task_key: key, queue }) }
     }
     for (const queue of ['review', 'merge', 'update'])
-      expect(() => identityOf(stored(queue, ':stop-9'))).toThrow(Rejection)
-    expect(identityOf(stored('answer', ':stop-9')).key).toBe(`${answer(1090, 990, sha('a'))}:stop-9`)
+      expect(() => foldEnqueued(bench.db, stored(queue, ':stop-9'))).toThrow(Rejection)
+    foldEnqueued(bench.db, stored('answer', ':stop-9'))
+    expect(bench.db.prepare('SELECT task_key FROM tasks WHERE card_id = 1090').all().map(row => row.task_key)).toEqual([`${answer(1090, 990, sha('a'))}:stop-9`])
+    bench.close()
   })
 
   it('a card with an open pull request and changes on its current head gets an answer task within two ticks in any card state', async () => {

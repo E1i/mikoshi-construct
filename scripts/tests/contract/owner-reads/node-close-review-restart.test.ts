@@ -1,26 +1,28 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { Role, SilentOwnerSession } from '../../../nodes/restart/role.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../../core/db.js'
-import { signStampsSince } from '../../../core/events-query.js'
 import { CARD_CLOSED, CARD_VERIFIED, PR_OPENED, REVIEW_RECORDED, ROLE_RETURNED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../../core/events.js'
-import { LEASE_MS, leaseQueued } from '../../../core/lease.js'
-import { WINDOW_ACTOR } from '../../../core/node.js'
-import { keyOf, queueTask } from '../../../core/queue.js'
-import { reduce } from '../../../core/reducer.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { cardClosed, probeClosingCardIds } from '../../../nodes/close/close-executor.js'
 import { leasedAt } from '../../../nodes/close/ended-card-trees.js'
 import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
 import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
 import { sessionsUnderLiveLeases } from '../../../nodes/review/review-worker.js'
-import { busProjections, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { busProjections, REVIEW_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
 import { recordWindowHeartbeat } from '../../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../../window/window-requests.js'
+import { busOnFakeStore, keyOf, LEASE_MS } from '../../bus/bus-fake.js'
+
+const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+
+type EventStamp = Parameters<typeof silentOwnerSession>[1][number]
+
+const WINDOW_ACTOR = WINDOW_SESSION_BUS.windowActor
 
 const SILENT_OWNER_SESSION_AT_BASE = `
   SELECT roles.role, roles.handoff, roles.event_id, max(signs.ts) AS last_sign FROM roles
@@ -31,6 +33,12 @@ const SILENT_OWNER_SESSION_AT_BASE = `
 `
 const OWNED_ROLES = `SELECT role, handoff, event_id FROM roles WHERE state = 'owner' ORDER BY role`
 const WINDOW_SIGNS = { types: [WINDOW_HEARTBEAT], actorPrefix: WINDOW_ACTOR }
+
+function signStampsSince(db: DatabaseSync, since: number, { types, actorPrefix }: typeof WINDOW_SIGNS): EventStamp[] {
+  const { events, EITHER_JOURNAL } = WINDOW_SESSION_BUS
+  const signs = [...events(db, { types, since, legacy: EITHER_JOURNAL }), ...events(db, { actorPrefix, since, legacy: EITHER_JOURNAL })]
+  return [...new Map(signs.map(({ id, ts }) => [id, { id, ts }])).values()].sort((a, b) => a.id - b.id)
+}
 
 describe('a silent owner session is judged from the signs past the event of the role as values', () => {
   const HANDOFF = '/handoff/miko.md'
@@ -161,7 +169,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const task = { queue: 'review' as const, cardId: CARD, pr: PR, head: HEAD }
     queueTask(db, TS, task)
     const lease = leaseQueued(db, TS, keyOf(task), 'worker:review:1')!
-    expect(earlierChangesRounds(db, lease)).toEqual([{ head: OTHER_HEAD, key: `${REVIEW_RECORDED}:other:1`, findings: ['older'] }])
+    expect(earlierChangesRounds(REVIEW_BUS, db, lease)).toEqual([{ head: OTHER_HEAD, key: `${REVIEW_RECORDED}:other:1`, findings: ['older'] }])
     db.close()
   })
 

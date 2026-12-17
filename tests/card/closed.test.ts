@@ -8,7 +8,7 @@ import { unsatisfiedDependencies } from '../../scripts/core/card-automaton.js'
 import { CARD_VERIFIED } from '../../scripts/core/events.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
 import { dependencyReadings } from '../../scripts/nodes/launch/launch-candidates.js'
-import { busContract, busProjections } from '../../scripts/supervisor/composition.js'
+import { busContract, busProjections, LAUNCH_BUS } from '../../scripts/supervisor/composition.js'
 import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { closedFromBus, closedTasks, endedCards, JOURNAL_HISTORY_ENDS, mergedTasks, writtenBeforeHistoryEnds } from '../../src/card/closed.js'
 
@@ -28,7 +28,7 @@ function unsatisfiedIn(events: Omit<BusEvent, 'ts' | 'head' | 'dedupeKey'>[], de
   try {
     events.forEach((event, at) => appendEvent(db, { ...event, ts: `2026-10-11T00:00:0${at}.000Z`, head: null, dedupeKey: `${event.type}:${event.cardId}:${at}` }))
     reduce(db, 'pending', busProjections())
-    return unsatisfiedDependencies(busContract(), db, dependencyReadings(db))(depends)
+    return unsatisfiedDependencies(busContract(), db, dependencyReadings(LAUNCH_BUS, db))(depends)
   }
   finally {
     db.close()

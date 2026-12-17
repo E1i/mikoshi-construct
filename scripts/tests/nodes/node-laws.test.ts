@@ -49,8 +49,7 @@ import { AnswerNode } from '../../nodes/answer/answer-worker.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { gitTreeRemover } from '../../nodes/close/close-executor.js'
 import { CloseNode } from '../../nodes/close/close-worker.js'
-import { handoffBuilder, handoffWrittenSince, reportSince } from '../../nodes/launch/launch-root.js'
-import { LaunchNode } from '../../nodes/launch/launch-worker.js'
+import { handoffBuilder, handoffWrittenSince, LaunchNode, reportSince } from '../../nodes/launch/launch-root.js'
 import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIRECT_IMPORTER_WIDENED, DIRTY_TREE_HAS_A_WAY_BACK, EVERY_LAUNCH_WRITES_ITS_EVENT, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAUNCH_BODY_FROM_LATEST_ADMISSION, LAUNCH_STOP_SPENDS_NO_CONTINUATION, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LAWS, LEAVING_NODE_KEEPS_ITS_CHILDREN, LIVE_SESSION_WAIT_LIFTED, LIVENESS_FROM_TWO_SIGNALS, MERGE_OUTSIDE_TOUCHES_REFUSED, NODE_WAIT_RECORDED_AND_LIFTED, OWNER_LAUNCH_PAST_CONDITIONS, RESTART_KEEPS_SESSION, REVIEW_KEEPS_SESSION_AND_LEAVES_NO_DESCENDANT, sourceOf, WINDOW_DECISION_UNDER_A_SHARD, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
@@ -901,7 +900,7 @@ async function finishedReviewLeavesNoDescendant(): Promise<void> {
     state: () => ({ head: sha('a'), status: [] }),
   })
   const start: ReviewStart = { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
-  const reviewer = claudeReviewer(claudeClient, trees, async (params) => {
+  const reviewer = claudeReviewer(claudeClient, trees, start, async (params) => {
     held.rows = [
       row(REVIEW_SESSION_PID, process.pid, `agent ${params.sessionId}`),
       row(OBEDIENT_PNPM_PID, REVIEW_SESSION_PID, 'node pnpm.cjs install'),
@@ -912,7 +911,7 @@ async function finishedReviewLeavesNoDescendant(): Promise<void> {
     writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
     held.rows = rowsNow().filter(each => each.pid !== REVIEW_SESSION_PID).map(each => each.pid === OBEDIENT_PNPM_PID ? { ...each, ppid: 1 } : each)
     return 0
-  }, () => {}, MINUTE, () => null, start)
+  }, () => {}, MINUTE)
   const gitHub = new FakeGitHub()
   gitHub.open({ number: REVIEW_PR })
   const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -1998,12 +1997,12 @@ async function reviewTakesNoPassFromADirtiedTree(): Promise<void> {
   const descendants: SessionDescendants = { table: new InMemoryProcessTable({ rows: [] }), end: () => {}, pause: async () => {}, every: () => () => {}, sampleMs: 1, graceMs: 1 }
   const start: ReviewStart = { gate: { start: async () => true, release: () => {} }, keep: () => true, joinWorkers: () => 1, leaveWorkers: () => {}, descendants }
   const reviews: Awaited<ReturnType<Reviewer>>[] = []
-  const reviewer = claudeReviewer(claudeClient, trees, async (params) => {
+  const reviewer = claudeReviewer(claudeClient, trees, start, async (params) => {
     writeFileSync(params.stdoutPath, WRITING_TRANSCRIPT)
     writeFileSync(path.join(dir, params.sessionId, 'planted.txt'), HALF_DONE)
     writeFileSync(path.join(dir, `${params.sessionId}.verdict.json`), '{"verdict":"pass","findings":[]}')
     return 0
-  }, () => {}, MINUTE, () => null, start)
+  }, () => {}, MINUTE)
   const recording: Reviewer = async (...args) => {
     const review = await reviewer(...args)
     reviews.push(review)

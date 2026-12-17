@@ -17,7 +17,7 @@ import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
 import { BOARD_BUS } from './commands/board/bus-binding.js'
 import { busReaderAt } from './commands/board/bus.js'
-import { BOARD_EXIT, boardJson, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
+import { BOARD_EXIT, boardJson, exitOnceYielded, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
 import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
 import { COST_EXIT, costExpect, costJson, costReport, expectLines, expectRefusal, printCost } from './commands/cost/index.js'
 import { askDetach, DETACH_EXIT } from './commands/detach/index.js'
@@ -231,6 +231,7 @@ async function serveBoard(args: { plain: boolean, johnny: boolean }): Promise<vo
     const opening = await runLiveBoard(screen, process.env, path.join(homedir(), OWNER_CHANNEL_HOME), IN_A_SESSION)
     if (opening.status === 'refused')
       return refuseWithoutOwnerIdentity(constructCommand('board'), invokerOf(process.env, null))
+    await exitOnceYielded(screen, opening)
   }
   catch (error) {
     flatlineFor(screen, error)

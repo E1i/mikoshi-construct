@@ -6,17 +6,17 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const BUS_IMPORTS_HELD_BEFORE_THE_PORT: Readonly<Record<string, readonly string[]>> = {
-  'scripts/nodes/answer/answer-executor.ts': ['scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/lease.ts', 'scripts/core/observations.ts', 'scripts/core/queue.ts'],
-  'scripts/nodes/answer/answer-source.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts'],
-  'scripts/nodes/answer/answer-worker.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/nodes/answer/answerer.ts': ['scripts/core/db.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/observations.ts'],
-  'scripts/nodes/answer/duties/source.ts': ['scripts/core/bus-read/index.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/lease.ts', 'scripts/core/queue.ts'],
-  'scripts/nodes/launch/launch-candidates.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-read/index.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/legacy-history.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/nodes/launch/launch-worker.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/observations.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
-  'scripts/nodes/launch/launch-root.ts': ['scripts/core/bus-adapter.ts', 'scripts/core/bus-history.ts', 'scripts/core/bus-readings.ts', 'scripts/core/db.ts', 'scripts/core/node.ts', 'scripts/core/sqlite.ts', 'scripts/ports/worktree-home.ts'],
+  'scripts/nodes/answer/answer-executor.ts': [],
+  'scripts/nodes/answer/answer-source.ts': [],
+  'scripts/nodes/answer/answer-worker.ts': [],
+  'scripts/nodes/answer/answerer.ts': [],
+  'scripts/nodes/answer/duties/source.ts': [],
+  'scripts/nodes/launch/launch-candidates.ts': [],
+  'scripts/nodes/launch/launch-worker.ts': [],
+  'scripts/nodes/launch/launch-root.ts': [],
   'scripts/nodes/merge/merge-executor.ts': [],
-  'scripts/nodes/merge/merge-worker.ts': ['scripts/core/db.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/stored.ts'],
-  'scripts/nodes/review/review-worker.ts': ['scripts/core/db.ts', 'scripts/core/events-query.ts', 'scripts/core/identifiers.ts', 'scripts/core/lease.ts', 'scripts/core/node.ts', 'scripts/core/queue.ts', 'scripts/core/sqlite.ts', 'scripts/core/stored.ts', 'scripts/core/tasks-query.ts'],
+  'scripts/nodes/merge/merge-worker.ts': [],
+  'scripts/nodes/review/review-worker.ts': [],
 }
 const NODES_IMPORTERS = Object.keys(BUS_IMPORTS_HELD_BEFORE_THE_PORT)
 const DB_FORMS: Readonly<Record<string, readonly string[]>> = {
@@ -38,7 +38,7 @@ const JS_SUFFIX = /\.js$/
 const BARE_DB_OR_PATH = /^\s*(?:this\.)?(?:parts\.)?(?:db|busPath)\s*[,)]/
 
 const EXECUTOR_ROOTS = ['scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/merge/merge-worker.ts']
-const PORT_INTO_THE_CARDS_PART = /cards: \{ \.\.\.this\.suppliedCards, busOf: cardBusOfTheBus \}/
+const PORT_INTO_THE_CARDS_PART = /cards: \{ (?:bus: ANSWER_BUS, )?\.\.\.this\.suppliedCards, busOf: cardBusOfTheBus \}/
 const CARD_BODY_ROOTS = ['scripts/nodes/answer/answer-worker.ts', 'scripts/nodes/launch/launch-root.ts', 'scripts/nodes/review/review-worker.ts']
 const CARD_BODIES_BOUND_AT_THE_ROOT = /\bcardBodiesAt\(busPath\)/
 const COMPOSITION_BINDINGS = [

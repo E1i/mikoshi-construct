@@ -15,8 +15,8 @@ import { busIntakePorts } from '../../intake/intake.js'
 import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
-import { gitDepthSources } from '../../nodes/review/depth-sources.js'
-import { ANSWER_BUS, busContract, busPortAt, busProjections, cardBodiesAt, windowRequestBus } from '../../supervisor/composition.js'
+import { catalogOfTheBus, gitDepthSources } from '../../nodes/review/depth-sources.js'
+import { ANSWER_BUS, busContract, busPortAt, busProjections, cardBodiesAt, LAUNCH_BUS, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
 
@@ -124,7 +124,7 @@ function unreadable(file: string): void {
 function tasksDump(bus: string): string {
   const db = openBus(bus)
   try {
-    for (const task of launchTasks(db))
+    for (const task of launchTasks(LAUNCH_BUS, db))
       windowRequestBus().queueTask(db, MOVED_AT.toISOString(), { ...task, queue: 'launch' })
     reduce(db, 'pending', busProjections())
     return JSON.stringify(db.prepare('SELECT * FROM tasks ORDER BY task_key').all())
@@ -171,7 +171,7 @@ describe('no runtime reader opens the parking directory; the card body comes fro
 
     expect(cardBodyReaderOf(busPortAt(w.bus))(90)).toBe(TEXT)
     expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodiesAt(w.bus)).cardText(90)).toBe(TEXT)
-    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(busPortAt(w.bus))).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
+    expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(busPortAt(w.bus)), catalogOfTheBus(REVIEW_BUS)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
     expect(parkedDependsOf(busPortAt(w.bus)).get(90)).toEqual([])
     const db = openBus(w.bus)
     try {

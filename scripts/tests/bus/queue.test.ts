@@ -1,22 +1,24 @@
-import type { Lease } from '../../core/lease.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { completeTask, expireLeases, failTask, LEASE_MS, leaseNext, leaseQueued, RENEW_MS, StaleLease } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, LAUNCH_STOP_WITH_NO_PULL_REQUEST, queueTask } from '../../core/queue.js'
 import { RateLimited } from '../../ports/meter.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { busContract, cardTransitions, LAUNCH_BUS, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { LEASE_MS } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench, taskState } from './merge-bench.js'
 import { detectMerge } from './merge-detection.js'
 import { detectReview } from './review-detection.js'
+
+const { appendEvent, completeTask, failTask } = busContract()
+const { expireLeases, leaseNext, leaseQueued, RENEW_MS, taskKey } = REVIEW_BUS
+const { LAUNCH_STOP_WITH_NO_PULL_REQUEST, ownerWait: openOwnerWait, StaleLease } = LAUNCH_BUS
+const { failuresToStop: FAILURES_TO_STOP, ownerWaits: { closeOwnerWait }, queueTask } = windowRequestBus()
 
 const benches: MergeBench[] = []
 

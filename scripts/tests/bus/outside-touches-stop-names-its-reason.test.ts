@@ -1,22 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { ownerHolds } from '../../cli/board-page/live-cards.js'
 import { printBoard } from '../../cli/board-root.js'
-import { BusRead } from '../../core/bus-read/index.js'
 import { cardHoldOn, outsideTouchesReason, outsideTouchesStopsOn } from '../../core/card-hold.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, OPEN_QUESTION, OUTSIDE_TOUCHES, QUESTION_AGENT } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardEvents } from '../../intake/bus-intake.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { heldSessionStop, launchCandidates, UNEXPLAINED_HOLD } from '../../nodes/launch/launch-candidates.js'
 import { UNREAD_THERMAL } from '../../ports/host-thermal.js'
-import { busProjections, cardBusOfTheBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { slicesOf } = LAUNCH_BUS
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-27T22:57:00.000Z'
 const LATER_MS = Date.parse(TS) + 20 * 60_000
@@ -56,7 +58,7 @@ class Bench {
     const text = cardText(CARD, touches)
     const amend = source === undefined ? {} : { source }
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: CARD, ts: TS, dedupeKey: `admit-${CARD}-${textSha(text)}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text), ...amend } })
-    layLanes(this.db, LANES, TS, 'worker:launch:s1', CARD)
+    layLanes(LAUNCH_BUS, this.db, LANES, TS, 'worker:launch:s1', CARD)
     return this.reduced()
   }
 
@@ -82,7 +84,7 @@ class Bench {
   }
 
   latestStop(): number {
-    return new BusRead(this.db).where({ card: CARD }).slice(CARD_STOPPED, [], 'last')[0]!.id
+    return slicesOf(this.db).where({ card: CARD }).slice(CARD_STOPPED, [], 'last')[0]!.id
   }
 
   holdNamingNoReason(): this {
@@ -94,13 +96,13 @@ class Bench {
   }
 
   boardReason(): string | undefined {
-    const read = new BusRead(this.db)
+    const read = slicesOf(this.db)
     return ownerHolds(read.slice(CARD_HELD, ['reason', 'takeover']), read.slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsOn(cardBusOfTheBus(this.db), read.slice(CARD_STOPPED, ['code', 'paths']))).get(CARD)
   }
 
   launchLine(): string | undefined {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    launchCandidates(this.db, () => false, () => LATER_MS, laneOverlapRecorder(this.db, TS, 'worker:launch:w1'), [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES), UNREAD_THERMAL)
+    launchCandidates(LAUNCH_BUS, this.db, () => false, () => LATER_MS, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, new MachineSessions(path.join(this.root, 'machine'), () => false, MACHINE_CORES), UNREAD_THERMAL)
     const lines = log.mock.calls.map(call => String(call[0]))
     log.mockRestore()
     return lines.find(line => line.includes(`#${CARD}`))
@@ -150,28 +152,28 @@ describe('a card stopped on paths outside its touches names that stop', () => {
 
     expect(bench.boardReason()).toBe(BOARD_NO_REASON)
     expect(cardHoldOf(bench.db, CARD)).toContain(BOARD_NO_REASON)
-    expect(heldSessionStop(bench.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS, bench.db, CARD)).toBeNull()
   })
 
   it('an amend that covers one path leaves the board naming only the path still outside', () => {
     const bench = new Bench().admit(['scripts/a.ts']).stopOutsideTouches().admit(['scripts/a.ts', MISSED[0]!], 'amend').holdNamingNoReason()
 
     expect(bench.boardReason()).toBe(outsideTouchesReason(bench.latestStop(), [MISSED[1]!]))
-    expect(heldSessionStop(bench.db, CARD)?.paths).toEqual([MISSED[1]])
+    expect(heldSessionStop(LAUNCH_BUS, bench.db, CARD)?.paths).toEqual([MISSED[1]])
   })
 
   it('a decision bound to the card after the stop answers it on the board as in the launch', () => {
     const bench = new Bench().admit(['scripts/a.ts']).stopOutsideTouches().decideOnTheCard().holdNamingNoReason()
 
     expect(bench.boardReason()).toBe(BOARD_NO_REASON)
-    expect(heldSessionStop(bench.db, CARD)).toBeNull()
+    expect(heldSessionStop(LAUNCH_BUS, bench.db, CARD)).toBeNull()
   })
 
   it('a decision bound to another card does not answer the stop: the board and the launch still name it', () => {
     const bench = new Bench().admit(['scripts/a.ts']).stopOutsideTouches().decideOnAnotherCard().holdNamingNoReason()
 
     expect(bench.boardReason()).toBe(outsideTouchesReason(bench.latestStop(), MISSED))
-    expect(heldSessionStop(bench.db, CARD)?.paths).toEqual(MISSED)
+    expect(heldSessionStop(LAUNCH_BUS, bench.db, CARD)?.paths).toEqual(MISSED)
   })
 
   it('the printed board reads the outside-touches stop as the reason of a hold that names none', () => {
