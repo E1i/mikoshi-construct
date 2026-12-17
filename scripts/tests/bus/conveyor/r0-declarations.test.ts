@@ -197,7 +197,7 @@ describe('scenario 15, the validator part: what the validator refuses', () => {
 
   it('names every composition root of this repository in the roots the declarations read', () => {
     const { compositionRoots } = readDeclarations(REPO_ROOT)
-    expect(compositionRoots).toEqual(expect.arrayContaining(['scripts/cli/card.ts', 'scripts/cli/mutate.ts', 'scripts/owner/session.ts']))
+    expect(compositionRoots).toEqual(expect.arrayContaining(['scripts/cli/card-root.ts', 'scripts/cli/mutate-root.ts', 'scripts/owner/session.ts']))
   })
 
   it('reports a pattern that matches nothing, an exclude that removes nothing, and a shared path claimed twice', () => {

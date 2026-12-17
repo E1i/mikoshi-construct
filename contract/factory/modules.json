@@ -14,8 +14,6 @@
     "scripts/ports/netwatch.ts",
     "scripts/cli/task-start.ts",
     "scripts/ports/task-start.ts",
-    "scripts/cli/card.ts",
-    "scripts/cli/mutate.ts",
     "scripts/cli/card-root.ts",
     "scripts/cli/mutate-root.ts",
     "scripts/cli/task-start-root.ts",

@@ -21,6 +21,7 @@ const READERS_OF_MODULE: Record<string, readonly string[]> = {
   'board': ['src/commands/board/bus.ts', 'src/commands/board/bus-panel.ts', 'src/commands/board/drain.ts', 'src/commands/board/heal.ts', 'scripts/cli/board-warnings.ts', 'scripts/cli/board-page.ts'],
   'bus': ['scripts/core/lease.ts', 'scripts/core/observations.ts', 'scripts/core/dependency-wait.ts', 'scripts/core/db.ts', 'scripts/core/bus-readings.ts', 'scripts/core/tasks-query.ts', 'scripts/core/events-query.ts', 'scripts/core/queue.ts', 'scripts/core/bus-read/index.ts'],
   'card': ['scripts/core/card-automaton.ts', 'scripts/core/card-hold.ts', 'scripts/supervisor/card-waits.ts'],
+  'cli': ['scripts/cli/card.ts'],
   'decisions': ['scripts/core/inbox.ts', 'scripts/core/card-decisions.ts', 'scripts/policy/decisions/index.ts'],
   'intake': ['scripts/intake/intake.ts'],
   'ladder': ['src/commands/cost/bus.ts', 'src/commands/cost/ledger.ts', 'scripts/ladder/ledger.ts', 'scripts/core/journal.ts'],
@@ -41,13 +42,12 @@ const READERS_OF_MODULE: Record<string, readonly string[]> = {
   'session': ['scripts/supervisor/derive-queues.ts', 'scripts/core/tasks.ts', 'scripts/core/chain.ts', 'scripts/supervisor/stalled-sessions.ts', 'scripts/intake/witness-fields-backfill.ts', 'scripts/supervisor/bus-heal.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/supervisor/bus-snapshot.ts', 'src/commands/liveness.ts', 'scripts/supervisor/reducer-loop.ts', 'scripts/supervisor/supervisor.ts', 'scripts/window/eddies-measure.ts'],
   'window': ['scripts/window/window-heartbeat.ts', 'scripts/window/board.ts', 'scripts/window/requests/context.ts', 'scripts/window/requests/amend.ts', 'scripts/window/requests/requeue.ts', 'scripts/window/requests/takeover.ts', 'scripts/window/requests/plan.ts', 'scripts/window/requests/owner-answer.ts', 'scripts/window/requests/drop.ts', 'scripts/window/requests/owner-wait-close.ts', 'scripts/window/requests/owner-launch.ts', 'scripts/window/requests/request.ts', 'scripts/window/requests/tree-cut.ts', 'scripts/window/window-requests.ts', 'scripts/window/window-request-tools.ts', 'scripts/window/watch.ts', 'scripts/window/window-session-end.ts', 'scripts/window/window-prs.ts', 'scripts/window/card-measure.ts', 'scripts/window/operator-work.ts', 'scripts/window/turn-watch.ts', 'scripts/window/window.ts', 'scripts/window/window-agents.ts', 'scripts/window/handoff-write.ts', 'src/commands/board/goal.ts'],
 }
-const COMPOSITION_ROOTS = ['scripts/cli/card.ts']
 const REPLAY_TABLES: Record<string, { module: string, tables: readonly string[] }> = {
   'scripts/core/report.ts': { module: 'session', tables: ['events'] },
 }
 
 const READERS = Object.values(READERS_OF_MODULE).flat()
-const LINTED = [...READERS, ...COMPOSITION_ROOTS, ...Object.keys(REPLAY_TABLES)]
+const LINTED = [...READERS, ...Object.keys(REPLAY_TABLES)]
 
 const DECLARATIONS: ModuleDeclaration[] = readdirSync(MODULES_DIR).filter(file => file.endsWith('.json')).map(file => JSON.parse(readFileSync(path.join(MODULES_DIR, file), 'utf8')) as ModuleDeclaration)
 
@@ -102,16 +102,12 @@ describe('every listed reader reads the tables of other owners only through thei
     expect(ownersOf('scripts/near/kept.ts', declarations)).toEqual(['near'])
   })
 
-  it('a composition root belongs to no module', () => {
-    expect(Object.fromEntries(COMPOSITION_ROOTS.map(file => [file, ownersOf(file)]))).toEqual(Object.fromEntries(COMPOSITION_ROOTS.map(file => [file, []])))
-  })
-
   it('only the replays of the journal history stay on the excepted list', () => {
     expect(EXCEPTED.filter(file => LINTED.includes(file)).sort()).toEqual(Object.keys(REPLAY_TABLES).sort())
   })
 
   it('the rule without exceptions finds no table of another owner in any reader, and in a replay only the tables it replays into', async () => {
-    const expected = { ...Object.fromEntries([...READERS, ...COMPOSITION_ROOTS].map(file => [file, []])), ...Object.fromEntries(Object.entries(REPLAY_TABLES).map(([file, replay]) => [file, [...replay.tables]])) }
+    const expected = { ...Object.fromEntries(READERS.map(file => [file, []])), ...Object.fromEntries(Object.entries(REPLAY_TABLES).map(([file, replay]) => [file, [...replay.tables]])) }
     expect(await foreignTablesOf(LINTED)).toEqual(expected)
   }, LINT_MS)
 })

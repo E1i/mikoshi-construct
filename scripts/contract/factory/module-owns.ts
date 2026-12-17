@@ -70,6 +70,8 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/card-reads.ts`,
   ],
   'cli': [
+    `${FACTORY_ROOT}/cli/card.ts`,
+    `${FACTORY_ROOT}/cli/mutate.ts`,
     'src/commands/attach/carriers.ts',
     'src/commands/attach/constructed.ts',
     'src/commands/attach/earlier.ts',

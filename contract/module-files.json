@@ -218,7 +218,9 @@
   ],
   "cli": [
     "scripts/cli/card-root.ts",
+    "scripts/cli/card.ts",
     "scripts/cli/mutate-root.ts",
+    "scripts/cli/mutate.ts",
     "src/commands/attach/carriers.ts",
     "src/commands/attach/constructed.ts",
     "src/commands/attach/earlier.ts",

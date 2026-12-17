@@ -2533,7 +2533,7 @@ A pattern is matched against one line at a time, so list a pattern for each way 
 ## construct-intake
 
 A bin of its own beside `construct`: `construct intake` with its card events wired to the repository's
-bus, `dist/scripts/intake/intake.js`. It takes the same flags, writes the same parking cards, and records
+bus, `dist/scripts/cli/intake-root.js`. It takes the same flags, writes the same parking cards, and records
 every admit, slice and move on the bus `construct-factory` runs over (`~/.construct/<repo-id>/`, or
 the one `CONSTRUCT_BUS_DB` names), so the factory can launch the card.
 
