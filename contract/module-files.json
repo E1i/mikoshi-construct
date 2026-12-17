@@ -978,6 +978,7 @@
     "scripts/tests/contract/bus-edges/rules-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/session-entries-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/session-libraries-off-bus.test.ts",
+    "scripts/tests/contract/bus-edges/supervisor-db-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/supervisor-lease-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/supervisor-queue-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/supervisor-roots-off-db.test.ts",

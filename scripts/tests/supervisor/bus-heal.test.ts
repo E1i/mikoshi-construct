@@ -12,7 +12,7 @@ import { reduce } from '../../core/reducer.js'
 import { openDatabase } from '../../core/sqlite.js'
 import { BUS_RUN_LAUNCH } from '../../supervisor/bg.js'
 import { BusHealer, CONTROL_FILE, CorruptionWatch, eventsControl, HEAL_FLAG, integrityOf, laggingWatermarks, NODES_RECORD, RecordedNodes, REDUCE_IN_PROCESS, reduceInProcess } from '../../supervisor/bus-heal.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 
 const NOW = new Date('2026-11-03T12:00:00.000Z')
 const EVENTS = 60
@@ -118,14 +118,14 @@ function recordedNodes(busPath: string, signals: Signals, pids: readonly number[
   return nodes
 }
 
-function healer(busPath: string, nodes: RecordedNodes): BusHealer {
-  return new BusHealer({ busPath, nodes, now: () => NOW, projections: busProjections(), watch: new CorruptionWatch([]) })
+function healer(busPath: string, nodes: RecordedNodes): BusHealer<ReturnType<typeof busProjections>> {
+  return new BusHealer({ bus: SUPERVISOR_BUS, busPath, nodes, now: () => NOW, projections: busProjections(), watch: new CorruptionWatch([]) })
 }
 
 describe('the bus heals a broken events index', () => {
   it('a copy with a broken events index is healed with nodes stopped, a backup kept, integrity ok, every event in place and nodes restarted', async () => {
     const busPath = seededBus(newRoot(), 'own')
-    const before = onBus(busPath, db => eventsControl(db))
+    const before = onBus(busPath, db => eventsControl(SUPERVISOR_BUS, db))
     breakEventsIndex(busPath)
     expect(onBus(busPath, integrityOf)).not.toEqual(['ok'])
     const signals = fakeSignals()
@@ -138,8 +138,8 @@ describe('the bus heals a broken events index', () => {
     expect(existsSync(path.join(backup, BUS_FILE))).toBe(true)
     expect(JSON.parse(readFileSync(path.join(backup, CONTROL_FILE), 'utf8'))).toEqual({ max_id: before.maxId, count: before.count, digest: before.digest })
     expect(onBus(busPath, integrityOf)).toEqual(['ok'])
-    expect(onBus(busPath, db => eventsControl(db, before.maxId))).toEqual(before)
-    expect(onBus(busPath, laggingWatermarks)).toEqual([])
+    expect(onBus(busPath, db => eventsControl(SUPERVISOR_BUS, db, before.maxId))).toEqual(before)
+    expect(onBus(busPath, db => laggingWatermarks(SUPERVISOR_BUS, db))).toEqual([])
     const healed = onBus(busPath, db => db.prepare('SELECT payload FROM events WHERE type = ?').all(BUS_HEALED) as { payload: string }[])
     expect(healed).toHaveLength(1)
     expect(JSON.parse(healed[0]!.payload)).toMatchObject({ backup, max_id: before.maxId, count: before.count, steps: expect.arrayContaining(['REINDEX events', 'VACUUM', 'integrity_check ok']) })
@@ -214,16 +214,16 @@ describe('the bus heals a broken events index', () => {
   it('the projections are reduced in process, with the counts on success and the cause on a failure, and no package script runs', () => {
     const db = openBus(seededBus(newRoot(), 'own'))
     try {
-      const [done] = reduceInProcess(db, busProjections(), '[test] ')
+      const [done] = reduceInProcess(SUPERVISOR_BUS, db, busProjections(), '[test] ')
       expect(done).toMatch(new RegExp(`^\\[test\\] ${REDUCE_IN_PROCESS}: applied \\d+, rejected \\d+$`))
-      expect(laggingWatermarks(db)).toEqual([])
+      expect(laggingWatermarks(SUPERVISOR_BUS, db)).toEqual([])
     }
     finally {
       db.close()
     }
     const closed = openBus(seededBus(newRoot(), 'own'))
     closed.close()
-    expect(reduceInProcess(closed, busProjections(), '[test] ')).toEqual([expect.stringMatching(new RegExp(`^\\[test\\] ${REDUCE_IN_PROCESS} failed: .+`))])
+    expect(reduceInProcess(SUPERVISOR_BUS, closed, busProjections(), '[test] ')).toEqual([expect.stringMatching(new RegExp(`^\\[test\\] ${REDUCE_IN_PROCESS} failed: .+`))])
   })
 
   it('a node log that gains a SQLITE_CORRUPT line after the watch began is seen, an older one is not', () => {

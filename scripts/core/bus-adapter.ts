@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ArchiveParts } from './archive.js'
-import type { BusLease, BusLeaseHolders, BusSliceReader } from './bus-contract.js'
+import type { BusLease, BusLeaseHolders, BusSliceReader, BusSupervisorDb } from './bus-contract.js'
 import type { EventType } from './events.js'
 import type { Lease } from './lease.js'
 import type { IdentityReader } from './node.js'
@@ -11,13 +11,14 @@ import { archivePathOf, busDirOf, defaultBusPath } from './bus-path.js'
 import { BusRead } from './bus-read/index.js'
 import { busCardReads } from './bus-readings.js'
 import { CARD_VERSION, cardVersionIn } from './bus-version.js'
-import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, liftHeldAtOpen, OPEN_WAIT, openBus, openBusWait } from './db.js'
+import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, liftHeldAtOpen, OPEN_WAIT, openBus, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT } from './db.js'
 import { messageOf } from './errors.js'
-import { BY_CARD, byId, events, eventsWhere, lastPer, latest, latestEventIdWhere, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows } from './events-query.js'
+import { BY_CARD, byId, duplicateKeyUnindexed, EITHER_JOURNAL, eventRowsUnindexed, events, EVENTS_COUNT_UNINDEXED, eventsWhere, lastEventIdUnindexed, lastPer, latest, latestEventIdWhere, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows, watermarkRows } from './events-query.js'
+import { wakingEventsNotifier, writeEventsStamp } from './every.js'
 import { decisionOfKey, REVIEW_ROUNDS } from './identifiers.js'
 import { assertHeld, codeHandedSinceStart, completeTask, cutByRestart, expireLeases, expireLeasesHeldBy, failTask, generationStartedAt, judgeHolders, leasedBy, leasesHeldBy, leaseWhileFree, queuedCards, releaseTask, RENEW_MS, renewLease, RESTART_CUT, retireHolders, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, waitTask, workerRetiring } from './lease.js'
 import { legacyHistory } from './legacy-history.js'
-import { busWriteAt, ChildLog, DATABASE_LOCKED, EXECUTOR_MODES, isDatabaseLocked, matchingEvents, Node, recordWorkerIdentity, runNode, UNDERSTOOD_NOW } from './node.js'
+import { busWriteAt, ChildLog, DATABASE_LOCKED, EXECUTOR_MODES, isDatabaseLocked, matchingEvents, Node, nodeProcess, recordWorkerIdentity, runNode, UNDERSTOOD_NOW } from './node.js'
 import { A_RERUN_DUE, machineOverloadedLine, timeoutUnderLoadOutside } from './observations.js'
 import { anOpenQuestion, answerCardBodyOf, answerOnAnOldCardBody, candidateRows, cardBodyAdmissionOf, cardBodyShaOf, cardBodyShaOfCard, dependencyUpdateDueOn, DOWNGRADE_WAIT_OPEN, everyRow, FAILURES_TO_STOP, HELD_BY_A_DEPENDENCY, keyOf, latestAnswerOf, latestReleaseOf, latestTurnOf, latestWidenStopOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, MERGE_REFUSED, NEEDS_UPDATE, openCandidates, QUESTION_OPEN, QUEUE_ACTOR, reviewsInFlightOn, supersededAnswerWithinItsLease, unmergedDependenciesOf, widenedOnTheAdmission } from './queue.js'
 import { openDatabase } from './sqlite.js'
@@ -168,4 +169,29 @@ export const LEASE_HOLDERS: Omit<BusLeaseHolders, 'cardsWithAState'> = {
   completeTask: (db, cards, ts, lease, outcome) => completeTask(db, cards, ts, lease, outcome),
   isStaleLease: error => error instanceof StaleLease,
   renewMs: RENEW_MS,
+  openReadOnly: BUS_CONTRACT.openReadOnly,
+  defaultBusPath,
+}
+
+export const SUPERVISOR_DB: Omit<BusSupervisorDb<unknown>, 'reduce' | 'reducedThrough'> = {
+  appendEvent,
+  inTransaction,
+  openBus,
+  openExisting: BUS_CONTRACT.openExisting,
+  openReadOnly: BUS_CONTRACT.openReadOnly,
+  defaultBusPath,
+  openOwnerWait,
+  ownerAnswerLift: OWNER_ANSWER_LIFT,
+  lastEventId,
+  lastIdOfEither: (db, types) => latest(db, { types, legacy: EITHER_JOURNAL })?.id ?? 0,
+  lastEventIdUnindexed,
+  eventRowsUnindexed,
+  duplicateKeyUnindexed,
+  watermarkRows,
+  eventsCountUnindexed: EVENTS_COUNT_UNINDEXED,
+  wakingEventsNotifier,
+  writeEventsStamp,
+  isLocked: isDatabaseLocked,
+  lockedText: DATABASE_LOCKED,
+  reviewProcess: nodeProcess('review'),
 }

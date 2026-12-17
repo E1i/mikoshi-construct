@@ -25,20 +25,20 @@ import { realRequestTools } from '../window/window-request-tools.js'
 import { WindowRequests } from '../window/window-requests.js'
 import { alive, BUS_RUN_MARKERS, instancesOf, psList, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
-import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, STATUS_BUS, windowRequestBus } from './composition.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, STATUS_BUS, SUPERVISOR_BUS, windowRequestBus } from './composition.js'
 import { DeadEnds } from './dead-ends.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { processBeatsOn, sessionLifeIn } from './recorded-worker.js'
-import { eventsNotifier, REDUCER_PERIOD_MS, REDUCER_PREFIX, ReducerPass, startReducerLoop } from './reducer-loop.js'
+import { eventsNotifier, REDUCER_PERIOD_MS, REDUCER_PREFIX, ReducerLoop, ReducerPass, startReducerLoop } from './reducer-loop.js'
 import { StalledSessions } from './stalled-sessions.js'
 import { stampLogOutput } from './stamp.js'
 
 export const PREFIX = '[bus:run] '
 export const RUN_LOCK = 'bus-run.lock'
 
-type ReduceCount = ReturnType<ReducerPass['run']>
+type Projections = ReturnType<typeof busProjections>
 
-type Projections = ConstructorParameters<typeof ReducerPass>[1]
+type ReduceCount = ReturnType<ReducerPass<Projections>['run']>
 
 function lockHolder(lock: string): number | null {
   try {
@@ -177,11 +177,11 @@ export interface Tick {
 
 export class BusTick {
   lastSteps: readonly StepTiming[] = []
-  private readonly inlineReducer: ReducerPass | null
+  private readonly inlineReducer: ReducerPass<Projections> | null
 
-  constructor(private readonly db: DatabaseSync, reducedInline: Projections | ReducerPass | null, private readonly netWatch: NetWatch, private readonly clock: () => Date, requests: () => void = () => {}, private readonly statuses: () => void = () => {}, private readonly stalled: () => void = () => {}, private readonly spools: () => string[] = () => [], private readonly elapsedMs: () => number = () => performance.now(), private readonly deadEnds: () => void = () => {}) {
+  constructor(private readonly db: DatabaseSync, reducedInline: Projections | ReducerPass<Projections> | null, private readonly netWatch: NetWatch, private readonly clock: () => Date, requests: () => void = () => {}, private readonly statuses: () => void = () => {}, private readonly stalled: () => void = () => {}, private readonly spools: () => string[] = () => [], private readonly elapsedMs: () => number = () => performance.now(), private readonly deadEnds: () => void = () => {}) {
     composeBus(db)
-    this.inlineReducer = reducedInline === null || reducedInline instanceof ReducerPass ? reducedInline : new ReducerPass(db, reducedInline, clock, requests)
+    this.inlineReducer = reducedInline === null || reducedInline instanceof ReducerPass ? reducedInline : new ReducerPass(SUPERVISOR_BUS, db, reducedInline, clock, requests)
   }
 
   run(): Tick | null {
@@ -245,7 +245,7 @@ export interface ComposedTick {
 
 export const QUIET_REDUCED_MS = TICK_MS
 
-export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass {
+export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass<Projections> {
   composeBus(db)
   const projections = busProjections()
   const requestBus = windowRequestBus()
@@ -254,7 +254,15 @@ export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () 
     for (const outcome of requests.run())
       log(`${REDUCER_PREFIX}${WINDOW_REQUEST} ${outcome.request} ${outcome.kind}: ${outcome.detail}`)
   }
-  return new ReducerPass(db, projections, clock, answer, quietMs, eventsNotifier(db, busPath, log))
+  return new ReducerPass(SUPERVISOR_BUS, db, projections, clock, answer, quietMs, eventsNotifier(SUPERVISOR_BUS, db, busPath, log))
+}
+
+export function openReducerBus(busPath: string): DatabaseSync {
+  return SUPERVISOR_BUS.openBus(busPath)
+}
+
+export function reducerLoopOf(pass: ReducerPass<Projections>, periodMs: number): ReducerLoop {
+  return new ReducerLoop(SUPERVISOR_BUS, pass, periodMs)
 }
 
 export type ReducerPlacement = 'inline' | 'own-thread'
@@ -318,7 +326,7 @@ async function main(): Promise<number> {
   const closed = startBus(db, () => new Date())
   if (closed.length > 0)
     console.log(`${PREFIX}closed the owner waits of ended cards: ${closed.join(', ')}`)
-  const spool = new GateRunSpool(db, gateRunSpoolPlaces(process.env, busPath, process.cwd()), PREFIX)
+  const spool = new GateRunSpool(SUPERVISOR_BUS, db, gateRunSpoolPlaces(process.env, busPath, process.cwd()), PREFIX)
   const archive = busContract().archiveOf(busPath, { db, standings: cardStandings, now: () => Date.now(), prefix: PREFIX })
   const { busTick } = composeBusTick(db, busPath, ghApi(process.cwd()), ghApiPost(process.cwd()), () => new Date(), os.homedir(), () => [...spool.step(), ...archive.step()], 'own-thread')
   const reducer = startReducerLoop(busPath, os.homedir())

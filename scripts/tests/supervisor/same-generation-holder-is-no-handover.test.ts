@@ -75,7 +75,7 @@ function superviseTheUpdateQueue(db: DatabaseSync): Supervised {
     processes: () => [],
     reduce: () => [],
     journal: () => {},
-    down: down => recordWorkerDown(db, new Date(clock.now).toISOString(), down),
+    down: down => recordWorkerDown(SUPERVISOR_BUS, db, new Date(clock.now).toISOString(), down),
     held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, HANDED, identityOf)),
     now: () => clock.now,
   })

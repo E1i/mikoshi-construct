@@ -388,7 +388,7 @@ describe('the supervisor keeps every switched-on worker alive', () => {
       processes: () => [],
       reduce: () => [],
       journal: () => {},
-      down: down => recordWorkerDown(db, new Date(clock.now).toISOString(), down),
+      down: down => recordWorkerDown(SUPERVISOR_BUS, db, new Date(clock.now).toISOString(), down),
       now: () => clock.now,
     })
     const downRows = (): Record<string, unknown>[] => db.prepare('SELECT payload FROM events WHERE type = ? ORDER BY id').all(WORKER_DOWN).map(row => JSON.parse(String(row.payload)) as Record<string, unknown>)
@@ -456,7 +456,7 @@ describe('the supervisor keeps every switched-on worker alive', () => {
       processes: () => [{ pid: 1, args: `node pnpm.cjs --silent ${launchName(merge)}` }],
       reduce: () => [],
       journal: entry => journal.push(entry),
-      down: down => recordWorkerDown(supervisorDb, LOCKED_AT, down),
+      down: down => recordWorkerDown(SUPERVISOR_BUS, supervisorDb, LOCKED_AT, down),
       now: () => 0,
     })
     const signal = new Int32Array(new SharedArrayBuffer(8))
@@ -1376,7 +1376,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     const gaps = marks.slice(1).map((at, index) => at - marks[index]!)
     expect(clock.now - BEAT_AT).toBeGreaterThan(5 * SUPERVISOR_SILENT_MS)
     expect(Math.max(...gaps)).toBeLessThanOrEqual(SUPERVISOR_SILENT_MS)
-    expect(await restartSilentSupervisor({ db, now: () => clock.now, startedAt: () => null, processes: () => [{ pid: 500, args: SUPERVISOR_ARGS }], stop: async () => {} })).toEqual([])
+    expect(await restartSilentSupervisor(SUPERVISOR_BUS, { db, now: () => clock.now, startedAt: () => null, processes: () => [{ pid: 500, args: SUPERVISOR_ARGS }], stop: async () => {} })).toEqual([])
     db.close()
   })
 
@@ -1386,7 +1386,7 @@ describe('the supervisor judges liveness from heartbeats alone', () => {
     const db = openBus(path.join(root, 'bus.db'))
     recordProcessHeartbeat(db, at(0), SUPERVISOR_PROCESS)
     const stopped: number[] = []
-    const watch = (nowMs: number, startedAt: number | null = null, processes: RunningProcess[] = [{ pid: 500, args: SUPERVISOR_ARGS }]): Promise<string[]> => restartSilentSupervisor({
+    const watch = (nowMs: number, startedAt: number | null = null, processes: RunningProcess[] = [{ pid: 500, args: SUPERVISOR_ARGS }]): Promise<string[]> => restartSilentSupervisor(SUPERVISOR_BUS, {
       db,
       now: () => BEAT_AT + nowMs,
       startedAt: () => startedAt === null ? null : BEAT_AT + startedAt,
