@@ -460,7 +460,7 @@ export class AnswerExecutor {
 
   private tree(lease: Lease): CardSession | AnswerDenial | null {
     try {
-      return cardTreeOf(this.bus, this.parts.db, lease.cardId, this.parts.trees ?? realCardTrees())
+      return cardTreeOf(this.bus, this.parts.db, lease.cardId, this.parts.trees ?? realCardTrees(this.bus.cardTree))
     }
     catch (error) {
       if (error instanceof CardTreeRefused)
@@ -606,7 +606,7 @@ export class AnswerExecutor {
     const admitted = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
     if (admitted === null)
       return null
-    const twins = this.parts.twins ?? gitTwins(this.bus, this.parts.db, this.parts.trees ?? realCardTrees())
+    const twins = this.parts.twins ?? gitTwins(this.bus, this.parts.db, this.parts.trees ?? realCardTrees(this.bus.cardTree))
     const answer = refusedTwinAnswer(refused, admitted, twins.tree(card, lease.cardId), [...this.changedIn(card)])
     const scopeEvents = widened === null ? [] : [widened.event]
     if (answer.kind === 'owner')

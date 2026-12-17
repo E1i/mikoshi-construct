@@ -1,1 +1,1 @@
-{"key":"intake","value":[{"contract":["src/commands/intake/**"],"id":"command","owns":["src/commands/intake/**"]},{"contract":["scripts/intake/**"],"id":"bus","owns":["scripts/intake/**"]}]}
+{"key":"intake","value":[{"contract":["src/commands/intake/**"],"id":"command","owns":["src/commands/intake/**"]},{"contract":["scripts/intake/**","scripts/cli/import-root.ts"],"id":"bus","owns":["scripts/intake/**","scripts/cli/import-root.ts"]}]}

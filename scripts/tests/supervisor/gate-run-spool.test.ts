@@ -12,7 +12,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busPrFolds, gateRunSpoolPlaces } from '../../supervisor/composition.js'
+import { busPrFolds, gateRunSpoolPlaces, NETWATCH_BUS } from '../../supervisor/composition.js'
 import { GateRunSpool } from '../../supervisor/gate-run-spool.js'
 import { BusTick, PREFIX, TICK_STEPS, tickLines } from '../../supervisor/run.js'
 import { busOnFakeStore, busWorktreeHomeOf } from '../bus/bus-fake.js'
@@ -62,7 +62,7 @@ function tickOver(root: string): { db: DatabaseSync, tick: () => string[] } {
   buses.push(db)
   const clock = new Clock()
   const spool = new GateRunSpool(db, { homes: [root], spool: GATE_RUN_SPOOL }, PREFIX)
-  const busTick = new BusTick(db, { folds: [busPrFolds()], incremental: [] }, new NetWatchThatTicks(db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, () => {}, () => spool.step())
+  const busTick = new BusTick(db, { folds: [busPrFolds()], incremental: [] }, new NetWatchThatTicks(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, () => {}, () => spool.step())
   return { db, tick: () => tickLines(busTick.run()!) }
 }
 

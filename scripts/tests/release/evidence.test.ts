@@ -162,7 +162,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       appendEvent(db, prClosed('2026-10-13T11:00:01.000Z', { pr: 70, cardId: 7, merged: true, commit: to, mergedBy: 'E1i', mergedAt: '2026-10-13T11:00:00Z' }))
       appendEvent(db, { ts: '2026-10-13T11:10:00.000Z', type: CARD_VERIFIED, actor: 'worker:task-close:by-hand', cardId: 7, pr: 70, head: null, dedupeKey: `${CARD_VERIFIED}:7:2026-10-13T11:10:00.000Z`, payload: { path: 'cheap', pr: 70, verification: 'run', ended: '2026-10-13T11:10:00.000Z', sessions: [], actual: { tokens: 1200, minutes: 30 } }, legacy: false })
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
@@ -201,7 +201,7 @@ describe('release:evidence prints the execution profile of every merged card in 
           appendEvent(db, event)
       })
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },
@@ -240,7 +240,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       const db = openBus(bus)
       appendEvent(db, prClosed('2026-10-13T11:00:01.000Z', { pr: 70, cardId: 7, merged: true, commit: to, mergedBy: 'E1i', mergedAt: '2026-10-13T11:00:00Z' }))
       db.close()
-      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../release/evidence.ts'), 'HEAD~1', 'HEAD'], {
+      const result = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../../../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../../cli/release-evidence-root.ts'), 'HEAD~1', 'HEAD'], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, [BUS_DB_VARIABLE]: bus, [HANDOFF_DIR_VARIABLE]: handoff },

@@ -41,6 +41,7 @@ export const LAUNCH_STALLS: LaunchStalls = {
 export const BOARD_PAGE_BUS: BoardPageBus = {
   board: BOARD_BUS,
   launch: LAUNCH_STALLS,
+  chain: BUS_CONTRACT,
   withArchivedCards: (facts, db) => BUS_CONTRACT.withArchivedCards(facts, db),
   slices: (db, where, type, fields, take) => new BusRead(db).where(where).slice(type, fields as never[], take),
   decisions: (db) => {

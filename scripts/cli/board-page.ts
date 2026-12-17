@@ -179,7 +179,7 @@ function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept:
       : SETTLED_STAGES.includes(card.stage)
         ? { full: null, groups: [], paths: writtenEntries(named, contract.masks) }
         : runsReadingOf(contract.touches, named, contract.masks, catalog, map)
-    return [card.id, { contract, chain: cardChain(db, card.id, prsOfCard(db, card.id).map(row => row.pr)), pr, witnessTable, runs }]
+    return [card.id, { contract, chain: cardChain(bus.chain, db, card.id, prsOfCard(db, card.id).map(row => row.pr)), pr, witnessTable, runs }]
   }))
 }
 

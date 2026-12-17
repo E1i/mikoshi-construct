@@ -2,6 +2,8 @@ import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { repositoryRoot } from '../core/built-entry.js'
+import { BUS_VERSION, BUS_VERSION_RECORD } from '../core/bus-version.js'
+import { openBus } from '../core/db.js'
 import { GENERATED_FILES } from '../core/generated-files.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
@@ -18,7 +20,7 @@ const client = claudeAdapterWith({ shiftSettings, settingsFlag })
 
 writeFileSync(SURFACE_FILE, renderSurface(generateSurface()))
 console.warn(`[contract] ${path.relative(process.cwd(), SURFACE_FILE)}`)
-const factoryText = renderFactory(withLaws(generateFactory({ id: client.id, isClient: client.processes.isClient })))
+const factoryText = renderFactory(withLaws(generateFactory({ id: client.id, isClient: client.processes.isClient }, { version: BUS_VERSION, versionRecord: BUS_VERSION_RECORD, open: openBus })))
 const concepts = conceptFiles(JSON.parse(factoryText) as object)
 writeFileSync(FACTORY_FILE, renderFactoryIndex(concepts))
 console.warn(`[contract] ${path.relative(process.cwd(), FACTORY_FILE)}`)

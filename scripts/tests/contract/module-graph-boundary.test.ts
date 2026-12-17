@@ -176,7 +176,7 @@ describe('module graph boundary: composition_imports', () => {
 
   it('the repository spec admits importers only into the supervisor composition module and the window door', () => {
     expect(Object.keys(MODULE_GRAPH.composition_imports)).toEqual(['scripts/supervisor/composition.ts', 'scripts/window/window-door.ts'])
-    expect(MODULE_GRAPH.composition_imports['scripts/window/window-door.ts']).toEqual(['scripts/policy/decisions/add.ts', 'scripts/owner/answer.ts'])
+    expect(MODULE_GRAPH.composition_imports['scripts/window/window-door.ts']).toEqual(['scripts/cli/decisions-add-root.ts', 'scripts/owner/answer.ts'])
   })
 
   it('the dependency-cruiser config takes composition_imports from contract/factory.json and spawns no process', async () => {

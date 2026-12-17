@@ -14,6 +14,7 @@ import { AXES, CLIENT_LIVENESS_CONCEPT, CONCEPTS, exportedNumber, withClientDete
 import { lawsSection, withLaws } from '../../scripts/contract/factory/laws.js'
 import { findSites, overlapsSection } from '../../scripts/contract/factory/overlaps.js'
 import { parsedFiles } from '../../scripts/contract/factory/walk.js'
+import { FACTORY_BUS } from '../../scripts/supervisor/composition.js'
 import { claudeClient } from '../../scripts/tests/client/claude-client.js'
 import { SCANNED_TREES } from '../../src/card/covering-tests.js'
 
@@ -45,7 +46,7 @@ const CONCEPT_IDS = [
 let generatedFactory: FactoryWithLaws | undefined
 
 function generated(): FactoryWithLaws {
-  generatedFactory ??= withLaws(generateFactory({ id: claudeClient.id, isClient: claudeClient.processes.isClient }))
+  generatedFactory ??= withLaws(generateFactory({ id: claudeClient.id, isClient: claudeClient.processes.isClient }, FACTORY_BUS))
   return generatedFactory
 }
 

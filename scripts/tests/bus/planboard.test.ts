@@ -9,10 +9,10 @@ import { droppedLine, GATE_DUE, GATE_OPEN, goalOf, planLine } from '../../../src
 import { BOARD_BUS } from '../../../src/program.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
 import { exportedPlan, printBoard, printPlan, runBoardCli } from '../../cli/board-root.js'
+import { runBusIntake } from '../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_PLANNED, PLAN_OPENED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { runBusIntake } from '../../intake/intake.js'
 import { busProjections } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
 

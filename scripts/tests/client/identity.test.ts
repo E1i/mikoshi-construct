@@ -16,7 +16,7 @@ const SESSION_READERS = [
   'window/window-heartbeat.ts',
   'window/window-requests.ts',
   'cli/task-start.ts',
-  'intake/intake.ts',
+  'cli/intake-root.ts',
 ]
 const IDENTITY_FILES = [...SESSION_READERS, 'window/watch.ts']
 const ENV_READ_OF_THE_NAME = /env\[SESSION_VARIABLE\]/

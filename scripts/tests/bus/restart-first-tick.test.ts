@@ -20,7 +20,7 @@ import { runRestartWorker } from '../../nodes/restart/restart-worker.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { launchName, RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busProjections, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, NETWATCH_BUS, reviewLaunch } from '../../supervisor/composition.js'
 import { BusTick, tickOrLocked } from '../../supervisor/run.js'
 import { recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
@@ -128,7 +128,7 @@ class NetWatchWithNothingNew extends NetWatch {
 }
 
 function busTickOn(db: Bus, clock: Clock): BusTick {
-  return new BusTick(db, busProjections(), new NetWatchWithNothingNew(db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now)
+  return new BusTick(db, busProjections(), new NetWatchWithNothingNew(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now)
 }
 
 function threadWorkMs(since?: NodeJS.CpuUsage): number {

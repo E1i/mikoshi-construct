@@ -82,6 +82,7 @@ export interface AnswerBus extends AnswerSourceBus, AnswerTaskBus, Pick<ShardRea
   supersededAnswerWithinItsLease: (db: DatabaseSync, cardId: number, ts: string) => boolean
   unmergedDependenciesOf: (db: DatabaseSync, mergedCards: readonly number[], cardId: number) => number[]
   treeCarrierQueue: string
+  cardTree: (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
   downgradeWaitOpen: DowngradeWaitOpen
   reviewRounds: number
   failuresToStop: number

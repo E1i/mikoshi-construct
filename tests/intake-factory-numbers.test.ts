@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { busIntakePorts } from '../scripts/cli/intake-root.js'
 import { appendCardEvent } from '../scripts/core/card-bodies.js'
 import { SESSION_HEARTBEAT } from '../scripts/core/events.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import { busHeldCards } from '../scripts/intake/bus-intake.js'
 import { cardContract } from '../scripts/intake/card-contract.js'
-import { busIntakePorts } from '../scripts/intake/intake.js'
 import { RoundLimitRecutter } from '../scripts/nodes/review/pr-close.js'
 import { busContract, busProjections, cardReadsOfTheBus, planOfCard, REVIEW_BUS, windowRequestBus } from '../scripts/supervisor/composition.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
@@ -30,7 +30,7 @@ const GOAL_FILE = 'src/commands/board/goal.ts'
 const roots: string[] = []
 
 function heldCards(db: DatabaseSync): ReturnType<typeof busHeldCards> {
-  return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => windowRequestBus().cardIdsInEvents(db) })
+  return busHeldCards(db, { cards: cardReadsOfTheBus(db), cardIdsInEvents: () => windowRequestBus().cardIdsInEvents(db), slicesOf: busContract().slicesOf })
 }
 const buses: DatabaseSync[] = []
 

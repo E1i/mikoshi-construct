@@ -297,7 +297,7 @@ describe('the tail card', () => {
     const HELD = LATEST_ON_GITHUB + 1
     appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', { type: CARD_ADMITTED, cardId: HELD, ts: bench.clock.now().toISOString(), dedupeKey: `${CARD_ADMITTED}:held`, payload: { depends: [] } })
     bench.tick()
-    expect(cardStatesOfTheBus(bench.db)).toEqual(busHeldCards(bench.db, { cards: cardReadsOfTheBus(bench.db), cardIdsInEvents: () => cardIdsInEvents(bench.db) }))
+    expect(cardStatesOfTheBus(bench.db)).toEqual(busHeldCards(bench.db, { cards: cardReadsOfTheBus(bench.db), cardIdsInEvents: () => cardIdsInEvents(bench.db), slicesOf: BUS_CONTRACT.slicesOf }))
     expect(cardStatesOfTheBus(bench.db).has(String(HELD))).toBe(true)
     expect(busTail(bench).file(tail)).toBe(HELD + 1)
   })

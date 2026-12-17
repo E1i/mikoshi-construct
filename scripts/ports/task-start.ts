@@ -4,9 +4,8 @@ import type { ParkedTask } from '../../src/card/parking.js'
 import type { CheapForecast } from '../../src/commands/cost/index.js'
 import type { Signal } from '../../src/ui/signal.js'
 import type { BusEventRow } from '../core/bus-contract.js'
-import type { BusEvent } from '../core/db.js'
-import type { BodyAdmission } from '../core/queue.js'
-import type { TaskStartContract, TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
+import type { BodyAdmission, TaskStartContract, TaskStartDeps, TaskStartFlags } from '../ladder/brief-finish.js'
+import type { BusEvent } from './bus-shapes.js'
 import { existsSync } from 'node:fs'
 import { cardLine, cardTerms, parseCard } from '../../src/card/grammar.js'
 import { parseParkingFile } from '../../src/card/parking.js'
@@ -14,16 +13,12 @@ import { RISK_LEVELS, RISK_PREFIX } from '../../src/card/risk.js'
 import { bodySha, bodyShaWithoutTouches } from '../../src/commands/intake/confirm.js'
 import { readMilestones } from '../../src/manifest.js'
 import { PLAIN_STYLE, renderSignal } from '../../src/ui/signal.js'
-import { archivedInState } from '../core/archive.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { dependencyReadings, unsatisfiedDependencies } from '../core/card-automaton.js'
-import { appendEvent, inTransaction, openBus } from '../core/db.js'
 import { ENTRY_RESULT, ENTRY_SCHEMA } from '../core/entry-line.js'
 import { CARD_ADMITTED, CARD_STARTED, INTAKE_EVENT, INTAKE_MOVE_EVENT } from '../core/events.js'
-import { legacyHistory } from '../core/legacy-history.js'
 import { ADMIT_COMMAND, pnpmCommand } from '../core/owner-commands.js'
 import * as prs from '../core/pr-readings.js'
-import { cardBodyAdmissionOf, LEASED } from '../core/queue.js'
 import { slotsVariable } from '../supervisor/scheduler.js'
 import { STARTER_ACTOR, windowOpenPrs } from '../window/window-prs.js'
 import { SESSION_VARIABLE } from './client/claude/adapter.js'
@@ -74,7 +69,7 @@ function admissionSourcesOf(contract: TaskStartContract, db: DatabaseSync, cardI
 }
 
 function launchLeased(contract: TaskStartContract, db: DatabaseSync, cardId: number | null): boolean {
-  return cardId !== null && contract.tasksOfCard(db, cardId, { queue: 'launch' }).some(task => task.state === LEASED)
+  return cardId !== null && contract.tasksOfCard(db, cardId, { queue: 'launch' }).some(task => task.state === contract.leased)
 }
 
 const STARTER_SESSION_BY_HAND = 'by-hand'
@@ -82,9 +77,9 @@ const STARTER_SESSION_BY_HAND = 'by-hand'
 function unsatisfiedIn(contract: TaskStartContract, bus: string, depends: readonly number[]): number[] {
   if (!existsSync(bus))
     return [...depends]
-  const db = openBus(bus)
+  const db = contract.open(bus)
   try {
-    return unsatisfiedDependencies(contract, db, dependencyReadings(db, { pullRequests: prs.all, archivedInState, journal: legacyHistory }))(depends)
+    return unsatisfiedDependencies(contract, db, dependencyReadings(db, { pullRequests: prs.all, archivedInState: contract.archivedInState, journal: contract.legacyHistory }))(depends)
   }
   finally {
     db.close()
@@ -92,7 +87,7 @@ function unsatisfiedIn(contract: TaskStartContract, bus: string, depends: readon
 }
 
 function heldByWindow(contract: TaskStartContract, bus: string): number[] {
-  const db = openBus(bus)
+  const db = contract.open(bus)
   try {
     return windowOpenPrs(contract.latest, db).map(open => open.pr)
   }
@@ -144,7 +139,7 @@ function admittedCardLine(contract: TaskStartContract, db: DatabaseSync, id: num
 }
 
 function busAdmission(contract: TaskStartContract, bus: string, card: Card, withoutIntake: string): Admission | undefined {
-  const db = openBus(bus)
+  const db = contract.open(bus)
   try {
     const admitted = latestAdmissionOf(contract, db, card.id)
     if (admitted === null)
@@ -152,7 +147,7 @@ function busAdmission(contract: TaskStartContract, bus: string, card: Card, with
     const admittedLine = admittedCardLine(contract, db, card.id, admitted)
     if (admittedLine !== undefined && !sameCard(admittedLine, card))
       return { kind: 'refused', reason: `card #${card.id} was admitted in the bus ${bus} as a different card (${admittedLine}) by ${admitted.dedupe_key}: admit the current card through ${ADMIT_COMMAND}, or pass ${withoutIntake} "<reason>" to record an exception` }
-    const body = cardBodyAdmissionOf(db, card.id)
+    const body = contract.cardBodyAdmissionOf(db, card.id)
     return { kind: 'admitted', by: 'bus', event: admitted.dedupe_key, ts: admitted.ts, ...(body === null ? {} : { body }) }
   }
   finally {
@@ -178,12 +173,12 @@ function admissionRecord(admitted: Exclude<Admission, { kind: 'refused' }>): Rec
 type StartWrite = { kind: 'written' } | { kind: 'launch-owns-it' }
 
 function recordStart(contract: TaskStartContract, bus: string, event: BusEvent): StartWrite {
-  const db = openBus(bus)
+  const db = contract.open(bus)
   try {
-    return inTransaction(db, (): StartWrite => {
+    return contract.inTransaction(db, (): StartWrite => {
       if (launchLeased(contract, db, event.cardId))
         return { kind: 'launch-owns-it' }
-      appendEvent(db, event)
+      contract.appendEvent(db, event)
       return { kind: 'written' }
     })
   }

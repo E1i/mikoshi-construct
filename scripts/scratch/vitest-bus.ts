@@ -1,6 +1,5 @@
 import process from 'node:process'
-import { GH_ACCOUNT_VARIABLE } from '../core/bus-path.js'
-import { BUS_DB_VARIABLE } from '../core/db.js'
+import { BUS_DB_VARIABLE, GH_ACCOUNT_VARIABLE } from '../core/bus-path.js'
 import { busWithCardStarted } from '../tests/ghosts/card-started-bus.js'
 
 delete process.env[GH_ACCOUNT_VARIABLE]

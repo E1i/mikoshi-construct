@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
+import { busCardEvents } from '../../cli/intake-root.js'
 import { openBus } from '../../core/db.js'
 import { createsOwnerRefusals, declarationFileOf, MODULE_FILES, nearestModulesOf } from '../../core/declarations.js'
 import { CARD_ADMITTED } from '../../core/events.js'
-import { busCardEvents, createsOwnerRefusalOf } from '../../intake/bus-intake.js'
+import { createsOwnerRefusalOf } from '../../intake/bus-intake.js'
 import { CHANGESET_COMPANION } from '../../policy/touch-scope.js'
 
 const CARD = 1929

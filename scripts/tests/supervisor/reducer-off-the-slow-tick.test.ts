@@ -15,7 +15,7 @@ import { reducedThrough } from '../../core/reducer.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, NETWATCH_BUS } from '../../supervisor/composition.js'
 import { lockedLine, REDUCER_LOOP_BUS_PATH, REDUCER_LOOP_HOME, REDUCER_LOOP_PERIOD, REDUCER_PASS_DONE, REDUCER_PERIOD_MS, REDUCER_PREFIX, REDUCER_THREAD, ReducerLoop, ReducerPass, reducerThreadBeside, startReducerLoop } from '../../supervisor/reducer-loop.js'
 import { BusTick, TICK_STEPS, tickWhileReducing } from '../../supervisor/run.js'
 import { requestFromWindow } from '../../window/window-requests.js'
@@ -82,7 +82,7 @@ function slowTick(db: DatabaseSync, done: () => boolean): { tick: BusTick, heldM
       holdTheThread(HOLD_STEP_MS)
     }
   }
-  return { tick: new BusTick(db, null, new NetWatchThatTicks(db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, stalled), heldMs: () => heldMs }
+  return { tick: new BusTick(db, null, new NetWatchThatTicks(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, stalled), heldMs: () => heldMs }
 }
 
 function lagOf(db: DatabaseSync): number {

@@ -8,14 +8,14 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runShardCli } from '../../cli/shard-root.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_USED } from '../../core/events.js'
-import { firstLiveVerdict, NoLiveVerdict } from '../../core/pr-live-verdict.js'
+import { firstLiveVerdict } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { MergeNode, runMergeWorker } from '../../nodes/merge/merge-worker.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { activeWindowShards, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, recordDecision, REVIEW_BUS, RULE_READS, updateParts, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, MERGE_BUS, recordDecision, REVIEW_BUS, RULE_READS, updateParts, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, FAILURES_TO_STOP, keyOf, taskKey } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
@@ -139,11 +139,11 @@ describe('the merge worker', () => {
     const bench = liveBench()
     bench.gitHub.open({ number: 970, review: 'success' })
     bench.tick()
-    await expect(step(mergeNode(bench))).rejects.toThrow(NoLiveVerdict)
+    await expect(step(mergeNode(bench))).rejects.toThrow(MERGE_BUS.NodeRefused)
 
     recorded(bench, 'owner')
     recorded(bench, DRY_RUN_ACTOR)
-    expect(firstLiveVerdict(bench.db)).toBeNull()
+    expect(firstLiveVerdict(MERGE_BUS, bench.db)).toBeNull()
     const before = eventCount(bench.db)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(await runMergeWorker(['--on'], { busPath: bench.busPath, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, session: 'worker-1', pause: async () => {} })).toBe(1)

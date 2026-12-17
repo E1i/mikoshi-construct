@@ -19,7 +19,7 @@ import { BusWeightsRecompute, WEIGHTS_DRIFT_SOURCE, WEIGHTS_DRIFT_UNREAD } from 
 import { handFile, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
 import { RUNS_LOOKED_BACK, WeightsDriftWatch } from '../../nodes/merge/weights-drift.js'
-import { weightsDriftWatch } from '../../supervisor/composition.js'
+import { busContract, cardStatesOfTheBus, weightsDriftWatch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
@@ -134,7 +134,7 @@ function fixture(world: World): { bench: MergeBench, launchDir: string, watch: (
     latestRuns: () => ({ kind: 'read', value: world.runs.map(databaseId => ({ databaseId, headSha: HEAD })) }),
     shards: () => ({ kind: 'ran' }),
     measure: run => driftOfRun(downloadOf(world), gitHub, run),
-    ledger: new BusWeightsRecompute({ db: bench.db, gitHub, hand: (cardId, file, text) => handFile(launchDir, cardId, file, text), clock: bench.clock.now }),
+    ledger: new BusWeightsRecompute({ bus: busContract(), cardStates: cardStatesOfTheBus, db: bench.db, gitHub, hand: (cardId, file, text) => handFile(launchDir, cardId, file, text), clock: bench.clock.now }),
   })
   return { bench, launchDir, watch }
 }

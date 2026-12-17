@@ -7,18 +7,18 @@ const NODE = '../../core/node.ts'
 const HOME = '../../core/pr-live-verdict.ts'
 const PR_DECLARATION = '../../../declarations/modules/pr.json'
 const WORKERS = ['../../nodes/merge/merge-worker.ts', '../../nodes/update/update-worker.ts']
-const PAIR_EXPORTS = [/export class NoLiveVerdict\b/, /export function firstLiveVerdict\b/]
-const PAIR_IMPORT = `import { firstLiveVerdict, NoLiveVerdict } from '../../core/pr-live-verdict.js'`
+const PAIR_EXPORTS = [/export function noLiveVerdictLine\b/, /export function firstLiveVerdict\b/]
+const PAIR_IMPORT = `import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'`
 
 describe('the live-verdict pair lives in the pr module', () => {
-  it('firstLiveVerdict and NoLiveVerdict are exported by scripts/core/pr-live-verdict.ts and no longer by scripts/core/node.ts', () => {
+  it('firstLiveVerdict and noLiveVerdictLine are exported by scripts/core/pr-live-verdict.ts and no longer by scripts/core/node.ts', () => {
     const home = sourceOf(HOME)
     const node = sourceOf(NODE)
     for (const pairExport of PAIR_EXPORTS) {
       expect(home).toMatch(pairExport)
       expect(node).not.toMatch(pairExport)
     }
-    expect(node).not.toMatch(/\b(?:firstLiveVerdict|NoLiveVerdict)\b/)
+    expect(node).not.toMatch(/\b(?:firstLiveVerdict|noLiveVerdictLine)\b/)
   })
 
   it('the pr module declares the file', () => {

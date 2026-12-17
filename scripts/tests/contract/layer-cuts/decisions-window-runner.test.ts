@@ -3,13 +3,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { requestDecision, requestFromOwnerShell } from '../../../cli/decisions-add-root.js'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
 import { openBus } from '../../../core/db.js'
 import { ANSWER_SOURCE } from '../../../core/inbox.js'
 import { ANSWER_SESSION, runOwnerAnswer } from '../../../owner/answer.js'
-import { requestDecision, requestFromOwnerShell } from '../../../policy/decisions/add.js'
 
-const ADD = 'scripts/policy/decisions/add.ts'
+const ADD = 'scripts/cli/decisions-add-root.ts'
 const ANSWER = 'scripts/owner/answer.ts'
 const WINDOW_REQUESTS = 'scripts/window/window-requests.ts'
 const DOOR = 'scripts/window/window-door.ts'
@@ -56,11 +56,11 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true })
 })
 
-describe('add.ts and answer.ts take the window runner from their entry block', () => {
+describe('decisions-add-root.ts and answer.ts take the window runner from their entry block', () => {
   it('the door is imported only by the two entry files and is their only way into the window', () => {
     const { graph } = repositoryReport()
     const sourceImporters = graph.imports.filter(({ from, to }) => to === DOOR && !from.startsWith('scripts/tests/')).map(({ from }) => from).sort()
-    expect(sourceImporters).toEqual([ANSWER, ADD])
+    expect(sourceImporters).toEqual([ADD, ANSWER])
     expect(graph.imports.filter(({ from, to }) => (from === ADD || from === ANSWER) && to.startsWith('scripts/window/') && to !== DOOR)).toEqual([])
   })
 
