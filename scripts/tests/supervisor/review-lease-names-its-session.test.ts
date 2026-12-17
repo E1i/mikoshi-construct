@@ -1,18 +1,15 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { ReviewStart, TreeTools } from '../../nodes/review/reviewer.js'
 import type { SpawnSessionParams } from '../../ports/session.js'
 import type { SessionLife } from '../../supervisor/recorded-worker.js'
+import type { Lease, QueuedTask } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_FAILED } from '../../core/events.js'
-import { failTask, leaseQueued } from '../../core/lease.js'
-import { keyOf, queueTask } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { claudeReviewer, osDescendants, realReviewStart, recordReviewSessionBegan, REVIEW_CEILING_MS, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { UNREAD_GAUGES } from '../../ports/client/contract.js'
@@ -22,7 +19,10 @@ import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
 import { beatsOfLease } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { actionInCardTree, LIVENESS_NOT_READ, NO_PROGRESS_LINES, pulseIn, StalledSessions, transcriptMoved } from '../../supervisor/stalled-sessions.js'
+import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, failTask, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 const LEASED_AT = Date.parse('2026-11-30T08:00:00.000Z')

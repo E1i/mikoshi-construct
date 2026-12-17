@@ -3,20 +3,20 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
-import { ARCHIVED_CARDS } from '../../core/archive.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { archivePathOf } from '../../core/bus-path.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
-import { openBus } from '../../core/db.js'
-import { openDatabase } from '../../core/sqlite.js'
 import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { runTaskStart } from '../../ports/task-start.js'
-import { LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busContract, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { FakeArchiveStore } from '../bus/bus-fake.js'
 import { journalInBus } from '../ghosts/card-started-bus.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
 
+const BUS_CONTRACT = busContract()
+const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#101 task-card [implement/ghosts/M/cheap/owner] · depends #86 #87 · blocks —'
 const DONE_86 = { event: 'path', task: '86', path: 'cheap', pr: 530, verification: 'run' }
@@ -25,7 +25,7 @@ const MERGED_87 = { event: 'merge', task: '87', pr: 531, by: 'owner', commit: 'd
 const roots: string[] = []
 
 function holdInBus(bus: string, cardId: number, state: string): void {
-  const db = openBus(bus)
+  const db = BUS_CONTRACT.openExisting(bus)
   try {
     db.prepare('INSERT INTO cards (card_id, state, pr, event_id) VALUES (?, ?, NULL, 1)').run(cardId, state)
   }
@@ -35,20 +35,11 @@ function holdInBus(bus: string, cardId: number, state: string): void {
 }
 
 function archiveInBus(bus: string, cards: readonly [number, string][]): void {
-  const archive = openDatabase(archivePathOf(bus))
-  try {
-    archive.exec(`CREATE TABLE IF NOT EXISTS ${ARCHIVED_CARDS} (card_id INTEGER PRIMARY KEY, state TEXT NOT NULL, pr INTEGER, events INTEGER NOT NULL, archived_at TEXT NOT NULL)`)
-    const insert = archive.prepare(`INSERT INTO ${ARCHIVED_CARDS} (card_id, state, pr, events, archived_at) VALUES (?, ?, NULL, 1, ?)`)
-    for (const [cardId, state] of cards)
-      insert.run(cardId, state, NOW.toISOString())
-  }
-  finally {
-    archive.close()
-  }
+  ARCHIVE_STORE.index(archivePathOf(bus), cards.map(([card, state]) => ({ card, state, pr: null })), NOW.toISOString())
 }
 
 function launchJudges(bus: string, depends: readonly number[]): number[] {
-  const db = openBus(bus)
+  const db = BUS_CONTRACT.openExisting(bus)
   try {
     return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(LAUNCH_BUS, db))(depends)
   }

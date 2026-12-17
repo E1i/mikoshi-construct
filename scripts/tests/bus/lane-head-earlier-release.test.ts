@@ -1,18 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { busCardEvents } from '../../cli/intake-root.js'
-import { BusRead } from '../../core/bus-read/index.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, LANE_HELD, PLAN_OPENED } from '../../core/events.js'
-import { queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, laneHeadHolds, launchCandidates, launchLeaseOrder, startHold } from '../../nodes/launch/launch-candidates.js'
 import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-17T10:00:00.000Z'
 const LANES = 3
@@ -66,7 +66,7 @@ class Lanes {
   }
 
   held(): { card: number | null, lane: unknown, hold: unknown, reason: unknown }[] {
-    return new BusRead(this.db).slice(LANE_HELD, ['lane', 'hold', 'reason']).map(row => ({ card: row.card, ...row.fields })) as { card: number | null, lane: unknown, hold: unknown, reason: unknown }[]
+    return LAUNCH_BUS.slicesOf(this.db).slice(LANE_HELD, ['lane', 'hold', 'reason']).map(row => ({ card: row.card, ...row.fields })) as { card: number | null, lane: unknown, hold: unknown, reason: unknown }[]
   }
 
   private settle(): this {
