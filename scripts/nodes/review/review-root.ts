@@ -37,7 +37,7 @@ import { recordForeignDivergences } from './divergence-alarm.js'
 import { keepDryRun } from './dry-run-record.js'
 import { RoundLimitRecutter } from './pr-close.js'
 import { planned, recordLeftovers, ReviewExecutor } from './review-executor.js'
-import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, dryRunLines, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_ON, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
+import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, DRY_RUN_FLAG, dryRunLines, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_ON, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
 import { claudeReviewer, GIT_TREE_TOOLS, PREFIX, realReviewStart, REVIEW_BEAT_MS, ReviewFailed, ReviewTrees } from './reviewer.js'
 import { limitChoiceLine } from './tail-card.js'
 
@@ -234,7 +234,7 @@ export async function runReview(argv: string[], run: ReviewRun): Promise<number>
   if (mode.kind === 'dry-run') {
     const isolation = run.isolation()
     if (isolation.level === 'none') {
-      console.error(`${PREFIX}no runtime isolation: ${isolation.why}; nothing reviewed`)
+      console.error(`${PREFIX}${DRY_RUN_FLAG} ${mode.pr}: no runtime isolation: ${isolation.why}; nothing reviewed`)
       return 1
     }
     for (const line of await dryRun(run.gitHub, run.reviewer, run.plan, mode.pr, busCardBody(run.busPath), run.keepDryRun))

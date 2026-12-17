@@ -1986,6 +1986,7 @@
       ],
       "exits": [],
       "flags": [
+        "dry-run",
         "on"
       ],
       "json": false,
