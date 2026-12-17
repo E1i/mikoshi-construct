@@ -8,20 +8,23 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { GATE_RUN_SPOOL } from '../../ci/gate-runs.js'
 import { LAYERS_WHY, NARROW_WHY } from '../../ci/layers.js'
 import { CENTRAL_REACH, centralFiles, gateRecorder, gateSelection, SESSION_SLOW_TESTS, sessionRecord, testStep } from '../../ci/prepush.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, GATE_RUN, REVIEW_RECORDED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
 import { collectReport, TREE_GATE_RUN_SPOOL } from '../../nodes/launch/report-collect.js'
-import { cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busContract, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseNext, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const HEAD = 'b'.repeat(40)

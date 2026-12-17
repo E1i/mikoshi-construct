@@ -6,23 +6,28 @@ import type { MergeBench } from './merge-bench.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { cardBodyText } from '../../core/card-bodies.js'
-import { BUS_DB_VARIABLE } from '../../core/db.js'
 import { CARD_CONTINUED, CARD_STOPPED, CARD_WAITING } from '../../core/events.js'
-import { cardBodyShaOfCard, keyOf, QUEUED, queueTask } from '../../core/queue.js'
+import { QUEUED, Rejection } from '../../core/stored-event.js'
 import { busIntakePorts } from '../../intake/intake.js'
 import { LaunchNode, realStarterPorts } from '../../nodes/launch/launch-root.js'
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { nodeSupply, REVIEW_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+
+const { queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const { cardBodyShaOfCard } = REVIEW_BUS
 
 const CARD = 1786
 const PR = 1501

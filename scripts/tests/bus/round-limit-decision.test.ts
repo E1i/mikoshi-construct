@@ -1,13 +1,13 @@
 import type { AuthorityRule } from '../../policy/policy.js'
 import type { RecutCard, RecutPlan, RoundReview } from '../../policy/round-limit-decision.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, MERGE_DONE, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
-import { REVIEW_ROUNDS } from '../../core/identifiers.js'
+import { Rejection } from '../../core/stored-event.js'
 import { importJournal } from '../../intake/import.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_ROUNDS_SPENT, ReviewWorker } from '../../nodes/review/review-worker.js'
@@ -16,8 +16,12 @@ import { pastRoundLimit, underOwnerDecision } from '../../policy/policy.js'
 import { changesRoundsOf, cleanUpdatesOf, closedByRounds, complexitySlicesOf, dryRunHoldsAt, observedHeadsOnTheBus, placeOf, recutCardCount, recutOf, recutPlanOf, roundLimitDecisionOf, roundsOf } from '../../policy/round-limit-decision.js'
 import { recordDecision, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench, spendReviewRounds } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { reviewRounds: REVIEW_ROUNDS } = RULE_READS
 
 const PR = 970
 const HEAD = sha('a')

@@ -8,10 +8,11 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CONTINUED, CARD_STOPPED } from '../../core/events.js'
 import { eddiesJournalPath, reportPath } from '../../core/places.js'
+import { Rejection } from '../../core/stored-event.js'
 import { BUILT_HANDOFF_HEADING, builtHandoff, continuationRefusal, MAX_RESTARTS, QUESTION_LINE, sessionWrittenPart, stoppedOnSpend } from '../../nodes/launch/continuation.js'
 import { handoffBuilder, HEADER_FILE, LaunchNode, realStarterPorts } from '../../nodes/launch/launch-root.js'
 import { pathTokens } from '../../nodes/launch/launch-starter.js'
@@ -22,7 +23,10 @@ import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { HANDOFF_LIMIT } from '../../window/handoff-check.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
 const roots: string[] = []

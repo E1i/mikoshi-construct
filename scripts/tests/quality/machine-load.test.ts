@@ -7,20 +7,25 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_CONTINUED, CARD_SESSION_ENDED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_OPENED, PR_OPENED } from '../../core/events.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_POLL_MS, MachineSessions, setMachineLimit } from '../../core/machine-sessions.js'
-import { MACHINE_OVERLOADED, MACHINE_OVERLOADED_MARK, timeoutUnderLoadOutside } from '../../core/observations.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { joinSession, LOCK_DIR_VARIABLE, LOG_FILE, OVERLOAD_WAIT_MS, sessionWorkers, withQualityLock } from '../../quality/lock.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
+const { MACHINE_OVERLOADED, machineOverloadedLine, timeoutUnderLoadOutside } = LAUNCH_BUS
+
 const CARD = 1768
+const [MACHINE_OVERLOADED_MARK] = machineOverloadedLine(CARD, '').split(`: card #${CARD}`) as [string]
 const TOUCHES = ['scripts/nodes/launch/**']
 const OUTSIDE_TIMEOUT = 'prepush timed out under machine load in scripts/tests/supervisor/stalled-sessions.test.ts, outside the touches; the witnesses are green'
 const INSIDE_TIMEOUT = 'prepush timed out under machine load in scripts/nodes/launch/launch-worker.ts; the witnesses are green'

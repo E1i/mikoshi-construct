@@ -765,6 +765,7 @@ const BACKFILLED: typeof BACKFILL_SOURCE = 'backfill'
 export const LEASE_MS = 30 * 60_000
 export const RENEW_MS = 10 * 60_000
 export const HANDOVER_DEADLINE_MS = LEASE_MS
+export const DERIVE_EVERY_TICKS = 5
 export const RETIRED_UNSTARTED = 'retired_unstarted'
 export const RETIRED_FIELD = 'retired'
 export const FAILURES_TO_STOP = 3
@@ -874,6 +875,10 @@ function segmentsOfKey(queue: Queue, key: string): Partial<QueuedTask> {
   const found = KEY_TAILS[queue]?.exec(key)?.groups ?? {}
   const numberOf = (text: string | undefined): number | undefined => text === undefined ? undefined : Number(text)
   return { cardBody: found.cardBody, base: found.base, prBody: found.prBody, action: found.action, decision: found.stop === undefined ? numberOf(found.decision) : undefined, stop: numberOf(found.stop) }
+}
+
+export function actionOfKey(queue: Queue, key: string): string | undefined {
+  return segmentsOfKey(queue, key).action
 }
 
 function generationOf(row: Pick<TaskRow, 'task_key' | 'queue' | 'card_id' | 'pr' | 'head'>): { generation?: string } {

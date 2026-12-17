@@ -8,23 +8,19 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
+import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
 import { factoryMode } from '../../core/card-bodies.js'
 import { cardHoldOn } from '../../core/card-hold.js'
-import { appendEvent, closeOwnerWait, openBus, openOwnerWait, readOnlyBusPortAt } from '../../core/db.js'
-import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
-import { REVIEW_ROUNDS, taskKey } from '../../core/identifiers.js'
+import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
-import { failTask, leaseNext } from '../../core/lease.js'
-import { WINDOW_ACTOR } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, queueTask, withdrawTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor, technical } from '../../nodes/launch/launch-executor.js'
 import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
@@ -37,8 +33,7 @@ import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { busContract, busPortAt, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision, REVIEW_BUS, ROLE_BUS, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
@@ -48,9 +43,13 @@ import { HOLDS_READ_ONLY, holdsReadBy, productionDeps, STALL_MS } from '../../wi
 import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore, FAILURES_TO_STOP, taskKey } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
+
+const { appendEvent, failTask, leaseNext, openBus, queueTask, reduce, withdrawTask } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
 
 const PR = 970
 const CARD = PR + 100
@@ -1094,13 +1093,50 @@ describe('a hold withdraws every queued task of the card', () => {
   })
 })
 
+const COMPOSITION_ROOT = path.join(import.meta.dirname, '..', '..', 'supervisor', 'composition.ts')
+const ADDED_TO_THE_CONTRACT_BY_THE_ROOT = 'openDecisionWaitsOfCard'
+
+function namesImportedFrom(source: string, module: string): string[] {
+  const line = source.split('\n').find(each => each.startsWith('import {') && each.endsWith(`} from '${module}'`))
+  return line === undefined ? [] : line.slice(line.indexOf('{') + 1, line.lastIndexOf('}')).split(',').map(name => name.trim())
+}
+
 describe('the window takes the bus contract from the composition root', () => {
   it('the composition root hands out the bus contract, binds the hold port to the card bus and the card port to the card reads', () => {
-    expect(windowRequestBus()).toMatchObject({ ...BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus })
+    const ofTheBus = Object.fromEntries(Object.entries(BUS_CONTRACT).filter(([name]) => name !== ADDED_TO_THE_CONTRACT_BY_THE_ROOT))
+    expect(Object.keys(BUS_CONTRACT)).toContain(ADDED_TO_THE_CONTRACT_BY_THE_ROOT)
+    expect(windowRequestBus()).toMatchObject({ ...ofTheBus, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus })
   })
 
   it('the request port carries the limits and the writes of the bus itself, never a copy of them', () => {
-    expect(windowRequestBus()).toMatchObject({ reviewRounds: REVIEW_ROUNDS, failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_ACTOR, queueTask, ownerWaits: { openOwnerWait, closeOwnerWait } })
+    const port = windowRequestBus()
+    expect(port).toMatchObject({ reviewRounds: RULE_READS.reviewRounds, failuresToStop: FAILURES_TO_STOP, windowActor: ROLE_BUS.windowActor, ownerWaits: { openOwnerWait: LAUNCH_BUS.ownerWait } })
+    const root = readFileSync(COMPOSITION_ROOT, 'utf8')
+    expect(namesImportedFrom(root, '../core/queue.js')).toContain(port.queueTask.name)
+    expect(namesImportedFrom(root, '../core/db.js')).toContain(port.ownerWaits.closeOwnerWait.name)
+    expect([port.queueTask.name, port.ownerWaits.closeOwnerWait.name]).toEqual(['queueTask', 'closeOwnerWait'])
+  })
+
+  it('a task the request port queues is the task the bus queues, and a wait it closes is closed once', () => {
+    const port = windowRequestBus()
+    const ts = '2026-12-17T00:00:00.000Z'
+    const task = { queue: 'answer' as const, cardId: CARD, pr: PR, head: HEAD }
+    const written = (queue: (db: DatabaseSync) => boolean): unknown[] => {
+      const db = openBus(':memory:')
+      const answers = [queue(db), queue(db)]
+      const rows = [db.prepare('SELECT * FROM tasks').all(), db.prepare('SELECT type, actor, card_id, pr, head, dedupe_key, payload FROM events').all()]
+      db.close()
+      return [answers, ...rows]
+    }
+    const byTheBus = written(db => queueTask(db, ts, task))
+    expect(byTheBus[0]).toEqual([true, false])
+    expect(written(db => port.queueTask(db, ts, task))).toEqual(byTheBus)
+
+    const db = openBus(':memory:')
+    const wait = LAUNCH_BUS.ownerWait(db, ts, 'owner', { need: 'decision', text: 'which list holds?', card: CARD })
+    expect([7, 8].map(request => port.ownerWaits.closeOwnerWait(db, ts, 'owner', wait, 'the shift list', request))).toEqual([true, false])
+    expect(eventsOf(db, OWNER_WAIT_CLOSED)).toEqual([{ id: wait, answer: 'the shift list', request: 7 }])
+    db.close()
   })
 
   it('a request context composed without the bus port refuses a card read and a task read alike', () => {
@@ -1151,10 +1187,10 @@ describe('the window takes the bus contract from the composition root', () => {
   it('the bus port the handoff check binds at its entry opens the bus read-only and reads nothing from a missing bus', () => {
     const made = room()
     const busPath = path.join(made.root, 'bus.db')
-    expect(readOnlyBusPortAt(busPath)('absent', () => 'read')).toBe('absent')
+    expect(busPortAt(busPath)('absent', () => 'read')).toBe('absent')
     expect(existsSync(busPath)).toBe(false)
     openBus(busPath).close()
-    const port = readOnlyBusPortAt(busPath)
+    const port = busPortAt(busPath)
     expect(port(0, db => (db.prepare('SELECT COUNT(*) AS n FROM events').get() as { n: number }).n)).toBe(0)
     expect(() => port(null, db => db.exec(`INSERT INTO events (ts, type, dedupe_key, payload) VALUES ('t', 'x', 'k', '{}')`))).toThrow(/readonly/)
   })

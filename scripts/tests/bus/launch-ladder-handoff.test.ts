@@ -8,11 +8,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { constructHome, repoHome, repoIdOf } from '../../core/bus-path.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, LADDER_APPROVAL } from '../../core/events.js'
 import { HANDOFF_DIR, HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
+import { Rejection } from '../../core/stored-event.js'
 import { journalPath } from '../../intake/import.js'
 import { handoffJournalPath } from '../../ladder/hash.js'
 import { LaunchNode, realStarterPorts, repoHandoffEnv, repoLadderSteps } from '../../nodes/launch/launch-root.js'
@@ -21,7 +22,10 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD_ID = 1399
 const LADDER_TOOLS = ['scripts/ladder/approve.ts', 'scripts/ladder/verdict.ts', 'scripts/ladder/hash.ts', 'scripts/ladder/cleanup.ts', 'scripts/ladder/expect-sample.ts', 'scripts/intake/import.ts']

@@ -6,27 +6,30 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DEFAULT_WORKTREE_HOME } from '../../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../../core/bus-path.js'
 import { RUNNING_CARD } from '../../../core/card-automaton.js'
-import { appendEvent } from '../../../core/db.js'
 import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STARTED } from '../../../core/events.js'
-import { leaseNext } from '../../../core/lease.js'
-import { TREE_LEFT } from '../../../core/node.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
-import { reduce } from '../../../core/reducer.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { ARTIFACT_LIFETIMES, ENDED_TREE_PATCH_DAYS, HOME_OVER_BUDGET, recordFreedArtifacts, rootOf, rootSizes, rowOfRoot, sweepArtifacts } from '../../../nodes/close/artifact-lifetimes.js'
 import { CloseNode, closeNodeOf } from '../../../nodes/close/close-worker.js'
 import { cardTreeSweep, DIRTY, EndedCardTrees, gitWorktrees, recordEndedTrees, TREE_PATCH, UNSAVED } from '../../../nodes/close/ended-card-trees.js'
 import { dryRunReviewsDir, keepDryRun } from '../../../nodes/review/dry-run-record.js'
 import { reviewsDir } from '../../../nodes/review/review-worker.js'
 import { gitWitnessTrees } from '../../../nodes/witness/witness-executor.js'
-import { busWorktreeHome, cardTreeRoots, DEFAULT_WORKTREE_HOME } from '../../../ports/worktree-home.js'
 import { smokeRootsOf } from '../../../release/consumer-smoke.js'
-import { busProjections } from '../../../supervisor/composition.js'
+import { busProjections, gateRunSpoolPlaces, REVIEW_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { busOnFakeStore } from '../../bus/bus-fake.js'
 import { detectClose } from '../../bus/close-detection.js'
 import { cardVerified, eventsOf, mergeBench } from '../../bus/merge-bench.js'
+
+const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { TREE_LEFT } = REVIEW_BUS
+const { busWorktreeHome } = WINDOW_SESSION_BUS
 
 const CARD = 2144
 const PROBE_CARD = 2150
@@ -153,7 +156,7 @@ describe('the artifact lifetime table', () => {
       { root: busWorktreeHome(busPath), at: real },
       { root: smokeRootsOf(busPath), at: real },
       { root: DEFAULT_WORKTREE_HOME, at: real },
-      ...cardTreeRoots({}, busPath, repo).homes.filter(each => each.startsWith(real.home + path.sep)).map(each => ({ root: each, at: real })),
+      ...gateRunSpoolPlaces({}, busPath, repo).homes.filter(each => each.startsWith(real.home + path.sep)).map(each => ({ root: each, at: real })),
       { root: reviewsDir(real.busDir, { kind: 'on' }), at: real },
       { root: reviewsDir(real.busDir, { kind: 'dry-run', pr: 1 }), at: real },
       { root: dryRunReviewsDir(real.busDir), at: real },
