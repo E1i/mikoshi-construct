@@ -20,7 +20,7 @@ describe('hygiene of the package and the bus processes', () => {
   it('the supervisor names a bus process from another package and leaves its own and foreign programs out', () => {
     const lines = foreignBusLines([
       { pid: 11, args: `node ${PROBE}/dist/scripts/supervisor/run.js` },
-      { pid: 12, args: `node ${PROBE}/dist/scripts/nodes/witness/witness-worker.js --on` },
+      { pid: 12, args: `node ${PROBE}/dist/scripts/nodes/witness/witness-root.js --on` },
       { pid: 13, args: `node ${OWN}/dist/scripts/supervisor/run.js` },
       { pid: 14, args: 'node --import tsx scripts/supervisor/run.ts' },
       { pid: 15, args: 'node /elsewhere/dist/scripts/other/run.js' },

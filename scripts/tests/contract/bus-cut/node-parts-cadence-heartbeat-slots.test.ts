@@ -8,7 +8,7 @@ const NODE = 'scripts/core/node.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const FILLERS = ['scripts/ports/netwatch.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/supervisor/scheduler.ts']
 const WORKER_ENTRIES = [
-  ...['answer', 'close', 'merge', 'review', 'update', 'witness'].map(name => `scripts/nodes/${name}/${name}-worker.ts`),
+  ...['answer', 'close', 'merge', 'review', 'update', 'witness'].map(name => `scripts/nodes/${name}/${name}-root.ts`),
   'scripts/nodes/launch/launch-root.ts',
 ]
 

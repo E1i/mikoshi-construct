@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import * as tail from '../../../nodes/review/tail-card.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
-const REVIEW_WORKER = 'scripts/nodes/review/review-worker.ts'
+const REVIEW_ROOT = 'scripts/nodes/review/review-root.ts'
 const RECUTTER = 'RoundLimitRecutter'
 const TAIL_CARD = './tail-card.js'
 
@@ -15,7 +15,7 @@ interface RecutterWiring {
 }
 
 function productionSource(): ts.SourceFile {
-  return ts.createSourceFile(REVIEW_WORKER, readFileSync(path.join(ROOT, REVIEW_WORKER), 'utf8'), ts.ScriptTarget.Latest, true)
+  return ts.createSourceFile(REVIEW_ROOT, readFileSync(path.join(ROOT, REVIEW_ROOT), 'utf8'), ts.ScriptTarget.Latest, true)
 }
 
 function recutterConstructions(source: ts.SourceFile): ts.NewExpression[] {

@@ -1,6 +1,6 @@
 import type { DetectionScope } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { MergeNode } from '../../nodes/merge/merge-worker.js'
+import { MergeNode } from '../../nodes/merge/merge-root.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { latestStoredEvent } from './bus-fake.js'
 

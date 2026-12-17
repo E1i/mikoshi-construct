@@ -99,7 +99,7 @@ function bench(holderStart: { pid: number, started: string } | null = { pid: OLD
   const date = (): Date => new Date(MERGED_AT + clock.now)
   const ts = (): string => date().toISOString()
   const { answer, close } = workerLaunches(reviewLaunch(() => []))
-  let alive: RunningProcess[] = [{ pid: OLD_WRAPPER_PID, args: `node pnpm.cjs --silent ${launchName(answer)}` }, { pid: OLD_PID, args: `node --import tsx scripts/nodes/answer/answer-worker.ts --on` }]
+  let alive: RunningProcess[] = [{ pid: OLD_WRAPPER_PID, args: `node pnpm.cjs --silent ${launchName(answer)}` }, { pid: OLD_PID, args: `node --import tsx scripts/nodes/answer/answer-root.ts --on` }]
   const started: string[] = []
   const stopped: number[] = []
   let head = OLD_MAIN

@@ -1,0 +1,188 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type { BusEventDraft as BusEvent } from '../../core/bus-contract.js'
+import type { AnswerLeaseOrder, AnswerNodeParts, AnswerRun, AnswerScope, AnswerStep, NotMineDenial, StaleHeadDenial } from './answer-worker.js'
+import type { CardText } from './answerer.js'
+import { randomUUID } from 'node:crypto'
+import { readFileSync, realpathSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { cardToolsOf } from '../../../src/card/parking.js'
+import { busCheckCatalog } from '../../ci/card-runs.js'
+import { greenGateOfCard } from '../../ci/prepush.js'
+import { defaultBusDir, defaultBusPath } from '../../core/bus-path.js'
+import { NOT_MINE, notMine } from '../../core/card-automaton.js'
+import { bodyNotFoldedYet } from '../../core/card-bodies.js'
+import { messageOf } from '../../core/errors.js'
+import { POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
+import { headOf } from '../../core/pr-readings.js'
+import { cardContract } from '../../intake/card-contract.js'
+import { OWNER_MERGES } from '../../policy/policy.js'
+import { loadedCodeSha } from '../../ports/git.js'
+import { realIsolationReader } from '../../ports/isolation.js'
+import { clientCwdsOf } from '../../ports/process-table.js'
+import { promptsDirOf } from '../../ports/prompt-store.js'
+import { liveSessionIn } from '../../ports/session-liveness.js'
+import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
+import { launchDirOf, treePrOfThisBuild } from '../../ports/tree-publish.js'
+import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply, windowDecisionOfTheBus } from '../../supervisor/composition.js'
+import { stampLogOutput } from '../../supervisor/stamp.js'
+import { answerCandidates } from './answer-candidates.js'
+import { AnswerExecutor } from './answer-executor.js'
+import { answerSourceOf, EITHER_JOURNAL } from './answer-source.js'
+import { AMEND_NOT_FOLDED, ANSWER_ON, answerLeaseOrderAmong, answerScopeOf, answerStepLine, inAnswerScope, STALE_ANSWER_HEAD, treePublishing, VERDICT_NOT_RECORDED } from './answer-worker.js'
+import { claudeAnswerer, PREFIX, realAnswererTools } from './answerer.js'
+
+const ANSWERS_DIR = path.join(defaultBusDir(), 'answers')
+
+type DetectionMode = ConstructorParameters<typeof ANSWER_BUS.Node>[1]['mode']
+type Lease = Parameters<ReturnType<typeof nodeSupply>['refuses']>[1]
+type QueuedTask = Parameters<typeof ANSWER_BUS.keyOf>[0]
+
+export const ANSWER_NODE = { kind: 'answer', on: ANSWER_ON, understands: ANSWER_BUS.understoodNow } as const
+
+export function answerLeaseOrder(db: DatabaseSync, cardText: CardText): AnswerLeaseOrder {
+  return answerLeaseOrderAmong(ANSWER_BUS.queuedAnswerCards(db), cardText)
+}
+
+function pullRequestHeadPastTheAnswer(db: DatabaseSync, taskKey: string): string | null {
+  const task = ANSWER_BUS.taskOf(db, taskKey)
+  if (task === null || task.queue !== 'answer' || task.head === null || task.pr === null)
+    return null
+  const head = headOf(db, task.pr)
+  return head !== null && head !== task.head ? head : null
+}
+
+const CHANGES_VERDICT = 'changes'
+
+function changesRecordedOnHead(db: DatabaseSync, cardId: number, head: string | null): boolean {
+  return head !== null && ANSWER_BUS.events(db, { types: [REVIEW_RECORDED], card: cardId, head, legacy: EITHER_JOURNAL }).some(review => review.data?.verdict === CHANGES_VERDICT)
+}
+
+const { Node } = ANSWER_BUS
+
+export class AnswerNode extends Node<AnswerStep> {
+  private readonly executor: AnswerExecutor
+
+  constructor(private readonly answerParts: AnswerNodeParts) {
+    super('answer', { db: answerParts.db, clock: answerParts.clock, session: answerParts.session, mode: answerParts.mode, env: answerParts.env, silentMs: answerParts.silentMs, supply: nodeSupply() })
+    this.executor = new AnswerExecutor({ ...answerParts, cards: { bus: ANSWER_BUS, ...this.suppliedCards, busOf: cardBusOfTheBus } })
+    this.declare(ANSWER_NODE, answerScopeOf)
+  }
+
+  protected candidates(scope: AnswerScope = {}): QueuedTask[] {
+    return answerCandidates(this.db, this.ts(), answerParts()).filter(task => inAnswerScope(task, scope))
+  }
+
+  protected override derivedCandidates(ts: string): QueuedTask[] {
+    return answerCandidates(this.db, ts, answerParts())
+  }
+
+  protected override leaseOrder(): AnswerLeaseOrder {
+    return answerLeaseOrder(this.db, this.answerParts.cardText)
+  }
+
+  private withdrawnIfNotMine(lease: Lease): AnswerStep | null {
+    try {
+      ANSWER_BUS.assertHeld(this.db, lease)
+      const detail = notMine(cardContract(this.db, ANSWER_BUS.cardsOf(this.db), lease.cardId), 'answer')
+      if (detail === null)
+        return null
+      const denial: NotMineDenial = { kind: 'technical', reason: NOT_MINE, detail }
+      const ts = this.ts()
+      const event: BusEvent = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'answer', ...denial }, legacy: false }
+      const next = ANSWER_BUS.failTask(this.db, this.supply.cards, ts, lease, { reason: NOT_MINE, withdraw: true }, this.answerParts.silentMs, [event])
+      return { kind: 'denied', taskKey: lease.taskKey, denial, next }
+    }
+    catch (error) {
+      if (ANSWER_BUS.isStaleLease(error))
+        return { kind: 'fenced', taskKey: lease.taskKey }
+      throw error
+    }
+  }
+
+  private supersededOnAStaleHead(lease: Lease): AnswerStep | null {
+    const head = pullRequestHeadPastTheAnswer(this.db, lease.taskKey)
+    if (head === null)
+      return null
+    const denial: StaleHeadDenial = { kind: 'technical', reason: STALE_ANSWER_HEAD, detail: `pull request #${lease.pr} moved from ${lease.head} to ${head} before this answer ran; no session runs on the old head and no review round is spent` }
+    const ts = this.ts()
+    const event: BusEvent = { ts, type: POLICY_DENIED, actor: 'policy', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${POLICY_DENIED}:${lease.taskKey}:${lease.leaseGen}`, payload: { command: 'answer', ...denial }, legacy: false }
+    return { kind: 'denied', taskKey: lease.taskKey, denial, next: ANSWER_BUS.supersedeLease(this.db, this.supply.cards, ts, lease, [event]) }
+  }
+
+  private verdictNotRecordedYet(lease: Lease): boolean {
+    return answerSourceOf(ANSWER_BUS, this.db, lease)?.kind === 'changes' && !changesRecordedOnHead(this.db, lease.cardId, lease.head)
+  }
+
+  private untilTheNextTick(): string {
+    return new Date(this.answerParts.clock().getTime() + this.supply.cadence.tickMs).toISOString()
+  }
+
+  private waitingForTheVerdict(lease: Lease): AnswerStep | null {
+    return this.verdictNotRecordedYet(lease) ? this.waitOn(lease, VERDICT_NOT_RECORDED, this.untilTheNextTick()) : null
+  }
+
+  private waitingForTheAmend(lease: Lease): AnswerStep | null {
+    return bodyNotFoldedYet(ANSWER_BUS, this.db, lease.cardId) ? this.waitOn(lease, AMEND_NOT_FOLDED, this.untilTheNextTick()) : null
+  }
+
+  protected async handle(lease: Lease): Promise<AnswerStep> {
+    try {
+      return this.withdrawnIfNotMine(lease) ?? this.supersededOnAStaleHead(lease) ?? this.waitingForTheAmend(lease) ?? this.waitingForTheVerdict(lease) ?? await this.executor.answer(lease)
+    }
+    catch (error) {
+      const detail = messageOf(error)
+      console.error(`${PREFIX}${this.actor}: the round on ${lease.taskKey} threw, its lease lapses and is expired as a failure; the other slots go on: ${detail}`)
+      return { kind: 'faulted', taskKey: lease.taskKey, detail }
+    }
+  }
+
+  protected override stepLine(step: AnswerStep): string | null {
+    if (step.kind === 'faulted')
+      return null
+    return answerStepLine(step) ?? super.stepLine(step)
+  }
+}
+
+export function answerNodeOf(run: AnswerRun, bus: DatabaseSync, mode: DetectionMode): AnswerNode {
+  const db = composeBus(bus)
+  return new AnswerNode({ ...nodeLiveness(), db, answerer: run.answerer, ownerMerges: run.ownerMerges, cardText: run.cardText, clock: () => new Date(), session: run.session, mode, env: process.env, isolation: run.isolation, prompts: promptsDirOf(run.busPath), publishing: run.publishing, pushPolicy: run.pushPolicy, liveSession: run.liveSession, allowances: cardAllowances(db), windowDecision: windowDecisionOfTheBus })
+}
+
+export async function runAnswerWorker(argv: string[], run: AnswerRun): Promise<number> {
+  return ANSWER_BUS.runNode(argv, 'answer', run.busPath, (db, mode) => answerNodeOf(run, db, mode), { pause: run.pause, codeSha: loadedCodeSha, supply: nodeSupply() })
+}
+
+async function main(): Promise<number> {
+  const cwd = process.cwd()
+  const busPath = defaultBusPath()
+  const client = clientAdapterOfTheBus()
+  const cardText = cardBodiesAt(busPath)
+  const tools = realAnswererTools(ANSWER_BUS, client, busPath, cardText)
+  const cwds = clientCwdsOf(client.processes)
+  return runAnswerWorker(process.argv.slice(2), {
+    busPath,
+    answerer: claudeAnswerer(ANSWERS_DIR, {
+      ...tools,
+      cardTools: (cardId, cardBody) => cardToolsOf(`${cardId}.md`, cardBody),
+      greenGate: (card, cardId) => greenGateOfCard(card.worktree, cardId, ANSWER_BUS, busPath),
+      catalog: () => busCheckCatalog(ANSWER_BUS, busPath),
+    }),
+    pushPolicy: tools.pushPolicy,
+    liveSession: card => liveSessionIn(card, cwds),
+    ownerMerges: () => readFileSync(path.join(cwd, OWNER_MERGES), 'utf8'),
+    cardText,
+    session: randomUUID(),
+    pause: sleep,
+    isolation: realIsolationReader(process.env, cwd, client.processes.isolationCommand(), { sandbox: CARD_SESSION_SANDBOX }),
+    publishing: treePublishing(treePrOfThisBuild(cwd), launchDirOf(os.homedir(), busPath), process.env),
+  })
+}
+
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  stampLogOutput()
+  process.exitCode = await main()
+}

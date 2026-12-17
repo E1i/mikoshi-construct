@@ -89,7 +89,7 @@ export const ENTRIES_KIND = 'entries'
 export const KEY_FIELDS: Readonly<Record<string, string>> = { [MODULES_KIND]: 'module', [CONTENTION_KIND]: 'id', [GENERATED_KIND]: 'id', [MAY_USE_KIND]: 'module', [WORKERS_KIND]: 'worker', [ENTRIES_KIND]: 'entry', [EVENTS_KIND]: 'event', [READINGS_KIND]: 'reading' }
 
 export const BUS_CORE = /^scripts\/core\/(?:db|reducer|sqlite|stored|identifiers)\.ts$/
-export const BUS_SERVICE = /^scripts\/(?:nodes\/[a-z]+|ladder)\/([a-z]+)-(?:worker|executor|starter)\.ts$/
+export const BUS_SERVICE = /^scripts\/(?:nodes\/[a-z]+|ladder)\/([a-z]+)-(?:worker|executor|starter|root)\.ts$/
 
 const SERVICE_LAYER = 'bus:'
 const CORE_LAYER = 'bus-core'
