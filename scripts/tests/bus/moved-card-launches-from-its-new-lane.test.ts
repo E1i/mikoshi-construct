@@ -1,18 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { busCardEvents } from '../../cli/intake-root.js'
-import { latestAssignment } from '../../core/bus-readings.js'
-import { appendEvent, openBus, openOwnerWait } from '../../core/db.js'
-import { events } from '../../core/events-query.js'
 import { CARD_ADMITTED, CARD_DEFERRED, CARD_DROPPED, CARD_MOVED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, PR_OBSERVED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { assignMovedLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-06T10:00:00.000Z'
 const LAUNCH_ACTOR = 'worker:launch:s1'
@@ -86,7 +86,7 @@ class Bench {
     this.start(id)
     this.append(PR_OBSERVED, id, pr, `${PR_OBSERVED}:${pr}`, { card_id: id, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, HEAD)
     this.stop(id)
-    openOwnerWait(this.db, TS, 'policy', { need: 'merge', text: `PR #${pr} is an owner-merged kind`, card: id, pr })
+    LAUNCH_BUS.ownerWait(this.db, TS, 'policy', { need: 'merge', text: `PR #${pr} is an owner-merged kind`, card: id, pr })
     reduce(this.db, 'pending', busProjections())
     return this
   }
@@ -106,11 +106,11 @@ class Bench {
   }
 
   reason(id: number): unknown {
-    return latestAssignment(this.db, id)?.reason
+    return LAUNCH_BUS.latestAssignment(this.db, id)?.reason
   }
 
   assignments(id: number): number {
-    return events(this.db, { card: id, types: [LANE_ASSIGNED] }).length
+    return LAUNCH_BUS.events(this.db, { card: id, types: [LANE_ASSIGNED] }).length
   }
 
   launchable(): number[] {
@@ -345,7 +345,7 @@ class OwnerMoves {
   }
 
   reason(id: number): unknown {
-    return latestAssignment(this.db, id)?.reason
+    return LAUNCH_BUS.latestAssignment(this.db, id)?.reason
   }
 
   launchable(): number[] {

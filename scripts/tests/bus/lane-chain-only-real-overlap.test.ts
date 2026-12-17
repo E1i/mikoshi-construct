@@ -1,22 +1,23 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ShiftTask } from '../../../src/card/task-file.js'
 import type { LaneCard, LiveLane } from '../../nodes/launch/lane-assign.js'
 import type { MachineReader } from '../../nodes/launch/launch-candidates.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
 import { busCardEvents } from '../../cli/intake-root.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { events, latest } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, LANE_ASSIGNED, PLAN_OPENED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { assignMovedLane, chooseLane, IDLE_SLOT, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busContract, busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const FIRST_TICK = '2026-12-02T19:05:00.000Z'
 const NEXT_TICK = '2026-12-02T19:06:00.000Z'
@@ -94,7 +95,7 @@ class Factory {
   }
 
   after(id: number): unknown {
-    return latest(this.db, { card: id, types: [LANE_ASSIGNED] })?.data?.after
+    return busContract().latest(this.db, { card: id, types: [LANE_ASSIGNED] })?.data?.after
   }
 
   cardsIn(lane: string, ids: readonly number[]): number[] {
@@ -106,7 +107,7 @@ class Factory {
   }
 
   idleAlarms(): (number | null)[] {
-    return events(this.db, { types: [BOARD_ALARM] }).filter(alarm => alarm.data?.reason === IDLE_SLOT).map(alarm => alarm.card_id)
+    return busContract().events(this.db, { types: [BOARD_ALARM] }).filter(alarm => alarm.data?.reason === IDLE_SLOT).map(alarm => alarm.card_id)
   }
 
   private owner(type: string, cardId: number | null, payload: Record<string, unknown>): this {
