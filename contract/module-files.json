@@ -969,6 +969,7 @@
     "scripts/tests/contract/bus-edges/fake-queue-lease.test.ts",
     "scripts/tests/contract/bus-edges/fake-small-capabilities.test.ts",
     "scripts/tests/contract/bus-edges/ladder-off-db.test.ts",
+    "scripts/tests/contract/bus-edges/nodes-workers-off-roots.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-answer.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-launch.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-merge.test.ts",

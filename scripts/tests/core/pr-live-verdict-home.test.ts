@@ -6,7 +6,7 @@ const sourceOf = (path: string): string => readFileSync(new URL(path, import.met
 const NODE = '../../core/node.ts'
 const HOME = '../../core/pr-live-verdict.ts'
 const PR_DECLARATION = '../../../declarations/modules/pr.json'
-const WORKERS = ['../../nodes/merge/merge-worker.ts', '../../nodes/update/update-worker.ts']
+const WORKERS = ['../../nodes/merge/merge-root.ts', '../../nodes/update/update-root.ts']
 const PAIR_EXPORTS = [/export function noLiveVerdictLine\b/, /export function firstLiveVerdict\b/]
 const PAIR_IMPORT = `import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'`
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MERGE = 'scripts/nodes/merge'
-const MERGE_ROOT = `${MERGE}/merge-worker.ts`
+const MERGE_ROOT = `${MERGE}/merge-root.ts`
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const DB = 'scripts/core/db.ts'
@@ -66,7 +66,7 @@ describe('the merge node', () => {
     expect(files.flatMap(file => busImportsOf(file, read(file), busPaths).map(target => `${file} -> ${target}`))).toEqual([])
   })
 
-  it('only the merge worker takes the port from the composition module, so every other merge file is handed it', () => {
+  it('only the merge root takes the port from the composition module, so every other merge file is handed it', () => {
     expect(mergeFiles().filter(file => relativeImportsOf(file, read(file)).includes(COMPOSITION))).toEqual([MERGE_ROOT])
   })
 })
