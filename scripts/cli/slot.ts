@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { defaultBusPath } from '../core/bus-path.js'
 import { pnpmCommand } from '../core/owner-commands.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
-import { cardTransitions, SESSION_BUS } from '../supervisor/composition.js'
+import { cardTransitions, LEASE_HOLDER_BUS, SESSION_BUS } from '../supervisor/composition.js'
 import { PREFIX, SlotScheduler, slotsOf } from '../supervisor/scheduler.js'
 
 const { HEAVY_RUNS, openBus } = SESSION_BUS
@@ -73,7 +73,7 @@ export async function runSlot(argv: string[], run: SlotRun): Promise<number> {
   }
   const db = openBus(run.busPath)
   try {
-    const scheduler = new SlotScheduler({ db, cards: run.cards, clock: run.clock, session: run.session, slots: slotsOf(call.run, run.env), pause: run.pause, announce: line => console.error(line) })
+    const scheduler = new SlotScheduler({ bus: LEASE_HOLDER_BUS, db, cards: run.cards, clock: run.clock, session: run.session, slots: slotsOf(call.run, run.env), pause: run.pause, announce: line => console.error(line) })
     return await scheduler.run({ kind: call.run, cardId: call.cardId, command: async () => run.spawn(call.command) })
   }
   finally {

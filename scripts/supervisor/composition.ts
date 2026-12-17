@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { CardsOfTheBus } from '../../src/commands/intake/numbers.js'
 import type { CardAutomaton, CardCondition, CardsSelected, NodeCandidates } from '../ci/card-automaton.js'
-import type { BusLeaseHolders, BusSliceReader } from '../core/bus-contract.js'
 import type { OwnerWaitNeed } from '../core/bus-readings.js'
 import type { Understood } from '../core/bus-version.js'
 import type { CardPrReadings } from '../core/card-automaton.js'
@@ -52,7 +51,7 @@ import { readAttachRecord } from '../../src/commands/attach/record.js'
 import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { driftOfRun } from '../ci/weights-law.js'
-import { ANSWER_BUS_PARTS, BUS_CONTRACT } from '../core/bus-adapter.js'
+import { ANSWER_BUS_PARTS, BUS_CONTRACT, LEASE_HOLDERS } from '../core/bus-adapter.js'
 import { ANY, BusRead } from '../core/bus-read/index.js'
 import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, currentLane, latestAssignment, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, ownerQuestionAnswered, readCurrent, readLastReduced, readOnlyBusAt } from '../core/bus-readings.js'
 import { BUS_VERSION, BUS_VERSION_RECORD } from '../core/bus-version.js'
@@ -69,8 +68,8 @@ import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, 
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
 import { A_CARD_DECISION_REOPENS, cardDecisionKeyOf, generationOfKey, HEAVY_RUNS, latestCardDecision, prOf, QUEUES, REVIEW_ROUNDS, reviewInputOf, reviewInputOfKey, taskKey, tasksTheHeadOrTheCardDecisionSupersedes } from '../core/identifiers.js'
 import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../core/inbox.js'
-import { closeDrain, codeHandedSinceStart, completeTask, expireLeases, expireLeasesHeldBy, generationStartedAt, grantOrder, HEARTBEAT_QUEUES, judgeHolders, LEASE_FOLDS, leasedBy, leasedOn, leaseNext, leaseQueued, leasesHeldBy, leaseWhileFree, openDrain, queueHeldByGeneration, RENEW_MS, renewLease, retireHolders, retiringPids, StaleLease, supersedeLease, workerRetiring } from '../core/lease.js'
-import { busWriteAt, ChildLog, DRY_RUN_ACTOR, EXECUTOR_MODES, foreignVersion, instanceOf, LIVE_REVIEWER, matchingEvents, moveCursor, Node, NodeRefused, openCursor, provenIdentity, recordChildEnded, recordChildStarted, recordWorkerIdentity, runNode, SWITCH_FLAG, TREE_LEFT, UNDERSTOOD_NOW, UNHANDED, WINDOW_ACTOR } from '../core/node.js'
+import { closeDrain, expireLeases, grantOrder, HEARTBEAT_QUEUES, judgeHolders, LEASE_FOLDS, leasedOn, leaseNext, leaseQueued, leasesHeldBy, openDrain, queueHeldByGeneration, RENEW_MS, renewLease, retireHolders, retiringPids, StaleLease, supersedeLease } from '../core/lease.js'
+import { busWriteAt, ChildLog, DRY_RUN_ACTOR, foreignVersion, instanceOf, LIVE_REVIEWER, moveCursor, Node, NodeRefused, openCursor, provenIdentity, recordChildEnded, recordChildStarted, recordWorkerIdentity, runNode, SWITCH_FLAG, TREE_LEFT, UNDERSTOOD_NOW, UNHANDED, WINDOW_ACTOR } from '../core/node.js'
 import { closedKey, MACHINE_OVERLOADED, machineOverloadedLine, NETWATCH, pathsOfTheLastObservation, prClosed, previousObservationOf, reopeningOf, rerunDueOn, timeoutUnderLoadOutside, withTheHeadsARerunIsDueOn } from '../core/observations.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
 import { orderEventsFrom, prOrderTickAt } from '../core/order/turn.js'
@@ -131,39 +130,7 @@ import { UnrecordedMerges, WaitLifts } from './wait-lifts.js'
 import { FACTORY_MODES } from './workers.js'
 
 export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.js'
-
-function sliceReaderOf(read: BusRead): BusSliceReader {
-  return {
-    where: filter => sliceReaderOf(read.where(filter)),
-    slice: (type, fields, take) => read.slice(type as EventType, fields as readonly never[], take),
-  }
-}
-
-export const LEASE_HOLDER_BUS: BusLeaseHolders = {
-  appendEvent,
-  openBus,
-  read: db => sliceReaderOf(new BusRead(db)),
-  matchingEvents,
-  recordWorkerIdentity,
-  executorModes: EXECUTOR_MODES,
-  cardsWithAState: db => cardReadsOfTheBus(db).cardsWithAState(),
-  lastStartOfEachCard: (db, types) => lastPer(db, BY_CARD, { types, withCard: true }).map(row => ({ card: row.card_id, ts: row.ts })),
-  leasesHeldBy,
-  expireLeasesHeldBy,
-  judgeHolders,
-  generationStartedAt,
-  codeHandedSinceStart,
-  leasedBy,
-  workerRetiring,
-  retireHolders,
-  expireLeases,
-  leaseWhileFree,
-  renewLease,
-  completeTask: (db, cards, ts, lease, outcome) => completeTask(db, cards, ts, lease, outcome),
-  isStaleLease: error => error instanceof StaleLease,
-  renewMs: RENEW_MS,
-}
-
+export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, cardsWithAState: (db: DatabaseSync) => cardReadsOfTheBus(db).cardsWithAState() } as const
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
 export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
 export type SupervisorBus = typeof SUPERVISOR_BUS
