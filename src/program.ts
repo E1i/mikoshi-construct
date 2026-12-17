@@ -11,11 +11,12 @@ import process from 'node:process'
 import { isTTY } from '@clack/prompts'
 import { defineCommand, showUsage } from 'citty'
 import { busExpected, busPathOf } from '../scripts/core/bus-path.js'
+import * as busReadings from '../scripts/core/bus-readings.js'
 import { constructCommand, pnpmCommand } from '../scripts/core/owner-commands.js'
 import { invokerOf, OWNER_CHANNEL_HOME, ownerChannelOfBus, refuseWithoutOwnerIdentity, sayToOwnerChannel } from '../scripts/owner/channel.js'
 import { printAtlas, runAtlas } from './atlas/index.js'
 import { attachExitOf, printEntryProtocol, readAttachRecord, runAttach, runAttachUpgrade } from './commands/attach/index.js'
-import { BOARD_BUS } from './commands/board/bus-binding.js'
+import { boardBusBindingOf } from './commands/board/bus-binding.js'
 import { busReaderAt } from './commands/board/bus.js'
 import { BOARD_EXIT, boardJson, exitOnceYielded, printBoard, PRS_FROM_STDIN, rawSectionsAsked, readBoard, runLiveBoard, STALE_HOURS } from './commands/board/index.js'
 import { inAWindowOrCardSession, servesLiveBoard } from './commands/board/server.js'
@@ -45,7 +46,7 @@ import { createClackPrompter } from './ui/prompts.js'
 import { resolveTheme } from './ui/theme.js'
 import { VERSION } from './version.js'
 
-export { BOARD_BUS }
+export const BOARD_BUS = boardBusBindingOf(busReadings)
 
 export const LIVENESS_BUS = BOARD_BUS.readOnly
 

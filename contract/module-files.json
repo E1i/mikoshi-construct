@@ -931,6 +931,7 @@
     "scripts/tests/contract/bus-cut/witnesses-run-in-quality.test.ts",
     "scripts/tests/contract/bus-cut/witnesses-to-card.test.ts",
     "scripts/tests/contract/bus-edges/backfill-source-off-identifiers.test.ts",
+    "scripts/tests/contract/bus-edges/board-bus-binding-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/board-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/bus-constants-leaf.test.ts",
     "scripts/tests/contract/bus-edges/bus-fake-now-homes.test.ts",
