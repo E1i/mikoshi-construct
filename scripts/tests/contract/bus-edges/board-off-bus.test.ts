@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -31,11 +31,17 @@ const BUS_SECTION = /'bus':\s*\[([^\]]*)\]/
 const OWNED_PATH = /`\$\{FACTORY_ROOT\}\/([^`]+)`|'([^']+)'/g
 const SPECIFIER = /\b(?:import|export)\s[^;'"]*from\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]([^'"]+)['"]|\bimport\s+['"]([^'"]+)['"]/g
 const JS_SUFFIX = /\.js$/
-const BOARD_BUS_BOUND_ONCE = /export const BOARD_BUS = boardBusOf\(BOARD_BUS_CORE\)/
+const SOURCE = 'src'
+const TYPESCRIPT = /\.ts$/
+const BUS_READINGS = 'scripts/core/bus-readings.ts'
+const EXPORTED_NAME = /^export\s+(?:declare\s+)?(?:const|let|function|class|interface|type|enum)\s+(\w+)|^export\s*\{([^}]*)\}/gm
+const ROOT_BINDS_THE_BOARD_BUS = /export const BOARD_BUS = boardBusBindingOf\(busReadings\)/
+const ROOT_TAKES_THE_READINGS = /import \* as busReadings from '[./]*(?:scripts\/)?core\/bus-readings\.js'/
+const ROOT_TAKES_THE_BINDING = /import \{ boardBusBindingOf \} from '[./]*(?:src\/)?commands\/board\/bus-binding\.js'/
 const PAGE_BUS_BOUND_AT_THE_ROOT = /export const BOARD_PAGE_BUS: BoardPageBus = \{\s*board: BOARD_BUS,/
-const TAKES_THE_BINDING = /import \{ BOARD_BUS \} from '[./]*(?:src\/)?commands\/board\/bus-binding\.js'/
 const BINDS_THE_CORE = /boardBusOf\(|readLastReduced\(|function lastReducedAsLine/
 const BOARD_ROOTS = [PROGRAM, BOARD_ROOT, BINDING]
+const ROOTS = [PROGRAM, BOARD_ROOT]
 const ROOT_IS_THE_ENTRY = /if \(process\.argv\[1\] !== undefined && realpathSync\(process\.argv\[1\]\) === import\.meta\.filename\)\s*process\.exitCode = runBoardCli\(\)/
 const BOARD_SCRIPT = /"board": "[^"]*scripts\/cli\/board-root\.ts"/
 const PAGE_PERIOD = /BOARD_PERIOD_MS|BOARD_TIMER_PERIOD_MS|\b10_000\b/
@@ -64,6 +70,19 @@ function busImportsOf(file: string, source: string, owned: readonly string[]): s
   return [...new Set(targets.filter(target => owned.includes(target)))].sort()
 }
 
+function sourceFiles(): string[] {
+  return readdirSync(path.join(ROOT, SOURCE), { recursive: true, encoding: 'utf8' })
+    .filter(file => TYPESCRIPT.test(file))
+    .map(file => path.posix.join(SOURCE, file.split(path.sep).join('/')))
+    .sort()
+}
+
+function exportedNames(source: string): string[] {
+  return [...source.matchAll(EXPORTED_NAME)]
+    .flatMap(match => match[1] === undefined ? match[2]!.split(',').map(name => name.trim()).filter(Boolean) : [match[1]])
+    .sort()
+}
+
 describe('the board reads the bus through a port its roots bind', () => {
   it('the reader sees a type-only import, a re-export and a value import of a bus-owned file', () => {
     const sample = [
@@ -85,14 +104,19 @@ describe('the board reads the bus through a port its roots bind', () => {
       .toEqual(CUT_FILES.map(file => ({ file, busCore: [] })))
   })
 
-  it('the bus core of the board is bound in one file, and both roots take BOARD_BUS from it', () => {
+  it('the binding takes the bus readings as a port and exports only boardBusBindingOf; each root binds BOARD_BUS with the real readings', () => {
     expect(BOARD_ROOTS.filter(file => BINDS_THE_CORE.test(textOf(file)))).toEqual([BINDING])
-    expect(BOARD_BUS_BOUND_ONCE.test(textOf(BINDING))).toBe(true)
-    expect([PROGRAM, BOARD_ROOT].filter(file => TAKES_THE_BINDING.test(textOf(file)))).toEqual([PROGRAM, BOARD_ROOT])
+    expect(busImportsOf(BINDING, textOf(BINDING), busOwnedPaths())).toEqual([])
+    expect(exportedNames(textOf(BINDING))).toEqual(['boardBusBindingOf'])
+    expect(ROOTS.map(file => ({ file, binds: [ROOT_BINDS_THE_BOARD_BUS, ROOT_TAKES_THE_READINGS, ROOT_TAKES_THE_BINDING].every(rule => rule.test(textOf(file))) })))
+      .toEqual(ROOTS.map(file => ({ file, binds: true })))
   })
 
-  it('the program imports no bus-owned file: the binding it takes is the board module\'s', () => {
-    expect(busImportsOf(PROGRAM, textOf(PROGRAM), busOwnedPaths())).toEqual([])
+  it('the program is the only file under src that imports a bus-owned file, and it reaches only the bus readings the binding reached before', () => {
+    const owned = busOwnedPaths()
+    const importers = sourceFiles().flatMap(file => busImportsOf(file, textOf(file), owned).length === 0 ? [] : [file])
+    expect(importers).toEqual([PROGRAM])
+    expect(busImportsOf(PROGRAM, textOf(PROGRAM), owned)).toEqual([BUS_READINGS])
   })
 
   it('the board root binds the page bus port and is the entry of pnpm board', () => {

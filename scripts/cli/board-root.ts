@@ -6,10 +6,11 @@ import type { CursorReads, Viewing } from './board-page/sections.js'
 import type { LaunchStalls, MainUpToDate } from './board-warnings.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
-import { BOARD_BUS } from '../../src/commands/board/bus-binding.js'
+import { boardBusBindingOf } from '../../src/commands/board/bus-binding.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { BusRead } from '../core/bus-read/index.js'
+import * as busReadings from '../core/bus-readings.js'
 import { DECISIONS, readCurrent, staleLine } from '../core/bus-readings.js'
 import { BUS_VERSION } from '../core/bus-version.js'
 import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS, defaultBusPath, openBoardBeatWriter, openBus, recordBoardBeat } from '../core/db.js'
@@ -20,6 +21,8 @@ import { plannedStalls, questionReleasedOverlaps } from '../nodes/launch/launch-
 import { currentDecisions } from '../policy/decisions/index.js'
 import { LAUNCH_BUS, LEASE_HOLDER_BUS } from '../supervisor/composition.js'
 import * as page from './board-page.js'
+
+export const BOARD_BUS = boardBusBindingOf(busReadings)
 
 function openReadOnly(busPath: string): DatabaseSync {
   return openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
