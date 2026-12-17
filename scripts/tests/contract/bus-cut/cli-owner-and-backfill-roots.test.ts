@@ -9,6 +9,7 @@ const MODULE_DECLARATIONS = 'declarations/modules'
 const NEW_ROOTS = ['cli/card-root.ts', 'cli/mutate-root.ts', 'owner/session.ts'] as const
 const NO_LONGER_ROOTS = ['cli/card.ts', 'cli/mutate.ts'] as const
 const OWNED_BY_CLI = ['scripts/cli/card.ts', 'scripts/cli/mutate.ts'] as const
+const WIRING_ROOTS = ['intake/intake.ts', 'cli/task-start.ts'] as const
 
 function statementOf(text: string, opening: RegExp): string {
   const found = opening.exec(text)
@@ -45,5 +46,10 @@ describe('cli/card-root.ts, cli/mutate-root.ts and owner/session.ts are composit
     const declarations = declaredPaths()
     expect(declarations.length, 'the module declarations are read').toBeGreaterThan(0)
     expect(declarations.filter(declaration => declaration.paths.includes(file)).map(declaration => declaration.module)).toEqual(['cli'])
+  })
+
+  it.each(WIRING_ROOTS)('%s stays a wiring root beside its process entry, because owning it in a module grows boundary rows that only fall', (root) => {
+    const roots = statementOf(modules, /export const COMPOSITION_ROOTS\b/)
+    expect(roots).toContain(`factory('${root}')`)
   })
 })
