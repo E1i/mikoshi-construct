@@ -1,11 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { EventRow } from '../core/events-query.js'
+import type { BusContract, BusEventRow } from '../core/bus-contract.js'
 import { admittedCardRow } from '../core/card-bodies.js'
-import { byId, latest, ofCard, ofPr } from '../core/events-query.js'
 import { CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../core/events.js'
 
 const DECISION = /\bD-[1-9]\d*\b/g
 const MERGED_FLAGS: readonly unknown[] = [true, 1]
+
+export interface CardChainBus extends Pick<BusContract, 'byId' | 'latest' | 'ofCard'> {
+  ofPr: (db: DatabaseSync, pr: number, query: { types: readonly string[] }) => BusEventRow[]
+}
 
 export interface CardChain {
   card: number
@@ -15,37 +18,37 @@ export interface CardChain {
   proof: number | null
 }
 
-function versionsFrom(db: DatabaseSync, latestAdmission: number): number[] {
+function versionsFrom(bus: CardChainBus, db: DatabaseSync, latestAdmission: number): number[] {
   const versions: number[] = []
   let current: number | null = latestAdmission
   while (current !== null && !versions.includes(current)) {
     versions.push(current)
-    const previous: unknown = byId(db, current)?.data?.prevAdmissionId
+    const previous: unknown = bus.byId(db, current)?.data?.prevAdmissionId
     current = typeof previous === 'number' ? previous : null
   }
   return versions
 }
 
-function isMerge(event: EventRow): boolean {
+function isMerge(event: BusEventRow): boolean {
   return MERGED_FLAGS.includes(event.data?.merged)
 }
 
-function latestMerge(db: DatabaseSync, card: number, prs: readonly number[]): number | null {
-  const closings = [...ofCard(db, card, { types: [PR_CLOSED] }), ...prs.flatMap(pr => ofPr(db, pr, { types: [PR_CLOSED] }))]
+function latestMerge(bus: CardChainBus, db: DatabaseSync, card: number, prs: readonly number[]): number | null {
+  const closings = [...bus.ofCard(db, card, { types: [PR_CLOSED] }), ...prs.flatMap(pr => bus.ofPr(db, pr, { types: [PR_CLOSED] }))]
   const merges = closings.filter(isMerge).map(event => event.id)
   return merges.length === 0 ? null : Math.max(...merges)
 }
 
-export function cardChain(db: DatabaseSync, card: number, prs: readonly number[]): CardChain | null {
+export function cardChain(bus: CardChainBus, db: DatabaseSync, card: number, prs: readonly number[]): CardChain | null {
   const body = admittedCardRow(db, card)
   if (body === null)
     return null
-  const review = latest(db, { types: [REVIEW_RECORDED], card })
+  const review = bus.latest(db, { types: [REVIEW_RECORDED], card })
   return {
     card,
-    versions: versionsFrom(db, body.admission_event_id),
+    versions: versionsFrom(bus, db, body.admission_event_id),
     decisions: [...new Set(body.text.match(DECISION) ?? [])],
     verdict: review === null ? null : { event: review.id, verdict: review.data?.verdict },
-    proof: latestMerge(db, card, prs) ?? latest(db, { types: [CARD_VERIFIED], card })?.id ?? null,
+    proof: latestMerge(bus, db, card, prs) ?? bus.latest(db, { types: [CARD_VERIFIED], card })?.id ?? null,
   }
 }

@@ -25,7 +25,7 @@ import { realRequestTools } from '../window/window-request-tools.js'
 import { WindowRequests } from '../window/window-requests.js'
 import { alive, BUS_RUN_MARKERS, instancesOf, psList, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
-import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, windowRequestBus } from './composition.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, NETWATCH_BUS, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, STATUS_BUS, windowRequestBus } from './composition.js'
 import { DeadEnds } from './dead-ends.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { processBeatsOn, sessionLifeIn } from './recorded-worker.js'
@@ -269,7 +269,7 @@ export function composeBusTick(db: DatabaseSync, busPath: string, gitHub: GitHub
     if (statusesSwitchedOff(busPath))
       return
     try {
-      for (const status of setStepStatuses(db, post, clock))
+      for (const status of setStepStatuses(STATUS_BUS, db, post, clock))
         console.log(statusLine(status))
     }
     catch (error) {
@@ -287,7 +287,7 @@ export function composeBusTick(db: DatabaseSync, busPath: string, gitHub: GitHub
     for (const line of ends.step())
       console.log(`${PREFIX}${line}`)
   }
-  return { busTick: new BusTick(db, reducer, new NetWatch(db, gitHub, clock, RUN_SCRIPT, () => requiredCheckAt(), PR_HISTORY), clock, () => {}, statuses, stalled, spools, () => performance.now(), deadEnds) }
+  return { busTick: new BusTick(db, reducer, new NetWatch(NETWATCH_BUS, db, gitHub, clock, RUN_SCRIPT, () => requiredCheckAt(), PR_HISTORY), clock, () => {}, statuses, stalled, spools, () => performance.now(), deadEnds) }
 }
 
 export function startBus(db: DatabaseSync, clock: () => Date): string[] {

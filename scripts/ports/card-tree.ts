@@ -6,13 +6,13 @@ import type { GitHub } from './github.js'
 import type { TreePackages } from './prepare-tree.js'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
+import { worktreeHome } from '../../.claude/hooks/tab-window.mjs'
 import { defaultBusPath } from '../core/bus-path.js'
 import { cardSessionOf, NO_RECORDED_SESSION, openPrHeadOf, openPrOfCard } from '../nodes/answer/answer-source.js'
 import { portGit as git, pnpmRerun, treeReading } from './git.js'
 import { ghApi } from './github.js'
 import { Meter } from './meter.js'
 import { gitTreePackages, TreePackagesBroken, wholeOrRecreated } from './prepare-tree.js'
-import { cardTree, worktreeHome } from './worktree-home.js'
 import { pnpmInstall, takeFreeTree, taskWorktree } from './worktree.js'
 
 export const TECHNOLOGY_WORDS = ['database'] as const
@@ -20,6 +20,8 @@ export const TECHNOLOGY_WORDS = ['database'] as const
 const INSTALL_ARGS = ['install', '--frozen-lockfile', '--prefer-offline']
 
 export class CardTreeRefused extends Error {}
+
+export type CardTreeOfTheBus = (env: NodeJS.ProcessEnv, busPath: string, id: string) => string
 
 export interface CardTreeTools {
   home: string
@@ -89,7 +91,7 @@ function bringToHead(worktree: string, branch: string, head: string): void {
   }
 }
 
-export function realCardTrees(): CardTreeTools {
+export function realCardTrees(cardTree: CardTreeOfTheBus): CardTreeTools {
   return gitCardTrees(process.cwd(), worktreeHome(process.env), cwd => pnpmInstall(cwd, INSTALL_ARGS), ghApi(process.cwd()), id => cardTree(process.env, defaultBusPath(), id))
 }
 
@@ -109,7 +111,7 @@ export function cardlessTreeOf(branch: string, tools: CardTreeTools): string {
 
 export const DERIVED_BASE = 'origin/main'
 
-export function cardTreeReading(bus: BusContract, db: DatabaseSync, cardId: number, tools: CardTreeTools = realCardTrees(), run: TreeRun = pnpmRerun): TreeReading | null {
+export function cardTreeReading(bus: BusContract, db: DatabaseSync, cardId: number, tools: CardTreeTools, run: TreeRun = pnpmRerun): TreeReading | null {
   const card = cardTreeOf(bus, db, cardId, tools)
   return card === null ? null : treeReading(git, card.worktree, DERIVED_BASE, run)
 }

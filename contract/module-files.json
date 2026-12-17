@@ -217,6 +217,8 @@
     "src/card/witness-fields.ts"
   ],
   "cli": [
+    "scripts/cli/card-root.ts",
+    "scripts/cli/mutate-root.ts",
     "src/commands/attach/carriers.ts",
     "src/commands/attach/constructed.ts",
     "src/commands/attach/earlier.ts",
@@ -403,6 +405,7 @@
     "src/commands/cost/runtime.ts"
   ],
   "decisions": [
+    "scripts/cli/decisions-add-root.ts",
     "scripts/cli/decisions-root.ts",
     "scripts/core/card-decisions.ts",
     "scripts/core/inbox.ts",
@@ -965,6 +968,7 @@
     "scripts/tests/contract/bus-edges/port-seams-node-merge.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-restart-update-witness.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-review.test.ts",
+    "scripts/tests/contract/bus-edges/port-seams-rest.test.ts",
     "scripts/tests/contract/bus-edges/quality-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/rules-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/session-entries-off-bus.test.ts",
@@ -1566,6 +1570,8 @@
     "CLAUDE.md"
   ],
   "intake": [
+    "scripts/cli/import-root.ts",
+    "scripts/cli/intake-root.ts",
     "scripts/intake/bus-intake.ts",
     "scripts/intake/card-closure.ts",
     "scripts/intake/import.ts",
@@ -3039,6 +3045,7 @@
     "docs/release-notes/0.44.0.md",
     "docs/release-notes/0.5.0.md",
     "docs/release-notes/index.md",
+    "scripts/cli/release-evidence-root.ts",
     "scripts/docs/anchors.ts",
     "scripts/docs/build-pending.ts",
     "scripts/docs/file-links.ts",
@@ -3107,6 +3114,7 @@
   ],
   "session": [
     "scripts/cli/slot.ts",
+    "scripts/cli/task-start-root.ts",
     "scripts/cli/task-start.ts",
     "scripts/core/cadence.ts",
     "scripts/core/chain.ts",
@@ -3327,6 +3335,7 @@
     "src/ui/theme.ts"
   ],
   "window": [
+    "scripts/cli/measures-root.ts",
     "scripts/conveyor/measures.ts",
     "scripts/supervisor/window-subagent-tick.ts",
     "scripts/window/agents-journal.ts",

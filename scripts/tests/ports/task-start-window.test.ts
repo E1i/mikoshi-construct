@@ -24,7 +24,7 @@ const CARD_ID = 987654
 const CARD = `#${CARD_ID} window-card [implement/ghosts/S/cheap/auto] · depends — · blocks —`
 const BRANCH = 'feat/window-card'
 const NOW = '2026-11-07T08:00:00.000Z'
-const TASK_START = path.resolve(import.meta.dirname, '../../cli/task-start.ts')
+const TASK_START = path.resolve(import.meta.dirname, '../../cli/task-start-root.ts')
 const TSX_LOADER = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href
 const CUT_TIMEOUT_MS = 120_000
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -102,7 +102,7 @@ function startedOutsideAnyRepository(marks: NodeJS.ProcessEnv, argv: string[]): 
   return { stderr: stderr.trim(), status }
 }
 
-it('the task start root takes the bus contract from cli/task-start.ts and leaves the ports module, so ports->bus is gone from the graph and the ratchet', { timeout: REPO_RUN_TIMEOUT }, () => {
+it('the task start root takes the bus contract from cli/task-start-root.ts and leaves the ports module, so ports->bus is gone from the graph and the ratchet', { timeout: REPO_RUN_TIMEOUT }, () => {
   expect(readFileSync(PORT_FILE, 'utf8')).not.toContain('core/bus-adapter')
   expect(readRatchet(REPO_ROOT)[PORTS_TO_BUS] ?? 0).toBe(PORTS_TO_BUS_ONCE_TASK_START_IS_A_ROOT)
   expect(boundaryNumbers(boundaryReport(REPO_ROOT).violations)[PORTS_TO_BUS] ?? 0).toBe(PORTS_TO_BUS_ONCE_TASK_START_IS_A_ROOT)
@@ -110,7 +110,7 @@ it('the task start root takes the bus contract from cli/task-start.ts and leaves
 
 it('the task start root reads the flags and exits the command takes, so its surface keeps adopt, card, without-intake and exits 0 and 1', () => {
   const surface = scriptSurfaces(REPO_ROOT)['task:start']!
-  expect(surface.entries).toEqual(['scripts/cli/task-start.ts'])
+  expect(surface.entries).toEqual(['scripts/cli/task-start-root.ts'])
   expect(surface.flags).toEqual(['adopt', 'card', 'without-intake'])
   expect(surface.exits).toEqual([0, 1])
 })

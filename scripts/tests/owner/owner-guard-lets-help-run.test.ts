@@ -23,7 +23,7 @@ const SESSIONS: Record<string, NodeJS.ProcessEnv> = {
 const ENTRY_POINTS: Record<string, { file: string, write: string[] }> = {
   'owner:say': { file: 'scripts/owner/say.ts', write: [WORDS] },
   'owner:answer': { file: 'scripts/owner/answer.ts', write: ['#2451', WORDS] },
-  'decisions:add': { file: 'scripts/policy/decisions/add.ts', write: [`[owner] ${WORDS}`] },
+  'decisions:add': { file: 'scripts/cli/decisions-add-root.ts', write: [`[owner] ${WORDS}`] },
 }
 
 const roots: string[] = []

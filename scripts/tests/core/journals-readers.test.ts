@@ -7,9 +7,10 @@ import { costReport } from '../../../src/commands/cost/index.js'
 import { LEDGER_FILE, readLedger } from '../../../src/commands/cost/ledger.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { isolatedCostRoots } from '../../../tests/cost-roots.js'
+import { importRuns } from '../../cli/import-root.js'
 import { BUS_DB_VARIABLE, openBus } from '../../core/db.js'
 import { LADDER_RUN } from '../../core/events.js'
-import { importRuns, runEventOf, RUNS_JOURNAL } from '../../intake/import.js'
+import { runEventOf, RUNS_JOURNAL } from '../../intake/import.js'
 
 const NOW = new Date('2026-11-09T10:00:00.000Z')
 

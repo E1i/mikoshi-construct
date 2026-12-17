@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { catalogIsEmpty, changedPaths, changesTheCatalog, MAIN_TIP, rebuildCatalogAt } from '../../cli/check-catalog.js'
 import { messageOf } from '../../core/errors.js'
 import { BOARD_ALARM, CARD_ADMITTED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
-import { firstLiveVerdict, NoLiveVerdict } from '../../core/pr-live-verdict.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
@@ -92,8 +92,8 @@ export class MergeNode extends Node<MergeStep> {
   }
 
   protected override before(): void {
-    if (firstLiveVerdict(this.db) === null)
-      throw new NoLiveVerdict()
+    if (firstLiveVerdict(MERGE_BUS, this.db) === null)
+      throw new MERGE_BUS.NodeRefused(noLiveVerdictLine(MERGE_BUS))
     this.log('the merge node merges the turn of each group, on a check before merge against actual main')
     if (catalogIsEmpty(this.db))
       this.rebuildAt(MAIN_TIP)

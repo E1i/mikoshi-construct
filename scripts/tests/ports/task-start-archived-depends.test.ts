@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TASK_START_FLAGS } from '../../cli/task-start.js'
+import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
 import { ARCHIVED_CARDS } from '../../core/archive.js'
 import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { archivePathOf } from '../../core/bus-path.js'

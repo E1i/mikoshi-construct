@@ -3,7 +3,9 @@
   "layer": "intake",
   "paths": [
     "scripts/intake/",
-    "src/commands/intake/"
+    "src/commands/intake/",
+    "scripts/cli/intake-root.ts",
+    "scripts/cli/import-root.ts"
   ],
   "exclude": [],
   "shared": []

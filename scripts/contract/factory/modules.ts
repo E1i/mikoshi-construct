@@ -111,7 +111,7 @@ export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 
 const WINDOW_DOOR = factory('window/window-door.ts')
 
-export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start.ts'), factory('supervisor/run.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/launchd/install.ts'), factory('supervisor/netwatch-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ports/task-start.ts'), factory('cli/card.ts'), factory('cli/mutate.ts'), factory('owner/session.ts'), factory('policy/decisions/add.ts'), factory('owner/answer.ts'), COMPOSITION_MODULE, WINDOW_DOOR]
+export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start.ts'), factory('supervisor/run.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/launchd/install.ts'), factory('supervisor/netwatch-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ports/task-start.ts'), factory('cli/card.ts'), factory('cli/mutate.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), factory('cli/decisions-add-root.ts'), factory('cli/release-evidence-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), COMPOSITION_MODULE, WINDOW_DOOR]
 
 export const OWNS_ARE_THE_CONTRACT = 'owns'
 
@@ -317,10 +317,10 @@ export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWith
 const WORKER_FILE = /-worker\.ts$/
 const WORKER_ENTRIES = [...Object.values(FACTORY_WORKERS).filter(file => WORKER_FILE.test(file)), ...Object.values(FACTORY_WORKERS).filter(file => !WORKER_FILE.test(file))]
 
-const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('cli/board-root.ts'), factory('intake/intake.ts'), factory('intake/witness-fields-backfill.ts'), factory('window/handoff-check.ts'), factory('window/card-measure.ts'), factory('window/window-subagents.ts'), factory('window/window-requests.ts'), factory('window/owner-command.ts'), ...within(factory('window'), 'watch.ts', 'turn-watch.ts', 'loop.ts', 'exit.ts', 'window.ts')]
+const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('cli/board-root.ts'), factory('cli/intake-root.ts'), factory('intake/witness-fields-backfill.ts'), factory('window/handoff-check.ts'), factory('window/card-measure.ts'), factory('window/window-subagents.ts'), factory('window/window-requests.ts'), factory('window/owner-command.ts'), ...within(factory('window'), 'watch.ts', 'turn-watch.ts', 'loop.ts', 'exit.ts', 'window.ts')]
 const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('window/handoff-write.ts'), factory('owner/inbox.ts'), ...SESSION_ENTRIES]
 
-export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('policy/decisions/add.ts'), factory('owner/answer.ts')] }
+export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
 
 export interface DrawnPart {
   id: string
@@ -360,7 +360,7 @@ const BOARD_GOAL = 'src/commands/board/goal.ts'
 
 const WINDOW_PARTS: readonly DrawnPart[] = [
   { id: 'goal', owns: [BOARD_GOAL], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'window', owns: [tree('window'), tree('conveyor'), factory('supervisor/window-subagent-tick.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'window', owns: [tree('window'), tree('conveyor'), factory('cli/measures-root.ts'), factory('supervisor/window-subagent-tick.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const HANDOFF_CHECK = factory('window/handoff-check.ts')
@@ -493,7 +493,7 @@ const QUALITY_PARTS: readonly DrawnPart[] = [
 
 const INTAKE_PARTS: readonly DrawnPart[] = [
   { id: 'command', owns: [`${INTAKE_COMMAND}${ANY_DEPTH}`], contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'bus', owns: [tree('intake')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'bus', owns: [tree('intake'), factory('cli/import-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const isProduct = (glob: string): boolean => glob.startsWith('src/')

@@ -7,12 +7,12 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { cardChain } from '../../cli/card-chain.js'
+import { mergesLinkedOnlyThroughThePr } from '../../cli/release-evidence-root.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_STOPPED, PR_CLOSED } from '../../core/events.js'
 import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { mergesLinkedOnlyThroughThePr } from '../../release/evidence.js'
-import { boardReadsOfTheBus, busProjections, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busContract, busProjections, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
@@ -92,7 +92,7 @@ function board(bench: Bench): ReturnType<typeof readBoard> {
 }
 
 function chainOf(bench: Bench): ReturnType<typeof cardChain> {
-  return cardChain(bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
+  return cardChain(busContract(), bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
 }
 
 function closedEvent(bench: Bench): number {

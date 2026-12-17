@@ -20,6 +20,7 @@
     "scripts/ports/result.ts",
     "scripts/cli/slot.ts",
     "scripts/cli/task-start.ts",
+    "scripts/cli/task-start-root.ts",
     "src/commands/liveness.ts",
     "scripts/supervisor/"
   ],

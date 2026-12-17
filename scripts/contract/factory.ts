@@ -1,4 +1,4 @@
-import type { BusSection } from './factory/bus.js'
+import type { BusSection, FactoryBus } from './factory/bus.js'
 import type { CardSection } from './factory/card.js'
 import type { Axis, ClientNamed, Concept } from './factory/concepts.js'
 import type { FilesSection } from './factory/files.js'
@@ -144,8 +144,8 @@ function acceptedConcepts(root: string): AcceptedConcepts {
   return concepts
 }
 
-export function generateFactory(client: FactoryClient, root: string = REPO_ROOT): Factory {
-  const bus = busSection(root)
+export function generateFactory(client: FactoryClient, factoryBus: FactoryBus, root: string = REPO_ROOT): Factory {
+  const bus = busSection(factoryBus, root)
   const concepts = withClientDetectors(CONCEPTS, client.isClient)
   return {
     factoryVersion: FACTORY_VERSION,

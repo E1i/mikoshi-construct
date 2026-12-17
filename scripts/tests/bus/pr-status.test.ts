@@ -12,6 +12,7 @@ import { appendEvent, openBus } from '../../core/db.js'
 import { COMMAND_EXECUTED, PR_STATUS_REFUSED, PR_STATUS_SET } from '../../core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { PREFIX, setStepStatuses, STATUS_BATCH, STATUS_CONTEXT, STATUS_OFF_FILE } from '../../core/pr-status.js'
+import { STATUS_BUS } from '../../supervisor/composition.js'
 import { composeBusTick } from '../../supervisor/run.js'
 import { projectedScript } from '../cli/projected-board.js'
 import { Clock, FakeGitHub } from './github-fake.js'
@@ -65,7 +66,7 @@ function unopenedBus(): DatabaseSync {
 
 function bus(): DatabaseSync {
   const db = unopenedBus()
-  expect(setStepStatuses(db, recorder().post, () => NOW)).toEqual([])
+  expect(setStepStatuses(STATUS_BUS, db, recorder().post, () => NOW)).toEqual([])
   return db
 }
 
@@ -153,11 +154,11 @@ describe('the PR status check the bus sets', () => {
     pullRequest(db, HEAD, 'merged')
     step(db, 'card.stopped', HEAD, { reason: 'fault' }, 'worker:launch:s4')
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW)).toEqual([])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW)).toEqual([])
     expect(calls).toEqual([])
     pullRequest(db, HEAD, 'open')
     step(db, 'merge.done', HEAD, { commit: 'd'.repeat(40), rule: 'auto' }, 'worker:merge:s3')
-    expect(setStepStatuses(db, post, () => NOW).map(status => status.step)).toEqual(['merged'])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(status => status.step)).toEqual(['merged'])
   })
 
   it('a step on a head the open pull request has moved past gets no status', () => {
@@ -166,7 +167,7 @@ describe('the PR status check the bus sets', () => {
     step(db, 'review.recorded', HEAD, { head: HEAD, verdict: 'changes' })
     step(db, 'review.recorded', NEXT, { head: NEXT, verdict: 'pass' })
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW).map(status => status.step)).toEqual(['review pass'])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(status => status.step)).toEqual(['review pass'])
     expect(calls.map(([endpoint]) => endpoint)).toEqual([`repos/{owner}/{repo}/statuses/${NEXT}`])
   })
 
@@ -177,13 +178,13 @@ describe('the PR status check the bus sets', () => {
       step(db, 'task.leased', HEAD, { task_key: 'review:1091:950', queue: 'review', lease_gen: gen })
     pullRequest(db, HEAD, 'closed')
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW)).toEqual([])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW)).toEqual([])
     expect(calls).toEqual([])
     pullRequest(db, HEAD, 'open')
-    expect(setStepStatuses(db, post, () => NOW)).toEqual([])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW)).toEqual([])
     expect(calls).toEqual([])
     step(db, 'merge.done', HEAD, { commit: 'd'.repeat(40), rule: 'auto' }, 'worker:merge:s3')
-    expect(setStepStatuses(db, post, () => NOW).map(status => status.step)).toEqual(['merged'])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(status => status.step)).toEqual(['merged'])
     expect(calls).toHaveLength(1)
   })
 
@@ -297,10 +298,10 @@ describe('the PR status check the bus sets', () => {
     pullRequest(db, HEAD, 'open')
     step(db, 'task.leased', HEAD, { task_key: 'review:1091:950', queue: 'review', lease_gen: 1 })
     const unauthorized: GitHubPost = () => ({ status: 401, headers: {}, body: null })
-    expect(() => setStepStatuses(db, unauthorized, () => NOW)).toThrow(/401/)
+    expect(() => setStepStatuses(STATUS_BUS, db, unauthorized, () => NOW)).toThrow(/401/)
     expect(count(db, PR_STATUS_SET) + count(db, PR_STATUS_REFUSED)).toBe(0)
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW).map(status => status.step)).toEqual(['review'])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(status => status.step)).toEqual(['review'])
     expect(calls).toHaveLength(1)
   })
 
@@ -314,20 +315,20 @@ describe('the PR status check the bus sets', () => {
       calls += 1
       return { status: calls === 1 ? 422 : 201, headers: {}, body: null }
     }
-    expect(setStepStatuses(db, gone, () => NOW)).toEqual([
+    expect(setStepStatuses(STATUS_BUS, db, gone, () => NOW)).toEqual([
       { pr: 950, head: HEAD, step: 'review', state: 'pending', refused: 422 },
       { pr: 950, head: HEAD, step: 'merged', state: 'success' },
     ])
     expect(count(db, PR_STATUS_REFUSED)).toBe(1)
     const again = recorder()
-    expect(setStepStatuses(db, again.post, () => NOW)).toEqual([])
+    expect(setStepStatuses(STATUS_BUS, db, again.post, () => NOW)).toEqual([])
     expect(again.calls).toEqual([])
   })
 
   it('a short lock on the bus does not break the status step', () => {
     const file = path.join(mkdtempSync(path.join(tmpdir(), 'bus-pr-status-')), 'bus.db')
     const db = openBus(file)
-    expect(setStepStatuses(db, recorder().post, () => NOW)).toEqual([])
+    expect(setStepStatuses(STATUS_BUS, db, recorder().post, () => NOW)).toEqual([])
     const worker = openBus(file)
     pullRequest(db, HEAD, 'open')
     step(db, 'task.leased', HEAD, { task_key: 'review:1091:950', queue: 'review', lease_gen: 1 })
@@ -336,7 +337,7 @@ describe('the PR status check the bus sets', () => {
       step(worker, 'test.meanwhile', null, { endpoint, fields })
       return { status: 201, headers: {}, body: null }
     }
-    expect(setStepStatuses(db, writingMeanwhile, () => NOW).map(status => status.step)).toEqual(['review', 'merged'])
+    expect(setStepStatuses(STATUS_BUS, db, writingMeanwhile, () => NOW).map(status => status.step)).toEqual(['review', 'merged'])
     expect(count(db, PR_STATUS_SET)).toBe(2)
     worker.close()
     db.close()
@@ -350,7 +351,7 @@ describe('the PR status check the bus sets', () => {
     step(db, 'policy.denied', HEAD, { command: 'merge', kind: 'technical', reason: 'version_pr_open' }, 'policy')
     step(db, 'policy.denied', HEAD, { command: 'merge', kind: 'authority', rule: 'owner_by_risk', refused: true }, 'policy')
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
       ['merge allowed by the owner, D-131', 'success'],
       ['merge held: version_pr_open', 'error'],
       ['merge refused: owner_by_risk', 'failure'],
@@ -369,7 +370,7 @@ describe('the PR status check the bus sets', () => {
       step(db, 'task.leased', HEAD, { task_key: 'merge:1091:950', queue: 'merge', lease_gen: 1 })
       step(db, 'policy.denied', HEAD, { command: 'merge', detail: 'x', ...denial }, 'policy')
       const { post, calls } = recorder()
-      setStepStatuses(db, post, () => NOW)
+      setStepStatuses(STATUS_BUS, db, post, () => NOW)
       const named = 'reason' in denial ? denial.reason : denial.rule
       const expected = denial.refused === true ? { state: 'failure', description: `mikoshi: merge refused: ${named}` } : { state: 'error', description: `mikoshi: merge held: ${named}` }
       expect(calls.at(-1), named).toEqual([`repos/{owner}/{repo}/statuses/${HEAD}`, { context: STATUS_CONTEXT, ...expected }])
@@ -384,13 +385,13 @@ describe('the PR status check the bus sets', () => {
     step(db, 'witness.recorded', HEAD, { head: HEAD, base: 'a'.repeat(40), cardBody: 'x', verdict: 'green', detail: '' })
     step(db, 'task.leased', HEAD, { task_key: 'witness:1091:950', queue: 'witness', lease_gen: 2 })
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
       ['witness', 'pending'],
       ['witness green', 'success'],
     ])
     expect(calls.at(-1)).toEqual([`repos/{owner}/{repo}/statuses/${HEAD}`, { state: 'success', context: STATUS_CONTEXT, description: 'mikoshi: witness green' }])
     step(db, 'witness.recorded', HEAD, { head: HEAD, base: 'e'.repeat(40), cardBody: 'x', verdict: 'red', detail: 'W1 exited 1' })
-    expect(setStepStatuses(db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([['witness red', 'failure']])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([['witness red', 'failure']])
   })
 
   it('a witness that could not check is published apart from red and is not a success', () => {
@@ -398,10 +399,10 @@ describe('the PR status check the bus sets', () => {
     pullRequest(db, HEAD, 'open')
     step(db, 'witness.recorded', HEAD, { head: HEAD, base: 'a'.repeat(40), cardBody: 'x', verdict: 'unchecked', detail: 'http://127.0.0.1:1/ did not answer' })
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([['witness could not check', 'pending']])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([['witness could not check', 'pending']])
     expect(calls.at(-1)).toEqual([`repos/{owner}/{repo}/statuses/${HEAD}`, { state: 'pending', context: STATUS_CONTEXT, description: 'mikoshi: witness could not check' }])
     step(db, 'witness.recorded', HEAD, { head: HEAD, base: 'e'.repeat(40), cardBody: 'x', verdict: 'failed', detail: 'an older verdict' })
-    expect(setStepStatuses(db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([['witness red', 'failure']])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([['witness red', 'failure']])
   })
 
   it('the same status twice on a head writes one pr.status.set: a status is posted only on change', () => {
@@ -412,7 +413,7 @@ describe('the PR status check the bus sets', () => {
     step(db, 'policy.denied', HEAD, { command: 'merge', kind: 'authority', rule: 'owner_by_risk', refused: true }, 'policy')
     step(db, 'task.leased', HEAD, { task_key: 'merge:1091:950', queue: 'merge', lease_gen: 4 })
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
       ['merge', 'pending'],
       ['merge refused: owner_by_risk', 'failure'],
       ['merge', 'pending'],
@@ -420,7 +421,7 @@ describe('the PR status check the bus sets', () => {
     expect(calls).toHaveLength(3)
     expect(count(db, PR_STATUS_SET)).toBe(3)
     step(db, 'task.leased', HEAD, { task_key: 'merge:1091:950', queue: 'merge', lease_gen: 5 })
-    expect(setStepStatuses(db, post, () => NOW)).toEqual([])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW)).toEqual([])
     expect(count(db, PR_STATUS_SET)).toBe(3)
   })
 
@@ -434,7 +435,7 @@ describe('the PR status check the bus sets', () => {
     step(db, 'task.failed', HEAD, { task_key: 'answer:1091:950', queue: 'answer', lease_gen: 2, reason: 'nothing_to_answer', next: 'withdrawn' }, 'worker:answer:s2')
     step(db, 'task.withdrawn', HEAD, { task_key: 'answer:1091:950', queue: 'answer' }, 'worker:queue:bus')
     const { post, calls } = recorder()
-    expect(setStepStatuses(db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(({ step, state }) => [step, state])).toEqual([
       ['review changes', 'pending'],
       ['answer', 'pending'],
       ['review changes', 'pending'],
@@ -452,10 +453,10 @@ describe('the PR status check the bus sets', () => {
       calls += 1
       return { status: calls === 2 ? 502 : 201, headers: {}, body: null }
     }
-    expect(() => setStepStatuses(db, refusing, () => NOW)).toThrow(/502/)
+    expect(() => setStepStatuses(STATUS_BUS, db, refusing, () => NOW)).toThrow(/502/)
     expect(count(db, PR_STATUS_SET)).toBe(1)
     const { post, calls: retried } = recorder()
-    expect(setStepStatuses(db, post, () => NOW).map(status => status.step)).toEqual(['merged'])
+    expect(setStepStatuses(STATUS_BUS, db, post, () => NOW).map(status => status.step)).toEqual(['merged'])
     expect(retried).toHaveLength(1)
   })
 })

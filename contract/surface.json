@@ -1865,7 +1865,7 @@
     },
     "bus:import": {
       "entries": [
-        "scripts/intake/import.ts"
+        "scripts/cli/import-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2058,7 +2058,7 @@
     },
     "card": {
       "entries": [
-        "scripts/cli/card.ts"
+        "scripts/cli/card-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2231,7 +2231,7 @@
     },
     "conveyor:measures": {
       "entries": [
-        "scripts/conveyor/measures.ts"
+        "scripts/cli/measures-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2254,7 +2254,7 @@
     },
     "decisions:add": {
       "entries": [
-        "scripts/policy/decisions/add.ts"
+        "scripts/cli/decisions-add-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2542,7 +2542,7 @@
     },
     "intake": {
       "entries": [
-        "scripts/intake/intake.ts"
+        "scripts/cli/intake-root.ts"
       ],
       "exits": [
         1
@@ -2681,7 +2681,7 @@
     },
     "mutate": {
       "entries": [
-        "scripts/cli/mutate.ts"
+        "scripts/cli/mutate-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2796,7 +2796,7 @@
     },
     "release:evidence": {
       "entries": [
-        "scripts/release/evidence.ts"
+        "scripts/cli/release-evidence-root.ts"
       ],
       "exits": [
         0,
@@ -2857,7 +2857,7 @@
     },
     "task:start": {
       "entries": [
-        "scripts/cli/task-start.ts"
+        "scripts/cli/task-start-root.ts"
       ],
       "exits": [
         0,

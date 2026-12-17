@@ -8,10 +8,10 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
+import { importJournal } from '../../cli/import-root.js'
 import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { importJournal } from '../../intake/import.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { cardlessTreeName, cardlessTreeOf, cardTreeOf, CardTreeRefused, gitCardTrees, realCardTrees } from '../../ports/card-tree.js'
@@ -213,7 +213,7 @@ describe('the card tree', () => {
     const busFile = path.join(tmpdir(), 'bus-card-tree-real', 'bus.db')
     vi.stubEnv('CONSTRUCT_BUS_DB', busFile)
     vi.stubEnv('CONSTRUCT_WORKTREE_HOME', '')
-    expect(realCardTrees().treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
+    expect(realCardTrees(ANSWER_BUS.cardTree).treeOf!('987654')).toBe(path.join(path.dirname(busFile), 'bus', 'worktrees', '987654'))
     vi.unstubAllEnvs()
   })
 
@@ -447,7 +447,7 @@ describe('the card tree the answer node takes has whole packages, or the card st
     const packages = gitCardTrees('/repo', '/worktrees', () => {}).packages!
     const before = packages.whole(tree)
     writeFileSync(path.join(tree, 'node_modules', 'citty', 'package.json'), '{"name":"citty"}')
-    expect({ before, after: packages.whole(tree), real: realCardTrees().packages !== undefined }).toEqual({ before: false, after: true, real: true })
+    expect({ before, after: packages.whole(tree), real: realCardTrees(ANSWER_BUS.cardTree).packages !== undefined }).toEqual({ before: false, after: true, real: true })
     rmSync(tree, { recursive: true, force: true })
   })
 })

@@ -20,7 +20,7 @@
     "scripts/supervisor/heartbeat.ts",
     "scripts/cli/slot.ts",
     "scripts/cli/board-root.ts",
-    "scripts/intake/intake.ts",
+    "scripts/cli/intake-root.ts",
     "scripts/intake/witness-fields-backfill.ts",
     "scripts/window/handoff-check.ts",
     "scripts/window/card-measure.ts",
@@ -34,7 +34,7 @@
     "scripts/window/window.ts"
   ],
   "scripts/window/window-door.ts": [
-    "scripts/policy/decisions/add.ts",
+    "scripts/cli/decisions-add-root.ts",
     "scripts/owner/answer.ts"
   ]
 }

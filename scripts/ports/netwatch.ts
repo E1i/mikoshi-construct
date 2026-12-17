@@ -1,18 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { EventPayload } from '../core/events.js'
-import type { PreviousObservation, PreviousObservationOf, ReopeningOf } from '../core/observations.js'
+import type { StoredEvent } from '../core/stored-event.js'
 import type { BusEvent } from './bus-shapes.js'
 import type { ReleaseRuns, RunJob } from './ci-reading.js'
 import type { GitHub } from './github.js'
-import type { ChangedPaths, MainHead, OpenPr, Snapshot } from './snapshot.js'
+import type { ChangedPaths, ClosedPr, MainHead, OpenPr, Snapshot } from './snapshot.js'
 import { createHash } from 'node:crypto'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { defaultBusPath } from '../core/bus-path.js'
 import { CHECK_MS, TICK_MS, WAKE_GAP_MS } from '../core/cadence.js'
-import { appendEvent, inTransaction, openBus } from '../core/db.js'
 import { BUS_PULSE, declaredPayload, MAIN_ADVANCED, NETWATCH_SKIPPED, PR_OBSERVED, RELEASE_RUN } from '../core/events.js'
-import { NETWATCH, pathsOfTheLastObservation, prClosed, reopeningOf } from '../core/observations.js'
 import { recordProcessHeartbeat } from '../supervisor/heartbeat.js'
 import { GhCiRuns } from './ci-reading.js'
 import { ghApi } from './github.js'
@@ -23,6 +21,29 @@ export const TECHNOLOGY_WORDS = ['database'] as const
 
 export const PREFIX = '[bus:netwatch] '
 export const NETWATCH_SCRIPT = 'bus:netwatch'
+export const NETWATCH_ACTOR = 'netwatch'
+
+export interface PreviousObservation {
+  id: number
+  dedupeKey: string
+  payload: string
+  event?: StoredEvent
+}
+
+type PreviousObservationOf = (pr: number) => PreviousObservation | null
+type ReopeningOf = (pr: number) => number | null
+
+export interface NetWatchBus {
+  appendEvent: (db: DatabaseSync, event: BusEvent) => boolean
+  inTransaction: <T>(db: DatabaseSync, work: () => T) => T
+  pathsOfTheLastObservation: (previous: PreviousObservation | null, head: string) => ChangedPaths | null
+  prClosed: (ts: string, closed: ClosedPr, reopening: number | null) => BusEvent
+  reopeningOf: (db: DatabaseSync) => ReopeningOf
+}
+
+export interface NetWatchRootBus extends NetWatchBus {
+  open: (busPath: string) => DatabaseSync
+}
 
 export type PollReason = 'start' | 'interval' | 'wake'
 
@@ -31,7 +52,7 @@ export type Poll
     | { kind: 'skipped', reason: PollReason, cause: 'retry-after' | 'rate-limited' | 'failed', calls: number, until?: string, detail?: string }
 
 function observation(ts: string, type: string, fields: Pick<BusEvent, 'cardId' | 'pr' | 'head' | 'dedupeKey' | 'payload'>): BusEvent {
-  return { ts, type, actor: NETWATCH, legacy: false, ...fields }
+  return { ts, type, actor: NETWATCH_ACTOR, legacy: false, ...fields }
 }
 
 function digestOf(payloadText: string): string {
@@ -67,10 +88,10 @@ export function mainAdvanced(ts: string, main: MainHead): BusEvent {
   return observation(ts, 'main.advanced', { cardId: null, pr: null, head: null, dedupeKey: `main:${main.sha}`, payload: { sha: main.sha, touches_mechanics: main.touchesMechanics, ...pathsFields(main.changed) } })
 }
 
-export function observationsOf(ts: string, snapshot: Snapshot, previousOf: PreviousObservationOf, reopening: ReopeningOf = () => null): BusEvent[] {
+export function observationsOf(bus: Pick<NetWatchBus, 'prClosed'>, ts: string, snapshot: Snapshot, previousOf: PreviousObservationOf, reopening: ReopeningOf): BusEvent[] {
   return [
     ...snapshot.open.map(open => prObserved(ts, open, previousOf(open.pr))),
-    ...snapshot.closed.map(closed => prClosed(ts, closed, reopening(closed.pr))),
+    ...snapshot.closed.map(closed => bus.prClosed(ts, closed, reopening(closed.pr))),
     ...(snapshot.main === null ? [] : [mainAdvanced(ts, snapshot.main)]),
   ]
 }
@@ -120,7 +141,7 @@ export function releaseRun(ts: string, sha: string, releases: ReleaseRuns): BusE
 }
 
 function record<T extends typeof BUS_PULSE | typeof NETWATCH_SKIPPED>(ts: string, type: T, payload: EventPayload<T>): BusEvent {
-  return { ts, type, actor: NETWATCH, cardId: null, pr: null, head: null, dedupeKey: `${type}:${ts}`, payload, legacy: false }
+  return { ts, type, actor: NETWATCH_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${type}:${ts}`, payload, legacy: false }
 }
 
 export interface PrHistory {
@@ -134,7 +155,7 @@ export class NetWatch {
   private lastPollAt: number | null = null
   private blockedUntil = 0
 
-  constructor(private readonly db: DatabaseSync, private readonly gitHub: GitHub, private readonly clock: () => Date, private readonly process: string, private readonly requiredCheck: () => string, private readonly history: PrHistory, private readonly releases: ReleaseRuns | null = null) {}
+  constructor(private readonly bus: NetWatchBus, private readonly db: DatabaseSync, private readonly gitHub: GitHub, private readonly clock: () => Date, private readonly process: string, private readonly requiredCheck: () => string, private readonly history: PrHistory, private readonly releases: ReleaseRuns | null = null) {}
 
   private lastObservation(pr: number): PreviousObservation | null {
     return this.history.lastObservation(this.db, pr)
@@ -171,16 +192,16 @@ export class NetWatch {
       return this.skipped(ts, { kind: 'skipped', reason, cause: 'retry-after', calls: 0, until: new Date(this.blockedUntil).toISOString() })
     const meter = new Meter(this.gitHub, () => this.clock().getTime())
     try {
-      const snapshot = takeSnapshot(meter, this.history.knownOpenPrs(this.db), this.history.lastMainSha(this.db), this.requiredCheck(), (pr, head) => pathsOfTheLastObservation(this.lastObservation(pr), head))
+      const snapshot = takeSnapshot(meter, this.history.knownOpenPrs(this.db), this.history.lastMainSha(this.db), this.requiredCheck(), (pr, head) => this.bus.pathsOfTheLastObservation(this.lastObservation(pr), head))
       const poll: Poll = { kind: 'ticked', reason, calls: meter.calls, remaining: meter.remaining, written: 0, unsettled: snapshot.unsettled }
       const released = this.releaseRuns(ts, snapshot.main?.sha)
-      inTransaction(this.db, () => {
-        const observed = observationsOf(ts, snapshot, pr => this.lastObservation(pr), reopeningOf(this.db))
+      this.bus.inTransaction(this.db, () => {
+        const observed = observationsOf(this.bus, ts, snapshot, pr => this.lastObservation(pr), this.bus.reopeningOf(this.db))
         for (const event of [...mainBeforeMovedHeads(observed, pr => this.lastObservation(pr)?.event?.head).map(each => withMainCi(each, snapshot.main?.ci)), ...released]) {
-          if (appendEvent(this.db, event))
+          if (this.bus.appendEvent(this.db, event))
             poll.written += 1
         }
-        appendEvent(this.db, record(ts, BUS_PULSE, { reason, gap_s: gapSeconds, calls: poll.calls, rate_remaining: poll.remaining, written: poll.written, unsettled: poll.unsettled }))
+        this.bus.appendEvent(this.db, record(ts, BUS_PULSE, { reason, gap_s: gapSeconds, calls: poll.calls, rate_remaining: poll.remaining, written: poll.written, unsettled: poll.unsettled }))
       })
       return poll
     }
@@ -194,7 +215,7 @@ export class NetWatch {
   }
 
   private skipped(ts: string, poll: Extract<Poll, { kind: 'skipped' }>): Poll {
-    appendEvent(this.db, record(ts, NETWATCH_SKIPPED, { reason: poll.reason, cause: poll.cause, calls: poll.calls, until: poll.until ?? null, detail: poll.detail ?? null }))
+    this.bus.appendEvent(this.db, record(ts, NETWATCH_SKIPPED, { reason: poll.reason, cause: poll.cause, calls: poll.calls, until: poll.until ?? null, detail: poll.detail ?? null }))
     return poll
   }
 }
@@ -205,10 +226,10 @@ export function pollLine(poll: Poll): string {
   return `${PREFIX}skipped (${poll.reason}, ${poll.cause}): ${poll.calls} calls${poll.until === undefined ? '' : `, until ${poll.until}`}${poll.detail === undefined ? '' : `: ${poll.detail}`}`
 }
 
-export async function watchTheNetwork(requiredCheck: () => string, once: boolean, history: PrHistory): Promise<number> {
+export async function watchTheNetwork(bus: NetWatchRootBus, requiredCheck: () => string, once: boolean, history: PrHistory): Promise<number> {
   const busPath = defaultBusPath()
-  const db = openBus(busPath)
-  const netWatch = new NetWatch(db, ghApi(process.cwd()), () => new Date(), NETWATCH_SCRIPT, requiredCheck, history, new GhCiRuns())
+  const db = bus.open(busPath)
+  const netWatch = new NetWatch(bus, db, ghApi(process.cwd()), () => new Date(), NETWATCH_SCRIPT, requiredCheck, history, new GhCiRuns())
   console.log(`${PREFIX}${busPath}, a tick every ${TICK_MS / 1000} s${once ? ', once' : ''}`)
   try {
     for (;;) {

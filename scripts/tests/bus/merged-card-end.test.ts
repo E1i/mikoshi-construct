@@ -8,16 +8,17 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { cardChain } from '../../cli/card-chain.js'
+import { busIntakeAdmissions } from '../../cli/intake-root.js'
+import { greenWitnesses } from '../../cli/release-evidence-root.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, PR_CLOSED, WITNESS_RECORDED } from '../../core/events.js'
 import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busIntakeAdmissions } from '../../intake/bus-intake.js'
 import { cardVerifiedClosings } from '../../nodes/close/task-close.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
 import { GREEN } from '../../policy/policy.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { greenWitnesses, runEvidence } from '../../release/evidence.js'
-import { boardReadsOfTheBus, busProjections, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
+import { runEvidence } from '../../release/evidence.js'
+import { boardReadsOfTheBus, busContract, busProjections, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
@@ -98,7 +99,7 @@ function eventId(bench: Bench, type: string): number {
 }
 
 function chainOf(bench: Bench): ReturnType<typeof cardChain> {
-  return cardChain(bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
+  return cardChain(busContract(), bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
 }
 
 function stalled(bench: Bench): boolean {

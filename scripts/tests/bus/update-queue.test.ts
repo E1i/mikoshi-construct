@@ -4,14 +4,13 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
-import { NoLiveVerdict } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { cleanUpdate, HEAD_READS, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { runUpdateWorker, UpdateNode } from '../../nodes/update/update-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, UPDATE_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, LEASE_MS, taskKey } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
@@ -322,7 +321,7 @@ describe('the update worker', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
     const parts = { silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, session: 'worker-1', mode: 'live' as const, env: {} }
-    await expect(step(new UpdateNode(parts))).rejects.toThrow(NoLiveVerdict)
+    await expect(step(new UpdateNode(parts))).rejects.toThrow(UPDATE_BUS.NodeRefused)
 
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1095, pr: 995, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
     const worker = new UpdateNode(parts)

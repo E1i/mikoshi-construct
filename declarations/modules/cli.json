@@ -2,6 +2,8 @@
   "module": "cli",
   "layer": "src",
   "paths": [
+    "scripts/cli/card-root.ts",
+    "scripts/cli/mutate-root.ts",
     "src/commands/attach/carriers.ts",
     "src/commands/attach/constructed.ts",
     "src/commands/attach/earlier.ts",

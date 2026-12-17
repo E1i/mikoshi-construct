@@ -11,8 +11,8 @@ import { MAIN_ADVANCED, OWNER_WAIT_OPENED, RELEASE_RUN } from '../../core/events
 import { GREEN_CI, RED_CI } from '../../core/order/turn.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryCi, releaseRunOf } from '../../ports/ci-reading.js'
-import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
-import { composeBus, orderAndShardTermTicks, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
+import { NetWatch, NETWATCH_ACTOR, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
+import { composeBus, NETWATCH_BUS, orderAndShardTermTicks, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
 import { redMainWaitText, RELEASE_WAIT_ACTOR, releaseRunMark, unreleasedMainShas } from '../../supervisor/release-waits.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
@@ -65,7 +65,7 @@ function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY)
   const clock = new Clock()
   const releaseRuns: Record<string, ReleaseRun> = { [MAIN_1]: run }
   const ci = new InMemoryCi({ releaseRuns, jobs: { [run.databaseId]: jobs } })
-  const netWatch = new NetWatch(db, new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt(), history, ci)
+  const netWatch = new NetWatch(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt(), history, ci)
   const order = orderAndShardTermTicks(db, process.cwd())
   const payloads = (type: string, actor?: string): Record<string, unknown>[] => (db.prepare(`SELECT payload FROM events WHERE type = ? AND (? IS NULL OR actor = ?) ORDER BY id`).all(type, actor ?? null, actor ?? null)).map(row => JSON.parse(String(row.payload)) as Record<string, unknown>)
   return {
@@ -83,6 +83,11 @@ function bench(run: ReleaseRun, jobs: RunJob[], history: PrHistory = PR_HISTORY)
 }
 
 describe('the bus observes the Release run of each main sha', () => {
+  it('the watcher writes under the actor the bus reads its observations by', () => {
+    const closed = NETWATCH_BUS.prClosed('2026-12-17T00:00:00.000Z', { pr: 1, cardId: null, merged: false, commit: null, mergedBy: null, mergedAt: null }, null)
+    expect(closed.actor).toBe(NETWATCH_ACTOR)
+  })
+
   it('a red release run on main is recorded with its failed step and opens one owner wait', () => {
     const made = bench({ databaseId: RUN_ID, status: 'completed', conclusion: 'failure' }, [releaseJob('failure')])
     made.tick()

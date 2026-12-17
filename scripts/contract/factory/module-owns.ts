@@ -126,6 +126,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
   'intake': [
     `${FACTORY_ROOT}/intake/**`,
     'src/commands/intake/**',
+    `${FACTORY_ROOT}/cli/import-root.ts`,
   ],
   'ladder': [
     `${FACTORY_ROOT}/ladder/**`,
@@ -313,5 +314,6 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/conveyor/**`,
     `${FACTORY_ROOT}/supervisor/window-subagent-tick.ts`,
     'src/commands/board/goal.ts',
+    `${FACTORY_ROOT}/cli/measures-root.ts`,
   ],
 }

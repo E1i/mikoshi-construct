@@ -13,7 +13,7 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED } from '../../core/events.js'
-import { firstLiveVerdict, NoLiveVerdict } from '../../core/pr-live-verdict.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
@@ -77,8 +77,8 @@ export class UpdateNode extends Node<UpdateStep> {
   }
 
   protected override before(): void {
-    if (firstLiveVerdict(this.db) === null)
-      throw new NoLiveVerdict('update')
+    if (firstLiveVerdict(UPDATE_BUS, this.db) === null)
+      throw new UPDATE_BUS.NodeRefused(noLiveVerdictLine(UPDATE_BUS, 'update'))
     this.log('the update node updates the turn of each group when it needs an update')
   }
 

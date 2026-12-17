@@ -19,7 +19,7 @@ const SESSION_MARKS = [SESSION_VARIABLE, CARD_VARIABLE, WINDOW_VARIABLE, LOOP_PI
 const ENTRY_POINTS: Record<string, { file: string, args: string[] }> = {
   'owner:say': { file: 'scripts/owner/say.ts', args: [RELAYED] },
   'owner:answer': { file: 'scripts/owner/answer.ts', args: ['#2395', RELAYED] },
-  'decisions:add': { file: 'scripts/policy/decisions/add.ts', args: [`[owner] ${RELAYED}`] },
+  'decisions:add': { file: 'scripts/cli/decisions-add-root.ts', args: [`[owner] ${RELAYED}`] },
 }
 
 const SESSIONS: Record<string, { env: NodeJS.ProcessEnv, session: string | null, invoker: Invoker }> = {

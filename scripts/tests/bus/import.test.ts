@@ -2,9 +2,9 @@ import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { importJournal, importJournalFile } from '../../cli/import-root.js'
 import { openBus } from '../../core/db.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
-import { importJournal, importJournalFile } from '../../intake/import.js'
 import { composeBusTick } from '../../supervisor/run.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 
