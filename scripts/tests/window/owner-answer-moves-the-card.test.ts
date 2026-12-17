@@ -4,13 +4,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBusWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, OWNER_WAIT_CLOSED, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { queueTask, supersedeTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
@@ -18,11 +17,15 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { mergeDecidedPastRoundLimit, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { answerParts, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, RULE_READS } from '../../supervisor/composition.js'
+import { answerParts, busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, RULE_READS } from '../../supervisor/composition.js'
 import { DEAD_END } from '../../supervisor/dead-ends.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { mergeBench, spendReviewRounds } from '../bus/merge-bench.js'
+
+const { appendEvent, queueTask, reduce, supersedeTask } = busOnFakeStore(DatabaseSync, Rejection)
+const { openOwnerWait: openBusWait } = busContract()
 
 const PR = 1800
 const CARD = PR + 100

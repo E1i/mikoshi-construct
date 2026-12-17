@@ -2,11 +2,12 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { writeAttachRecord } from '../../../src/commands/attach/record.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
+import { Rejection } from '../../core/stored-event.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
 import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
@@ -16,10 +17,13 @@ import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { GhBudgetWindow, ghPort } from '../../ports/gh.js'
 import { busContract, candidateRules, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, planOfCard, requiredCheckAt, REVIEW_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
 import { benchOverlaps, liveBench, mainMovesPastEveryPr, mergeBench } from '../bus/merge-bench.js'
 import { detectUpdate } from '../bus/update-detection.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = {
   branch: 'feat/x',

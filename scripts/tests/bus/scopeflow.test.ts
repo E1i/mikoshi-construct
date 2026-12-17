@@ -3,11 +3,11 @@ import type { MergeBench } from './merge-bench.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBusWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STOPPED, OWNER_WAIT_OPENED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { scopeWideningAsked } from '../../nodes/answer/answer-executor.js'
 import { ANSWER_ON } from '../../nodes/answer/answer-worker.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
@@ -15,11 +15,15 @@ import { roundsOf } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { boardReadsOfTheBus, busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busContract, busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { shardDecisions } from '../../window/board.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { eventsOf, mergeBench, runInbox } from './merge-bench.js'
+
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { openOwnerWait: openBusWait } = busContract()
 
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
 const benches: MergeBench[] = []

@@ -5,10 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
 import { AMEND_SOURCE } from '../../../src/commands/intake/admit.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
-import { REVIEW_ROUNDS } from '../../core/identifiers.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { RoundLimitRecutter } from '../../nodes/review/pr-close.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
@@ -16,10 +14,12 @@ import { repeatStopLine } from '../../nodes/review/review-executor.js'
 import { REVIEW_ROUNDS_SPENT, ReviewWorker, roundLimitLine } from '../../nodes/review/review-worker.js'
 import { allFindingsRepeat, isNote, jaccard, REPEAT_JACCARD } from '../../policy/repeat-finding.js'
 import { changesRoundsOf, closedByRounds, REPEAT_FINDINGS } from '../../policy/round-limit-decision.js'
-import { answerParts, cardReadsOfTheBus, cardStatesOfTheBus, planOfCard, REVIEW_BUS, RULE_READS } from '../../supervisor/composition.js'
+import { answerParts, busContract, cardReadsOfTheBus, cardStatesOfTheBus, planOfCard, REVIEW_BUS, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventsOf, liveBench } from './merge-bench.js'
+
+const { reviewRounds: REVIEW_ROUNDS } = RULE_READS
 
 const PR = 980
 const CARD = PR + 100
@@ -51,7 +51,7 @@ function admit(bench: MergeBench, text: string, source?: string): void {
   const parsed = parseParkingFile(`${CARD}.md`, text)
   if (parsed.kind === 'refused')
     throw new Error(parsed.reason)
-  appendCardEvent(BUS_CONTRACT, bench.db, 'worker:intake:test', admittedRecord({ id: CARD, file: `${CARD}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', bench.clock.now(), source))
+  appendCardEvent(busContract(), bench.db, 'worker:intake:test', admittedRecord({ id: CARD, file: `${CARD}.md`, line: parsed.parked.task.card.line, who: parsed.parked.who, unclear: [], corrections: [], seam: [], risk: [], slices: [], text }, 'auto', bench.clock.now(), source))
   bench.tick()
 }
 

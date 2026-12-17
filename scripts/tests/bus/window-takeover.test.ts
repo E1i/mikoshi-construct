@@ -1,21 +1,18 @@
-import type { Lease } from '../../core/lease.js'
 import type { AnswerRun } from '../../nodes/answer/duties/index.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { RequestOutcome, RequestTools } from '../../window/window-requests.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CLOSED_CARD } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_HELD, CARD_RELEASED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, CARD_VERIFIED, PR_CLOSED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, WITNESS_RECORDED } from '../../core/events.js'
-import { failTask, leaseNext } from '../../core/lease.js'
-import { prClosed } from '../../core/observations.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { cardBodyShaOfCard, queueTask } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
@@ -25,8 +22,12 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, MAIN_2, REPO, sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, failTask, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { cardBodyShaOfCard, closedPrEvent } = windowRequestBus()
 
 const CARD = 905
 const PR_OF_THE_CARD = CARD - 100
@@ -443,7 +444,7 @@ describe('a close-delivered request answered end to end by the bus', () => {
     const made = unobservedCard('merged')
     deliveredBy(made)
 
-    const observedByNetwatch = prClosed(made.clock.now().toISOString(), closedPrOf(made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body as Parameters<typeof closedPrOf>[0]))
+    const observedByNetwatch = closedPrEvent(made.db, made.clock.now().toISOString(), closedPrOf(made.gitHub.client(`${REPO}/pulls/${DELIVERED_BY}`).body as Parameters<typeof closedPrOf>[0]))
     expect(appendEvent(made.db, observedByNetwatch)).toBe(false)
     expect(eventsOf(made.db, PR_CLOSED)).toHaveLength(1)
   })

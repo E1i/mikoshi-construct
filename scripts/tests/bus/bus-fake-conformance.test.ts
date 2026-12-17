@@ -1,24 +1,29 @@
 import type { BusEvent } from '../../core/db.js'
 import type { EventRow, EventsQuery } from '../../core/events-query.js'
 import type { Projections, ReduceCount, ReduceScope } from '../../core/reducer.js'
+import type { WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type { Fold, StoredEvent } from '../../core/stored.js'
 import type { BusOnFakeStore, FakeFold, Lease, QueuedTask } from './bus-fake.js'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { archivedInState } from '../../core/archive.js'
 import { IN_ORDER_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
-import { appendEvent, HEARTBEATS, openBus } from '../../core/db.js'
+import { appendEvent, HEARTBEATS, liftHeldAtOpen, openBus, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_OWNER, REJECTED, RESTARTED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, WORKER_RETIRING } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
+import * as handoverModule from '../../core/handover.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
 import * as leaseModule from '../../core/lease.js'
-import { NODE_CURSORS, nodeProcess } from '../../core/node.js'
+import { DERIVE_EVERY_TICKS, eventsIn, NODE_CURSORS, nodeProcess } from '../../core/node.js'
 import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
+import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { busWorktreeHome } from '../../ports/worktree-home.js'
 import { busProjections, cardTransitions } from '../../supervisor/composition.js'
@@ -28,6 +33,9 @@ import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf, FakeStaleLeas
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const WORKER = 'worker:launch:s1'
 const NOW = '2026-11-22T10:00:00.000Z'
+const START = Date.parse(NOW)
+
+const at = (minutes: number): string => new Date(START + minutes * 60_000).toISOString()
 
 interface Subject {
   append: (event: BusEvent) => boolean
@@ -506,6 +514,67 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
   it('the fake names the tables a node and a process beat write as the real bus names them', () => {
     expect([fakeModule.HEARTBEATS, fakeModule.NODE_CURSORS]).toEqual([HEARTBEATS, NODE_CURSORS])
     expect(nodeProcess('merge')).toBe('bus:merge')
+    expect(fakeModule.nodeProcess('answer')).toBe(nodeProcess('answer'))
+    expect([fakeModule.RETIRED_FIELD, fakeModule.RETIRED_UNSTARTED]).toEqual([RETIRED_FIELD, handoverModule.RETIRED_UNSTARTED])
+  })
+
+  it('a bus file of the fake is open to a second process as the real one is', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'bus-fake-file-'))
+    const settingsOf = (open: (file: string) => DatabaseSync, file: string): unknown[] => {
+      const db = open(path.join(root, file))
+      try {
+        return ['journal_mode', 'busy_timeout', 'foreign_keys'].map(name => db.prepare(`PRAGMA ${name}`).get())
+      }
+      finally {
+        db.close()
+      }
+    }
+    try {
+      expect(settingsOf(busOnFakeStore(DatabaseSync, Rejection).openBus, 'fake.db')).toEqual(settingsOf(openBus, 'real.db'))
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('what the live executors hold is read from their records as the real bus reads it', () => {
+    const run = (fields: Record<string, unknown>): Record<string, unknown> => ({ mode: 'child', instance: 'i1', pid: 21, lstart: NOW, kind: 'answer', task_key: 'answer:7:-:-', tree: '/trees/7', ...fields })
+    const records: [string, unknown][] = [
+      [CHILD_STARTED, run({})],
+      [CHILD_STARTED, run({ pid: 22, task_key: 'launch:8:g1', kind: 'launch', tree: null })],
+      [CHILD_STARTED, run({ pid: 23, task_key: `update:9:40:${HEAD}`, kind: 'update', tree: 'pr:40' })],
+      [CHILD_STARTED, run({ pid: 24, task_key: 'close:9:-:-', kind: 'close' })],
+      [CHILD_STARTED, run({ pid: 25, task_key: `witness:10:41:${HEAD}`, kind: 'witness' })],
+      [CHILD_STARTED, run({ pid: 26, task_key: 'answer:nowhere', tree: 7 })],
+      [CHILD_STARTED, run({ pid: 27, lstart: at(1) })],
+      [CHILD_STARTED, run({ pid: 'x' })],
+      [CHILD_STARTED, run({ pid: 28, lstart: null })],
+      [CHILD_STARTED, run({ pid: 29, task_key: null })],
+      [CHILD_STARTED, 'not json'],
+      [CHILD_STARTED, run({ pid: 22, task_key: 'launch:8:g1', kind: 'launch', tree: '/trees/8' })],
+      [CHILD_ENDED, run({ instance: 'i2' })],
+      [CHILD_ENDED, run({ pid: 25, task_key: `witness:10:41:${HEAD}` })],
+    ]
+    const db = openBus(':memory:')
+    records.forEach(([type, payload], index) => appendEvent(db, event({ type, dedupeKey: `record:${index}`, payload })))
+    const read = eventsIn(db)
+    const readers = [undefined, () => null, () => ({ lstart: NOW }), (pid: number) => pid % 2 === 0 ? { lstart: at(0) } : null, () => ({ lstart: new Date(START + 1_999).toISOString() }), () => ({ lstart: new Date(START + 2_000).toISOString() })]
+    const heldOf = ({ aliveBy, heldByLiveExecutors }: Pick<typeof handoverModule, 'aliveBy' | 'heldByLiveExecutors'>): unknown[] => readers.map(startOf => heldByLiveExecutors(read, aliveBy(startOf)))
+    const held = heldOf(handoverModule)
+    expect(heldOf(fakeModule)).toEqual(held)
+    expect(new Set(held.map(each => JSON.stringify(each))).size).toBeGreaterThan(3)
+    expect([null, 40].map(fakeModule.prTree)).toEqual([null, 40].map(handoverModule.prTree))
+    expect(fakeModule.renewedByTheSupervisorFor(21)).toBe(leaseModule.renewedByTheSupervisorFor(21))
+    db.close()
+  })
+
+  it('an error that makes a task wait is told from any other as the real bus tells it', () => {
+    const errors = [{ taskMustWait: true, retryAfterSeconds: 9 }, { taskMustWait: false, retryAfterSeconds: 9 }, { taskMustWait: true }, { retryAfterSeconds: 9 }, { taskMustWait: true, retryAfterSeconds: '9' }, {}].map(fields => Object.assign(new Error('waits'), fields))
+    const told = [...errors, { taskMustWait: true, retryAfterSeconds: 9 }, null, 'waits']
+    expect(told.map(fakeModule.mustWait)).toEqual(told.map(mustWaitModule.mustWait))
+    expect(told.filter(fakeModule.mustWait)).toEqual([errors[0]])
+    const messages = ['GitHub answered 429; retry after 42 s', 'retry after s', 'no term', 'retry after 0 s']
+    expect(messages.map(fakeModule.retryAfterSecondsIn)).toEqual(messages.map(mustWaitModule.retryAfterSecondsIn))
   })
 
   it('the fake names the in-order mark of a reduce as the real bus names it', () => {
@@ -534,7 +603,7 @@ describe('the in-memory bus fake answers the bus contract like the real bus', ()
 })
 
 const { StaleLease } = leaseModule
-const REAL_TASK_BUS: BusOnFakeStore = { openBus, appendEvent, reduce: (db, scope, projections) => reduce(db, scope, projections as Projections), projectionDump, ...queueModule, ...leaseModule }
+const REAL_TASK_BUS: BusOnFakeStore = { openBus, appendEvent, reduce: (db, scope, projections) => reduce(db, scope, projections as Projections), projectionDump, recordBoardBeat, liftHeldAtOpen, eventsIn, ...queueModule, ...handoverModule, ...leaseModule }
 const FAKE_TASK_BUS = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease, archivedMerged: db => archivedInState(db, 'merged') })
 const CARDS = cardTransitions()
 const SILENT_MS = 20 * 60_000
@@ -544,13 +613,14 @@ const BODY = 'abcdef0123456789'
 const TREE = { path: '/trees/mc-7', head: HEAD, localCommits: [], dirty: true }
 const ACTOR = 'worker:merge:w1'
 const OTHER_ACTOR = 'worker:merge:w2'
-const START = Date.parse(NOW)
 
-const at = (minutes: number): string => new Date(START + minutes * 60_000).toISOString()
 const open = (pr: number, head = HEAD): leaseModule.PullHead => ({ pr, state: 'open', head })
 const merged = (pr: number, head = HEAD): leaseModule.PullHead => ({ pr, state: 'merged', head })
 const task = (queue: QueuedTask['queue'], cardId: number, fields: Partial<QueuedTask> = {}): QueuedTask => ({ queue, cardId, ...fields })
 const onPr = (queue: QueuedTask['queue'], cardId: number, pr: number, fields: Partial<QueuedTask> = {}): QueuedTask => task(queue, cardId, { pr, head: HEAD, ...fields })
+
+type ExecutorFields = Parameters<typeof handoverModule.recordChildStarted>[3]
+const executor = (fields: Partial<ExecutorFields>): ExecutorFields => ({ mode: 'child', instance: 'i1', generation: 'g1', pid: 21, pgid: 21, lstart: NOW, kind: 'merge', taskKey: 'merge:7:-:-', tree: null, ...fields })
 
 interface TaskBench {
   bus: BusOnFakeStore
@@ -876,6 +946,19 @@ const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = 
     append(GENERATION_ENDED, `${GENERATION_ENDED}:`)
     return [started, before, idle, ofItself, holding, slots()]
   },
+  'an inline queue reads a retiring process once, however many records name it': ({ append, bus, db }) => {
+    const asked: number[] = []
+    const exited = (pid: number): null => {
+      asked.push(pid)
+      return null
+    }
+    for (const worker of [ACTOR, OTHER_ACTOR]) {
+      bus.recordWorkerIdentity(db, NOW, { worker, pid: 11, started: NOW, instance: 'i1', generation: 'g1', pgid: 11, lstart: NOW })
+      append(WORKER_RETIRING, `${WORKER_RETIRING}:${worker}`, { payload: { worker } })
+    }
+    const held = bus.slotsHeldInHandover(db, 'merge', 3, { worker: 'worker:merge:new', pid: 22, generation: 'g2' }, exited)
+    return [held, asked]
+  },
   'a drain is open for its node until its time, until a restart and for older code': ({ append, bus, db }) => {
     const drains = (): unknown => ['merge', 'close'].flatMap(node => [null, HEAD, OTHER_HEAD].flatMap(sha => [at(5), at(10), at(11)].map(ts => bus.drainOpen(db, ts, node, sha))))
     const none = drains()
@@ -914,6 +997,97 @@ const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = 
       ['a merge after that update', () => append(MERGE_DONE, 'merged 13 late', { cardId: 13 })],
     ]
     return steps.map(([name, step]) => [name, step(), read(), read([13, 14])])
+  },
+  'a worker and its executors are recorded once for each start and each end': ({ bus, db }) => {
+    const worker = { worker: ACTOR, pid: 11, started: NOW, instance: 'i1', generation: 'g1', pgid: 11, lstart: at(1) }
+    const workers = [worker, { ...worker, pid: 12 }, { ...worker, worker: OTHER_ACTOR, pgid: null }].map(each => bus.recordWorkerIdentity(db, NOW, each))
+    const child = executor({ taskKey: 'merge:7:40:h' })
+    const starts = [child, { ...child, taskKey: 'merge:8:41:h' }, { ...child, lstart: at(2) }, { ...child, mode: 'inline' as const }, { ...child, mode: 'inline' as const, taskKey: 'merge:8:41:h' }, { ...child, mode: 'inline' as const }].map(each => bus.recordChildStarted(db, at(1), ACTOR, each))
+    const end = { instance: 'i1', pid: 21, taskKey: child.taskKey, exit: 0, signal: null }
+    const ends = [end, { ...end, exit: 1 }, { ...end, taskKey: 'merge:8:41:h', exit: null, signal: 'SIGTERM' }].map(each => bus.recordChildEnded(db, at(2), ACTOR, each))
+    const read = bus.eventsIn(db)
+    return [workers, starts, ends, read([CHILD_STARTED, CHILD_ENDED]), read([WORKER_STARTED]), read([CARD_STARTED])]
+  },
+  'a lease is handed over only past the live executors that hold its task, its card tree or its pull request': (bench) => {
+    const { bus, db } = bench
+    const pulls = [open(40), open(41)]
+    const alive = (...pids: number[]) => (running: { pid: number }): boolean => pids.includes(running.pid)
+    const handed = (minute: number, queue: QueuedTask['queue'], living: ((running: { pid: number }) => boolean) | undefined): string | null => {
+      const lease = bus.leaseHandedOver(db, pulls, bus.eventsIn(db), at(minute), queue, OTHER_ACTOR, undefined, living)
+      if (lease !== null)
+        bus.releaseTask(db, CARDS, at(minute), lease, 'tried')
+      return lease?.taskKey ?? null
+    }
+    for (const of of [task('answer', 7), task('launch', 7), onPr('merge', 8, 40), onPr('close', 9, 41)])
+      bus.queueTask(db, NOW, of)
+    bus.recordChildStarted(db, at(1), ACTOR, executor({ kind: 'answer', taskKey: 'answer:7:-:-', tree: '/trees/7' }))
+    bus.recordChildStarted(db, at(1), ACTOR, executor({ mode: 'inline', kind: 'update', pid: 22, taskKey: `update:8:40:${HEAD}`, tree: 'pr:40' }))
+    const tried = (minute: number): unknown => (['answer', 'launch', 'merge'] as const).map(queue => [undefined, alive(21, 22), alive(21), alive(22), alive()].map(living => handed(minute, queue, living)))
+    const held = tried(2)
+    bus.recordChildEnded(db, at(3), ACTOR, { instance: 'i1', pid: 21, taskKey: 'answer:7:-:-', exit: 0, signal: null })
+    return [held, tried(4), bus.leaseHandedOver(db, pulls, bus.eventsIn(db), at(5), 'answer', OTHER_ACTOR, { onePerCard: true, firstCards: [7] }, alive(22)), bench.states()]
+  },
+  'a retiring worker gives back only its own leases that started nothing since they were taken': (bench) => {
+    const { bus, db } = bench
+    for (const cardId of [7, 8, 9, 10])
+      bus.queueTask(db, NOW, task('answer', cardId))
+    bus.recordChildStarted(db, NOW, ACTOR, executor({ kind: 'answer', pid: 20, taskKey: 'answer:8:-:-' }))
+    const taken = [ACTOR, ACTOR, OTHER_ACTOR, ACTOR].map(actor => bus.leaseNext(db, [], at(1), 'answer', actor)?.taskKey)
+    bus.recordChildStarted(db, at(2), ACTOR, executor({ kind: 'answer', taskKey: 'answer:7:-:-' }))
+    const released = [ACTOR, ACTOR, 'worker:answer:nobody'].map((actor, index) => bus.releaseUnstarted(db, bus.eventsIn(db), at(3 + index), actor))
+    return [taken, released, bench.states()]
+  },
+  'a start beside a live holder of the queue is refused, and the board hears of it only past the handover deadline': ({ append, bus, db }) => {
+    const starter = (attempt: number, generation = 'g2', pid = 22): fakeModule.QueueStarter => ({ worker: `worker:merge:new-${attempt}`, pid, generation })
+    const runs = (...pids: number[]) => (pid: number): { lstart: string } | null => pids.includes(pid) ? { lstart: NOW } : null
+    const started = (worker: string, pid: number, generation: string, minute = 0): boolean => bus.recordWorkerIdentity(db, at(minute), { worker, pid, started: NOW, instance: worker, generation, pgid: pid, lstart: NOW })
+    const tried = (minute: number): unknown => [
+      [undefined, runs(), () => ({ lstart: at(1) }), runs(11), runs(11, 12)].map((identityOf, index) => bus.refusedForAHeldQueue(db, at(minute), 'merge', starter(minute * 10 + index), identityOf)),
+      bus.refusedForAHeldQueue(db, at(minute), 'merge', starter(minute * 10 + 7, 'g1'), runs(11)),
+      bus.refusedForAHeldQueue(db, at(minute), 'merge', starter(minute * 10 + 8, 'g9'), runs(11)),
+      bus.refusedForAHeldQueue(db, at(minute), 'merge', starter(minute * 10 + 9, 'g2', 11), runs(11)),
+      bus.refusedForAHeldQueue(db, at(minute), 'close', starter(minute * 10 + 6), runs(11, 12)),
+      [ACTOR, 'worker:merge:nowhere'].flatMap(worker => ['merge', 'close'].flatMap(node => ['g1', 'g2'].map(generation => bus.codeHandedSinceStart(db, node, { worker, generation })))),
+    ]
+    const empty = tried(1)
+    started(ACTOR, 11, 'g1')
+    started('worker:review:new', 31, 'g2', 5)
+    const noCodeHanded = tried(2)
+    append(LEASES_DRAINING, 'of another node', { payload: { sha: 'g2', node: 'close' } })
+    const ofAnotherNode = tried(3)
+    append(LEASES_DRAINING, 'of the node', { payload: { sha: 'g2', node: 'merge' } })
+    const drained = [tried(6), tried(34), tried(35)]
+    append(RESTARTED, 'restarted on g1', { payload: { sha: 'g1' } })
+    append(RESTARTED, 'restarted on g2', { payload: { sha: 'g2' } })
+    started(OTHER_ACTOR, 12, 'g1', 36)
+    const restarted = tried(40)
+    append(WORKER_RETIRING, `${WORKER_RETIRING}:${ACTOR}`, { payload: { worker: ACTOR } })
+    const retiring = tried(41)
+    append(GENERATION_ENDED, `${GENERATION_ENDED}:g1`, { payload: { generation: 'g1' } })
+    return [empty, noCodeHanded, ofAnotherNode, drained, restarted, retiring, tried(42)]
+  },
+  'the board beat keeps the latest time only': ({ append, bus, db }) => {
+    append(CARD_STARTED, 'beside the beats')
+    return [5, 5, 1, 6].map(minute => [bus.recordBoardBeat(db, at(minute)), db.prepare(`SELECT * FROM ${HEARTBEATS}`).all()])
+  },
+  'a lift is held at open by the passed head of its pull request or by its merge': ({ append, bus, db }) => {
+    const on = (...kinds: WaitLiftKind[]): WaitLift => ({ on: kinds })
+    const asks = [{}, { pr: 40 }, { lift: on('pr-merged') }, ...[on('passed-on-head'), on('pr-merged'), on('decision', 'pr-merged', 'passed-on-head'), on('decision')].flatMap(lift => [{ pr: 40, lift }, { pr: 41, lift }])]
+    const recorded = (type: string, key: string, head: string | null, payload: Record<string, unknown>, fields: Partial<BusEvent> = {}): boolean => append(type, key, { pr: 40, head, payload, ...fields })
+    const steps: (() => boolean)[] = [
+      () => recorded(WITNESS_RECORDED, 'witness of no head', HEAD, { verdict: 'green' }),
+      () => recorded(PR_OBSERVED, 'seen', HEAD, {}),
+      () => recorded(REVIEW_RECORDED, 'changes', HEAD, { verdict: 'changes' }),
+      () => recorded(REVIEW_RECORDED, 'pass', HEAD, { verdict: 'pass' }),
+      () => recorded(WITNESS_RECORDED, 'red', HEAD, { verdict: 'red' }),
+      () => recorded(WITNESS_RECORDED, 'legacy green', HEAD, { verdict: 'green' }, { legacy: true }),
+      () => recorded(WITNESS_RECORDED, 'green again', HEAD, { verdict: 'green' }),
+      () => recorded(PR_OBSERVED, 'seen with no head', null, {}),
+      () => recorded(PR_CLOSED, 'closed', HEAD, { merged: false }),
+      () => recorded(PR_CLOSED, 'merged', HEAD, { merged: true }),
+      () => recorded(PR_OBSERVED, 'another head', OTHER_HEAD, {}),
+    ]
+    return steps.map(step => [step(), asks.map(ask => bus.liftHeldAtOpen(db, ask))])
   },
 }
 
@@ -978,8 +1152,24 @@ describe('the task queue and the lease of the fake answer as core/queue.ts and c
   it('every constant of the queue and the lease has the value of the real one', () => {
     const real: Readonly<Record<string, unknown>> = { ...queueModule, ...leaseModule }
     const shared = Object.entries(fakeModule).filter(([name, value]) => name in real && typeof value !== 'function')
-    expect(shared.map(([name]) => name).sort()).toEqual(['COMPLETED', 'DOWNGRADE_WAIT_OPEN', 'FAILURES_TO_STOP', 'HOLDER_DEAD', 'HOLDER_UNPROVEN', 'LAUNCH_STOP_WITH_NO_PULL_REQUEST', 'LEASED', 'LEASE_EXPIRED', 'LEASE_MS', 'LEASE_NOT_RECORDED', 'MERGE_REFUSED', 'QUEUE_HELD', 'RENEW_MS', 'RESTART_CUT', 'STALE_ADMISSION', 'STOPPED', 'WORKER_HUNG'])
+    expect(shared.map(([name]) => name).sort()).toEqual(['COMPLETED', 'DOWNGRADE_WAIT_OPEN', 'FAILURES_TO_STOP', 'HANDOVER_DEADLINE_MS', 'HOLDER_DEAD', 'HOLDER_UNPROVEN', 'LAUNCH_STOP_WITH_NO_PULL_REQUEST', 'LEASED', 'LEASE_EXPIRED', 'LEASE_MS', 'LEASE_NOT_RECORDED', 'MERGE_REFUSED', 'QUEUE_HELD', 'RENEW_MS', 'RESTART_CUT', 'STALE_ADMISSION', 'STOPPED', 'WORKER_HUNG'])
     expect(Object.fromEntries(shared)).toEqual(Object.fromEntries(shared.map(([name]) => [name, real[name]])))
+  })
+
+  it('the action a key stands for is read back from it as the real bus reads it', () => {
+    const keyed = KEYED_TASKS.flatMap((each) => {
+      const key = answerOf(() => keyOf(each))
+      return typeof key === 'string' ? [{ queue: each.queue, key }] : []
+    })
+    const actions = keyed.map(({ queue, key }) => queueModule.actionOfKey(queue, key))
+    expect(keyed.map(({ queue, key }) => fakeModule.actionOfKey(queue, key))).toEqual(actions)
+    expect(actions).toContain('rerun')
+    expect(actions).toContain('verdict-9')
+    expect(actions).toContain(undefined)
+  })
+
+  it('the fake names the ticks between two derivations of a node as the real node does', () => {
+    expect(fakeModule.DERIVE_EVERY_TICKS).toBe(DERIVE_EVERY_TICKS)
   })
 
   it('a stale lease is the class the caller names, its own without one', () => {

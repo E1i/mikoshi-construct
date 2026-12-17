@@ -5,18 +5,22 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { cardBodyText } from '../../core/card-bodies.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_VERIFIED, CARD_WAITING } from '../../core/events.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { AMENDED_AFTER_START } from '../../nodes/launch/launch-worker.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1781
 const LANE = 'lane-1'

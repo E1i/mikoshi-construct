@@ -2,11 +2,11 @@ import type { BusEvent, CardActivity, StuckPr, Wake, WatchDeps } from '../../win
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, openBus, recordBoardBeat } from '../../core/db.js'
-import { EITHER_JOURNAL, events } from '../../core/events-query.js'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
+import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { RELEASES_IN_A_ROW } from '../../window/release-loop.js'
@@ -14,7 +14,11 @@ import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { BOARD_STALE, CATCHUP_LAG, caughtUpLine, deliverOnce, FACTORY_DOWN, FACTORY_DOWN_MS, FACTORY_START, productionDeps, selectOnce, tick, watchState } from '../../window/watch.js'
 import { LOOP_PROCESS } from '../../window/window-heartbeat.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, openBus, recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
+const { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, EITHER_JOURNAL, events } = WINDOW_SESSION_BUS
 
 const OUTSIDE_TOUCHES = 'outside-touches'
 const CARD = 1903
@@ -25,6 +29,10 @@ const LOOP_WORDING = `released ${RELEASES_IN_A_ROW} times in a row with reason $
 const FROM_START = { offset: 0, busId: 0 }
 
 const dirs: string[] = []
+
+beforeEach(() => {
+  vi.stubEnv(MACHINE_DIR_VARIABLE, aDir())
+})
 
 afterEach(() => {
   vi.unstubAllEnvs()

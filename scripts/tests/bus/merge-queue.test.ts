@@ -1,29 +1,31 @@
-import type { DetectionMode, NodeStep } from '../../core/node.js'
 import type { MergeWorkerParts } from '../../nodes/merge/merge-worker.js'
 import type { UpdateOutcome } from '../../nodes/update/update-executor.js'
 import type { ShardDeps } from '../../policy/shard.js'
+import type { DetectionMode, NodeStep } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runShardCli } from '../../cli/shard-root.js'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_USED } from '../../core/events.js'
-import { taskKey } from '../../core/identifiers.js'
-import { failTask, leaseNext, leaseQueued } from '../../core/lease.js'
-import { DRY_RUN_ACTOR } from '../../core/node.js'
 import { firstLiveVerdict, NoLiveVerdict } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, keyOf, queueTask } from '../../core/queue.js'
-import { projectionDump, reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { MergeNode, runMergeWorker } from '../../nodes/merge/merge-worker.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { activeWindowShards, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, recordDecision, RULE_READS, updateParts } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, recordDecision, REVIEW_BUS, RULE_READS, updateParts, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf, taskKey } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
 import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { appendEvent, failTask, leaseNext, leaseQueued, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { DRY_RUN_ACTOR } = REVIEW_BUS
+const { ownerWait: openOwnerWait } = LAUNCH_BUS
+const { ownerWaits: { closeOwnerWait } } = windowRequestBus()
 
 const UNTIL_MS = Date.parse('2026-10-09T13:00:00.000Z')
 const D82 = 'Delegation: where the bus refuses on authority, the bus executor merges under a Shard --under this decision. until 2026-10-09T13:00Z'

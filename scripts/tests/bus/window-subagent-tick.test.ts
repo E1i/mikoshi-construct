@@ -1,14 +1,18 @@
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../../src/program.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { WINDOW_HEARTBEAT, WINDOW_SUBAGENT_EVENT } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { superviseUntilReplaced } from '../../supervisor/supervisor.js'
 import { WindowSubagentTick } from '../../supervisor/window-subagent-tick.js'
 import { AGENTS_FILE } from '../../window/window-agents.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-12T07:20:00.000Z')
 const SESSION = '4ae53080'

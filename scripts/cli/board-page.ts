@@ -24,6 +24,7 @@ import { Worker } from 'node:worker_threads'
 import { boardFacts, CARD_STAGES, latestCardEvents, openTasks } from '../../src/commands/board/bus.js'
 import { DROPPED, droppedLine, goalOf, MARK_WORDS, planLine } from '../../src/commands/board/goal.js'
 import { glanceBus } from '../../src/commands/board/index.js'
+import { laneTree } from '../../src/commands/board/lane-chains.js'
 import { backlogCards, byStage, counted, inLiveView, isLive, isQueued, liftedByTheWindow, markedName, matrixLines, QUEUE_STAGE, screenLines, sliceMark, slotsReading, standingLine, standingOf, tallyLine, taskGroupLine, taskGroups, taskTally } from '../../src/commands/board/screens.js'
 import { BOARD_FILE, boardDirectoryOf, REPO_PARAMETER } from '../../src/commands/board/server.js'
 import { clientTranscriptReader, factoryLiveness, readTranscript } from '../../src/commands/liveness.js'
@@ -54,6 +55,7 @@ import { AGENT_WORDS, ALL_FILTER, BACKLOG, BACKLOG_SCROLL, BOARD_DATA_FILE, BOAR
 import { BOARD_HISTORY_FILE, cappedCell, cappedReferences, FILTER_ATTRIBUTE, filterId, filterRule, LIVE_FILTER, liveCardsOf, ownerHolds, uiReading, waitsBlock } from './board-page/live-cards.js'
 import { HandoffTokens, mikoBay, mikoPanel, mikoTerminal, TERMINAL_NAMES, TERMINAL_SCRIPT, XTERM_ASSETS } from './board-page/miko-panel.js'
 import { POPOVER_PLACEMENT_SCRIPT } from './board-page/popover-placement.js'
+import { queueTreeHtml } from './board-page/queue-tree.js'
 import { cardDialog, cardDialogHtml, cardFields, cardReference, decisionsDialogHtml, dialogTemplate, handoffDialogHtml, opener, runsReadingOf, writtenEntries } from './board-page/runs-html.js'
 import { ALWAYS_VIEWED, BOARD_STAMP_FILE, BuildCursor, CardCache, DIALOG_FILE_PREFIX, DIALOG_SCRIPTS, LastValue, SECTION_FILE_PREFIX, SectionWriter, viewedOnDisk } from './board-page/sections.js'
 import { agentsLine, CARD_TASK, compact, eddiesBar, escaped, MINUTE_MS, modelLabel, NO_SESSION_VIEW, nodeViewOf, percent, positive, ROUND_COLOURS, ROUND_LABELS, sessionCard, SESSIONLESS_ROLES, STEPPED_ROLE, stepsAfter, terminalOf } from './board-page/session-card.js'
@@ -399,6 +401,12 @@ function rowsSlot(facts: BusFacts, held: ReadonlyMap<number, string> = new Map()
   ].join('\n')
 }
 
+function queueSlot(page: BoardPage): string {
+  const cardsOfPrs = new Map([...page.details].flatMap(([card, { pr }]) => pr === null ? [] : [[pr, card] as const]))
+  const tree = laneTree(page.facts, { priorityOf: card => page.details.get(card)?.contract?.priority ?? null, cardOfPr: pr => cardsOfPrs.get(pr) ?? null })
+  return queueTreeHtml(tree, { slugOf: card => cardFields(card)[0]!, openerOf: card => page.details.has(card.id) ? `${opener(cardDialog(card.id))} role="button"` : '' })
+}
+
 function backlogPanel(filters: readonly string[], slots: BoardSlots): string {
   return [
     `<section class="panel backlog bevel" id="${BACKLOG}" aria-labelledby="h-backlog">`,
@@ -458,6 +466,7 @@ export interface BoardSlots {
   goal: string
   waits: string
   services: string
+  queue: string
   flow: string
   backlog: string
   rows: string
@@ -465,7 +474,7 @@ export interface BoardSlots {
   subtitle: string
 }
 
-const EMPTY_SLOTS: BoardSlots = { kv: '', goal: '', waits: '', services: '', flow: '', backlog: '', rows: '', status: '', subtitle: '' }
+const EMPTY_SLOTS: BoardSlots = { kv: '', goal: '', waits: '', services: '', queue: '', flow: '', backlog: '', rows: '', status: '', subtitle: '' }
 
 export interface BoardData extends BoardSnapshot {
   slots: BoardSlots
@@ -486,6 +495,7 @@ export function boardData(page: BoardPage): BoardData {
       goal: goalSlot(page.facts),
       waits: waitsSlot(page),
       services: servicesSlot(page),
+      queue: queueSlot(page),
       flow: flowSlot(page),
       backlog: backlogSlot(page.facts),
       rows: rowsSlot(page.facts, page.held),
@@ -522,6 +532,7 @@ function pageHtml(version: string, written: string, tickMs: number | null, slots
     ...pageHead(escaped(written), `<body data-written="${escaped(written)}" data-tick-ms="${tickMs ?? ''}">`, alarmed),
     headerPanel(version, slots, SLOT_PREFIX),
     `<section class="panel bevel" id="${SLOT_PREFIX}services" aria-labelledby="h-services">\n${slots.services}\n</section>`,
+    `<section class="panel bevel queue" aria-label="${PLAIN_LORE.boardQueue.title}"><div id="${SLOT_PREFIX}queue">${slots.queue}</div></section>`,
     '<div class="split">',
     `<section class="panel bevel" id="${SLOT_PREFIX}flow" aria-labelledby="h-flow">\n${slots.flow}\n</section>`,
     backlogPanel(filters, slots),
@@ -563,7 +574,7 @@ function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: 
         ownerWaits: facts.waits.length,
         stalls: [...stallLines(bus.board, db, facts.pulse, now), ...planned(() => plannedStallLines(bus.board, bus.launch, db, now))],
         savingOff: savingOff(process.env, main),
-        stalePasses: stalePassCountOf(db),
+        stalePasses: stalePassCountOf(bus.board, db),
       }),
     ],
     details: cardDetails(bus, db, facts, kept),

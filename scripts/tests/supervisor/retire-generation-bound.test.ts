@@ -1,11 +1,16 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { HEARTBEATS, openBus, RETIRED_FIELD, retirePreviousGeneration } from '../../core/db.js'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { busOnFakeStore, HEARTBEATS, RETIRED_FIELD } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { retirePreviousGeneration } = SUPERVISOR_BUS
 
 const GENERATION_START = '2026-11-16T09:00:00.000Z'
 const JUST_BEFORE_START = '2026-11-16T08:59:59.999Z'

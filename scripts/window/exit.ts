@@ -17,7 +17,7 @@ import { claudeAdapterWith, ownerMessagesOf } from '../ports/client/claude/adapt
 import { OsProcessTable, rowsOf } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
+import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { appendExitLine, EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, realExitReadings, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
 import { MIKO_HANDOFF_NAME, mikoHandoff, PREFIX } from './loop.js'
 import { realRoleStopObserver } from './role-bus.js'
@@ -321,8 +321,8 @@ export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoEx
     handoff,
     status: () => statusOfFile(handoff) ?? null,
     raised: raisedByTheBus(process.env),
-    observeStop: realRoleStopObserver(WINDOW_SESSION_BUS.openBus, line => console.error(`${PREFIX}${line}`)),
-    endWindow: windowEndObserver({ open: WINDOW_SESSION_BUS.openBus, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
+    observeStop: realRoleStopObserver(ROLE_BUS, line => console.error(`${PREFIX}${line}`)),
+    endWindow: windowEndObserver({ writes: ROLE_BUS, open: ROLE_BUS.open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
     tab: tabWindowOf(client, process.env) !== null,
     liveAgents: () => liveAgentsOf(root, process.env, stoppedTasksIn(transcript())),
     dirtyTrees: () => dirtyOpenCardTrees({ open: WINDOW_SESSION_BUS.openBus, treeOf: WINDOW_SESSION_BUS.cardTree }, process.env, defaultBusPath()),

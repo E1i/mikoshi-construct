@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardStarter } from '../../nodes/launch/launch-executor.js'
 import type { TreeTools } from '../../nodes/review/reviewer.js'
 import type { DiskReader } from '../../ports/disk.js'
@@ -9,12 +8,12 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { gitTreeRemover } from '../../nodes/close/close-executor.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
 import { CutTreeOrigins } from '../../nodes/launch/launch-root.js'
@@ -27,10 +26,13 @@ import { busProjections, cardTransitions, LAUNCH_BUS, REVIEW_BUS } from '../../s
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
 import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
+
+const { appendEvent, leaseNext, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const FIRST = 1701
 const SECOND = 1702

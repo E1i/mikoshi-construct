@@ -1,24 +1,24 @@
-import type { DetectionMode, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { UpdateNodeParts } from '../../nodes/update/update-worker.js'
+import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, COMMAND_EXECUTED, MERGE_DONE, NODE_DETECTED, NODE_EQUIVALENCE, POLICY_ALLOWED, POLICY_DENIED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
-import { NODE_CURSORS } from '../../core/node.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { keyOf } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { UpdateNode } from '../../nodes/update/update-worker.js'
 import { cardTransitions, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, keyOf, NODE_CURSORS } from './bus-fake.js'
 import { MAIN_2, sha } from './github-fake.js'
 import { eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, taskState } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const UPDATE_DONE = 'update.done'
 const benches: MergeBench[] = []
@@ -37,11 +37,11 @@ class ProbedUpdateNode extends UpdateNode {
   failOnCall: number | null = null
   private calls = 0
 
-  found(scope?: Scope): string[] {
+  found(scope?: DetectionScope): string[] {
     return this.candidates(scope).map(keyOf)
   }
 
-  protected override candidates(scope?: Scope): QueuedTask[] {
+  protected override candidates(scope?: DetectionScope): QueuedTask[] {
     this.calls += 1
     if (this.calls === this.failOnCall)
       throw new Error('injected in the middle of a batch')

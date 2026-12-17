@@ -23,7 +23,7 @@ import { ClientPort } from '../ports/client/index.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
+import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../supervisor/heartbeat.js'
 import { beatsLive, SILENT_MS } from '../supervisor/liveness-sites.js'
 import { coreVersionIn, LOADED_CORE_VARIABLE, UNKNOWN } from './eddies-measure.js'
@@ -447,7 +447,7 @@ if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLTo
   const ended = once(() => {
     clearInterval(beating)
     instance.end()
-    windowEndObserver({ open: WINDOW_SESSION_BUS.openBus, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
+    windowEndObserver({ writes: ROLE_BUS, open: ROLE_BUS.open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
   })
   endOnHangup(ended, code => process.exit(code))
   try {

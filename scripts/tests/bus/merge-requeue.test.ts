@@ -1,19 +1,16 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { TimedShellResult } from '../../nodes/witness/witness-executor.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { lastEventId } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, POLICY_DENIED, PR_OBSERVED, REVIEW_RECORDED, SHARD_ISSUED, TASK_FAILED, UPDATE_DONE, WITNESS_RECORDED } from '../../core/events.js'
 import { anOpenPrOnTheHead } from '../../core/pr-readings.js'
-import { keyOf, queueTask, WITHDRAWN } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { mergeSource } from '../../nodes/merge/merge-candidates.js'
 import { manualUpdateDone, recordedVerdictOn } from '../../nodes/update/update-executor.js'
@@ -22,11 +19,15 @@ import { UNFIT } from '../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../nodes/witness/witness-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { answerParts, busProjections, candidateRules, mergeParts, witnessParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, candidateRules, mergeParts, SESSION_BUS, WINDOW_SESSION_BUS, witnessParts } from '../../supervisor/composition.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore, keyOf } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench, taskState } from './merge-bench.js'
+
+const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { lastEventId } = WINDOW_SESSION_BUS
 
 const PR = 977
 const UNREADABLE_BODY = cardBody(PR, 'none')
@@ -361,7 +362,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'changes')
     reviewed(db, HEAD, 'pass')
 
-    expect(recordedVerdictOn(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is not a newer review on another head', () => {
@@ -369,7 +370,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'pass')
     reviewed(db, OLD_HEAD, 'changes')
 
-    expect(recordedVerdictOn(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is not an update onto the head that carried nothing', () => {
@@ -377,7 +378,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'pass')
     appendEvent(db, manualUpdateDone({ ts: TS, session: 'window', cardId: CARD, pr: READS_PR, from: OLD_HEAD, to: HEAD }))
 
-    expect(recordedVerdictOn(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 
   it('is the verdict an update onto the head carried', () => {
@@ -385,7 +386,7 @@ describe('the verdict recorded on a head', () => {
     reviewed(db, HEAD, 'changes')
     recorded(db, UPDATE_DONE, { cardId: CARD, pr: READS_PR, head: OLD_HEAD, payload: { from: OLD_HEAD, to: HEAD, carried: 'pass' } })
 
-    expect(recordedVerdictOn(db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
+    expect(recordedVerdictOn(SESSION_BUS, db, READS_PR, HEAD)).toEqual({ verdict: 'pass', rulesVersion: null })
   })
 })
 
@@ -398,7 +399,7 @@ function witnessRecorded(db: DatabaseSync, cardId: number, head: string, payload
 }
 
 function requeuedOnAWitness(db: DatabaseSync): string[] {
-  return witnessSource().requeue!(db, TS).map(row => row.task_key)
+  return witnessSource(witnessParts()).requeue!(db, TS).map(row => row.task_key)
 }
 
 const CLOSE_KEY = `close:${CARD}:-:${HEAD}`

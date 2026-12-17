@@ -7,28 +7,28 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { cardHoldOn } from '../../core/card-hold.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, COMMAND_EXECUTED, TASK_REQUEUED, TASK_SUPERSEDED, WINDOW_REQUEST } from '../../core/events.js'
-import { recordChildEnded, recordChildStarted } from '../../core/handover.js'
-import { generationOfKey } from '../../core/identifiers.js'
 import { OWNER } from '../../core/inbox.js'
-import { leaseWhileFree } from '../../core/lease.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
-import { generationField, TASK_FOLDS } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
-import { storedByKey } from '../../core/stored.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, cardBusOfTheBus, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, LAUNCH_BUS, nodeSupply, SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
 import { requestFromWindow, requestOf, TAKEOVER_AFTER_MINUTES, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent, leaseWhileFree, recordChildEnded, recordChildStarted, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { generationOfKey } = LAUNCH_BUS
+const { storedByKey, TASK_FOLDS } = SESSION_BUS
 
 const CARD = 1828
 const BODYLESS_CARD = 1829
@@ -135,6 +135,10 @@ function launchNode(made: Room): { node: LaunchNode, started: () => number } {
   const table: ProcessTable = { commandLine: pid => made.live.has(pid) ? `session ${SESSION}` : null, signalGroup: () => {} }
   const node = new LaunchNode({ silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: table, pidAlive: pid => made.live.has(pid), collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   return { node, started: () => started }
+}
+
+function generationField(generation: string | undefined): { generation?: string } {
+  return generation === undefined ? {} : { generation }
 }
 
 function supersede(made: Room, taskKey: string): void {

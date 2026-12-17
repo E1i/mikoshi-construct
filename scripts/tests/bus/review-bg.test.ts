@@ -5,8 +5,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
+import { Rejection } from '../../core/stored-event.js'
 import { OsProcessTable, rowsOf } from '../../ports/process-table.js'
 import { PREFIX as BG_PREFIX, runBusBg, runningBus, runningInstance, startDetached } from '../../supervisor/bg.js'
 import { busProjections, REVIEW_INSTANCE_FILE, REVIEW_LOG, REVIEW_PREFIX, REVIEW_START_LOCK, REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
@@ -17,8 +18,11 @@ import { busShadowProblems, startReviewWorker } from '../../supervisor/review-bg
 import { BusTick } from '../../supervisor/run.js'
 import { settled } from '../shift/fixtures/settled.js'
 import { waitFor } from '../wait-for.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { benchNetWatch } from './net-watch-bench.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const ARRIVAL_GUARD_MS = 25_000
 
@@ -321,6 +325,7 @@ describe('pnpm bus:review:bg', () => {
     const gitHub = new FakeGitHub()
     const clock = new Clock()
     const busPath = path.join(w.busDir, 'bus.db')
+    mkdirSync(w.busDir, { recursive: true })
     const db = openBus(busPath)
     gitHub.open({ number: 966 })
     new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now).run()

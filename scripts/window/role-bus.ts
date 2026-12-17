@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { RoleStop } from '../nodes/restart/role.js'
+import type { RoleStop, RoleWrites } from '../nodes/restart/role.js'
 import type { FirstOfTypesOrNewHeadSince } from './operator-work.js'
 import process from 'node:process'
 import { defaultBusPath } from '../core/bus-path.js'
@@ -10,6 +10,7 @@ import { operatorWorkSince } from './operator-work.js'
 export type OpenRoleBus = (busPath: string) => DatabaseSync
 
 export interface RoleBus {
+  writes: RoleWrites
   open: OpenRoleBus
   busPath: string
   pid: number
@@ -27,7 +28,7 @@ export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
     try {
       const db = bus.open(bus.busPath)
       try {
-        observeRoleStop(db, bus.now().toISOString(), `worker:${stop.role}:${bus.pid}`, stop)
+        observeRoleStop(bus.writes, db, bus.now().toISOString(), `worker:${stop.role}:${bus.pid}`, stop)
       }
       finally {
         db.close()
@@ -39,8 +40,8 @@ export function roleStopObserver(bus: RoleBus): (stop: RoleStop) => void {
   }
 }
 
-export function realRoleStopObserver(open: OpenRoleBus, err: (line: string) => void): (stop: RoleStop) => void {
-  return roleStopObserver({ open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err })
+export function realRoleStopObserver(writes: RoleWrites & { open: OpenRoleBus }, err: (line: string) => void): (stop: RoleStop) => void {
+  return roleStopObserver({ writes, open: writes.open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err })
 }
 
 export interface OperatorReads {

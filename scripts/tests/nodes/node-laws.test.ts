@@ -1,7 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeContext, NodeKind, NodeStep } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
 import type { AnswerParts } from '../../nodes/answer/answer-executor.js'
 import type { AnswerSource } from '../../nodes/answer/answer-source.js'
 import type { AnswerNodeParts } from '../../nodes/answer/answer-worker.js'
@@ -17,12 +13,14 @@ import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/
 import type { OverTime } from '../../supervisor/stalled-sessions.js'
 import type { BusWorker } from '../../supervisor/workers.js'
 import type { WatchDeps, BusEvent as WatchEvent } from '../../window/watch.js'
+import type { Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
@@ -33,16 +31,12 @@ import { TICK_MS } from '../../core/cadence.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { HOLD_RECHECK_MS, LIVE_SESSION_IN_THE_TREE } from '../../core/card-hold.js'
 import { observeChain } from '../../core/chain.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { ARTIFACT_KEPT, BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_CONTINUED, CARD_DROPPED, CARD_HELD, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, CI_RERUN_REQUESTED, COMMAND_EXECUTED, DECISION_RECORDED, LANE_HELD, MERGE_DONE, NETWATCH_SKIPPED, OPEN_QUESTION, OUTSIDE_TOUCHES, OWNER_WAIT_OPENED, POLICY_DENIED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REVIEW_RECORDED, SCOPE_WIDENED, SESSION_HEARTBEAT, SESSION_STALLED, SHARD_ISSUED, TASK_FAILED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_STARTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
-import { completeTask, failTask, leaseNext, leaseQueued, recordWorkerStarted } from '../../core/lease.js'
 import { MachineSessions } from '../../core/machine-sessions.js'
-import { Node } from '../../core/node.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { FAILURES_TO_STOP, keyOf, LEASE_MS, NEEDS_UPDATE, queueTask, queueTaskWithin } from '../../core/queue.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { carriedTreeOf } from '../../nodes/answer/answer-source.js'
 import { AnswerNode } from '../../nodes/answer/answer-worker.js'
@@ -54,7 +48,6 @@ import { ANSWER_STOP_SPENDS_NO_RESTART, DECISION_LIFTS_STOP_QUEUES_ANSWER, DIREC
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
 import { MergeNode } from '../../nodes/merge/merge-worker.js'
 import { RestartWorker } from '../../nodes/restart/restart-worker.js'
-import { CHAIN_LOG } from '../../nodes/restart/role.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { dryRun, ReviewNode } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, ReviewTrees } from '../../nodes/review/reviewer.js'
@@ -69,7 +62,7 @@ import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busProjections, cardTransitions, nodeSupply, recordDecision, reviewLaunch, RULE_READS, updateParts } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordDecision, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
 import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -78,6 +71,7 @@ import { STALLED_AFTER_MS, StalledSessions } from '../../supervisor/stalled-sess
 import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 import { busLine, productionDeps, selectOnce, wakesTheWindow, watchState } from '../../window/watch.js'
+import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS } from '../bus/bus-fake.js'
 import { detectClose } from '../bus/close-detection.js'
 import { ranTheGreenGate } from '../bus/gate-stream.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
@@ -88,6 +82,13 @@ import { detectUpdate } from '../bus/update-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 import { reachesSite } from './law-reach.js'
+
+const { appendEvent, completeTask, failTask, leaseNext, leaseQueued, openBus, queueTask, queueTaskWithin, recordWorkerStarted, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { Node } = LAUNCH_BUS
+const { needsUpdate: NEEDS_UPDATE } = busContract()
+
+type NodeKind = ConstructorParameters<typeof Node>[0]
+type NodeContext = Parameters<InstanceType<typeof Node>['run']>[0]
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const OWNER_LAWS = ['Z1', 'Z2', 'Z3', 'Z4', 'Z5', 'Z6', 'Z7', 'Z8', 'Z9', 'Z10']
@@ -1528,7 +1529,7 @@ function restartTakesTheWindowDrop(): void {
       appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${card}` }, legacy: false })
     made.tick()
     for (const card of [DROPPED_CARD_BY_THE_WINDOW, OPEN_CARD_BESIDE_IT])
-      observeChain(made.db, ts(), 'worker:chain:shift-1', { dir: `/shift/z3-${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('1'), pid: card, leader: null, boundary: true, state: 'running' }, CHAIN_LOG)
+      observeChain(made.db, ts(), 'worker:chain:shift-1', { dir: `/shift/z3-${card}`, parking: '/parking/lane-1', cardId: card, sha: sha('1'), pid: card, leader: null, boundary: true, state: 'running' }, ROLE_BUS)
     underTheWindowShard(made.db, made.clock.now())
     appendEvent(made.db, { ts: ts(), type: CARD_DROPPED, actor: 'worker:window:z3', cardId: DROPPED_CARD_BY_THE_WINDOW, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:z3-${DROPPED_CARD_BY_THE_WINDOW}`, payload: { request: 1, reason: 'the window dropped it under its shard' }, legacy: false })
     made.tick()
@@ -1611,7 +1612,7 @@ function restartWaitsForTheBoundary(): void {
     const dir = `/shift/z4-${BOUNDARY_CARD}`
     appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: BOUNDARY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${BOUNDARY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${BOUNDARY_CARD}` }, legacy: false })
     made.tick()
-    const chainAt = (boundary: boolean): boolean => observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: BOUNDARY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary, state: 'running' }, CHAIN_LOG)
+    const chainAt = (boundary: boolean): boolean => observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: BOUNDARY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary, state: 'running' }, ROLE_BUS)
     chainAt(false)
     queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: BOUNDARY_CARD, head: NEW_MAIN })
     const signalled: number[] = []
@@ -1958,7 +1959,7 @@ async function restartHandsTheDirtyTreeToLaunch(): Promise<void> {
     appendEvent(made.db, { ts: ts(), type: CARD_ADMITTED, actor: 'policy', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DIRTY_CARD}`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${DIRTY_CARD}` }, legacy: false })
     appendEvent(made.db, { ts: ts(), type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: DIRTY_CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DIRTY_CARD}`, payload: { session: 'card-session-1', worktree: dir, branch: `feat/card-${DIRTY_CARD}`, base: OLD_MAIN }, legacy: false })
     made.tick()
-    observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: DIRTY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary: true, state: 'running' }, CHAIN_LOG)
+    observeChain(made.db, ts(), 'worker:chain:shift-1', { dir, parking: '/parking/lane-1', cardId: DIRTY_CARD, sha: OLD_MAIN, pid: BOUNDARY_LEADER, leader: BOUNDARY_LEADER, boundary: true, state: 'running' }, ROLE_BUS)
     queueTaskWithin(made.db, ts(), { queue: 'restart', cardId: DIRTY_CARD, head: NEW_MAIN })
     const signalled: number[] = []
     const worker = new RestartWorker({ silentMs: SILENT_MS, db: made.db, processes: { commandLine: pid => pid === BOUNDARY_LEADER ? `node chain ${dir}` : null, signalGroup: leader => signalled.push(leader) }, launchSwitchedOn: () => true, clock: made.clock.now, session: 'restart-z6' })

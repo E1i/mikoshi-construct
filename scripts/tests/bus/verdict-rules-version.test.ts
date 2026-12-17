@@ -1,24 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
 import type { MergeBench } from './merge-bench.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { boardProjection } from '../../cli/board-root.js'
 import { boardWarnings, MainUpToDate, stalePassCountOf, stalePassText } from '../../cli/board-warnings.js'
-import { appendEvent } from '../../core/db.js'
 import { REVIEW_RECORDED, UPDATE_DONE } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_RULES_FILE, REVIEW_RULES_SHA, REVIEW_RULES_VERSION, ReviewExecutor, reviewRulesSha, SPAWNS_NO_SESSION } from '../../nodes/review/review-executor.js'
 import { recordedVerdictOn, UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { cardTransitions, requiredCheckAt, REVIEW_BUS, updateParts } from '../../supervisor/composition.js'
+import { cardTransitions, requiredCheckAt, REVIEW_BUS, SESSION_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { projectedScript } from '../cli/projected-board.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NEW_HEAD = sha('d')
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -61,7 +63,7 @@ describe('the version of the review rules on a verdict', () => {
 
     expect(await executor.review(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:worker-1')!)).toMatchObject({ kind: 'recorded', verdict: 'pass' })
     expect(eventsOf(bench.db, REVIEW_RECORDED)).toMatchObject([{ verdict: 'pass', rules_version: REVIEW_RULES_VERSION }])
-    expect(recordedVerdictOn(bench.db, 1701, sha('a'))).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION })
+    expect(recordedVerdictOn(SESSION_BUS, bench.db, 1701, sha('a'))).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION })
     bench.close()
   })
 
@@ -77,7 +79,7 @@ describe('the version of the review rules on a verdict', () => {
     recordedVerdict(versioned, 1702, sha('a'), { verdict: 'pass', rules_version: REVIEW_RULES_VERSION - 1 })
 
     expect(updated(versioned)).toMatchObject([{ from: sha('a'), to: NEW_HEAD, carried: 'pass', rules_version: REVIEW_RULES_VERSION - 1 }])
-    expect(recordedVerdictOn(versioned.db, 1702, NEW_HEAD)).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION - 1 })
+    expect(recordedVerdictOn(SESSION_BUS, versioned.db, 1702, NEW_HEAD)).toEqual({ verdict: 'pass', rulesVersion: REVIEW_RULES_VERSION - 1 })
     versioned.close()
 
     const unversioned = liveBench()
@@ -102,7 +104,7 @@ describe('the version of the review rules on a verdict', () => {
     carriedVerdict(bench, 1714, sha('e'), sha('4'), { carried: 'pass' })
     recordedVerdict(bench, 1715, sha('5'), { verdict: 'changes' })
 
-    expect(stalePassCountOf(bench.db)).toBe(3)
+    expect(stalePassCountOf(SESSION_BUS, bench.db)).toBe(3)
     expect(projectedPage(bench)).toContain(stalePassText(3))
     expect(boardWarnings({ contexts: [], contextLimit: null, warnRatio: null, openPrs: 0, openPrLimit: null, ownerWaits: 0, stalls: [], savingOff: false, stalePasses: 2 })).toEqual([{ level: 'amber', text: stalePassText(2) }])
     expect(boardWarnings({ contexts: [], contextLimit: null, warnRatio: null, openPrs: 0, openPrLimit: null, ownerWaits: 0, stalls: [], savingOff: false, stalePasses: 0 })).toEqual([])
@@ -119,7 +121,7 @@ describe('the version of the review rules on a verdict', () => {
     const prs = prRows(bench.db)
     const stored = eventsOf(bench.db, REVIEW_RECORDED)
 
-    expect(stalePassCountOf(bench.db)).toBe(1)
+    expect(stalePassCountOf(SESSION_BUS, bench.db)).toBe(1)
     expect(eventCount(bench.db)).toBe(events)
     expect(prRows(bench.db)).toEqual(prs)
     expect(eventsOf(bench.db, REVIEW_RECORDED)).toEqual(stored)

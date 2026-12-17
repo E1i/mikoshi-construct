@@ -3,13 +3,17 @@ import type { NetWatch } from '../../../ports/netwatch.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TICK_MS } from '../../../core/cadence.js'
-import { openBus } from '../../../core/db.js'
 import { EVENT_PAYLOADS, MAIN_ADVANCED, PR_OBSERVED } from '../../../core/events.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { MAIN_FILES_CAP, PULL_FILES_PAGE, PULL_FILES_PAGES } from '../../../ports/snapshot.js'
+import { busOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, REPO, sha } from '../github-fake.js'
 import { benchNetWatch } from '../net-watch-bench.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 

@@ -3,11 +3,11 @@ import type { ProcessBeat } from '../../supervisor/heartbeat.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { TICK_MS, WAKE_GAP_MS } from '../../core/cadence.js'
-import { openBus } from '../../core/db.js'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { parseIncluded } from '../../ports/github.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
@@ -15,8 +15,11 @@ import { touchesMechanics } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
 import { busProjections } from '../../supervisor/composition.js'
 import { lastProcessBeats } from '../../supervisor/heartbeat.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, Clock, FakeGitHub, MAIN_1, MAIN_2, MAIN_3, MERGER, REPO, sha } from './github-fake.js'
 import { benchNetWatch } from './net-watch-bench.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 

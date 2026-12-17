@@ -1,13 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busPanelFacts } from '../../../src/commands/board/bus-panel.js'
-import { HEARTBEATS, openBus, pidOfProcess, RETIRED_FIELD, retirePreviousGeneration } from '../../core/db.js'
-import { busPanelRow } from '../../core/events-query.js'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat, retiredRowsLines } from '../../supervisor/heartbeat.js'
+import { busOnFakeStore, HEARTBEATS, RETIRED_FIELD } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { retirePreviousGeneration } = SUPERVISOR_BUS
 
 const OLD_BEAT = '2026-11-16T08:00:00.000Z'
 const GENERATION_START = '2026-11-16T09:00:00.000Z'
@@ -37,7 +41,7 @@ function bus(): DatabaseSync {
 }
 
 function counted(db: DatabaseSync): string[] {
-  const row = busPanelRow(db, { since: OLD_BEAT, mark: 'none', pulse: 'none', quiet: [], recent: 0, heartbeat: PROCESS_HEARTBEAT, alarm: 'none', cleared: 'none' })
+  const row = WINDOW_SESSION_BUS.busCardReads(db).busPanelRow({ since: OLD_BEAT, mark: 'none', pulse: 'none', quiet: [], recent: 0, heartbeat: PROCESS_HEARTBEAT, alarm: 'none', cleared: 'none' })
   return busPanelFacts(row, NOW).workers.map(worker => worker.process)
 }
 
@@ -48,6 +52,18 @@ function payloadOf(db: DatabaseSync, name: string): Record<string, unknown> {
 
 function restart(db: DatabaseSync): string[] {
   return retirePreviousGeneration(db, GENERATION_START, RETIRED_AT, pid => !LIVE_PIDS.has(pid))
+}
+
+function pidOfProcess(name: string): number | null {
+  const db = bus()
+  const asked: number[] = []
+  recordProcessHeartbeat(db, OLD_BEAT, name)
+  const retired = retirePreviousGeneration(db, GENERATION_START, RETIRED_AT, (pid) => {
+    asked.push(pid)
+    return true
+  })
+  expect(retired).toEqual(asked.length === 0 ? [] : [name])
+  return asked[0] ?? null
 }
 
 describe('a supervisor start retires the heartbeat rows of its previous generation whose processes are gone', () => {

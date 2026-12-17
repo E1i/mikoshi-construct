@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusEventDraft, BusFailure, BusLease, BusWait } from '../../core/bus-contract.js'
 import type { EventType } from '../../core/events.js'
-import type { Fold, StoredEvent } from '../../core/stored-event.js'
+import type { Fold, StoredEvent, WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type { BACKFILL_SOURCE } from '../../ports/identifier-shapes.js'
 
 const EITHER_JOURNAL = 'either'
@@ -666,13 +666,69 @@ interface HolderStart {
   started: string
 }
 
-interface QueueStarter {
+export interface QueueStarter {
   worker: string
   pid: number
   generation: string
 }
 
 type LiveIdentity = ((pid: number) => { lstart: string } | null) | undefined
+
+interface WorkerStart {
+  worker: string
+  pid: number
+  started: string
+  instance: string
+  generation: string
+  pgid: number | null
+  lstart: string
+}
+
+interface ExecutorStart {
+  mode: 'child' | 'inline'
+  instance: string
+  generation: string
+  pid: number
+  pgid: number
+  lstart: string
+  kind: string
+  taskKey: string
+  tree: string | null
+}
+
+interface ExecutorEnd {
+  instance: string
+  pid: number
+  taskKey: string
+  exit: number | null
+  signal: string | null
+}
+
+interface RegisteredExecutor {
+  mode: string
+  instance: string
+  pid: number
+  lstart: string
+  kind: string
+  taskKey: string
+  tree: string | null
+}
+
+type ExecutorAlive = ((executor: RegisteredExecutor) => boolean) | undefined
+
+type EventsOf = (types: readonly string[]) => readonly StoredEvent[]
+
+interface QueueHolder {
+  worker: string
+  pid: number
+  lstart: string
+  generation: string
+}
+
+interface LiftAsk {
+  pr?: number
+  lift?: WaitLift
+}
 
 const TASK_ENQUEUED: EventType = 'task.enqueued'
 const TASK_SUPERSEDED: EventType = 'task.superseded'
@@ -700,11 +756,18 @@ const WORKER_RETIRING: EventType = 'worker.retiring'
 const GENERATION_ENDED: EventType = 'generation.ended'
 const LEASES_DRAINING: EventType = 'leases.draining'
 const SUPERVISOR_RESTARTED: EventType = 'supervisor.restarted'
+const PROCESS_HEARTBEAT: EventType = 'process.heartbeat'
+const WITNESS_RECORDED: EventType = 'witness.recorded'
+const REVIEW_RECORDED: EventType = 'review.recorded'
 const MERGE_BEFORE_THE_BUS = 'merge'
 const BACKFILLED: typeof BACKFILL_SOURCE = 'backfill'
 
 export const LEASE_MS = 30 * 60_000
 export const RENEW_MS = 10 * 60_000
+export const HANDOVER_DEADLINE_MS = LEASE_MS
+export const DERIVE_EVERY_TICKS = 5
+export const RETIRED_UNSTARTED = 'retired_unstarted'
+export const RETIRED_FIELD = 'retired'
 export const FAILURES_TO_STOP = 3
 export const LEASED = 'leased'
 export const COMPLETED = 'completed'
@@ -725,6 +788,8 @@ const WITHDRAWN = 'withdrawn'
 const SUPERSEDED = 'superseded'
 const POLICY = 'policy'
 const SAME_START_WITHIN_MS = 2_000
+const BOARD_TIMER_PROCESS = 'bus:board-timer'
+const OPEN_FOR_OTHER_PROCESSES = 'PRAGMA busy_timeout = 30000; PRAGMA journal_mode = WAL;'
 
 const IN_ARRIVAL_ORDER: LeaseOrder = { onePerCard: false, firstCards: [] }
 const HELD_BY_NOBODY: HeldByExecutors = { tasks: [], cards: [], prs: [] }
@@ -812,6 +877,10 @@ function segmentsOfKey(queue: Queue, key: string): Partial<QueuedTask> {
   return { cardBody: found.cardBody, base: found.base, prBody: found.prBody, action: found.action, decision: found.stop === undefined ? numberOf(found.decision) : undefined, stop: numberOf(found.stop) }
 }
 
+export function actionOfKey(queue: Queue, key: string): string | undefined {
+  return segmentsOfKey(queue, key).action
+}
+
 function generationOf(row: Pick<TaskRow, 'task_key' | 'queue' | 'card_id' | 'pr' | 'head'>): { generation?: string } {
   const prefix = `${row.queue}:${row.card_id}:`
   const named = QUEUES_OF_A_GENERATION.includes(row.queue) && row.pr === null && row.head === null && row.task_key !== `${prefix}-:-` && row.task_key.startsWith(prefix)
@@ -853,14 +922,93 @@ function leaseEvent(ts: string, type: EventType, actor: string, row: TaskRow, le
   return { ts, type, actor, cardId: row.card_id, pr: row.pr, head: row.head, dedupeKey: `${type}:${row.task_key}${suffix}`, payload: { task_key: row.task_key, queue: row.queue, ...generationOf(row), lease_gen: leaseGen, ...fields }, legacy: false }
 }
 
+export function mustWait(error: unknown): error is Error & { retryAfterSeconds: number } {
+  const { taskMustWait, retryAfterSeconds }: EventData = error instanceof Error ? { ...error } : {}
+  return taskMustWait === true && typeof retryAfterSeconds === 'number'
+}
+
+export function retryAfterSecondsIn(message: string): number | null {
+  const seconds = RETRY_AFTER.exec(message)?.[1]
+  return seconds === undefined ? null : Number(seconds)
+}
+
 function retryAfterIn(ts: string, context: readonly BusEventDraft[]): string | null {
   for (const { payload } of context) {
     const detail = (payload as EventData | null)?.detail
-    const seconds = typeof detail === 'string' ? RETRY_AFTER.exec(detail)?.[1] : undefined
-    if (seconds !== undefined)
-      return new Date(Date.parse(ts) + Number(seconds) * 1000).toISOString()
+    const seconds = typeof detail === 'string' ? retryAfterSecondsIn(detail) : null
+    if (seconds !== null)
+      return new Date(Date.parse(ts) + seconds * 1000).toISOString()
   }
   return null
+}
+
+export function nodeProcess(kind: Exclude<Queue, 'restart'>): string {
+  return `bus:${kind}`
+}
+
+export function renewedByTheSupervisorFor(executorPid: number): string {
+  return `worker:supervisor:executor-${executorPid}`
+}
+
+export function prTree(pr: number | null): string | null {
+  return pr === null ? null : `pr:${pr}`
+}
+
+function sameStart(recorded: string, running: string): boolean {
+  return Math.abs(Date.parse(recorded) - Date.parse(running)) < SAME_START_WITHIN_MS
+}
+
+function runsNow({ pid, lstart }: { pid: number, lstart: string }, startOf: NonNullable<LiveIdentity>): boolean {
+  const running = startOf(pid)
+  return running !== null && sameStart(lstart, running.lstart)
+}
+
+export function aliveBy(startOf: LiveIdentity): ExecutorAlive {
+  return startOf === undefined ? undefined : executor => runsNow(executor, startOf)
+}
+
+function executorIn(data: EventData): RegisteredExecutor | null {
+  const { mode, instance, pid, lstart, kind, task_key: key, tree } = data
+  const readable = typeof pid === 'number' && typeof lstart === 'string' && typeof key === 'string'
+  return readable ? { mode: String(mode), instance: String(instance), pid, lstart, kind: String(kind), taskKey: key, tree: typeof tree === 'string' ? tree : null } : null
+}
+
+function unendedExecutors(events: EventsOf): RegisteredExecutor[] {
+  const unended = new Map<string, RegisteredExecutor>()
+  for (const event of events([CHILD_STARTED, CHILD_ENDED])) {
+    const data = dataOf(event.payload) ?? {}
+    const run = JSON.stringify([data.instance, data.pid, data.task_key])
+    const executor = event.type === CHILD_STARTED ? executorIn(data) : null
+    if (executor === null)
+      unended.delete(run)
+    else
+      unended.set(run, executor)
+  }
+  return [...unended.values()]
+}
+
+function namedInKey(key: string, part: number): number[] {
+  const named = Number(key.split(':')[part])
+  return positiveInteger(named) ? [named] : []
+}
+
+export function heldByLiveExecutors(events: EventsOf, alive: ExecutorAlive): HeldByExecutors {
+  const live = unendedExecutors(events).filter(executor => alive === undefined || alive(executor))
+  const ofQueues = (queues: readonly string[]): RegisteredExecutor[] => live.filter(executor => queues.includes(executor.kind))
+  return {
+    tasks: live.map(executor => executor.taskKey),
+    cards: ofQueues(QUEUES_IN_THE_CARD_TREE).filter(executor => executor.tree !== null).flatMap(executor => namedInKey(executor.taskKey, 1)),
+    prs: ofQueues(QUEUES_IN_THE_NODE_PROCESS).flatMap(executor => namedInKey(executor.taskKey, 2)),
+  }
+}
+
+function holderIn(event: JournalRow): QueueHolder {
+  const { pid, lstart, started, generation } = event.data
+  return { worker: event.actor ?? '', pid: Number(pid), lstart: String(lstart ?? started ?? ''), generation: String(generation ?? '') }
+}
+
+function processEvent(ts: string, type: EventType, actor: string, key: string, payload: EventData): BusEvent {
+  return { ts, type, actor, cardId: null, pr: null, head: null, dedupeKey: `${type}:${key}`, payload, legacy: false }
 }
 
 function heldElsewhere(row: TaskRow, held: HeldByExecutors): boolean {
@@ -1017,7 +1165,81 @@ class TaskQueueFake {
   }
 
   recordWorkerStarted(ts: string, worker: string, { pid, started }: HolderStart): boolean {
-    return this.store.append({ ts, type: WORKER_STARTED, actor: worker, cardId: null, pr: null, head: null, dedupeKey: `${WORKER_STARTED}:${worker}`, payload: { worker, pid, started }, legacy: false })
+    return this.store.append(processEvent(ts, WORKER_STARTED, worker, worker, { worker, pid, started }))
+  }
+
+  recordWorkerIdentity(ts: string, { worker, pid, started, instance, generation, pgid, lstart }: WorkerStart): boolean {
+    return this.store.append(processEvent(ts, WORKER_STARTED, worker, worker, { worker, pid, started, instance, generation, ...(pgid === null ? {} : { pgid }), lstart }))
+  }
+
+  recordChildStarted(ts: string, actor: string, { mode, instance, generation, pid, pgid, lstart, kind, taskKey: key, tree }: ExecutorStart): boolean {
+    const oncePerTask = mode === 'inline' ? `:${key}` : ''
+    return this.store.append(processEvent(ts, CHILD_STARTED, actor, `${instance}:${pid}:${lstart}${oncePerTask}`, { mode, instance, generation, pid, pgid, lstart, kind, task_key: key, tree }))
+  }
+
+  recordChildEnded(ts: string, actor: string, { instance, pid, taskKey: key, exit, signal }: ExecutorEnd): boolean {
+    return this.store.append(processEvent(ts, CHILD_ENDED, actor, `${instance}:${pid}:${key}`, { instance, pid, task_key: key, exit, signal }))
+  }
+
+  eventsIn(): EventsOf {
+    return types => this.store.journal(types).map(storedOf)
+  }
+
+  leaseHandedOver(pulls: readonly PullHead[], events: EventsOf, ts: string, queue: Queue, actor: string, order: LeaseOrder | undefined, alive: ExecutorAlive): Lease | null {
+    return this.leaseNext(pulls, ts, queue, actor, order, heldByLiveExecutors(events, alive))
+  }
+
+  releaseUnstarted(events: EventsOf, ts: string, actor: string): string[] {
+    return this.store.within(() => {
+      const started = events([CHILD_STARTED])
+      const startedSince = (row: TaskRow, leasedAt: number): boolean => started.some(event => event.id > leasedAt && taskKeyOf(event.payload) === row.task_key)
+      const unstarted = this.rows('state = ?', LEASED).filter((row) => {
+        const leased = this.leasedEventOf(row)
+        return leased?.actor === actor && !startedSince(row, leased.id)
+      })
+      for (const row of unstarted)
+        this.appendedAndReduced(leaseEvent(ts, TASK_RELEASED, actor, row, row.lease_gen, { reason: RETIRED_UNSTARTED }))
+      return unstarted.map(row => row.task_key)
+    })
+  }
+
+  codeHandedSinceStart(kind: string, { worker, generation }: Pick<QueueHolder, 'worker' | 'generation'>): boolean {
+    const startedAt = this.store.byKey(`${WORKER_STARTED}:${worker}`)?.id ?? 0
+    return this.store.journal([SUPERVISOR_RESTARTED, LEASES_DRAINING])
+      .filter(event => event.id > startedAt)
+      .some(event => event.type === SUPERVISOR_RESTARTED ? event.data.sha !== generation : event.data.node === kind)
+  }
+
+  refusedForAHeldQueue(ts: string, kind: string, starter: QueueStarter, identityOf: LiveIdentity): string | null {
+    const holder = identityOf === undefined ? undefined : this.holdersOf(kind, starter).find(each => runsNow(each, identityOf))
+    if (holder === undefined)
+      return null
+    const ofTheSameGeneration = holder.generation === starter.generation
+    const keeps = ofTheSameGeneration || !this.codeHandedSinceStart(kind, holder)
+    const sameCode = ofTheSameGeneration ? 'the holder is of that same generation' : `no restart and no drain of the ${kind} node is recorded since the holder started, so it runs the code ${starter.generation} runs`
+    const outcome = keeps
+      ? `${sameCode}, so no handover comes and it keeps the queue`
+      : `the generation handover stops the holder when ${starter.generation} is the generation the supervisor hands; ${QUEUE_HELD} is raised only once ${HANDOVER_DEADLINE_MS / 60_000} min have passed since ${starter.generation} started and the holder still runs`
+    const detail = `${holder.worker} (pid ${holder.pid}, generation ${holder.generation}) is alive and holds the ${kind} queue; ${starter.worker} (pid ${starter.pid}, generation ${starter.generation}) does not start beside it, and ${outcome}`
+    if (!keeps && this.pastTheHandoverDeadline(ts, starter.generation))
+      this.store.append(processEvent(ts, BOARD_ALARM, starter.worker, `${QUEUE_HELD}:${starter.worker}`, { reason: QUEUE_HELD, worker: holder.worker, cause: starter.generation, ref: starter.worker, detail }))
+    return detail
+  }
+
+  recordBoardBeat(ts: string): boolean {
+    const beat = this.store.db.prepare(`INSERT INTO ${HEARTBEATS} (process, type, ts, payload) VALUES (?, ?, ?, ?) ON CONFLICT (process, type) DO UPDATE SET ts = excluded.ts, payload = excluded.payload WHERE excluded.ts >= ${HEARTBEATS}.ts`)
+    return Number(beat.run(BOARD_TIMER_PROCESS, PROCESS_HEARTBEAT, ts, JSON.stringify({ process: BOARD_TIMER_PROCESS })).changes) === 1
+  }
+
+  liftHeldAtOpen({ pr, lift }: LiftAsk): WaitLiftKind | null {
+    const ofThePr = this.store.journal([PR_OBSERVED, WITNESS_RECORDED, REVIEW_RECORDED, PR_CLOSED]).filter(event => !event.legacy && event.pr === (pr ?? null) && pr !== undefined)
+    const head = ofThePr.filter(event => event.type === PR_OBSERVED && event.head !== null).at(-1)?.head
+    const verdictOf = (type: EventType): unknown => ofThePr.filter(event => event.type === type && event.head === head).at(-1)?.data.verdict
+    const held: Partial<Record<WaitLiftKind, boolean>> = {
+      'passed-on-head': head !== undefined && verdictOf(WITNESS_RECORDED) === 'green' && verdictOf(REVIEW_RECORDED) === 'pass',
+      'pr-merged': ofThePr.some(event => event.type === PR_CLOSED && event.data.merged === true),
+    }
+    return lift?.on.find(kind => held[kind] === true) ?? null
   }
 
   workerRetiring(actor: string): boolean {
@@ -1136,13 +1358,23 @@ class TaskQueueFake {
 
   private aRetiringProcessRuns(kind: Queue, starter: QueueStarter, identityOf: LiveIdentity): boolean {
     const retiring = this.store.journal([WORKER_RETIRING]).filter(event => event.dedupe_key.startsWith(`${WORKER_RETIRING}:worker:${kind}:`) && event.data.worker !== starter.worker)
-    return retiring.some((event) => {
-      const start = this.store.byKey(`${WORKER_STARTED}:${String(event.data.worker ?? '')}`)
-      if (start === null || Number(start.data.pid) === starter.pid || this.store.byKey(`${GENERATION_ENDED}:${String(start.data.generation ?? '')}`) !== null)
-        return false
-      const running = identityOf?.(Number(start.data.pid)) ?? null
-      return running !== null && Math.abs(Date.parse(String(start.data.lstart ?? start.data.started ?? '')) - Date.parse(running.lstart)) < SAME_START_WITHIN_MS
-    })
+    const starts = retiring.flatMap(event => this.store.byKey(`${WORKER_STARTED}:${String(event.data.worker ?? '')}`) ?? [])
+    const processes = new Map(this.unendedBeside(starts, starter).map(holder => [`${holder.pid}:${holder.lstart}`, holder]))
+    return identityOf !== undefined && [...processes.values()].some(holder => runsNow(holder, identityOf))
+  }
+
+  private holdersOf(kind: string, starter: QueueStarter): QueueHolder[] {
+    const starts = this.store.journal([WORKER_STARTED]).filter(event => event.actor !== starter.worker && event.actor?.startsWith(`worker:${kind}:`))
+    return this.unendedBeside(starts.reverse(), starter).filter(holder => !this.workerRetiring(holder.worker))
+  }
+
+  private unendedBeside(starts: readonly JournalRow[], starter: QueueStarter): QueueHolder[] {
+    return starts.map(holderIn).filter(holder => holder.pid !== starter.pid && this.store.byKey(`${GENERATION_ENDED}:${holder.generation}`) === null)
+  }
+
+  private pastTheHandoverDeadline(ts: string, generation: string): boolean {
+    const began = this.store.journal([WORKER_STARTED]).filter(event => holderIn(event).generation === generation).map(event => event.ts).sort()[0]
+    return began === undefined || Date.parse(ts) - Date.parse(began) >= HANDOVER_DEADLINE_MS
   }
 
   private waited(cards: BusCardTransitions, ts: string, actor: string, row: TaskRow, wait: BusWait, context: readonly BusEventDraft[], tree?: BusCarriedTree): typeof QUEUED {
@@ -1295,7 +1527,7 @@ export type StoreDatabase = new (file: string) => DatabaseSync
 
 type OnADatabase<Method> = Method extends (...args: infer Args) => infer Answer ? (db: DatabaseSync, ...args: Args) => Answer : never
 
-const TASK_BUS_METHODS = ['appendedAndReduced', 'queueTaskWithin', 'queueTask', 'supersedeTask', 'withdrawTask', 'leaseNext', 'leaseQueued', 'leaseWhileFree', 'leasedCount', 'assertHeld', 'renewLease', 'completeTask', 'waitTask', 'failTask', 'releaseTask', 'expireLeases', 'recordWorkerStarted', 'workerRetiring', 'leasedByRetiring', 'slotsHeldInHandover', 'drainOpen', 'unmergedDependenciesOf', 'dependencyUpdateDueOn'] as const
+const TASK_BUS_METHODS = ['appendedAndReduced', 'queueTaskWithin', 'queueTask', 'supersedeTask', 'withdrawTask', 'leaseNext', 'leaseQueued', 'leaseWhileFree', 'leasedCount', 'assertHeld', 'renewLease', 'completeTask', 'waitTask', 'failTask', 'releaseTask', 'expireLeases', 'recordWorkerStarted', 'recordWorkerIdentity', 'recordChildStarted', 'recordChildEnded', 'eventsIn', 'leaseHandedOver', 'releaseUnstarted', 'codeHandedSinceStart', 'refusedForAHeldQueue', 'recordBoardBeat', 'liftHeldAtOpen', 'workerRetiring', 'leasedByRetiring', 'slotsHeldInHandover', 'drainOpen', 'unmergedDependenciesOf', 'dependencyUpdateDueOn'] as const
 
 export type TaskBusOnFakeStore = { [Name in typeof TASK_BUS_METHODS[number]]: OnADatabase<TaskQueueFake[Name]> }
 
@@ -1316,7 +1548,11 @@ function taskBusOn(queueOf: (db: DatabaseSync) => TaskQueueFake): TaskBusOnFakeS
 export function busOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, parts: TaskBusParts = {}): BusOnFakeStore {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   return {
-    openBus: file => storeOf(new Database(file)).db,
+    openBus: (file) => {
+      const db = new Database(file)
+      db.exec(OPEN_FOR_OTHER_PROCESSES)
+      return storeOf(db).db
+    },
     appendEvent: (db, event) => storeOf(db).append(event),
     reduce: (db, scope, projections) => storeOf(db).reduce(scope, projections),
     projectionDump: db => storeOf(db).dump(),

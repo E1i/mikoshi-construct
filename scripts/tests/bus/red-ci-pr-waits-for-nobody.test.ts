@@ -1,15 +1,13 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueuedTask } from '../../core/queue.js'
 import type { GitHub as ReachGitHub } from '../../window/requests/reach.js'
 import type { RequestTools } from '../../window/requests/request.js'
+import type { QueuedTask } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
-import { completeTask, leaseNext } from '../../core/lease.js'
 import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
-import { actionOfKey, keyOf, queueTaskWithin, unmergedDependenciesOf } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerActionOf } from '../../nodes/answer/answer-action.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
@@ -19,9 +17,12 @@ import { answerParts, candidateRules, cardTransitions, deadEndEvents, updatePart
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
+import { actionOfKey, busOnFakeStore, keyOf } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { liveBench, taskState } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { appendEvent, completeTask, leaseNext, queueTaskWithin, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection)
 
 const DEPENDENCY_PR = 1962
 const DEPENDENCY = DEPENDENCY_PR + 100

@@ -1,30 +1,35 @@
-import type { OwnerWaitAsk } from '../../core/db.js'
-import type { Lease } from '../../core/lease.js'
 import type { Answerer } from '../../nodes/answer/answerer.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
+import type { Lease } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { amendedText } from '../../../src/commands/intake/amend.js'
-import { OPEN_OWNER_STOP_OF_CARD } from '../../core/bus-readings.js'
-import { appendEvent, openBusWait, openOwnerWait } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { decisionOnAWait, OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
-import { busProjections, cardReadsOfTheBus, cardTransitions } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, cardTransitions, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestOf, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
+
+const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { openOwnerWait: openBusWait } = busContract()
+const { ownerWait: openOwnerWait } = LAUNCH_BUS
+const { openOwnerStopOf } = windowRequestBus()
+
+type OwnerWaitAsk = Parameters<typeof openOwnerWait>[3]
 
 const CARD = 1492
 const CARD_PR = CARD - 100
@@ -82,7 +87,7 @@ function stopWithItsWait(made: MergeBench, question: string, generation: string)
 
 function openStop(room: Room): number | null {
   reduce(room.made.db, 'pending', busProjections())
-  return (room.made.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(CARD) as { id: number } | undefined)?.id ?? null
+  return openOwnerStopOf(room.made.db, CARD)?.id ?? null
 }
 
 function waitState(room: Room): string {
@@ -342,7 +347,7 @@ function lastEventOf(made: MergeBench, type: string): { id: number, payload: { w
 }
 
 function openStopOn(made: MergeBench): number | null {
-  return (made.db.prepare(OPEN_OWNER_STOP_OF_CARD).get(CARD) as { id: number } | undefined)?.id ?? null
+  return openOwnerStopOf(made.db, CARD)?.id ?? null
 }
 
 describe('the outside-touches stop of the answer node', () => {
