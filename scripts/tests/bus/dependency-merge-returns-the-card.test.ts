@@ -10,7 +10,7 @@ import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { answerParts, cardReadsOfTheBus, cardTransitions, updateParts, waitLiftsTick } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, cardReadsOfTheBus, cardTransitions, updateParts, waitLiftsTick } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
@@ -66,7 +66,7 @@ function stoppedAfterAnEmptyRound(): DependentCard {
 function dependentCard(bench: MergeBench): DependentCard {
   return {
     bench,
-    sources: new AnswerSources({ db: bench.db, clock: bench.clock.now }),
+    sources: new AnswerSources({ bus: ANSWER_BUS, db: bench.db, clock: bench.clock.now }),
     answerLease: head => ({ taskKey: `answer:${CARD}:${head}`, queue: 'answer', cardId: CARD, pr: PR, head, leaseGen: 1, actor: 'worker:answer:worker-1' }),
     waitsOfTheCard: () => cardReadsOfTheBus(bench.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.text),
     answersOfTheCard: () => answerCandidates(bench.db, bench.clock.now().toISOString(), answerParts()).filter(task => task.cardId === CARD).map(task => task.head),
@@ -266,7 +266,7 @@ describe('a dependency merge returns the dependent card (owner s631)', () => {
     appendEvent(bench.db, { ts, type: CARD_STARTED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${CARD}`, payload: { session: 'card-session-1', worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: sha('1') }, legacy: false })
     appendEvent(bench.db, { ts, type: CARD_STOPPED, actor: 'worker:launch:launch-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_AGENT, detail: `card #${CARD} asks a question` }, legacy: false })
     bench.tick()
-    const sources = new AnswerSources({ db: bench.db, clock: bench.clock.now })
+    const sources = new AnswerSources({ bus: ANSWER_BUS, db: bench.db, clock: bench.clock.now })
 
     expect(sources.sourceOf({ taskKey: `answer:${CARD}`, queue: 'answer', cardId: CARD, pr: null, head: null, leaseGen: 1, actor: 'worker:answer:worker-1' })).toMatchObject({ kind: 'question' })
   })

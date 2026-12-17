@@ -1,14 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { WindowDecisionOf } from '../../core/bus-contract.js'
+import type { BusContract, BusEventDraft as BusEvent, BusCarriedTree as CarriedTree, WindowDecisionOf } from '../../core/bus-contract.js'
 import type { HoldBus, QueueTaskRow } from '../../core/card-hold.js'
-import type { BusEvent, WaitLift } from '../../core/db.js'
-import type { CardTransitions, CarriedTree, Lease } from '../../core/lease.js'
+import type { WaitLift } from '../../core/stored-event.js'
 import type { TwinTree } from '../../policy/touch-scope.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { MergeMain } from '../../ports/main-merge.js'
 import type { TreePreparer } from '../../ports/prepare-tree.js'
-import type { AdmittedScope, AnswerSource, CardSession } from './answer-source.js'
+import type { AdmittedScope, AnswerBus, AnswerCards, AnswerSource, CardSession, Lease, ScopeBus } from './answer-source.js'
 import type { Answered, Answerer, StepSeconds } from './answerer.js'
 import type { CardConcept } from './concept-scope.js'
 import type { AnswerDenial, Answering, AnswerOutcome, AnswerTechnicalReason, CardPaths, DecidedRound, ShardDecider, StrandedAnswer, TreeMerge, TreePublishing, Widened } from './duties/index.js'
@@ -16,16 +15,12 @@ import type { TreeOwned, TreePushPolicy } from './duties/tree.js'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { riskOf } from '../../../src/card/risk.js'
-import { busCardReads } from '../../core/bus-readings.js'
 import { cardBodyText, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { answersWithdrawnByAClosedHoldOn, holdRecheckAt, LIVE_SESSION_IN_THE_TREE, queueAgainOn, sessionStopOf } from '../../core/card-hold.js'
-import { cardReadsOf } from '../../core/card-reads.js'
-import { appendEvent, inTransaction, liftHeldAtOpen, openBusWait } from '../../core/db.js'
 import { messageOf } from '../../core/errors.js'
 import { ANSWER_STEP, CARD_ANSWERED, CARD_RELEASED, GATE_RUN, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, POLICY_DENIED, QUESTION_AGENT, SCOPE_WIDENED } from '../../core/events.js'
-import { assertHeld, completeTask, cutByRestart, failTask, releaseTask, RESTART_CUT, StaleLease, waitTask } from '../../core/lease.js'
-import { timeoutUnderLoadOutside } from '../../core/observations.js'
-import { answerOnAnOldCardBody, DOWNGRADE_WAIT_OPEN, latestAnswerOf, latestReleaseOf, latestWidenStopOf, LEASED, QUEUED } from '../../core/queue.js'
+import { LEASED_TASK as LEASED } from '../../core/order/turn.js'
+import { QUEUED } from '../../core/stored-event.js'
 import { pathsOutsideTheClosure } from '../../intake/bus-intake.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../policy/decisions/read.js'
 import { matchGlob } from '../../policy/shredder/glob.js'
@@ -44,7 +39,7 @@ import { AnswerOutcomes, AnswerPublishing, AnswerSources, leftNoNewHead, localHe
 import { carriedTreeState, ownCarriedTree, refuseUnselectedInTree, git as treeGit, WitnessUnselected } from './duties/tree.js'
 import { outsideTouchesStopOf, questionWidenOf } from './twin-widen.js'
 
-export interface HoldingCardTransitions extends CardTransitions {
+export interface HoldingCardTransitions extends AnswerCards {
   busOf: (db: DatabaseSync) => HoldBus
 }
 
@@ -85,12 +80,12 @@ export const ANSWER_RESTARTS = 3
 
 export const ANSWER_TREE_GATE_RUN_SPOOL = path.join('.construct', 'gate-runs.jsonl')
 
-export function drainAnswerTreeGateRuns(db: DatabaseSync, worktree: string): number {
+export function drainAnswerTreeGateRuns(bus: Pick<BusContract, 'appendEvent'>, db: DatabaseSync, worktree: string): number {
   const spool = path.join(worktree, ANSWER_TREE_GATE_RUN_SPOOL)
   if (!existsSync(spool))
     return 0
   const events = readFileSync(spool, 'utf8').split('\n').filter(line => line.trim() !== '').map(line => JSON.parse(line) as BusEvent)
-  events.forEach(event => appendEvent(db, event))
+  events.forEach(event => bus.appendEvent(db, event))
   rmSync(spool, { force: true })
   return events.length
 }
@@ -177,11 +172,11 @@ function inRef(worktree: string, ref: string, file: string): boolean {
   }
 }
 
-export function gitTwins(db: DatabaseSync, trees: CardTreeTools): AnswerTwins {
+export function gitTwins(bus: BusContract, db: DatabaseSync, trees: CardTreeTools): AnswerTwins {
   return {
     tree: (card, cardId) => ({
       drop: files => files.forEach(file => inHead(card.worktree, file) ? treeGit(card.worktree, ['checkout', 'HEAD', '--', file]) : rmSync(path.join(card.worktree, file), { force: true })),
-      reading: () => cardTreeReading(db, cardId, trees),
+      reading: () => cardTreeReading(bus, db, cardId, trees),
       write: (file, text) => text === null ? rmSync(path.join(card.worktree, file), { force: true }) : writeFileSync(path.join(card.worktree, file), text),
     }),
     commit: (card, lease) => {
@@ -275,7 +270,7 @@ export class AnswerExecutor {
   constructor(private readonly parts: AnswerParts) {
     const paths: CardPaths = { pathsIn, ownerBoundary: ownersEvenUnderTheDecision, wideningAsked: (question, scope, underAShard) => this.wideningInTheTree(question, scope, underAShard), ...(parts.windowDecision === undefined ? {} : { windowDecision: parts.windowDecision }) }
     this.outcomes = new AnswerOutcomes(parts, paths)
-    this.sources = new AnswerSources(parts)
+    this.sources = new AnswerSources({ ...parts, bus: this.bus })
     this.publishing = new AnswerPublishing(parts, this.outcomes)
     this.questions = new OwnerQuestions(parts, paths, this.outcomes, this.sources, this.publishing)
   }
@@ -283,6 +278,10 @@ export class AnswerExecutor {
   private wideningInTheTree(question: string, scope: AdmittedScope | null, underAShard: boolean): string[] {
     const asked = scopeWideningAsked(question, scope, underAShard)
     return scope === null || asked.length === 0 ? [] : changedInTheTreeOf(asked, this.changedIn(this.treesByAdmission.get(scope.admission)))
+  }
+
+  private get bus(): AnswerBus {
+    return this.parts.cards.bus
   }
 
   private ts(): string {
@@ -297,16 +296,16 @@ export class AnswerExecutor {
     const leased = this.parts.clock().getTime()
     let admission: number | null = null
     try {
-      assertHeld(this.parts.db, lease)
-      if (answerOnAnOldCardBody(this.parts.db, lease))
+      this.bus.assertHeld(this.parts.db, lease)
+      if (this.bus.answerOnAnOldCardBody(this.parts.db, lease))
         return this.outcomes.superseded(lease, `the body of card #${lease.cardId} was amended before this lease was taken; no session runs on the old body`)
-      if (cardReadsOf(this.parts.db, busCardReads(this.parts.db)).downgradeWaitOpenOn(lease.cardId))
-        return this.outcomes.denied(lease, { kind: 'technical', reason: DOWNGRADE_WAIT_OPEN, detail: `card #${lease.cardId} waits on the owner's witness downgrade decision; no answer round runs until that wait closes` })
-      closeWaitOfAWidenStopTheAmendLifted(this.parts.db, () => this.ts(), lease.actor, lease.cardId)
+      if (this.bus.cardsOf(this.parts.db).downgradeWaitOpenOn(lease.cardId))
+        return this.outcomes.denied(lease, { kind: 'technical', reason: this.bus.downgradeWaitOpen, detail: `card #${lease.cardId} waits on the owner's witness downgrade decision; no answer round runs until that wait closes` })
+      closeWaitOfAWidenStopTheAmendLifted(this.bus, this.parts.db, () => this.ts(), lease.actor, lease.cardId)
       const owned = this.ownedCarriedTree(lease)
       if (owned !== null)
         return owned
-      const stranded = lease.pr === null && lease.head !== null ? strandedAnswerOf(this.parts.db, lease.cardId, lease.head) : null
+      const stranded = lease.pr === null && lease.head !== null ? strandedAnswerOf(this.bus, this.parts.db, lease.cardId, lease.head) : null
       if (stranded !== null)
         return this.republished(lease, stranded)
       const asked = this.sources.sourceOf(lease)
@@ -322,7 +321,7 @@ export class AnswerExecutor {
         const ownerPath = source.widen.paths.find(file => globs.some(glob => matchGlob(glob, file)))
         if (ownerPath !== undefined)
           return this.outcomes.ownersStop(lease, `${ownerPath} is an owner path: ${source.detail}`)
-        const scope = admittedScopeOf(this.parts.db, lease.cardId)
+        const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
         const { uncovered, widened: sources } = questionWidenOf(scope, source.widen.paths)
         if (uncovered.length > 0)
           return this.outcomes.stopped(lease, QUESTION_AGENT, `${uncovered.join(', ')} not in the touches or creates the card was admitted with: ${source.detail}`, { widen: uncovered })
@@ -336,7 +335,7 @@ export class AnswerExecutor {
         return this.outcomes.denied(lease, { kind: 'technical', reason: 'no_card_tree', detail: `card #${lease.cardId} has no card.started, no start line with a worktree and a branch, and no open pull request` })
       if ('kind' in card)
         return this.outcomes.denied(lease, card)
-      admission = admittedScopeOf(this.parts.db, lease.cardId)?.admission ?? null
+      admission = admittedScopeOf(this.bus, this.parts.db, lease.cardId)?.admission ?? null
       if (admission !== null)
         this.treesByAdmission.set(admission, card)
       const live = this.parts.liveSession(card)
@@ -363,7 +362,7 @@ export class AnswerExecutor {
       return await this.settled(lease, answering, widened, card, answered, minutesSince(sessionStart, this.parts.clock().getTime()), prove)
     }
     catch (error) {
-      if (error instanceof StaleLease)
+      if (this.bus.isStaleLease(error))
         return { kind: 'fenced', taskKey: lease.taskKey }
       throw error
     }
@@ -401,7 +400,7 @@ export class AnswerExecutor {
 
   private sessionStop(lease: Lease, widened: Widened | null, card: CardSession, answered: Answered): ReturnType<typeof sessionStopOf> {
     const outside = this.outsideTouchesOf(lease, widened)
-    if (answered.owner === null || timeoutUnderLoadOutside(answered.owner, outside))
+    if (answered.owner === null || this.bus.timeoutUnderLoadOutside(answered.owner, outside))
       return null
     return sessionStopOf([answered.owner], text => changedInTheTreeOf(outside(pathsIn(text)), this.changedIn(card)))
   }
@@ -426,7 +425,7 @@ export class AnswerExecutor {
 
   private withdrawnUnderTheHold(lease: Lease, hold: string): AnswerOutcome {
     const outcome = this.outcomes.heldForTheOwner(lease, hold)
-    const requeued = inTransaction(this.parts.db, () => answersQueuedAfterALateRelease(this.parts.db, this.holds(), this.ts(), lease.cardId))
+    const requeued = this.bus.inTransaction(this.parts.db, () => answersQueuedAfterALateRelease(this.bus, this.parts.db, this.holds(), this.ts(), lease.cardId))
     if (requeued.length > 0)
       console.log(`${PREFIX}card #${lease.cardId}: its hold was released while ${lease.taskKey} was withdrawn under it; queued again: ${requeued.join(', ')}`)
     return outcome
@@ -444,24 +443,24 @@ export class AnswerExecutor {
   private waitingForTheLiveSession(lease: Lease, live: string): AnswerOutcome {
     const until = holdRecheckAt(this.parts.clock())
     console.log(`${PREFIX}card #${lease.cardId}: ${live}; the answer waits until ${until} and goes once that session ends`)
-    waitTask(this.parts.db, this.parts.cards, this.ts(), lease, { reason: LIVE_SESSION_IN_THE_TREE, until })
+    this.bus.waitTask(this.parts.db, this.parts.cards, this.ts(), lease, { reason: LIVE_SESSION_IN_THE_TREE, until })
     return { kind: 'waiting', taskKey: lease.taskKey, reason: LIVE_SESSION_IN_THE_TREE, until }
   }
 
   private waiting(lease: Lease, card: CardSession, why: string): AnswerOutcome {
     const detail = `pull request #${lease.pr} conflicts with ${MAIN_BRANCH} at ${lease.head}, and the tree ${card.worktree} of card #${lease.cardId} ${UNREADABLE_TREE}: ${why}`
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [])
+    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [])
     const ask = { need: 'decision' as const, text: detail, card: lease.cardId, ...(lease.pr === null ? {} : { pr: lease.pr }), lift: faultedAnswerLift(lease.head) }
-    const held = liftHeldAtOpen(this.parts.db, ask)
+    const held = this.bus.liftHeldAtOpen(this.parts.db, ask)
     if (held !== null)
       return { kind: 'waiting', taskKey: lease.taskKey, wait: held, detail: `${detail}; no owner wait opens, its lift ${held} already holds` }
-    const wait = openBusWait(this.parts.db, cardReadsOf(this.parts.db, busCardReads(this.parts.db)).closedWaitIds(), this.ts(), lease.actor, ask)
+    const wait = this.bus.openOwnerWait(this.parts.db, this.bus.cardsOf(this.parts.db).closedWaitIds(), this.ts(), lease.actor, ask)
     return { kind: 'waiting', taskKey: lease.taskKey, wait, detail }
   }
 
   private tree(lease: Lease): CardSession | AnswerDenial | null {
     try {
-      return cardTreeOf(this.parts.db, lease.cardId, this.parts.trees ?? realCardTrees())
+      return cardTreeOf(this.bus, this.parts.db, lease.cardId, this.parts.trees ?? realCardTrees())
     }
     catch (error) {
       if (error instanceof CardTreeRefused)
@@ -496,9 +495,9 @@ export class AnswerExecutor {
 
   private recordGateDecision(lease: Lease, sessionStart: number, round: Answered | AnswerDenial): void {
     try {
-      assertHeld(this.parts.db, lease)
+      this.bus.assertHeld(this.parts.db, lease)
       const key = `${lease.taskKey}:${lease.leaseGen}:${sessionStart}`
-      appendEvent(this.parts.db, { ...this.outcomes.event(lease, GATE_RUN, { source: ROUND_GATE_DECISION, round: key, ...gateDecisionOfRound(round) }), dedupeKey: `${GATE_RUN}:${ROUND_GATE_DECISION}:${key}` })
+      this.bus.appendEvent(this.parts.db, { ...this.outcomes.event(lease, GATE_RUN, { source: ROUND_GATE_DECISION, round: key, ...gateDecisionOfRound(round) }), dedupeKey: `${GATE_RUN}:${ROUND_GATE_DECISION}:${key}` })
     }
     catch (error) {
       console.error(`${PREFIX}card #${lease.cardId}: the gate decision of the round was not recorded: ${messageOf(error)}`)
@@ -507,7 +506,7 @@ export class AnswerExecutor {
 
   private drainGateRuns(lease: Lease, card: CardSession): void {
     try {
-      const drained = drainAnswerTreeGateRuns(this.parts.db, card.worktree)
+      const drained = drainAnswerTreeGateRuns(this.bus, this.parts.db, card.worktree)
       if (drained > 0)
         console.log(`${PREFIX}card #${lease.cardId}: ${drained} gate.run event${drained === 1 ? '' : 's'} the session kept in ${ANSWER_TREE_GATE_RUN_SPOOL} recorded on the bus`)
     }
@@ -518,9 +517,9 @@ export class AnswerExecutor {
 
   private recordSteps(lease: Lease, sessionStart: number, steps: Partial<StepSeconds>): void {
     try {
-      assertHeld(this.parts.db, lease)
+      this.bus.assertHeld(this.parts.db, lease)
       for (const [step, seconds] of Object.entries(steps))
-        appendEvent(this.parts.db, { ...this.outcomes.event(lease, ANSWER_STEP, { step, seconds }), dedupeKey: `${ANSWER_STEP}:${lease.taskKey}:${lease.leaseGen}:${sessionStart}:${step}` })
+        this.bus.appendEvent(this.parts.db, { ...this.outcomes.event(lease, ANSWER_STEP, { step, seconds }), dedupeKey: `${ANSWER_STEP}:${lease.taskKey}:${lease.leaseGen}:${sessionStart}:${step}` })
     }
     catch (error) {
       console.error(`${PREFIX}card #${lease.cardId}: the steps of the round were not recorded: ${messageOf(error)}`)
@@ -528,7 +527,7 @@ export class AnswerExecutor {
   }
 
   private outsideTouchesOf(lease: Lease, widened: Widened | null, worktree?: string): (paths: readonly string[]) => string[] {
-    const scope = admittedScopeOf(this.parts.db, lease.cardId)
+    const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
     const widenedPaths = widened?.paths ?? []
     return (paths) => {
       const changed = worktree === undefined ? paths : paths.filter(file => !derivedAtTheBranchBase(worktree, file))
@@ -537,7 +536,7 @@ export class AnswerExecutor {
   }
 
   private conceptOf(lease: Lease): CardConcept | null {
-    const scope = admittedScopeOf(this.parts.db, lease.cardId)
+    const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
     if (scope === null)
       return null
     return { touches: scope.touches, creates: scope.creates, ownerPath: file => this.outcomes.namesAnOwnerPath([file]) }
@@ -545,7 +544,7 @@ export class AnswerExecutor {
 
   private widenedInConcept(lease: Lease, answered: Answered): BusEvent[] {
     const paths = answered.widenedInConcept ?? []
-    const scope = admittedScopeOf(this.parts.db, lease.cardId)
+    const scope = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
     if (paths.length === 0 || scope === null)
       return []
     return [{ ...this.outcomes.event(lease, SCOPE_WIDENED, { paths, admission: scope.admission, detail: CONCEPT_WIDENING_REASON }), dedupeKey: `${SCOPE_WIDENED}:concept:${lease.taskKey}:${lease.leaseGen}` }]
@@ -560,17 +559,17 @@ export class AnswerExecutor {
     if (tree === null || (tree.localCommits.length === 0 && !tree.dirty))
       return null
     const carried = `${denial.detail}; the tree ${tree.path} is returned at ${tree.head} with ${tree.localCommits.length} unpushed commit${tree.localCommits.length === 1 ? '' : 's'}${tree.dirty ? ' and uncommitted changes' : ''}, and the next answer on the card owns it`
-    if (cutByRestart(this.parts.db, lease)) {
-      releaseTask(this.parts.db, this.parts.cards, this.ts(), lease, RESTART_CUT, [], tree)
+    if (this.bus.cutByRestart(this.parts.db, lease)) {
+      this.bus.releaseTask(this.parts.db, this.parts.cards, this.ts(), lease, this.bus.restartCut, [], tree)
       return { kind: 'denied', taskKey: lease.taskKey, denial: { ...denial, detail: carried }, next: QUEUED }
     }
     const denialEvent: BusEvent = { ...this.outcomes.event(lease, POLICY_DENIED, { command: 'answer', ...denial, detail: carried }), actor: 'policy' }
-    const next = failTask(this.parts.db, this.parts.cards, this.ts(), lease, { reason: denial.reason, withdraw: false, tree }, this.parts.silentMs, [denialEvent])
+    const next = this.bus.failTask(this.parts.db, this.parts.cards, this.ts(), lease, { reason: denial.reason, withdraw: false, tree }, this.parts.silentMs, [denialEvent])
     return { kind: 'denied', taskKey: lease.taskKey, denial: { ...denial, detail: carried }, next }
   }
 
   private ownedCarriedTree(lease: Lease): AnswerOutcome | null {
-    if (lease.head === null || carriedTreeOf(this.parts.db, lease.cardId) === null)
+    if (lease.head === null || carriedTreeOf(this.bus, this.parts.db, lease.cardId) === null)
       return null
     const card = this.tree(lease)
     if (card === null || 'kind' in card || this.parts.liveSession(card) !== null)
@@ -587,7 +586,7 @@ export class AnswerExecutor {
     if (owned.kind !== 'pushed')
       return null
     const payload = { session: card.session, worktree: card.worktree, source: CARRIED_TREE, from: lease.head, to: owned.head }
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.outcomes.event(lease, CARD_ANSWERED, payload)])
+    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [this.outcomes.event(lease, CARD_ANSWERED, payload)])
     return { kind: 'answered', taskKey: lease.taskKey, session: card.session, resumed: false, head: owned.head }
   }
 
@@ -604,10 +603,10 @@ export class AnswerExecutor {
   }
 
   private twinRegenerated(lease: Lease, refused: readonly string[], refusal: string, widened: Widened | null, card: CardSession): AnswerOutcome | null {
-    const admitted = admittedScopeOf(this.parts.db, lease.cardId)
+    const admitted = admittedScopeOf(this.bus, this.parts.db, lease.cardId)
     if (admitted === null)
       return null
-    const twins = this.parts.twins ?? gitTwins(this.parts.db, this.parts.trees ?? realCardTrees())
+    const twins = this.parts.twins ?? gitTwins(this.bus, this.parts.db, this.parts.trees ?? realCardTrees())
     const answer = refusedTwinAnswer(refused, admitted, twins.tree(card, lease.cardId), [...this.changedIn(card)])
     const scopeEvents = widened === null ? [] : [widened.event]
     if (answer.kind === 'owner')
@@ -629,7 +628,7 @@ export class AnswerExecutor {
     if (head === null)
       return this.outcomes.denied(lease, { kind: 'technical', reason: 'answer_failed', detail: `card #${lease.cardId}: the bus regenerated ${derived.join(', ')} in ${card.worktree} and could not commit and push it; the answer goes again over that tree` })
     const payload = { session: card.session, worktree: card.worktree, source: REGENERATED_TWIN, from: lease.head, to: head, regenerated: derived }
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [...scopeEvents, followedEvent(lease, derived, this.ts()), this.outcomes.event(lease, CARD_ANSWERED, payload)])
+    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [...scopeEvents, followedEvent(lease, derived, this.ts()), this.outcomes.event(lease, CARD_ANSWERED, payload)])
     return { kind: 'answered', taskKey: lease.taskKey, session: card.session, resumed: false, head }
   }
 
@@ -659,7 +658,7 @@ export class AnswerExecutor {
     if (answered.after === null || answered.after === answered.before) {
       if (answered.owner !== null && answered.noViolationFreePath === true)
         return this.outcomes.ownersStop(lease, answered.owner, scope)
-      if (answered.owner !== null && !timeoutUnderLoadOutside(answered.owner, this.outsideTouchesOf(lease, widened)))
+      if (answered.owner !== null && !this.bus.timeoutUnderLoadOutside(answered.owner, this.outsideTouchesOf(lease, widened)))
         return this.questions.staleQuestion(lease, answered.owner) ?? this.ratchetGrowthRefused(lease, source, answered.owner, scope) ?? this.askedTwiceInARow(lease, source, answered.owner, scope) ?? await this.questions.asked(lease, answered.owner, widened, card, this.decidedRound(lease, widened, card, prove))
       if (this.dirty(card))
         return this.publishing.leftDirty(lease, card, answered.session)
@@ -670,13 +669,13 @@ export class AnswerExecutor {
       return published
     const reentry = REENTRY_SOURCES.has(source.kind) || source.reentry === true
     const payload = this.publishing.answeredPayload(source, card, answered, minutes, reentry ? { reentry: true } : {})
-    completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [...scope, this.outcomes.event(lease, CARD_ANSWERED, payload)])
+    this.bus.completeTask(this.parts.db, this.parts.cards, this.ts(), lease, [...scope, this.outcomes.event(lease, CARD_ANSWERED, payload)])
     return { kind: 'answered', taskKey: lease.taskKey, session: answered.session, resumed: answered.resumed, head: answered.after }
   }
 
   private ratchetRefusalOf(lease: Lease, question: string): string | null {
     const rows = ratchetRowsAskedToGrow(question)
-    if (rows.length === 0 || decisionAnsweringRepeat(this.parts.db, lease.cardId, question, this.parts.clock()) !== null)
+    if (rows.length === 0 || decisionAnsweringRepeat(this.bus, this.parts.db, lease.cardId, question, this.parts.clock()) !== null)
       return null
     return ratchetRefusal(lease.cardId, rows, question)
   }
@@ -701,7 +700,7 @@ export class AnswerExecutor {
   private askedTwiceInARow(lease: Lease, source: Answering, question: string, scope: BusEvent[]): AnswerOutcome | null {
     if (source.kind !== 'question' || source.detail.trim() !== question.trim())
       return null
-    if (decisionAnsweringRepeat(this.parts.db, lease.cardId, question, this.parts.clock()) !== null)
+    if (decisionAnsweringRepeat(this.bus, this.parts.db, lease.cardId, question, this.parts.clock()) !== null)
       return null
     return this.outcomes.ownersStop(lease, question, scope, questionAskedTwiceLine(lease.cardId, question))
   }
@@ -716,8 +715,8 @@ export class AnswerExecutor {
   }
 }
 
-function answersQueuedAfterALateRelease(db: DatabaseSync, holds: HoldBus, ts: string, cardId: number): string[] {
-  const release = latestReleaseOf(db, cardId)
+function answersQueuedAfterALateRelease(bus: Pick<AnswerBus, 'latestReleaseOf'>, db: DatabaseSync, holds: HoldBus, ts: string, cardId: number): string[] {
+  const release = bus.latestReleaseOf(db, cardId)
   if (release === null || ownerHoldOf(db, holds, cardId) !== null)
     return []
   const missed = answersWithdrawnByAClosedHoldOn(holds, cardId, release.id)
@@ -725,17 +724,17 @@ function answersQueuedAfterALateRelease(db: DatabaseSync, holds: HoldBus, ts: st
   return missed.map(task => task.task_key)
 }
 
-export function closeWaitOfAWidenStopTheAmendLifted(db: DatabaseSync, ts: () => string, actor: string, cardId: number): string[] {
-  const stop = latestWidenStopOf(db, cardId)
-  const scope = admittedScopeOf(db, cardId)
+export function closeWaitOfAWidenStopTheAmendLifted(bus: ScopeBus & Pick<AnswerBus, 'latestWidenStopOf'>, db: DatabaseSync, ts: () => string, actor: string, cardId: number): string[] {
+  const stop = bus.latestWidenStopOf(db, cardId)
+  const scope = admittedScopeOf(bus, db, cardId)
   if (stop === null || scope === null || scope.admission <= stop.id)
     return []
   if (pathsOutside(scope.touches, scope.creates, stop.widen).length > 0)
     return []
   const asked = `card #${cardId} asks: ${String(stop.detail)}`
-  const waits = cardReadsOf(db, busCardReads(db)).openDecisionWaitsOfCard(cardId).filter(wait => wait.text === asked)
+  const waits = bus.cardsOf(db).openDecisionWaitsOfCard(cardId).filter(wait => wait.text === asked)
   for (const wait of waits)
-    appendEvent(db, { ts: ts(), type: OWNER_WAIT_CLOSED, actor, cardId, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait.id}:widened-${stop.id}`, payload: { id: wait.id, answer: `the amend admitted as event ${scope.admission} covers ${stop.widen.join(', ')}, the paths stop ${stop.id} refused` }, legacy: false })
+    bus.appendEvent(db, { ts: ts(), type: OWNER_WAIT_CLOSED, actor, cardId, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${wait.id}:widened-${stop.id}`, payload: { id: wait.id, answer: `the amend admitted as event ${scope.admission} covers ${stop.widen.join(', ')}, the paths stop ${stop.id} refused` }, legacy: false })
   return waits.map(wait => wait.id)
 }
 
@@ -755,14 +754,14 @@ function touchesAfterAmend(admitted: readonly string[], delta: string | null): S
   return touches
 }
 
-export function answerToResumeAfterAmend(db: DatabaseSync, cardId: number, stop: AmendedStop, delta: string | null): QueueTaskRow | string {
+export function answerToResumeAfterAmend(bus: ScopeBus & Pick<AnswerBus, 'latestAnswerOf'>, db: DatabaseSync, cardId: number, stop: AmendedStop, delta: string | null): QueueTaskRow | string {
   const asked = (JSON.parse(stop.payload) as { widen?: unknown }).widen
   const widen = Array.isArray(asked) ? asked.filter((each): each is string => typeof each === 'string') : []
-  const scope = admittedScopeOf(db, cardId)
+  const scope = admittedScopeOf(bus, db, cardId)
   const uncovered = pathsOutside([...touchesAfterAmend(scope?.touches ?? [], delta)], scope?.creates ?? [], widen)
   if (widen.length === 0 || uncovered.length > 0)
     return `the stop ${stop.id} stays: card #${cardId} waits for ${widen.length === 0 ? 'the owner\'s answer to its question' : `touches that cover ${uncovered.join(', ')}`}, lifted by the owner's decision with --card #${cardId} or an amend`
-  const task = latestAnswerOf(db, cardId)
+  const task = bus.latestAnswerOf(db, cardId)
   if (task === null)
     return `the stop ${stop.id} is settled and card #${cardId} has no answer task to resume: it waits for the bus to derive one from its pull request, or for the window's takeover`
   return task.state === QUEUED || task.state === LEASED ? `the answer ${task.task_key} is ${task.state} already` : task

@@ -178,8 +178,8 @@ describe('the card session prepush leaves out what only CI can afford', () => {
     busFilesMode(busRoot, 0o644)
     const db = openBus(busPath)
     try {
-      expect(drainAnswerTreeGateRuns(db, tree)).toBe(1)
-      expect(drainAnswerTreeGateRuns(db, tree)).toBe(0)
+      expect(drainAnswerTreeGateRuns(BUS_CONTRACT, db, tree)).toBe(1)
+      expect(drainAnswerTreeGateRuns(BUS_CONTRACT, db, tree)).toBe(0)
     }
     finally {
       db.close()

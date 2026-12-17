@@ -10,6 +10,7 @@ import type { CalibrationRecord } from './card-calibration.js'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
+import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { busCardReads } from '../../core/bus-readings.js'
 import { NOT_MINE, notMine, STOPPED_CARD } from '../../core/card-automaton.js'
 import { cardReadsOf } from '../../core/card-reads.js'
@@ -275,7 +276,7 @@ export class CloseExecutor {
   }
 
   private removeCardTree(lease: Lease): TreeLeft | null {
-    const session = cardSessionOf(this.parts.db, lease.cardId)
+    const session = cardSessionOf(BUS_CONTRACT, this.parts.db, lease.cardId)
     if (session === null)
       return null
     let removed: RemovedTree | null

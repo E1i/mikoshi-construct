@@ -167,7 +167,7 @@ describe('startedTree reads card.started from the bus', () => {
       importJournal(db, pathLine)
       expect(startedTree(pathLine, card, ghostJournalOf(bus.file).cardStarts())).toEqual({ worktree: '/w/journal-160', branch: 'feat/journal' })
       expect(startedTree(pathLine, card, ghostJournalOf(path.join(path.dirname(bus.file), 'absent.db')).cardStarts())).toEqual({ worktree: '/w/journal-160', branch: 'feat/journal' })
-      expect(cardSessionOf(db, 160)).toEqual({ session: 'chain-1', worktree: '/w/journal-160', branch: 'feat/journal' })
+      expect(cardSessionOf(BUS_CONTRACT, db, 160)).toEqual({ session: 'chain-1', worktree: '/w/journal-160', branch: 'feat/journal' })
     }
     finally {
       db.close()

@@ -16,7 +16,7 @@ import { cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js
 import { realAnswererTools } from '../../nodes/answer/answerer.js'
 import { launchTasks } from '../../nodes/launch/launch-candidates.js'
 import { catalogOfTheBus, gitDepthSources } from '../../nodes/review/depth-sources.js'
-import { busContract, busPortAt, busProjections, cardBodiesAt, LAUNCH_BUS, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { ANSWER_BUS, busContract, busPortAt, busProjections, cardBodiesAt, LAUNCH_BUS, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
 
@@ -170,7 +170,7 @@ describe('no runtime reader opens the parking directory; the card body comes fro
     unreadable(path.join(w.parking, '90.md'))
 
     expect(cardBodyReaderOf(busPortAt(w.bus))(90)).toBe(TEXT)
-    expect(realAnswererTools(claudeClient, w.bus, cardBodiesAt(w.bus)).cardText(90)).toBe(TEXT)
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, w.bus, cardBodiesAt(w.bus)).cardText(90)).toBe(TEXT)
     expect(gitDepthSources(w.repo, path.join(w.root, 'morse.jsonl'), cardBodyReaderOf(busPortAt(w.bus)), catalogOfTheBus(REVIEW_BUS)).scope(90)).toMatchObject({ touches: ['src/a.ts'] })
     expect(parkedDependsOf(busPortAt(w.bus)).get(90)).toEqual([])
     const db = openBus(w.bus)

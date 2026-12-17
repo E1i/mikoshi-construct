@@ -1,3 +1,4 @@
+import type { BusContract } from '../../core/bus-contract.js'
 import type { TreeCard, TreePrPorts } from '../../nodes/launch/tree-pr.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import { execFileSync } from 'node:child_process'
@@ -91,7 +92,7 @@ function busWithBody(body: string): DatabaseSync {
 function twinPush(tree: string, body: string): string | null {
   const db = busWithBody(body)
   try {
-    return gitTwins(db, {} as CardTreeTools).commit({ session: 's', worktree: tree, branch: BRANCH }, { cardId: CARD_ID, pr: null } as TwinLease)
+    return gitTwins({} as BusContract, db, {} as CardTreeTools).commit({ session: 's', worktree: tree, branch: BRANCH }, { cardId: CARD_ID, pr: null } as TwinLease)
   }
   finally {
     db.close()

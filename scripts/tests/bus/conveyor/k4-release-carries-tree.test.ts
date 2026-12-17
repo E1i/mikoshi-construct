@@ -18,7 +18,7 @@ import { carriedTreeOf } from '../../../nodes/answer/answer-source.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { cardTransitions, LAUNCH_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { ANSWER_BUS, cardTransitions, LAUNCH_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { busOnFakeStore, RESTART_CUT } from '../bus-fake.js'
@@ -184,7 +184,7 @@ describe('k4 [needs ps]: scenario 04, the release carries the tree and the retur
     expect(branchOnTheFakeGitHub(repo)).toBe(merge)
     expect(git(repo.tree, ['rev-parse', 'HEAD'])).toBe(branchOnTheFakeGitHub(repo))
     expect(read.slice(CARD_ANSWERED, ['source', 'from', 'to']).map(each => each.fields)).toEqual([{ source: CARRIED_TREE, from: repo.head, to: merge }])
-    expect(carriedTreeOf(made.db, CARD)).toBeNull()
+    expect(carriedTreeOf(ANSWER_BUS, made.db, CARD)).toBeNull()
 
     committed(repo.seed, 'scripts/second-fix.ts', 'a second fix merged to main')
     git(repo.seed, ['push', '-q', repo.origin, 'HEAD:refs/heads/main'])
@@ -221,7 +221,7 @@ describe('k4 [needs ps]: scenario 04, the release carries the tree and the retur
     expect(sessions).toEqual([''])
     expect(git(repo.tree, ['rev-parse', 'HEAD'])).toBe(repo.head)
     expect(branchOnTheFakeGitHub(repo)).toBe(git(repo.tree, ['rev-parse', 'HEAD']))
-    expect(carriedTreeOf(made.db, CARD)).toBeNull()
+    expect(carriedTreeOf(ANSWER_BUS, made.db, CARD)).toBeNull()
     expect(updateLease(made)).toMatchObject({ cardId: CARD, head: repo.head })
   }, 60_000)
 })

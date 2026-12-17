@@ -173,7 +173,7 @@ export function claudeResume(client: ClientAdapter, busPath: string, binary?: st
     let session: string | undefined
     let cardText: string | null = null
     try {
-      session = cardSessionOf(db, cardId)?.session
+      session = cardSessionOf(LAUNCH_BUS, db, cardId)?.session
       cardText = cardTextOf(db, cardId)
     }
     finally {

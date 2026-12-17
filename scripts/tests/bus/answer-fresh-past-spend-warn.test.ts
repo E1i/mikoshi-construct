@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { claudeAnswerer, realAnswererTools } from '../../nodes/answer/answerer.js'
+import { ANSWER_BUS } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
 import { ranTheGreenGate } from './gate-stream.js'
 
@@ -57,7 +58,7 @@ function cardWithLastSession(spent: number, home: Home): AnswerRequest {
 }
 
 async function nextAnswerRound(request: AnswerRequest) {
-  const real = realAnswererTools(claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'), () => null)
+  const real = realAnswererTools(ANSWER_BUS, claudeClient, path.join(path.dirname(request.card.worktree), 'bus.db'), () => null)
   const runs: AnswerRun[] = []
   const heads = ['a'.repeat(40), 'e'.repeat(40)]
   const answered = await claudeAnswerer(path.join(path.dirname(request.card.worktree), 'answers'), {

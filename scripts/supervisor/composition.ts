@@ -50,7 +50,7 @@ import { readAttachRecord } from '../../src/commands/attach/record.js'
 import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { driftOfRun } from '../ci/weights-law.js'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { ANSWER_BUS_PARTS, BUS_CONTRACT } from '../core/bus-adapter.js'
 import { ANY, BusRead } from '../core/bus-read/index.js'
 import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, currentLane, latestAssignment, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, ownerQuestionAnswered, readCurrent, readOnlyBusAt } from '../core/bus-readings.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
@@ -132,6 +132,7 @@ export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.j
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
 export const SUPERVISOR_BUS = { openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
 export type SupervisorBus = typeof SUPERVISOR_BUS
+export const ANSWER_BUS = { ...ANSWER_BUS_PARTS, cardsOf: cardReadsOfTheBus } as const
 export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: DatabaseSync) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
 export const LAUNCH_BUS = { ...BUS_CONTRACT, BY_CARD, EITHER_JOURNAL, LEASED, COMPLETED, STOPPED, STALE_ADMISSION, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MACHINE_OVERLOADED, StaleLease, ChildLog, Node, runNode, understands: UNDERSTOOD_NOW, lastPer, slicesOf: (db: DatabaseSync) => new BusRead(db), cardReads: busCardReads, tasksOfQueue: tasks.ofQueue, allTasks: tasks.all, currentLane, latestAssignment, generationOfKey, replacingAdmission, appendTask: appendedAndFolded, appendedAndReduced, instanceOf, recordChildStarted, recordChildEnded, ownerWait: openOwnerWait, machineOverloadedLine, timeoutUnderLoadOutside, cardTree } as const
 export const MERGE_BUS = { Node, runNode, understands: UNDERSTOOD_NOW, appendEvent, defaultBusPath } as const
@@ -201,7 +202,7 @@ export function refusesForeignCard(db: DatabaseSync, lease: Lease, understands: 
 export const RULE_READS = { all, ofCard, ofPr, reviewsOfPr, mergeRecordOf, bodiesAdmittedBySource, bodiesAdmittedBySourceForAPr, unendedWindowShardRows, unspentShardRows, shardUsedByRun, reviewRounds: REVIEW_ROUNDS } as const
 const PR_WRITES = { EITHER_JOURNAL, closedKey, latestPrInTheBus, leasedOn, reopeningOf } as const
 export const REVIEW_BUS = { ...BUS_CONTRACT, ...RULE_READS, ...PR_WRITES, cardsOf: cardReadsOfTheBus, Node, runNode, UNDERSTOOD_NOW, DRY_RUN_ACTOR, LEASED, TREE_LEFT, RENEW_MS, ChildLog, busWriteAt, cardBodyShaOfCard, expireLeases, leaseNext, leaseQueued, renewLease, supersedeLease, reviewInputOf, reviewInputOfKey, taskKey, slicesOf: (db: DatabaseSync) => new BusRead(db), tasksOfQueue: tasks.ofQueue, cardTree } as const
-const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, slicesOf: db => new BusRead(db), storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), latestTurnIdOf: (db, cardId) => (db.prepare(`SELECT ${latestTurnOf('?')} AS id`).get(cardId) as { id: number | null }).id, failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR }
+const REQUEST_READS: Omit<RequestBusReads, 'holdsOf' | 'cardsOf' | keyof typeof BUS_CONTRACT> = { ...RULE_READS, latestAnswerOf: ANSWER_BUS_PARTS.latestAnswerOf, slicesOf: db => new BusRead(db), storedByKey, unanswered, cardIdsInEvents, taskOf: tasks.byKey, cardBodyShaOfCard, openOwnerStopOf: (db, cardId) => db.prepare(OPEN_OWNER_STOP_OF_CARD).get(cardId) as OpenOwnerStop | undefined, reviewInputOf, cardTree: (env, busPath, card) => cardTree(env, busPath, card), latestTurnIdOf: (db, cardId) => (db.prepare(`SELECT ${latestTurnOf('?')} AS id`).get(cardId) as { id: number | null }).id, failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR }
 const REQUEST_WRITES: Omit<RequestBusWrites, keyof typeof BUS_CONTRACT> & typeof PR_WRITES = { ...PR_WRITES, appendedAndReduced, queueTask, queueTaskWithin, withdrawLaunchWithin: (db, ts, task, reason) => withdrawTaskWithin(db, ts, identityOfRow({ ...task, queue: 'launch' }), reason), ownerWaits: { openOwnerWait, closeOwnerWait }, closedPrEvent: (db, ts, closed) => prClosed(ts, closed, reopeningOf(db)(closed.pr)) }
 
 export function windowRequestBus(): typeof BUS_CONTRACT & typeof PR_WRITES & WindowRequestBus {
@@ -276,16 +277,14 @@ export function busContract(): typeof COMPOSED_BUS_CONTRACT {
   return COMPOSED_BUS_CONTRACT
 }
 
-export interface CardTransitionsOfTheBus extends CardTransitions {
-  busOf: (db: DatabaseSync) => CardBus<OwnerWaitNeed>
-}
+export type CardTransitionsOfTheBus = CardTransitions & { bus: typeof ANSWER_BUS, busOf: (db: DatabaseSync) => CardBus<OwnerWaitNeed> }
 
 export function cardBodiesAt(busPath: string): CardBodyReader {
   return cardBodyReaderOf(readOnlyBusAt(busPath, BUS_CONTRACT.openReadOnly))
 }
 
 export function cardTransitions(): CardTransitionsOfTheBus {
-  return { appendedOnCard: (db, event) => appendedOnCard(BUS_CONTRACT, db, event), busOf: cardBusOfTheBus }
+  return { bus: ANSWER_BUS, appendedOnCard: (db, event) => appendedOnCard(BUS_CONTRACT, db, event), busOf: cardBusOfTheBus }
 }
 
 export function pullRequests(db: DatabaseSync): readonly PullHead[] {
@@ -355,7 +354,7 @@ export function cardAllowances(db: DatabaseSync): (cardId: number) => string[] {
   return cardId => cardAllowancesIn(new BusDecisions(db), cardId)
 }
 
-export function derivedHolds(db: DatabaseSync, readTree: typeof cardTreeReading = cardTreeReading): DerivedHolds {
+export function derivedHolds(db: DatabaseSync, readTree: (db: DatabaseSync, cardId: number) => ReturnType<typeof cardTreeReading> = (bus, cardId) => cardTreeReading(BUS_CONTRACT, bus, cardId)): DerivedHolds {
   const allowances = cardAllowances(db)
   return (cardId, scope, files) => derivedHoldOf(scope, files, () => readTree(db, cardId), () => allowances(cardId))
 }
@@ -545,7 +544,7 @@ export function mayRequeue(): MayRequeue {
 export const witnessParts = (): WitnessParts => ({ bus: witnessBusUnder(candidateRules()), namesWitnesses: row => typeof row.text === 'string' && witnessesOf(row.text).length > 0 })
 export const witnessChildIdentity = (): IdentityReader => detachedChildIdentity()
 export const mergeParts = (): MergeParts => ({ rules: candidateRules(), laterShards: { named: unspentShardsOf('tasks.card_id', 'tasks.pr'), window: WINDOW_SHARDS_LIVE_AT } })
-export const answerParts = (): AnswerParts => ({ rules: candidateRules(), answered: ownerQuestionAnswered, continuations: (db, planned, how) => withDecidedContinuations(db, planned, how, CONTINUATION_READS), windowWho: WINDOW_WHO, nobodyHolds: cardBusOfTheBus })
+export const answerParts = (): AnswerParts => ({ bus: ANSWER_BUS, rules: candidateRules(), answered: ownerQuestionAnswered, continuations: (db, planned, how) => withDecidedContinuations(db, planned, how, CONTINUATION_READS), windowWho: WINDOW_WHO, nobodyHolds: cardBusOfTheBus })
 export const updateParts = (): UpdateSourceParts => ({ bus: updateBusUnder(candidateRules()), topPriority: PRIORITIES[0] })
 
 function reopenedReviews(rules: CandidateRules): (db: DatabaseSync, ts: string) => RequeueRow[] {

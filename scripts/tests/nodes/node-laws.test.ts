@@ -62,7 +62,7 @@ import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordDecision, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordDecision, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
 import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -1831,7 +1831,7 @@ async function answerReturnsTheDirtyTreeToTheNextAnswer(): Promise<void> {
     } }
     await runAnswerNode(parts)
     const failed = eventsOf(made.db, TASK_FAILED)
-    if (answered() !== 1 || JSON.stringify(failed.map(each => each.tree)) !== JSON.stringify([left]) || JSON.stringify(carriedTreeOf(made.db, DIRTY_CARD)) !== JSON.stringify(left))
+    if (answered() !== 1 || JSON.stringify(failed.map(each => each.tree)) !== JSON.stringify([left]) || JSON.stringify(carriedTreeOf(ANSWER_BUS, made.db, DIRTY_CARD)) !== JSON.stringify(left))
       throw new Error(`an answer session that died with a dirty tree did not return the tree with its task: ${JSON.stringify(failed)}`)
     made.clock.advance(HOLD_RECHECK_MS)
     made.tick()

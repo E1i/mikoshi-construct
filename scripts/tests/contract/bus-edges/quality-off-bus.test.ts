@@ -23,8 +23,8 @@ const BINDINGS: Readonly<Record<string, readonly RegExp[]>> = {
     /processParts\(heavyStep, UNMIGRATED_BUS\)/,
   ],
   'scripts/nodes/answer/answer-worker.ts': [
-    /greenGateOfCard\(card\.worktree, cardId, BUS_CONTRACT, busPath\)/,
-    /busCheckCatalog\(BUS_CONTRACT, busPath\)/,
+    /greenGateOfCard\(card\.worktree, cardId, ANSWER_BUS, busPath\)/,
+    /busCheckCatalog\(ANSWER_BUS, busPath\)/,
   ],
   'scripts/nodes/launch/tree-pr-cli.ts': [
     /greenGateOfCard\(worktree, cardId, QUALITY_BUS, REAL_BUS\.busPath\)/,

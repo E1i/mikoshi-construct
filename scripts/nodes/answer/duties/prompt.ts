@@ -1,7 +1,6 @@
 import type { ShiftGate } from '../../../../src/manifest.js'
-import type { Lease } from '../../../core/lease.js'
 import type { FailedJobLog } from '../../../ports/ci-reading.js'
-import type { AnswerSource, CardSession } from '../answer-source.js'
+import type { AnswerSource, CardSession, Lease } from '../answer-source.js'
 import type { AnswererTools, AnswerRequest } from '../answerer.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { cardDecisionBlock } from '../../../core/card-decisions.js'

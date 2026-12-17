@@ -16,7 +16,7 @@ import { cardContract } from '../../intake/card-contract.js'
 import { AnswerExecutor, closeWaitOfAWidenStopTheAmendLifted } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
 import { HEAD_OUTSIDE_TOUCHES } from '../../nodes/merge/merge-executor.js'
-import { busProjections, cardReadsOfTheBus, cardTransitions, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { ANSWER_BUS, busProjections, cardReadsOfTheBus, cardTransitions, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
@@ -115,7 +115,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     const run = await refusedOutsideTouches()
     admit(run.made, bodyTouching(`src/a.ts, ${REFUSED[0]}`), 'body-2')
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
+    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
     expect(openDecisionWaits(run.made)).toHaveLength(1)
   })
 
@@ -123,7 +123,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     const run = await refusedOutsideTouches(`src/a.ts, ${REFUSED.join(', ')}`)
     expect(eventsOf(run.made.db, CARD_STOPPED).at(-1)!.widen).toEqual(REFUSED)
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
+    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([])
     expect(openDecisionWaits(run.made)).toHaveLength(1)
   })
 
@@ -135,7 +135,7 @@ describe('the guards that keep the owner wait of an outside-touches stop open', 
     admit(run.made, bodyTouching(`src/a.ts, ${REFUSED.join(', ')}`), 'body-2')
     expect(openDecisionWaits(run.made)).toEqual([stopWait, other])
 
-    expect(closeWaitOfAWidenStopTheAmendLifted(run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([stopWait])
+    expect(closeWaitOfAWidenStopTheAmendLifted(ANSWER_BUS, run.made.db, () => run.made.clock.now().toISOString(), ACTOR, CARD)).toEqual([stopWait])
     expect(openDecisionWaits(run.made)).toEqual([other])
   })
 })

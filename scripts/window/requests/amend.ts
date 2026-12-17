@@ -71,7 +71,7 @@ function amendEvents(context: RequestContext, bus: WindowRequestBus, request: nu
 }
 
 function resumeAfterAmend(context: RequestContext, request: number, cardId: number, stop: AmendedStop, payload: RequestPayload): string {
-  const task = answerToResumeAfterAmend(context.db, cardId, stop, text(payload.touches))
+  const task = answerToResumeAfterAmend(context.port, context.db, cardId, stop, text(payload.touches))
   try {
     if (typeof task !== 'string')
       context.port.inTransaction(context.db, () => queueAgainOn(context.holds(), context.now(), task, request, `request-${request}`))

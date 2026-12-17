@@ -18,7 +18,7 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerHandoffPath, claudeAnswerer, FreshBaseConflict, ownerQuestionPath, realAnswererTools, RoundTimer, windowGateRule } from '../../nodes/answer/answerer.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS, WIDE_VITEST_RULE } from '../../ports/wide-vitest-guard.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { ANSWER_BUS, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
@@ -73,7 +73,7 @@ function treeSettings(worktree: string, ownerQuestion: string): unknown {
   }
 }
 
-interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null, prove?: string[], gated?: boolean }
+interface Spend { spent?: number | null, handoff?: string, overspent?: boolean, afterContext?: number | null, overhead?: number, diff?: string, green?: string | null, prove?: string[], gated?: boolean, question?: string, outsideTouches?: AnswerRequest['outsideTouches'], underLoad?: AnswererTools['underLoad'] }
 
 async function answerAt(context: number | null, cardTools?: AnswererTools['cardTools'], spend: Spend = {}) {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-answerer-'))
@@ -81,7 +81,7 @@ async function answerAt(context: number | null, cardTools?: AnswererTools['cardT
   const runs: AnswerRun[] = []
   const published: string[] = []
   const heads = ['a'.repeat(40), 'e'.repeat(40)]
-  const request = { ...requestIn(root), ...(spend.prove === undefined ? {} : { findingsToProve: spend.prove }) }
+  const request = { ...requestIn(root), ...(spend.prove === undefined ? {} : { findingsToProve: spend.prove }), ...(spend.outsideTouches === undefined ? {} : { outsideTouches: spend.outsideTouches }) }
   const handoff = answerHandoffPath(request.card.worktree)
   if (spend.handoff !== undefined) {
     mkdirSync(path.dirname(handoff), { recursive: true })
@@ -97,9 +97,12 @@ async function answerAt(context: number | null, cardTools?: AnswererTools['cardT
       runs.push(run)
       if (spend.gated !== false)
         ranTheGreenGate(run)
+      if (spend.question !== undefined)
+        writeFileSync(ownerQuestionPath(path.join(root, 'answers'), NEW_SESSION, request.lease.leaseGen), spend.question)
       writeFileSync(run.stdoutPath, `${JSON.stringify({ type: 'result', subtype: 'success', result: 'answered' })}\n`)
       return 0
     },
+    ...(spend.underLoad === undefined ? {} : { underLoad: spend.underLoad }),
     newSession: () => NEW_SESSION,
     publish: card => published.push(card.branch),
     context: session => (session === CARD_SESSION ? context : spend.afterContext === undefined ? 30_000 : spend.afterContext),
@@ -189,6 +192,26 @@ describe('the answerer', () => {
     expect(published).toEqual([])
   })
 
+  it('a timeout under machine load outside the touches is pushed and not asked, and the same question inside the touches or with no reader of the load is asked', async () => {
+    const said = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const question = 'prepush timed out under machine load in scripts/tests/ci/select.test.ts'
+    const outside = (paths: readonly string[]): string[] => [...paths]
+    const retried = await answerAt(201_662, undefined, { question, outsideTouches: outside, underLoad: ANSWER_BUS })
+    const lines = said.mock.calls.flat()
+    const inside = await answerAt(201_662, undefined, { question, outsideTouches: () => [], underLoad: ANSWER_BUS })
+    const unread = await answerAt(201_662, undefined, { question, outsideTouches: outside })
+    said.mockRestore()
+
+    expect(retried.answered.owner).toBeNull()
+    expect(retried.published).toEqual(['feat/card-1207'])
+    expect(lines).toContainEqual(expect.stringContaining(ANSWER_BUS.machineOverloadedLine(1207, question)))
+    expect([inside, unread].map(round => ({ owner: round.answered.owner, published: round.published }))).toEqual([{ owner: question, published: [] }, { owner: question, published: [] }])
+  })
+
+  it('the real tools read the machine load through the bus they are given', () => {
+    expect(realAnswererTools(ANSWER_BUS, claudeClient, path.join(tmpdir(), 'bus.db'), () => null).underLoad).toBe(ANSWER_BUS)
+  })
+
   it('starts a new session when the card session context is exactly at warn', async () => {
     const { answered } = await answerAt(CONTEXT_WARN)
 
@@ -269,7 +292,7 @@ describe('the answerer', () => {
     mkdirSync(path.join(worktree, '.construct'), { recursive: true })
     const stop = (session: string, level: string): string => JSON.stringify({ event: 'budget-stop', level, spent: 44, limit: 40, tool: null, at: '2026-11-16T08:00:00.000Z', session_id: session })
     writeFileSync(path.join(worktree, '.construct', 'eddies.jsonl'), `${[stop(CARD_SESSION, 'session-spend'), stop('another-session', 'session-spend'), stop('context-session', 'context')].join('\n')}\n`)
-    const overspent = realAnswererTools(claudeClient, path.join(root, 'bus.db'), () => null).overspent!
+    const overspent = realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).overspent!
 
     expect(['card-session-1207', 'context-session', 'unknown-session'].map(session => overspent({ session, worktree, branch: 'feat/card-1207' }))).toEqual([true, false, false])
   })
@@ -328,7 +351,7 @@ describe('the answer path publishes on a fresh base', () => {
     git(upstream, ['push', '-q', 'origin', 'main'])
     writeFileSync(path.join(worktree, 'a.md'), 'the answer\n')
 
-    realAnswererTools(claudeClient, path.join(root, 'bus.db'), () => null).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
+    realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
 
     const fresh = git(upstream, ['rev-parse', 'main']).trim()
     expect({ onFreshBase: git(worktree, ['merge-base', fresh, 'origin/feat/card-1207']).trim() === fresh, merges: git(worktree, ['rev-list', '--merges', '--count', `${fresh}..origin/feat/card-1207`]).trim() }).toEqual({ onFreshBase: true, merges: '1' })
@@ -363,7 +386,7 @@ describe('the answer path publishes on a fresh base', () => {
 
     const publish = (): unknown => {
       try {
-        realAnswererTools(claudeClient, path.join(root, 'bus.db'), () => null).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
+        realAnswererTools(ANSWER_BUS, claudeClient, path.join(root, 'bus.db'), () => null).publish({ session: CARD_SESSION, worktree, branch: 'feat/card-1207' }, 'answer for #1207')
         return null
       }
       catch (error) {

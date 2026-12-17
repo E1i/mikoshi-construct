@@ -20,6 +20,7 @@ import { WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { clientInvocation, reviewSessionSpawner, sessionEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
+import { ANSWER_BUS } from '../../supervisor/composition.js'
 import { claudeClient } from './claude-client.js'
 
 const client = vi.hoisted(() => ({ binary: '', specs: [] as SessionSpec[] }))
@@ -149,7 +150,7 @@ function answerOf(kind: 'start' | 'resume'): (spot: Spot) => Promise<Spawned> {
   return async (spot) => {
     const dir = path.join(spot.root, 'answers')
     const runs: AnswerRun[] = []
-    const spawnReally = realAnswererTools(claudeClient, path.join(spot.root, 'bus.db'), () => null).spawn
+    const spawnReally = realAnswererTools(ANSWER_BUS, claudeClient, path.join(spot.root, 'bus.db'), () => null).spawn
     const answerer = claudeAnswerer(dir, {
       client: claudeClient,
       cardText: () => 'the card',

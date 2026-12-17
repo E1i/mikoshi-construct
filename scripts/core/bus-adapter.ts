@@ -1,15 +1,24 @@
+import type { DatabaseSync } from 'node:sqlite'
 import type { ArchiveParts } from './archive.js'
+import type { BusLease } from './bus-contract.js'
+import type { Lease } from './lease.js'
+import type { IdentityReader } from './node.js'
+import type { Candidate, CandidateRules, QueuedTask } from './queue.js'
 import { archivedInState, BusArchive, convertBusAtStart, withArchivedCards } from './archive.js'
 import { ghostLinesText } from './bus-history.js'
 import { archivePathOf, busDirOf, defaultBusPath } from './bus-path.js'
+import { BusRead } from './bus-read/index.js'
+import { busCardReads } from './bus-readings.js'
 import { CARD_VERSION, cardVersionIn } from './bus-version.js'
-import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, OPEN_WAIT, openBus, openBusWait } from './db.js'
+import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, liftHeldAtOpen, OPEN_WAIT, openBus, openBusWait } from './db.js'
 import { messageOf } from './errors.js'
-import { byId, events, latest, ofCard, perCard } from './events-query.js'
-import { assertHeld, completeTask, failTask, releaseTask, StaleLease, waitTask } from './lease.js'
+import { byId, events, eventsWhere, latest, latestEventIdWhere, ofCard, perCard, unendedWindowShardRows, unspentShardRows } from './events-query.js'
+import { decisionOfKey, REVIEW_ROUNDS } from './identifiers.js'
+import { assertHeld, completeTask, cutByRestart, failTask, queuedCards, releaseTask, RESTART_CUT, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, waitTask } from './lease.js'
 import { legacyHistory } from './legacy-history.js'
-import { DATABASE_LOCKED, isDatabaseLocked } from './node.js'
-import { keyOf, NEEDS_UPDATE, QUESTION_OPEN, QUEUE_ACTOR, reviewsInFlightOn, widenedOnTheAdmission } from './queue.js'
+import { busWriteAt, ChildLog, DATABASE_LOCKED, isDatabaseLocked, Node, runNode, UNDERSTOOD_NOW } from './node.js'
+import { A_RERUN_DUE, machineOverloadedLine, timeoutUnderLoadOutside } from './observations.js'
+import { anOpenQuestion, answerCardBodyOf, answerOnAnOldCardBody, candidateRows, cardBodyShaOf, cardBodyShaOfCard, dependencyUpdateDueOn, DOWNGRADE_WAIT_OPEN, everyRow, FAILURES_TO_STOP, HELD_BY_A_DEPENDENCY, keyOf, latestAnswerOf, latestReleaseOf, latestTurnOf, latestWidenStopOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MERGE_REFUSED, NEEDS_UPDATE, openCandidates, QUESTION_OPEN, QUEUE_ACTOR, reviewsInFlightOn, supersededAnswerWithinItsLease, unmergedDependenciesOf, widenedOnTheAdmission } from './queue.js'
 import { openDatabase } from './sqlite.js'
 import * as tasks from './tasks-query.js'
 import { CursorFold, lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
@@ -58,4 +67,70 @@ export const BUS_CONTRACT = {
   isLocked: isDatabaseLocked,
   lockedText: DATABASE_LOCKED,
   boardTimerProcess: BOARD_TIMER_PROCESS,
+} as const
+
+const ANSWER_QUEUE = 'answer'
+
+type OfAnyQueue<F> = F extends (...args: infer A) => infer R ? (...args: { [K in keyof A]: A[K] extends Lease ? BusLease : A[K] }) => R : never
+
+function ofAnyQueue<F>(task: F): OfAnyQueue<F> {
+  return task as unknown as OfAnyQueue<F>
+}
+
+export type AnswerQueuedTask = QueuedTask & { queue: typeof ANSWER_QUEUE }
+
+export type AnswerCandidateRules = Omit<CandidateRules, 'mayRequeue' | 'outOfRounds'> & {
+  mayRequeue: (db: DatabaseSync, ts: string, task: { queue: typeof ANSWER_QUEUE, pr: number | null, head: string | null }) => boolean
+  outOfRounds: (db: DatabaseSync, queue: typeof ANSWER_QUEUE, pr: number | null) => boolean
+}
+
+export const ANSWER_BUS_PARTS = {
+  ...BUS_CONTRACT,
+  assertHeld: ofAnyQueue(assertHeld),
+  completeTask: ofAnyQueue(completeTask),
+  waitTask: ofAnyQueue(waitTask),
+  failTask: ofAnyQueue(failTask),
+  releaseTask: ofAnyQueue(releaseTask),
+  supersedeLease: ofAnyQueue(supersedeLease),
+  cutByRestart: ofAnyQueue(cutByRestart),
+  restartCut: RESTART_CUT,
+  liftHeldAtOpen,
+  cardJournal: busCardReads,
+  slicesOf: (db: DatabaseSync) => new BusRead(db),
+  decisionOfKey,
+  treeCarrierQueue: TREE_CARRIER_QUEUE,
+  eventsWhere,
+  latestEventIdWhere,
+  unendedWindowShardRows,
+  unspentShardRows,
+  aRerunDue: A_RERUN_DUE,
+  timeoutUnderLoadOutside,
+  machineOverloadedLine,
+  anOpenQuestion,
+  answerCardBodyOf,
+  answerOnAnOldCardBody,
+  latestAnswerOf,
+  latestReleaseOf,
+  latestWidenStopOf,
+  supersededAnswerWithinItsLease,
+  unmergedDependenciesOf,
+  dependencyUpdateDueOn,
+  heldByADependency: HELD_BY_A_DEPENDENCY,
+  cardBodyShaOf,
+  cardBodyShaOfCard,
+  latestTurnOf,
+  launchStopKey: LAUNCH_STOP_WITH_NO_PULL_REQUEST,
+  mergeRefused: MERGE_REFUSED,
+  downgradeWaitOpen: DOWNGRADE_WAIT_OPEN,
+  reviewRounds: REVIEW_ROUNDS,
+  failuresToStop: FAILURES_TO_STOP,
+  rowsOf: (db: DatabaseSync, query: string, mergedCards: readonly number[]) => candidateRows(db, query, everyRow, mergedCards),
+  openAnswers: (db: DatabaseSync, ts: string, rows: Candidate[], rules: AnswerCandidateRules) => openCandidates(db, ts, ANSWER_QUEUE, rows, rules as CandidateRules) as AnswerQueuedTask[],
+  tasksOfQueue: tasks.ofQueue,
+  taskOf: tasks.byKey,
+  queuedAnswerCards: (db: DatabaseSync) => queuedCards(db, ANSWER_QUEUE),
+  childLog: (busPath: string, identity: IdentityReader, env: NodeJS.ProcessEnv) => new ChildLog(busWriteAt(busPath), identity, () => new Date(), env),
+  understoodNow: UNDERSTOOD_NOW,
+  Node,
+  runNode,
 } as const
