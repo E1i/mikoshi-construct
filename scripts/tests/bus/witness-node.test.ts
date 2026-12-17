@@ -20,9 +20,9 @@ import { gitInAsync, SetupTurns, withWorktreeAsync } from '../../ports/worktree.
 import { busProjections, cardTransitions, RULE_READS, WITNESS_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { waitFor } from '../wait-for.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { busOnFakeStore, keyOf, LEASE_MS, RENEW_MS } from './bus-fake.js'
 
-const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, expireLeases, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1301
 const PR = 1201
@@ -279,6 +279,33 @@ describe('the witness node', () => {
 
     expect(recorded(w)).toEqual([])
     expect(w.db.prepare(`SELECT state, failures FROM tasks WHERE queue = 'witness'`).all()).toEqual([{ state: 'queued', failures: 2 }])
+  })
+
+  it('a witness command gets a budget that ends one renewal before the lease does', async () => {
+    const w = world([], 'done.txt')
+    const budgets: number[] = []
+    await witnessRun(w, async (command, cwd, timeoutMs) => {
+      budgets.push(timeoutMs)
+      return realTimedShell(command, cwd, timeoutMs)
+    })
+
+    expect(recorded(w)).toHaveLength(1)
+    expect([...new Set(budgets)]).toEqual([LEASE_MS - RENEW_MS])
+  })
+
+  it('a witness run that lost its lease is fenced and records nothing', async () => {
+    const w = world([], 'done.txt')
+    const leasedAt = '2026-10-21T10:02:00.000Z'
+    const expiredAt = new Date(Date.parse(leasedAt) + LEASE_MS + 1).toISOString()
+    const task: QueuedTask = { queue: 'witness', cardId: CARD, pr: PR, head: w.head }
+    queueTask(w.db, leasedAt, task)
+    const old = leaseQueued(w.db, leasedAt, keyOf(task), 'worker:witness:old')!
+    expect(expireLeases(w.db, cardTransitions(), expiredAt, SILENT_MS)).toEqual([keyOf(task)])
+    const shell = vi.fn(realTimedShell)
+
+    expect(await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(expiredAt), shell, log: () => {}, trees: treesOver(w) }).run(old)).toEqual({ kind: 'fenced', taskKey: keyOf(task) })
+    expect(shell).not.toHaveBeenCalled()
+    expect(recorded(w)).toEqual([])
   })
 
   it('a timed-out witness command leaves no surviving child', async () => {
