@@ -10,18 +10,13 @@ import { busCardHistory, busIntakePorts } from '../../scripts/cli/intake-root.js
 import { CARD_CLOSED } from '../../scripts/core/events.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
 import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
+import { openingItsDirectory } from '../../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
 import { runIntake } from '../../src/commands/intake/index.js'
 import { createMain } from '../../src/program.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-const { appendEvent } = fake
-
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../..')
 const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')

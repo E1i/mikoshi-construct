@@ -10,14 +10,10 @@ import { busCardEvents } from '../../cli/intake-root.js'
 import { declarationFileOf, MODULE_FILES } from '../../core/declarations.js'
 import { CARD_ADMITTED, CARD_WAITING } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const DRAFT = [2050, 2051, 2052, 2053, 2054, 2055]
 const REFUSED = 2055

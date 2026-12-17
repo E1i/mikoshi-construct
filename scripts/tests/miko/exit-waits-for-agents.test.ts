@@ -14,15 +14,12 @@ import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { runMikoExit } from '../../window/exit.js'
 import { AGENTS_FILE, dirtyOpenCardTrees, dirtyTreesOf, liveAgentsOf } from '../../window/window-agents.js'
 import { SESSION_VARIABLE } from '../../window/window-requests.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
 const { cardTree } = WINDOW_SESSION_BUS
 
 const HOOK = path.resolve(import.meta.dirname, '../../../.claude/hooks/window-agents.mjs')

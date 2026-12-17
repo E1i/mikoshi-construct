@@ -18,17 +18,13 @@ import { legacyEventOf } from '../../intake/import.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
 import { busMergeSet, runEvidence } from '../../release/evidence.js'
 import { busContract, NETWATCH_BUS } from '../../supervisor/composition.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
 type JournalEvent = Record<string, unknown>
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-const { appendEvent } = fake
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
 const { legacyHistory, openReadOnly } = busContract()
 const { prClosed } = NETWATCH_BUS
 

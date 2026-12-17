@@ -17,19 +17,14 @@ import { busProjections, DECISION_EVENT_READS, windowRequestBus } from '../scrip
 import { renderAgent } from '../scripts/supervisor/launchd/install.js'
 import { gitCode, recordStarted, switchCommand } from '../scripts/supervisor/supervisor.js'
 import { switchedOn } from '../scripts/supervisor/workers.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { BOARD_FILE } from '../scripts/window/board.js'
 import { realRequestTools } from '../scripts/window/window-request-tools.js'
 import { busReaderAt } from '../src/commands/board/bus.js'
 import { BOARD_BUS } from '../src/program.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-const { appendEvent } = fake
-
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PLIST = path.join(ROOT, 'scripts/supervisor/launchd/dev.mikoshi.bus.plist')

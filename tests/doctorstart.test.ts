@@ -9,6 +9,7 @@ import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
 import { statusOf } from '../scripts/core/handoff-status.js'
 import { Rejection } from '../scripts/core/stored-event.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { sessionHandoffOf } from '../scripts/window/handoff-write.js'
 import { HANDOFF_VARIABLE, OWNER_COMMANDS, PACKAGE_COMMANDS } from '../scripts/window/loop.js'
@@ -21,13 +22,7 @@ import { createUi, silentWriter } from '../src/ui/console.js'
 import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-const { appendEvent } = fake
-
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 const EDIT_LOCAL_SETTINGS = '$EDITOR .claude/settings.local.json'

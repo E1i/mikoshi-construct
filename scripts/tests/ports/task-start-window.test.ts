@@ -19,16 +19,12 @@ import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, W
 import { cutTree } from '../../ports/worktree.js'
 import { busProjections, DECISION_EVENT_READS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { realRequestTools } from '../../window/window-request-tools.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-const { appendEvent } = fake
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
 const { cardTree } = WINDOW_SESSION_BUS
 
 const CARD_ID = 987654

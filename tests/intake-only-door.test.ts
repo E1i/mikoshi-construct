@@ -1,5 +1,5 @@
 import type { TaskStartDeps } from '../scripts/ladder/brief-finish.js'
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,17 +11,13 @@ import { ghostJournalAt } from '../scripts/core/journal.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
 import { busContract } from '../scripts/supervisor/composition.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { journalInBus } from '../scripts/tests/ghosts/card-started-bus.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 const BUS_CONTRACT = busContract()
 const { ghostLinesText } = BUS_CONTRACT
-
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#61 door-card [implement/ghosts/S/cheap/owner] · depends — · blocks —'

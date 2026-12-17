@@ -12,6 +12,7 @@ import { Rejection } from '../scripts/core/stored-event.js'
 import { OWNER_CHANNEL_HOME } from '../scripts/owner/channel.js'
 import { windowCommand } from '../scripts/ports/client/claude/adapter.js'
 import { shiftSettings } from '../scripts/ports/shift-settings.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { CODEX_READ_ONLY_WRAPPER, SANDBOX_EXCLUDED_COMMANDS, WINDOW_COMMANDS } from '../src/client-record.js'
 import { allowRule, cardTreeGitWrites, shippedDaemonCommands } from '../src/commands/attach/daemon-commands.js'
@@ -30,12 +31,7 @@ import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { VERSION } from '../src/version.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..')
 const PROJECT_SETTINGS = '.claude/settings.json'

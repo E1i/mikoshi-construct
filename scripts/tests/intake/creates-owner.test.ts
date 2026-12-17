@@ -10,14 +10,10 @@ import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { createsOwnerRefusalOf } from '../../intake/bus-intake.js'
 import { CHANGESET_COMPANION } from '../../policy/touch-scope.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const CARD = 1929
 const LINE = `#${CARD} creates-owner [implement/construct/M/cheap/auto] · depends — · blocks —`

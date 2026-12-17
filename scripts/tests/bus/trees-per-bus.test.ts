@@ -1,30 +1,62 @@
 import type { ShiftTask } from '../../../src/card/task-file.js'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../core/bus-path.js'
-import { CARD_STARTED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { cardTreeSweep } from '../../nodes/close/ended-card-trees.js'
 import { handoffLadderSteps, realStarterPorts } from '../../nodes/launch/launch-root.js'
 import { busProjections, DECISION_EVENT_READS, gateRunSpoolPlaces, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { realRequestTools } from '../../window/window-request-tools.js'
 import { claudeClient } from '../client/claude-client.js'
+import { openingItsDirectory } from './bus-fake-dirs.js'
 import { busOnFakeStore } from './bus-fake.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-const { appendEvent } = fake
+const { appendEvent, openBus, reduce } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 const { busWorktreeHome, cardTree } = WINDOW_SESSION_BUS
+const DROPPED = 6
+const SWEEPER_TS = '2026-11-01T10:00:00.000Z'
 
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
+function sweepRoots(env: NodeJS.ProcessEnv, bus: string, repo: string): readonly string[] {
+  return gateRunSpoolPlaces(env, bus, repo).homes
 }
 
-function cardTreeRoots(env: NodeJS.ProcessEnv, bus: string, repo: string): { homes: readonly string[], perBus: string } {
-  return { homes: gateRunSpoolPlaces(env, bus, repo).homes, perBus: busWorktreeHome(bus) }
+function droppedCardIn(bus: string, tree: string): DatabaseSync {
+  const db = openBus(bus)
+  appendEvent(db, { ts: SWEEPER_TS, type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: DROPPED, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${DROPPED}`, payload: { card: `#${DROPPED} part [implement/netwatch/S/cheap/auto] · depends — · blocks —`, lane: null, decision: 'auto', contour: 'cheap', depends: [] }, legacy: false })
+  appendEvent(db, { ts: SWEEPER_TS, type: CARD_STARTED, actor: 'worker:launch:earlier', cardId: DROPPED, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${DROPPED}`, payload: { session: `s-${DROPPED}`, worktree: tree, branch: `feat/card-${DROPPED}`, base: 'f'.repeat(40), pid: 1, pgid: 1 }, legacy: false })
+  appendEvent(db, { ts: SWEEPER_TS, type: CARD_DROPPED, actor: 'worker:intake:window', cardId: DROPPED, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:${DROPPED}`, payload: { lane: 'dropped', reason: 'superseded' }, legacy: false })
+  reduce(db, 'pending', busProjections())
+  return db
+}
+
+function sweptTrees(bus: string, repo: string, tree: string): string[] {
+  mkdirSync(tree, { recursive: true })
+  const db = droppedCardIn(bus, tree)
+  const removed: string[] = []
+  const git = {
+    linked: () => [tree],
+    status: () => '',
+    save: () => ({ patch: null, branch: null }),
+    remove: (each: string) => {
+      removed.push(each)
+    },
+    deleteBranch: () => {},
+    removeDirectory: () => {},
+    prune: () => {},
+    park: () => null,
+  }
+  try {
+    cardTreeSweep(db, {}, bus, repo, git, () => new Date(SWEEPER_TS), () => ({ kind: 'listed', cwds: [] })).free()
+  }
+  finally {
+    db.close()
+  }
+  return removed
 }
 
 const roots: string[] = []
@@ -130,16 +162,27 @@ describe('card trees per bus', () => {
     const root = newRoot()
     const bus = path.join(root, '.construct', 'a--one', 'bus.db')
     const tree = cardTree(env, bus, '5', DEFAULT_WORKTREE_HOME, () => oldExists)
-    expect(cardTreeRoots(env, bus, path.join(root, 'repo')).homes).toContain(path.dirname(tree))
+    expect(sweepRoots(env, bus, path.join(root, 'repo'))).toContain(path.dirname(tree))
   })
 
   it('the close sweep roots hold the per-bus worktrees, the old home and the override when set', () => {
     const root = newRoot()
     const bus = path.join(root, '.construct', 'a--one', 'bus.db')
     const repo = path.join(root, 'repo')
-    const plain = cardTreeRoots({}, bus, repo)
-    expect(plain.perBus).toBe(path.join(busDirOf(bus), 'worktrees'))
-    expect(plain.homes).toEqual(expect.arrayContaining([plain.perBus, DEFAULT_WORKTREE_HOME, root]))
-    expect(cardTreeRoots({ [WORKTREE_HOME_VARIABLE]: '/elsewhere/trees' }, bus, repo).homes).toEqual(expect.arrayContaining(['/elsewhere/trees', plain.perBus, DEFAULT_WORKTREE_HOME]))
+    const perBus = busWorktreeHome(bus)
+    expect(perBus).toBe(path.join(busDirOf(bus), 'worktrees'))
+    expect(sweepRoots({}, bus, repo)).toEqual(expect.arrayContaining([perBus, DEFAULT_WORKTREE_HOME, root]))
+    expect(sweepRoots({ [WORKTREE_HOME_VARIABLE]: '/elsewhere/trees' }, bus, repo)).toEqual(expect.arrayContaining(['/elsewhere/trees', perBus, DEFAULT_WORKTREE_HOME]))
+  })
+
+  it('the close sweep frees a bare-id tree of an ended card in the per-bus worktrees and in no other root', () => {
+    const root = realpathSync(newRoot())
+    const bus = path.join(root, '.construct', 'a--one', 'bus.db')
+    const repo = path.join(root, 'repo')
+    const perBusTree = path.join(busDirOf(bus), 'worktrees', String(DROPPED))
+    expect(sweptTrees(bus, repo, perBusTree)).toEqual([perBusTree])
+    const otherBus = path.join(root, '.construct', 'a--two', 'bus.db')
+    const besideTheRepo = path.join(root, String(DROPPED))
+    expect(sweptTrees(otherBus, repo, besideTheRepo)).toEqual([])
   })
 })

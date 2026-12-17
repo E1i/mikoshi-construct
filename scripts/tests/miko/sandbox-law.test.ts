@@ -15,15 +15,12 @@ import { busContract } from '../../supervisor/composition.js'
 import { realMikoExitDeps, runMikoExit, SANDBOX_REFUSAL, stopReasonOf } from '../../window/exit.js'
 import { runHandoffWrite } from '../../window/handoff-write.js'
 import { productionDeps, tick, watchState } from '../../window/watch.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
 const BUS_CONTRACT = busContract()
 
 vi.mock('node:child_process', async (importOriginal) => {

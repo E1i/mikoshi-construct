@@ -14,18 +14,13 @@ import { Rejection } from '../../core/stored-event.js'
 import { runTaskStart } from '../../ports/task-start.js'
 import { busContract } from '../../supervisor/composition.js'
 import { slotsOf } from '../../supervisor/scheduler.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 import { journalInBus } from './card-started-bus.js'
 
-const fake = busOnFakeStore(DatabaseSync, Rejection)
-const { appendEvent } = fake
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 const BUS_CONTRACT = busContract()
-
-function openBus(file: string): DatabaseSync {
-  mkdirSync(path.dirname(file), { recursive: true })
-  return fake.openBus(file)
-}
 
 const BACKFILL_ACTOR = 'worker:backfill:window'
 const SESSION = '0d538601-aaaa-bbbb-cccc-1234567890ab'

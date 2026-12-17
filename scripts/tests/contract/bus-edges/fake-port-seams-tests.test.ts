@@ -10,7 +10,7 @@ import { ownerOf, sourceFiles } from '../../../contract/module-graph/ownership.j
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const BUS = 'bus'
-const MOVED_HELPERS = ['scripts/tests/bus/bus-fake.ts']
+const MOVED_HELPERS = ['scripts/tests/bus/bus-fake.ts', 'scripts/tests/bus/bus-fake-dirs.ts']
 const PORT_SEAM_TESTS = {
   'scripts/tests/bus': [
     'scripts/tests/bus/autonomy-rounds-queue.test.ts',
