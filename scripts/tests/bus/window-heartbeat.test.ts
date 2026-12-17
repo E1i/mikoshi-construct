@@ -4,17 +4,20 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
-import { WINDOW_ACTOR } from '../../core/node.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { Rejection } from '../../core/stored-event.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { LOADED_CORE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
 import { productionDeps } from '../../window/watch.js'
 import { busActivitySince, lookAtWindow, recordWindowHeartbeat, WINDOW_BEAT_MS, windowBeat, windowOf, windowSessionOf } from '../../window/window-heartbeat.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { windowActor: WINDOW_ACTOR } = WINDOW_SESSION_BUS
 
 const START = Date.parse('2026-10-20T10:00:00.000Z')
 const roots: string[] = []
@@ -53,7 +56,7 @@ function sqliteErrorOf(run: () => void): unknown {
 
 function lockedBusError(file: string): unknown {
   const holder = openBus(file)
-  const waiter = openDatabase(file, { timeout: 0 })
+  const waiter = new DatabaseSync(file, { timeout: 0 })
   try {
     holder.exec('BEGIN IMMEDIATE')
     return sqliteErrorOf(() => waiter.exec('BEGIN IMMEDIATE'))
@@ -180,7 +183,7 @@ describe('the window heartbeat', () => {
 
   it('an error other than a locked bus still throws from the window beat', () => {
     const file = busFile()
-    const malformed = sqliteErrorOf(() => openDatabase(':memory:').exec('SELEKT 1'))
+    const malformed = sqliteErrorOf(() => new DatabaseSync(':memory:').exec('SELEKT 1'))
     expect(malformed).toMatchObject({ errcode: 1 })
     expect(() => windowBeat(WINDOW_SESSION_BUS, file, { session: 'abc-1', mode: 'loop' }, () => START, () => {
       throw malformed

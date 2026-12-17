@@ -1,21 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { WaitLift } from '../../core/db.js'
+import type { WaitLift } from '../../core/stored-event.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent, isWaitLift, liftHeldAtOpen, openOwnerWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { isWaitLift, Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { faultedAnswerLift } from '../../nodes/answer/answer-executor.js'
 import { EMPTY_ROUND_LIFTS } from '../../nodes/answer/duties/source.js'
 import { GROWTH_LIFTS } from '../../nodes/update/update-executor.js'
-import { answerParts, busProjections, candidateRules, cardReadsOfTheBus, deadEndParts, openComposedBus, orderAndShardTermTicks, recordDecision, waitLiftParts } from '../../supervisor/composition.js'
+import { answerParts, busProjections, candidateRules, cardReadsOfTheBus, deadEndParts, LAUNCH_BUS, openComposedBus, orderAndShardTermTicks, recordDecision, waitLiftParts } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { liveBench } from '../bus/merge-bench.js'
+
+const { appendEvent, liftHeldAtOpen, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { ownerWait: openOwnerWait } = LAUNCH_BUS
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const OPENED_AT = '2026-11-26T08:00:00.000Z'

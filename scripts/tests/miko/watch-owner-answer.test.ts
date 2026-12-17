@@ -4,19 +4,24 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, closeOwnerWait, openOwnerWait } from '../../core/db.js'
 import { CARD_STARTED, CARD_WAITING, DECISION_RECORDED, OWNER_WAIT_CLOSED } from '../../core/events.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
-import { busProjections, DECISION_EVENT_READS, recordDecision } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
 import { productionDeps, selectOnce } from '../../window/watch.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
 import { liveBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { ownerWait: openOwnerWait } = LAUNCH_BUS
+const { ownerWaits: { closeOwnerWait } } = windowRequestBus()
 
 const CARD = 1951
 const PR = 1650

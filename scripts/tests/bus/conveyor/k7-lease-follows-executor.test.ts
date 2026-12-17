@@ -1,29 +1,33 @@
 import type { ChildProcess } from 'node:child_process'
-import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../../core/events.js'
-import type { HolderProcess, ProcessStartOf } from '../../../core/lease.js'
+import type { HolderProcess, ProcessStartOf } from '../../../supervisor/composition.js'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BusRead } from '../../../core/bus-read/index.js'
-import { openBus } from '../../../core/db.js'
 import { BOARD_ALARM, CHILD_ENDED, SIGNAL_SENT, TASK_COMPLETED, TASK_EXPIRED, TASK_LEASED, TASK_RELEASED, TASK_RENEWED } from '../../../core/events.js'
-import { aliveBy, leaseHandedOver } from '../../../core/handover.js'
-import { completeTask, expireLeases, HOLDER_DEAD, HOLDER_UNPROVEN, judgeHolders, LEASE_MS, leaseNext, recordWorkerStarted, renewedByTheSupervisorFor, RESTART_CUT } from '../../../core/lease.js'
-import { ChildLog, eventsIn, INSTANCE_VARIABLE, recordChildStarted } from '../../../core/node.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
-import { queueTask } from '../../../core/queue.js'
+import { Rejection } from '../../../core/stored-event.js'
+import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { cardTransitions } from '../../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { LivenessJudge } from '../../../supervisor/liveness-judge.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { recordSignalSent } from '../../../supervisor/signal-sent.js'
 import { psStartOf } from '../../../supervisor/supervisor.js'
 import { waitFor } from '../../wait-for.js'
+import { aliveBy, busOnFakeStore, HOLDER_DEAD, HOLDER_UNPROVEN, LEASE_MS, renewedByTheSupervisorFor, RESTART_CUT } from '../bus-fake.js'
+
+const { completeTask, eventsIn, expireLeases, leaseHandedOver, leaseNext, openBus, queueTask, recordChildStarted, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
+const { ChildLog } = LAUNCH_BUS
+const { judgeHolders } = SUPERVISOR_BUS
+const { slicesOf } = WINDOW_SESSION_BUS
+
+type BusRead = ReturnType<typeof slicesOf>
 
 const CARD = 1912
 const BRANCH = `card-${CARD}`
@@ -114,7 +118,7 @@ class World {
   }
 
   read(): BusRead {
-    return new BusRead(this.db)
+    return slicesOf(this.db)
   }
 
   count(type: EventType): number {
@@ -189,11 +193,11 @@ describe('k7: the lease follows the executor over a recorded process table', () 
     expect(judgeHolders(db, cardTransitions(), at(LEASE_MS + 60_000), readings({ [EXECUTOR.pid]: live }), SILENT_MS)).toMatchObject({ renewed: [key], freed: [] })
     expect(judgeHolders(db, cardTransitions(), at(LEASE_MS + 90_000), readings({ [EXECUTOR.pid]: live }), SILENT_MS), 'renewed at most once per renewal period').toEqual({ freed: [], hung: [], unproven: [] })
     expect(expireLeases(db, cardTransitions(), at(3 * LEASE_MS), SILENT_MS)).toEqual([])
-    expect(new BusRead(db).slice(TASK_RENEWED, ['task_key']).map(each => ({ actor: each.actor, ...each.fields }))).toEqual([{ actor: renewedByTheSupervisorFor(EXECUTOR.pid), task_key: key }])
-    expect(new BusRead(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
+    expect(slicesOf(db).slice(TASK_RENEWED, ['task_key']).map(each => ({ actor: each.actor, ...each.fields }))).toEqual([{ actor: renewedByTheSupervisorFor(EXECUTOR.pid), task_key: key }])
+    expect(slicesOf(db).slice(TASK_EXPIRED, ['task_key'])).toEqual([])
 
     expect(judgeHolders(db, cardTransitions(), at(3 * LEASE_MS), readings({}), SILENT_MS)).toEqual({ freed: [key], hung: [], unproven: [] })
-    expect(new BusRead(db).slice(TASK_EXPIRED, ['reason']).map(each => each.fields.reason)).toEqual([HOLDER_DEAD])
+    expect(slicesOf(db).slice(TASK_EXPIRED, ['reason']).map(each => each.fields.reason)).toEqual([HOLDER_DEAD])
   })
 
   it('an executor whose liveness cannot be read raises holder_unproven and keeps the lease', () => {
@@ -201,7 +205,7 @@ describe('k7: the lease follows the executor over a recorded process table', () 
     const unreadable = readings({ [EXECUTOR.pid]: { state: 'unreadable' } })
     expect(judgeHolders(db, cardTransitions(), at(LEASE_MS + 60_000), unreadable, SILENT_MS)).toEqual({ unproven: [key], freed: [], hung: [] })
     expect(expireLeases(db, cardTransitions(), at(LEASE_MS + 60_000), SILENT_MS)).toEqual([])
-    expect(new BusRead(db).slice(BOARD_ALARM, ['reason']).map(each => each.fields.reason)).toEqual([HOLDER_UNPROVEN])
+    expect(slicesOf(db).slice(BOARD_ALARM, ['reason']).map(each => each.fields.reason)).toEqual([HOLDER_UNPROVEN])
     expect((db.prepare('SELECT state FROM tasks WHERE task_key = ?').get(key) as { state: string }).state).toBe('leased')
   })
 
@@ -209,7 +213,7 @@ describe('k7: the lease follows the executor over a recorded process table', () 
     const { db, at, key } = bench()
     recordSignalSent(db, at(2_000), { child: { mode: 'child', instance: 'k7', generation: 'g', pid: EXECUTOR.pid, pgid: EXECUTOR.pid, lstart: EXECUTOR.lstart, kind: 'answer', taskKey: key, tree: null }, signal: 'SIGTERM', why: 'drain' })
     expect(judgeHolders(db, cardTransitions(), at(3_000), readings({}), SILENT_MS)).toEqual({ returned: [key], freed: [], hung: [], unproven: [] })
-    const read = new BusRead(db)
+    const read = slicesOf(db)
     expect(read.slice(CHILD_ENDED, ['pid', 'exit', 'signal', 'task_key']).map(each => each.fields)).toEqual([{ pid: EXECUTOR.pid, exit: null, signal: 'SIGTERM', task_key: key }])
     expect(read.slice(TASK_RELEASED, ['reason']).map(each => each.fields.reason)).toEqual([RESTART_CUT])
     expect(read.slice(TASK_EXPIRED, ['task_key'])).toEqual([])

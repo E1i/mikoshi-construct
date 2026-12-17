@@ -1,25 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Queue } from '../../core/identifiers.js'
-import type { Lease, QueueStarter } from '../../core/lease.js'
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
+import type { Lease, Queue, QueueStarter } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BusRead } from '../../core/bus-read/index.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, GENERATION_ENDED, WORKER_RETIRING } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { completeTask, leaseQueued, QUEUE_HELD, refusedForAHeldQueue, slotsHeldInHandover } from '../../core/lease.js'
-import { keyOf, QUEUE_ACTOR, queueTask } from '../../core/queue.js'
+import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardTransitions, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { DRAIN_WHY, GenerationHandover, recordRestarted, supersededProcesses } from '../../supervisor/generation-handover.js'
 import { recordedWorkers } from '../../supervisor/recorded-worker.js'
 import { signalLog } from '../../supervisor/signal-sent.js'
 import { livesIn } from '../../supervisor/supervisor.js'
 import { WORKERS } from '../../supervisor/workers.js'
+import { busOnFakeStore, keyOf, QUEUE_HELD } from '../bus/bus-fake.js'
+
+const { appendEvent, completeTask, leaseQueued, openBus, queueTask, recordWorkerIdentity, refusedForAHeldQueue, slotsHeldInHandover } = busOnFakeStore(DatabaseSync, Rejection)
+const { slicesOf } = WINDOW_SESSION_BUS
 
 const OLD_GENERATION = 'a'.repeat(40)
 const NEW_GENERATION = 'b'.repeat(40)
@@ -125,7 +124,7 @@ function liveProcessesPerNode(db: DatabaseSync, live: LiveTable): Record<string,
 }
 
 function retired(db: DatabaseSync): string[] {
-  return new BusRead(db).slice(WORKER_RETIRING, ['worker']).map(each => String(each.fields.worker))
+  return slicesOf(db).slice(WORKER_RETIRING, ['worker']).map(each => String(each.fields.worker))
 }
 
 function restartedBus(): { db: DatabaseSync, live: LiveTable, merge: Lease, answer: Lease } {

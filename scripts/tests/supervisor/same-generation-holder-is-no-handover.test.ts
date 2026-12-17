@@ -1,21 +1,23 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BgResult, DetachedLaunch } from '../../supervisor/bg.js'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import ts from 'typescript'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BusRead } from '../../core/bus-read/index.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, WORKER_DOWN, WORKER_RETIRING } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { QUEUE_HELD, queueHeldByGeneration, refusedForAHeldQueue } from '../../core/lease.js'
+import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { reviewLaunch } from '../../supervisor/composition.js'
+import { reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
 import { recordRestarted } from '../../supervisor/generation-handover.js'
 import { keeperHeld, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, QUEUE_HELD } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
+const { queueHeldByGeneration } = SUPERVISOR_BUS
+const { slicesOf } = WINDOW_SESSION_BUS
 
 const HANDED = 'da40b0a'.padEnd(40, '0')
 const OLDER = 'dd60417'.padEnd(40, '0')
@@ -85,11 +87,11 @@ function superviseTheUpdateQueue(db: DatabaseSync): Supervised {
 }
 
 function queueHeldAlarms(db: DatabaseSync): number {
-  return new BusRead(db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
+  return slicesOf(db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
 }
 
 function workersDown(db: DatabaseSync): number {
-  return new BusRead(db).slice(WORKER_DOWN, ['worker']).length
+  return slicesOf(db).slice(WORKER_DOWN, ['worker']).length
 }
 
 const SUPERVISOR = path.resolve(import.meta.dirname, '../../supervisor/supervisor.ts')

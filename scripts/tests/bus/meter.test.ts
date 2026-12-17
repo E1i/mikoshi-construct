@@ -1,13 +1,16 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { mustWait, retryAfterSecondsIn } from '../../core/task-must-wait.js'
+import { Rejection } from '../../core/stored-event.js'
 import { GhBudgetWindow, ghPort } from '../../ports/gh.js'
 import { BUDGET_SPENT_STATUS, ghApi } from '../../ports/github.js'
 import { DEFAULT_RETRY_AFTER_S, GitHubFailed, Meter, RateLimited } from '../../ports/meter.js'
+import { busOnFakeStore, mustWait, retryAfterSecondsIn } from './bus-fake.js'
 import { benchNetWatch } from './net-watch-bench.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 

@@ -1,19 +1,21 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueueStarter } from '../../core/lease.js'
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { RunningProcess } from '../../supervisor/bg.js'
+import type { QueueStarter } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BusRead } from '../../core/bus-read/index.js'
-import { openBus } from '../../core/db.js'
 import { BOARD_ALARM } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { HANDOVER_DEADLINE_MS, QUEUE_HELD, refusedForAHeldQueue } from '../../core/lease.js'
+import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { DRAIN_LIMIT_MS, GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
 import { livesIn } from '../../supervisor/supervisor.js'
+import { busOnFakeStore, HANDOVER_DEADLINE_MS, QUEUE_HELD } from '../bus/bus-fake.js'
+
+const { openBus, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
+const { slicesOf } = WINDOW_SESSION_BUS
 
 const OLD_GENERATION = '4e73c46f'.padEnd(40, '0')
 const NEW_GENERATION = '2f6c1f38'.padEnd(40, '0')
@@ -69,7 +71,7 @@ class Machine {
   }
 
   alarms(): number {
-    return new BusRead(this.db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
+    return slicesOf(this.db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
   }
 }
 

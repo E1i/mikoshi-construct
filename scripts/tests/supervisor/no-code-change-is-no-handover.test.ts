@@ -1,22 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { QueueStarter } from '../../core/lease.js'
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { BgResult, DetachedLaunch, RunningProcess } from '../../supervisor/bg.js'
+import type { QueueStarter } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BusRead } from '../../core/bus-read/index.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { BOARD_ALARM, MAIN_ADVANCED } from '../../core/events.js'
-import { recordWorkerIdentity } from '../../core/handover.js'
-import { codeHandedSinceStart, HANDOVER_DEADLINE_MS, openDrain, QUEUE_HELD, queueHeldByGeneration, refusedForAHeldQueue } from '../../core/lease.js'
+import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { reviewLaunch } from '../../supervisor/composition.js'
+import { reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
 import { GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
 import { livesIn, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore, HANDOVER_DEADLINE_MS, QUEUE_HELD } from '../bus/bus-fake.js'
+
+const { appendEvent, codeHandedSinceStart, openBus, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
+const { openDrain, queueHeldByGeneration } = SUPERVISOR_BUS
+const { slicesOf } = WINDOW_SESSION_BUS
 
 const HOLDER_GENERATION = '32225ac7'.padEnd(40, '0')
 const REACHED = 'fc68fb04'.padEnd(40, '0')
@@ -70,7 +72,7 @@ class Bus {
   }
 
   alarms(): number {
-    return new BusRead(this.db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
+    return slicesOf(this.db).slice(BOARD_ALARM, ['reason']).filter(each => each.fields.reason === QUEUE_HELD).length
   }
 
   refused(atMs: number, attempt = 1): string | null {
