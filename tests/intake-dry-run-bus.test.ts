@@ -1,12 +1,14 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { busIntakePorts } from '../scripts/cli/intake-root.js'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
-import { openBus } from '../scripts/core/db.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
 import { INTAKE_EXIT } from '../src/commands/intake/index.js'
 import { printMove, runMove } from '../src/commands/intake/move.js'
@@ -14,6 +16,8 @@ import { createMain } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const roots: string[] = []
 

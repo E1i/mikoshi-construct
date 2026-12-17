@@ -5,20 +5,27 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
+import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { BOUNDARY_PREFIX, boundaryNumbers, boundaryReport } from '../../contract/module-graph/boundary.js'
 import { readRatchet } from '../../contract/ratchet.js'
 import { scriptSurfaces } from '../../contract/surface.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { realStarterPorts } from '../../nodes/launch/launch-root.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { cardTree, WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
 import { cutTree } from '../../ports/worktree.js'
-import { busProjections, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { realRequestTools } from '../../window/window-request-tools.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+
+const { cardTree } = WINDOW_SESSION_BUS
 
 const CARD_ID = 987654
 const CARD = `#${CARD_ID} window-card [implement/ghosts/S/cheap/auto] · depends — · blocks —`

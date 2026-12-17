@@ -1,4 +1,3 @@
-import type { JournalEvent } from '../../core/bus-history.js'
 import type { IntakeAdmission } from '../../intake/bus-intake.js'
 import type { VerifiedClosing } from '../../nodes/close/task-close.js'
 import type { BusMerge } from '../../nodes/close/task-merged.js'
@@ -8,16 +7,36 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { JOURNAL_HISTORY_ENDS, writtenBeforeHistoryEnds } from '../../../src/card/closed.js'
-import { busHistory } from '../../core/bus-history.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_VERIFIED } from '../../core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
-import { prClosed } from '../../core/observations.js'
+import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
 import { busMergeSet, runEvidence } from '../../release/evidence.js'
+import { busContract, NETWATCH_BUS } from '../../supervisor/composition.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+type JournalEvent = Record<string, unknown>
+
+const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+
+const { legacyHistory, openReadOnly } = busContract()
+const { prClosed } = NETWATCH_BUS
+
+function busHistory(busPath: string): JournalEvent[] {
+  const db = openReadOnly(busPath)
+  try {
+    return legacyHistory(db)
+  }
+  finally {
+    db.close()
+  }
+}
 
 const BUS = '/construct/bus.db'
 const JOURNAL = `${BUS} legacy line `

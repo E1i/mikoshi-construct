@@ -1,15 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { requestDecision, requestFromOwnerShell } from '../../cli/decisions-add-root.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { PR_OBSERVED, PR_OPENED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { pendingRequests, runRequest } from '../../window/window-requests.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-09T10:00:00.000Z')
 const PR = 1475

@@ -5,17 +5,20 @@ import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendEvent } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STOPPED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { liveThenStored, recordedPid, recordedPidLives, sessionLifeIn } from '../../supervisor/recorded-worker.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const RECORDED_PID = 4242
 const benches: MergeBench[] = []
 const roots: string[] = []

@@ -7,11 +7,12 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { capabilitySandbox } from '../../../src/client-record.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { exitCodePath } from '../../core/places.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LadderCardStarter } from '../../ladder/ladder-starter.js'
 import { claudeAnswerer, ownerQuestionPath, realAnswererTools } from '../../nodes/answer/answerer.js'
 import { cardCommand, launchArgv, shellWord, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
@@ -21,8 +22,10 @@ import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { clientInvocation, reviewSessionSpawner, sessionEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
 import { ANSWER_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from './claude-client.js'
 
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const client = vi.hoisted(() => ({ binary: '', specs: [] as SessionSpec[] }))
 
 const THE_ADAPTER: ClientAdapter = claudeClient

@@ -1,14 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ModeParts } from '../../supervisor/start.js'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
+import { Rejection } from '../../core/stored-event.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { activeDecisionsShard, activeWindowShards, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { RULE_READS } from '../../supervisor/composition.js'
 import { busDecisionsAdder, busDecisionsText, ghostProtocolWord, runMode, startCommandOf } from '../../supervisor/start.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-03T12:00:00.000Z')
 const HOURS = 8

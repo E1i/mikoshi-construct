@@ -4,15 +4,23 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { cardTree, WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
+import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
+import { Rejection } from '../../core/stored-event.js'
 import { taskWorktree } from '../../ports/worktree.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { runMikoExit } from '../../window/exit.js'
 import { AGENTS_FILE, dirtyOpenCardTrees, dirtyTreesOf, liveAgentsOf } from '../../window/window-agents.js'
 import { SESSION_VARIABLE } from '../../window/window-requests.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+
+const { cardTree } = WINDOW_SESSION_BUS
 
 const HOOK = path.resolve(import.meta.dirname, '../../../.claude/hooks/window-agents.mjs')
 

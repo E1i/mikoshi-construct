@@ -6,16 +6,24 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { buildCatalog, writeCatalog } from '../../cli/check-catalog.js'
 import { appendMatrix, buildMatrix, busMatrix, matrixArguments, matrixSummary, runMatrix, runMutation } from '../../cli/check-matrix.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { openBus } from '../../core/db.js'
 import { CHECKS_MATRIX_EVENT } from '../../core/events.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
+
+function openDatabase(file: string): DatabaseSync {
+  return new DatabaseSync(file)
+}
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const MATRIX_MODULE = path.resolve(import.meta.dirname, '../../cli/check-matrix.ts')

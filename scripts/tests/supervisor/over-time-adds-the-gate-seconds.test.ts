@@ -1,11 +1,15 @@
 import type { LeasedRound } from '../../supervisor/expected-time.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, GATE_RUN } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 2452
 const OTHER_CARD = 2453

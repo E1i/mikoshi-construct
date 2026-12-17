@@ -2,16 +2,22 @@ import type { TaskStartDeps } from '../scripts/ladder/brief-finish.js'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { busCardEvents } from '../scripts/cli/intake-root.js'
 import { TASK_START_FLAGS } from '../scripts/cli/task-start-root.js'
-import { BUS_CONTRACT } from '../scripts/core/bus-adapter.js'
-import { ghostLinesText } from '../scripts/core/bus-history.js'
-import { openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED } from '../scripts/core/events.js'
 import { ghostJournalAt } from '../scripts/core/journal.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
+import { busContract } from '../scripts/supervisor/composition.js'
+import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { journalInBus } from '../scripts/tests/ghosts/card-started-bus.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const BUS_CONTRACT = busContract()
+const { ghostLinesText } = BUS_CONTRACT
 
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#61 door-card [implement/ghosts/S/cheap/owner] · depends — · blocks —'

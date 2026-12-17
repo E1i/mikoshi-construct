@@ -1,14 +1,18 @@
 import type { LeasedRound } from '../../supervisor/expected-time.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_SESSION_ENDED, CARD_STARTED, REVIEW_RECORDED, TASK_LEASED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { cardTransitions } from '../../supervisor/composition.js'
 import { basisOf, coverageLines, expectedMinutes, NOT_ENOUGH_DATA, OVER_TIME, RoundOverTime, roundSamples, shapeOf } from '../../supervisor/expected-time.js'
 import { StalledSessions } from '../../supervisor/stalled-sessions.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 

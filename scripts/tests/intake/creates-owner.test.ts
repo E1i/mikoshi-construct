@@ -1,15 +1,19 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { busCardEvents } from '../../cli/intake-root.js'
-import { openBus } from '../../core/db.js'
 import { createsOwnerRefusals, declarationFileOf, MODULE_FILES, nearestModulesOf } from '../../core/declarations.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { createsOwnerRefusalOf } from '../../intake/bus-intake.js'
 import { CHANGESET_COMPANION } from '../../policy/touch-scope.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
 const CARD = 1929
 const LINE = `#${CARD} creates-owner [implement/construct/M/cheap/auto] · depends — · blocks —`

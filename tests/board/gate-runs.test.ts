@@ -2,17 +2,22 @@ import type { GateRun } from '../../scripts/ci/gate-runs.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { modeOfArgs } from '../../scripts/ci/gate-runs.js'
 import { ciArgs, recordGateRun } from '../../scripts/ci/prepush.js'
-import { BUS_CONTRACT } from '../../scripts/core/bus-adapter.js'
-import { openBus } from '../../scripts/core/db.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
+import { busContract } from '../../scripts/supervisor/composition.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { compareGateRuns, gateRunsLines, SMALL_SAMPLE } from '../../src/commands/board/gate-runs.js'
 import { printBoard, readBoard } from '../../src/commands/board/index.js'
 import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
 
 const NOW = new Date('2026-11-15T12:00:00.000Z')
 const ROUND = 'a'.repeat(40)

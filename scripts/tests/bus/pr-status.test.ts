@@ -1,21 +1,24 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { GitHubPost } from '../../core/pr-status.js'
 import type { MergeTechnicalReason } from '../../nodes/merge/merge-executor.js'
 import type { AuthorityRule } from '../../policy/policy.js'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { boardProjection } from '../../cli/board-root.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { COMMAND_EXECUTED, PR_STATUS_REFUSED, PR_STATUS_SET } from '../../core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
 import { PREFIX, setStepStatuses, STATUS_BATCH, STATUS_CONTEXT, STATUS_OFF_FILE } from '../../core/pr-status.js'
+import { Rejection } from '../../core/stored-event.js'
 import { STATUS_BUS } from '../../supervisor/composition.js'
 import { composeBusTick } from '../../supervisor/run.js'
 import { projectedScript } from '../cli/projected-board.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const HEAD = 'b'.repeat(40)
 const NEXT = 'c'.repeat(40)

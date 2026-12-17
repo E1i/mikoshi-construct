@@ -6,21 +6,29 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
-import { appendEvent, BUS_DB_VARIABLE, openBus, readOnlyBusPortAt } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { approverOf, revokeEvent } from '../../ladder/approval.js'
 import { hashBrief, morseApprove } from '../../ladder/hash.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busContract, busProjections, busPortAt as readOnlyBusPortAt } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { busWithCardStarted } from './card-started-bus.js'
 import { ownBusFilePerTest } from './own-bus.js'
+
+const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
+const { ghostLinesText } = BUS_CONTRACT
+
+function ghostLines(busPath: string): Record<string, unknown>[] {
+  return ghostLinesText(busPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>)
+}
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
 const HASH = path.join(REPO_ROOT, 'scripts/ladder/hash-entry.ts')

@@ -1,21 +1,23 @@
 import type * as ChildProcess from 'node:child_process'
-import type { DatabaseSync } from 'node:sqlite'
 import type { VitalsProbe } from '../../supervisor/host-vitals.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { openBus } from '../../core/db.js'
-import { events } from '../../core/events-query.js'
 import { BOARD_ALARM } from '../../core/events.js'
 import { idleLoad, MachineSessions, machineVitalsWriter, VITALS_FRESH_MS } from '../../core/machine-sessions.js'
+import { Rejection } from '../../core/stored-event.js'
 import { HostGate } from '../../nodes/launch/host-gate.js'
 import { HOST_HOT, HOST_THERMAL, hostThermal, THERMAL_ADAPTERS } from '../../ports/host-thermal.js'
 import { LAUNCH_BUS } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { MACHINE_PROBE, PROCESS_COUNT_MS, VitalsSampler } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_BEAT_MS } from '../../supervisor/liveness-judge.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { events } = LAUNCH_BUS
 const host = vi.hoisted(() => ({ nowMs: 0, pressure: 0, spawns: [] as { program: string, at: number }[] }))
 
 vi.mock('node:child_process', async (importOriginal) => {

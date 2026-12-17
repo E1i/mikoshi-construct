@@ -1,15 +1,21 @@
 import type { GhostJournal } from '../../core/journal.js'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { importJournal } from '../../cli/import-root.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLinesText } from '../../core/bus-history.js'
-import { defaultBusPath, openBus } from '../../core/db.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { ghostJournalAt } from '../../core/journal.js'
+import { Rejection } from '../../core/stored-event.js'
 import { cardStartedLines, parseTasksFile, startedTree } from '../../core/tasks.js'
 import { cardSessionOf } from '../../nodes/answer/answer-source.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { busWithCardStarted } from './card-started-bus.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
+const { ghostLinesText } = BUS_CONTRACT
 
 const CARD = '#160 window-close [implement/ghosts/S/ladder/owner] · depends — · blocks —'
 

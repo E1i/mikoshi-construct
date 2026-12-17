@@ -4,17 +4,24 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { printBoard } from '../../cli/board-root.js'
 import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { openBus } from '../../core/db.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { Rejection } from '../../core/stored-event.js'
 import { gitIn, runTaskStart } from '../../ports/task-start.js'
+import { busContract } from '../../supervisor/composition.js'
 import { realMikoExitDeps, runMikoExit, SANDBOX_REFUSAL, stopReasonOf } from '../../window/exit.js'
 import { runHandoffWrite } from '../../window/handoff-write.js'
 import { productionDeps, tick, watchState } from '../../window/watch.js'
+import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
+
+const { openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+
+const BUS_CONTRACT = busContract()
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>()

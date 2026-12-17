@@ -2,11 +2,15 @@ import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-cli
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_STARTED, PR_OPENED } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 

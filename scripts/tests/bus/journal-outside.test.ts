@@ -2,14 +2,29 @@ import type { CardEvent } from '../../../src/card/grammar.js'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { JOURNAL_HISTORY_ENDS } from '../../../src/card/closed.js'
 import { admittedRecord, recordIntake } from '../../../src/commands/intake/index.js'
 import { ghostJournalOf } from '../../cli/check-catalog.js'
 import { runShardCli } from '../../cli/shard-root.js'
-import { busHistory, ghostLinesText } from '../../core/bus-history.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { GHOST_LINE, REVIEW_RECORDED, SHARD_ISSUED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { ghostLinesText, legacyHistory, openReadOnly } = busContract()
+
+function busHistory(busPath: string): ReturnType<typeof legacyHistory> {
+  const db = openReadOnly(busPath)
+  try {
+    return legacyHistory(db)
+  }
+  finally {
+    db.close()
+  }
+}
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const JOURNAL_NAMES = /ghosts\.jsonl|GHOST_JOURNAL|journalOf\(/
