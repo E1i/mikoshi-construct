@@ -51,7 +51,7 @@ import { readAttachRecord } from '../../src/commands/attach/record.js'
 import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { driftOfRun } from '../ci/weights-law.js'
-import { ANSWER_BUS_PARTS, BUS_CONTRACT, LEASE_HOLDERS } from '../core/bus-adapter.js'
+import { ANSWER_BUS_PARTS, BUS_CONTRACT, LEASE_HOLDERS, SUPERVISOR_DB } from '../core/bus-adapter.js'
 import { ANY, BusRead } from '../core/bus-read/index.js'
 import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, currentLane, latestAssignment, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, ownerQuestionAnswered, readCurrent, readLastReduced, readOnlyBusAt } from '../core/bus-readings.js'
 import { BUS_VERSION, BUS_VERSION_RECORD } from '../core/bus-version.js'
@@ -132,7 +132,7 @@ import { FACTORY_MODES } from './workers.js'
 export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.js'
 export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, cardsWithAState: (db: DatabaseSync) => cardReadsOfTheBus(db).cardsWithAState() } as const
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
-export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
+export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_DB, reducedThrough, openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
 export type SupervisorBus = typeof SUPERVISOR_BUS
 export const ANSWER_BUS = { ...ANSWER_BUS_PARTS, cardsOf: cardReadsOfTheBus, cardTree, read: LEASE_HOLDER_BUS.read } as const
 export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: DatabaseSync) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const

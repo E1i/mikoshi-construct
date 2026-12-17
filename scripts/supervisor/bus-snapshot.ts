@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusSupervisorDb } from '../core/bus-contract.js'
 import { execFile } from 'node:child_process'
 import { mkdirSync, renameSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
-import { BUSY_TIMEOUT_MS } from '../core/db.js'
-import { EITHER_JOURNAL, EVENTS_COUNT_UNINDEXED, latest } from '../core/events-query.js'
 import { MERGE_DONE } from '../core/events.js'
+import { BUSY_TIMEOUT_MS } from '../ports/bus-shapes.js'
 import { PREFIX } from './bg.js'
 
 export const SNAPSHOT_MS = 5 * 60_000
@@ -15,7 +15,12 @@ const UNPUBLISHED = '.publishing'
 const SHELL_QUOTE = '\''
 const INTEGRITY_OK = 'ok'
 const MISSING_PROGRAM = 'ENOENT'
-const EVENTS_READ = `PRAGMA integrity_check; ${EVENTS_COUNT_UNINDEXED}`
+
+export type SnapshotBus = Pick<BusSupervisorDb<unknown>, 'eventsCountUnindexed' | 'lastIdOfEither'>
+
+function eventsRead(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>): string {
+  return `PRAGMA integrity_check; ${bus.eventsCountUnindexed}`
+}
 
 const execShell = promisify(execFile)
 
@@ -42,10 +47,10 @@ export async function backupInto(source: string, file: string, shell: string = S
   await runShell([source, `.backup ${SHELL_QUOTE}${file}${SHELL_QUOTE}`], shell)
 }
 
-export async function unreadableReason(file: string, shell: string = SQLITE_SHELL): Promise<string | null> {
+export async function unreadableReason(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>, file: string, shell: string = SQLITE_SHELL): Promise<string | null> {
   let lines: string[]
   try {
-    lines = (await runShell([file, EVENTS_READ], shell)).trim().split(/\r?\n/)
+    lines = (await runShell([file, eventsRead(bus)], shell)).trim().split(/\r?\n/)
   }
   catch (error) {
     return error instanceof Error ? error.message : String(error)
@@ -55,12 +60,12 @@ export async function unreadableReason(file: string, shell: string = SQLITE_SHEL
   return null
 }
 
-export async function publishSnapshot(busPath: string, file: string, shell: string = SQLITE_SHELL): Promise<void> {
+export async function publishSnapshot(bus: Pick<SnapshotBus, 'eventsCountUnindexed'>, busPath: string, file: string, shell: string = SQLITE_SHELL): Promise<void> {
   const publishing = `${file}${UNPUBLISHED}`
   rmSync(publishing, { force: true })
   try {
     await backupInto(busPath, publishing, shell)
-    const reason = await unreadableReason(publishing, shell)
+    const reason = await unreadableReason(bus, publishing, shell)
     if (reason !== null)
       throw new Error(`the copy failed its gate, so the last good snapshot is kept: ${reason}`)
     renameSync(publishing, file)
@@ -71,6 +76,7 @@ export async function publishSnapshot(busPath: string, file: string, shell: stri
 }
 
 export interface SnapshotParts {
+  bus: SnapshotBus
   db: DatabaseSync
   busPath: string
   file: string
@@ -78,8 +84,8 @@ export interface SnapshotParts {
   paused?: () => boolean
 }
 
-function lastMerge(db: DatabaseSync): number {
-  return latest(db, { types: [MERGE_DONE], legacy: EITHER_JOURNAL })?.id ?? 0
+function lastMerge(bus: SnapshotBus, db: DatabaseSync): number {
+  return bus.lastIdOfEither(db, [MERGE_DONE])
 }
 
 export class BusSnapshot {
@@ -95,7 +101,7 @@ export class BusSnapshot {
     if (this.inFlight !== null || this.parts.paused?.() === true)
       return lines
     try {
-      const merge = lastMerge(this.parts.db)
+      const merge = lastMerge(this.parts.bus, this.parts.db)
       const nowMs = this.parts.now()
       const onTimer = nowMs - this.publishedAt >= SNAPSHOT_MS
       if (!onTimer && merge <= this.mergeSeen)
@@ -115,10 +121,10 @@ export class BusSnapshot {
   }
 
   private start(why: string): void {
-    const { busPath, file } = this.parts
+    const { bus, busPath, file } = this.parts
     this.inFlight = (async () => {
       try {
-        await publishSnapshot(busPath, file)
+        await publishSnapshot(bus, busPath, file)
         this.finished.push(`${PREFIX}published the bus snapshot ${file} through the sqlite backup API ${why}; external tools read it, never the live bus`)
       }
       catch (error) {

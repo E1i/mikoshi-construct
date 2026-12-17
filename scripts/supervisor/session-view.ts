@@ -1,11 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { TranscriptReader } from '../../src/commands/liveness.js'
+import type { BusLeaseHolders } from '../core/bus-contract.js'
 import type { CardSession, EventReads } from './expected-time.js'
 import { existsSync } from 'node:fs'
 import { actionName, clientTranscriptReader, clockOf, longGaps, minutesBetween, nowLine, readTranscript, SHOWN_ACTIONS } from '../../src/commands/liveness.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
-import { openDatabase } from '../core/sqlite.js'
 import { cardSessionOf, coverageLines, roundSamples } from './expected-time.js'
+
+export type SessionViewBus = EventReads & Pick<BusLeaseHolders, 'openReadOnly' | 'defaultBusPath'>
 
 export function transcriptActionIn(read: TranscriptReader = clientTranscriptReader): (tree: string, session: string, now: Date) => string | null {
   return (tree, session, now) => {
@@ -69,13 +70,13 @@ export function runOwnerSession(bus: EventReads, { args, coverageFlag }: OwnerSe
   return 0
 }
 
-export function ownerSessionMain(bus: EventReads, ask: OwnerSessionAsk, out: (line: string) => void): number {
-  const file = defaultBusPath()
+export function ownerSessionMain(bus: SessionViewBus, ask: OwnerSessionAsk, out: (line: string) => void): number {
+  const file = bus.defaultBusPath()
   if (!existsSync(file)) {
     out(`${PREFIX}no bus at ${file}`)
     return 1
   }
-  const db = openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
+  const db = bus.openReadOnly(file)
   try {
     return runOwnerSession(bus, ask, db, clientTranscriptReader, new Date(), out)
   }

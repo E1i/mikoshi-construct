@@ -418,6 +418,41 @@ export interface BusLeaseHolders {
   completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<BusQueueName>, outcome: BusEventDraft[]) => void
   isStaleLease: (error: unknown) => boolean
   renewMs: number
+  openReadOnly: (file: string) => DatabaseSync
+  defaultBusPath: () => string
+}
+
+export type BusReduceScope = 'pending' | 'rebuild'
+
+export interface BusReduceCount {
+  applied: number
+  rejected: number
+}
+
+export interface BusWatermarkRow {
+  projection: string
+  through_event_id: number
+}
+
+export interface BusSupervisorDb<P> extends Pick<BusLeaseHolders, 'appendEvent' | 'openBus' | 'openReadOnly' | 'defaultBusPath'> {
+  inTransaction: BusInTransaction
+  openExisting: (file: string) => DatabaseSync
+  openOwnerWait: BusOpenOwnerWait
+  ownerAnswerLift: BusWaitLift
+  lastEventId: (db: DatabaseSync) => number
+  lastIdOfEither: (db: DatabaseSync, types: readonly string[]) => number
+  lastEventIdUnindexed: (db: DatabaseSync) => number
+  eventRowsUnindexed: (db: DatabaseSync, throughId: number) => Iterable<Readonly<Record<string, unknown>>>
+  duplicateKeyUnindexed: (db: DatabaseSync) => string | null
+  watermarkRows: (db: DatabaseSync) => BusWatermarkRow[]
+  eventsCountUnindexed: string
+  reduce: (db: DatabaseSync, scope: BusReduceScope, projections: P) => BusReduceCount
+  reducedThrough: (db: DatabaseSync) => number
+  wakingEventsNotifier: (db: DatabaseSync, notify: (through: number) => void) => (through: number) => void
+  writeEventsStamp: (busPath: string, through: number) => void
+  isLocked: (error: unknown) => boolean
+  lockedText: string
+  reviewProcess: string
 }
 
 export interface BusContract {

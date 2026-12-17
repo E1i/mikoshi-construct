@@ -499,7 +499,7 @@ export interface SupervisingParts {
   supervisor: BusSupervisor
   keeper: WorkerKeeper
   judge?: LivenessJudge
-  heal?: BusHealer
+  heal?: Pick<BusHealer<unknown>, 'step'>
   snapshot?: BusSnapshot
   windowEnds?: WindowSessionEnds
   windowSubagents?: Pick<WindowSubagentTick, 'step'>
@@ -609,9 +609,9 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     wanted,
     start,
     processes,
-    reduce: () => reduceInProcess(db, busProjections(), PREFIX),
+    reduce: () => reduceInProcess(SUPERVISOR_BUS, db, busProjections(), PREFIX),
     journal,
-    down: down => recordWorkerDown(db, new Date().toISOString(), down),
+    down: down => recordWorkerDown(SUPERVISOR_BUS, db, new Date().toISOString(), down),
     held: keeperHeld(db, generation, table),
     now: () => Date.now(),
   })
@@ -625,8 +625,8 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
       windowSubagents: new WindowSubagentTick(SUPERVISOR_BUS.appendEvent, db, cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd),
       handover: new GenerationHandover(SUPERVISOR_BUS, db, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(SUPERVISOR_BUS, db, DRAIN_WHY)), handedGeneration(generation)),
-      heal: new BusHealer({ busPath, nodes, now: () => new Date(), projections: busProjections(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),
-      snapshot: new BusSnapshot({ db, busPath, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
+      heal: new BusHealer({ bus: SUPERVISOR_BUS, busPath, nodes, now: () => new Date(), projections: busProjections(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),
+      snapshot: new BusSnapshot({ bus: SUPERVISOR_BUS, db, busPath, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
       relaunch: { busDir, generation: installedGeneration(), start: starts.supervisor },
       print: line => console.log(line),
       pause: sampledEveryTick(table, async () => sleep(CHECK_MS)),
@@ -696,7 +696,7 @@ export async function startBus(busDir: string = pinnedBusDir(), everyProcess?: (
   const listed = everyProcess ?? identifiedOnBus(SUPERVISOR_BUS, SUPERVISOR_BUS.defaultBusPath, readAsNoneRunning(table), [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers))
   const processes: ProcessList = () => onBus(db => withoutRetiring(listed, db)())
   const blind = unreadReason(table)
-  const judged = [...await restartSilentSupervisorOnBus(busDir, listed), ...unreadLines(PREFIX, blind)]
+  const judged = [...await restartSilentSupervisorOnBus(SUPERVISOR_BUS, busDir, listed), ...unreadLines(PREFIX, blind)]
   const started = await startUnderAgentEnv(busDir, blind === null ? [...wantedLaunches(busDir, reviewOfTheBus, decisionsInForce()), SUPERVISOR_LAUNCH] : [SUPERVISOR_LAUNCH], {
     env: generationEnv(code),
     processes,

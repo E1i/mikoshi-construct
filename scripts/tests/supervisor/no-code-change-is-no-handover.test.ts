@@ -95,7 +95,7 @@ class Bus {
       processes: () => [],
       reduce: () => [],
       journal: () => {},
-      down: down => recordWorkerDown(this.db, iso(clock.now), down),
+      down: down => recordWorkerDown(SUPERVISOR_BUS, this.db, iso(clock.now), down),
       held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(this.db, kind, REACHED, this.identityOf)),
       now: () => clock.now,
     })

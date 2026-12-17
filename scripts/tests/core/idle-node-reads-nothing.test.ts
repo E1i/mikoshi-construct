@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
+import { LAUNCH_BUS, nodeSupply, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { eventsNotifier } from '../../supervisor/reducer-loop.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -157,7 +157,7 @@ describe('an idle node wakes on new events, not by reading the bus', () => {
     const mark = await markHandedToTheNodeOf(bus.busPath)
     expect(mark()).toBeNull()
     const refused: string[] = []
-    eventsNotifier(bus.db, bus.busPath, line => refused.push(line))(17)
+    eventsNotifier(SUPERVISOR_BUS, bus.db, bus.busPath, line => refused.push(line))(17)
     expect(refused).toEqual([])
     expect(mark()).toBe('17')
     expect(filesNaming(path.dirname(bus.busPath), 17)).toHaveLength(1)

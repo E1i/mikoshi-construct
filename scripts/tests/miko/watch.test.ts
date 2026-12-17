@@ -16,7 +16,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-executor.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { busContract, NETWATCH_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busContract, NETWATCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
 import { recordWorkerDown } from '../../supervisor/supervisor.js'
 import { ReleaseLoops } from '../../window/release-loop.js'
@@ -1124,7 +1124,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     const offset = 0
     const bus = path.join(path.dirname(file), 'bus.db')
     const db = openBus(bus)
-    recordWorkerDown(db, '2026-10-20T19:48:00.000Z', { worker: 'bus:review --on --live', failures: 5, cause: '[bus:bg] spawn failed', nextAttemptAt: Date.parse('2026-10-20T19:49:20.000Z') })
+    recordWorkerDown(SUPERVISOR_BUS, db, '2026-10-20T19:48:00.000Z', { worker: 'bus:review --on --live', failures: 5, cause: '[bus:bg] spawn failed', nextAttemptAt: Date.parse('2026-10-20T19:49:20.000Z') })
     const row = db.prepare('SELECT id, type, card_id, pr, head, payload FROM events WHERE type = ?').get(WORKER_DOWN) as { id: number, type: string, payload: string }
     db.close()
     const down: BusEvent = { id: Number(row.id), type: row.type, cardId: null, pr: null, head: null, payload: row.payload }
