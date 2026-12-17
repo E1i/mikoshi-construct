@@ -12,7 +12,7 @@ import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { InMemoryProcessTable, OsProcessTable } from '../../../ports/process-table.js'
-import { busProjections, cardTransitions, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { busProjections, cardTransitions, LEASE_HOLDER_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { generationsEnded } from '../../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
@@ -296,7 +296,7 @@ class World {
   }
 
   endGenerations(): string[] {
-    return generationsEnded(this.db, new Date().toISOString(), livesIn(table)())
+    return generationsEnded(LEASE_HOLDER_BUS, this.db, new Date().toISOString(), livesIn(table)())
   }
 }
 
@@ -430,11 +430,11 @@ describe('k3: the handover predicate over the recorded executors', () => {
     recordWorkerIdentity(db, ts(), { worker: OLD_ACTOR, pid: 21, started: STARTED, instance: 'old', generation: OLD_GENERATION, pgid: 21, lstart: STARTED })
     recordWorkerIdentity(db, ts(), { worker: NEW_ACTOR, pid: 22, started: STARTED, instance: 'new', generation: NEW_GENERATION, pgid: 22, lstart: STARTED })
     register(db, { mode: 'child', kind: 'launch', taskKey: 'launch:1:-:-', pid: 23, tree: '/trees/1' })
-    expect(generationsEnded(db, ts(), rows(22, 23))).toEqual([])
-    expect(generationsEnded(db, ts(), rows(21, 22))).toEqual([])
-    expect(generationsEnded(db, ts(), rows(22))).toEqual([OLD_GENERATION])
-    expect(generationsEnded(db, ts(), rows())).toEqual([])
-    expect(generationsEnded(db, ts(), livesIn(new InMemoryProcessTable({ rows: { unreadable: 'ps refused' } }))())).toEqual([])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), rows(22, 23))).toEqual([])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), rows(21, 22))).toEqual([])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), rows(22))).toEqual([OLD_GENERATION])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), rows())).toEqual([])
+    expect(generationsEnded(LEASE_HOLDER_BUS, db, ts(), livesIn(new InMemoryProcessTable({ rows: { unreadable: 'ps refused' } }))())).toEqual([])
     expect(slicesOf(db).slice(GENERATION_ENDED, ['generation']).map(each => each.fields)).toEqual([{ generation: OLD_GENERATION }])
   })
 })

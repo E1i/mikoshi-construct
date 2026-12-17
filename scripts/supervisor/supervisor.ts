@@ -118,7 +118,7 @@ export function gitCode(cwd: string): BusCode {
   }
 }
 
-export const builtStarts = (build: ReturnType<typeof checkoutBuildOf>): Readonly<{ node: Starter, supervisor: Starter }> => ({ node: builtStart(startReviewWorker, build), supervisor: builtStart(recordingStart(), build) })
+export const builtStarts = (build: ReturnType<typeof checkoutBuildOf>): Readonly<{ node: Starter, supervisor: Starter }> => ({ node: builtStart(startReviewWorker, build), supervisor: builtStart(recordingStart(SUPERVISOR_BUS), build) })
 
 export interface SupervisorParts {
   known: DetachedLaunch[]
@@ -443,7 +443,7 @@ export function recordRestartMissed(db: DatabaseSync, ts: string, sha: string, w
 
 export function recordStarted(db: DatabaseSync, ts: string, code: BusCode, log: (line: string) => void): void {
   try {
-    recordRestarted(db, ts, code.head())
+    recordRestarted(SUPERVISOR_BUS, db, ts, code.head())
   }
   catch (error) {
     log(`${PREFIX}recording ${RESTARTED} failed: ${error instanceof Error ? error.message : String(error)}; the supervisor starts without it`)
@@ -519,7 +519,7 @@ export async function superviseUntilReplaced(parts: SupervisingParts): Promise<v
   for (;;) {
     const lines = await parts.supervisor.step()
     const head = parts.supervisor.ownCodeBehind
-    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, (parts.relaunch.start ?? recordingStart())(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }), outsideOwnGroup()))
+    const replacement = head === null ? { lines: [], replaced: false } : replacedBy(head, (parts.relaunch.start ?? recordingStart(SUPERVISOR_BUS))(SUPERVISOR_LAUNCH, parts.relaunch.busDir, generationEnv(parts.relaunch.generation ?? { head: () => head }), outsideOwnGroup()))
     const ticked = [...lines, ...replacement.lines, ...replacement.replaced ? [] : [...parts.keeper.step(), ...await parts.judge?.step() ?? [], ...parts.windowEnds?.step() ?? [], ...parts.windowSubagents?.step() ?? [], ...parts.order?.step() ?? [], ...await parts.handover?.step() ?? []]]
     for (const line of [...ticked, ...await parts.heal?.step(ticked) ?? [], ...parts.snapshot?.step() ?? []])
       parts.print(line)
@@ -572,7 +572,7 @@ export const keeperHeld = (db: DatabaseSync, generation: { head: () => string },
 async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLaunch, table: ProcessTable = sampledMachineTable()): Promise<number> {
   const busPath = SUPERVISOR_BUS.defaultBusPath()
   const db = SUPERVISOR_BUS.openBus(busPath)
-  const everyProcess = identifiedProcesses(table, db, { bus: busPath, markers: [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers) })
+  const everyProcess = identifiedProcesses(SUPERVISOR_BUS, table, db, { bus: busPath, markers: [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers) })
   const journal = (entry: Record<string, unknown>): void => appendFileSync(path.join(busDir, SUPERVISOR_JOURNAL), `${JSON.stringify(entry)}\n`)
   const code = gitCode(cwd)
   const starts = builtStarts(checkoutBuildOf(cwd))
@@ -596,7 +596,7 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     wanted,
     start,
     stop: running => stopInstance(running, processes, sleep, signalLog(SUPERVISOR_BUS, db, RESTART_WHY)),
-    freeLeases: stopped => freeLeasesOf(db, cardTransitions(), new Date().toISOString(), stopped),
+    freeLeases: stopped => freeLeasesOf(SUPERVISOR_BUS, db, cardTransitions(), new Date().toISOString(), stopped),
     drain: busDrain(db, () => new Date().toISOString(), pid => psStartOf(pid, table)),
     processes,
     mainSince: afterId => mainAdvancedSince(db, afterId),
@@ -620,11 +620,11 @@ async function supervise(busDir: string, cwd: string, reviewOfTheBus: DetachedLa
     await superviseUntilReplaced({
       supervisor,
       keeper,
-      judge: new LivenessJudge(db, () => Date.now(), () => expectedRunning(db, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(SUPERVISOR_BUS, db, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
+      judge: new LivenessJudge(SUPERVISOR_BUS, db, () => Date.now(), () => expectedRunning(SUPERVISOR_BUS, db, wanted()), (name: string): Promise<string[]> => restartSilent(name, wanted(), { processes, start, stop: running => stopInstance(running, processes, sleep, signalLog(SUPERVISOR_BUS, db, RESTART_WHY)) }), { startOf: pid => psStartOf(pid, table), cards: cardTransitions() }, HOST_VITALS),
       windowEnds: new WindowSessionEnds(WINDOW_SESSION_BUS, db, cwd, () => Date.now(), PREFIX),
       windowSubagents: new WindowSubagentTick(SUPERVISOR_BUS.appendEvent, db, cwd, () => Date.now(), PREFIX),
       order: orderAndShardTermTicks(db, cwd),
-      handover: new GenerationHandover(db, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(SUPERVISOR_BUS, db, DRAIN_WHY)), handedGeneration(generation)),
+      handover: new GenerationHandover(SUPERVISOR_BUS, db, livesIn(table), () => Date.now(), running => stopInstance(running, readableRows(table), sleep, signalLog(SUPERVISOR_BUS, db, DRAIN_WHY)), handedGeneration(generation)),
       heal: new BusHealer({ busPath, nodes, now: () => new Date(), projections: busProjections(), watch: new CorruptionWatch(busLaunches(reviewOfTheBus).map(launch => path.join(busDir, launch.log))) }),
       snapshot: new BusSnapshot({ db, busPath, file: snapshotPathOf(busPath), now: () => Date.now(), paused: () => nodes.held() }),
       relaunch: { busDir, generation: installedGeneration(), start: starts.supervisor },
@@ -689,11 +689,11 @@ export async function startUnderAgentEnv(busDir: string, launches: DetachedLaunc
 }
 
 function freeLeasesOnBus(stopped: DetachedLaunch[]): string[] {
-  return onBus(db => freeLeasesOf(db, cardTransitions(), new Date().toISOString(), stopped))
+  return onBus(db => freeLeasesOf(SUPERVISOR_BUS, db, cardTransitions(), new Date().toISOString(), stopped))
 }
 
 export async function startBus(busDir: string = pinnedBusDir(), everyProcess?: () => (RunningProcess & Partial<GroupedProcess>)[], code: Pick<BusCode, 'head'> = installedGeneration() ?? gitCode(process.cwd()), start: AgentHand['start'] = builtStarts(checkoutBuildOf()).node, table: ProcessTable = startTable()): Promise<BgResult> {
-  const listed = everyProcess ?? identifiedOnBus(SUPERVISOR_BUS.defaultBusPath, readAsNoneRunning(table), [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers))
+  const listed = everyProcess ?? identifiedOnBus(SUPERVISOR_BUS, SUPERVISOR_BUS.defaultBusPath, readAsNoneRunning(table), [SUPERVISOR_LAUNCH, ...busLaunches(reviewOfTheBus)].map(each => each.markers))
   const processes: ProcessList = () => onBus(db => withoutRetiring(listed, db)())
   const blind = unreadReason(table)
   const judged = [...await restartSilentSupervisorOnBus(busDir, listed), ...unreadLines(PREFIX, blind)]

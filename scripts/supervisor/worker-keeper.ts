@@ -210,7 +210,7 @@ export async function restartSilentSupervisor(watch: SupervisorWatch): Promise<s
   if (!Number.isFinite(since) || nowMs - since <= SUPERVISOR_SILENT_MS)
     return []
   const lastBeat = beat ?? new Date(since).toISOString()
-  recordSupervisorSilent(watch.db, nowMs, lastBeat, nowMs - since)
+  recordSupervisorSilent({ appendEvent }, watch.db, nowMs, lastBeat, nowMs - since)
   await watch.stop(running)
   return [`${PREFIX}the supervisor (pid ${running.pid}) has not beaten for ${Math.round((nowMs - since) / 1000)}s (limit ${SUPERVISOR_SILENT_MS / 1000}s); judged silent as ${PROCESS_JUDGED}, stopped it, and a fresh one starts`]
 }

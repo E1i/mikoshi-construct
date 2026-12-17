@@ -194,7 +194,7 @@ function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, service: BusService,
   const slices: EventSlices = (type, fields, from, last) => bus.slices(db, { card, from }, type, fields, last ? 'last' : 'all')
   if (SESSIONLESS_ROLES.has(service.role))
     return nodeViewOf(slices, service.role)
-  const session = cardSessionOf(db, card)
+  const session = cardSessionOf(bus.rounds, db, card)
   const lease = bus.slices(db, { card }, TASK_LEASED, ['queue'], 'last')[0]
   const kind = ROUND_QUEUES[service.role]
   const expected = kind === undefined ? null : expectedMinutes(samples(), kind, shapeOf(cardLine))
@@ -206,7 +206,7 @@ function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, service: BusService,
 
 function sessionViewsOf(bus: BoardPageBus, db: DatabaseSync, facts: Pick<BusFacts, 'services' | 'cards'>, transcripts: TranscriptReader = clientTranscriptReader): Map<string, SessionView> {
   let samples: readonly RoundSample[] | null = null
-  const measured = (): readonly RoundSample[] => samples ??= roundSamples(db)
+  const measured = (): readonly RoundSample[] => samples ??= roundSamples(bus.rounds, db)
   const lineOf = (task: string): string | null => facts.cards.find(card => `#${card.id}` === task)?.line ?? null
   return new Map(facts.services.filter(service => CARD_TASK.test(service.task)).map(service => [`${service.role} ${service.task}`, sessionViewOf(bus, db, service, lineOf(service.task), measured, transcripts)]))
 }

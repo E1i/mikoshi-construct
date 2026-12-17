@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { TranscriptReader } from '../../src/commands/liveness.js'
-import type { CardSession } from './expected-time.js'
+import type { CardSession, EventReads } from './expected-time.js'
 import { existsSync } from 'node:fs'
 import { actionName, clientTranscriptReader, clockOf, longGaps, minutesBetween, nowLine, readTranscript, SHOWN_ACTIONS } from '../../src/commands/liveness.js'
 import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
@@ -48,9 +48,9 @@ export interface OwnerSessionAsk {
   coverageFlag: string
 }
 
-export function runOwnerSession({ args, coverageFlag }: OwnerSessionAsk, db: DatabaseSync, read: TranscriptReader, now: Date, out: (line: string) => void): number {
+export function runOwnerSession(bus: EventReads, { args, coverageFlag }: OwnerSessionAsk, db: DatabaseSync, read: TranscriptReader, now: Date, out: (line: string) => void): number {
   if (args.length === 1 && args[0] === coverageFlag) {
-    for (const line of coverageLines(roundSamples(db)))
+    for (const line of coverageLines(roundSamples(bus, db)))
       out(`${PREFIX}${line}`)
     return 0
   }
@@ -59,7 +59,7 @@ export function runOwnerSession({ args, coverageFlag }: OwnerSessionAsk, db: Dat
     out(`${PREFIX}${USAGE}`)
     return 2
   }
-  const found = cardSessionOf(db, Number(card[1]))
+  const found = cardSessionOf(bus, db, Number(card[1]))
   if (found === null) {
     out(`${PREFIX}card #${card[1]} has no session the bus recorded: no heartbeat and no start names one`)
     return 1
@@ -69,7 +69,7 @@ export function runOwnerSession({ args, coverageFlag }: OwnerSessionAsk, db: Dat
   return 0
 }
 
-export function ownerSessionMain(ask: OwnerSessionAsk, out: (line: string) => void): number {
+export function ownerSessionMain(bus: EventReads, ask: OwnerSessionAsk, out: (line: string) => void): number {
   const file = defaultBusPath()
   if (!existsSync(file)) {
     out(`${PREFIX}no bus at ${file}`)
@@ -77,7 +77,7 @@ export function ownerSessionMain(ask: OwnerSessionAsk, out: (line: string) => vo
   }
   const db = openDatabase(file, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
   try {
-    return runOwnerSession(ask, db, clientTranscriptReader, new Date(), out)
+    return runOwnerSession(bus, ask, db, clientTranscriptReader, new Date(), out)
   }
   finally {
     db.close()

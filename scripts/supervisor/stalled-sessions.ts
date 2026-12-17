@@ -3,7 +3,7 @@ import type { BusCardTransitions, BusContract, BusEventDraft, BusEventRow, BusEv
 import type { BudgetLine } from '../core/eddies.js'
 import type { GitRunner } from '../ports/git.js'
 import type { ProcessTable } from '../ports/process-table.js'
-import type { ActionOf, LeasedRound, UnendedStart } from './expected-time.js'
+import type { ActionOf, EventReads, LeasedRound, UnendedStart } from './expected-time.js'
 import type { LeaseBeat } from './heartbeat.js'
 import type { CardEventReader } from './readmission.js'
 import type { LifeOf, SessionLife } from './recorded-worker.js'
@@ -33,6 +33,7 @@ export interface StalledBus {
   releaseTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, reason: string, context?: BusEventDraft[]) => void
   tasksOfQueue: (db: DatabaseSync, queue: string) => BusStoredTask[]
   leased: string
+  read: EventReads['read']
 }
 
 export const STALLED_AFTER_MS = 30 * 60_000
@@ -143,7 +144,7 @@ export class UndrivenSessions {
   constructor(private readonly bus: StalledBus, private readonly db: DatabaseSync, private readonly trees: ProcessTable, private readonly prefix: string = '', private readonly roundMs: number = UNDRIVEN_AFTER_MS) {}
 
   sweep(nowMs: number): string[] {
-    return unendedStarts(this.db).flatMap((start) => {
+    return unendedStarts(this.bus, this.db).flatMap((start) => {
       const end = this.endOf(start, nowMs)
       return end !== null && this.record(start, end, nowMs) ? [`${this.prefix}${CARD_SESSION_ENDED} #${start.card_id}: ${end.detail}`] : []
     })
@@ -151,10 +152,10 @@ export class UndrivenSessions {
 
   private endOf(start: UnendedStart, nowMs: number): SessionEnd | null {
     const named = `the session started at event ${start.id}`
-    const push = firstPushAfter(this.db, start)
+    const push = firstPushAfter(this.bus, this.db, start)
     if (push !== null)
       return { pr: push.pr, head: push.head, kind: 'pushed', detail: `${named} pushed ${push.head}${push.pr === null ? '' : ` to PR #${push.pr}`}, over its base ${start.base ?? 'not recorded'}, so the bus records its end` }
-    const release = firstReleaseAfter(this.db, start)
+    const release = firstReleaseAfter(this.bus, this.db, start)
     if (release !== null)
       return { pr: null, head: null, kind: 'released', detail: `${named} was released at event ${release}, so the bus records its end` }
     return this.undriven(start, named, nowMs)
@@ -370,7 +371,7 @@ export class StalledSessions {
   private readonly undriven: UndrivenSessions
 
   constructor(private readonly db: DatabaseSync, private readonly clock: () => Date, private readonly ports: StalledSessionPorts) {
-    this.overTime = ports.overTime ?? new RoundOverTime(db, clock, actionInCardTree(ports.cards.bus, db, clock))
+    this.overTime = ports.overTime ?? new RoundOverTime(ports.cards.bus, db, clock, actionInCardTree(ports.cards.bus, db, clock))
     this.lines = ports.lines ?? NO_PROGRESS_LINES
     this.spendOf = ports.spendOf ?? spendInCardTree(ports.cards.bus, db)
     const snapshot = snapshotSessionPorts()

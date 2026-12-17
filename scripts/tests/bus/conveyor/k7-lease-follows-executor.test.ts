@@ -13,7 +13,7 @@ import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { cardTransitions, LAUNCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { LivenessJudge } from '../../../supervisor/liveness-judge.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
@@ -105,7 +105,7 @@ class World {
   readonly release = path.join(this.root, 'release')
   readonly db: DatabaseSync = openBus(path.join(this.root, 'bus.db'))
   readonly clock = new Clock()
-  readonly judge = new LivenessJudge(this.db, () => this.clock.now(), () => () => false, async () => [], { startOf: psStartOf, cards: cardTransitions() })
+  readonly judge = new LivenessJudge(LEASE_HOLDER_BUS, this.db, () => this.clock.now(), () => () => false, async () => [], { startOf: psStartOf, cards: cardTransitions() })
 
   constructor() {
     roots.push(this.root)

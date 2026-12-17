@@ -68,7 +68,7 @@ function busWithReview(): { db: DatabaseSync, lease: Lease } {
 function sweep(db: DatabaseSync, life: SessionLife): string[] {
   const clock = (): Date => new Date(at(SWEEP_MINUTES))
   const actionIn = (tree: string, session: string): string | null => tree === REPO && session === REVIEWER ? ACTION : null
-  const overTime = new RoundOverTime(db, clock, actionInCardTree(cardTransitions().bus, db, clock, actionIn, REPO))
+  const overTime = new RoundOverTime(cardTransitions().bus, db, clock, actionInCardTree(cardTransitions().bus, db, clock, actionIn, REPO))
   return new StalledSessions(db, clock, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => life, overTime, stop: () => {}, spendOf: () => null, pulseOf: session => session === REVIEWER ? '4100,4101' : null }).step()
 }
 

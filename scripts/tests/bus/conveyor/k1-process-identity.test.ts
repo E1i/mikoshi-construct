@@ -18,7 +18,7 @@ import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { identityOf } from '../../../ports/process-table.js'
 import { BUS_RUN_LAUNCH, handedIdentity, PREFIX, startDetached } from '../../../supervisor/bg.js'
-import { reviewLaunch, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { LEASE_HOLDER_BUS, reviewLaunch, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { childrenNotEnded, identifiedOnBus, identifiedProcesses, readableRows, recordedWorkers, runningAs, SAME_START_MS, sameStart } from '../../../supervisor/recorded-worker.js'
 import { BusSupervisor, mainAdvancedSince, stopInstance, SUPERVISOR_LAUNCH, withoutRetiring } from '../../../supervisor/supervisor.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
@@ -142,7 +142,7 @@ describe('scenario 03 (K1): a restart stops workers by recorded identity only', 
     appendEvent(db, { ts: ts(), type: MAIN_ADVANCED, actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `${MAIN_ADVANCED}:${NEW_MAIN}`, payload: { sha: NEW_MAIN }, legacy: false })
 
     const { launch } = workerLaunches(reviewLaunch(() => []))
-    const processes = withoutRetiring(identifiedProcesses(table, db), db)
+    const processes = withoutRetiring(identifiedProcesses(LEASE_HOLDER_BUS, table, db), db)
     let head = OLD_MAIN
     const started: string[] = []
     const supervisor = new BusSupervisor({
@@ -182,13 +182,13 @@ describe('scenario 03 (K1): a restart stops workers by recorded identity only', 
       expect(readFileSync(path.join(root, `${kind}.ended`), 'utf8')).toBe('0')
     for (const [at, pid] of handed.pids.entries())
       recordChildEnded(db, ts(), actor, { instance: handed.instance, pid, taskKey: `${kinds[at]}:1852`, exit: 0, signal: null })
-    expect(childrenNotEnded(db)).toEqual([])
+    expect(childrenNotEnded(LEASE_HOLDER_BUS, db)).toEqual([])
 
     const read = slicesOf(db)
     const [workerStart] = read.slice(WORKER_STARTED, ['worker', 'pid', 'instance', 'generation', 'pgid', 'lstart'])
     expect(workerStart!.fields).toMatchObject({ worker: actor, pid: worker.pid, instance: handed.instance, generation: OLD_MAIN, pgid: worker.pid })
     expect(Date.parse(String(workerStart!.fields.lstart))).not.toBeNaN()
-    expect(recordedWorkers(db)).toEqual([expect.objectContaining({ instance: handed.instance, generation: OLD_MAIN, pid: worker.pid, pgid: worker.pid })])
+    expect(recordedWorkers(LEASE_HOLDER_BUS, db)).toEqual([expect.objectContaining({ instance: handed.instance, generation: OLD_MAIN, pid: worker.pid, pgid: worker.pid })])
     const childStarts = read.slice(CHILD_STARTED, ['mode', 'kind', 'instance', 'generation', 'pid', 'pgid', 'lstart']).map(each => each.fields)
     expect(childStarts.map(({ lstart: _lstart, ...each }) => each)).toEqual(handed.pids.map((pid, at) => ({ mode: 'child', kind: kinds[at], instance: handed.instance, generation: OLD_MAIN, pid, pgid: pid })))
     expect(childStarts.every(each => Date.parse(String(each.lstart)) > 0)).toBe(true)
@@ -226,9 +226,9 @@ describe('scenario 03 (K1): a restart stops workers by recorded identity only', 
     const own = identityOf(table.snapshot(), process.pid)!
     const earlier = new Date(Date.parse(own.lstart) - 60_000).toISOString()
     recordWorkerIdentity(db, new Date().toISOString(), { worker: 'worker:launch:reused', pid: own.pid, started: earlier, instance: 'reused', generation: OLD_MAIN, pgid: own.pgid, lstart: earlier })
-    expect(identifiedProcesses(table, db)().map(each => each.pid)).toEqual([])
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)().map(each => each.pid)).toEqual([])
     recordWorkerIdentity(db, new Date().toISOString(), { worker: 'worker:launch:this', pid: own.pid, started: own.lstart, instance: 'this', generation: OLD_MAIN, pgid: own.pgid, lstart: own.lstart })
-    expect(identifiedProcesses(table, db)().map(each => each.pid)).toEqual([own.pid])
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)().map(each => each.pid)).toEqual([own.pid])
     db.close()
   })
 
@@ -249,7 +249,7 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
     const startedAt = new Date()
     const table = spawnedTable([detachedRow(sleeper.pid!, startedAt, BUS_RUN_COMMAND)])
     recordWorkerStarted(db, new Date().toISOString(), 'worker:run:before-lstart', { pid: sleeper.pid!, started: startedAt.toISOString() })
-    const processes = identifiedProcesses(table, db)
+    const processes = identifiedProcesses(LEASE_HOLDER_BUS, table, db)
     expect(processes().map(each => each.pid)).toEqual([sleeper.pid])
 
     const busDir = path.join(root, 'bus')
@@ -269,11 +269,11 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
     const sleeper = detachedSleep()
     const command = `${BUS_RUN_COMMAND} --bus ${busPath}`
     const table = spawnedTable([detachedRow(sleeper.pid!, new Date(), command)])
-    expect(identifiedProcesses(table, db)()).toEqual([])
-    const processes = identifiedProcesses(table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers] })
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)()).toEqual([])
+    const processes = identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers] })
     expect(processes().map(each => each.pid)).toEqual([sleeper.pid])
-    expect(recordedWorkers(db)).toEqual([expect.objectContaining({ worker: expect.stringMatching(/^worker:adopted:/), pid: sleeper.pid, pgid: sleeper.pid })])
-    expect(identifiedProcesses(table, db)().map(each => each.pid)).toEqual([sleeper.pid])
+    expect(recordedWorkers(LEASE_HOLDER_BUS, db)).toEqual([expect.objectContaining({ worker: expect.stringMatching(/^worker:adopted:/), pid: sleeper.pid, pgid: sleeper.pid })])
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)().map(each => each.pid)).toEqual([sleeper.pid])
 
     const busDir = path.join(root, 'bus')
     mkdirSync(busDir)
@@ -293,9 +293,9 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
       detachedRow(run.pid!, at, BUS_RUN_COMMAND),
       detachedRow(supervisor.pid!, at, `node --import tsx ${SUPERVISOR_LAUNCH.markers[0]} --supervise`),
     ])
-    const processes = identifiedProcesses(table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers, SUPERVISOR_LAUNCH.markers] })
+    const processes = identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers, SUPERVISOR_LAUNCH.markers] })
     expect(processes().map(each => each.pid).sort()).toEqual([run.pid, supervisor.pid].sort())
-    expect(recordedWorkers(db).map(each => each.pid).sort()).toEqual([run.pid, supervisor.pid].sort())
+    expect(recordedWorkers(LEASE_HOLDER_BUS, db).map(each => each.pid).sort()).toEqual([run.pid, supervisor.pid].sort())
 
     const busDir = path.join(root, 'bus')
     mkdirSync(busDir)
@@ -320,8 +320,8 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
     ])
     const lstart = identityOf(table.snapshot(), child.pid!)!.lstart
     recordChildStarted(db, new Date().toISOString(), 'worker:launch:k1b', { mode: 'child', instance: 'k1b', generation: OLD_MAIN, pid: child.pid!, pgid: child.pid!, lstart, kind: 'launch', taskKey: 'launch:1', tree: null })
-    expect(identifiedProcesses(table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers] })()).toEqual([])
-    expect(recordedWorkers(db)).toEqual([])
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db, { bus: busPath, markers: [BUS_RUN_LAUNCH.markers] })()).toEqual([])
+    expect(recordedWorkers(LEASE_HOLDER_BUS, db)).toEqual([])
     db.close()
   })
 
@@ -332,8 +332,8 @@ describe('f2 (K1b): the stop reads the records and never starts a duplicate of a
     const own = identityOf(table.snapshot(), sleeper.pid!)!
     for (const worker of ['worker:bus-run:k1b', 'worker:run:k1b'])
       recordWorkerIdentity(db, new Date().toISOString(), { worker, pid: own.pid, started: own.lstart, instance: 'k1b', generation: OLD_MAIN, pgid: own.pgid, lstart: own.lstart })
-    expect(recordedWorkers(db)).toHaveLength(2)
-    expect(identifiedProcesses(table, db)()).toEqual([{ pid: sleeper.pid, group: sleeper.pid, args: BUS_RUN_COMMAND }])
+    expect(recordedWorkers(LEASE_HOLDER_BUS, db)).toHaveLength(2)
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)()).toEqual([{ pid: sleeper.pid, group: sleeper.pid, args: BUS_RUN_COMMAND }])
     db.close()
   })
 })
@@ -346,11 +346,11 @@ describe('f4 (K1b): identifiedProcesses and identifiedOnBus', () => {
     const table = spawnedTable([detachedRow(sleeper.pid!, startedAt, `node -e session ${WORKER_MARKER}`)])
     const lstart = identityOf(table.snapshot(), sleeper.pid!)!.lstart
     recordWorkerIdentity(db, new Date().toISOString(), { worker: 'worker:launch:shared', pid: sleeper.pid!, started: lstart, instance: 'shared', generation: OLD_MAIN, pgid: sleeper.pid!, lstart })
-    expect(identifiedProcesses(table, db)().map(each => each.pid)).toEqual([sleeper.pid])
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)().map(each => each.pid)).toEqual([sleeper.pid])
     recordChildStarted(db, new Date().toISOString(), 'worker:launch:other', { mode: 'child', instance: 'other', generation: OLD_MAIN, pid: sleeper.pid!, pgid: sleeper.pid!, lstart, kind: 'launch', taskKey: 'launch:1', tree: null })
-    expect(identifiedProcesses(table, db)()).toEqual([])
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)()).toEqual([])
     recordChildEnded(db, new Date().toISOString(), 'worker:launch:other', { instance: 'other', pid: sleeper.pid!, taskKey: 'launch:1', exit: 0, signal: null })
-    expect(identifiedProcesses(table, db)().map(each => each.pid)).toEqual([sleeper.pid])
+    expect(identifiedProcesses(LEASE_HOLDER_BUS, table, db)().map(each => each.pid)).toEqual([sleeper.pid])
     db.close()
   })
 
@@ -359,7 +359,7 @@ describe('f4 (K1b): identifiedProcesses and identifiedOnBus', () => {
     const sleeper = detachedSleep()
     const startedAt = new Date()
     const table = spawnedTable([detachedRow(sleeper.pid!, startedAt, `${BUS_RUN_COMMAND} --bus ${busPath}`)])
-    const onBus = identifiedOnBus(() => busPath, table)
+    const onBus = identifiedOnBus(LEASE_HOLDER_BUS, () => busPath, table)
     expect(onBus()).toEqual([])
     recordWorkerStarted(db, new Date().toISOString(), 'worker:run:before-lstart', { pid: sleeper.pid!, started: startedAt.toISOString() })
     expect(onBus()).toEqual([{ pid: sleeper.pid, group: sleeper.pid, args: `${BUS_RUN_COMMAND} --bus ${busPath}`, bus: busPath }])
@@ -377,7 +377,7 @@ describe('f4 (K1b): identifiedProcesses and identifiedOnBus', () => {
   it('an unreadable process table is an error, not an empty bus', () => {
     const { db } = freshBus()
     const table: ProcessTable = { snapshot: () => ({ readable: false, reason: 'ps refused' }), clientCwds: () => ({ kind: 'listed', cwds: [] }), cpuSample: () => '' }
-    expect(() => identifiedProcesses(table, db)()).toThrow(/ps refused/)
+    expect(() => identifiedProcesses(LEASE_HOLDER_BUS, table, db)()).toThrow(/ps refused/)
     db.close()
   })
 })

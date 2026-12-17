@@ -1286,7 +1286,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     const db = openBus(bus)
     try {
       for (const ts of ['2026-10-21T12:00:00.000Z', '2026-10-21T12:00:30.000Z'])
-        recordJudged(db, ts, { process: 'card:1071', lastBeat: '2026-10-21T11:30:00.000Z', silentMs: 30 * 60_000 })
+        recordJudged(WINDOW_SESSION_BUS, db, ts, { process: 'card:1071', lastBeat: '2026-10-21T11:30:00.000Z', silentMs: 30 * 60_000 })
     }
     finally {
       db.close()

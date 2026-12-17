@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ArchiveParts } from './archive.js'
-import type { BusLease } from './bus-contract.js'
+import type { BusLease, BusLeaseHolders, BusSliceReader } from './bus-contract.js'
+import type { EventType } from './events.js'
 import type { Lease } from './lease.js'
 import type { IdentityReader } from './node.js'
 import type { Candidate, CandidateRules, QueuedTask } from './queue.js'
@@ -12,11 +13,11 @@ import { busCardReads } from './bus-readings.js'
 import { CARD_VERSION, cardVersionIn } from './bus-version.js'
 import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, liftHeldAtOpen, OPEN_WAIT, openBus, openBusWait } from './db.js'
 import { messageOf } from './errors.js'
-import { byId, events, eventsWhere, latest, latestEventIdWhere, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows } from './events-query.js'
+import { BY_CARD, byId, events, eventsWhere, lastPer, latest, latestEventIdWhere, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows } from './events-query.js'
 import { decisionOfKey, REVIEW_ROUNDS } from './identifiers.js'
-import { assertHeld, completeTask, cutByRestart, failTask, queuedCards, releaseTask, RESTART_CUT, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, waitTask } from './lease.js'
+import { assertHeld, codeHandedSinceStart, completeTask, cutByRestart, expireLeases, expireLeasesHeldBy, failTask, generationStartedAt, judgeHolders, leasedBy, leasesHeldBy, leaseWhileFree, queuedCards, releaseTask, RENEW_MS, renewLease, RESTART_CUT, retireHolders, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, waitTask, workerRetiring } from './lease.js'
 import { legacyHistory } from './legacy-history.js'
-import { busWriteAt, ChildLog, DATABASE_LOCKED, isDatabaseLocked, Node, runNode, UNDERSTOOD_NOW } from './node.js'
+import { busWriteAt, ChildLog, DATABASE_LOCKED, EXECUTOR_MODES, isDatabaseLocked, matchingEvents, Node, recordWorkerIdentity, runNode, UNDERSTOOD_NOW } from './node.js'
 import { A_RERUN_DUE, machineOverloadedLine, timeoutUnderLoadOutside } from './observations.js'
 import { anOpenQuestion, answerCardBodyOf, answerOnAnOldCardBody, candidateRows, cardBodyAdmissionOf, cardBodyShaOf, cardBodyShaOfCard, dependencyUpdateDueOn, DOWNGRADE_WAIT_OPEN, everyRow, FAILURES_TO_STOP, HELD_BY_A_DEPENDENCY, keyOf, latestAnswerOf, latestReleaseOf, latestTurnOf, latestWidenStopOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, MERGE_REFUSED, NEEDS_UPDATE, openCandidates, QUESTION_OPEN, QUEUE_ACTOR, reviewsInFlightOn, supersededAnswerWithinItsLease, unmergedDependenciesOf, widenedOnTheAdmission } from './queue.js'
 import { openDatabase } from './sqlite.js'
@@ -137,3 +138,34 @@ export const ANSWER_BUS_PARTS = {
   Node,
   runNode,
 } as const
+
+function sliceReaderOf(read: BusRead): BusSliceReader {
+  return {
+    where: filter => sliceReaderOf(read.where(filter)),
+    slice: (type, fields, take) => read.slice(type as EventType, fields as readonly never[], take),
+  }
+}
+
+export const LEASE_HOLDERS: Omit<BusLeaseHolders, 'cardsWithAState'> = {
+  appendEvent,
+  openBus,
+  read: db => sliceReaderOf(new BusRead(db)),
+  matchingEvents,
+  recordWorkerIdentity,
+  executorModes: EXECUTOR_MODES,
+  lastStartOfEachCard: (db, types) => lastPer(db, BY_CARD, { types, withCard: true }).map(row => ({ card: row.card_id, ts: row.ts })),
+  leasesHeldBy,
+  expireLeasesHeldBy,
+  judgeHolders,
+  generationStartedAt,
+  codeHandedSinceStart,
+  leasedBy,
+  workerRetiring,
+  retireHolders,
+  expireLeases,
+  leaseWhileFree,
+  renewLease,
+  completeTask: (db, cards, ts, lease, outcome) => completeTask(db, cards, ts, lease, outcome),
+  isStaleLease: error => error instanceof StaleLease,
+  renewMs: RENEW_MS,
+}

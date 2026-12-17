@@ -18,7 +18,7 @@ import { SERVICE_EVENTS } from '../core/every.js'
 import { openDatabase } from '../core/sqlite.js'
 import { plannedStalls, questionReleasedOverlaps } from '../nodes/launch/launch-candidates.js'
 import { currentDecisions } from '../policy/decisions/index.js'
-import { LAUNCH_BUS } from '../supervisor/composition.js'
+import { LAUNCH_BUS, LEASE_HOLDER_BUS } from '../supervisor/composition.js'
 import * as page from './board-page.js'
 
 function openReadOnly(busPath: string): DatabaseSync {
@@ -43,6 +43,7 @@ export const BOARD_PAGE_BUS: BoardPageBus = {
   launch: LAUNCH_STALLS,
   chain: BUS_CONTRACT,
   withArchivedCards: (facts, db) => BUS_CONTRACT.withArchivedCards(facts, db),
+  rounds: LEASE_HOLDER_BUS,
   slices: (db, where, type, fields, take) => new BusRead(db).where(where).slice(type, fields as never[], take),
   decisions: (db) => {
     const reading = currentDecisions(db, (bus, read) => readCurrent(bus, [DECISIONS], read))
