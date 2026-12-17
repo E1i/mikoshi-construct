@@ -50,6 +50,158 @@ export interface BusTaskRow {
   lease_gen: number
 }
 
+export interface BusStoredTask extends BusTaskRow {
+  id: number
+  queue: string
+  card_id: number
+  pr: number | null
+  head: string | null
+  lease_until: string | null
+  failures: number
+  event_id: number
+}
+
+export const EITHER_JOURNAL = 'either'
+
+export type BusJournal = boolean | typeof EITHER_JOURNAL
+
+export interface BusEventsWhere extends Omit<BusEventsQuery, 'legacy'> {
+  head?: string
+  task?: string
+  since?: number
+  keys?: readonly string[]
+  actorPrefix?: string
+  mentions?: string
+  valid?: boolean
+  present?: readonly string[]
+  legacy?: BusJournal
+}
+
+export type BusEventsOf = (db: DatabaseSync, query?: BusEventsWhere) => BusEventRow[]
+
+export type BusQueueName = 'review' | 'update' | 'merge' | 'answer' | 'launch' | 'restart' | 'close' | 'witness' | 'quality' | 'vitest'
+
+export interface BusReviewInput {
+  prBody: string
+  cardBody: string | null
+}
+
+export interface BusTaskIdentity {
+  queue: BusQueueName
+  cardId: number
+  pr?: number
+  head?: string
+  generation?: string
+  input?: BusReviewInput
+}
+
+export interface BusQueuedTask extends BusTaskIdentity {
+  stop?: number
+  cardBody?: string
+  base?: string
+  prBody?: string
+  action?: string
+  decision?: number
+}
+
+export interface BusQueueRow {
+  task_key: string
+  queue: BusQueueName
+  card_id: number
+  pr: number | null
+  head: string | null
+}
+
+export interface BusRequeueRow extends BusQueueRow {
+  failure: number
+  cause?: string
+  fault?: boolean
+}
+
+export interface BusQueueSource {
+  queue?: BusQueueName
+  enqueue?: (db: DatabaseSync, ts: string) => BusQueuedTask[]
+  requeue?: (db: DatabaseSync, ts: string) => BusRequeueRow[]
+  settle?: (db: DatabaseSync, ts: string) => void
+}
+
+export interface BusDerived {
+  queued: string[]
+  superseded: string[]
+}
+
+export type BusMayRequeue = (db: DatabaseSync, ts: string, task: { queue: BusQueueName, pr: number | null, head: string | null }) => boolean
+
+export interface BusBoundDecision {
+  decisionId: number
+  cards: readonly number[]
+}
+
+export interface BusCandidatePr {
+  pr: number
+  card_id: number | null
+  base: string | null
+  head: string | null
+  state: string | null
+  mergeable: string | null
+  ci: string | null
+  verdict_on_head: string | null
+  draft: number | null
+  body_sha: string | null
+}
+
+export interface BusCandidate {
+  pr: number | null
+  card_id: number
+  head: string | null
+  verdict_on_head?: string | null
+  action?: string
+  stop?: number | null
+  body_sha?: string | null
+  card_body?: unknown
+  witness_base?: string | null
+  text?: unknown
+}
+
+export interface BusCandidateRules {
+  prs: (db: DatabaseSync) => readonly BusCandidatePr[]
+  mayRequeue: BusMayRequeue
+  decisionsAt: (db: DatabaseSync, ts: string) => readonly BusBoundDecision[]
+  mergeDecided: (db: DatabaseSync, ts: string, pr: number | null, head: string | null) => number | null
+  outOfRounds: (db: DatabaseSync, queue: BusQueueName, pr: number | null) => boolean
+  reviewedUnderTheCardDecision: (db: DatabaseSync, ts: string) => (row: { card_id: number, pr: number | null }) => boolean
+  mergedCards: (db: DatabaseSync) => readonly number[]
+}
+
+export type BusWaitLiftKind = 'new-head' | 'amend' | 'passed-on-head' | 'decision' | 'pr-merged' | 'dependency-merged' | 'card-merged' | 'touches-cover' | 'owner-answer'
+
+export interface BusWaitLift {
+  on: readonly BusWaitLiftKind[]
+  head?: string
+  card?: number
+  paths?: readonly string[]
+}
+
+export interface BusWaitAsk {
+  need: 'decision' | 'merge' | 'command'
+  text: string
+  lift?: BusWaitLift
+  command?: string
+  card?: number
+  pr?: number
+  request?: number
+  decision?: string
+}
+
+export type BusOpenOwnerWait = (db: DatabaseSync, ts: string, actor: string, ask: BusWaitAsk) => string
+
+export type BusInTransaction = <T>(db: DatabaseSync, work: () => T) => T
+
+export interface BusReviewTaskRow extends BusQueueRow {
+  state: string
+  event_id: number
+}
+
 export interface BusProjection {
   table: string
   folds: Record<string, BusFold>

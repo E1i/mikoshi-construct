@@ -106,7 +106,7 @@ function handover(db: DatabaseSync, live: LiveTable, exits: boolean, handed: str
   const state = { now: exits }
   const stop = async (running: RunningProcess): Promise<void> => {
     stopped.push(running.pid)
-    signalLog(db, DRAIN_WHY, () => new Date(NOW))(running.pid, 'SIGTERM')
+    signalLog(WINDOW_SESSION_BUS, db, DRAIN_WHY, () => new Date(NOW))(running.pid, 'SIGTERM')
     if (state.now)
       live.exit(running.pid)
   }

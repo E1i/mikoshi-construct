@@ -13,7 +13,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { AnswerSources } from '../../nodes/answer/duties/source.js'
-import { ANSWER_BUS, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, LAUNCH_BUS, waitLiftsTick } from '../../supervisor/composition.js'
+import { ANSWER_BUS, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DEAD_END_BUS, LAUNCH_BUS, waitLiftsTick } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -142,7 +142,7 @@ function swept(bench: MergeBench): string[] {
 }
 
 function nobodyStuck(db: DatabaseSync): DeadEndEvents {
-  return { holds: cardBusOfTheBus(db), lastStopReason: () => null, cardsOfUnclosedOwnerWaits: () => [], cardsNobodyHolds: () => [], latestTaskKey: () => null, routedByADecision: () => false, unmergedDependencies: () => [] }
+  return { bus: DEAD_END_BUS, holds: cardBusOfTheBus(db), lastStopReason: () => null, cardsOfUnclosedOwnerWaits: () => [], cardsNobodyHolds: () => [], latestTaskKey: () => null, routedByADecision: () => false, unmergedDependencies: () => [] }
 }
 
 describe('an owner wait over a card is opened from its current state and closes by itself when its condition holds', () => {

@@ -12,7 +12,7 @@ import { GREEN_CI, RED_CI } from '../../core/order/turn.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryCi, releaseRunOf } from '../../ports/ci-reading.js'
 import { NetWatch, NETWATCH_ACTOR, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
-import { composeBus, NETWATCH_BUS, orderAndShardTermTicks, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
+import { composeBus, NETWATCH_BUS, orderAndShardTermTicks, PR_HISTORY, RELEASE_WAIT_BUS, requiredCheckAt } from '../../supervisor/composition.js'
 import { redMainWaitText, RELEASE_WAIT_ACTOR, releaseRunMark, unreleasedMainShas } from '../../supervisor/release-waits.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, MAIN_1 } from '../bus/github-fake.js'
@@ -123,7 +123,7 @@ describe('the bus observes the Release run of each main sha', () => {
     const made = bench({ databaseId: RUN_ID, status: 'in_progress', conclusion: null }, [releaseJob('failure')])
     made.tick()
     expect(made.released()).toEqual([])
-    expect(unreleasedMainShas(made.db)).toEqual([MAIN_1])
+    expect(unreleasedMainShas(RELEASE_WAIT_BUS, made.db)).toEqual([MAIN_1])
 
     made.releaseRuns[MAIN_1] = { databaseId: RUN_ID, status: 'completed', conclusion: 'failure' }
     made.tick()
@@ -131,7 +131,7 @@ describe('the bus observes the Release run of each main sha', () => {
 
     expect(made.released()).toEqual([expect.objectContaining({ sha: MAIN_1, run_id: RUN_ID, conclusion: 'failure', verdict: 'red' })])
     expect(made.waits()).toHaveLength(1)
-    expect(unreleasedMainShas(made.db)).toEqual([])
+    expect(unreleasedMainShas(RELEASE_WAIT_BUS, made.db)).toEqual([])
   })
 
   it('a sha re-read on a later tick with the same run and conclusion writes no second release.run', () => {
