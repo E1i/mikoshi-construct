@@ -1,0 +1,9 @@
+{
+  "entry": "busContract",
+  "group": null,
+  "path": "scripts/core/bus-contract.ts",
+  "layer": null,
+  "lists": [
+    "busShared"
+  ]
+}

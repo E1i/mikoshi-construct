@@ -12,7 +12,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { busContract, busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardTransitions, LAUNCH_BUS, WITNESS_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from './bus-fake.js'
 
@@ -66,7 +66,7 @@ function leasedWitness(w: World): Parameters<WitnessExecutor['run']>[0] {
 async function witnessOnMain(w: World): Promise<void> {
   const lease = leasedWitness(w)
   const turns = new SetupTurns()
-  await new WitnessExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
+  await new WitnessExecutor({ bus: WITNESS_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: w.db, clock: () => new Date(TS), shell: realTimedShell, log: () => {}, trees: { baseOf: async () => w.main, withTree: (base, run) => withWorktreeAsync(w.repo, base, run, turns) } }).run(lease)
   reduce(w.db, 'pending', busProjections())
 }
 

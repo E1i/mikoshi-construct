@@ -8,8 +8,7 @@ import { observeChain } from '../../core/chain.js'
 import { openBus } from '../../core/db.js'
 import { reduce } from '../../core/reducer.js'
 import { EXIT_CRITERIA, PREFIX, shadowReading, shadowReport } from '../../core/report.js'
-import { CHAIN_LOG } from '../../nodes/restart/role.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, ROLE_BUS } from '../../supervisor/composition.js'
 import { BusTick } from '../../supervisor/run.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { detectMerge } from './merge-detection.js'
@@ -77,7 +76,7 @@ describe('shadow report', () => {
 
   it('a chain observed after the last reduce causes no replay divergence', () => {
     const { db, clock } = reducedBus()
-    observeChain(db, clock.now().toISOString(), 'worker:chain:1', { dir: '/w/lane-1', parking: '/p/lane-1', cardId: 930, sha: sha('a'), pid: 42, leader: null, boundary: true, state: 'running' }, CHAIN_LOG)
+    observeChain(db, clock.now().toISOString(), 'worker:chain:1', { dir: '/w/lane-1', parking: '/p/lane-1', cardId: 930, sha: sha('a'), pid: 42, leader: null, boundary: true, state: 'running' }, ROLE_BUS)
 
     expect(replayProblems(db)).toEqual([])
     db.close()

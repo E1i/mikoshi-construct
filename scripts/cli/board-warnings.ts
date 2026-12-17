@@ -99,8 +99,8 @@ export function outsideTouchesStopsReadBy(db: DatabaseSync, stops: readonly Stop
   return outsideTouchesStopsOn(holdsReadBy(db), stops)
 }
 
-export function stalePassCountOf(db: DatabaseSync): number {
-  return readOr(() => openPassHeads(db).filter(row => underOlderRules(recordedVerdictOn(db, row.pr, row.head))).length, 0)
+export function stalePassCountOf(bus: Pick<BoardBus, 'events'>, db: DatabaseSync): number {
+  return readOr(() => openPassHeads(db).filter(row => underOlderRules(recordedVerdictOn(bus, db, row.pr, row.head))).length, 0)
 }
 
 export function boardWarnings(readings: WarningReadings): BoardWarning[] {

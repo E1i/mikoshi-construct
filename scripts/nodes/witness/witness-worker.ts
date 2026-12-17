@@ -1,26 +1,25 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { DetectionMode, NodeDeclaration, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { StoredEvent } from '../../core/stored.js'
-import type { TimedShell, WitnessOutcome, WitnessTrees } from './witness-executor.js'
+import type { StoredEvent } from '../../core/stored-event.js'
+import type { DetectionMode, NodeDeclaration, Scope } from '../../supervisor/composition.js'
+import type { QueuedWitness } from './witness-candidates.js'
+import type { Lease, TimedShell, WitnessOutcome, WitnessTrees } from './witness-executor.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../../core/db.js'
 import { CARD_ADMITTED, PR_OBSERVED, PR_OPENED, REDUCED } from '../../core/events.js'
-import { Node, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
 import { loadedCodeSha } from '../../ports/git.js'
-import { nodeLiveness, nodeSupply, witnessChildIdentity, witnessParts } from '../../supervisor/composition.js'
+import { nodeLiveness, nodeSupply, WITNESS_BUS, witnessChildIdentity, witnessParts } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { witnessCandidates } from './witness-candidates.js'
 import { gitWitnessTrees, realTimedShell, WitnessExecutor } from './witness-executor.js'
 
+const { Node, runNode, defaultPath: defaultBusPath } = WITNESS_BUS
+
 export const WITNESS_ON = [REDUCED, PR_OBSERVED, PR_OPENED, CARD_ADMITTED] as const
 
-export const WITNESS_NODE: NodeDeclaration = { kind: 'witness', on: WITNESS_ON, understands: UNDERSTOOD_NOW }
+export const WITNESS_NODE: NodeDeclaration = { kind: 'witness', on: WITNESS_ON, understands: WITNESS_BUS.understands }
 
 export const CI_ENVIRONMENT = { CI: 'true' } as const
 
@@ -47,7 +46,7 @@ function scopeOf(event: StoredEvent): Scope | undefined {
   return { pr: event.pr ?? undefined, cardId: event.card_id ?? undefined }
 }
 
-function inScope(task: QueuedTask, scope: Scope): boolean {
+function inScope(task: QueuedWitness, scope: Scope): boolean {
   return (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId)
 }
 
@@ -56,15 +55,15 @@ export class WitnessNode extends Node<WitnessOutcome> {
 
   constructor(parts: WitnessNodeParts) {
     super('witness', { db: parts.db, clock: parts.clock, session: parts.session, mode: parts.mode, env: parts.env, silentMs: parts.silentMs, supply: nodeSupply() })
-    this.executor = new WitnessExecutor({ db: parts.db, cards: this.suppliedCards, clock: parts.clock, silentMs: parts.silentMs, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: witnessChildIdentity() })
+    this.executor = new WitnessExecutor({ bus: WITNESS_BUS, db: parts.db, cards: this.suppliedCards, clock: parts.clock, silentMs: parts.silentMs, trees: parts.trees, shell: parts.shell, log: line => this.log(line), identity: witnessChildIdentity() })
     this.declare(WITNESS_NODE, scopeOf)
   }
 
-  protected candidates(scope: Scope = {}): QueuedTask[] {
+  protected candidates(scope: Scope = {}): QueuedWitness[] {
     return witnessCandidates(this.db, this.ts(), witnessParts()).filter(task => inScope(task, scope))
   }
 
-  protected override derivedCandidates(ts: string): QueuedTask[] {
+  protected override derivedCandidates(ts: string): QueuedWitness[] {
     return witnessCandidates(this.db, ts, witnessParts())
   }
 

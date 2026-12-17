@@ -1,38 +1,36 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
-import type { Lease } from '../../core/lease.js'
-import type { DetectionMode, NodeDeclaration, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { StoredEvent } from '../../core/stored.js'
+import type { StoredEvent } from '../../core/stored-event.js'
 import type { StatusPublisher } from '../../ports/github-status.js'
 import type { GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeMain } from '../../ports/main-merge.js'
+import type { DetectionMode, NodeDeclaration, Scope } from '../../supervisor/composition.js'
+import type { Lease, QueuedUpdate } from './update-candidates.js'
 import type { DerivedHolds, ThresholdSet, UpdateOutcome } from './update-executor.js'
 import { randomUUID } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED } from '../../core/events.js'
-import { Node, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
 import { firstLiveVerdict, NoLiveVerdict } from '../../core/pr-live-verdict.js'
 import { pushPolicyOf } from '../../core/push-policy.js'
 import { loadedCodeSha, readThroughPort } from '../../ports/git.js'
 import { ghStatusPublisher } from '../../ports/github-status.js'
 import { ghApi, ghApiPost, ghApiPut } from '../../ports/github.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
-import { cardTree } from '../../ports/worktree-home.js'
 import { gitIn } from '../../ports/worktree.js'
-import { derivedHolds, nodeLiveness, nodeSupply, ratchetThresholdSets, updateParts } from '../../supervisor/composition.js'
+import { derivedHolds, nodeLiveness, nodeSupply, ratchetThresholdSets, UPDATE_BUS, updateParts } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { updateCandidates } from './update-candidates.js'
 import { UpdateExecutor } from './update-executor.js'
 
+const { Node, runNode, cardTree, defaultBusPath } = UPDATE_BUS
+
 export const SETTLE_MS = 2000
 export const UPDATE_ON = [REDUCED, PR_OBSERVED, PR_OPENED, PR_GROUPS, CARD_ADMITTED, POLICY_DENIED, CARD_STOPPED] as const
 
-export const UPDATE_NODE: NodeDeclaration = { kind: 'update', on: UPDATE_ON, understands: UNDERSTOOD_NOW }
+export const UPDATE_NODE: NodeDeclaration = { kind: 'update', on: UPDATE_ON, understands: UPDATE_BUS.understands }
 
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED, PR_GROUPS, CARD_ADMITTED])
 const SCOPED_BY_PR_ON: ReadonlySet<string> = new Set([PR_OBSERVED])
@@ -65,7 +63,7 @@ function scopeOf(event: StoredEvent): Scope | undefined {
   return { cardId: event.card_id ?? undefined }
 }
 
-function inScope(task: QueuedTask, scope: Scope): boolean {
+function inScope(task: QueuedUpdate, scope: Scope): boolean {
   return (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId)
 }
 
@@ -84,11 +82,11 @@ export class UpdateNode extends Node<UpdateStep> {
     this.log('the update node updates the turn of each group when it needs an update')
   }
 
-  protected candidates(scope: Scope = {}): QueuedTask[] {
+  protected candidates(scope: Scope = {}): QueuedUpdate[] {
     return updateCandidates(this.db, this.ts(), updateParts()).filter(task => inScope(task, scope))
   }
 
-  protected override derivedCandidates(ts: string): QueuedTask[] {
+  protected override derivedCandidates(ts: string): QueuedUpdate[] {
     return updateCandidates(this.db, ts, updateParts())
   }
 

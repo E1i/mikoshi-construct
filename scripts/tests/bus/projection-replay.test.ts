@@ -11,8 +11,8 @@ import { reduce, reducedThrough } from '../../core/reducer.js'
 import { FOLDED_ON_APPEND, replayDifferences } from '../../core/report.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
-import { CHAIN_LOG, observeRoleStop, returnEndedRole, returnSilentRole, ROLE_FOLDS, roleToOwner } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { observeRoleStop, returnEndedRole, returnSilentRole, rolesProjection, roleToOwner } from '../../nodes/restart/role.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
@@ -26,19 +26,19 @@ const at = (ms: number): string => new Date(START + ms).toISOString()
 const ACTOR = 'worker:restart:w'
 
 function stop(db: DatabaseSync, ms: number, role: 'miko' | 'operator', handoff: string): void {
-  observeRoleStop(db, at(ms), `worker:${role}:7`, { role, handoff, status: 'CONTINUE', reason: 'context', raised: false })
+  observeRoleStop(ROLE_BUS, db, at(ms), `worker:${role}:7`, { role, handoff, status: 'CONTINUE', reason: 'context', raised: false })
 }
 
 function liveRoles(): DatabaseSync {
   const db = openBus(':memory:')
   stop(db, 0, 'miko', '/handoff/miko.md')
   reduce(db, 'pending', busProjections())
-  roleToOwner(db, at(10), ACTOR, THRESHOLDS)
+  roleToOwner(ROLE_BUS, db, at(10), ACTOR, THRESHOLDS)
   requestFromWindow(db, at(20), 'owner-session', { kind: 'status' })
   recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(30), 'owner-session')
-  returnSilentRole(db, at(40 + LEASE_MS), ACTOR)
+  returnSilentRole(ROLE_BUS, db, at(40 + LEASE_MS), ACTOR)
   stop(db, 50 + LEASE_MS, 'operator', '/handoff/operator.md')
-  roleToOwner(db, at(60 + LEASE_MS), ACTOR, THRESHOLDS)
+  roleToOwner(ROLE_BUS, db, at(60 + LEASE_MS), ACTOR, THRESHOLDS)
   return db
 }
 
@@ -74,17 +74,17 @@ function cardEvent(ms: number, type: string, cardId: number, pr: number, payload
 
 function liveChainsAndCards(): DatabaseSync {
   const db = openBus(':memory:')
-  observeChain(db, at(0), CHAIN_ACTOR, { dir: '/chains/a', parking: 'lane-1', cardId: 1, sha: SHA_A, pid: 101, leader: null, boundary: false, state: 'running' }, CHAIN_LOG)
+  observeChain(db, at(0), CHAIN_ACTOR, { dir: '/chains/a', parking: 'lane-1', cardId: 1, sha: SHA_A, pid: 101, leader: null, boundary: false, state: 'running' }, ROLE_BUS)
   appendEvent(db, cardEvent(1, PR_OPENED, 1, 11))
   appendEvent(db, cardEvent(2, PR_OPENED, 2, 12))
   reduce(db, 'pending', busProjections())
-  observeChain(db, at(3), CHAIN_ACTOR, { dir: '/chains/a', parking: 'lane-1', cardId: 1, sha: SHA_A, pid: 101, leader: 101, boundary: true, state: 'waiting', waitingOn: [2] }, CHAIN_LOG)
+  observeChain(db, at(3), CHAIN_ACTOR, { dir: '/chains/a', parking: 'lane-1', cardId: 1, sha: SHA_A, pid: 101, leader: 101, boundary: true, state: 'waiting', waitingOn: [2] }, ROLE_BUS)
   queueTask(db, at(4), { queue: 'launch', cardId: 2, generation: 'admission-2' })
   for (let failure = 1; failure <= FAILURES_TO_STOP; failure += 1)
     failTask(db, cardTransitions(), at(10 + failure), leaseNext(db, pullRequests(db), at(10 + failure), 'launch', ACTOR)!, { reason: 'session_failed', withdraw: false }, SILENT_MS)
   queueTask(db, at(20), { queue: 'launch', cardId: 1, generation: 'admission-1' })
   completeTask(db, cardTransitions(), at(21), leaseNext(db, pullRequests(db), at(21), 'launch', ACTOR)!, [cardEvent(21, REVIEW_RECORDED, 1, 11, { verdict: 'pass' }), cardEvent(22, MERGE_DONE, 1, 11, { commit: SHA_B, rule: 'auto' })])
-  observeChain(db, at(30), CHAIN_ACTOR, { dir: '/chains/b', parking: 'lane-2', cardId: 2, sha: SHA_B, pid: 202, leader: 202, boundary: false, state: 'stopped' }, CHAIN_LOG)
+  observeChain(db, at(30), CHAIN_ACTOR, { dir: '/chains/b', parking: 'lane-2', cardId: 2, sha: SHA_B, pid: 202, leader: 202, boundary: false, state: 'stopped' }, ROLE_BUS)
   return db
 }
 
@@ -119,12 +119,12 @@ describe('roles are a projection the reducer alone writes', () => {
   })
 
   it('the roles replay needs no fold-on-append compensation', () => {
-    expect(Object.keys(ROLE_FOLDS).filter(type => FOLDED_ON_APPEND.has(type))).toEqual([])
+    expect(Object.keys(rolesProjection(LEASE_MS).folds).filter(type => FOLDED_ON_APPEND.has(type))).toEqual([])
     const db = liveRoles()
     expect(reducedThrough(db)).toBeLessThan(watermarkOf(db, 'roles'))
     expect(replayDifferences(db, busProjections()).differences).toEqual([])
     stop(db, 70 + LEASE_MS, 'miko', '/handoff/miko.md')
-    returnEndedRole(db, at(80 + LEASE_MS), ACTOR, 'miko', 'close')
+    returnEndedRole(ROLE_BUS, db, at(80 + LEASE_MS), ACTOR, 'miko', 'close')
     stop(db, 90 + LEASE_MS, 'operator', '/handoff/operator.md')
     expect(replayDifferences(db, busProjections()).differences).toEqual([])
     reduce(db, 'pending', busProjections())

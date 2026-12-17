@@ -1,5 +1,6 @@
 import type { ChainObservation } from '../../core/chain.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
+import type { RestartBus } from '../../nodes/restart/restart-executor.js'
 import type { RoleStop } from '../../nodes/restart/role.js'
 import type { Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -13,8 +14,8 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
 import { launchSwitchedOn, restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-worker.js'
-import { CHAIN_LOG, observeRoleStop } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { observeRoleStop } from '../../nodes/restart/role.js'
+import { busProjections, cardTransitions, RESTART_BUS, ROLE_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchWorker } from '../../supervisor/workers.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
@@ -36,7 +37,7 @@ const OPERATOR_HANDOFF = '/handoff/operator.md'
 const MIKO_HANDOFF = `/handoff/${MIKO_HANDOFF_NAME}`
 const restart = (head = MAIN_2, cardId = CARD): string => taskKey({ queue: 'restart', cardId, head })
 
-function restartBench() {
+function restartBench(bus: RestartBus = RESTART_BUS) {
   const bench = mergeBench()
   const signalled: number[] = []
   const dead = new Set<number>()
@@ -47,7 +48,7 @@ function restartBench() {
     signalGroup: leader => signalled.push(leader),
   }
   const launchSwitchedOn = (): boolean => launchOn()
-  const executor = new RestartExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now })
+  const executor = new RestartExecutor({ bus, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, processes, launchSwitchedOn, clock: bench.clock.now })
   return {
     ...bench,
     signalled,
@@ -63,10 +64,10 @@ function restartBench() {
       launchOn = on
     },
     observe: (chain: Partial<ChainObservation> = {}): void => {
-      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, CHAIN_LOG)
+      observeChain(bench.db, bench.clock.now().toISOString(), 'worker:chain:shift-1', { dir: DIR, parking: '/parking/lane-1', cardId: CARD, sha: MAIN_1, pid: 4242, leader: null, boundary: true, state: 'running', ...chain }, ROLE_BUS)
     },
     stopRole: (stop: Omit<RoleStop, 'raised'>, raised = false): void => {
-      observeRoleStop(bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
+      observeRoleStop(ROLE_BUS, bench.db, bench.clock.now().toISOString(), `worker:${stop.role}:7`, { ...stop, raised })
     },
     advanceMain: (files: string[]): void => {
       bench.gitHub.mainFiles = { [MAIN_2]: files }
@@ -148,6 +149,32 @@ describe('the restart queue', () => {
     expect(bench.restart(old)).toEqual({ kind: 'fenced', taskKey: restart() })
     expect(eventCount(bench.db)).toBe(before)
     expect(bench.signalled).toEqual([])
+    bench.close()
+  })
+
+  it('a lease lost while the chain is being stopped is fenced: nothing is signalled and the stop is never reported as failed', () => {
+    const failTask = vi.fn(RESTART_BUS.failTask)
+    const bench = restartBench({ ...RESTART_BUS, failTask })
+    bench.observe({ leader: LEADER })
+    bench.advanceMain(['scripts/ladder/ladder.ts'])
+    bench.tick()
+    const old = bench.leaseRestart('worker:restart:old')!
+    const commandLine = bench.processes.commandLine
+    let current: Lease | null = null
+    bench.processes.commandLine = (pid) => {
+      if (current === null) {
+        bench.clock.advance(LEASE_MS + 1)
+        expireLeases(bench.db, cardTransitions(), bench.clock.now().toISOString(), SILENT_MS)
+        current = bench.leaseRestart('worker:restart:new')
+      }
+      return commandLine(pid)
+    }
+
+    expect(bench.restart(old)).toEqual({ kind: 'fenced', taskKey: restart() })
+    expect(current).toMatchObject({ taskKey: restart(), leaseGen: 2 })
+    expect(failTask).not.toHaveBeenCalled()
+    expect(bench.signalled).toEqual([])
+    expect(eventsOf(bench.db, 'policy.denied')).toEqual([])
     bench.close()
   })
 
