@@ -132,7 +132,7 @@ describe('a live holder of the generation the supervisor hands is no handover', 
   it('a holder of an older generation keeps the refusal and the alarm once a restart onto other code is recorded after it started', () => {
     const db = bus()
     holderRunning(db, OLDER)
-    recordRestarted(db, HOLDER_STARTED, HANDED)
+    recordRestarted(SUPERVISOR_BUS, db, HOLDER_STARTED, HANDED)
     expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
     const supervised = superviseTheUpdateQueue(db)
     expect(supervised.starts).toBeGreaterThan(1)

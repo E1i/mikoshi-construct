@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Rejection } from '../../core/stored-event.js'
 import { OsProcessTable, rowsOf } from '../../ports/process-table.js'
 import { PREFIX as BG_PREFIX, runBusBg, runningBus, runningInstance, startDetached } from '../../supervisor/bg.js'
-import { busProjections, REVIEW_INSTANCE_FILE, REVIEW_LOG, REVIEW_PREFIX, REVIEW_START_LOCK, REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
+import { busProjections, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_LOG, REVIEW_PREFIX, REVIEW_START_LOCK, REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { processBeatsOn } from '../../supervisor/recorded-worker.js'
@@ -190,11 +190,11 @@ describe('pnpm bus:review:bg', () => {
     recordProcessHeartbeat(db, new Date(nowMs - SILENT_MS - 1).toISOString(), 'bus:review')
     db.close()
 
-    expect(processBeatsOn(bus, 'bus:review', nowMs)).toBe(false)
-    expect(processBeatsOn(bus, 'bus:review', nowMs - 2)).toBe(true)
-    expect(processBeatsOn(bus, 'bus:run', nowMs - 2)).toBe(false)
-    expect(processBeatsOn(undefined, 'bus:review', nowMs)).toBe(false)
-    expect(processBeatsOn(path.join(path.dirname(bus), 'absent.db'), 'bus:review', nowMs)).toBe(false)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, bus, 'bus:review', nowMs)).toBe(false)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, bus, 'bus:review', nowMs - 2)).toBe(true)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, bus, 'bus:run', nowMs - 2)).toBe(false)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, undefined, 'bus:review', nowMs)).toBe(false)
+    expect(processBeatsOn(LEASE_HOLDER_BUS, path.join(path.dirname(bus), 'absent.db'), 'bus:review', nowMs)).toBe(false)
   })
 
   it('a second review worker is not started while one runs', async () => {

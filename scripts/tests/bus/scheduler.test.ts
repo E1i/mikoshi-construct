@@ -14,7 +14,7 @@ import { TICK_MS } from '../../core/cadence.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { startReviewWorkers } from '../../nodes/review/review-worker.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick, tickOrLocked } from '../../supervisor/run.js'
 import { SLOT_POLL_MS, SLOTS, SlotScheduler, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
@@ -42,7 +42,7 @@ function scratch(): string {
 }
 
 function scheduler(db: DatabaseSync, clock: Clock, session: string, slots: number, extra: Partial<HeavyRunParts> = {}): SlotScheduler {
-  return new SlotScheduler({ db, cards: cardTransitions(), clock: clock.now, session, slots, pause: async () => {}, announce: () => {}, ...extra })
+  return new SlotScheduler({ bus: LEASE_HOLDER_BUS, db, cards: cardTransitions(), clock: clock.now, session, slots, pause: async () => {}, announce: () => {}, ...extra })
 }
 
 function types(db: DatabaseSync): string[] {

@@ -62,7 +62,7 @@ import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordDecision, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, nodeSupply, recordDecision, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
 import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -203,7 +203,7 @@ async function restartKeepsSession(node: LawNode): Promise<void> {
       stopped.push(instance.pid)
       alive = alive.filter(each => each.pid !== instance.pid)
     },
-    freeLeases: list => freeLeasesOf(db, cardTransitions(), ts(), list),
+    freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
     drain: busDrain(db, ts),
     processes: withoutRetiring(() => alive, db),
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],

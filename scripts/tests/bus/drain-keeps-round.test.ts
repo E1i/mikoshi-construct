@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CARD_ANSWERED, TASK_EXPIRED, WORKER_RETIRING } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, LAUNCH_BUS, nodeSupply, reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, nodeSupply, reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { busDrain, BusSupervisor, DRAIN_LIMIT_MS, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
@@ -118,7 +118,7 @@ function bench(holderStart: { pid: number, started: string } | null = { pid: OLD
       stopped.push(instance.pid)
       alive = alive.filter(each => each.pid !== instance.pid)
     },
-    freeLeases: list => freeLeasesOf(db, cardTransitions(), ts(), list),
+    freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
     drain: busDrain(db, ts),
     processes,
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],
@@ -239,7 +239,7 @@ describe('a restart of the bus code keeps the rounds in flight', () => {
     await supervisorOn().step()
 
     expect(retiringPids(db)).toEqual(new Set([OLD_PID, OLD_WRAPPER_PID]))
-    expect(freeLeasesOf(db, cardTransitions(), ts(), [answer])).toEqual([])
+    expect(freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), [answer])).toEqual([])
     expect(db.prepare('SELECT state FROM tasks WHERE task_key = ?').get(held.taskKey)).toEqual({ state: 'leased' })
     expect(stopped).toEqual([])
     expect(alive().map(each => each.pid)).toEqual(expect.arrayContaining([OLD_WRAPPER_PID, OLD_PID, 701]))

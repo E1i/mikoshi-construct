@@ -17,7 +17,8 @@ import { gitCode, startBus, superviseUntilReplaced, SUPERVISOR_LAUNCH } from '..
 import { busOnFakeStore } from '../bus-fake.js'
 import { eventsOf } from '../merge-bench.js'
 
-const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { openBus, recordWorkerIdentity } = busOnFakeStore(DatabaseSync, Rejection)
+const SPAWN_RECORDS = { openBus, recordWorkerIdentity }
 
 const GENERATION = 'b'.repeat(40)
 const PACKAGE_VERSION = '0.47.0-test.1'
@@ -52,7 +53,7 @@ function unhandedBus(): { busDir: string, db: DatabaseSync } {
 }
 
 function recordedStart(launch: DetachedLaunch, _busDir: string, env: NodeJS.ProcessEnv): BgResult {
-  const recorded = recordSpawned(env, launch.script, handedIdentity(env), STARTED_PID, startedTable)
+  const recorded = recordSpawned(SPAWN_RECORDS, env, launch.script, handedIdentity(env), STARTED_PID, startedTable)
   return recorded ? { stdout: [String(STARTED_PID)], stderr: [], exitCode: 0 } : { stdout: [], stderr: [`${launch.script} not recorded`], exitCode: 1 }
 }
 

@@ -25,7 +25,7 @@ import { realRequestTools } from '../window/window-request-tools.js'
 import { WindowRequests } from '../window/window-requests.js'
 import { alive, BUS_RUN_MARKERS, instancesOf, psList, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
-import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, NETWATCH_BUS, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, STATUS_BUS, windowRequestBus } from './composition.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, STATUS_BUS, windowRequestBus } from './composition.js'
 import { DeadEnds } from './dead-ends.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { processBeatsOn, sessionLifeIn } from './recorded-worker.js'
@@ -61,7 +61,7 @@ function holderReading(lock: string, holder: number, processes: ProcessList, bus
   }
   catch (error) {
     const why = error instanceof Error ? error.message : String(error)
-    return processBeatsOn(busPath, RUN_SCRIPT, nowMs) ? { kind: 'beats', why } : { kind: 'unproven', question: unprovenHolderQuestion(lock, holder, busPath, why) }
+    return processBeatsOn(LEASE_HOLDER_BUS, busPath, RUN_SCRIPT, nowMs) ? { kind: 'beats', why } : { kind: 'unproven', question: unprovenHolderQuestion(lock, holder, busPath, why) }
   }
   return instancesOf(listed, BUS_RUN_MARKERS, busPath).some(candidate => candidate.pid === holder) ? { kind: 'serves' } : { kind: 'gone' }
 }

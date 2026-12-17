@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_ALARM, MAIN_ADVANCED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { LEASE_HOLDER_BUS, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { workerKindsOf } from '../../supervisor/executor-lease.js'
 import { GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
 import { livesIn, recordWorkerDown, WorkerKeeper } from '../../supervisor/supervisor.js'
@@ -113,7 +113,7 @@ class Bus {
       this.rows.delete(running.pid)
     }
     const lives = (): ReturnType<ReturnType<typeof livesIn>> => livesIn(new InMemoryProcessTable({ rows: [...this.rows.values()] }))()
-    await new GenerationHandover(this.db, lives, () => atMs, stop, () => REACHED).step()
+    await new GenerationHandover(LEASE_HOLDER_BUS, this.db, lives, () => atMs, stop, () => REACHED).step()
     return stopped
   }
 }
@@ -140,7 +140,7 @@ describe('a generation main reached with no change to bus code is no handover', 
 })
 
 describe('a main advance that changes bus code still hands over', () => {
-  const restartedOntoTheReachedCode = (bus: Bus): void => recordRestarted(bus.db, iso(ADVANCED_AT), REACHED)
+  const restartedOntoTheReachedCode = (bus: Bus): void => recordRestarted(LEASE_HOLDER_BUS, bus.db, iso(ADVANCED_AT), REACHED)
   const drainedTheMergeNode = (bus: Bus): void => openDrain(bus.db, iso(ADVANCED_AT), REACHED, iso(ADVANCED_AT + HANDOVER_DEADLINE_MS), 'merge', HOLDER_GENERATION)
 
   for (const [name, changed] of [['a restart onto the reached code', restartedOntoTheReachedCode], ['a drain of the merge node', drainedTheMergeNode]] as const) {
@@ -163,14 +163,14 @@ describe('a main advance that changes bus code still hands over', () => {
 
   it('a restart recorded before the holder started is no change to the holder\'s code', () => {
     const bus = new Bus()
-    recordRestarted(bus.db, iso(ADVANCED_AT), REACHED)
+    recordRestarted(LEASE_HOLDER_BUS, bus.db, iso(ADVANCED_AT), REACHED)
     bus.started('worker:merge:later', HOLDER_PID + 1, HOLDER_GENERATION, iso(ADVANCED_AT + 2 * MINUTE))
     expect(codeHandedSinceStart(bus.db, 'merge', { worker: 'worker:merge:later', generation: HOLDER_GENERATION })).toBe(false)
   })
 
   it('a restart onto the holder\'s own generation after it started is no change to the holder\'s code: it keeps the queue', () => {
     const bus = new Bus()
-    recordRestarted(bus.db, iso(ADVANCED_AT), HOLDER_GENERATION)
+    recordRestarted(LEASE_HOLDER_BUS, bus.db, iso(ADVANCED_AT), HOLDER_GENERATION)
     expect(codeHandedSinceStart(bus.db, 'merge', { worker: HOLDER, generation: HOLDER_GENERATION })).toBe(false)
     expect(queueHeldByGeneration(bus.db, 'merge', REACHED, bus.identityOf)).toBe(true)
   })

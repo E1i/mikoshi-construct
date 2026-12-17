@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusContract, BusEventRow, BusEventsOf, BusEventsWhere, BusInTransaction, BusOpenOwnerWait, BusStoredTask, BusWaitAsk, BusWaitLift, BusWaitLiftKind } from '../core/bus-contract.js'
 import type { HoldBus } from '../core/card-hold.js'
 import type { CardReads } from '../core/card-reads.js'
-import type { Shape } from './expected-time.js'
+import type { EventReads, Shape } from './expected-time.js'
 import type { CardDecision, DeadEndMove, RouteNode } from './route-table.js'
 import { isBackfill } from '../core/backfill-source.js'
 import { CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, MERGED_CARD, QUEUED_CARD, STOPPED_CARD } from '../core/card-automaton.js'
@@ -60,6 +60,7 @@ export interface DeadEndBus {
   cards: (db: DatabaseSync) => Pick<CardReads, 'closedWaitIds' | 'openOwnerWaits'>
   ownerWaitsReduced: <T>(db: DatabaseSync, read: () => T) => { rows: T, behind: unknown }
   leased: string
+  read: EventReads['read']
 }
 
 export interface DeadEndEvents {
@@ -133,7 +134,7 @@ export class DeadEnds {
   private readonly measures: RoundMeasures
 
   constructor(private readonly db: DatabaseSync, private readonly clock: () => Date, private readonly parts: DeadEndParts) {
-    this.measures = new RoundMeasures(db)
+    this.measures = new RoundMeasures(parts.events.bus, db)
   }
 
   private get bus(): DeadEndBus {

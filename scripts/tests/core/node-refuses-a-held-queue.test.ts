@@ -112,7 +112,7 @@ describe('a node refuses to start while another live process holds its queue', (
   it('a second start of the merge node is refused, recorded as a board alarm, and takes nothing', async () => {
     const db = bus()
     holderRunning(db)
-    recordRestarted(db, REUSED_START, NEW_GENERATION)
+    recordRestarted(WINDOW_SESSION_BUS, db, REUSED_START, NEW_GENERATION)
     const starter = new MergeNode(db, 'second', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION)
 
     const refused = await start(starter).catch((error: unknown) => error)

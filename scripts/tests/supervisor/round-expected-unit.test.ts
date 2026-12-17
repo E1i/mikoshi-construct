@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
 import { OVER_TIME, RoundOverTime, roundSamples } from '../../supervisor/expected-time.js'
 import { STALLED_ACTOR } from '../../supervisor/stalled-sessions.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -79,9 +80,9 @@ describe('the expected launch round carries its unit: minutes from launched sess
   it('an S card with a 431 s gate expects its round plus 431 s, in minutes not days', () => {
     const { bench, round, at } = room()
 
-    const [reading] = new RoundOverTime(bench.db, at(1), () => ACTION).readings([round])
+    const [reading] = new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(1), () => ACTION).readings([round])
 
-    expect(roundSamples(bench.db).filter(sample => sample.kind === 'launch').map(sample => sample.minutes)).toEqual([...LAUNCHED_MINUTES])
+    expect(roundSamples(LEASE_HOLDER_BUS, bench.db).filter(sample => sample.kind === 'launch').map(sample => sample.minutes)).toEqual([...LAUNCHED_MINUTES])
     expect(reading?.expected).toBe(EXPECTED_MINUTES)
     expect(reading?.gate).toEqual({ runs: 1, seconds: GATE_SECONDS, minutes: GATE_MINUTES })
     const limitMs = (reading!.expected! + reading!.gate.minutes) * MINUTE_MS
@@ -95,8 +96,8 @@ describe('the expected launch round carries its unit: minutes from launched sess
     const { bench, round, at } = room()
     const limitMinutes = EXPECTED_MINUTES + GATE_MINUTES
 
-    expect(new RoundOverTime(bench.db, at(limitMinutes), () => ACTION).check([round])).toEqual([])
-    expect(new RoundOverTime(bench.db, at(limitMinutes + 1), () => ACTION).check([round])).toEqual([expect.stringContaining(`${OVER_TIME}`)])
+    expect(new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(limitMinutes), () => ACTION).check([round])).toEqual([])
+    expect(new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(limitMinutes + 1), () => ACTION).check([round])).toEqual([expect.stringContaining(`${OVER_TIME}`)])
     expect(alarms(bench)).toEqual([GATED])
   })
 })

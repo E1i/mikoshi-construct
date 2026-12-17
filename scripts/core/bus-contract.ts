@@ -312,6 +312,114 @@ export interface BusTaskContract<Q extends string, T> {
   questionOpen: BusQuestionOpen
 }
 
+export const RESTART_CUT = 'restart_cut'
+export const HOLDER_DEAD = 'holder_dead'
+export const WORKER_HUNG = 'worker_hung'
+export const HOLDER_UNPROVEN = 'holder_unproven'
+export const SUPERVISOR_RENEWS = 'worker:supervisor:executor-'
+export const QUEUE_HELD = 'queue_held'
+
+export type BusHeavyRun = Extract<BusQueueName, 'quality' | 'vitest'>
+
+export type BusHolderProcess = { state: 'gone' } | { state: 'running', started: string } | { state: 'unreadable' }
+
+export type BusProcessStartOf = (pid: number) => BusHolderProcess
+
+export interface BusHolderReading {
+  freed: string[]
+  hung: string[]
+  unproven: string[]
+  renewed?: string[]
+  returned?: string[]
+}
+
+export interface BusRetirement {
+  node: string
+  pids: readonly number[]
+  sha: string
+  from: string
+}
+
+export interface BusProcessIdentity {
+  pid: number
+  pgid: number
+  lstart: string
+}
+
+export type BusIdentityReader = (pid: number) => BusProcessIdentity | null
+
+export interface BusInstanceOf {
+  instance: string
+  generation: string
+}
+
+export interface BusWorkerIdentity extends BusInstanceOf {
+  worker: string
+  pid: number
+  started: string
+  pgid: number | null
+  lstart: string
+}
+
+export type BusExecutorMode = 'child' | 'inline'
+
+export interface BusChildStart extends BusInstanceOf, BusProcessIdentity {
+  mode: BusExecutorMode
+  kind: string
+  taskKey: string
+  tree: string | null
+}
+
+export interface BusSlice {
+  id: number
+  ts: string | null
+  card: number | null
+  pr: number | null
+  head: string | null
+  fields: Readonly<Record<string, unknown>>
+}
+
+export interface BusSliceWhere {
+  card?: number | 'any'
+  from?: number
+  present?: readonly string[]
+}
+
+export interface BusSliceReader {
+  where: (filter: BusSliceWhere) => BusSliceReader
+  slice: (type: string, fields: readonly string[], take?: 'all' | 'last' | 'last-per-card') => BusSlice[]
+}
+
+export interface BusCardStart {
+  card: number | null
+  ts: string
+}
+
+export interface BusLeaseHolders {
+  appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
+  openBus: (file: string) => DatabaseSync
+  read: (db: DatabaseSync) => BusSliceReader
+  matchingEvents: (db: DatabaseSync, pattern: readonly string[], after: number, through: number) => BusStoredEvent[]
+  recordWorkerIdentity: (db: DatabaseSync, ts: string, identity: BusWorkerIdentity) => boolean
+  executorModes: readonly BusExecutorMode[]
+  cardsWithAState: (db: DatabaseSync) => ReadonlyMap<number, string>
+  lastStartOfEachCard: (db: DatabaseSync, types: readonly string[]) => BusCardStart[]
+  leasesHeldBy: (db: DatabaseSync, workerKinds: readonly string[]) => string[]
+  expireLeasesHeldBy: (db: DatabaseSync, cards: BusCardTransitions, ts: string, workerKinds: readonly string[], silentMs: number) => string[]
+  judgeHolders: (db: DatabaseSync, cards: BusCardTransitions, ts: string, startOf: BusProcessStartOf, silentMs: number) => BusHolderReading
+  generationStartedAt: (db: DatabaseSync, generation: string) => string | null
+  codeHandedSinceStart: (db: DatabaseSync, kind: string, holder: { worker: string, generation: string }) => boolean
+  leasedBy: (db: DatabaseSync, actor: string) => string[]
+  workerRetiring: (db: DatabaseSync, actor: string) => boolean
+  retireHolders: (db: DatabaseSync, ts: string, retirement: BusRetirement) => string[]
+  expireLeases: (db: DatabaseSync, cards: BusCardTransitions, ts: string, silentMs: number) => string[]
+  leaseWhileFree: (db: DatabaseSync, ts: string, task: { queue: BusHeavyRun, cardId: number, generation: string }, actor: string, slots: number) => BusLease<BusQueueName> | null
+  renewLease: (db: DatabaseSync, ts: string, lease: BusLease<BusQueueName>) => void
+  completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<BusQueueName>, outcome: BusEventDraft[]) => void
+  isStaleLease: (error: unknown) => boolean
+  renewMs: number
+}
+
 export interface BusContract {
   appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
   events: (db: DatabaseSync, query?: BusEventsQuery) => BusEventRow[]

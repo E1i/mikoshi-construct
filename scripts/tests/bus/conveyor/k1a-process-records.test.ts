@@ -26,7 +26,7 @@ import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../../../ports
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
-import { ANSWER_BUS, busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordOwnStart, RESTART_BUS, REVIEW_BUS, reviewLaunch, SUPERVISOR_BUS, workerIdentity } from '../../../supervisor/composition.js'
+import { ANSWER_BUS, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, nodeSupply, recordOwnStart, RESTART_BUS, REVIEW_BUS, reviewLaunch, SUPERVISOR_BUS, workerIdentity } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { generationEnv, ownIdentity, recordingStart, recordSpawned, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
@@ -109,7 +109,7 @@ describe('k1a: recordingStart is the start that records a spawned worker', () =>
     const { busDir, busPath, db } = bus()
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
     const launch = workerLaunches(reviewLaunch(() => [])).restart
-    const result = recordingStart({ argv: ['nohup', 'sleep', '120'], table: everyPidListed })(launch, busDir, env, noProcesses)
+    const result = recordingStart(LEASE_HOLDER_BUS, { argv: ['nohup', 'sleep', '120'], table: everyPidListed })(launch, busDir, env, noProcesses)
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const spawned = Number(result.stdout[0])
     groups.push(spawned)
@@ -123,7 +123,7 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
   it('a worker started through startDetached records its identity', async () => {
     const { busDir, busPath, db } = bus()
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath, [GENERATION_VARIABLE]: GENERATION }
-    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses, { record: recordSpawned })
+    const result = startDetached(workerLaunches(reviewLaunch(() => [])).restart, busDir, env, noProcesses, { record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) })
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const spawned = Number(result.stdout[0])
     groups.push(spawned)
@@ -142,8 +142,8 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
       throw new Error('the table broke')
     }, clientCwds: () => ({ kind: 'listed' as const, cwds: [] }), cpuSample: () => '' }
     const { busPath } = bus()
-    expect(recordSpawned({ [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, broken)).toBe(false)
-    expect(recordSpawned({}, 'bus:run', handed, process.pid)).toBe(false)
+    expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid, broken)).toBe(false)
+    expect(recordSpawned(LEASE_HOLDER_BUS, {}, 'bus:run', handed, process.pid)).toBe(false)
     expect(handed).toEqual({ [INSTANCE_VARIABLE]: 'instance-1', [GENERATION_VARIABLE]: GENERATION })
     expect(handedIdentity({})[GENERATION_VARIABLE]).toBe(UNHANDED)
   })
@@ -151,7 +151,7 @@ describe('k1a [needs ps]: a worker started through startDetached records its ide
   it('the spawned actor is one appendEvent admits', () => {
     const { busPath, db } = bus()
     const handed = handedIdentity({}, 'instance-2')
-    expect(recordSpawned({ [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid)).toBe(true)
+    expect(recordSpawned(LEASE_HOLDER_BUS, { [BUS_DB_VARIABLE]: busPath }, 'bus:run', handed, process.pid)).toBe(true)
     expect(started(db)[0]).toMatchObject({ worker: 'worker:bus-run:instance-2', pid: process.pid })
   })
 })
@@ -308,7 +308,7 @@ describe('k1a [needs ps]: every process the supervisor starts has exactly one li
     const env = { ...process.env, [BUS_DB_VARIABLE]: busPath }
     const restart = workerLaunches(reviewLaunch(() => [])).restart
     const busRunStandIn = ['nohup', 'sleep', '120']
-    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn, record: recordSpawned } : { record: recordSpawned }))
+    const result = runBusBg(busDir, [BUS_RUN_LAUNCH, restart], env, noProcesses, (launch: DetachedLaunch, dir, handedEnv, processes) => startDetached(launch, dir, generationEnv({ head: () => GENERATION }, handedEnv), processes, launch === BUS_RUN_LAUNCH ? { argv: busRunStandIn, record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) } : { record: (...spawned) => recordSpawned(LEASE_HOLDER_BUS, ...spawned) }))
     expect(result.exitCode, result.stderr.join('\n')).toBe(0)
     const leaders = result.stdout.map(Number).filter(Number.isInteger)
     groups.push(...leaders)
