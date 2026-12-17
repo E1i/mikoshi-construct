@@ -85,7 +85,7 @@ function handover(db: DatabaseSync, nowMs: number, lives: ReturnType<typeof live
   const stopped: RunningProcess[] = []
   const stop = async (running: RunningProcess): Promise<void> => {
     stopped.push(running)
-    signalLog(db, DRAIN_WHY, () => new Date(nowMs))(running.pid, 'SIGTERM')
+    signalLog(WINDOW_SESSION_BUS, db, DRAIN_WHY, () => new Date(nowMs))(running.pid, 'SIGTERM')
   }
   return { handover: new GenerationHandover(db, lives, () => nowMs, stop, () => null), stopped }
 }

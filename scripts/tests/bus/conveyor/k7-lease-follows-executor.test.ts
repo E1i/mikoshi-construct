@@ -211,7 +211,7 @@ describe('k7: the lease follows the executor over a recorded process table', () 
 
   it('a stopped executor returns its task only through signal.sent and its child.ended with that signal, never as task.expired', () => {
     const { db, at, key } = bench()
-    recordSignalSent(db, at(2_000), { child: { mode: 'child', instance: 'k7', generation: 'g', pid: EXECUTOR.pid, pgid: EXECUTOR.pid, lstart: EXECUTOR.lstart, kind: 'answer', taskKey: key, tree: null }, signal: 'SIGTERM', why: 'drain' })
+    recordSignalSent(SUPERVISOR_BUS, db, at(2_000), { child: { mode: 'child', instance: 'k7', generation: 'g', pid: EXECUTOR.pid, pgid: EXECUTOR.pid, lstart: EXECUTOR.lstart, kind: 'answer', taskKey: key, tree: null }, signal: 'SIGTERM', why: 'drain' })
     expect(judgeHolders(db, cardTransitions(), at(3_000), readings({}), SILENT_MS)).toEqual({ returned: [key], freed: [], hung: [], unproven: [] })
     const read = slicesOf(db)
     expect(read.slice(CHILD_ENDED, ['pid', 'exit', 'signal', 'task_key']).map(each => each.fields)).toEqual([{ pid: EXECUTOR.pid, exit: null, signal: 'SIGTERM', task_key: key }])

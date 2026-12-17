@@ -1,8 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from '../core/db.js'
+import type { BusCardTransitions, BusContract, BusEventDraft, BusEventRow, BusEventsOf, BusInTransaction, BusLease, BusStoredTask } from '../core/bus-contract.js'
 import type { BudgetLine } from '../core/eddies.js'
-import type { EventRow } from '../core/events-query.js'
-import type { CardTransitions, Lease } from '../core/lease.js'
 import type { GitRunner } from '../ports/git.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ActionOf, LeasedRound, UnendedStart } from './expected-time.js'
@@ -12,15 +10,11 @@ import type { LifeOf, SessionLife } from './recorded-worker.js'
 import type { SessionEndKind } from './undriven-stop.js'
 import path from 'node:path'
 import process from 'node:process'
-import { appendEvent, inTransaction } from '../core/db.js'
+import { EITHER_JOURNAL } from '../core/bus-contract.js'
 import { spendStopOf } from '../core/eddies.js'
 import { messageOf } from '../core/errors.js'
-import { EITHER_JOURNAL, events } from '../core/events-query.js'
 import { BOARD_ALARM, CARD_SESSION_ENDED, CARD_STARTED, PR_OBSERVED, PR_OPENED, SESSION_STALLED, TASK_LEASED } from '../core/events.js'
-import { releaseTask } from '../core/lease.js'
 import { machineProcesses } from '../core/machine-sessions.js'
-import { LEASED } from '../core/queue.js'
-import { all as allTasks } from '../core/tasks-query.js'
 import { processGit } from '../ports/git.js'
 import { StoredProcessTable } from '../ports/process-table.js'
 import { firstPushAfter, firstReleaseAfter, RoundOverTime, unendedStarts } from './expected-time.js'
@@ -29,6 +23,17 @@ import { minutesSince, withinReviewRound } from './review-round.js'
 import { transcriptActionIn } from './session-view.js'
 import { signal } from './signal-sent.js'
 import { undrivenStop } from './undriven-stop.js'
+
+type Lease = BusLease<SupervisedQueue>
+
+export interface StalledBus {
+  appendEvent: BusContract['appendEvent']
+  inTransaction: BusInTransaction
+  events: BusEventsOf
+  releaseTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: Lease, reason: string, context?: BusEventDraft[]) => void
+  tasksOfQueue: (db: DatabaseSync, queue: string) => BusStoredTask[]
+  leased: string
+}
 
 export const STALLED_AFTER_MS = 30 * 60_000
 export const REVIEW_STALLED_AFTER_MS = 8 * 60_000
@@ -60,17 +65,17 @@ const EXPECTED_TO_PUSH: readonly SupervisedQueue[] = ['answer', 'launch']
 
 const SUPERVISED_QUEUES: readonly string[] = Object.keys(NO_PROGRESS_LINES)
 
-function leasedSessions(db: DatabaseSync): LeasedRow[] {
-  return allTasks(db).filter(task => task.state === LEASED && SUPERVISED_QUEUES.includes(task.queue)).sort((a, b) => a.id - b.id).map(task => ({ ...task, queue: task.queue as SupervisedQueue }))
+function leasedSessions(bus: StalledBus, db: DatabaseSync): LeasedRow[] {
+  return SUPERVISED_QUEUES.flatMap(queue => bus.tasksOfQueue(db, queue)).filter(task => task.state === bus.leased).sort((a, b) => a.id - b.id).map(task => ({ ...task, queue: task.queue as SupervisedQueue }))
 }
 
-function leasedAt(db: DatabaseSync, row: LeasedRow): EventRow | null {
-  return events(db, { keys: [`${TASK_LEASED}:${row.task_key}:${row.lease_gen}`], types: [TASK_LEASED], legacy: EITHER_JOURNAL })[0] ?? null
+function leasedAt(bus: StalledBus, db: DatabaseSync, row: LeasedRow): BusEventRow | null {
+  return bus.events(db, { keys: [`${TASK_LEASED}:${row.task_key}:${row.lease_gen}`], types: [TASK_LEASED], legacy: EITHER_JOURNAL })[0] ?? null
 }
 
-function pushedAfter(db: DatabaseSync, cardId: number, leasedId: number): string | null {
+function pushedAfter(bus: StalledBus, db: DatabaseSync, cardId: number, leasedId: number): string | null {
   const firstOfEach = new Map<string, string>()
-  for (const push of events(db, { card: cardId, since: leasedId, types: [PR_OBSERVED, PR_OPENED] })) {
+  for (const push of bus.events(db, { card: cardId, since: leasedId, types: [PR_OBSERVED, PR_OPENED] })) {
     const key = push.head ?? push.type
     const first = firstOfEach.get(key)
     if (first === undefined || push.ts < first)
@@ -92,8 +97,8 @@ function transcriptBeatsOf(db: DatabaseSync, row: LeasedRow): TranscriptBeat[] {
 
 const REVIEW_STALL_MARKS = [REVIEW_STALL_MARK, REVIEW_ENDED_MARK].map(mark => `:${mark}`)
 
-function reviewStallsOnHead(db: DatabaseSync, lease: Lease): { this_run: number, earlier_runs: number } {
-  const stalls = events(db, { types: [SESSION_STALLED], card: lease.cardId, valid: true })
+function reviewStallsOnHead(bus: StalledBus, db: DatabaseSync, lease: Lease): { this_run: number, earlier_runs: number } {
+  const stalls = bus.events(db, { types: [SESSION_STALLED], card: lease.cardId, valid: true })
     .filter(stall => stall.head === lease.head && REVIEW_STALL_MARKS.some(mark => stall.dedupe_key.endsWith(mark)))
   const thisRun = stalls.filter(stall => (stall.data?.lease_gen ?? null) === lease.leaseGen).length
   return { this_run: thisRun, earlier_runs: stalls.length - thisRun }
@@ -135,7 +140,7 @@ export function treeLives(table: ProcessTable, tree: string): boolean | null {
 }
 
 export class UndrivenSessions {
-  constructor(private readonly db: DatabaseSync, private readonly trees: ProcessTable, private readonly prefix: string = '', private readonly roundMs: number = UNDRIVEN_AFTER_MS) {}
+  constructor(private readonly bus: StalledBus, private readonly db: DatabaseSync, private readonly trees: ProcessTable, private readonly prefix: string = '', private readonly roundMs: number = UNDRIVEN_AFTER_MS) {}
 
   sweep(nowMs: number): string[] {
     return unendedStarts(this.db).flatMap((start) => {
@@ -164,8 +169,8 @@ export class UndrivenSessions {
 
   private record(start: UnendedStart, end: SessionEnd, nowMs: number): boolean {
     const ts = new Date(nowMs).toISOString()
-    return inTransaction(this.db, () => {
-      const ended = appendEvent(this.db, { ts, type: CARD_SESSION_ENDED, actor: STALLED_ACTOR, cardId: start.card_id, pr: end.pr, head: end.head, dedupeKey: `${CARD_SESSION_ENDED}:${UNDRIVEN_MARK}:${start.id}`, payload: { session: start.session, stopped: false, detail: end.detail }, legacy: false })
+    return this.bus.inTransaction(this.db, () => {
+      const ended = this.bus.appendEvent(this.db, { ts, type: CARD_SESSION_ENDED, actor: STALLED_ACTOR, cardId: start.card_id, pr: end.pr, head: end.head, dedupeKey: `${CARD_SESSION_ENDED}:${UNDRIVEN_MARK}:${start.id}`, payload: { session: start.session, stopped: false, detail: end.detail }, legacy: false })
       if (ended)
         this.stopUndriven(start, end.kind, ts)
       return ended
@@ -173,9 +178,9 @@ export class UndrivenSessions {
   }
 
   private stopUndriven(start: UnendedStart, kind: SessionEndKind, ts: string): void {
-    const reader: CardEventReader = { events: query => events(this.db, query) }
+    const reader: CardEventReader = { events: query => this.bus.events(this.db, query) }
     for (const event of undrivenStop(reader, { ts, actor: STALLED_ACTOR, cardId: start.card_id, startId: start.id, kind, tree: start.worktree }))
-      appendEvent(this.db, event)
+      this.bus.appendEvent(this.db, event)
   }
 }
 
@@ -213,8 +218,12 @@ export interface OverTime {
   roundMinutes?: (round: LeasedRound) => number | null
 }
 
+export interface StalledCards extends BusCardTransitions {
+  bus: StalledBus
+}
+
 export interface StalledSessionPorts {
-  cards: CardTransitions
+  cards: StalledCards
   lifeOf: LifeOf
   overTime?: OverTime
   stop?: StopSession
@@ -305,8 +314,8 @@ export function snapshotSessionPorts(table: ProcessTable = new StoredProcessTabl
   return { stop: stopSessionIn(table), pulseOf: pulseIn(table) }
 }
 
-function treeOfCard(db: DatabaseSync, cardId: number): string | null {
-  const started = events(db, { types: [CARD_STARTED], card: cardId, valid: true, newestFirst: true }).find(start => typeof start.data?.worktree === 'string')
+function treeOfCard(bus: Pick<StalledBus, 'events'>, db: DatabaseSync, cardId: number): string | null {
+  const started = bus.events(db, { types: [CARD_STARTED], card: cardId, valid: true, newestFirst: true }).find(start => typeof start.data?.worktree === 'string')
   return (started?.data?.worktree ?? null) as string | null
 }
 
@@ -314,9 +323,9 @@ export function overspendCommitMessage(lease: Lease, session: string): string {
   return `saved at the Eddies spend limit: #${lease.cardId} ${lease.queue} session ${session}\n\nCommitted by the bus supervisor from the card's worktree before it stopped the session; the next round starts a fresh session from this tree.`
 }
 
-export function saveCardTreeIn(db: DatabaseSync, git: GitRunner = processGit): SaveTree {
+export function saveCardTreeIn(bus: Pick<StalledBus, 'events'>, db: DatabaseSync, git: GitRunner = processGit): SaveTree {
   return (lease, session) => {
-    const tree = treeOfCard(db, lease.cardId)
+    const tree = treeOfCard(bus, db, lease.cardId)
     if (tree === null)
       return 'no card tree is recorded, so nothing was saved'
     try {
@@ -334,16 +343,16 @@ export function saveCardTreeIn(db: DatabaseSync, git: GitRunner = processGit): S
   }
 }
 
-export function spendInCardTree(db: DatabaseSync): SpendOf {
+export function spendInCardTree(bus: Pick<StalledBus, 'events'>, db: DatabaseSync): SpendOf {
   return (lease, session) => {
-    const tree = treeOfCard(db, lease.cardId)
+    const tree = treeOfCard(bus, db, lease.cardId)
     return tree === null ? null : spendStopOf(tree, session)
   }
 }
 
-export function actionInCardTree(db: DatabaseSync, clock: () => Date, actionIn = transcriptActionIn(), reviewRoot: string = process.cwd()): ActionOf {
+export function actionInCardTree(bus: Pick<StalledBus, 'events'>, db: DatabaseSync, clock: () => Date, actionIn = transcriptActionIn(), reviewRoot: string = process.cwd()): ActionOf {
   return (cardId, session, queue) => {
-    const tree = queue === 'review' ? reviewRoot : treeOfCard(db, cardId)
+    const tree = queue === 'review' ? reviewRoot : treeOfCard(bus, db, cardId)
     return tree === null || session === null ? null : actionIn(tree, session, clock())
   }
 }
@@ -361,15 +370,15 @@ export class StalledSessions {
   private readonly undriven: UndrivenSessions
 
   constructor(private readonly db: DatabaseSync, private readonly clock: () => Date, private readonly ports: StalledSessionPorts) {
-    this.overTime = ports.overTime ?? new RoundOverTime(db, clock, actionInCardTree(db, clock))
+    this.overTime = ports.overTime ?? new RoundOverTime(db, clock, actionInCardTree(ports.cards.bus, db, clock))
     this.lines = ports.lines ?? NO_PROGRESS_LINES
-    this.spendOf = ports.spendOf ?? spendInCardTree(db)
+    this.spendOf = ports.spendOf ?? spendInCardTree(ports.cards.bus, db)
     const snapshot = snapshotSessionPorts()
     this.stop = ports.stop ?? snapshot.stop
-    this.save = ports.save ?? saveCardTreeIn(db)
+    this.save = ports.save ?? saveCardTreeIn(ports.cards.bus, db)
     this.prefix = ports.prefix ?? ''
     this.pulseOf = ports.pulseOf ?? snapshot.pulseOf
-    this.undriven = new UndrivenSessions(db, ports.trees, this.prefix)
+    this.undriven = new UndrivenSessions(ports.cards.bus, db, ports.trees, this.prefix)
   }
 
   step(): string[] {
@@ -408,7 +417,7 @@ export class StalledSessions {
   }
 
   private sweep(nowMs: number): string[] {
-    const rows = leasedSessions(this.db)
+    const rows = leasedSessions(this.ports.cards.bus, this.db)
     const watched = new Set(rows.map(row => `${row.task_key}:${row.lease_gen}`))
     for (const key of this.pulses.keys()) {
       if (!watched.has(key))
@@ -444,11 +453,11 @@ export class StalledSessions {
   }
 
   private silenceOf(row: LeasedRow, nowMs: number): Silence | null {
-    const leased = leasedAt(this.db, row)
+    const leased = leasedAt(this.ports.cards.bus, this.db, row)
     if (leased === null)
       return null
     const beats = beatsOfLease(this.db, { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
-    const pushed = EXPECTED_TO_PUSH.includes(row.queue) ? pushedAfter(this.db, row.card_id, leased.id) : null
+    const pushed = EXPECTED_TO_PUSH.includes(row.queue) ? pushedAfter(this.ports.cards.bus, this.db, row.card_id, leased.id) : null
     const lease: Lease = { taskKey: row.task_key, queue: row.queue, cardId: Number(row.card_id), pr: row.pr, head: row.head, leaseGen: Number(row.lease_gen), actor: leased.actor as string }
     const session = [...beats].reverse().find(beat => beat.session !== null)?.session ?? null
     const transcriptBeats = transcriptBeatsOf(this.db, row)
@@ -512,7 +521,7 @@ export class StalledSessions {
     const stale = this.staleSignals(signals, 'review', nowMs)
     if (stale.length < STALE_SIGNALS_TO_STOP)
       return this.raise(lease, nowMs, { session, life, since, reason: `the review session ${session} of card #${lease.cardId} is alive and only ${stale.join(', ') || 'no signal'} stood still for ${minutes} min; one stale signal stops nothing, the session runs on` }, since)
-    const stalls = reviewStallsOnHead(this.db, lease)
+    const stalls = reviewStallsOnHead(this.ports.cards.bus, this.db, lease)
     if (stalls.this_run > 0)
       return []
     const stood = `${stale.join(', ')} stood still for ${minutes} min`
@@ -525,15 +534,15 @@ export class StalledSessions {
   private alarm(lease: Lease, nowMs: number, payload: StalledPayload, mark: string): string[] {
     const raised = this.raise(lease, nowMs, payload, mark)
     if (raised.length > 0)
-      appendEvent(this.db, { ts: new Date(nowMs).toISOString(), type: BOARD_ALARM, actor: STALLED_ACTOR, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${SESSION_STALLED}:${lease.taskKey}:${lease.leaseGen}:${mark}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, reason: SESSION_STALLED, detail: payload.reason }, legacy: false })
+      this.ports.cards.bus.appendEvent(this.db, { ts: new Date(nowMs).toISOString(), type: BOARD_ALARM, actor: STALLED_ACTOR, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${BOARD_ALARM}:${SESSION_STALLED}:${lease.taskKey}:${lease.leaseGen}:${mark}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, reason: SESSION_STALLED, detail: payload.reason }, legacy: false })
     return raised
   }
 
   private requeue({ lease, session, since }: Silence, nowMs: number): string[] {
     const ts = new Date(nowMs).toISOString()
     const detail = `the ${lease.queue} session ${session} of card #${lease.cardId} made no push and no new step for ${this.minutesSince(since, nowMs)} min and its process is gone`
-    const ended: BusEvent = { ts, type: CARD_SESSION_ENDED, actor: STALLED_ACTOR, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${CARD_SESSION_ENDED}:stalled:${lease.taskKey}:${lease.leaseGen}`, payload: { session, stopped: true, detail }, legacy: false }
-    releaseTask(this.db, this.ports.cards, ts, { ...lease, actor: STALLED_ACTOR }, SESSION_STALLED_RELEASE, [ended])
+    const ended: BusEventDraft = { ts, type: CARD_SESSION_ENDED, actor: STALLED_ACTOR, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${CARD_SESSION_ENDED}:stalled:${lease.taskKey}:${lease.leaseGen}`, payload: { session, stopped: true, detail }, legacy: false }
+    this.ports.cards.bus.releaseTask(this.db, this.ports.cards, ts, { ...lease, actor: STALLED_ACTOR }, SESSION_STALLED_RELEASE, [ended])
     return [`${this.prefix}${CARD_SESSION_ENDED} #${lease.cardId}: ${detail}; ${lease.taskKey} is queued again`]
   }
 
@@ -547,7 +556,7 @@ export class StalledSessions {
 
   private raise(lease: Lease, nowMs: number, payload: StalledPayload, mark: string): string[] {
     const ts = new Date(nowMs).toISOString()
-    const raised = appendEvent(this.db, { ts, type: SESSION_STALLED, actor: STALLED_ACTOR, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_STALLED}:${lease.taskKey}:${lease.leaseGen}:${mark}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, queue: lease.queue, ...payload }, legacy: false })
+    const raised = this.ports.cards.bus.appendEvent(this.db, { ts, type: SESSION_STALLED, actor: STALLED_ACTOR, cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_STALLED}:${lease.taskKey}:${lease.leaseGen}:${mark}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, queue: lease.queue, ...payload }, legacy: false })
     return raised ? [`${this.prefix}${SESSION_STALLED} #${lease.cardId}: ${payload.reason}`] : []
   }
 }

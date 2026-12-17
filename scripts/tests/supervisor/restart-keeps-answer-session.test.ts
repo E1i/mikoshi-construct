@@ -182,7 +182,7 @@ describe('a restart after merge.done keeps a live answer session', () => {
     const log = new ChildLog(write => write(db), pid => ({ pid, pgid: ANSWER_PID, lstart: ts() }), date, { [INSTANCE_VARIABLE]: 'old' })
     expect(log.started({ actor: lease.actor, taskKey: lease.taskKey, kind: 'answer', tree: null }, ANSWER_SESSION_PID)).toBe(true)
     await supervisor.step()
-    signalLog(db, RESTART_WHY, date)(ANSWER_PID, 'SIGTERM')
+    signalLog(LAUNCH_BUS, db, RESTART_WHY, date)(ANSWER_PID, 'SIGTERM')
 
     const outcome = outcomesOn(db, date).denied(lease, { kind: 'technical', reason: 'answer_failed', detail: 'the session exited 143' })
 
