@@ -1,20 +1,23 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ProcessTable } from '../../../ports/process-table.js'
 import type { BgResult, DetachedLaunch } from '../../../supervisor/bg.js'
 import type { BusSupervisor, WorkerKeeper } from '../../../supervisor/supervisor.js'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
-import { openBus } from '../../../core/db.js'
 import { WORKER_STARTED } from '../../../core/events.js'
-import { GENERATION_VARIABLE, UNHANDED } from '../../../core/node.js'
+import { Rejection } from '../../../core/stored-event.js'
+import { GENERATION_VARIABLE, UNHANDED } from '../../../ports/bus-process-flags.js'
 import { handedIdentity, spawnedActor } from '../../../supervisor/bg.js'
 import { installedGeneration, packageGeneration } from '../../../supervisor/package-generation.js'
 import { generationEnv, recordSpawned } from '../../../supervisor/recorded-worker.js'
 import { gitCode, startBus, superviseUntilReplaced, SUPERVISOR_LAUNCH } from '../../../supervisor/supervisor.js'
+import { busOnFakeStore } from '../bus-fake.js'
 import { eventsOf } from '../merge-bench.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const GENERATION = 'b'.repeat(40)
 const PACKAGE_VERSION = '0.47.0-test.1'

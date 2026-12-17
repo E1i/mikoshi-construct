@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { RouteNode } from '../../supervisor/route-table.js'
 import type { GitHub } from '../../window/requests/reach.js'
 import type { RequestTools } from '../../window/requests/request.js'
@@ -6,19 +5,23 @@ import type { RequestOutcome } from '../../window/window-requests.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openOwnerWait } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, QUESTION_AGENT, QUESTION_OWNER, REJECTED, REVIEW_RECORDED, TASK_ENQUEUED, TASK_REQUEUED, WINDOW_REQUEST, WITNESS_RECORDED } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { reduce } from '../../core/reducer.js'
+import { Rejection } from '../../core/stored-event.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
-import { busProjections, cardAutomaton, deadEndEvents, deadEndParts, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, cardAutomaton, deadEndEvents, deadEndParts, LAUNCH_BUS, openComposedBus, windowRequestBus } from '../../supervisor/composition.js'
 import { ANSWERED_ADMISSION, brokenRouteLine, DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { ROUTE_STATES } from '../../supervisor/route-table.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { ownerWait: openOwnerWait } = LAUNCH_BUS
 
 const LAST_EVENT_AT = '2026-11-18T08:00:00.000Z'
 const PAST_THE_ROUND = new Date(Date.parse(LAST_EVENT_AT) + (UNMEASURED_ROUND_MINUTES + 5) * 60_000)

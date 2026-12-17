@@ -1,26 +1,20 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../../core/lease.js'
-import type { NodeStep, NodeSupply, ProcessIdentity } from '../../../core/node.js'
-import type { QueuedTask } from '../../../core/queue.js'
 import type { CardStart, CardStarter, ChildExit, QueuedCard, StartedCard } from '../../../nodes/launch/launch-executor.js'
 import type { ProcessTable, RowIdentity } from '../../../ports/process-table.js'
 import type { DetachedLaunch, RunningProcess } from '../../../supervisor/bg.js'
+import type { Lease, NodeStep, QueuedTask } from '../bus-fake.js'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../../src/card/parking.js'
 import { textSha } from '../../../../src/card/text-sha.js'
 import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
-import { appendEvent, openBus } from '../../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../../../core/events.js'
-import { judgeHolders, leaseNext, leaseQueued } from '../../../core/lease.js'
-import { ChildLog, GENERATION_VARIABLE, INSTANCE_VARIABLE, instanceOf, Node, recordWorkerIdentity, UNHANDED } from '../../../core/node.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
-import { keyOf, queueTask } from '../../../core/queue.js'
-import { reduce } from '../../../core/reducer.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { realAnswererTools } from '../../../nodes/answer/answerer.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/launch-executor.js'
@@ -28,15 +22,26 @@ import { psPgid, ShiftCardStarter, spawnDetached } from '../../../nodes/launch/l
 import { realReviewStart } from '../../../nodes/review/reviewer.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
 import { WitnessNode } from '../../../nodes/witness/witness-worker.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../../../ports/bus-process-flags.js'
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'
 import { BUS_RUN_LAUNCH, handedIdentity, launchArgv, runBusBg, runsBusEntryItself, spawnedActor, startDetached } from '../../../supervisor/bg.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordOwnStart, REVIEW_BUS, reviewLaunch, workerIdentity } from '../../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, recordOwnStart, RESTART_BUS, REVIEW_BUS, reviewLaunch, SUPERVISOR_BUS, workerIdentity } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { generationEnv, ownIdentity, recordingStart, recordSpawned, sameStart, tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { claudeClient } from '../../client/claude-client.js'
+import { busOnFakeStore, keyOf } from '../bus-fake.js'
 import { eventsOf, mergeBench } from '../merge-bench.js'
+
+const { appendEvent, leaseNext, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { ChildLog, instanceOf, Node } = LAUNCH_BUS
+const { judgeHolders } = SUPERVISOR_BUS
+const { recordWorkerIdentity } = RESTART_BUS
+
+type SessionLog = InstanceType<typeof ChildLog>
+type NodeSupply = ReturnType<typeof nodeSupply>
+type ProcessIdentity = NonNullable<ReturnType<typeof ownIdentity>>
 
 const roots: string[] = []
 const dbs: DatabaseSync[] = []
@@ -370,7 +375,7 @@ describe('k1a [needs ps]: every record writer', () => {
 
 const FAKE_IDENTITY = (pid: number): ProcessIdentity => ({ pid, pgid: pid, lstart: TS })
 
-function childLogOn(db: DatabaseSync, identity: (pid: number) => ProcessIdentity | null = FAKE_IDENTITY): ChildLog {
+function childLogOn(db: DatabaseSync, identity: (pid: number) => ProcessIdentity | null = FAKE_IDENTITY): SessionLog {
   return new ChildLog(write => write(db), identity, () => new Date(TS), { [INSTANCE_VARIABLE]: 'i-child', [GENERATION_VARIABLE]: GENERATION })
 }
 

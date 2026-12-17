@@ -25,18 +25,23 @@ import { BOARD_DATA_FILE, DISK_FILES, escaped, FLOW_META, PROGRESS_ORDER, readEd
 import { filterRule, readUiVersionPin } from '../../cli/board-page/live-cards.js'
 import { DIALOG_FILE_PREFIX } from '../../cli/board-page/sections.js'
 import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page/timer.js'
-import { boardProjection, busFacts, printBoard, readOnlyBoardProjection } from '../../cli/board-root.js'
-import { BUS_VERSION } from '../../core/bus-version.js'
+import { BOARD_PAGE_BUS, boardProjection, busFacts, printBoard, readOnlyBoardProjection } from '../../cli/board-root.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { BOARD_STALE_TICKS, defaultBusPath, HEARTBEATS, lastBoardBeat, openBoardBeatWriter, recordBoardBeat } from '../../core/db.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MACHINE_LIMIT_CHANGED, MERGE_DONE, PR_CLOSED, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
-import { nodeProcess } from '../../core/node.js'
+import { Rejection } from '../../core/stored-event.js'
 import { witnessFieldsBackfillOf } from '../../intake/witness-fields-backfill.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { BOARD_THREAD, startBoardThread } from '../../supervisor/run.js'
 import { slotsOf as slotsOfKind, slotsVariable } from '../../supervisor/scheduler.js'
 import { BOARD_FILE, FRESH_MS } from '../../window/board.js'
 import { projectedScript } from '../cli/projected-board.js'
+import { busOnFakeStore, HEARTBEATS, nodeProcess } from './bus-fake.js'
+
+const { recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
+const { BOARD_STALE_TICKS, lastBoardBeat, openStore: openBoardBeatWriter } = WINDOW_SESSION_BUS
+const { version: BUS_VERSION } = BOARD_PAGE_BUS
 
 const roots: string[] = []
 

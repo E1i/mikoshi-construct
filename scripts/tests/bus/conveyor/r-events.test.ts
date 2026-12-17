@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../../core/events.js'
 import type { OverlapDeclarations } from '../../../core/order/overlap.js'
 import type { OrderEventSource } from '../../../core/order/turn.js'
@@ -7,22 +6,25 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../../../core/bus-adapter.js'
-import { BusRead } from '../../../core/bus-read/index.js'
-import { CARD_TYPES_FOLDED_ON_APPEND, CARDS, PROJECTION_TYPES, REDUCED_IN_ORDER } from '../../../core/bus-readings.js'
-import { appendEvent, openBus } from '../../../core/db.js'
 import { COMPOSITION_ROOTS_RECORD, INTERNAL_MODULES_FILE, MODULE_FILES, readDeclarations, trackedFrom, validateDeclarations } from '../../../core/declarations.js'
 import { EVENT_CATALOG, READINGS_CATALOG, renderEvents, renderReadings } from '../../../core/declared-events.js'
 import { EVENT_PAYLOADS, OWNER_WAIT_OPENED, PR_ORDERED } from '../../../core/events.js'
 import { GENERATED_PATHS, isRebuiltOnUpdate } from '../../../core/generated-files.js'
 import { overlapDeclarationsOf } from '../../../core/order/overlap.js'
 import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, readOrder } from '../../../core/order/turn.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { mainMergeInCardTree } from '../../../ports/main-merge.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
-import { cardReadsOfTheBus } from '../../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { busOnFakeStore, IN_ORDER_MARK } from '../bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
 import { benchNetWatch } from '../net-watch-bench.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { CARDS, reduce: reduceOfTheBus, slicesOf } = WINDOW_SESSION_BUS
+const { lastEventId, markReduced } = busContract()
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const DECLARATIONS = 'declarations'
@@ -105,7 +107,7 @@ function changedPaths(card: Card): string[] {
 }
 
 function busEvents(db: DatabaseSync): OrderEventSource {
-  return orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never))
+  return orderEventsFrom((type, fields, after) => slicesOf(db).where({ from: after + 1 }).slice(type as EventType, fields as never))
 }
 
 function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDeclarations } {
@@ -120,7 +122,7 @@ function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDe
 
 function groupsOf(cards: readonly Card[]): { prs: number[], owners: number } {
   const { db, declarations } = observedBus(cards)
-  new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-17T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
+  new PrOrderTick(busContract(), db, busEvents(db), () => '2026-11-17T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
   const groups = orderGroups(readOrder(busEvents(db), declarations), declarations)
   const owners = Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(OWNER_WAIT_OPENED) as { n: number }).n)
   db.close()
@@ -213,6 +215,35 @@ function event(name: string, constant: string, payload: string[] | null): Record
   return { event: name, constant, payload }
 }
 
+type Reading = Parameters<ReturnType<typeof slicesOf>['stale']>[0]
+
+function onAnEmptyBus<T>(read: (db: Bus) => T): T {
+  const db = openBus(':memory:')
+  try {
+    return read(db)
+  }
+  finally {
+    db.close()
+  }
+}
+
+function staleAfter(reading: Reading, type: string, marks: readonly string[] = []): boolean {
+  return onAnEmptyBus((db) => {
+    appendEvent(db, { ts: '2026-11-17T00:00:01Z', type, actor: 'policy', cardId: null, pr: null, head: null, dedupeKey: type, payload: {}, legacy: false })
+    for (const mark of marks)
+      markReduced(db, mark, lastEventId(db))
+    return slicesOf(db).stale(reading) !== null
+  })
+}
+
+function markedInOrderByTheReducer(): string[] {
+  return onAnEmptyBus((db) => {
+    reduceOfTheBus(db, 'pending', { ...busProjections(), incremental: [] })
+    const marks = db.prepare('SELECT projection FROM projection_watermarks ORDER BY rowid').all() as { projection: string }[]
+    return marks.map(row => row.projection).filter(mark => mark !== IN_ORDER_MARK)
+  })
+}
+
 describe('conveyor R-events: EVENT_PAYLOADS and the bus readings are assembled from declarations', () => {
   it('keeps events.ts and the projection types on main equal to a fresh rebuild, each a rebuilt-on-update generated row', () => {
     expect(onMain()).toEqual(rebuild([]))
@@ -227,9 +258,11 @@ describe('conveyor R-events: EVENT_PAYLOADS and the bus readings are assembled f
     const { events, readings } = readDeclarations()
     const catalogued = Object.fromEntries(events.flatMap(each => each.payload === null ? [] : [[each.event, each.payload]]))
     expect(catalogued).toEqual(Object.fromEntries(Object.entries(EVENT_PAYLOADS).map(([type, keys]) => [type, [...keys]])))
-    expect(Object.fromEntries(readings.map(reading => [reading.reading, reading.types]))).toEqual(Object.fromEntries(Object.entries(PROJECTION_TYPES).map(([reading, types]) => [reading, [...types].sort()])))
-    expect(REDUCED_IN_ORDER).toEqual(readings.filter(reading => reading.reducedInOrder).map(reading => reading.reading))
-    expect([...CARD_TYPES_FOLDED_ON_APPEND]).toEqual(readings.find(reading => reading.reading === CARDS)!.foldedOnAppend)
+    const types = events.map(each => each.event).sort()
+    expect(Object.fromEntries(readings.map(reading => [reading.reading, reading.types]))).toEqual(Object.fromEntries(readings.map(({ reading }) => [reading, types.filter(type => staleAfter(reading as Reading, type))])))
+    expect(markedInOrderByTheReducer()).toEqual(readings.filter(reading => reading.reducedInOrder).map(reading => reading.reading))
+    const cards = readings.find(reading => reading.reading === CARDS)!
+    expect(cards.types.filter(type => !staleAfter(CARDS, type, [CARDS]))).toEqual(cards.foldedOnAppend)
   })
 
   it('assembles the same output whatever order the declarations arrive in', () => {

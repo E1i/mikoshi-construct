@@ -4,10 +4,11 @@ import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFile
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busDirOf } from '../../core/bus-path.js'
-import { openBus } from '../../core/db.js'
 import { importClosure } from '../../core/import-closure.js'
+import { Rejection } from '../../core/stored-event.js'
 import { BUS_FLAG, launchName, RUN_SCRIPT } from '../../supervisor/bg.js'
 import { reviewLaunch } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
@@ -15,6 +16,9 @@ import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { holdRunLock, lockBreakerOf, RUN_LOCK } from '../../supervisor/run.js'
 import { BusSupervisor, entryOf, gitCode, LOCAL_MAIN_REF, SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
 import { busLaunches, workerLaunches } from '../../supervisor/workers.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)

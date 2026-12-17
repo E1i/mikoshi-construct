@@ -1,4 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from '../../../core/events.js'
 import type { OverlapDeclarations } from '../../../core/order/overlap.js'
 import type { OrderEventSource } from '../../../core/order/turn.js'
@@ -6,22 +5,25 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_SHARED, CHANGESET_READERS } from '../../../ci/layers.js'
-import { BUS_CONTRACT } from '../../../core/bus-adapter.js'
-import { BusRead } from '../../../core/bus-read/index.js'
-import { appendEvent, openBus } from '../../../core/db.js'
 import { ASSEMBLED_LAYER_MAP, COMPOSITION_ROOTS_RECORD, FACTORY_PATHS, INTERNAL_MODULES_FILE, layerMapOf, MODULE_FILES, moduleFilesOf, readDeclarations, renderFactoryPaths, renderLayerMap, renderModuleFiles, trackedFrom, validateDeclarations } from '../../../core/declarations.js'
 import { OWNER_WAIT_OPENED, PR_ORDERED } from '../../../core/events.js'
 import { FACTORY_LISTS, FACTORY_NAMED, FACTORY_RUNTIME, FACTORY_WORKERS } from '../../../core/factory-paths.js'
 import { GENERATED_PATHS, isRebuiltOnUpdate } from '../../../core/generated-files.js'
 import { overlapDeclarationsOf } from '../../../core/order/overlap.js'
 import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, readOrder } from '../../../core/order/turn.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { LAW_NODES } from '../../../nodes/laws.js'
-import { cardReadsOfTheBus } from '../../../supervisor/composition.js'
+import { busContract, cardReadsOfTheBus, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { SHARED_BUS_CODE } from '../../../supervisor/supervisor.js'
+import { busOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
 import { benchNetWatch } from '../net-watch-bench.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { slicesOf } = WINDOW_SESSION_BUS
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const DECLARATIONS = 'declarations'
@@ -96,7 +98,7 @@ function changedPaths(card: Card): string[] {
 }
 
 function busEvents(db: DatabaseSync): OrderEventSource {
-  return orderEventsFrom((type, fields, after) => new BusRead(db, { from: after + 1 }).slice(type as EventType, fields as never))
+  return orderEventsFrom((type, fields, after) => slicesOf(db).where({ from: after + 1 }).slice(type as EventType, fields as never))
 }
 
 function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDeclarations } {
@@ -113,7 +115,7 @@ function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDe
 
 function groupsOf(cards: readonly Card[]): { prs: number[], owners: number } {
   const { db, declarations } = observedBus(cards)
-  new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-15T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
+  new PrOrderTick(busContract(), db, busEvents(db), () => '2026-11-15T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
   const groups = orderGroups(readOrder(busEvents(db), declarations), declarations)
   const owners = Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(OWNER_WAIT_OPENED) as { n: number }).n)
   db.close()

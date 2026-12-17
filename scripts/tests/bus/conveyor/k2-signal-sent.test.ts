@@ -1,29 +1,34 @@
 import type { ChildProcess } from 'node:child_process'
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../../core/lease.js'
-import type { ChildRun } from '../../../core/node.js'
 import type { RunningProcess } from '../../../supervisor/bg.js'
+import type { Lease } from '../bus-fake.js'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BusRead } from '../../../core/bus-read/index.js'
-import { openBus } from '../../../core/db.js'
 import { CHILD_ENDED, CHILD_STARTED, SIGNAL_SENT, TASK_FAILED, TASK_RELEASED } from '../../../core/events.js'
-import { leaseWhileFree, openDrain, RESTART_CUT } from '../../../core/lease.js'
-import { ChildLog, INSTANCE_VARIABLE } from '../../../core/node.js'
-import { QUEUED } from '../../../core/queue.js'
+import { QUEUED, Rejection } from '../../../core/stored-event.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { AnswerOutcomes } from '../../../nodes/answer/duties/outcomes.js'
+import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { cardTransitions } from '../../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { RESTART_WHY, signalLog } from '../../../supervisor/signal-sent.js'
 import { stopInstance } from '../../../supervisor/supervisor.js'
+import { busOnFakeStore, RESTART_CUT } from '../bus-fake.js'
+
+const { leaseWhileFree, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { ChildLog } = LAUNCH_BUS
+const { openDrain } = SUPERVISOR_BUS
+const { slicesOf } = WINDOW_SESSION_BUS
+
+type SessionLog = InstanceType<typeof ChildLog>
+type ChildRun = Parameters<SessionLog['started']>[0]
 
 const CARD = 1908
 const OLD_MAIN = 'a'.repeat(40)
@@ -81,7 +86,7 @@ interface Bench {
   worker: ChildProcess
   session: number
   run: ChildRun
-  log: ChildLog
+  log: SessionLog
   sessionEnded: Promise<Ended>
   workerExited: Promise<unknown>
   outcomes: AnswerOutcomes
@@ -132,7 +137,7 @@ describe('k2: an answer session records the signal that ended it', () => {
     const run: ChildRun = { actor: WORKER_ACTOR, taskKey: 'answer:1908:1:h', kind: 'answer', tree: root }
     const code = await log.around(run, async started => spawnClient({ cwd: root, command: 'sh', argv: ['-c', 'kill -9 $$'], stdoutPath: path.join(root, 'out.log'), stderrPath: path.join(root, 'err.log'), env: process.env, started }))
     expect(code).toBe(1)
-    expect(new BusRead(db).slice(CHILD_ENDED, ['exit', 'signal', 'task_key']).map(each => each.fields)).toEqual([{ exit: null, signal: 'SIGKILL', task_key: run.taskKey }])
+    expect(slicesOf(db).slice(CHILD_ENDED, ['exit', 'signal', 'task_key']).map(each => each.fields)).toEqual([{ exit: null, signal: 'SIGKILL', task_key: run.taskKey }])
   }, 30_000)
 
   it('a session that exits on its own keeps its exit code and no signal', async () => {
@@ -143,7 +148,7 @@ describe('k2: an answer session records the signal that ended it', () => {
     const log = new ChildLog(write => write(db), pid => ({ pid, pgid: pid, lstart: 'Mon Nov 16 10:00:00 2026' }), () => new Date(), { [INSTANCE_VARIABLE]: INSTANCE })
     const run: ChildRun = { actor: WORKER_ACTOR, taskKey: 'answer:1908:2:h', kind: 'answer', tree: root }
     expect(await log.around(run, async started => spawnClient({ cwd: root, command: 'sh', argv: ['-c', 'exit 3'], stdoutPath: path.join(root, 'out.log'), stderrPath: path.join(root, 'err.log'), env: process.env, started }))).toBe(3)
-    expect(new BusRead(db).slice(CHILD_ENDED, ['exit', 'signal']).map(each => each.fields)).toEqual([{ exit: 3, signal: null }])
+    expect(slicesOf(db).slice(CHILD_ENDED, ['exit', 'signal']).map(each => each.fields)).toEqual([{ exit: 3, signal: null }])
   }, 30_000)
 })
 
@@ -154,7 +159,7 @@ describe('k2 [needs ps]: scenario 04, exit by an outside signal is not restart_c
     const ended = await bench.sessionEnded
     expect(ended).toEqual({ code: null, signal: 'SIGKILL' })
     expect(alive(bench.session)).toBe(false)
-    const read = new BusRead(bench.db)
+    const read = slicesOf(bench.db)
     expect(read.slice(CHILD_ENDED, ['pid', 'exit', 'signal', 'task_key']).map(each => each.fields)).toEqual([{ pid: bench.session, exit: null, signal: 'SIGKILL', task_key: bench.lease.taskKey }])
     expect(read.slice(SIGNAL_SENT, ['pid', 'lstart'])).toEqual([])
 
@@ -167,7 +172,7 @@ describe('k2 [needs ps]: scenario 04, exit by an outside signal is not restart_c
 
   it('scenario 04: a stop the bus sends is recorded signal.sent first and only then labelled restart_cut', async () => {
     const bench = await benchWithALiveSession()
-    const [child] = new BusRead(bench.db).slice(CHILD_STARTED, ['pid', 'pgid', 'lstart'])
+    const [child] = slicesOf(bench.db).slice(CHILD_STARTED, ['pid', 'pgid', 'lstart'])
     expect(child?.fields).toMatchObject({ pid: bench.session, pgid: bench.worker.pid })
     const lstart = child!.fields.lstart
     const running: RunningProcess = { pid: bench.worker.pid!, args: `node -e worker` }
@@ -178,7 +183,7 @@ describe('k2 [needs ps]: scenario 04, exit by an outside signal is not restart_c
 
     const outcome = answerFailed(bench, ended)
 
-    const read = new BusRead(bench.db)
+    const read = slicesOf(bench.db)
     const [sent] = read.slice(SIGNAL_SENT, ['pid', 'lstart', 'signal', 'why', 'task_key', 'instance'])
     const [childEnded] = read.slice(CHILD_ENDED, ['pid', 'signal'])
     const [released] = read.slice(TASK_RELEASED, ['reason', 'task_key'])
@@ -196,6 +201,6 @@ describe('k2 [needs ps]: scenario 04, exit by an outside signal is not restart_c
     process.kill(bench.session, 'SIGTERM')
     const ended = await bench.sessionEnded
     expect(answerFailed(bench, ended)).toMatchObject({ denial: { reason: 'answer_failed' } })
-    expect(new BusRead(bench.db).slice(TASK_RELEASED, ['reason']).map(each => each.fields)).not.toContainEqual({ reason: RESTART_CUT })
+    expect(slicesOf(bench.db).slice(TASK_RELEASED, ['reason']).map(each => each.fields)).not.toContainEqual({ reason: RESTART_CUT })
   }, 30_000)
 })

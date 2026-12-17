@@ -1,23 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Lease } from '../../core/lease.js'
-import type { NodeStep, Scope } from '../../core/node.js'
-import type { QueuedTask } from '../../core/queue.js'
-import type { Projections } from '../../core/reducer.js'
 import type { Fold } from '../../core/stored-event.js'
+import type { DetectionScope, Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
-import { appendEvent, openBus, openBusWait } from '../../core/db.js'
-import { lastEventId } from '../../core/events-query.js'
 import { OWNER_WAIT_OPENED, PROCESS_HEARTBEAT } from '../../core/events.js'
-import { Node, runNode, SWITCH_FLAG } from '../../core/node.js'
-import { reducedThrough } from '../../core/reducer.js'
-import { busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { busContract, busProjections, cardReadsOfTheBus, LAUNCH_BUS, nodeSupply, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ReducerPass } from '../../supervisor/reducer-loop.js'
 import { composeReducerPass } from '../../supervisor/run.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { lastEventId, openOwnerWait: openBusWait } = busContract()
+const { Node, runNode } = LAUNCH_BUS
+const { reducedThrough } = WINDOW_SESSION_BUS
+
+type Projections = ReturnType<typeof busProjections>
 
 const START = Date.parse('2026-11-28T12:00:00.000Z')
 const QUIET_SECONDS = 50
@@ -44,7 +47,7 @@ class IdleNode extends Node<NodeStep> {
     super('review', { silentMs: SILENT_MS, db, clock, session: 'idle', mode: 'live', env: {}, supply: nodeSupply() })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 

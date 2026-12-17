@@ -1,30 +1,31 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { Queue } from '../../../core/identifiers.js'
+import type { Queue } from '../bus-fake.js'
 import type { Exit, ScenarioGroup } from './scenario-processes.js'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BusRead } from '../../../core/bus-read/index.js'
-import { appendEvent, openBus } from '../../../core/db.js'
 import { CHILD_ENDED, CHILD_STARTED, GENERATION_ENDED, PR_OBSERVED, SIGNAL_SENT, TASK_COMPLETED, TASK_LEASED, TASK_RELEASED, WORKER_STARTED } from '../../../core/events.js'
-import { aliveBy, heldByLiveExecutors, leaseHandedOver, prTree, releaseUnstarted, RETIRED_UNSTARTED } from '../../../core/handover.js'
-import { taskKey } from '../../../core/identifiers.js'
-import { expireLeases, leaseNext, retireHolders } from '../../../core/lease.js'
-import { eventsIn, GENERATION_VARIABLE, INSTANCE_VARIABLE, recordChildEnded, recordChildStarted, recordWorkerIdentity } from '../../../core/node.js'
 import { all as pullRequests } from '../../../core/pr-readings.js'
-import { queueTask } from '../../../core/queue.js'
-import { reduce } from '../../../core/reducer.js'
+import { Rejection } from '../../../core/stored-event.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { InMemoryProcessTable, OsProcessTable } from '../../../ports/process-table.js'
-import { busProjections, cardTransitions } from '../../../supervisor/composition.js'
+import { busProjections, cardTransitions, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { generationsEnded } from '../../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { livesIn } from '../../../supervisor/supervisor.js'
 import { waitFor as waitWithin } from '../../wait-for.js'
+import { aliveBy, busOnFakeStore, heldByLiveExecutors, prTree, RETIRED_UNSTARTED, taskKey } from '../bus-fake.js'
 import { scenarioProcesses, waiterScript } from './scenario-processes.js'
+
+const { appendEvent, eventsIn, expireLeases, leaseHandedOver, leaseNext, openBus, queueTask, recordChildEnded, recordChildStarted, recordWorkerIdentity, reduce, releaseUnstarted } = busOnFakeStore(DatabaseSync, Rejection)
+const { retireHolders } = SUPERVISOR_BUS
+const { slicesOf } = WINDOW_SESSION_BUS
+
+type BusRead = ReturnType<typeof slicesOf>
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const OLD_GENERATION = 'a'.repeat(40)
@@ -263,7 +264,7 @@ class World {
   }
 
   read(): BusRead {
-    return new BusRead(this.db)
+    return slicesOf(this.db)
   }
 
   leasedBy(key: string): string[] {
@@ -404,7 +405,7 @@ describe('k3: the handover predicate over the recorded executors', () => {
     leaseNext(db, pullRequests(db), ts(), 'answer', NEW_ACTOR)
     register(db, { mode: 'child', kind: 'answer', taskKey: started.taskKey, pid: 11, tree: '/trees/1' })
     expect(releaseUnstarted(db, eventsIn(db), ts(), OLD_ACTOR)).toEqual([deferred.taskKey])
-    expect(new BusRead(db).slice(TASK_RELEASED, ['task_key', 'reason']).map(each => ({ actor: each.actor, ...each.fields }))).toEqual([{ actor: OLD_ACTOR, task_key: deferred.taskKey, reason: RETIRED_UNSTARTED }])
+    expect(slicesOf(db).slice(TASK_RELEASED, ['task_key', 'reason']).map(each => ({ actor: each.actor, ...each.fields }))).toEqual([{ actor: OLD_ACTOR, task_key: deferred.taskKey, reason: RETIRED_UNSTARTED }])
     expect(releaseUnstarted(db, eventsIn(db), ts(), OLD_ACTOR)).toEqual([])
     expect(leaseHandedOver(db, pullRequests(db), eventsIn(db), ts(), 'answer', NEW_ACTOR, undefined, living(11))?.taskKey).toBe(deferred.taskKey)
   })
@@ -434,7 +435,7 @@ describe('k3: the handover predicate over the recorded executors', () => {
     expect(generationsEnded(db, ts(), rows(22))).toEqual([OLD_GENERATION])
     expect(generationsEnded(db, ts(), rows())).toEqual([])
     expect(generationsEnded(db, ts(), livesIn(new InMemoryProcessTable({ rows: { unreadable: 'ps refused' } }))())).toEqual([])
-    expect(new BusRead(db).slice(GENERATION_ENDED, ['generation']).map(each => each.fields)).toEqual([{ generation: OLD_GENERATION }])
+    expect(slicesOf(db).slice(GENERATION_ENDED, ['generation']).map(each => each.fields)).toEqual([{ generation: OLD_GENERATION }])
   })
 })
 

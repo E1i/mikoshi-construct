@@ -1,5 +1,4 @@
 import type { ChildProcess } from 'node:child_process'
-import type { DatabaseSync } from 'node:sqlite'
 import type { ProcessRow, ProcessTable } from '../../../ports/process-table.js'
 import type { BgResult } from '../../../supervisor/bg.js'
 import { spawn } from 'node:child_process'
@@ -9,22 +8,25 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_DB_VARIABLE } from '../../../core/bus-path.js'
-import { BusRead } from '../../../core/bus-read/index.js'
-import { appendEvent, openBus } from '../../../core/db.js'
 import { CHILD_STARTED, MAIN_ADVANCED, WORKER_STARTED } from '../../../core/events.js'
 import { FACTORY_RUNTIME, FACTORY_WORKERS } from '../../../core/factory-paths.js'
-import { recordWorkerStarted } from '../../../core/lease.js'
-import { GENERATION_VARIABLE, INSTANCE_VARIABLE, recordChildEnded, recordChildStarted, recordWorkerIdentity } from '../../../core/node.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { identityOf } from '../../../ports/process-table.js'
 import { BUS_RUN_LAUNCH, handedIdentity, PREFIX, startDetached } from '../../../supervisor/bg.js'
-import { reviewLaunch } from '../../../supervisor/composition.js'
+import { reviewLaunch, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { childrenNotEnded, identifiedOnBus, identifiedProcesses, readableRows, recordedWorkers, runningAs, SAME_START_MS, sameStart } from '../../../supervisor/recorded-worker.js'
 import { BusSupervisor, mainAdvancedSince, stopInstance, SUPERVISOR_LAUNCH, withoutRetiring } from '../../../supervisor/supervisor.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { waitFor } from '../../wait-for.js'
+import { busOnFakeStore } from '../bus-fake.js'
+
+const { appendEvent, openBus, recordChildEnded, recordChildStarted, recordWorkerIdentity, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
+const { slicesOf } = WINDOW_SESSION_BUS
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -182,7 +184,7 @@ describe('scenario 03 (K1): a restart stops workers by recorded identity only', 
       recordChildEnded(db, ts(), actor, { instance: handed.instance, pid, taskKey: `${kinds[at]}:1852`, exit: 0, signal: null })
     expect(childrenNotEnded(db)).toEqual([])
 
-    const read = new BusRead(db)
+    const read = slicesOf(db)
     const [workerStart] = read.slice(WORKER_STARTED, ['worker', 'pid', 'instance', 'generation', 'pgid', 'lstart'])
     expect(workerStart!.fields).toMatchObject({ worker: actor, pid: worker.pid, instance: handed.instance, generation: OLD_MAIN, pgid: worker.pid })
     expect(Date.parse(String(workerStart!.fields.lstart))).not.toBeNaN()
