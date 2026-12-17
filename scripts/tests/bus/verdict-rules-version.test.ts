@@ -102,7 +102,7 @@ describe('the version of the review rules on a verdict', () => {
     carriedVerdict(bench, 1714, sha('e'), sha('4'), { carried: 'pass' })
     recordedVerdict(bench, 1715, sha('5'), { verdict: 'changes' })
 
-    expect(stalePassCountOf(bench.db)).toBe(3)
+    expect(stalePassCountOf(SESSION_BUS, bench.db)).toBe(3)
     expect(projectedPage(bench)).toContain(stalePassText(3))
     expect(boardWarnings({ contexts: [], contextLimit: null, warnRatio: null, openPrs: 0, openPrLimit: null, ownerWaits: 0, stalls: [], savingOff: false, stalePasses: 2 })).toEqual([{ level: 'amber', text: stalePassText(2) }])
     expect(boardWarnings({ contexts: [], contextLimit: null, warnRatio: null, openPrs: 0, openPrLimit: null, ownerWaits: 0, stalls: [], savingOff: false, stalePasses: 0 })).toEqual([])
@@ -119,7 +119,7 @@ describe('the version of the review rules on a verdict', () => {
     const prs = prRows(bench.db)
     const stored = eventsOf(bench.db, REVIEW_RECORDED)
 
-    expect(stalePassCountOf(bench.db)).toBe(1)
+    expect(stalePassCountOf(SESSION_BUS, bench.db)).toBe(1)
     expect(eventCount(bench.db)).toBe(events)
     expect(prRows(bench.db)).toEqual(prs)
     expect(eventsOf(bench.db, REVIEW_RECORDED)).toEqual(stored)

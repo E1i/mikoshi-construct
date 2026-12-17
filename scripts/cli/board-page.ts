@@ -574,7 +574,7 @@ function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: 
         ownerWaits: facts.waits.length,
         stalls: [...stallLines(bus.board, db, facts.pulse, now), ...planned(() => plannedStallLines(bus.board, bus.launch, db, now))],
         savingOff: savingOff(process.env, main),
-        stalePasses: stalePassCountOf(db),
+        stalePasses: stalePassCountOf(bus.board, db),
       }),
     ],
     details: cardDetails(bus, db, facts, kept),

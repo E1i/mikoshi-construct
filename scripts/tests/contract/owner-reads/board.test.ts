@@ -125,7 +125,7 @@ describe('the readings the board now takes from the owners keep their filters', 
 
   it('no open pass and no card in flight reads as nothing, not as a failure', () => {
     const db = openBus(':memory:')
-    expect(stalePassCountOf(db)).toBe(0)
+    expect(stalePassCountOf(BOARD_BUS, db)).toBe(0)
     expect(stallLines(BOARD_BUS, db, null, new Date(TS))).toEqual([])
     db.close()
   })

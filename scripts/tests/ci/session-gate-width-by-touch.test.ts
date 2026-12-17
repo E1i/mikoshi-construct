@@ -66,7 +66,7 @@ describe('the session gate width is set by what the change touches, not by the c
   })
 
   it('a shared module, a declaration and the layer map each keep the closure', () => {
-    expect(touchesShared(['scripts/core/lease.ts'])).toBe(true)
+    expect(touchesShared(['scripts/core/errors.ts'])).toBe(true)
     expect(touchesShared(['declarations/modules/ci.json'])).toBe(true)
     expect(touchesShared(['scripts/core/layer-map.ts'])).toBe(true)
     expect(touchesShared(['scripts/board/board-page.ts', 'docs/cli.md'])).toBe(false)
