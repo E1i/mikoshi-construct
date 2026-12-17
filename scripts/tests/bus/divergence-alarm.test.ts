@@ -1,9 +1,12 @@
-import type { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { FOREIGN_DIVERGENCE, recordForeignDivergences } from '../../nodes/review/divergence-alarm.js'
 import { REVIEW_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const ACTOR = 'worker:review:node-1'
 const TS = '2026-10-20T11:00:00.000Z'

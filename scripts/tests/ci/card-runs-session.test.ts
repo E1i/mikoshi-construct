@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { runsLine } from '../../../src/card/covering-tests.js'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
@@ -11,17 +12,22 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { branchCardRuns, busCheckCatalog, LayerWithoutTests } from '../../ci/card-runs.js'
 import { testsOfBranch } from '../../ci/prepush.js'
 import { catalogLayersByTest, catalogModuleLayers, testFoldersOfLayers, writeCatalog } from '../../cli/check-catalog.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
-import { openBus } from '../../core/db.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { readLayerMap } from '../../core/layer-map.js'
-import { reduce } from '../../core/reducer.js'
-import { openDatabase } from '../../core/sqlite.js'
+import { Rejection } from '../../core/stored-event.js'
 import { answerFollowed, shiftTreeCard, treePr, worktreeCoverage } from '../../nodes/launch/tree-pr.js'
 import { gitDepthSources } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busContract, busProjections } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
+
+function openDatabase(file: string): DatabaseSync {
+  return new DatabaseSync(file)
+}
 
 const TREE_TIMEOUT_MS = 120_000
 const CARD_ID = 1128

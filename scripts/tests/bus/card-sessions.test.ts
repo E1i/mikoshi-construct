@@ -1,10 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_CONTINUED, CARD_STARTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busCardSessions } from '../../nodes/launch/launch-root.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1583
 const STARTED = '221f6276'

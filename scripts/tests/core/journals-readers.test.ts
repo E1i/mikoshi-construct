@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readBoard } from '../../../src/commands/board/index.js'
 import { costReport } from '../../../src/commands/cost/index.js'
@@ -8,9 +9,13 @@ import { LEDGER_FILE, readLedger } from '../../../src/commands/cost/ledger.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { isolatedCostRoots } from '../../../tests/cost-roots.js'
 import { importRuns } from '../../cli/import-root.js'
-import { BUS_DB_VARIABLE, openBus } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { LADDER_RUN } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { runEventOf, RUNS_JOURNAL } from '../../intake/import.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-09T10:00:00.000Z')
 

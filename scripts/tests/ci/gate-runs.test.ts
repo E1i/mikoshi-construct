@@ -7,14 +7,19 @@ import type { LayerMap } from '../../core/layer-map.js'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionCardRunsOf } from '../../ci/card-runs.js'
 import { modeOfArgs, sourceOf, touchesModuleFiles } from '../../ci/gate-runs.js'
 import { gateRecorder, recordGateRun, sessionSelection, testStep } from '../../ci/prepush.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { openBus } from '../../core/db.js'
 import { GATE_RUN } from '../../core/events.js'
 import { GENERATED_FILES } from '../../core/generated-files.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const MODULE_FILES = GENERATED_FILES.moduleFiles.path

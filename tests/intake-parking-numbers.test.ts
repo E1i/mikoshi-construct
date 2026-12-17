@@ -1,12 +1,21 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busIntakePorts } from '../scripts/cli/intake-root.js'
-import { openBus } from '../scripts/core/db.js'
 import { CARD_ADMITTED } from '../scripts/core/events.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runIntake } from '../src/commands/intake/index.js'
 import { admittedNumbers } from '../src/commands/intake/numbers.js'
+
+const fake = busOnFakeStore(DatabaseSync, Rejection)
+
+function openBus(file: string): DatabaseSync {
+  mkdirSync(path.dirname(file), { recursive: true })
+  return fake.openBus(file)
+}
 
 const TASK = 'The intake should assign a number no card already holds.'
 const roots: string[] = []

@@ -1,14 +1,17 @@
-import type { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CONCEPTS } from '../../../contract/factory/concepts.js'
 import { findSites } from '../../../contract/factory/overlaps.js'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { CLOSED_WAIT, OPEN_WAIT } from '../../../core/bus-readings.js'
-import { appendEvent, openBus } from '../../../core/db.js'
 import { CARD_RELEASED, CARD_STOPPED, QUESTION_AGENT, QUESTION_OWNER, SCOPE_WIDENED } from '../../../core/events.js'
-import { COMPLETED, latestAnswerOf, latestReleaseOf, latestWidenStopOf, LEASED, QUEUED, reviewsInFlightOn, widenedOnTheAdmission } from '../../../core/queue.js'
-import { cardReadsOfTheBus } from '../../../supervisor/composition.js'
+import { CLOSED_WAIT, OPEN_WAIT, QUEUED, Rejection } from '../../../core/stored-event.js'
+import { ANSWER_BUS, cardReadsOfTheBus, LAUNCH_BUS } from '../../../supervisor/composition.js'
+import { busOnFakeStore } from '../../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { latestAnswerOf, latestReleaseOf, latestWidenStopOf, leased: LEASED, reviewsInFlightOn, widenedOnTheAdmission } = ANSWER_BUS
+const { COMPLETED } = LAUNCH_BUS
 
 const REPO_RUN_TIMEOUT = 180_000
 const ROOT = path.resolve(import.meta.dirname, '../../../..')

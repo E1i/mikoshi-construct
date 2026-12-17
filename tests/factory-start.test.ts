@@ -1,31 +1,40 @@
 import type { SpawnSyncReturns } from 'node:child_process'
-import type { DatabaseSync } from 'node:sqlite'
-import type { BusEvent } from '../scripts/core/db.js'
 import type { WindowShard } from '../scripts/policy/shards.js'
 import type { LaunchctlRun, ModeParts } from '../scripts/supervisor/start.js'
+import type { BusEvent } from '../scripts/tests/bus/bus-fake.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { build } from 'tsup'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, OWNER_AGENT, OWNER_AGENT_FILE, repoIdOf } from '../scripts/core/bus-path.js'
-import { appendEvent, openBus } from '../scripts/core/db.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../scripts/core/events.js'
 import { FACTORY_WORKERS } from '../scripts/core/factory-paths.js'
-import { LIVE_FLAG } from '../scripts/core/node.js'
+import { Rejection } from '../scripts/core/stored-event.js'
 import { sayToOwnerChannel, USED_WORD } from '../scripts/owner/channel.js'
 import { activeWindowShards } from '../scripts/policy/shards.js'
+import { LIVE_FLAG } from '../scripts/ports/bus-process-flags.js'
 import { BUS_FLAG, BUS_RUN_LAUNCH, carriesMarker, installedPackage, launchArgv, runBusBg } from '../scripts/supervisor/bg.js'
 import { reviewLaunch, RULE_READS } from '../scripts/supervisor/composition.js'
 import { chooseAccount } from '../scripts/supervisor/launchd/install.js'
 import { AGENT_LOG, agentLabel, factoryBusOf, ghostProtocolWord, HOLD_CHECK_MS, HOLD_FLAG, holdWhileSupervised, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, LAUNCH_AGENTS, MIKO_FLAG, RAISED_WITHIN_S, runMode, runStart, sayCommand, START_BIN, startAndHold, startCommandOf, startedMarkOf, USAGE } from '../scripts/supervisor/start.js'
 import { startUnderAgentEnv, SUPERVISE_FLAG, SUPERVISOR_LAUNCH } from '../scripts/supervisor/supervisor.js'
 import { liveWorkers, MODE_WORKERS, modeOf, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches, WORKERS, WORKERS_FILE } from '../scripts/supervisor/workers.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { waitFor } from '../scripts/tests/wait-for.js'
 import { copyFactoryAssets, factoryBuild, factoryEntries, OUT_DIR, productBuild } from '../tsup.config.js'
+
+const fake = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent } = fake
+
+function openBus(file: string): DatabaseSync {
+  mkdirSync(path.dirname(file), { recursive: true })
+  return fake.openBus(file)
+}
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')
 const PACKAGE_NAME = 'mikoshi-construct'

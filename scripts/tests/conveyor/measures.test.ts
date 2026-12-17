@@ -1,14 +1,18 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runMeasures, measures as takeMeasures, USAGE } from '../../cli/measures-root.js'
 import { namesARegistry, questionClassOf } from '../../conveyor/measures.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CHILD_ENDED, OWNER_WAIT_OPENED, PR_OBSERVED, REVIEW_RECORDED, TASK_COMPLETED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING } from '../../core/events.js'
-import { RESTART_CUT } from '../../core/lease.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { restartCut: RESTART_CUT } = busContract()
 
 const WINDOW = { from: '2026-11-10T00:00:00.000Z', to: '2026-11-13T12:30:00.000Z' }
 const INSIDE = '2026-11-11T00:00:00.000Z'

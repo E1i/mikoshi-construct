@@ -1,12 +1,27 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mutationJudgedLine } from '../../../src/commands/mutate/journal.js'
 import { ghostJournalOf } from '../../cli/check-catalog.js'
 import { busMutationJudged } from '../../cli/mutate-root.js'
-import { busHistory, ghostLinesText } from '../../core/bus-history.js'
-import { openBus } from '../../core/db.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { ghostLinesText, legacyHistory, openReadOnly } = busContract()
+
+function busHistory(busPath: string): ReturnType<typeof legacyHistory> {
+  const db = openReadOnly(busPath)
+  try {
+    return legacyHistory(db)
+  }
+  finally {
+    db.close()
+  }
+}
 
 const roots: string[] = []
 

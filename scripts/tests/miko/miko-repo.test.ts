@@ -3,20 +3,23 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_FILE, constructHome, isOwnerCheckout, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/bus-path.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { PROCESS_HEARTBEAT, WINDOW_REQUEST } from '../../core/events.js'
 import { HANDOFF_DIR, HANDOFF_DIR_VARIABLE, handoffDirOf } from '../../core/handoff-dir.js'
 import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
+import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
 import { compactContextOf } from '../../window/compact-start.js'
 import { CONTINUE_PROMPT, continuePrompt, MIKO_HANDOFF_NAME, mikoHandoff, PACKAGE_COMMANDS, TAB_MODE } from '../../window/loop.js'
 import { LOOP_SCRIPT_NAME, mikoRoute } from '../../window/miko.js'
 import { ONCE_STORE } from '../../window/watch-store.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const MIKO = fileURLToPath(new URL('../../window/miko.ts', import.meta.url))
 const TSX_LOADER = pathToFileURL(path.resolve(import.meta.dirname, '..', '..', '..', 'node_modules', 'tsx', 'dist', 'esm', 'index.mjs')).href
 const DECISIONS = fileURLToPath(import.meta.url)

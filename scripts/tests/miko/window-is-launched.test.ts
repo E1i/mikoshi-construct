@@ -3,18 +3,22 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openBus } from '../../core/db.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, sessionEnv, WINDOW_MARK, WINDOW_VARIABLE, windowModeOf, withoutCard } from '../../ports/session.js'
 import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { TAB_WORD as LOOP_TAB_WORD, MIKO_HANDOFF_NAME, TAB_MODE } from '../../window/loop.js'
 import { LOOP_SCRIPT_NAME, mikoHelp, mikoRoute, TAB_WORD } from '../../window/miko.js'
 import { ENTRYPOINT_VARIABLE, HEADLESS_ENTRYPOINT, misaddressedPromptRefusal, NO_WINDOW, noWindowRefusal, PROMPT_REFUSED_EXIT, tabWindowOf } from '../../window/tab.js'
 import { windowBeat, windowOf } from '../../window/window-heartbeat.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 import { CLAUDE_VARIABLE } from '../client/claude-window.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const WINDOW_DIR = path.join(REPO_ROOT, 'scripts', 'window')

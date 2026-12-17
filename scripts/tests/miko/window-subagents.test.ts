@@ -2,12 +2,16 @@ import type { WindowSubagent } from '../../window/window-subagents.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busReaderAt } from '../../../src/commands/board/bus.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { PLAIN_LORE } from '../../../src/ui/lore/index.js'
-import { appendEvent, openBus } from '../../core/db.js'
+import { Rejection } from '../../core/stored-event.js'
 import { recordWindowSubagent, runWindowSubagent, windowSubagentCall, windowSubagentKey } from '../../window/window-subagents.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const AT = new Date('2026-10-19T10:00:00.000Z')
 const roots: string[] = []

@@ -2,11 +2,17 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLines, ghostLinesText } from '../../core/bus-history.js'
 import { ghostJournalAt, journalText, recordGhostLine, taskLine } from '../../core/journal.js'
 import { approvalOf, journalEvents, revocationOf, revokeEvent } from '../../ladder/approval.js'
+import { busContract } from '../../supervisor/composition.js'
 import { ownBusFilePerTest } from './own-bus.js'
+
+const BUS_CONTRACT = busContract()
+const { ghostLinesText } = BUS_CONTRACT
+
+function ghostLines(busPath: string): Record<string, unknown>[] {
+  return ghostLinesText(busPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>)
+}
 
 const BASE_ENTRY = {
   task: 'g1',

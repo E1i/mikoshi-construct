@@ -2,17 +2,21 @@ import type { Invocation, ReadBudget, SessionPolicy, SessionSpec } from '../../p
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os, { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cardToolsOf, parseParkingFile } from '../../../src/card/parking.js'
 import { capabilitySandbox, SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
-import { openBus } from '../../core/db.js'
+import { Rejection } from '../../core/stored-event.js'
 import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { runtimeIsolation } from '../../ports/isolation.js'
 import { clientInvocation } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { recordHeartbeat, runHeartbeat } from '../../supervisor/heartbeat.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from './claude-client.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const SESSION = '11111111-2222-3333-4444-555555555555'
 const PROMPT = 'the prompt'

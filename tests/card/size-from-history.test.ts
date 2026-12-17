@@ -3,15 +3,25 @@ import type { SliceSources } from '../../src/card/grammar.js'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { runCommand } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { busCardHistory, busIntakePorts } from '../../scripts/cli/intake-root.js'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { CARD_CLOSED } from '../../scripts/core/events.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
 import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
 import { runIntake } from '../../src/commands/intake/index.js'
 import { createMain } from '../../src/program.js'
+
+const fake = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent } = fake
+
+function openBus(file: string): DatabaseSync {
+  mkdirSync(path.dirname(file), { recursive: true })
+  return fake.openBus(file)
+}
 
 const REPOSITORY = path.resolve(import.meta.dirname, '../..')
 const EDDIES = readFileSync(path.join(REPOSITORY, EDDIES_FILE), 'utf8')

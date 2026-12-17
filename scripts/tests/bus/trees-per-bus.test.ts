@@ -2,15 +2,30 @@ import type { ShiftTask } from '../../../src/card/task-file.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { busDirOf } from '../../core/bus-path.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_STARTED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { handoffLadderSteps, realStarterPorts } from '../../nodes/launch/launch-root.js'
-import { cardTree, cardTreeRoots, DEFAULT_WORKTREE_HOME, WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
-import { busProjections, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, gateRunSpoolPlaces, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { realRequestTools } from '../../window/window-request-tools.js'
 import { claudeClient } from '../client/claude-client.js'
+import { busOnFakeStore } from './bus-fake.js'
+
+const fake = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent } = fake
+const { busWorktreeHome, cardTree } = WINDOW_SESSION_BUS
+
+function openBus(file: string): DatabaseSync {
+  mkdirSync(path.dirname(file), { recursive: true })
+  return fake.openBus(file)
+}
+
+function cardTreeRoots(env: NodeJS.ProcessEnv, bus: string, repo: string): { homes: readonly string[], perBus: string } {
+  return { homes: gateRunSpoolPlaces(env, bus, repo).homes, perBus: busWorktreeHome(bus) }
+}
 
 const roots: string[] = []
 

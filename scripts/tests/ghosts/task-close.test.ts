@@ -3,16 +3,21 @@ import type { GhRead } from '../../ports/gh.js'
 import { chmodSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_VERIFIED } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { probeClosingCardIds } from '../../nodes/close/close-executor.js'
 import { cardVerifiedClosings, closingHistoryLines, prCardOf, runTaskClose } from '../../nodes/close/task-close.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { failed, ran, read, unread } from '../core/gh-fake.js'
 import { busWithCardStarted, journalInBus } from './card-started-bus.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
 
 const LAUNCH_SESSION = 'ghost-session'
 

@@ -1,15 +1,19 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../scripts/core/db.js'
 import { BUS_HEAL_HELD, BUS_HEALED } from '../../scripts/core/events.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
+import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { healAt } from '../../src/commands/board/heal.js'
 import { printBoard, readBoard } from '../../src/commands/board/index.js'
 import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-03T16:40:00.000Z')
 const HEALED_AT = '2026-11-03T16:00:00.000Z'

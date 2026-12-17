@@ -9,28 +9,29 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLinesText } from '../../core/bus-history.js'
-import { appendEvent, openBus } from '../../core/db.js'
-import { events as busEventsOf, EITHER_JOURNAL } from '../../core/events-query.js'
 import { BOARD_ALARM, CARD_CLOSED, CARD_STOPPED, CARD_WAITING, GHOST_LINE, LADDER_APPROVAL, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../../core/events.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
 import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
-import { prClosed } from '../../core/observations.js'
-import { QUEUE_ACTOR } from '../../core/queue.js'
+import { Rejection } from '../../core/stored-event.js'
 import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-executor.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busContract, NETWATCH_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
 import { recordWorkerDown } from '../../supervisor/supervisor.js'
 import { ReleaseLoops } from '../../window/release-loop.js'
 import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { BOARD_STALE, boardStaleOf, BUS_ALIVE_MS, cardOfEvent, deliverOnce, LEGACY_CURSOR, ONCE, parseWatchArgs, parseWokenStalls, productionDeps, selectOnce, skippedLine, STALL_MS, stalledOf, STOP_EVENT, stuckOf, tick, USER_SETTINGS, wakesTheWindow, WATCHING, WATCHING_FROM_CURSOR, watchState, withWoken, withWokenSignals, WOKEN_SIGNALS, WOKEN_STALLS } from '../../window/watch.js'
 import { requestActor } from '../../window/window-requests.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
+const { ghostLinesText, queueActor: QUEUE_ACTOR } = BUS_CONTRACT
+const { events: busEventsOf, EITHER_JOURNAL } = WINDOW_SESSION_BUS
+const { prClosed } = NETWATCH_BUS
 const RELAUNCH_ACTOR = 'worker:relaunch:'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')

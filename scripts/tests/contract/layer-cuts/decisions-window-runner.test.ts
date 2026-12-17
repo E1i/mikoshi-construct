@@ -1,13 +1,16 @@
-import type { DatabaseSync } from 'node:sqlite'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { requestDecision, requestFromOwnerShell } from '../../../cli/decisions-add-root.js'
 import { repositoryReport } from '../../../contract/module-graph/report.js'
-import { openBus } from '../../../core/db.js'
 import { ANSWER_SOURCE } from '../../../core/inbox.js'
+import { Rejection } from '../../../core/stored-event.js'
 import { ANSWER_SESSION, runOwnerAnswer } from '../../../owner/answer.js'
+import { busOnFakeStore } from '../../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const ADD = 'scripts/cli/decisions-add-root.ts'
 const ANSWER = 'scripts/owner/answer.ts'

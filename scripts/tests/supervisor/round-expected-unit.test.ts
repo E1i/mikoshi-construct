@@ -1,12 +1,16 @@
 import type { LeasedRound } from '../../supervisor/expected-time.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendEvent } from '../../core/db.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { OVER_TIME, RoundOverTime, roundSamples } from '../../supervisor/expected-time.js'
 import { STALLED_ACTOR } from '../../supervisor/stalled-sessions.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const MINUTE_MS = 60_000
 const SECOND_MS = 1000

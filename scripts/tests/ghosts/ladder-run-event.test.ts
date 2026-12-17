@@ -3,22 +3,27 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseCard } from '../../../src/card/grammar.js'
 import { LEDGER_FILE } from '../../../src/commands/cost/ledger.js'
 import { ladderRunEventOf, RUN_RECORD_CARD_VARIABLE, runRecord } from '../../../src/commands/run-record.js'
 import { busLadderRun, intakeMain } from '../../cli/intake-root.js'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLinesText } from '../../core/bus-history.js'
 import { BUS_DB_VARIABLE, busPathOf } from '../../core/bus-path.js'
-import { openBus } from '../../core/db.js'
 import { EVENT_PAYLOADS, LADDER_RUN } from '../../core/events.js'
 import { ladderBusAt } from '../../core/journal.js'
+import { Rejection } from '../../core/stored-event.js'
 import { readHandoff } from '../../ladder/handoff.js'
 import { ladderRunMark, NO_LADDER_RUN, readLadderOutcome, readLadderStage, runSourceOf } from '../../ladder/ledger.js'
 import { treeStageField } from '../../ladder/watch.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { busWithCardStarted } from './card-started-bus.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
+const { ghostLinesText } = BUS_CONTRACT
 
 const CARD = 1750
 const NOW = new Date('2026-11-10T12:00:00.000Z')

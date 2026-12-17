@@ -5,18 +5,24 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { BUS_CONTRACT } from '../../core/bus-adapter.js'
-import { ghostLinesText } from '../../core/bus-history.js'
-import { BUS_DB_VARIABLE, openBus } from '../../core/db.js'
+import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { ladderBusAt } from '../../core/journal.js'
+import { Rejection } from '../../core/stored-event.js'
 import { rememberedPreflight } from '../../ladder/hash.js'
 import { fallRecorder } from '../../ladder/supervise.js'
 import { recordDisposition } from '../../ladder/verdict.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
+import { busContract } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { read } from '../core/gh-fake.js'
 import { journalInBus } from './card-started-bus.js'
 import { ownBusFilePerTest } from './own-bus.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const BUS_CONTRACT = busContract()
+const { ghostLinesText } = BUS_CONTRACT
 
 const NOW = new Date('2026-10-21T09:00:00.000Z')
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')

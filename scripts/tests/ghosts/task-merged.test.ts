@@ -1,10 +1,15 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendEvent, openBus } from '../../core/db.js'
-import { prClosed } from '../../core/observations.js'
+import { Rejection } from '../../core/stored-event.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
+import { NETWATCH_BUS } from '../../supervisor/composition.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const { prClosed } = NETWATCH_BUS
 
 describe('the merge fact in the bus', () => {
   const roots: string[] = []

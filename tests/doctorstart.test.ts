@@ -2,12 +2,14 @@ import type { FactoryChecklist, FactoryItemName } from '../src/commands/doctor/i
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { OWNER_AGENT_FILE } from '../scripts/core/bus-path.js'
-import { appendEvent, openBus } from '../scripts/core/db.js'
 import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
 import { statusOf } from '../scripts/core/handoff-status.js'
+import { Rejection } from '../scripts/core/stored-event.js'
+import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { sessionHandoffOf } from '../scripts/window/handoff-write.js'
 import { HANDOFF_VARIABLE, OWNER_COMMANDS, PACKAGE_COMMANDS } from '../scripts/window/loop.js'
 import { browserLabExcludedCommand, PROCESS_TABLE_COMMAND } from '../src/commands/attach/settings.js'
@@ -18,6 +20,14 @@ import { LIVENESS_BUS } from '../src/program.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
+
+const fake = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent } = fake
+
+function openBus(file: string): DatabaseSync {
+  mkdirSync(path.dirname(file), { recursive: true })
+  return fake.openBus(file)
+}
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 const EDIT_LOCAL_SETTINGS = '$EDITOR .claude/settings.local.json'

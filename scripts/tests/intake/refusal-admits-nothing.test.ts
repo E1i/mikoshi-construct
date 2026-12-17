@@ -1,15 +1,23 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { CardEvent } from '../../../src/card/grammar.js'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { recordIntake } from '../../../src/commands/intake/index.js'
 import { busCardEvents } from '../../cli/intake-root.js'
-import { openBus } from '../../core/db.js'
 import { declarationFileOf, MODULE_FILES } from '../../core/declarations.js'
 import { CARD_ADMITTED, CARD_WAITING } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
+
+const fake = busOnFakeStore(DatabaseSync, Rejection)
+
+function openBus(file: string): DatabaseSync {
+  mkdirSync(path.dirname(file), { recursive: true })
+  return fake.openBus(file)
+}
 
 const DRAFT = [2050, 2051, 2052, 2053, 2054, 2055]
 const REFUSED = 2055
