@@ -44,7 +44,7 @@ import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { builtTreePr, HTTPS_ORIGIN_ENV, launchDirOf, TREE_PR_ENTRY, treeHoldsACommit, treePrCommand, treePrPublisher } from '../../ports/tree-publish.js'
 import { treeOriginIn } from '../../ports/worktree.js'
 import { BUILD_DIR, BUILT_MODULE, builtEntryOf, installedPackage } from '../../supervisor/bg.js'
-import { cardAllowances, cardBodiesAt, clientAdapterOfTheBus, LAUNCH_BUS, launchSessionEnv, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
+import { cardBodiesAt, clientAdapterOfTheBus, LAUNCH_BUS, launchSessionEnv, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { builtHandoff, continuationRefusal, CONTINUE_PROMPT, eddiesEvidence, reachedContextLine, sessionWrittenPart, stoppedOnSpend } from './continuation.js'
 import { gitChangedPaths, killQuietly, psPgid, SessionTaking, ShiftCardStarter, spawnDetached } from './launch-starter.js'
@@ -349,14 +349,6 @@ export function readTreeFile(file: string): TreeFile | null {
   catch {
     return null
   }
-}
-
-export function busAllowances(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, (db, cardId) => cardAllowances(db)(cardId))
-}
-
-export function busClosedWaitTexts(busPath: string): (cardId: number) => string[] {
-  return busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, (db, cardId) => cardReadsOf(db, LAUNCH_BUS.cardReads(db)).closedWaitTextsOf(cardId))
 }
 
 export function busCardSessions(busPath: string): (cardId: number) => string[] {

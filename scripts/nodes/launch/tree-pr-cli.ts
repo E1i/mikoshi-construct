@@ -14,6 +14,7 @@ import { busCheckCatalog, EMPTY_CATALOG } from '../../ci/card-runs.js'
 import { leftAtContextLine } from '../../ci/gate-runs.js'
 import { greenGateOfCard } from '../../ci/prepush.js'
 import { defaultBusPath } from '../../core/bus-path.js'
+import { busCardDecisions } from '../../core/card-decisions.js'
 import { cardReadsOf } from '../../core/card-reads.js'
 import { OWNER_ANSWER_START } from '../../core/consumer-commands.js'
 import { CARD_CONTINUED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, PR_OPENED, QUESTION_AGENT, TOUCHES_FOLLOWED } from '../../core/events.js'
@@ -28,9 +29,9 @@ import { execGh, stdoutOrThrow } from '../../ports/gh.js'
 import { pnpmRerun, processGit } from '../../ports/git.js'
 import { clientInvocation, sessionEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
+import { cardAllowances, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { cardSessionOf } from '../answer/answer-source.js'
 import { reachedContextLine } from './continuation.js'
-import { busAllowances, busClosedWaitTexts, LAUNCH_BUS } from './launch-root.js'
 import { collectReport, missingReportDetail, REPORT_MISSING } from './report-collect.js'
 import { followedLine, refusalOf, shiftTreeCard, treePr } from './tree-pr.js'
 
@@ -41,6 +42,14 @@ export const PREFIX = '[shift:tree-pr] '
 export const RETURNED_TO_SESSION = 'tree-pr-return'
 
 export const RETURN_CEILING_MINUTES = 60
+
+export function busAllowances(busPath: string): (cardId: number) => string[] {
+  return busCardDecisions(openReadOnly, busPath, (db, cardId) => cardAllowances(db)(cardId))
+}
+
+export function busClosedWaitTexts(busPath: string): (cardId: number) => string[] {
+  return busCardDecisions(openReadOnly, busPath, (db, cardId) => cardReadsOf(db, cardReads(db)).closedWaitTextsOf(cardId))
+}
 
 export interface TreePrWait {
   code: string
