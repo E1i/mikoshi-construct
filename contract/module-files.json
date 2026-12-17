@@ -951,6 +951,7 @@
     "scripts/tests/contract/bus-edges/fake-bench-answer-restart.test.ts",
     "scripts/tests/contract/bus-edges/fake-bench-on-fake.test.ts",
     "scripts/tests/contract/bus-edges/fake-bench-review-close.test.ts",
+    "scripts/tests/contract/bus-edges/fake-bench-several-nodes.test.ts",
     "scripts/tests/contract/bus-edges/fake-bench-update-launch.test.ts",
     "scripts/tests/contract/bus-edges/fake-projection-store-board.test.ts",
     "scripts/tests/contract/bus-edges/fake-projection-store-decisions.test.ts",

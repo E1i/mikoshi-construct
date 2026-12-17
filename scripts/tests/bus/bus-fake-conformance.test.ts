@@ -18,7 +18,7 @@ import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, C
 import * as handoverModule from '../../core/handover.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
 import * as leaseModule from '../../core/lease.js'
-import { eventsIn, NODE_CURSORS, nodeProcess } from '../../core/node.js'
+import { DERIVE_EVERY_TICKS, eventsIn, NODE_CURSORS, nodeProcess } from '../../core/node.js'
 import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
@@ -1154,6 +1154,22 @@ describe('the task queue and the lease of the fake answer as core/queue.ts and c
     const shared = Object.entries(fakeModule).filter(([name, value]) => name in real && typeof value !== 'function')
     expect(shared.map(([name]) => name).sort()).toEqual(['COMPLETED', 'DOWNGRADE_WAIT_OPEN', 'FAILURES_TO_STOP', 'HANDOVER_DEADLINE_MS', 'HOLDER_DEAD', 'HOLDER_UNPROVEN', 'LAUNCH_STOP_WITH_NO_PULL_REQUEST', 'LEASED', 'LEASE_EXPIRED', 'LEASE_MS', 'LEASE_NOT_RECORDED', 'MERGE_REFUSED', 'QUEUE_HELD', 'RENEW_MS', 'RESTART_CUT', 'STALE_ADMISSION', 'STOPPED', 'WORKER_HUNG'])
     expect(Object.fromEntries(shared)).toEqual(Object.fromEntries(shared.map(([name]) => [name, real[name]])))
+  })
+
+  it('the action a key stands for is read back from it as the real bus reads it', () => {
+    const keyed = KEYED_TASKS.flatMap((each) => {
+      const key = answerOf(() => keyOf(each))
+      return typeof key === 'string' ? [{ queue: each.queue, key }] : []
+    })
+    const actions = keyed.map(({ queue, key }) => queueModule.actionOfKey(queue, key))
+    expect(keyed.map(({ queue, key }) => fakeModule.actionOfKey(queue, key))).toEqual(actions)
+    expect(actions).toContain('rerun')
+    expect(actions).toContain('verdict-9')
+    expect(actions).toContain(undefined)
+  })
+
+  it('the fake names the ticks between two derivations of a node as the real node does', () => {
+    expect(fakeModule.DERIVE_EVERY_TICKS).toBe(DERIVE_EVERY_TICKS)
   })
 
   it('a stale lease is the class the caller names, its own without one', () => {

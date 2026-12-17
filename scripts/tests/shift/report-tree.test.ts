@@ -8,11 +8,12 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
-import { appendEvent, openBus } from '../../core/db.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED } from '../../core/events.js'
 import { exitCodePath, reportPath, treeReportPath } from '../../core/places.js'
+import { Rejection } from '../../core/stored-event.js'
 import { LaunchNode, reportCollector, reportSince } from '../../nodes/launch/launch-root.js'
 import { launchArgv } from '../../nodes/launch/launch-starter.js'
 import { collectReport, REPORT_MISSING } from '../../nodes/launch/report-collect.js'
@@ -21,7 +22,10 @@ import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { restoreReport } from '../../ports/tree-publish.js'
 import { LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { busOnFakeStore } from '../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+
+const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 951
 const OPENED_PR = 954

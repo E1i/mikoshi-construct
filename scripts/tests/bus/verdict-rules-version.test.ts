@@ -1,24 +1,26 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { BoardFiles } from '../../cli/board-page.js'
 import type { MergeBench } from './merge-bench.js'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { boardProjection } from '../../cli/board-root.js'
 import { boardWarnings, MainUpToDate, stalePassCountOf, stalePassText } from '../../cli/board-warnings.js'
-import { appendEvent } from '../../core/db.js'
 import { REVIEW_RECORDED, UPDATE_DONE } from '../../core/events.js'
-import { leaseNext } from '../../core/lease.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { REVIEW_RULES_FILE, REVIEW_RULES_SHA, REVIEW_RULES_VERSION, ReviewExecutor, reviewRulesSha, SPAWNS_NO_SESSION } from '../../nodes/review/review-executor.js'
 import { recordedVerdictOn, UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { cardTransitions, requiredCheckAt, REVIEW_BUS, SESSION_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { projectedScript } from '../cli/projected-board.js'
+import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
+
+const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NEW_HEAD = sha('d')
 const REPOSITORY_ROOT = path.resolve(import.meta.dirname, '../../..')
