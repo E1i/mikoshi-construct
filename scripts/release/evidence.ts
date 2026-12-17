@@ -1,6 +1,5 @@
 import type { Card } from '../../src/card/grammar.js'
-import type { JournalEvent } from '../core/bus-history.js'
-import type { EventRow } from '../core/events-query.js'
+import type { BusEventData, BusEventRow } from '../core/bus-contract.js'
 import type { IntakeAdmission } from '../intake/bus-intake.js'
 import type { VerifiedClosing } from '../nodes/close/task-close.js'
 import type { BusMerge } from '../nodes/close/task-merged.js'
@@ -11,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { JOURNAL_HISTORY_ENDS, writtenBeforeHistoryEnds } from '../../src/card/closed.js'
 import { parseCard } from '../../src/card/grammar.js'
 import { busHistory } from '../core/bus-history.js'
-import { BUSY_TIMEOUT_MS, defaultBusPath } from '../core/db.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import { events } from '../core/events-query.js'
 import { INTAKE_EVENT, PR_CLOSED, WITNESS_RECORDED } from '../core/events.js'
 import { pnpmCommand } from '../core/owner-commands.js'
@@ -22,6 +21,7 @@ import { busIntakeAdmissions } from '../intake/bus-intake.js'
 import { cardVerifiedClosings } from '../nodes/close/task-close.js'
 import { busMerges } from '../nodes/close/task-merged.js'
 import { GREEN } from '../policy/policy.js'
+import { BUSY_TIMEOUT_MS } from '../ports/bus-shapes.js'
 import { processGit } from '../ports/git.js'
 
 export const PREFIX = '[release:evidence] '
@@ -46,7 +46,7 @@ export interface Line {
 export interface EvidenceDeps {
   bus: string
   read: (file: string) => string | null
-  history: () => JournalEvent[]
+  history: () => BusEventData[]
   commits: (from: string, to: string) => Set<string>
   busMerges: () => BusMerge[]
   verified: () => VerifiedClosing[]
@@ -147,7 +147,7 @@ export function greenWitnesses(busPath: string): GreenWitness[] {
   const db = openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
   try {
     const heads = new Map(prs.all(db).map(row => [row.pr, row.head]))
-    const lastOfEachCardAndPr = new Map<string, EventRow>()
+    const lastOfEachCardAndPr = new Map<string, BusEventRow>()
     for (const row of events(db, { types: [WITNESS_RECORDED], withCard: true, withPr: true }))
       lastOfEachCardAndPr.set(`${row.card_id}:${row.pr}`, row)
     return [...lastOfEachCardAndPr.values()]
