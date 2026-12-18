@@ -324,7 +324,7 @@ export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWith
 
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 
-const SESSION_ENTRIES = [...supervisor('heartbeat-process'), factory('cli/slot.ts'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS]
+const SESSION_ENTRIES = [...supervisor('heartbeat-process', 'slot-root', 'report-root'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS]
 const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root', 'reducer-thread', 'reduce-root'), ...core('report.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox-root.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }

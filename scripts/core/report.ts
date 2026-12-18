@@ -1,10 +1,7 @@
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite'
+import type { busProjections } from '../supervisor/composition.js'
 import { Buffer } from 'node:buffer'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { busProjections, pullRequests, SESSION_BUS } from '../supervisor/composition.js'
-import { defaultBusPath } from './bus-path.js'
+import { pullRequests, SESSION_BUS } from '../supervisor/composition.js'
 import { CARD_FOLDED_ON_APPEND } from './card-automaton.js'
 import { BUS_PULSE, CHAIN_OBSERVED, REDUCED, REJECTED, TASK_ENQUEUED, TASK_SUPERSEDED } from './events.js'
 
@@ -354,22 +351,3 @@ export function shadowReport(db: DatabaseSync, since: string, projections: Proje
     replayLine(db, projections),
   ].map(line => `${PREFIX}${line}`)
 }
-
-function sinceOf(argv: string[]): string {
-  const index = argv.indexOf('--since')
-  return index === -1 ? '' : argv[index + 1] ?? ''
-}
-
-function main(): number {
-  const db = openBus(defaultBusPath())
-  try {
-    console.log(shadowReport(db, sinceOf(process.argv), busProjections()).join('\n'))
-    return 0
-  }
-  finally {
-    db.close()
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = main()

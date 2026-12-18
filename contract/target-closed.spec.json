@@ -32,7 +32,7 @@
     ["scripts/ci/required.ts", "ports", ""],
     ["scripts/window/eddies-measure.ts", "session", ""],
     ["scripts/nodes/launch/continuation.ts", "session", ""],
-    ["scripts/window/handoff-check.ts", "session", ""],
+    ["scripts/window/handoff-check-root.ts", "session", ""],
     ["scripts/nodes/launch/overlap.ts", "plan", ""],
     ["scripts/nodes/launch/shared-files.ts", "plan", ""],
     ["scripts/ladder/", "ladder", ""],

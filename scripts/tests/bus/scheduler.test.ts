@@ -14,7 +14,7 @@ import { TICK_MS } from '../../core/cadence.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { startReviewWorkers } from '../../nodes/review/review-root.js'
-import { busProjections, cardTransitions, LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LEASE_HOLDER_BUS, SESSION_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick, tickOrLocked } from '../../supervisor/run.js'
 import { SLOT_POLL_MS, SLOTS, SlotScheduler, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
@@ -24,6 +24,8 @@ import { benchNetWatch } from './net-watch-bench.js'
 import { detectReview } from './review-detection.js'
 
 const { completeTask, leasedCount, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+
+const SLOT_FORM = { heavyRuns: SESSION_BUS.HEAVY_RUNS, usage: 'pnpm bus:slot' }
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 
@@ -98,7 +100,7 @@ describe('heavy run scheduler', () => {
   it('bus:slot passes the command exit code through and releases the slot', async () => {
     const busPath = scratch()
     const clock = new Clock()
-    const run = { busPath, cards: cardTransitions(), env: {}, clock: clock.now, pause: async () => {}, spawn: spawnInherited }
+    const run = { form: SLOT_FORM, bus: { ...LEASE_HOLDER_BUS, openBus: SESSION_BUS.openBus }, busPath, cards: cardTransitions(), env: {}, clock: clock.now, pause: async () => {}, spawn: spawnInherited }
 
     expect(await runSlot(['quality', '--card', '812', '--', process.execPath, '-e', 'process.exit(7)'], { ...run, session: 'red' })).toBe(7)
     expect(await runSlot(['quality', '--card', '812', '--', process.execPath, '-e', 'process.exit(0)'], { ...run, session: 'green' })).toBe(0)
@@ -215,9 +217,9 @@ describe('heavy run scheduler', () => {
   })
 
   it('bus:slot refuses a call that names no kind, no card or no command', () => {
-    expect(slotCall(['quality', '--card', '812', '--', 'pnpm', 'run', 'quality'])).toEqual({ kind: 'run', run: 'quality', cardId: 812, command: ['pnpm', 'run', 'quality'] })
-    expect(slotCall(['vitest', '--card', '#812', 'pnpm', 'exec', 'vitest'])).toEqual({ kind: 'run', run: 'vitest', cardId: 812, command: ['pnpm', 'exec', 'vitest'] })
+    expect(slotCall(['quality', '--card', '812', '--', 'pnpm', 'run', 'quality'], SLOT_FORM)).toEqual({ kind: 'run', run: 'quality', cardId: 812, command: ['pnpm', 'run', 'quality'] })
+    expect(slotCall(['vitest', '--card', '#812', 'pnpm', 'exec', 'vitest'], SLOT_FORM)).toEqual({ kind: 'run', run: 'vitest', cardId: 812, command: ['pnpm', 'exec', 'vitest'] })
     for (const argv of [['review', '--card', '812', '--', 'true'], ['quality', '--', 'true'], ['quality', '--card', 'x', '--', 'true'], ['quality', '--card', '812', '--']])
-      expect(slotCall(argv)).toMatchObject({ kind: 'refused' })
+      expect(slotCall(argv, SLOT_FORM)).toMatchObject({ kind: 'refused' })
   })
 })
