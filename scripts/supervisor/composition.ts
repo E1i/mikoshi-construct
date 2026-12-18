@@ -120,7 +120,7 @@ import { cardWaitFolds, closeWaitsOfAnEndedCardOn, closingTheWaitsOfAClosedPr, o
 import { DEAD_END_ACTOR, DEAD_END_LIFTS } from './dead-ends.js'
 import { causeGoneSource, closeCandidates, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, reviewCandidates, settleSource, stopNoLongerHoldsSource } from './derive-queues.js'
 import { unendedStarts } from './expected-time.js'
-import { busSessionPulse, heartbeatEnv, measureCardSession, ownStart, recordProcessHeartbeat } from './heartbeat.js'
+import { busSessionPulseOn, heartbeatEnv, measureCardSession, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { detachedChildIdentity, ownIdentity, snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
@@ -130,17 +130,17 @@ import { UnrecordedMerges, WaitLifts } from './wait-lifts.js'
 import { FACTORY_MODES } from './workers.js'
 
 export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.js'
-export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, cardsWithAState: (db: DatabaseSync) => cardReadsOfTheBus(db).cardsWithAState() } as const
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
+export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, heartbeats: SESSION_BUS, cardsWithAState: (db: DatabaseSync) => cardReadsOfTheBus(db).cardsWithAState() } as const
 export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_DB, reducedThrough, openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
 export type SupervisorBus = typeof SUPERVISOR_BUS
-export const ANSWER_BUS = { ...ANSWER_BUS_PARTS, cardsOf: cardReadsOfTheBus, cardTree, read: LEASE_HOLDER_BUS.read } as const
+export const ANSWER_BUS = { ...ANSWER_BUS_PARTS, heartbeats: SESSION_BUS, cardsOf: cardReadsOfTheBus, cardTree, read: LEASE_HOLDER_BUS.read } as const
 export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: DatabaseSync) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
-export const LAUNCH_BUS = { ...BUS_CONTRACT, BY_CARD, EITHER_JOURNAL, LEASED, COMPLETED, STOPPED, STALE_ADMISSION, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MACHINE_OVERLOADED, StaleLease, ChildLog, Node, runNode, understands: UNDERSTOOD_NOW, lastPer, slicesOf: (db: DatabaseSync) => new BusRead(db), cardReads: busCardReads, tasksOfQueue: tasks.ofQueue, allTasks: tasks.all, currentLane, latestAssignment, generationOfKey, replacingAdmission, appendTask: appendedAndFolded, appendedAndReduced, instanceOf, recordChildStarted, recordChildEnded, ownerWait: openOwnerWait, machineOverloadedLine, timeoutUnderLoadOutside, cardTree } as const
+export const LAUNCH_BUS = { ...BUS_CONTRACT, heartbeats: SESSION_BUS, BY_CARD, EITHER_JOURNAL, LEASED, COMPLETED, STOPPED, STALE_ADMISSION, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MACHINE_OVERLOADED, StaleLease, ChildLog, Node, runNode, understands: UNDERSTOOD_NOW, lastPer, slicesOf: (db: DatabaseSync) => new BusRead(db), cardReads: busCardReads, tasksOfQueue: tasks.ofQueue, allTasks: tasks.all, currentLane, latestAssignment, generationOfKey, replacingAdmission, appendTask: appendedAndFolded, appendedAndReduced, instanceOf, recordChildStarted, recordChildEnded, ownerWait: openOwnerWait, machineOverloadedLine, timeoutUnderLoadOutside, cardTree } as const
 const LIVE_VERDICT_BUS = { events, LIVE_REVIEWER, DRY_RUN_ACTOR, NodeRefused } as const
 export const STATUS_BUS = { events, lastStatusSetOnHead, appendEvent, openCursor, moveCursor } as const
 export const FACTORY_BUS = { version: BUS_VERSION, versionRecord: BUS_VERSION_RECORD, open: openBus } as const
-export const NETWATCH_BUS = { open: openBus, appendEvent, inTransaction, pathsOfTheLastObservation, prClosed, reopeningOf } as const
+export const NETWATCH_BUS = { open: openBus, heartbeats: SESSION_BUS, appendEvent, inTransaction, pathsOfTheLastObservation, prClosed, reopeningOf } as const
 export const MERGE_BUS = { ...LIVE_VERDICT_BUS, Node, runNode, understands: UNDERSTOOD_NOW, appendEvent, defaultBusPath } as const
 export const UPDATE_BUS = { ...LIVE_VERDICT_BUS, Node, runNode, understands: UNDERSTOOD_NOW, cardTree, defaultBusPath } as const
 export const WITNESS_BUS = { ...BUS_CONTRACT, Node, runNode, understands: UNDERSTOOD_NOW, baseOfKey, instanceOf, recordChildStarted, recordChildEnded, witnessBudgetMs: LEASE_MS - RENEW_MS } as const
@@ -233,6 +233,7 @@ export function boardReadsOfTheBus(db: DatabaseSync): BoardReads {
     countOf: query => countOf(db, query),
     latestTs: query => latestTs(db, query),
     lastTsPerActor: () => lastTsPerActor(db),
+    stillSilent: () => stillSilent(SESSION_BUS, db),
     inGrantOrder: (pulls, orders) => QUEUES.map(queue => ({ queue, waiting: grantOrder(db, pulls, queue, orders[queue]) })),
   }
 }
@@ -300,7 +301,7 @@ export function nodeSupply(): NodeSupply {
   return {
     cards: cardTransitions(),
     cadence: { checkMs: CHECK_MS, tickMs: TICK_MS },
-    recordProcessHeartbeat,
+    recordProcessHeartbeat: (db: DatabaseSync, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[4]) => recordProcessHeartbeatOn(SESSION_BUS, db, ts, name, capacity),
     slotsOf: (kind: NodeKind, env: NodeJS.ProcessEnv) => slotsOf(kind, env),
     ownStart,
     ...snapshotIdentities(),
@@ -318,12 +319,10 @@ export function clientAdapterOfTheBus(): ClientAdapter {
 }
 
 export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): (lease: Lease, session: string) => string {
-  return busSessionPulse(busPath, clock, measure)
+  return busSessionPulseOn(SESSION_BUS, busPath, clock, measure)
 }
 
-export function cardSessionMeasure(client: ClientAdapter): SessionMeasure {
-  return measureCardSession(client)
-}
+export const cardSessionMeasure: (client: ClientAdapter) => SessionMeasure = measureCardSession
 
 export function launchSessionEnv(cardId: number): Record<string, string> {
   return heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' })

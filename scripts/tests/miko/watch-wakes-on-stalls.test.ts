@@ -8,7 +8,7 @@ import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, MERGE_DONE, OWNER_W
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { RELEASES_IN_A_ROW } from '../../window/release-loop.js'
 import { productionDeps } from '../../window/watch-root.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'

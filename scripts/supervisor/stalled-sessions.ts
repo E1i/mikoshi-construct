@@ -4,7 +4,7 @@ import type { BudgetLine } from '../core/eddies.js'
 import type { GitRunner } from '../ports/git.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ActionOf, EventReads, LeasedRound, UnendedStart } from './expected-time.js'
-import type { LeaseBeat } from './heartbeat.js'
+import type { HeartbeatBus, LeaseBeat } from './heartbeat.js'
 import type { CardEventReader } from './readmission.js'
 import type { LifeOf, SessionLife } from './recorded-worker.js'
 import type { SessionEndKind } from './undriven-stop.js'
@@ -18,7 +18,7 @@ import { machineProcesses } from '../core/machine-sessions.js'
 import { processGit } from '../ports/git.js'
 import { StoredProcessTable } from '../ports/process-table.js'
 import { firstPushAfter, firstReleaseAfter, RoundOverTime, unendedStarts } from './expected-time.js'
-import { beatsOfLease, heartbeatsOfLease } from './heartbeat.js'
+import { beatsOfLeaseOn, heartbeatsOfLeaseOn } from './heartbeat.js'
 import { minutesSince, withinReviewRound } from './review-round.js'
 import { transcriptActionIn } from './session-view.js'
 import { signal } from './signal-sent.js'
@@ -27,6 +27,7 @@ import { undrivenStop } from './undriven-stop.js'
 type Lease = BusLease<SupervisedQueue>
 
 export interface StalledBus {
+  heartbeats: Pick<HeartbeatBus, 'events'>
   appendEvent: BusContract['appendEvent']
   inTransaction: BusInTransaction
   events: BusEventsOf
@@ -91,8 +92,8 @@ function asSqlValue(value: unknown): string | null {
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
-function transcriptBeatsOf(db: DatabaseSync, row: LeasedRow): TranscriptBeat[] {
-  return heartbeatsOfLease(db, { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
+function transcriptBeatsOf(bus: StalledBus, db: DatabaseSync, row: LeasedRow): TranscriptBeat[] {
+  return heartbeatsOfLeaseOn(bus.heartbeats, db, { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
     .map(beat => ({ ts: beat.ts, spent: typeof beat.data?.spent === 'number' ? beat.data.spent : null, subagents: asSqlValue(beat.data?.subagents) }))
 }
 
@@ -457,11 +458,11 @@ export class StalledSessions {
     const leased = leasedAt(this.ports.cards.bus, this.db, row)
     if (leased === null)
       return null
-    const beats = beatsOfLease(this.db, { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
+    const beats = beatsOfLeaseOn(this.ports.cards.bus.heartbeats, this.db, { taskKey: row.task_key, leaseGen: Number(row.lease_gen) })
     const pushed = EXPECTED_TO_PUSH.includes(row.queue) ? pushedAfter(this.ports.cards.bus, this.db, row.card_id, leased.id) : null
     const lease: Lease = { taskKey: row.task_key, queue: row.queue, cardId: Number(row.card_id), pr: row.pr, head: row.head, leaseGen: Number(row.lease_gen), actor: leased.actor as string }
     const session = [...beats].reverse().find(beat => beat.session !== null)?.session ?? null
-    const transcriptBeats = transcriptBeatsOf(this.db, row)
+    const transcriptBeats = transcriptBeatsOf(this.ports.cards.bus, this.db, row)
     const signals: Record<Signal, Moved> = {
       context: { readable: session !== null, at: lastProgress(leased.ts, beats, pushed) },
       transcript: transcriptMoved(leased.ts, transcriptBeats),

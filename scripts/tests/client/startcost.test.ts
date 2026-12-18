@@ -12,7 +12,7 @@ import { windowCommand } from '../../ports/client/claude/adapter.js'
 import { runtimeIsolation } from '../../ports/isolation.js'
 import { clientInvocation } from '../../ports/session.js'
 import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
-import { recordHeartbeat, runHeartbeat } from '../../supervisor/heartbeat.js'
+import { recordHeartbeat, runHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from './claude-client.js'
 

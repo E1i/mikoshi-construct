@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
-const ENTRIES = ['scripts/cli/slot.ts', 'scripts/core/report.ts', 'scripts/intake/witness-fields-backfill.ts', 'scripts/supervisor/heartbeat.ts', 'scripts/window/handoff-check-root.ts']
+const ENTRIES = ['scripts/cli/slot.ts', 'scripts/core/report.ts', 'scripts/intake/witness-fields-backfill.ts', 'scripts/supervisor/heartbeat-process.ts', 'scripts/window/handoff-check-root.ts']
 const DB = 'scripts/core/db.ts'
 const EVENTS_QUERY = 'scripts/core/events-query.ts'
 const LEASE = 'scripts/core/lease.ts'

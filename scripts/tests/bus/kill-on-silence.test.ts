@@ -22,7 +22,7 @@ import { claudeReviewer, osDescendants, raiseCeilingAlarm, REVIEW_AT_CEILING, re
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { cardTransitions, LAUNCH_BUS, REVIEW_BUS } from '../../supervisor/composition.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { claudeClient } from '../client/claude-client.js'

@@ -46,7 +46,10 @@ const ROOT_IS_THE_ENTRY = /if \(process\.argv\[1\] !== undefined && realpathSync
 const BOARD_SCRIPT = /"board": "[^"]*scripts\/cli\/board-root\.ts"/
 const PAGE_PERIOD = /BOARD_PERIOD_MS|BOARD_TIMER_PERIOD_MS|\b10_000\b/
 const TIMER_TAKES_THE_PERIOD = /export function startBoardTimer\(busPath: string, periodMs: number,/
-const BUS_PASSES_THE_PORT_PERIOD = /import \{ BOARD_PAGE_BUS \} from '\.\.\/cli\/board-root\.js'[\s\S]*startBoardThread\(db: DatabaseSync, busPath: string, periodMs: number = BOARD_PAGE_BUS\.periodMs/
+const BUS_PASSES_THE_PORT_PERIOD = /startBoardThread = \(db: DatabaseSync, busPath: string, periodMs: number = RUN_BUS\.boardPeriodMs/
+const BUS_PORT_PERIOD = /boardPeriodMs: WINDOW_SESSION_BUS\.BOARD_TIMER_PERIOD_MS,/
+const WINDOW_SESSION_BUS_PERIOD = /export const WINDOW_SESSION_BUS = \{[^\n]*\bBOARD_TIMER_PERIOD_MS\b/
+const COMPOSITION = 'scripts/supervisor/composition.ts'
 const PORT_PERIOD = /periodMs: BOARD_TIMER_PERIOD_MS,/
 
 function textOf(file: string): string {
@@ -132,5 +135,7 @@ describe('the board reads the bus through a port its roots bind', () => {
     expect(TIMER_TAKES_THE_PERIOD.test(page)).toBe(true)
     expect(PORT_PERIOD.test(textOf(BOARD_ROOT))).toBe(true)
     expect(BUS_PASSES_THE_PORT_PERIOD.test(textOf(BUS_RUN))).toBe(true)
+    expect(BUS_PORT_PERIOD.test(textOf(BUS_RUN))).toBe(true)
+    expect(WINDOW_SESSION_BUS_PERIOD.test(textOf(COMPOSITION))).toBe(true)
   })
 })

@@ -20,7 +20,7 @@ import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_EXIT_COMMAND, MIKO_WATCH_COMM
 import { ClientPort } from '../ports/client/index.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
-import { recordProcessHeartbeat } from '../supervisor/heartbeat.js'
+import { recordProcessHeartbeatOn } from '../supervisor/heartbeat.js'
 import { beatsLive, SILENT_MS } from '../supervisor/liveness-sites.js'
 import { coreVersionIn, LOADED_CORE_VARIABLE, UNKNOWN } from './eddies-measure.js'
 import { ancestors, chainRowsOf, exitRootOf } from './exit.js'
@@ -157,6 +157,7 @@ export interface LoopBus extends WindowSigns {
   openBus: (busPath: string) => DatabaseSync
   inTransaction: BusInTransaction
   appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
+  recordBeat: Parameters<typeof recordProcessHeartbeatOn>[0]['recordBeat']
 }
 
 export function liveLoop(bus: WindowSigns, db: DatabaseSync, pid: number, nowMs: number): LiveLoop | null {
@@ -171,7 +172,7 @@ export function claimLoop(bus: LoopBus, db: DatabaseSync, pid: number, now: Date
   return bus.inTransaction(db, () => {
     const live = liveLoop(bus, db, pid, now.getTime())
     if (live === null) {
-      recordProcessHeartbeat(db, ts, own)
+      recordProcessHeartbeatOn(bus, db, ts, own)
       return null
     }
     bus.appendEvent(db, { ts, type: PROCESS_REFUSED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_REFUSED}:${own}:${ts}`, payload: { process: own, live: live.process, last_beat: live.lastBeat }, legacy: false })
@@ -214,7 +215,7 @@ export function loopInstance(bus: LoopBus, busPath: string, pid: number, now: ()
       })
       return refusal
     },
-    beat: () => onBus(PROCESS_HEARTBEAT, db => recordProcessHeartbeat(db, now().toISOString(), loopProcess(pid))),
+    beat: () => onBus(PROCESS_HEARTBEAT, db => recordProcessHeartbeatOn(bus, db, now().toISOString(), loopProcess(pid))),
     end: () => onBus(PROCESS_ENDED, db => recordLoopEnded(bus, db, pid, now())),
   }
 }

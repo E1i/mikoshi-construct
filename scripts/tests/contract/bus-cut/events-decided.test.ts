@@ -11,7 +11,7 @@ const STORED_EVENT = 'scripts/core/stored-event.ts'
 const ENTRY_LINE = 'scripts/core/entry-line.ts'
 
 const DECIDED_IMPORTERS = [
-  ['scripts/supervisor/run.ts', EVENTS],
+  ['scripts/supervisor/run-process.ts', EVENTS],
   ['scripts/core/card-automaton.ts', EVENTS],
 ] as const
 

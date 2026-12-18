@@ -70,6 +70,7 @@ const SESSION_CONTRACT = [
   factory('cli/slot.ts'),
   'src/commands/liveness.ts',
   ...supervisor('bg', 'expected-time', 'heartbeat', 'liveness-sites', 'readmission', 'scheduler', 'stamp', 'workers'),
+  ...supervisor('run-process', 'review-bg-process', 'supervisor-process', 'start-process'),
   ...supervisor('bus-heal', 'bus-snapshot', 'dead-ends', 'derive-queues', 'executor-lease', 'gate-run-spool', 'generation-handover', 'liveness-judge', 'package-generation', 'process-groups', 'recorded-worker', 'reducer-loop', 'release-waits', 'session-view', 'shard-term', 'signal-sent', 'stalled-sessions', 'wait-lifts', 'worker-keeper'),
 ]
 
@@ -318,8 +319,8 @@ export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWith
 
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 
-const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('cli/board-root.ts'), factory('cli/intake-root.ts'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS]
-const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox.ts'), ...SESSION_ENTRIES]
+const SESSION_ENTRIES = [...supervisor('heartbeat-process'), factory('cli/slot.ts'), factory('cli/board-root.ts'), factory('cli/intake-root.ts'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS]
+const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root', 'reducer-thread'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
 

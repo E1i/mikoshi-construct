@@ -5,6 +5,7 @@ import type { ChainState } from '../core/chain.js'
 import type { EventType, PayloadKey, WaitKind, WaitLifter } from '../core/events.js'
 import type { PrRow } from '../core/pr-readings.js'
 import type { ShardReads, WindowShard } from '../policy/shards.js'
+import type { Judged } from '../supervisor/heartbeat.js'
 import type { CardOverheadRow, LedgerRead, OverheadReading } from './card-overhead.js'
 import type { CardGauges, WindowGauges } from './window-heartbeat.js'
 import { isLaneName } from '../../src/card/grammar.js'
@@ -19,7 +20,6 @@ import { replayDifferences } from '../core/report.js'
 import { cardContract } from '../intake/card-contract.js'
 import { roleReadings } from '../nodes/restart/role.js'
 import { activeWindowShards } from '../policy/shards.js'
-import { stillSilent } from '../supervisor/heartbeat.js'
 import { DayLedger, InFlightOverheads, overheadWarnings } from './card-overhead.js'
 import { IN_FLIGHT_CARDS } from './watch.js'
 import { cardGauges, WINDOW_GAUGE_FIELDS, windowGauges } from './window-heartbeat.js'
@@ -97,6 +97,7 @@ export interface BoardReads extends GoalBusReads {
   countOf: (query: BoardEventsQuery) => number
   latestTs: (query: BoardEventsQuery) => string | null
   lastTsPerActor: () => ReadonlyMap<string, string>
+  stillSilent: () => Judged[]
   tasksInStates: (states: readonly string[]) => CardBusTask[]
   inGrantOrder: (pulls: readonly BoardPull[], orders: LeaseOrders) => QueueInGrantOrder[]
 }
@@ -664,7 +665,7 @@ function writerLink(bus: BoardReads): ContractLink {
 }
 
 function judgedSilentLink(bus: BoardReads): ContractLink {
-  const silent = stillSilent(bus.db)
+  const silent = bus.stillSilent()
   return link(SILENT_PROCESS, silent.length === 0, silent.length === 0 ? 'no process judged silent' : `judged silent, no heartbeat since: ${silent.map(judged => `${judged.process} (last beat ${judged.lastBeat})`).join(', ')}`)
 }
 

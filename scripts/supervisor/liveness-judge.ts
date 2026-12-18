@@ -1,12 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions, BusLeaseHolders, BusProcessStartOf } from '../core/bus-contract.js'
 import type { DetachedLaunch } from './bg.js'
-import type { ProcessBeat, VitalsReading } from './heartbeat.js'
+import type { BeatsBus, HeartbeatBus, ProcessBeat, VitalsReading } from './heartbeat.js'
 import { RUNNING_CARD } from '../core/card-automaton.js'
 import { CARD_CONTINUED, CARD_STARTED, PROCESS_JUDGED } from '../core/events.js'
 import { PREFIX } from './bg.js'
 import { judgedLeaseLines } from './executor-lease.js'
-import { CARD_PROCESS, lastProcessBeats, recordProcessHeartbeat } from './heartbeat.js'
+import { CARD_PROCESS, lastProcessBeatsOn, recordProcessHeartbeatOn } from './heartbeat.js'
 import { beatsLive, SILENT_MS } from './liveness-sites.js'
 
 export const SUPERVISOR_PROCESS = 'supervisor'
@@ -26,7 +26,7 @@ export type ExpectedRunning = (name: string) => boolean
 
 export type JudgedBus = Pick<BusLeaseHolders, 'appendEvent'>
 
-export type LivenessBus = JudgedBus & Pick<BusLeaseHolders, 'lastStartOfEachCard' | 'judgeHolders'>
+export type LivenessBus = JudgedBus & Pick<BusLeaseHolders, 'lastStartOfEachCard' | 'judgeHolders'> & { heartbeats: BeatsBus & Pick<HeartbeatBus, 'appendEvent' | 'recordBeat'> }
 
 export const processName = (launch: DetachedLaunch): string => launch.script
 
@@ -72,11 +72,11 @@ export class LivenessJudge {
       const nowMs = this.now()
       const ts = new Date(nowMs).toISOString()
       if (nowMs - this.lastBeat >= SUPERVISOR_BEAT_MS) {
-        recordProcessHeartbeat(this.db, ts, SUPERVISOR_PROCESS, undefined, this.vitals)
+        recordProcessHeartbeatOn(this.bus.heartbeats, this.db, ts, SUPERVISOR_PROCESS, undefined, this.vitals)
         this.lastBeat = nowMs
       }
       const lines: string[] = []
-      const silent = judgeSilent(currentLifeBeats(this.bus, this.db, lastProcessBeats(this.db)), nowMs, this.expected())
+      const silent = judgeSilent(currentLifeBeats(this.bus, this.db, lastProcessBeatsOn(this.bus.heartbeats, this.db)), nowMs, this.expected())
       for (const name of this.restartedAt.keys()) {
         if (!silent.some(judgement => judgement.process === name))
           this.restartedAt.delete(name)

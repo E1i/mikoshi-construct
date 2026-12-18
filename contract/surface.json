@@ -1824,21 +1824,13 @@
       "entries": [
         "scripts/supervisor/supervisor.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [
-        "ff-only",
-        "is-ancestor",
         "live",
-        "name-only",
         "off",
         "on",
-        "quiet",
         "shadow",
-        "supervise",
-        "verify"
+        "supervise"
       ],
       "json": false,
       "unknownFlag": "not read"
@@ -1996,9 +1988,7 @@
       "entries": [
         "scripts/supervisor/review-bg.ts"
       ],
-      "exits": [
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"
@@ -2007,10 +1997,7 @@
       "entries": [
         "scripts/supervisor/run.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"
