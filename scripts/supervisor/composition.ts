@@ -40,9 +40,6 @@ import type { QueueBus, QueuePass, QueueRules } from './derive-queues.js'
 import type { SpoolPlaces } from './gate-run-spool.js'
 import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaitBus } from './release-waits.js'
-import type { ReviewBgBus } from './review-bg-process.js'
-import type { RunBus } from './run-process.js'
-import type { SupervisorProcessBus } from './supervisor-process.js'
 import type { LiftedStop, MergeAsk, MergeReadingParts, MergeSeen, UnliftedWait, WaitLiftBus, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -127,7 +124,6 @@ import { busSessionPulseOn, heartbeatEnv, measureCardSession, ownStart, recordPr
 import { SILENT_MS } from './liveness-sites.js'
 import { detachedChildIdentity, ownIdentity, snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
-import { busShadowProblemsOn, startReviewWorkerOn } from './review-bg-process.js'
 import { slotsOf, slotsVariable } from './scheduler.js'
 import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from './shard-term.js'
 import { UnrecordedMerges, WaitLifts } from './wait-lifts.js'
@@ -326,9 +322,7 @@ export function cardSessionPulse(busPath: string, clock: () => Date, measure: Se
   return busSessionPulseOn(SESSION_BUS, busPath, clock, measure)
 }
 
-export function cardSessionMeasure(client: ClientAdapter): SessionMeasure {
-  return measureCardSession(client)
-}
+export const cardSessionMeasure: (client: ClientAdapter) => SessionMeasure = measureCardSession
 
 export function launchSessionEnv(cardId: number): Record<string, string> {
   return heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' })
@@ -798,39 +792,6 @@ export function waitLiftsTick(db: DatabaseSync, clock: () => Date = () => new Da
 }
 
 const prefixed = (tick: { step: () => string[] }): { step: () => string[] } => ({ step: () => tick.step().map(line => `${PREFIX}${line}`) })
-
-export function runBusParts(): Omit<RunBus<Projections>, 'windowRequests' | 'netWatchOf' | 'pollLine' | 'boardTimer'> {
-  return {
-    supervisor: SUPERVISOR_BUS,
-    dirOf: BUS_CONTRACT.dirOf,
-    holders: LEASE_HOLDER_BUS,
-    ownerWait: (db, ts, text, command) => BUS_CONTRACT.openOwnerWait(db, cardReadsOfTheBus(db).closedWaitIds(), ts, BUS_CONTRACT.queueActor, { need: 'command', text, command, lift: { on: ['owner-answer'] } }),
-    cardReads: cardReadsOfTheBus,
-    endedCardBus: cardBusOfTheBus,
-    compose: composeBus,
-    projections: busProjections,
-    deriveQueues: deriveQueuesOfTheBus,
-    statusBus: STATUS_BUS,
-    client: clientAdapterOfTheBus,
-    cards: cardTransitions,
-    deadEndParts: db => deadEndParts(db),
-    boardThread: BUS_CONTRACT.boardTimerProcess,
-    boardPeriodMs: BOARD_TIMER_PERIOD_MS,
-  }
-}
-
-export function reviewBgBusOf(shadowProblems: ReviewBgBus['shadowProblems']): ReviewBgBus {
-  return { openBus: SUPERVISOR_BUS.openBus, shadowProblems, holders: LEASE_HOLDER_BUS, reviewProcess: SUPERVISOR_BUS.reviewProcess, instanceFile: REVIEW_INSTANCE_FILE, markers: REVIEW_WORKER_MARKERS }
-}
-
-export function supervisorProcessBusOf(review: ReviewBgBus): SupervisorProcessBus {
-  return {
-    supervisor: SUPERVISOR_BUS,
-    cards: cardTransitions,
-    review: reviewLaunch(() => busShadowProblemsOn(review, SUPERVISOR_BUS.defaultBusPath())),
-    startReviewWorker: (launch, busDir, env, processes) => startReviewWorkerOn(review, launch, busDir, env, processes),
-  }
-}
 
 export function orderAndShardTermTicks(db: DatabaseSync, root: string): { step: () => string[] } {
   const ticks = [busOrderTick(db, root), shardTermTick(db), waitLiftsTick(db, () => new Date(), ghInRepositoryOf(root, execGh)), prefixed(releaseWaitsTick(RELEASE_WAIT_BUS, db, () => new Date()))]

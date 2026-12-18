@@ -37,3 +37,7 @@ export function startReviewWorkerOn(bus: Omit<ReviewBgBus, 'openBus' | 'shadowPr
     return { stdout: [], stderr: [`${launch.prefix}${launch.script} is already running as pid ${held.pid} (${held.args}); nothing started`], exitCode: 1, alreadyRunning: held }
   return recordingStart(bus.holders)(launch, busDir, env, processes)
 }
+
+export function reviewBgBusOf(supervisor: Pick<ReviewBgBus, 'openBus' | 'reviewProcess'>, holders: ReviewBgBus['holders'], instanceFile: string, markers: readonly string[], shadowProblems: ReviewBgBus['shadowProblems']): ReviewBgBus {
+  return { openBus: supervisor.openBus, reviewProcess: supervisor.reviewProcess, holders, instanceFile, markers, shadowProblems }
+}

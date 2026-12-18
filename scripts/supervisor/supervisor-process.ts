@@ -8,7 +8,8 @@ import type { BusSnapshot } from './bus-snapshot.js'
 import type { GenerationHandover } from './generation-handover.js'
 import type { LivenessJudge } from './liveness-judge.js'
 import type { GroupedProcess } from './process-groups.js'
-import type { KeeperParts, SupervisorWatch, SwitchControl, WorkerDown } from './worker-keeper.js'
+import type { ReviewBgBus } from './review-bg-process.js'
+import type { WorkerKeeper } from './worker-keeper.js'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -27,17 +28,13 @@ import { freeLeasesOf, workerKindsOf } from './executor-lease.js'
 import { DRAIN_LIMIT_MS, recordRestarted, RETIRING_WORKERS } from './generation-handover.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
-import { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf } from './process-groups.js'
+import { outsideOwnGroup } from './process-groups.js'
 import { generationEnv, handedGeneration, identifiedOnBus, readableRows, readAsNoneRunning, recordingStart, startTable, tableIdentity, unreadLines, unreadReason } from './recorded-worker.js'
-import { backoffMs, causeOf, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, restartSilentSupervisorOnBus, startedOrTechnical, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
+import { busShadowProblemsOn, startReviewWorkerOn } from './review-bg-process.js'
+import { causeOf, restartSilentSupervisorOnBus, startedOrTechnical, stopInstance, SUPERVISOR_LAUNCH } from './worker-keeper.js'
 import { busLaunches, isBusWorker, switchDetection, switchWorker, wantedLaunches, WORKERS } from './workers.js'
 
 export const RESTART_LIMIT_MS = 5 * 60_000
-export { DRAIN_LIMIT_MS, freeLeasesOf }
-export { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf }
-export type { GroupedProcess }
-export { backoffMs, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper }
-export type { KeeperParts, SupervisorWatch, SwitchControl, WorkerDown }
 export type SupervisorDb = Pick<BusLeaseHolders, 'appendEvent' | 'openBus' | 'defaultBusPath' | 'judgeHolders' | 'leasesHeldBy' | 'retireHolders'>
   & Parameters<typeof recordingStart>[0] & Parameters<typeof recordRestarted>[0] & Parameters<typeof identifiedOnBus>[0] & Parameters<typeof restartSilentSupervisorOnBus>[0] & Parameters<typeof freeLeasesOf>[0]
   & {
@@ -55,6 +52,15 @@ export interface SupervisorProcessBus {
   cards: () => BusCardTransitions
   review: DetachedLaunch
   startReviewWorker: Parameters<typeof builtStart>[0]
+}
+
+export function supervisorProcessBusOf(supervisor: SupervisorDb, cards: SupervisorProcessBus['cards'], review: ReviewBgBus, launchOf: (preflight: () => string[]) => DetachedLaunch): SupervisorProcessBus {
+  return {
+    supervisor,
+    cards,
+    review: launchOf(() => busShadowProblemsOn(review, supervisor.defaultBusPath())),
+    startReviewWorker: (launch, busDir, env, processes) => startReviewWorkerOn(review, launch, busDir, env, processes),
+  }
 }
 
 export const GIT_PULL_TIMEOUT_MS = 60_000

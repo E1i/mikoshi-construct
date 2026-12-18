@@ -14,7 +14,7 @@ import { WindowSessionEnds } from '../window/window-session-end.js'
 import { checkoutBuildOf, instancesOf, PREFIX, printBg, provenOnBus, thisBus } from './bg.js'
 import { BusHealer, CorruptionWatch, RecordedNodes, reduceInProcess } from './bus-heal.js'
 import { BusSnapshot } from './bus-snapshot.js'
-import { busProjections, cardTransitions, orderAndShardTermTicks, recordOwnStart, reviewBgBusOf, SUPERVISOR_BUS, supervisorProcessBusOf, WINDOW_SESSION_BUS } from './composition.js'
+import { busProjections, cardTransitions, LEASE_HOLDER_BUS, orderAndShardTermTicks, recordOwnStart, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from './composition.js'
 import { freeLeasesOf } from './executor-lease.js'
 import { DRAIN_WHY, GenerationHandover } from './generation-handover.js'
 import { HOST_VITALS, ownStart, retiredRowsLines } from './heartbeat.js'
@@ -22,14 +22,21 @@ import { expectedRunning, LivenessJudge } from './liveness-judge.js'
 import { installedGeneration, ownPackage } from './package-generation.js'
 import { groupedPsList, livesIn, psStartOf } from './process-groups.js'
 import { generationEnv, handedGeneration, identifiedProcesses, readableRows, recordedPidLives, sampledEveryTick, sampledMachineTable } from './recorded-worker.js'
+import { reviewBgBusOf } from './review-bg-process.js'
 import { RESTART_WHY, signal, signalLog } from './signal-sent.js'
 import { stampLogOutput } from './stamp.js'
-import { builtStartsOn, busDrainOn, BusSupervisor, decisionsInForceOn, detectionCommand, foreignBusLines, gitCode, keeperHeldOn, lastMainAdvanceOn, LOCAL_MAIN_REF, mainAdvancedSinceOn, pinnedBusDir, recordRestartMissedOn, recordStartedOn, startBusOn, startingBaselineOn, superviseUntilReplacedOn, SUPERVISOR_JOURNAL, switchCommand, withoutRetiringOn } from './supervisor-process.js'
+import { builtStartsOn, busDrainOn, BusSupervisor, decisionsInForceOn, detectionCommand, foreignBusLines, gitCode, keeperHeldOn, lastMainAdvanceOn, LOCAL_MAIN_REF, mainAdvancedSinceOn, pinnedBusDir, recordRestartMissedOn, recordStartedOn, startBusOn, startingBaselineOn, superviseUntilReplacedOn, SUPERVISOR_JOURNAL, supervisorProcessBusOf, switchCommand, withoutRetiringOn } from './supervisor-process.js'
 import { WindowSubagentTick } from './window-subagent-tick.js'
 import { recordWorkerDown, restartSilent, stopInstance, SUPERVISE_FLAG, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
 import { busLaunches, wantedLaunches } from './workers.js'
 
+export { freeLeasesOf } from './executor-lease.js'
+export { DRAIN_LIMIT_MS } from './generation-handover.js'
+export { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf } from './process-groups.js'
+export type { GroupedProcess } from './process-groups.js'
 export * from './supervisor-process.js'
+export { backoffMs, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
+export type { KeeperParts, SupervisorWatch, SwitchControl, WorkerDown } from './worker-keeper.js'
 
 export const ON_FLAG = '--on'
 export const OFF_FLAG = '--off'
@@ -60,7 +67,7 @@ export function bgCommand(argv: string[]): BgCommand {
 
 type Rest<F> = F extends (bus: never, ...rest: infer R) => unknown ? R : never
 
-const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(reviewBgBusOf(db => shadowReading(db, busProjections(), REVIEW_READS).problems))
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(SUPERVISOR_BUS, cardTransitions, reviewBgBusOf(SUPERVISOR_BUS, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, busProjections(), REVIEW_READS).problems), reviewLaunch)
 const reviewOfTheBus: DetachedLaunch = SUPERVISOR_PROCESS_BUS.review
 
 export const lastMainAdvance = (...args: Rest<typeof lastMainAdvanceOn>): ReturnType<typeof lastMainAdvanceOn> => lastMainAdvanceOn(SUPERVISOR_BUS, ...args)

@@ -1,16 +1,17 @@
-import type { busProjections } from './composition.js'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { ownerChannelOfBus } from '../owner/channel.js'
 import { realRequestTools } from '../window/window-request-tools.js'
 import { WindowRequests } from '../window/window-requests.js'
-import { DECISION_EVENT_READS, runBusParts, SUPERVISOR_BUS, windowRequestBus } from './composition.js'
+import { busProjections, composeBus, DECISION_EVENT_READS, SUPERVISOR_BUS, windowRequestBus } from './composition.js'
 import { REDUCER_LOOP_BUS_PATH, REDUCER_LOOP_HOME, REDUCER_LOOP_PERIOD, REDUCER_PASS_DONE } from './reducer-loop.js'
 import { composeReducerPassOn, reducerLoopOn } from './run-process.js'
 
 const REDUCER_BUS: Parameters<typeof composeReducerPassOn<ReturnType<typeof busProjections>>>[0] = {
-  ...runBusParts(),
+  supervisor: SUPERVISOR_BUS,
+  compose: composeBus,
+  projections: busProjections,
   windowRequests: (db, busPath, clock, home, repo, env, projections) => {
     const requestBus = windowRequestBus()
     return new WindowRequests(db, clock, realRequestTools(requestBus, db, busPath, repo, env, projections, DECISION_EVENT_READS), requestBus, ownerChannelOfBus(home, busPath))

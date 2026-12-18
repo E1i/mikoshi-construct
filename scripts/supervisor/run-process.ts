@@ -14,7 +14,7 @@ import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
 import { setStepStatuses, statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
 import { OsProcessTable } from '../ports/process-table.js'
-import { alive, BUS_RUN_MARKERS, instancesOf, RUN_SCRIPT } from './bg.js'
+import { BUS_RUN_MARKERS, instancesOf, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
 import { DeadEnds } from './dead-ends.js'
 import { processBeatsOn, sessionLifeIn } from './recorded-worker.js'
@@ -62,6 +62,7 @@ export interface RunBus<P> {
   supervisor: BusSupervisorDb<P>
   dirOf: (busPath: string) => string
   holders: Parameters<typeof processBeatsOn>[0]
+  answersSignal: (pid: number) => boolean
   ownerWait: (db: DatabaseSync, ts: string, text: string, command: string) => string | null
   cardReads: (db: DatabaseSync) => RunCardReads
   endedCardBus: (db: DatabaseSync) => Parameters<typeof closeWaitsOfEndedCardsOn>[0]
@@ -94,20 +95,20 @@ function lockHolder(lock: string): number | null {
 
 type HolderReading = { kind: 'serves' } | { kind: 'gone' } | { kind: 'beats', why: string } | { kind: 'unproven', question: string }
 
-function holderReading(holders: RunBus<unknown>['holders'], lock: string, holder: number, processes: ProcessList, busPath: string, nowMs: number): HolderReading {
+function holderReading(bus: Pick<RunBus<unknown>, 'holders' | 'answersSignal'>, lock: string, holder: number, processes: ProcessList, busPath: string, nowMs: number): HolderReading {
   let listed: ReturnType<ProcessList>
   try {
     listed = processes()
   }
   catch (error) {
     const why = error instanceof Error ? error.message : String(error)
-    return processBeatsOn(holders, busPath, RUN_SCRIPT, nowMs) ? { kind: 'beats', why } : { kind: 'unproven', question: unprovenHolderQuestion(lock, holder, busPath, why) }
+    return processBeatsOn(bus.holders, busPath, RUN_SCRIPT, nowMs) ? { kind: 'beats', why } : { kind: 'unproven', question: unprovenHolderQuestion(lock, holder, busPath, why, bus.answersSignal(holder)) }
   }
   return instancesOf(listed, BUS_RUN_MARKERS, busPath).some(candidate => candidate.pid === holder) ? { kind: 'serves' } : { kind: 'gone' }
 }
 
-function unprovenHolderQuestion(lock: string, holder: number, busPath: string, why: string): string {
-  return `pid ${holder} holds ${lock} for ${busPath}; the process table could not be read (${why}) and no bus:run heartbeat on this bus is recent, so nothing proves the holder gone (a signal 0 to pid ${holder} ${alive(holder) ? 'is answered' : 'finds no process'}). A second bus:run on one bus.db is not allowed: remove ${lock} only once pid ${holder} is no bus:run`
+function unprovenHolderQuestion(lock: string, holder: number, busPath: string, why: string, answered: boolean): string {
+  return `pid ${holder} holds ${lock} for ${busPath}; the process table could not be read (${why}) and no bus:run heartbeat on this bus is recent, so nothing proves the holder gone (a signal 0 to pid ${holder} ${answered ? 'is answered' : 'finds no process'}). A second bus:run on one bus.db is not allowed: remove ${lock} only once pid ${holder} is no bus:run`
 }
 
 function askOwnerOfUnprovenHolder<P>(bus: RunBus<P>, busPath: string, question: string, lock: string, nowMs: number): string | null {
@@ -179,7 +180,7 @@ export function holdRunLockOn<P>(bus: RunBus<P>, busPath: string, processes: Pro
     if (linkLock(lock, self))
       return { stdout: [], stderr: [], exitCode: 0 }
     const holder = lockHolder(lock)
-    const reading = holder === null || holder === self ? null : holderReading(bus.holders, lock, holder, processes, busPath, nowMs)
+    const reading = holder === null || holder === self ? null : holderReading(bus, lock, holder, processes, busPath, nowMs)
     if (reading?.kind === 'serves')
       return refusedRun(`another bus:run, pid ${holder}, holds ${lock} for ${busPath}; one bus:run serves one bus, so this one exits and starts nothing`)
     if (reading?.kind === 'beats')

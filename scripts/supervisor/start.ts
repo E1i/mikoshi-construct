@@ -24,10 +24,11 @@ import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { activeWindowShards, DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh.js'
 import { installedPackage, instancesOf, printBg, provenOnBus, psList } from './bg.js'
-import { busProjections, DECISION_EVENT_READS, reviewBgBusOf, RULE_READS, SUPERVISOR_BUS, supervisorProcessBusOf } from './composition.js'
+import { busProjections, cardTransitions, DECISION_EVENT_READS, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, RULE_READS, SUPERVISOR_BUS } from './composition.js'
 import { accountChoiceOf, chooseAccount, factoryBusOf, failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_ACCOUNT, RAISED_WITHIN_S, readOrNull, recallAccount, START_PREFIX, startedMarkOf, systemLaunchctl } from './launchd/install.js'
+import { reviewBgBusOf } from './review-bg-process.js'
 import { recordOn, withBusOn } from './start-process.js'
-import { startBusOn } from './supervisor-process.js'
+import { startBusOn, supervisorProcessBusOf } from './supervisor-process.js'
 import { SUPERVISOR_LAUNCH } from './worker-keeper.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
 
@@ -36,7 +37,7 @@ export { ghostProtocolWord, sayCommand, START_BIN } from '../core/owner-commands
 export { AGENT_LOG, factoryBusOf, HOLD_FLAG, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, START_PREFIX, STARTED_MARK, startedMarkOf } from './launchd/install.js'
 export type { LaunchctlRun } from './launchd/install.js'
 
-const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(reviewBgBusOf(db => shadowReading(db, busProjections(), REVIEW_READS).problems))
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(SUPERVISOR_BUS, cardTransitions, reviewBgBusOf(SUPERVISOR_BUS, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, db => shadowReading(db, busProjections(), REVIEW_READS).problems), reviewLaunch)
 
 export const MIKO_FLAG = '--miko'
 export const SANDBOX_SIGNAL = 'SANDBOX_RUNTIME'

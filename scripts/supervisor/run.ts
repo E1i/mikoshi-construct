@@ -3,7 +3,6 @@ import type { GitHubPost } from '../core/pr-status.js'
 import type { GitHub } from '../ports/github.js'
 import type { Poll } from '../ports/netwatch.js'
 import type { BgResult, ProcessList } from './bg.js'
-import type { busProjections } from './composition.js'
 import type { BoardThreadDown, CardStanding, ComposedTickOn, ReducerPlacement, RunBus, Tick } from './run-process.js'
 import { realpathSync } from 'node:fs'
 import os from 'node:os'
@@ -17,8 +16,8 @@ import { ghApi, ghApiPost } from '../ports/github.js'
 import { NetWatch, pollLine } from '../ports/netwatch.js'
 import { realRequestTools } from '../window/window-request-tools.js'
 import { WindowRequests } from '../window/window-requests.js'
-import { psList } from './bg.js'
-import { busContract, DECISION_EVENT_READS, gateRunSpoolPlaces, NETWATCH_BUS, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, runBusParts, SUPERVISOR_BUS, windowRequestBus } from './composition.js'
+import { alive, psList } from './bg.js'
+import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, clientAdapterOfTheBus, composeBus, deadEndParts, DECISION_EVENT_READS, deriveQueuesOfTheBus, gateRunSpoolPlaces, LEASE_HOLDER_BUS, NETWATCH_BUS, openComposedBus, PR_HISTORY, recordOwnStart, requiredCheckAt, STATUS_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from './composition.js'
 import { GateRunSpool } from './gate-run-spool.js'
 import { REDUCER_PERIOD_MS, startReducerLoop } from './reducer-loop.js'
 import { boardThreadDownRecorderOn, boardThreadDownUnrecordedLineOf, bothThreads, BusTickOn, cardStandingsOn, composeBusTickOn, composeReducerPassOn, holdRunLockOn, keepBoardThreadOn, PREFIX, reducerLoopOn, startBoardThreadOn, startBusOn, superviseUntilEnd, tickLinesOn, tickOrLockedOn, tickWhileReducingOn } from './run-process.js'
@@ -31,10 +30,25 @@ type Projections = ReturnType<typeof busProjections>
 export type ComposedTick = ComposedTickOn<Projections>
 
 const RUN_BUS: RunBus<Projections> = {
-  ...runBusParts(),
+  supervisor: SUPERVISOR_BUS,
+  dirOf: busContract().dirOf,
+  holders: LEASE_HOLDER_BUS,
+  ownerWait: (db, ts, text, command) => busContract().openOwnerWait(db, cardReadsOfTheBus(db).closedWaitIds(), ts, busContract().queueActor, { need: 'command', text, command, lift: { on: ['owner-answer'] } }),
+  cardReads: cardReadsOfTheBus,
+  endedCardBus: cardBusOfTheBus,
+  compose: composeBus,
+  projections: busProjections,
+  deriveQueues: deriveQueuesOfTheBus,
+  statusBus: STATUS_BUS,
+  client: clientAdapterOfTheBus,
+  cards: cardTransitions,
+  deadEndParts: db => deadEndParts(db),
+  boardThread: busContract().boardTimerProcess,
+  boardPeriodMs: WINDOW_SESSION_BUS.BOARD_TIMER_PERIOD_MS,
   netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, db, gitHub, clock, name, () => requiredCheckAt(), PR_HISTORY),
   pollLine: poll => pollLine(poll as Poll),
   boardTimer: startBoardTimer,
+  answersSignal: alive,
   windowRequests: (db, busPath, clock, home, repo, env, projections) => {
     const requestBus = windowRequestBus()
     return new WindowRequests(db, clock, realRequestTools(requestBus, db, busPath, repo, env, projections, DECISION_EVENT_READS), requestBus, ownerChannelOfBus(home, busPath))
@@ -62,7 +76,7 @@ export const cardStandings = (db: DatabaseSync): CardStanding[] => cardStandings
 export const boardThreadDownUnrecordedLine = (error: unknown): string => boardThreadDownUnrecordedLineOf(RUN_BUS.boardThread, error)
 export const keepBoardThread = (busPath: string, periodMs?: number, spawn?: Parameters<typeof keepBoardThreadOn>[3], down?: (down: BoardThreadDown) => void, now?: () => number): ReturnType<typeof keepBoardThreadOn> => keepBoardThreadOn(RUN_BUS, busPath, periodMs, spawn, down, now)
 export const boardThreadDownRecorder = (db: DatabaseSync): ((down: BoardThreadDown) => void) => boardThreadDownRecorderOn(RUN_BUS, db)
-export const startBoardThread = (db: DatabaseSync, busPath: string, periodMs?: number, spawn?: Parameters<typeof startBoardThreadOn>[4]): ReturnType<typeof startBoardThreadOn> => startBoardThreadOn(RUN_BUS, db, busPath, periodMs, spawn)
+export const startBoardThread = (db: DatabaseSync, busPath: string, periodMs: number = RUN_BUS.boardPeriodMs, spawn?: Parameters<typeof startBoardThreadOn>[4]): ReturnType<typeof startBoardThreadOn> => startBoardThreadOn(RUN_BUS, db, busPath, periodMs, spawn)
 export const tickWhileReducing = (busTick: Parameters<typeof tickWhileReducingOn>[1], reducer: Parameters<typeof tickWhileReducingOn>[2]): string[] => tickWhileReducingOn(RUN_BUS, busTick, reducer)
 
 async function main(): Promise<number> {
