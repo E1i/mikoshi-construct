@@ -1,45 +1,37 @@
-import type { BusCardTransitions } from '../core/bus-contract.js'
+import type { DatabaseSync } from 'node:sqlite'
+import type { BusCardTransitions, BusHeavyRun } from '../core/bus-contract.js'
+import type { SlotBus } from '../supervisor/scheduler.js'
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { realpathSync } from 'node:fs'
 import { constants } from 'node:os'
-import process from 'node:process'
-import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
-import { pnpmCommand } from '../core/owner-commands.js'
 import { cardIdOf } from '../ports/identifier-shapes.js'
-import { cardTransitions, LEASE_HOLDER_BUS, SESSION_BUS } from '../supervisor/composition.js'
 import { PREFIX, SlotScheduler, slotsOf } from '../supervisor/scheduler.js'
-
-const { HEAVY_RUNS, openBus } = SESSION_BUS
-type HeavyRun = typeof HEAVY_RUNS[number]
 
 export const CARD_FLAG = '--card'
 const SEPARATOR = '--'
-const USAGE = pnpmCommand('bus:slot', `<${HEAVY_RUNS.join(' | ')}>`, CARD_FLAG, '<card>', '--', '<command>')
 const SIGNALLED = 128
 
 export type SlotCall
-  = | { kind: 'run', run: HeavyRun, cardId: number, command: string[] }
+  = | { kind: 'run', run: BusHeavyRun, cardId: number, command: string[] }
     | { kind: 'refused', reason: string }
 
-function isHeavyRun(value: string | undefined): value is HeavyRun {
-  return (HEAVY_RUNS as readonly (string | undefined)[]).includes(value)
+export interface SlotForm {
+  heavyRuns: readonly BusHeavyRun[]
+  usage: string
 }
 
-export function slotCall(argv: string[]): SlotCall {
-  const [run, ...rest] = argv
-  if (!isHeavyRun(run))
-    return { kind: 'refused', reason: `the kind is one of ${HEAVY_RUNS.join(' | ')}: ${USAGE}` }
+export function slotCall(argv: string[], { heavyRuns, usage }: SlotForm): SlotCall {
+  const [named, ...rest] = argv
+  const run = heavyRuns.find(kind => kind === named)
+  if (run === undefined)
+    return { kind: 'refused', reason: `the kind is one of ${heavyRuns.join(' | ')}: ${usage}` }
   const separator = rest.indexOf(SEPARATOR)
   const options = separator === -1 ? rest.slice(0, 2) : rest.slice(0, separator)
   const command = separator === -1 ? rest.slice(2) : rest.slice(separator + 1)
   const cardId = options.length === 2 && options[0] === CARD_FLAG ? cardIdOf(options[1]) : null
   if (cardId === null)
-    return { kind: 'refused', reason: `a heavy run is accounted to a card: ${USAGE}` }
+    return { kind: 'refused', reason: `a heavy run is accounted to a card: ${usage}` }
   if (command.length === 0)
-    return { kind: 'refused', reason: `no command to run: ${USAGE}` }
+    return { kind: 'refused', reason: `no command to run: ${usage}` }
   return { kind: 'run', run, cardId, command }
 }
 
@@ -55,7 +47,13 @@ export async function spawnInherited(command: string[]): Promise<number> {
   })
 }
 
+export interface SlotRunBus extends SlotBus {
+  openBus: (busPath: string) => DatabaseSync
+}
+
 export interface SlotRun {
+  form: SlotForm
+  bus: SlotRunBus
   busPath: string
   session: string
   env: NodeJS.ProcessEnv
@@ -66,29 +64,17 @@ export interface SlotRun {
 }
 
 export async function runSlot(argv: string[], run: SlotRun): Promise<number> {
-  const call = slotCall(argv)
+  const call = slotCall(argv, run.form)
   if (call.kind === 'refused') {
     console.error(`${PREFIX}${call.reason}`)
     return 1
   }
-  const db = openBus(run.busPath)
+  const db = run.bus.openBus(run.busPath)
   try {
-    const scheduler = new SlotScheduler({ bus: LEASE_HOLDER_BUS, db, cards: run.cards, clock: run.clock, session: run.session, slots: slotsOf(call.run, run.env), pause: run.pause, announce: line => console.error(line) })
+    const scheduler = new SlotScheduler({ bus: run.bus, db, cards: run.cards, clock: run.clock, session: run.session, slots: slotsOf(call.run, run.env), pause: run.pause, announce: line => console.error(line) })
     return await scheduler.run({ kind: call.run, cardId: call.cardId, command: async () => run.spawn(call.command) })
   }
   finally {
     db.close()
   }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = await runSlot(process.argv.slice(2), {
-    busPath: defaultBusPath(),
-    session: randomUUID(),
-    env: process.env,
-    clock: () => new Date(),
-    pause: sleep,
-    spawn: spawnInherited,
-    cards: cardTransitions(),
-  })
 }

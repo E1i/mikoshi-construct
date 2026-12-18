@@ -25,7 +25,7 @@ import { stampLogOutput } from './stamp.js'
 
 export * from './run-process.js'
 
-type Projections = ReturnType<typeof busProjections>
+type Projections = Omit<ReturnType<typeof busProjections>, 'report'>
 
 export type ComposedTick = ComposedTickOn<Projections>
 

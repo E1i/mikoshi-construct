@@ -16,6 +16,7 @@ import type { PrOrderTick } from '../core/order/turn.js'
 import type { PlanOfCard } from '../core/plan-readings.js'
 import type { CandidateRules, Derived, MayRequeue, QueuedTask, QueueSource, RequeueRow } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
+import type { ReportBus } from '../core/report.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
 import type { BusPort, CardBodyReader } from '../intake/parking-reads.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
@@ -458,12 +459,17 @@ export function busOwnerWaitFolds(): Record<string, Fold> {
   return ownerWaitFolds({ commandOf: ownerWaitCommand, decisionFolds: busDecisionFolds(), answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, DECISION_EVENT_READS), closeWaitsOfAnEndedCard: (db, cardId, eventId) => closeWaitsOfAnEndedCardOn(endedCardBusOf(db), cardId, eventId), eventsOf: (db, query) => events(db, query), latestIdOf: (db, type) => latestOfEachType(db, [type as EventType])[0]?.latest ?? null })
 }
 
-export function busProjections(): Projections {
+function reportBusOf(projections: Projections): ReportBus {
+  return { ...SESSION_BUS, pullRequests, reducePending: db => void reduce(db, 'pending', projections) }
+}
+
+export function busProjections(): Projections & { report: ReportBus } {
   const roles = rolesProjection(LEASE_MS)
-  return {
+  const projections: Projections = {
     folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db), cardBusOfTheBus), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, roles.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), planFolds(), cardWaitFolds(cardWaitParts())],
     incremental: [roles, TASKS_PROJECTION, CHAINS_PROJECTION, CARDS_PROJECTION],
   }
+  return { ...projections, report: reportBusOf(projections) }
 }
 
 function reduceRoles(db: DatabaseSync): void {

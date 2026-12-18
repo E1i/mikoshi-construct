@@ -1918,7 +1918,7 @@
     },
     "bus:report": {
       "entries": [
-        "scripts/core/report.ts"
+        "scripts/supervisor/report-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2004,7 +2004,7 @@
     },
     "bus:slot": {
       "entries": [
-        "scripts/cli/slot.ts"
+        "scripts/supervisor/slot-root.ts"
       ],
       "exits": [],
       "flags": [

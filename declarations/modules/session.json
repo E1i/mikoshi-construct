@@ -15,6 +15,7 @@
     "scripts/intake/witness-fields-backfill.ts",
     "scripts/window/eddies-measure.ts",
     "scripts/window/handoff-check.ts",
+    "scripts/window/handoff-check-root.ts",
     "scripts/nodes/launch/continuation.ts",
     "scripts/nodes/restart/chain-process.ts",
     "scripts/ports/result.ts",
