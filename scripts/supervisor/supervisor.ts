@@ -24,12 +24,39 @@ import { groupedPsList, livesIn, psStartOf } from './process-groups.js'
 import { generationEnv, handedGeneration, identifiedProcesses, readableRows, recordedPidLives, sampledEveryTick, sampledMachineTable } from './recorded-worker.js'
 import { RESTART_WHY, signal, signalLog } from './signal-sent.js'
 import { stampLogOutput } from './stamp.js'
-import { bgCommand, builtStartsOn, busDrainOn, BusSupervisor, decisionsInForceOn, detectionCommand, foreignBusLines, gitCode, keeperHeldOn, lastMainAdvanceOn, LOCAL_MAIN_REF, mainAdvancedSinceOn, pinnedBusDir, recordRestartMissedOn, recordStartedOn, startBusOn, startingBaselineOn, superviseUntilReplacedOn, SUPERVISOR_JOURNAL, switchCommand, withoutRetiringOn } from './supervisor-process.js'
+import { builtStartsOn, busDrainOn, BusSupervisor, decisionsInForceOn, detectionCommand, foreignBusLines, gitCode, keeperHeldOn, lastMainAdvanceOn, LOCAL_MAIN_REF, mainAdvancedSinceOn, pinnedBusDir, recordRestartMissedOn, recordStartedOn, startBusOn, startingBaselineOn, superviseUntilReplacedOn, SUPERVISOR_JOURNAL, switchCommand, withoutRetiringOn } from './supervisor-process.js'
 import { WindowSubagentTick } from './window-subagent-tick.js'
-import { recordWorkerDown, restartSilent, stopInstance, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
+import { recordWorkerDown, restartSilent, stopInstance, SUPERVISE_FLAG, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
 import { busLaunches, wantedLaunches } from './workers.js'
 
 export * from './supervisor-process.js'
+
+export const ON_FLAG = '--on'
+export const OFF_FLAG = '--off'
+export const LIVE_ON_FLAG = '--live'
+export const LIVE_OFF_FLAG = '--shadow'
+
+export type BgCommand
+  = | { kind: 'start' }
+    | { kind: 'supervise' }
+    | { kind: 'switch', worker: string, on: boolean }
+    | { kind: 'detection', worker: string, live: boolean }
+
+export function bgCommand(argv: string[]): BgCommand {
+  if (argv.includes(SUPERVISE_FLAG))
+    return { kind: 'supervise' }
+  for (const [flag, on] of [[ON_FLAG, true], [OFF_FLAG, false]] as const) {
+    const index = argv.indexOf(flag)
+    if (index !== -1)
+      return { kind: 'switch', worker: argv[index + 1] ?? '', on }
+  }
+  for (const [flag, live] of [[LIVE_ON_FLAG, true], [LIVE_OFF_FLAG, false]] as const) {
+    const index = argv.indexOf(flag)
+    if (index !== -1)
+      return { kind: 'detection', worker: argv[index + 1] ?? '', live }
+  }
+  return { kind: 'start' }
+}
 
 type Rest<F> = F extends (bus: never, ...rest: infer R) => unknown ? R : never
 

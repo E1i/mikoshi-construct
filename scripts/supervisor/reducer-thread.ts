@@ -13,7 +13,7 @@ const REDUCER_BUS: Parameters<typeof composeReducerPassOn<ReturnType<typeof busP
   ...runBusParts(),
   windowRequests: (db, busPath, clock, home, repo, env, projections) => {
     const requestBus = windowRequestBus()
-    return new WindowRequests(db, clock, realRequestTools(requestBus, db, busPath, repo, env, projections, DECISION_EVENT_READS), ownerChannelOfBus(home, busPath), undefined, undefined, undefined, requestBus)
+    return new WindowRequests(db, clock, realRequestTools(requestBus, db, busPath, repo, env, projections, DECISION_EVENT_READS), requestBus, ownerChannelOfBus(home, busPath))
   },
 }
 

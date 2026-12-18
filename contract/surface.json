@@ -1825,7 +1825,13 @@
         "scripts/supervisor/supervisor.ts"
       ],
       "exits": [],
-      "flags": [],
+      "flags": [
+        "live",
+        "off",
+        "on",
+        "shadow",
+        "supervise"
+      ],
       "json": false,
       "unknownFlag": "not read"
     },

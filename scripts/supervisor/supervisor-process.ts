@@ -32,10 +32,6 @@ import { generationEnv, handedGeneration, identifiedOnBus, readableRows, readAsN
 import { backoffMs, causeOf, FAILURES_REPORTED, KEEP_BASE_MS, KEEP_MAX_MS, recordWorkerDown, restartSilent, restartSilentSupervisor, restartSilentSupervisorOnBus, startedOrTechnical, stopInstance, SUPERVISE_FLAG, SUPERVISOR_INSTANCE_FILE, SUPERVISOR_LAUNCH, WorkerKeeper } from './worker-keeper.js'
 import { busLaunches, isBusWorker, switchDetection, switchWorker, wantedLaunches, WORKERS } from './workers.js'
 
-export const ON_FLAG = '--on'
-export const OFF_FLAG = '--off'
-export const LIVE_ON_FLAG = '--live'
-export const LIVE_OFF_FLAG = '--shadow'
 export const RESTART_LIMIT_MS = 5 * 60_000
 export { DRAIN_LIMIT_MS, freeLeasesOf }
 export { groupedPsList, livesIn, lstartToIso, outsideGroup, outsideOwnGroup, psStartOf }
@@ -536,28 +532,6 @@ export async function superviseUntilReplacedOn(bus: Pick<SupervisorProcessBus, '
       return
     await parts.pause()
   }
-}
-
-export type BgCommand
-  = | { kind: 'start' }
-    | { kind: 'supervise' }
-    | { kind: 'switch', worker: string, on: boolean }
-    | { kind: 'detection', worker: string, live: boolean }
-
-export function bgCommand(argv: string[]): BgCommand {
-  if (argv.includes(SUPERVISE_FLAG))
-    return { kind: 'supervise' }
-  for (const [flag, on] of [[ON_FLAG, true], [OFF_FLAG, false]] as const) {
-    const index = argv.indexOf(flag)
-    if (index !== -1)
-      return { kind: 'switch', worker: argv[index + 1] ?? '', on }
-  }
-  for (const [flag, live] of [[LIVE_ON_FLAG, true], [LIVE_OFF_FLAG, false]] as const) {
-    const index = argv.indexOf(flag)
-    if (index !== -1)
-      return { kind: 'detection', worker: argv[index + 1] ?? '', live }
-  }
-  return { kind: 'start' }
 }
 
 export function detectionCommand(busDir: string, worker: string, live: boolean, decisions: readonly InForceDecision[]): BgResult {
