@@ -7,6 +7,7 @@ import { Worker } from 'node:worker_threads'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_STAMP_FILE } from '../../cli/board-page/sections.js'
 import { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, lastBoardBeat, openBus } from '../../core/db.js'
+import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { startBoardThread } from '../../supervisor/run.js'
 import { boardStaleOf } from '../../window/watch.js'
 
@@ -73,6 +74,6 @@ describe('the board beat with the bus:run thread blocked', () => {
     expect(writtenMs).toBeGreaterThan(blockedAt + STALE_AFTER_MS)
     expect(beat).toBeDefined()
     expect(Math.abs(Date.parse(beat!) - writtenMs)).toBeLessThanOrEqual(TEST_TICK_MS)
-    expect(boardStaleOf(beat, now)).toEqual([])
+    expect(boardStaleOf(WINDOW_SESSION_BUS, beat, now)).toEqual([])
   }, TEST_TIMEOUT_MS)
 })

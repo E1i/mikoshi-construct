@@ -1,7 +1,7 @@
 {
   "entry": "mikoLoopEntry",
   "group": "runtime",
-  "path": "scripts/window/loop.ts",
+  "path": "scripts/window/loop-root.ts",
   "layer": null,
   "lists": []
 }

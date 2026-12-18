@@ -128,8 +128,8 @@ function treeWithJournal(): string {
 }
 
 function takeover(made: MergeBench): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]!
+  requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus()).run()[0]!
 }
 
 describe('the end of a window session', () => {

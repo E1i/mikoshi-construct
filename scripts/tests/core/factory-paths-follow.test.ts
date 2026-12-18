@@ -24,9 +24,9 @@ describe('a path moved in the factory registry', () => {
     const { LOOP_SCRIPT } = await import('../../window/exit.js')
     const markers = [BUS_RUN_MARKERS, REVIEW_WORKER_MARKERS, SUPERVISOR_LAUNCH.markers, ...Object.values(workerLaunches(reviewLaunch(() => []))).map(launch => launch.markers)]
     expect(markers.map(list => list[0]!.startsWith(`${MOVED}/`))).toEqual(markers.map(() => true))
-    expect(USAGE).toContain(`${MOVED}/window/window.ts`)
+    expect(USAGE).toContain(`${MOVED}/window/window-root.ts`)
     expect(treePrCommand('/repo')).toContain(`${MOVED}/nodes/launch/tree-pr-cli.ts`)
-    expect(LOOP_SCRIPT).toBe(`${MOVED}/window/loop.ts`)
+    expect(LOOP_SCRIPT).toBe(`${MOVED}/window/loop-root.ts`)
     const { HEADER_FILE } = await import('../../nodes/launch/launch-root.js')
     const { BRIEF_FINISH_CLI } = await import('../../ladder/ladder-starter.js')
     const { OWNER_AGENT, OWNER_AGENT_FILE } = await import('../../core/bus-path.js')

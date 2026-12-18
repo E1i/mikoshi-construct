@@ -19,7 +19,7 @@ import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE, decisionsInForceAt } from '../../policy/shards.js'
-import { cardTransitions, DECISION_EVENT_READS, REVIEW_BUS } from '../../supervisor/composition.js'
+import { cardTransitions, DECISION_EVENT_READS, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, HEAD_WORD, requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -88,12 +88,12 @@ function windowAtTheLimit(): Window {
     causeHolds: () => null,
     closePr: request => closer().close(request),
     closeDropped: () => closer().closeDropped(),
-  }, path.join(root, 'owner-answers'), () => '0.47.0', root, bench.gitHub.client)
+  }, windowRequestBus(), path.join(root, 'owner-answers'), () => '0.47.0', root, bench.gitHub.client)
   return { bench, root, requests, decisions: () => readFileSync(decisions, 'utf8') }
 }
 
 function asked(window: Window, request: Record<string, unknown>): number {
-  return requestFromWindow(window.bench.db, window.bench.clock.now().toISOString(), SESSION, request)
+  return requestFromWindow(windowRequestBus(), window.bench.db, window.bench.clock.now().toISOString(), SESSION, request)
 }
 
 function ownerSaid(window: Window, words: string): void {

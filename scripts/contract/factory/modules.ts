@@ -103,7 +103,7 @@ const PORTS_CONTRACT = [
   `${INTAKE_COMMAND}/command-word.ts`,
 ]
 
-const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'loop.ts', 'requests/limit.ts', 'tab.ts', 'takeover-push-release.ts', 'watch.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
+const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'card-measure.ts', 'exit.ts', 'handoff-write.ts', 'loop.ts', 'owner-command.ts', 'requests/limit.ts', 'role-bus.ts', 'role-end.ts', 'tab.ts', 'takeover-push-release.ts', 'watch-owner-answer.ts', 'watch-refusal.ts', 'watch-store.ts', 'watch.ts', 'window-agents.ts', 'window-heartbeat.ts', 'window-prs.ts', 'window-request-tools.ts', 'window-requests.ts', 'window-session-end.ts', 'window-subagents.ts', 'window.ts'), factory('supervisor/window-subagent-tick.ts'), 'src/commands/board/goal.ts']
 
 const UI_CONTRACT = within('src/ui', 'console.ts', 'limit-lore.ts', 'lore/index.ts', 'signal.ts', 'theme.ts')
 
@@ -111,7 +111,7 @@ export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 
 const WINDOW_DOOR = factory('window/window-door.ts')
 
-const WINDOW_ROOTS = within(factory('window'), 'card-measure-root.ts', 'handoff-check-root.ts', 'owner-command-root.ts', 'window-subagents-root.ts')
+const WINDOW_ROOTS = within(factory('window'), 'card-measure-root.ts', 'exit-root.ts', 'handoff-check-root.ts', 'handoff-write-root.ts', 'loop-root.ts', 'owner-command-root.ts', 'watch-root.ts', 'window-requests-root.ts', 'window-root.ts', 'window-subagents-root.ts')
 
 export const COMPOSITION_ROOTS: readonly string[] = ['src/cli.ts', 'src/program.ts', factory('window/miko.ts'), factory('intake/intake.ts'), factory('supervisor/start.ts'), factory('supervisor/run.ts'), factory('supervisor/review-bg.ts'), factory('supervisor/supervisor.ts'), factory('supervisor/reducer-thread.ts'), factory('supervisor/launchd/install.ts'), factory('supervisor/netwatch-root.ts'), factory('ports/netwatch.ts'), factory('cli/task-start.ts'), factory('ports/task-start.ts'), factory('cli/card-root.ts'), factory('cli/mutate-root.ts'), factory('cli/task-start-root.ts'), factory('cli/intake-root.ts'), factory('cli/decisions-add-root.ts'), factory('cli/release-evidence-root.ts'), factory('owner/session.ts'), factory('owner/answer.ts'), COMPOSITION_MODULE, WINDOW_DOOR, ...WINDOW_ROOTS]
 
@@ -318,8 +318,8 @@ export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWith
 
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 
-const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('cli/board-root.ts'), factory('cli/intake-root.ts'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS, factory('window/window-requests.ts'), ...within(factory('window'), 'watch.ts', 'turn-watch.ts', 'loop.ts', 'exit.ts', 'window.ts')]
-const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), factory('window/handoff-write.ts'), factory('owner/inbox.ts'), ...SESSION_ENTRIES]
+const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('cli/board-root.ts'), factory('cli/intake-root.ts'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS, factory('window/session-bus-port.ts')]
+const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
 

@@ -7,7 +7,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { latestGitHubNumber, PrCloser } from '../../nodes/review/pr-close.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { cardTransitions, REVIEW_BUS } from '../../supervisor/composition.js'
+import { cardTransitions, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
@@ -41,11 +41,11 @@ function benchWithOpenPr(pull: { body?: string, ref?: string } = {}): MergeBench
 
 function requests(bench: MergeBench): WindowRequests {
   const closer = new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now)
-  return new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: request => closer.close(request), closeDropped: () => closer.closeDropped() })
+  return new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: request => closer.close(request), closeDropped: () => closer.closeDropped() }, windowRequestBus())
 }
 
 function askClose(bench: MergeBench, card = CARD): number {
-  return requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', { kind: 'close-pr', pr: PR, card, reason: 'the card is cut anew' })
+  return requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', { kind: 'close-pr', pr: PR, card, reason: 'the card is cut anew' })
 }
 
 function dropCard(bench: MergeBench): void {

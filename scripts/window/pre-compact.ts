@@ -14,13 +14,14 @@ import { FRESH_MS, windowTreeHomes } from './exit.js'
 import { PREV_LABEL, STATE_LABELS } from './handoff-check.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { PREFIX } from './loop.js'
+import { SESSION_BUS_PORT } from './session-bus-port.js'
 import { tabWindowIn } from './tab.js'
 
 export const PRE_COMPACT = 'pre-compact:'
 export const NOT_A_TAB = `${PRE_COMPACT} not a tab window; nothing insured`
 export const FRESH = `${PRE_COMPACT} the handoff was written within ${FRESH_MS / 1000}s; nothing insured`
 export const INSURED = `${PRE_COMPACT} insurance handoff written through ${HANDOFF_WRITE_COMMAND}`
-export const HANDOFF_WRITE_SCRIPT = fileURLToPath(new URL('./handoff-write.ts', import.meta.url))
+export const HANDOFF_WRITE_SCRIPT = fileURLToPath(new URL('./handoff-write-root.ts', import.meta.url))
 const REPO_ROOT = `${repositoryRoot(fileURLToPath(new URL('.', import.meta.url)), '../..')}${path.sep}`
 
 const HANDOFF_WRITE_TIMEOUT_MS = 20_000
@@ -114,7 +115,7 @@ function handoffWriteOf(env: NodeJS.ProcessEnv): (handoff: string, draft: string
 
 export function realPreCompactDeps(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): PreCompactDeps {
   return {
-    window: tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath())),
+    window: tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath(), SESSION_BUS_PORT.busWorktreeHome)),
     handoff: sessionHandoffOf(env, os.homedir(), dir),
     mtime: mtimeOf,
     now: () => Date.now(),

@@ -16,10 +16,10 @@ import { WINDOW_HEARTBEAT } from '../core/events.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { windowTreeHomes } from './exit.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { HANDOFF_VARIABLE, PREFIX } from './loop.js'
+import { SESSION_BUS_PORT } from './session-bus-port.js'
 import { handoffStatusOf, tabWindowIn } from './tab.js'
 import { ONCE_STORE, watchHeld } from './watch-store.js'
 import { WINDOW_BEAT_MS, windowSessionOf } from './window-heartbeat.js'
@@ -41,7 +41,7 @@ function ownCardsWithoutPr(reads: CardReads): CardOfWho[] {
 }
 
 export function ownCardWithoutPr(db: DatabaseSync): number | null {
-  const bus = WINDOW_SESSION_BUS
+  const bus = SESSION_BUS_PORT
   const reads = cardReadsOf(db, bus.busCardReads(db))
   const reading = bus.readCurrent(db, [bus.OWNER_WAITS, bus.CARDS], () => ({ waits: reads.openOwnerWaits(), cards: ownCardsWithoutPr(reads) }))
   if (reading.stale !== null)
@@ -58,7 +58,7 @@ export function watchIsLive(lastBeat: string | null, now: number): boolean {
 }
 
 export function lastWindowBeat(db: DatabaseSync, session: string): string | null {
-  const beats = WINDOW_SESSION_BUS.events(db, { types: [WINDOW_HEARTBEAT], mentions: session, valid: true, newestFirst: true })
+  const beats = SESSION_BUS_PORT.events(db, { types: [WINDOW_HEARTBEAT], mentions: session, valid: true, newestFirst: true })
   return beats.find(beat => beat.data?.session === session)?.ts ?? null
 }
 
@@ -118,7 +118,7 @@ export function runTurnWatch(deps: TurnWatchDeps): number {
 function readBus<T>(bus: string, read: (db: DatabaseSync) => T | null): T | null {
   if (!existsSync(bus))
     return null
-  const db = WINDOW_SESSION_BUS.openBus(bus)
+  const db = SESSION_BUS_PORT.openBus(bus)
   try {
     return read(db)
   }
@@ -133,7 +133,7 @@ function onceStoreOf(env: NodeJS.ProcessEnv, dir: string): string | null {
 }
 
 export function realTurnWatchDeps(client: SessionOwner, env: NodeJS.ProcessEnv, dir: string = process.cwd()): TurnWatchDeps {
-  const tab = tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath()))
+  const tab = tabWindowIn(client, env, dir, windowTreeHomes(env, defaultBusPath(), SESSION_BUS_PORT.busWorktreeHome))
   const handoff = sessionHandoffOf(env, os.homedir())
   const bus = defaultBusPath()
   const onceStore = onceStoreOf(env, dir)

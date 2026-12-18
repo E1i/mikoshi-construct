@@ -1937,35 +1937,10 @@
     },
     "bus:request": {
       "entries": [
-        "scripts/window/window-requests.ts"
+        "scripts/window/window-requests-root.ts"
       ],
       "exits": [],
-      "flags": [
-        "answer",
-        "auto-confirm",
-        "before",
-        "card",
-        "command",
-        "dry-run",
-        "file",
-        "from",
-        "head",
-        "help",
-        "id",
-        "ids",
-        "keep-tree",
-        "need",
-        "owner-words",
-        "pr",
-        "priority",
-        "reason",
-        "set",
-        "supersedes",
-        "task",
-        "text",
-        "until",
-        "until-merged"
-      ],
+      "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },
@@ -2522,7 +2497,7 @@
     },
     "handoff:write": {
       "entries": [
-        "scripts/window/handoff-write.ts"
+        "scripts/window/handoff-write-root.ts"
       ],
       "exits": [
         1
@@ -2531,7 +2506,7 @@
         "json"
       ],
       "json": true,
-      "unknownFlag": "strict parseArgs"
+      "unknownFlag": "not read"
     },
     "intake": {
       "entries": [
@@ -2587,7 +2562,7 @@
     },
     "miko:exit": {
       "entries": [
-        "scripts/window/exit.ts"
+        "scripts/window/exit-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2609,17 +2584,13 @@
     },
     "miko:watch": {
       "entries": [
-        "scripts/window/watch.ts"
+        "scripts/window/watch-root.ts"
       ],
       "exits": [
         1,
         2
       ],
-      "flags": [
-        "card",
-        "once",
-        "tail"
-      ],
+      "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },

@@ -122,10 +122,11 @@ describe('the window, owner and cli importers bind the bus port at their roots',
   })
 
   it('the handoff check entry binds the read-only bus port of the parking reads and never opens the bus for writing', () => {
-    const handoffCheck = textOf('scripts/window/handoff-check.ts')
+    const handoffCheck = textOf('scripts/window/handoff-check-root.ts')
     expect(HANDOFF_CHECK_TAKES_THE_ROOT_PORT.test(handoffCheck)).toBe(true)
     expect(ROOT_PORT_READ_ONLY.test(textOf(COMPOSITION))).toBe(true)
     expect(OPENS_THE_BUS_FOR_WRITING.test(handoffCheck)).toBe(false)
+    expect(OPENS_THE_BUS_FOR_WRITING.test(textOf('scripts/window/handoff-check.ts'))).toBe(false)
   })
 
   it('the window, owner and cli importers pass the bus port into the card partners', () => {

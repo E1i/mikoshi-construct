@@ -39,7 +39,8 @@ import { BusTick } from '../../supervisor/run.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
 import { NO_REQUEST_BUS, RequestContext } from '../../window/requests/context.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
-import { HOLDS_READ_ONLY, holdsReadBy, productionDeps, STALL_MS } from '../../window/watch.js'
+import { productionDeps } from '../../window/watch-root.js'
+import { HOLDS_READ_ONLY, holdsReadBy, STALL_MS } from '../../window/watch.js'
 import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
 import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -97,7 +98,7 @@ function room(bench: MergeBench = mergeBench()): Room {
       closePr: request => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).close(request),
       closeDropped: () => new PrCloser(REVIEW_BUS, bench.db, bench.gitHub.client, bench.gitHub.patch, bench.clock.now).closeDropped(),
       ...tools,
-    }, channelOf(made), () => made.releaseVersion, root, bench.gitHub.client, windowRequestBus()),
+    }, windowRequestBus(), channelOf(made), () => made.releaseVersion, root, bench.gitHub.client),
   }
   rooms.push(made)
   return made
@@ -112,7 +113,7 @@ function ownerSays(made: Room, words: string): string {
 }
 
 function ask(made: Room, request: Record<string, unknown>): number {
-  return requestFromWindow(made.bench.db, made.bench.clock.now().toISOString(), SESSION, request)
+  return requestFromWindow(windowRequestBus(), made.bench.db, made.bench.clock.now().toISOString(), SESSION, request)
 }
 
 function answerOf(made: Room, request: number): { type: string, detail: string } {
@@ -189,7 +190,7 @@ function withDecisionsFile(made: Room, ...lines: string[]): string {
 
 function windowAsks(made: Room, ...argv: string[]): number {
   const lines: string[] = []
-  expect(runRequest(['decisions:add', ...argv], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(0)
+  expect(runRequest(windowRequestBus(), ['decisions:add', ...argv], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(0)
   return Number(/window\.request (\d+)/.exec(lines[0]!)![1])
 }
 
@@ -470,7 +471,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
   it('a request of an unknown kind is refused loudly with its name and opens no owner question', () => {
     const made = room()
     const lines: string[] = []
-    expect(runRequest(['merge.now', '--pr', String(PR)], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(0)
+    expect(runRequest(windowRequestBus(), ['merge.now', '--pr', String(PR)], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(0)
     const request = Number(/window\.request (\d+)/.exec(lines[0]!)![1])
 
     expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: `unknown request kind "merge.now": the bus runs only ${REQUEST_KINDS.join(', ')}; refused, nothing moved` }])
@@ -555,8 +556,8 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
 
   it('pnpm bus:request pr.body takes a --pr', () => {
     const made = room()
-    expect(runRequest(['pr.body'], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(2)
-    expect(runRequest(['pr.body', '--pr', String(PR)], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
+    expect(runRequest(windowRequestBus(), ['pr.body'], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(2)
+    expect(runRequest(windowRequestBus(), ['pr.body', '--pr', String(PR)], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
     expect(made.requests().run()).toMatchObject([{ kind: 'refused', detail: `PR #${PR} is not open` }])
   })
 
@@ -688,7 +689,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       expect(stateOfCard(made)).toBe('in_review')
       expect(stalls()).toEqual([CARD])
 
-      expect(runRequest(['drop', '--card', String(CARD), '--reason', REASON], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
+      expect(runRequest(windowRequestBus(), ['drop', '--card', String(CARD), '--reason', REASON], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
       expect(made.requests().run()).toMatchObject([{ kind: 'done', detail: `${CARD_DROPPED} #${CARD}: ${REASON}` }])
       reduce(made.bench.db, 'pending', busProjections())
 
@@ -734,7 +735,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
       const request = ask(made, { kind: 'drop', card: CARD, reason: '  ' })
       expect(made.requests().run()).toEqual([{ kind: 'refused', request, detail: 'drop needs a card and the reason it is dropped' }])
       expect(eventsOf(made.bench.db, CARD_DROPPED)).toEqual([])
-      expect(runRequest(['drop', '--card', String(CARD)], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(2)
+      expect(runRequest(windowRequestBus(), ['drop', '--card', String(CARD)], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(2)
       expect(made.requests().run()).toEqual([])
     })
   })
@@ -742,14 +743,14 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
   it('a request with a known kind and missing fields is not written', () => {
     const made = room()
     const lines: string[] = []
-    expect(runRequest(['allow-merge', '--pr', String(PR)], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(2)
+    expect(runRequest(windowRequestBus(), ['allow-merge', '--pr', String(PR)], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(2)
     expect(made.requests().run()).toEqual([])
   })
 
   it('a --help on a kind prints the usage and writes no request', async () => {
     const made = room()
     const busPath = path.join(made.root, 'cli-bus.db')
-    const script = path.join(import.meta.dirname, '..', '..', 'window', 'window-requests.ts')
+    const script = path.join(import.meta.dirname, '..', '..', 'window', 'window-requests-root.ts')
     const command = (...argv: string[]): Promise<{ stdout: string }> => promisify(execFile)(process.execPath, ['--import', 'tsx', script, ...argv], { env: { ...process.env, [BUS_DB_VARIABLE]: busPath } })
 
     const runs = await Promise.all([command('plan', '--help'), command('hold', '--card', '5', '-h'), command('--help'), command('-h')])
@@ -759,7 +760,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
 
     await command('mode', '--set', 'window')
     const bus = openBus(busPath)
-    expect(pendingRequests(bus).map(request => JSON.parse(request.payload) as unknown)).toEqual([{ kind: 'mode', mode: 'window' }])
+    expect(pendingRequests(windowRequestBus(), bus).map(request => JSON.parse(request.payload) as unknown)).toEqual([{ kind: 'mode', mode: 'window' }])
     bus.close()
   }, 30_000)
 
@@ -767,11 +768,11 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const made = room()
     const lines: string[] = []
     expect(factoryMode(BUS_CONTRACT, made.bench.db)).toBe('window')
-    expect(runRequest(['mode', '--set', 'parallel'], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(0)
+    expect(runRequest(windowRequestBus(), ['mode', '--set', 'parallel'], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(0)
     expect(factoryMode(BUS_CONTRACT, made.bench.db)).toBe('window')
     expect(made.requests().run()).toMatchObject([{ kind: 'done', detail: 'the factory mode is parallel' }])
     expect(factoryMode(BUS_CONTRACT, made.bench.db)).toBe('parallel')
-    expect(runRequest(['mode', '--set', 'fast'], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(2)
+    expect(runRequest(windowRequestBus(), ['mode', '--set', 'fast'], made.bench.db, made.bench.clock.now(), SESSION, line => lines.push(line))).toBe(2)
   })
 
   it('a plan request writes the owner\'s plan event, and plan add and plan remove move one card into and out of a release', () => {
@@ -779,7 +780,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const planFile = path.join(made.root, 'plan-0.45.md')
     writeFileSync(planFile, '# Plan 0.45\n')
     const asked = (...argv: string[]): void => {
-      expect(runRequest(['plan', ...argv], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
+      expect(runRequest(windowRequestBus(), ['plan', ...argv], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
     }
     asked('--op', 'open', '--plan', 'p-045', '--title', 'Plan 0.45', '--goal', 'explicit journals', '--file', planFile, '--gate', 'VEDETIRUN')
     asked('--op', 'add', '--plan', 'p-045', '--card', '#901')
@@ -809,7 +810,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     const planFile = path.join(made.root, 'plan.md')
     writeFileSync(planFile, '# Plan\n\n| slice | what |\n|---|---|\n| S1 | the journal |\n')
     const open = (plan: string): void => {
-      expect(runRequest(['plan', '--op', 'open', '--plan', plan, '--title', plan, '--goal', 'g', '--file', planFile], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
+      expect(runRequest(windowRequestBus(), ['plan', '--op', 'open', '--plan', plan, '--title', plan, '--goal', 'g', '--file', planFile], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
     }
     made.releaseVersion = '0.46.0'
     open('p-046')
@@ -823,7 +824,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
   it('a plan request whose --op names an Object.prototype member is refused with the plan usage and writes no event', () => {
     const made = room()
     for (const op of ['constructor', 'toString', '__proto__', 'hasOwnProperty'])
-      expect(runRequest(['plan', '--op', op, '--plan', 'p-045'], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
+      expect(runRequest(windowRequestBus(), ['plan', '--op', op, '--plan', 'p-045'], made.bench.db, made.bench.clock.now(), SESSION, () => {})).toBe(0)
     const refusal = 'plan needs --op open|add|remove|backfill|close and a --plan id; remove needs only the --card'
     expect(made.requests().run().map(outcome => [outcome.kind, outcome.detail])).toEqual(Array.from({ length: 4 }, () => ['refused', refusal]))
     expect(made.bench.db.prepare(`SELECT count(*) AS n FROM events WHERE type LIKE 'plan.%'`).get()).toEqual({ n: 0 })
@@ -1002,7 +1003,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
 
   it('a decisions:add request needs one text and one --from, and takes no --file', () => {
     const made = room()
-    const asked = (...argv: string[]): number => runRequest(['decisions:add', ...argv], made.bench.db, made.bench.clock.now(), SESSION, () => {})
+    const asked = (...argv: string[]): number => runRequest(windowRequestBus(), ['decisions:add', ...argv], made.bench.db, made.bench.clock.now(), SESSION, () => {})
     expect(asked('[owner] x.')).toBe(2)
     expect(asked('--from', ANSWER_SOURCE, '--file', '/tmp/d.md', '[owner] x.')).toBe(2)
     expect(asked('--from', ANSWER_SOURCE, '[owner] x.', '[owner] y.')).toBe(2)

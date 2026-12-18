@@ -97,11 +97,11 @@ function notWired(): never {
 const NO_TOOLS: RequestTools = { treeOf: notWired, exists: notWired, cutTree: notWired, dryRunOf: notWired, addDecision: notWired, causeHolds: notWired, closePr: notWired, closeDropped: () => [] }
 
 function requests(db: DatabaseSync): WindowRequests {
-  return new WindowRequests(db, () => NOW, NO_TOOLS)
+  return new WindowRequests(db, () => NOW, NO_TOOLS, windowRequestBus())
 }
 
 function recordForeign(db: DatabaseSync, ids: readonly number[]): void {
-  expect(runRequest(['numbers.foreign', '--ids', ids.join(',')], db, NOW, 'test', () => {})).toBe(0)
+  expect(runRequest(windowRequestBus(), ['numbers.foreign', '--ids', ids.join(',')], db, NOW, 'test', () => {})).toBe(0)
   expect(requests(db).run()).toMatchObject([{ kind: 'done' }])
   reduce(db, 'pending', busProjections())
 }
@@ -190,13 +190,13 @@ describe('a recorded foreign id does not move the row of the factory', () => {
   it.each([[[]], [['--ids']], [['--ids', 'abc']], [['--ids', '0,1451']]])('the command with %j prints the usage and writes nothing', (flags) => {
     const { db } = busWithForeignRow(FOREIGN_ROW)
 
-    expect(runRequest(['numbers.foreign', ...flags], db, NOW, 'test', () => {})).toBe(2)
+    expect(runRequest(windowRequestBus(), ['numbers.foreign', ...flags], db, NOW, 'test', () => {})).toBe(2)
     expect(eventsOfType(db, 'window.request')).toEqual([])
   })
 
   it.each([[undefined], [[]], [[0]], [['1451']], [[1.5]]])('a request naming ids %j is refused with its reason and records nothing', (ids) => {
     const { db } = busWithForeignRow(FOREIGN_ROW)
-    const request = requestFromWindow(db, NOW.toISOString(), 'test', { kind: 'numbers.foreign', ids })
+    const request = requestFromWindow(windowRequestBus(), db, NOW.toISOString(), 'test', { kind: 'numbers.foreign', ids })
 
     expect(requests(db).run()).toEqual([{ kind: 'refused', request, detail: 'numbers.foreign needs --ids, a list of positive card numbers' }])
     expect(eventsOfType(db, 'numbers.foreign')).toEqual([])

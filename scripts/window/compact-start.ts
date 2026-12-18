@@ -10,6 +10,7 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { windowTreeHomes } from './exit.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { repositoryContinuePrompt } from './loop.js'
+import { SESSION_BUS_PORT } from './session-bus-port.js'
 import { tabWindowIn, tabWindowOf } from './tab.js'
 
 export const COMPACT_SOURCE = 'compact'
@@ -39,7 +40,7 @@ export function startContextOf(client: SessionOwner, source: string | null, env:
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const treeHomes = windowTreeHomes(process.env, defaultBusPath())
+  const treeHomes = windowTreeHomes(process.env, defaultBusPath(), SESSION_BUS_PORT.busWorktreeHome)
   const context = startContextOf(claudeAdapterWith({ shiftSettings, settingsFlag }), sourceOf(readFileSync(0, 'utf8')), process.env, existsSync, process.cwd(), treeHomes)
   if (context !== null)
     process.stdout.write(context)

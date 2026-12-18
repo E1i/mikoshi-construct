@@ -9,7 +9,7 @@ import { CARD_STOPPED, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js
 import { Rejection } from '../../core/stored-event.js'
 import { OWNER_EVEN_UNDER_THE_DECISION } from '../../policy/decisions/read.js'
 import { AGENT_QUESTION, cardDecisionCommand, deciderUnderAShard, DECISIONS_SCOPE, DROPPED_WITNESS, OWNER_DECIDES, OWNERS_OF_A_STOP, OWNERS_UNDER_ANY_SHARD, ownersUnderAnyShard, RATCHET_GROWTH, STOP_DECIDERS_UNDER_A_SHARD, STOP_KINDS, stopKindOf, WINDOW_DECIDES, WITNESS_MOVED, witnessMoved } from '../../policy/shards.js'
-import { busContract, busProjections, cardReadsOfTheBus } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, windowRequestBus } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { mergeBench } from './merge-bench.js'
@@ -54,8 +54,8 @@ function windowClosesTheStopOn(question: string): { kind: string, detail: string
   const refuse = (): never => {
     throw new Error('not this request')
   }
-  expect(runRequest(['owner.wait.close', '--id', wait, '--answer', 'go on'], made.db, made.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, path.join(root, 'owner-answers')).run()
+  expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, '--answer', 'go on'], made.db, made.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), path.join(root, 'owner-answers')).run()
   return outcome!
 }
 

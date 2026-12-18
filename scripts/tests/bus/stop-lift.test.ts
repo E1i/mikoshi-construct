@@ -100,8 +100,8 @@ function closes(room: Room, answer: string, ...flags: string[]): { kind: string,
     throw new Error('not this request')
   }
   const argv = ['owner.wait.close', '--id', room.wait, '--answer', answer, ...flags]
-  expect(runRequest(argv, room.made.db, room.made.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(room.made.db, room.made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, room.channel).run()
+  expect(runRequest(windowRequestBus(), argv, room.made.db, room.made.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(room.made.db, room.made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), room.channel).run()
   return outcome!
 }
 
@@ -299,7 +299,7 @@ describe('a question.owner stop has a named lift for each route', () => {
     const room = stoppedRoom()
     const lines: string[] = []
 
-    expect(runRequest(['owner.wait.close', '--id', room.wait], room.made.db, room.made.clock.now(), 'test', line => lines.push(line))).toBe(2)
+    expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', room.wait], room.made.db, room.made.clock.now(), 'test', line => lines.push(line))).toBe(2)
 
     expect(lines.at(-1)).toContain(`--from ${ANSWER_SOURCE}`)
   })

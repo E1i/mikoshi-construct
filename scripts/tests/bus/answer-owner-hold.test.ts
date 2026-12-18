@@ -87,8 +87,8 @@ const UNUSED_REQUEST_TOOLS: RequestTools = {
 }
 
 function windowRequests(made: MergeBench, argv: string[]): string[] {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run().map(outcome => outcome.kind)
+  requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus()).run().map(outcome => outcome.kind)
 }
 
 interface Run {

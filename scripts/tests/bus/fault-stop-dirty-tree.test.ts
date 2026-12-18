@@ -57,8 +57,8 @@ function requeued(bench: MergeBench, cardId: number, cause: string | null, keepT
   const refuse = (): never => {
     throw new Error('a requeue of a launch writes no tree')
   }
-  requestFromWindow(bench.db, bench.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(cardId), ...(keepTree ? { keep_tree: true } : {}) })
-  const outcomes = new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => cause, closePr: refuse, closeDropped: () => [] }, undefined, undefined, undefined, undefined, windowRequestBus()).run()
+  requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(cardId), ...(keepTree ? { keep_tree: true } : {}) })
+  const outcomes = new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => cause, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()
   bench.tick()
   return outcomes
 }
