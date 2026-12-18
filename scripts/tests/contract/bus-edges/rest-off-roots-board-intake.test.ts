@@ -18,7 +18,8 @@ const MUTATE_ROOT = 'scripts/cli/mutate-root.ts'
 const BOARD_PORT = 'scripts/cli/board-page/board-bus.ts'
 const INTAKE_PORT = 'scripts/intake/intake-ports.ts'
 const HOLDERS = [BENCH, TIMER, BOARD_ROOT, INTAKE_ROOT, MUTATE_ROOT]
-const PORTS = [BOARD_PORT, INTAKE_PORT]
+const OWNER_SHELL_PORT = 'scripts/owner/shell-bus.ts'
+const PORTS = [BOARD_PORT, INTAKE_PORT, OWNER_SHELL_PORT]
 const CLI_OR_NODE_ROOT = /^scripts\/(?:cli|nodes\/[^/]+)\/[^/]+-root\.ts$/
 const MEASURE_TIMEOUT = 180_000
 const trees: string[] = []
@@ -72,7 +73,7 @@ describe('the board and intake roots take the bus from declared ports, not from 
     expect(undeclaredBusEdges(edges.filter(({ from }) => PORTS.includes(from)), BUS_PORTS)).toEqual([])
   }, MEASURE_TIMEOUT)
 
-  it('the declared ports are the two bindings, each reaches the bus and none is a composition root', () => {
+  it('the declared ports are the board, intake and owner shell bindings, each reaches the bus and none is a composition root', () => {
     expect([...BUS_PORTS].sort()).toEqual([...PORTS].sort())
     expect(busImporters(edgesOf(ROOT, SOURCE_TREES, PORTS))).toEqual([...PORTS].sort())
     expect(BUS_PORTS.filter(file => isCompositionRoot(file) || COMPOSITION_ROOTS.includes(file))).toEqual([])

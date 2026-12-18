@@ -13,6 +13,7 @@ import { reduce } from '../../../core/reducer.js'
 import { busPrFolds } from '../../../supervisor/composition.js'
 
 const REDUCER = 'scripts/core/reducer.ts'
+const REDUCE_ROOT = 'scripts/supervisor/reduce-root.ts'
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const PR = 41
 const HEAD = 'a'.repeat(40)
@@ -61,12 +62,12 @@ describe('the reducer takes the projections from its caller', () => {
     expect(intoRoots).toHaveLength(INTO_COMPOSITION_ROOTS_ON_BASE)
     expect(intoRoots.filter(({ from, to }) => from === COMPOSITION || to === COMPOSITION)).toEqual([])
   })
-  it('bus:reduce, with the reducer as its own process entry, folds through the composition module', () => {
+  it('bus:reduce, with the reduce root as its own process entry, folds through the composition module', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'reducer-entry-'))
     try {
       const busPath = path.join(dir, 'bus.db')
       busWithOnePrObservedAt(busPath).close()
-      const out = execFileSync(process.execPath, ['--import', 'tsx', 'scripts/core/reducer.ts'], { env: { ...process.env, [BUS_DB_VARIABLE]: busPath }, encoding: 'utf8' })
+      const out = execFileSync(process.execPath, ['--import', 'tsx', REDUCE_ROOT], { env: { ...process.env, [BUS_DB_VARIABLE]: busPath }, encoding: 'utf8' })
       expect(out).toContain(`${busPath}: applied 1, rejected 0`)
     }
     finally {
