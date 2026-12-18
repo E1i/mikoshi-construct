@@ -1866,7 +1866,7 @@
     },
     "bus:inbox": {
       "entries": [
-        "scripts/owner/inbox.ts"
+        "scripts/owner/inbox-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1909,7 +1909,7 @@
     },
     "bus:reduce": {
       "entries": [
-        "scripts/core/reducer.ts"
+        "scripts/supervisor/reduce-root.ts"
       ],
       "exits": [],
       "flags": [],

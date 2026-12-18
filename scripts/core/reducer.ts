@@ -2,12 +2,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { EventType } from './events.js'
 import type { Fold, StoredEvent } from './stored.js'
 import type { IncrementalProjection } from './watermark.js'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { busProjections } from '../supervisor/composition.js'
 import { DIRTY_ROWS, IN_ORDER_MARK, REDUCED_IN_ORDER } from './bus-readings.js'
-import { appendEvent, defaultBusPath, inTransaction, openBus, OWNER_WAITS } from './db.js'
+import { appendEvent, inTransaction, OWNER_WAITS } from './db.js'
 import { lastEventId } from './events-query.js'
 import { catalogued, DECISIONS_CUT_OVER } from './events.js'
 import { appliedOrRejected } from './rejection.js'
@@ -243,19 +239,3 @@ export function reduce(db: DatabaseSync, scope: ReduceScope, projections: Projec
 export function projectionDump(db: DatabaseSync): string {
   return JSON.stringify(Object.fromEntries(Object.entries(PROJECTION_KEYS).map(([table, key]) => [table, db.prepare(`SELECT * FROM ${table} ORDER BY ${key}`).all()])))
 }
-
-function main(): number {
-  const busPath = defaultBusPath()
-  const db = openBus(busPath)
-  try {
-    const count = reduce(db, 'rebuild', busProjections())
-    console.log(`${PREFIX}${busPath}: applied ${count.applied}, rejected ${count.rejected}`)
-    return 0
-  }
-  finally {
-    db.close()
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = main()

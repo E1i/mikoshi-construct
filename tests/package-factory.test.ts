@@ -34,7 +34,9 @@ const SCRIPT_PATH_IN_BUILT_CODE = /(?<![\w./-])((?:scripts|src)\/[\w./-]+\.ts)\b
 const BUNDLER_SOURCE_COMMENT = /^\s*\/\/ .*$/gm
 
 const STARTS: Record<string, { args: string[], exit: number, prints: string }> = {
-  'scripts/core/reducer.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },
+  'scripts/supervisor/reduce-root.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },
+  'scripts/owner/inbox-root.ts': { args: [], exit: 0, prints: 'the owner inbox is empty' },
+  'scripts/core/report.ts': { args: [], exit: 0, prints: 'over the whole log: 0 ticks' },
   'scripts/cli/slot.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest' },
   'scripts/intake/witness-fields-backfill.ts': { args: [], exit: 0, prints: '[bus:witness-backfill] ' },
   'scripts/cli/import-root.ts': { args: [], exit: 1, prints: '[bus:import] no journal at' },

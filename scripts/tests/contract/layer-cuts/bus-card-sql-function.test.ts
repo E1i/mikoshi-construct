@@ -17,7 +17,7 @@ import { busProjections, cardReadsOfTheBus, openComposedBus, windowRequestBus } 
 import { runReducerLoop } from '../../../supervisor/reducer-thread.js'
 import { OWNER_WORD_NEEDED, runRequest } from '../../../window/window-requests.js'
 
-const INBOX_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'owner', 'inbox.ts')
+const INBOX_ROOT = path.join(import.meta.dirname, '..', '..', '..', 'owner', 'inbox-root.ts')
 
 const DB = 'scripts/core/db.ts'
 const GRAMMAR = 'src/card/grammar.ts'

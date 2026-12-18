@@ -113,7 +113,7 @@ const UI_CONTRACT = within('src/ui', 'console.ts', 'limit-lore.ts', 'lore/index.
 
 export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
 
-export const BUS_PORTS: readonly string[] = [factory('cli/board-page/board-bus.ts'), INTAKE_PORTS]
+export const BUS_PORTS: readonly string[] = [factory('cli/board-page/board-bus.ts'), INTAKE_PORTS, factory('owner/shell-bus.ts')]
 
 const WINDOW_DOOR = factory('window/window-door.ts')
 
@@ -325,7 +325,7 @@ export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWith
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 
 const SESSION_ENTRIES = [...supervisor('heartbeat-process'), factory('cli/slot.ts'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS]
-const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root', 'reducer-thread'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox.ts'), ...SESSION_ENTRIES]
+const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root', 'reducer-thread', 'reduce-root'), ...core('report.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox-root.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
 
@@ -430,8 +430,8 @@ const LEAF_A_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
 }
 
 const DECISIONS_PARTS: readonly DrawnPart[] = [
-  { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts'), contract: OWNS_ARE_THE_CONTRACT },
-  { id: 'inbox', owns: [...core('inbox.ts'), factory('owner/inbox.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts', 'shell-bus.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'inbox', owns: [...core('inbox.ts'), ...within(factory('owner'), 'inbox.ts', 'inbox-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'decisions', owns: [tree('policy/decisions'), factory('policy/live-decision.ts'), factory('cli/decisions-root.ts'), ...core('card-decisions.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
