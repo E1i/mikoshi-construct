@@ -11,7 +11,7 @@ import { BOARD_ALARM, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED
 import { CLOSED_WAIT, QUEUE_ACTOR } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { CiRerunner, NO_RUN_ALARM, NO_RUN_BOUND_MS, PrBodyFileAppender } from '../../nodes/review/pr-rerun.js'
-import { LAUNCH_BUS, REVIEW_BUS } from '../../supervisor/composition.js'
+import { LAUNCH_BUS, REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { OWNER_WAITS_TABLE } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
@@ -69,7 +69,7 @@ function requests(bench: MergeBench, tree = '/nowhere', pushPolicy: () => PushPo
     closeDropped: () => closer.closeDropped(),
     appendBodyFile: (attempt, pr, file) => appender.append(attempt, pr, file),
     rerunCi: (attempt, pr) => rerunner.rerun(attempt, pr),
-  })
+  }, windowRequestBus())
 }
 
 function firstSeen(bench: MergeBench, head: string): number {
@@ -78,7 +78,7 @@ function firstSeen(bench: MergeBench, head: string): number {
 }
 
 function ask(bench: MergeBench, request: Record<string, unknown>): number {
-  return requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', request)
+  return requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', request)
 }
 
 function commandEvents(bench: MergeBench, type: string, command: string): Record<string, unknown>[] {

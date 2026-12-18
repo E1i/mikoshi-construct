@@ -81,7 +81,7 @@ function requests(made: Room, causes: (string | null)[] = []): WindowRequests {
   const refuse = (): never => {
     throw new Error('the owner moves call no other tool')
   }
-  return new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => causes.shift() ?? null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client, windowRequestBus())
+  return new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => causes.shift() ?? null, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), channel(made), () => null, made.root, made.bench.gitHub.client)
 }
 
 function ownerSays(made: Room, move: OwnerMove, target: string | number): string {
@@ -91,7 +91,7 @@ function ownerSays(made: Room, move: OwnerMove, target: string | number): string
 function asked(made: Room, argv: string[], causes: (string | null)[] = []): RequestOutcome {
   const request = requestOf(argv)
   expect(request).not.toBeNull()
-  requestFromWindow(made.bench.db, now(made), 'window-1', request!)
+  requestFromWindow(windowRequestBus(), made.bench.db, now(made), 'window-1', request!)
   const [outcome] = requests(made, causes).run()
   reduce(made.bench.db, 'pending', busProjections())
   return outcome!
@@ -161,7 +161,7 @@ function answerTable(): { processes: ProcessTable, signalled: number[] } {
 
 function stopRun(made: Room, processes: ProcessTable): Executed {
   const request = requestOf(['owner.stop', '--card', String(CARD)])!
-  requestFromWindow(made.bench.db, now(made), 'window-1', request)
+  requestFromWindow(windowRequestBus(), made.bench.db, now(made), 'window-1', request)
   const id = (made.bench.db.prepare('SELECT id FROM events WHERE type = ? ORDER BY id DESC LIMIT 1').get(WINDOW_REQUEST) as { id: number }).id
   const refuse = (): never => {
     throw new Error('the owner stop calls no other tool')
@@ -255,7 +255,7 @@ describe('the owner moves a card', () => {
     const made = room()
     const launch = launchTask(made).task_key
     expect(leaseWhileFree(made.bench.db, now(made), { queue: 'launch', cardId: CARD, generation: generationOfKey(launch, { queue: 'launch', cardId: CARD })! }, 'worker:launch:node-1', 3)).not.toBeNull()
-    requestFromWindow(made.bench.db, now(made), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'no route'])!)
+    requestFromWindow(windowRequestBus(), made.bench.db, now(made), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'no route'])!)
     const [byTheWindow] = requests(made).run()
     expect(byTheWindow).toMatchObject({ kind: 'refused', detail: expect.stringContaining('has a bus route') })
 

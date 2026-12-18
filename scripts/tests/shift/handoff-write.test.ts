@@ -23,7 +23,8 @@ import { archiveOfDay, DAY_FILE_LIMIT, QUESTIONS_HEADING } from '../../window/da
 import { UNREAD } from '../../window/eddies-measure.js'
 import { stopReasonOf } from '../../window/exit.js'
 import { HANDOFF_LIMIT, runHandoffCheck } from '../../window/handoff-check.js'
-import { busMerged, busOpenQuestion, nextArchive, OWNER_BOUNDARIES, ROUND_LIMIT_BOUNDARY, runHandoffWrite, sessionHandoffOf, withPrev } from '../../window/handoff-write.js'
+import { busMerged, busOpenQuestion } from '../../window/handoff-write-root.js'
+import { nextArchive, OWNER_BOUNDARIES, ROUND_LIMIT_BOUNDARY, runHandoffWrite, sessionHandoffOf, withPrev } from '../../window/handoff-write.js'
 import { pendingRequests } from '../../window/window-requests.js'
 import { COMPLETION_OF } from '../../window/window.js'
 import { busOnFakeStore, keyOf, OWNER_WAITS_TABLE as OWNER_WAITS } from '../bus/bus-fake.js'
@@ -60,7 +61,7 @@ const BUS_STATE: HandoffState = {
   waitsAt: WAITS_AT,
   execution: [{ card: 648, pr: null, stage: 'writing', since: null, review: null, markers: [] }, { card: 640, pr: 701, stage: 'awaiting merge', since: null, review: null, markers: [] }],
 }
-const HANDOFF_WRITE = fileURLToPath(new URL('../../window/handoff-write.ts', import.meta.url))
+const HANDOFF_WRITE = fileURLToPath(new URL('../../window/handoff-write-root.ts', import.meta.url))
 const NOW = new Date('2026-10-17T10:00:00.000Z')
 const NO_MERGES: MergedReading = { kind: 'read', cards: [], merges: 0, updates: 0 }
 const BELOW_WARN: ExitReadings = { ...UNREAD, context: 10, contextWarn: 100, spent: 1, spendWarn: 100 }
@@ -392,7 +393,7 @@ describe('handoff:write', () => {
       expect(readFileSync(handoff, 'utf8')).toContain('owner waits: Q1 open\n')
       expect(result.out.at(-1)).toContain('owner wait Q1 is open')
       const db = openBus(bus.path)
-      expect(pendingRequests(db)).toEqual([])
+      expect(pendingRequests(windowRequestBus(), db)).toEqual([])
       expect(db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(WINDOW_REQUEST)).toEqual({ n: 1 })
       db.close()
       bus.close()

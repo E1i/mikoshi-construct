@@ -15,7 +15,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -62,8 +62,8 @@ function asked(made: Room, argv: string[]): RequestOutcome {
   const refuse = (): never => {
     throw new Error('the owner moves call no other tool')
   }
-  requestFromWindow(made.bench.db, now(made), 'window-1', requestOf(argv)!)
-  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client).run()
+  requestFromWindow(windowRequestBus(), made.bench.db, now(made), 'window-1', requestOf(argv)!)
+  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), channel(made), () => null, made.root, made.bench.gitHub.client).run()
   reduce(made.bench.db, 'pending', busProjections())
   return outcome!
 }

@@ -13,7 +13,7 @@ import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { GIT_DENIED } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
-import { nodeSupply } from '../../supervisor/composition.js'
+import { nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore, keyOf } from './bus-fake.js'
@@ -104,8 +104,8 @@ describe('a git refusal is its own stop reason', () => {
     const refuse = (): never => {
       throw new Error('a refused requeue uses no tree tool')
     }
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: key })
-    expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }).run()).toMatchObject([{ kind: 'refused' }])
+    requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: key })
+    expect(new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()).toMatchObject([{ kind: 'refused' }])
     made.tick()
     expect(launchRows(made, 2200)).toBe(1)
   })

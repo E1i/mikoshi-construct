@@ -68,8 +68,8 @@ function temporary(prefix: string): string {
 }
 
 function request(made: MergeBench, argv: string[], channel?: string): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, channel, undefined, undefined, undefined, windowRequestBus()).run()[0]!
+  requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus(), channel).run()[0]!
 }
 
 function cardWithAQueuedAnswer(): MergeBench {
@@ -129,8 +129,8 @@ function stoppedOutsideTouches(w: AmendWorld): void {
 }
 
 function amended(w: AmendWorld, touches: string): { type: string, detail: string } {
-  const id = requestFromWindow(w.db, NOW.toISOString(), 'window-1', { kind: 'amend', card: CARD, touches })
-  new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), UNUSED_REQUEST_TOOLS, path.join(w.root, 'channel'), () => null, w.repo, {} as never, windowRequestBus()).run()
+  const id = requestFromWindow(windowRequestBus(), w.db, NOW.toISOString(), 'window-1', { kind: 'amend', card: CARD, touches })
+  new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), UNUSED_REQUEST_TOOLS, windowRequestBus(), path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
   reduce(w.db, 'pending', busProjections())
   return w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
 }

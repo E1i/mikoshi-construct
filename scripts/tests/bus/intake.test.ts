@@ -20,7 +20,7 @@ import { BUS_DB_VARIABLE, busPathOf, ForeignBusRefused, machineBusPath, OWNER_AG
 import { appendCardEvent, laid } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_WAITING, FACTORY_MODE, LANE_ASSIGNED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract } from '../../supervisor/composition.js'
+import { busContract, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from './bus-fake.js'
 
@@ -114,8 +114,8 @@ function setMode(w: World, mode: string): void {
     throw new Error('a mode request uses no tool')
   }
   try {
-    requestFromWindow(db, NOW.toISOString(), 's1', { kind: 'mode', mode })
-    new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }).run()
+    requestFromWindow(windowRequestBus(), db, NOW.toISOString(), 's1', { kind: 'mode', mode })
+    new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()
   }
   finally {
     db.close()

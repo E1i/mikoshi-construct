@@ -95,8 +95,8 @@ function ownerStoppedCard(): Card {
 }
 
 function request(made: MergeBench, argv: string[]): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]!
+  requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus()).run()[0]!
 }
 
 function takeover(made: MergeBench): RequestOutcome {
@@ -387,8 +387,8 @@ describe('a close-delivered request answered end to end by the bus', () => {
   }
 
   function deliveredBy(made: MergeBench): RequestOutcome {
-    requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['close-delivered', '--card', String(CARD), '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON])!)
-    const outcome = new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, path.join(tmpdir(), 'unused-owner-channel'), () => null, tmpdir(), made.gitHub.client, windowRequestBus()).run()[0]!
+    requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'window-1', requestOf(['close-delivered', '--card', String(CARD), '--pr', String(DELIVERED_BY), '--reason', DELIVERED_REASON])!)
+    const outcome = new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus(), path.join(tmpdir(), 'unused-owner-channel'), () => null, tmpdir(), made.gitHub.client).run()[0]!
     reduce(made.db, 'pending', busProjections())
     return outcome
   }

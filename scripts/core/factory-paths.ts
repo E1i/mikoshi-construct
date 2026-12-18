@@ -21,11 +21,11 @@ function generatedPath(id: string): string {
 export const FACTORY_RUNTIME = {
   busRunEntry: 'scripts/supervisor/run.ts',
   busSupervisor: 'scripts/supervisor/supervisor.ts',
-  busWindow: 'scripts/window/window.ts',
+  busWindow: 'scripts/window/window-root.ts',
   knownLivenessSites: 'scripts/supervisor/liveness-sites.known.json',
   layerMap: generatedPath('layer-map'),
   livenessJudge: 'scripts/supervisor/liveness-judge.ts',
-  mikoLoopEntry: 'scripts/window/loop.ts',
+  mikoLoopEntry: 'scripts/window/loop-root.ts',
   shiftBriefFinish: 'scripts/ladder/brief-finish-entry.ts',
   shiftHeader: 'scripts/nodes/launch/header.md',
   shiftTreePr: 'scripts/nodes/launch/tree-pr-cli.ts',

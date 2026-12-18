@@ -28,6 +28,8 @@ function handoffDir(): string {
 function memoryDeps(events: BusEvent[], end: () => number, emitted: string[] = []): WatchDeps {
   return {
     bus: 'memory',
+    heldQueues: WINDOW_SESSION_BUS.HEARTBEAT_QUEUES,
+    openStore: WINDOW_SESSION_BUS.openStore,
     lastBusId: end,
     busEventsAfter: id => events.filter(event => event.id > id),
     observedUpTo: () => [],

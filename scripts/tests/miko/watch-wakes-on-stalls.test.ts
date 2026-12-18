@@ -10,8 +10,9 @@ import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
 import { RELEASES_IN_A_ROW } from '../../window/release-loop.js'
+import { productionDeps } from '../../window/watch-root.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
-import { BOARD_STALE, CATCHUP_LAG, caughtUpLine, deliverOnce, FACTORY_DOWN, FACTORY_DOWN_MS, FACTORY_START, productionDeps, selectOnce, tick, watchState } from '../../window/watch.js'
+import { BOARD_STALE, CATCHUP_LAG, caughtUpLine, deliverOnce, FACTORY_DOWN, FACTORY_DOWN_MS, FACTORY_START, selectOnce, tick, watchState } from '../../window/watch.js'
 import { LOOP_PROCESS } from '../../window/window-heartbeat.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -468,6 +469,8 @@ function fakeDeps(bus: BusEvent[], quiet: boolean, extra: { stuck?: StuckPr[], s
   const emitted: string[] = []
   const deps: WatchDeps = {
     bus: 'fake',
+    heldQueues: WINDOW_SESSION_BUS.HEARTBEAT_QUEUES,
+    openStore: WINDOW_SESSION_BUS.openStore,
     lastBusId: () => Math.max(0, ...bus.map(each => each.id)),
     busEventsAfter: id => bus.filter(each => each.id > id),
     observedUpTo: () => [],

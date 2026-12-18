@@ -17,7 +17,7 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { mergeDecidedPastRoundLimit, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { answerParts, busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, RULE_READS } from '../../supervisor/composition.js'
+import { answerParts, busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { DEAD_END } from '../../supervisor/dead-ends.js'
 import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -144,15 +144,15 @@ function lastRequest(at: Room): number {
 
 function ownerAnswers(at: Room, wait: string, answer: string): { kind: string, detail: string } {
   sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
-  expect(runRequest(['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), windowRequestBus(), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', busProjections())
   return outcome!
 }
 
 function ownerAnswerCommand(at: Room, wait: string, answer: string): { kind: string, detail: string } {
-  expect(runOwnerAnswer([wait, answer], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow)).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  expect(runOwnerAnswer([wait, answer], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, windowRequestBus()))).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), windowRequestBus(), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', busProjections())
   return outcome!
 }

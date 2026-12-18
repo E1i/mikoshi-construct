@@ -1937,7 +1937,7 @@
     },
     "bus:request": {
       "entries": [
-        "scripts/window/window-requests.ts"
+        "scripts/window/window-requests-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2068,7 +2068,7 @@
     },
     "card:measure": {
       "entries": [
-        "scripts/window/card-measure.ts"
+        "scripts/window/card-measure-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2517,7 +2517,7 @@
     },
     "handoff:check": {
       "entries": [
-        "scripts/window/handoff-check.ts"
+        "scripts/window/handoff-check-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2526,7 +2526,7 @@
     },
     "handoff:write": {
       "entries": [
-        "scripts/window/handoff-write.ts"
+        "scripts/window/handoff-write-root.ts"
       ],
       "exits": [
         1
@@ -2591,7 +2591,7 @@
     },
     "miko:exit": {
       "entries": [
-        "scripts/window/exit.ts"
+        "scripts/window/exit-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2613,7 +2613,7 @@
     },
     "miko:watch": {
       "entries": [
-        "scripts/window/watch.ts"
+        "scripts/window/watch-root.ts"
       ],
       "exits": [
         1,
@@ -2696,7 +2696,7 @@
     },
     "owner:command": {
       "entries": [
-        "scripts/window/owner-command.ts"
+        "scripts/window/owner-command-root.ts"
       ],
       "exits": [],
       "flags": [

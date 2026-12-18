@@ -15,7 +15,7 @@ import { roundsOf } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { boardReadsOfTheBus, busContract, busProjections, cardReadsOfTheBus, nodeSupply } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busContract, busProjections, cardReadsOfTheBus, nodeSupply, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { shardDecisions } from '../../window/board.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
@@ -81,8 +81,8 @@ function windowCloses(made: MergeBench, wait: string, answer: string): string {
   const refuse = (): never => {
     throw new Error('not this request')
   }
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer })
-  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }).run()
+  requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'test', { kind: 'owner.wait.close', id: wait, answer })
+  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()
   return outcome!.kind
 }
 

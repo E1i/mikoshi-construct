@@ -249,7 +249,7 @@ export function composeReducerPass(db: DatabaseSync, busPath: string, clock: () 
   composeBus(db)
   const projections = busProjections()
   const requestBus = windowRequestBus()
-  const requests = new WindowRequests(db, clock, realRequestTools(requestBus, db, busPath, repo, env, projections, DECISION_EVENT_READS), ownerChannelOfBus(home, busPath), undefined, undefined, undefined, requestBus)
+  const requests = new WindowRequests(db, clock, realRequestTools(requestBus, db, busPath, repo, env, projections, DECISION_EVENT_READS), requestBus, ownerChannelOfBus(home, busPath))
   const answer = (): void => {
     for (const outcome of requests.run())
       log(`${REDUCER_PREFIX}${WINDOW_REQUEST} ${outcome.request} ${outcome.kind}: ${outcome.detail}`)

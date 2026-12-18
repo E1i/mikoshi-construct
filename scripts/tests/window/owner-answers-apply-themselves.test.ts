@@ -28,7 +28,7 @@ const WIDENED = 'src/board/tail.ts'
 const SCOPE = 'merge+decisions'
 const roots: string[] = []
 const REQUESTS_DIR = path.resolve(import.meta.dirname, '../../window/requests')
-const WINDOW_REQUESTS = path.resolve(import.meta.dirname, '../../window/window-requests.ts')
+const WINDOW_REQUESTS = path.resolve(import.meta.dirname, '../../window/window-requests-root.ts')
 const SHARED_REQUEST_FILES = ['context.ts', 'general-decision.ts', 'index.ts', 'limit.ts', 'owner-move.ts', 'reach.ts', 'request.ts']
 const ASKED = 7
 const SEEDED = { kind: 'seeded' }
@@ -85,9 +85,9 @@ function stoppedOnTheOwner(w: World): void {
 }
 
 function asked(w: World, argv: string[]): { type: string, detail: string } {
-  const id = requestFromWindow(w.db, at(2), 'window-1', requestOf(argv)!)
+  const id = requestFromWindow(windowRequestBus(), w.db, at(2), 'window-1', requestOf(argv)!)
   const tools = { closeDropped: () => [] } as unknown as RequestTools
-  new WindowRequests(w.db, () => new Date(at(3)), tools, w.channel, () => null, w.repo, {} as never, windowRequestBus()).run()
+  new WindowRequests(w.db, () => new Date(at(3)), tools, windowRequestBus(), w.channel, () => null, w.repo, {} as never).run()
   reduce(w.db, 'pending', busProjections())
   return w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
 }

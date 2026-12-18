@@ -43,7 +43,7 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/supervisor/start.ts': { args: ['--bogus'], exit: 2, prints: FACTORY_START_USAGE },
   'scripts/cli/decisions-root.ts': { args: [], exit: 1, prints: '[decisions] no decisions at' },
   'scripts/ladder/role.ts': { args: ['review', '--task', 't1'], exit: 0, prints: 'local: launch the review agent for t1' },
-  'scripts/window/watch.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },
+  'scripts/window/watch-root.ts': { args: ['--bogus'], exit: 2, prints: MIKO_WATCH_USAGE },
   'scripts/owner/say.ts': { args: [], exit: 2, prints: OWNER_SAY_USAGE },
   'scripts/cli/shard-root.ts': { args: [], exit: 1, prints: SHARD_USAGE },
   'scripts/cli/decisions-add-root.ts': { args: [], exit: 2, prints: OWNER_SHELL_USAGE },

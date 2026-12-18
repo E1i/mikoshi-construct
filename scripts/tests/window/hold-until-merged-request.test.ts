@@ -52,8 +52,8 @@ function requested(db: DatabaseSync, ...argv: string[]): ReturnType<WindowReques
 
 function requestedAs(db: DatabaseSync, kind: 'hold' | 'release', ...argv: string[]): ReturnType<WindowRequests['run']> {
   const lines: string[] = []
-  expect(runRequest([kind, '--card', String(CARD), ...argv], db, new Date(TS), 'test-session', line => lines.push(line)), lines.join('\n')).toBe(0)
-  const outcomes = new WindowRequests(db, () => new Date(TS), TOOLS, path.join(REPO_ROOT, 'no-owner-channel'), () => null, REPO_ROOT, {} as never, windowRequestBus()).run()
+  expect(runRequest(windowRequestBus(), [kind, '--card', String(CARD), ...argv], db, new Date(TS), 'test-session', line => lines.push(line)), lines.join('\n')).toBe(0)
+  const outcomes = new WindowRequests(db, () => new Date(TS), TOOLS, windowRequestBus(), path.join(REPO_ROOT, 'no-owner-channel'), () => null, REPO_ROOT, {} as never).run()
   reduce(db, 'pending', busProjections())
   return outcomes
 }

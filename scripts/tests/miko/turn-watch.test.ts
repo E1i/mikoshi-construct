@@ -53,7 +53,7 @@ function beat(bus: string, session: string, at: number): void {
 function lastBeatIn(bus: string, session: string): string | null {
   const db = openBus(bus)
   try {
-    return lastWindowBeat(db, session)
+    return lastWindowBeat(WINDOW_SESSION_BUS, db, session)
   }
   finally {
     db.close()
@@ -91,7 +91,7 @@ function ownCardAfter(who: string, story: (db: DatabaseSync) => void = () => {},
     story(db)
     reduce(db, 'pending', busProjections())
     unreduced(db)
-    return ownCardWithoutPr(db)
+    return ownCardWithoutPr(WINDOW_SESSION_BUS, db)
   }
   finally {
     db.close()
@@ -228,7 +228,7 @@ describe('a window turn ends only while a miko:watch holds the cursor and beats 
 describe('the loop window waits on a watch, a tab window on the STATUS of its handoff', () => {
   function hook(env: NodeJS.ProcessEnv): { code: number, lines: string[] } {
     const lines: string[] = []
-    const code = runTurnWatch({ ...realTurnWatchDeps(claudeClient, env, tmpdir()), lastBeat: () => null, watchRunning: () => false, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
+    const code = runTurnWatch({ ...realTurnWatchDeps(WINDOW_SESSION_BUS, claudeClient, env, tmpdir()), lastBeat: () => null, watchRunning: () => false, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
     return { code, lines }
   }
 
