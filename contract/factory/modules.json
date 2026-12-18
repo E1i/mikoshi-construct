@@ -30,6 +30,7 @@
     "scripts/window/handoff-write-root.ts",
     "scripts/window/loop-root.ts",
     "scripts/window/owner-command-root.ts",
+    "scripts/window/turn-watch-root.ts",
     "scripts/window/watch-root.ts",
     "scripts/window/window-requests-root.ts",
     "scripts/window/window-root.ts",

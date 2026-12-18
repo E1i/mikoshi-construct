@@ -3,14 +3,13 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
+import { busWorktreeHome, defaultBusPath } from '../core/bus-path.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { windowTreeHomes } from './exit.js'
 import { sessionHandoffOf } from './handoff-write.js'
 import { repositoryContinuePrompt } from './loop.js'
-import { SESSION_BUS_PORT } from './session-bus-port.js'
 import { tabWindowIn, tabWindowOf } from './tab.js'
 
 export const COMPACT_SOURCE = 'compact'
@@ -40,7 +39,7 @@ export function startContextOf(client: SessionOwner, source: string | null, env:
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const treeHomes = windowTreeHomes(process.env, defaultBusPath(), SESSION_BUS_PORT.busWorktreeHome)
+  const treeHomes = windowTreeHomes(process.env, defaultBusPath(), busWorktreeHome)
   const context = startContextOf(claudeAdapterWith({ shiftSettings, settingsFlag }), sourceOf(readFileSync(0, 'utf8')), process.env, existsSync, process.cwd(), treeHomes)
   if (context !== null)
     process.stdout.write(context)

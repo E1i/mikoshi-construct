@@ -1,5 +1,3 @@
-import type { DatabaseSync } from 'node:sqlite'
-import type { HoldBus, HoldReads } from '../core/card-hold.js'
 import type { CiReading } from '../ports/ci-reading.js'
 import type { OpenStore, WatchCursor } from './watch-store.js'
 import type { WindowPr } from './window-prs.js'
@@ -8,8 +6,6 @@ import path from 'node:path'
 import process from 'node:process'
 import { PRIORITIES } from '../../src/card/parking.js'
 import { IN_REVIEW_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
-import { pathsOutsideTheBody } from '../core/card-bodies.js'
-import { cardReadsOf } from '../core/card-reads.js'
 import { BOARD_ALARM, CARD_CLOSED, CARD_CONTINUED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, DECISION_RECORDED, GHOST_LINE, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, SESSION_STALLED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../core/events.js'
 import { MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
 import { ARRAYS_TOO, objectOrEmpty } from '../core/stored-event.js'
@@ -18,7 +14,6 @@ import { ciWord } from '../ports/ci-reading.js'
 import { USER_SETTINGS } from '../ports/client/claude/adapter.js'
 import { CARD_PROCESS, WINDOW_PROCESS } from '../supervisor/heartbeat.js'
 import { ReleaseLoops, textOf } from './release-loop.js'
-import { SESSION_BUS_PORT } from './session-bus-port.js'
 import { WatchRefusal } from './watch-refusal.js'
 import { legacyCursor, ONCE_STORE, OnceStore, parentGone, signalIdentity, withWokenSignals } from './watch-store.js'
 import { LOOP_PROCESS } from './window-heartbeat.js'
@@ -569,18 +564,6 @@ export function emitLine(line: string): Promise<void> {
         resolve()
     })
   })
-}
-
-export const HOLDS_READ_ONLY = 'a reader of the holds of a card writes none'
-
-function refusedHoldWrite(): never {
-  throw new Error(HOLDS_READ_ONLY)
-}
-
-export function holdsReadBy(db: DatabaseSync): HoldReads & Pick<HoldBus, 'append' | 'appendTask'> {
-  const reads = SESSION_BUS_PORT.busCardReads(db)
-  const { events, tasksOfCard, tasksOfQueue } = reads
-  return { events, tasksOfCard, tasksOfQueue, closedWaitsOfCard: cardReadsOf(db, reads).closedWaitsOfCard, pathsOutsideTheBody: (cardId, text) => pathsOutsideTheBody(db, cardId, text), append: refusedHoldWrite, appendTask: refusedHoldWrite }
 }
 
 export function wakeKey(actor: string, wake: Wake, ts: string): string {

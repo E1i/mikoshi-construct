@@ -31,7 +31,7 @@ function ownerQuestionHandoff(): string {
 function stopTabIn(dir: string, lastBeat: string | null): { code: number, lines: string[] } {
   const lines: string[] = []
   const env = { [HANDOFF_DIR_VARIABLE]: dir, CLAUDE_CODE_SESSION_ID: 's-window', [WINDOW_VARIABLE]: TAB_MODE }
-  const code = runTurnWatch({ ...realTurnWatchDeps(claudeClient, env, tmpdir()), lastBeat: () => lastBeat, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
+  const code = runTurnWatch({ ...realTurnWatchDeps(WINDOW_SESSION_BUS, claudeClient, env, tmpdir()), lastBeat: () => lastBeat, ownCard: () => null, now: () => NOW, err: line => lines.push(line) })
   return { code, lines }
 }
 

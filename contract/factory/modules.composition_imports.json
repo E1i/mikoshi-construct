@@ -30,11 +30,11 @@
     "scripts/window/handoff-write-root.ts",
     "scripts/window/loop-root.ts",
     "scripts/window/owner-command-root.ts",
+    "scripts/window/turn-watch-root.ts",
     "scripts/window/watch-root.ts",
     "scripts/window/window-requests-root.ts",
     "scripts/window/window-root.ts",
-    "scripts/window/window-subagents-root.ts",
-    "scripts/window/session-bus-port.ts"
+    "scripts/window/window-subagents-root.ts"
   ],
   "scripts/window/window-door.ts": [
     "scripts/cli/decisions-add-root.ts",

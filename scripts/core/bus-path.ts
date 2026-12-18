@@ -164,6 +164,10 @@ export function busDirOf(busPath: string): string {
   return path.join(path.dirname(busPath), BUS_DIR)
 }
 
+export function busWorktreeHome(busPath: string): string {
+  return path.join(busDirOf(busPath), 'worktrees')
+}
+
 export function backupsDirOf(busPath: string): string {
   return path.join(path.dirname(busPath), BACKUPS_DIR)
 }
