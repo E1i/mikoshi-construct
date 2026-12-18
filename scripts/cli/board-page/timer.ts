@@ -1,7 +1,8 @@
 import type { BoardBeatWriter } from '../board-page.js'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isMainThread, workerData } from 'node:worker_threads'
-import { readOnlyBoardProjection } from '../board-root.js'
+import { readOnlyBoardProjection } from '../board-page.js'
+import { BOARD_PAGE_BUS } from './board-bus.js'
 import { BOARD_TIMER_BUS_PATH, BOARD_TIMER_PERIOD, BOARD_TIMER_PREFIX } from './constants.js'
 
 export class BoardTimer {
@@ -34,7 +35,7 @@ export function boardBeatRecorder(clock: () => Date = () => new Date()): (writer
 }
 
 export async function runBoardTimer(busPath: string, periodMs: number, running: () => boolean = () => true, log: (line: string) => void = console.log): Promise<void> {
-  const board = readOnlyBoardProjection(busPath, periodMs, boardBeatRecorder())
+  const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, periodMs, boardBeatRecorder())
   try {
     const timer = new BoardTimer(board.projection.project)
     while (running()) {

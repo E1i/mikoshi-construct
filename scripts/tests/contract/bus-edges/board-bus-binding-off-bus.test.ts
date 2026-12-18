@@ -9,7 +9,7 @@ import { ownerOf, sourceFiles } from '../../../contract/module-graph/ownership.j
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const BUS = 'bus'
 const BINDING = 'src/commands/board/bus-binding.ts'
-const ROOTS = ['src/program.ts', 'scripts/cli/board-root.ts']
+const BINDERS = ['src/program.ts', 'scripts/cli/board-page/board-bus.ts']
 const BUS_READINGS = 'scripts/core/bus-readings.ts'
 const MEASURE_TIMEOUT = 180_000
 
@@ -30,9 +30,9 @@ describe('the board bus binding takes the bus readings through a port its roots 
     expect(busTargets(edges, BINDING)).toEqual([])
   }, MEASURE_TIMEOUT)
 
-  it('each root that binds the board bus passes it the real bus readings', () => {
-    const edges = edgesOf(ROOTS)
-    expect(ROOTS.map(root => ({ root, readings: busTargets(edges, root).includes(BUS_READINGS), binding: edges.some(edge => edge.from === root && edge.to === BINDING) })))
-      .toEqual(ROOTS.map(root => ({ root, readings: true, binding: true })))
+  it('the program and the board port, which bind the board bus, each pass it the real bus readings', () => {
+    const edges = edgesOf(BINDERS)
+    expect(BINDERS.map(binder => ({ binder, readings: busTargets(edges, binder).includes(BUS_READINGS), binding: edges.some(edge => edge.from === binder && edge.to === BINDING) })))
+      .toEqual(BINDERS.map(binder => ({ binder, readings: true, binding: true })))
   }, MEASURE_TIMEOUT)
 })
