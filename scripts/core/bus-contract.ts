@@ -75,6 +75,9 @@ export interface BusEventsWhere extends Omit<BusEventsQuery, 'legacy'> {
   valid?: boolean
   present?: readonly string[]
   legacy?: BusJournal
+  withCard?: boolean
+  withPr?: boolean
+  from?: string
 }
 
 export type BusEventsOf = (db: DatabaseSync, query?: BusEventsWhere) => BusEventRow[]
@@ -470,4 +473,23 @@ export interface BusContract {
   openReadOnly: (file: string) => DatabaseSync
   openWait: string
   cardVersion: BusCardVersion
+}
+
+export type BusReadOnlyPort = <T>(absent: T, read: (db: DatabaseSync) => T) => T
+
+export interface BusCloseContract extends BusContract {
+  eventsOf: BusEventsOf
+  mergeRecordOf: (db: DatabaseSync, pr: number) => BusEventData | null
+  mergeCommitOf: (db: DatabaseSync, pr: number) => string | null
+  assertHeld: (db: DatabaseSync, lease: BusLease<BusQueueName>) => void
+  completeTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<BusQueueName>, outcome: BusEventDraft[], stillDue?: (db: DatabaseSync) => void) => void
+  failTask: (db: DatabaseSync, cards: BusCardTransitions, ts: string, lease: BusLease<BusQueueName>, failure: BusFailure, silentMs: number, context?: BusEventDraft[]) => BusAfterFailure
+  isStaleLease: (error: unknown) => boolean
+  leasedTasksOfCard: (db: DatabaseSync, card: number) => readonly { lease_until: string | null }[]
+  treeLeft: string
+  cardTreeRoots: (env: NodeJS.ProcessEnv, busPath: string, repo: string) => { homes: string[], perBus: string }
+  open: (file: string) => DatabaseSync
+  legacyHistory: (db: DatabaseSync) => Record<string, unknown>[]
+  ghostLines: (busPath: string) => Record<string, unknown>[]
+  readOnlyPortAt: (busPath: string) => BusReadOnlyPort
 }

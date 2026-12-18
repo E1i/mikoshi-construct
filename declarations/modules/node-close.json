@@ -2,7 +2,8 @@
   "module": "node-close",
   "layer": "nodes",
   "paths": [
-    "scripts/nodes/close/"
+    "scripts/nodes/close/",
+    "scripts/cli/task-close-root.ts"
   ],
   "exclude": [],
   "shared": []

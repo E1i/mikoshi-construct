@@ -16,7 +16,7 @@ import { CloseExecutor } from '../../nodes/close/close-executor.js'
 import { CloseNode, closingVerification, runCloseWorker } from '../../nodes/close/close-worker.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections, cardTransitions, deriveQueuesOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, CLOSE_BUS, deriveQueuesOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { read } from '../core/gh-fake.js'
 import { busOnFakeStore, FAILURES_TO_STOP, LEASE_MS, taskKey } from './bus-fake.js'
@@ -43,7 +43,7 @@ function closeBench(reported: Record<number, string> = {}) {
   const bench = mergeBench()
   const root = mkdtempSync(path.join(tmpdir(), 'bus-close-cycle-'))
   const parking = path.join(root, 'parking')
-  const executor = new CloseExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: cardId => reported[cardId] ?? null, clock: bench.clock.now, parking })
+  const executor = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: cardId => reported[cardId] ?? null, clock: bench.clock.now, parking })
   return {
     ...bench,
     root,
@@ -97,6 +97,7 @@ function windowStartLine(cardId: number): string {
 
 function taskCloseDeps(root: string, busPath: string, now = new Date('2026-10-11T18:00:00.000Z')): TaskCloseDeps {
   return {
+    bus: CLOSE_BUS,
     cwd: root,
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
     now: () => now,

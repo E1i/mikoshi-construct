@@ -10,7 +10,7 @@ import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardTreeSweep } from '../../nodes/close/ended-card-trees.js'
 import { handoffLadderSteps, realStarterPorts } from '../../nodes/launch/launch-root.js'
-import { busProjections, DECISION_EVENT_READS, gateRunSpoolPlaces, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { busProjections, CLOSE_BUS, DECISION_EVENT_READS, gateRunSpoolPlaces, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { realRequestTools } from '../../window/window-request-tools.js'
 import { claudeClient } from '../client/claude-client.js'
 import { openingItsDirectory } from './bus-fake-dirs.js'
@@ -51,7 +51,7 @@ function sweptTrees(bus: string, repo: string, tree: string): string[] {
     park: () => null,
   }
   try {
-    cardTreeSweep(db, {}, bus, repo, git, () => new Date(SWEEPER_TS), () => ({ kind: 'listed', cwds: [] })).free()
+    cardTreeSweep(CLOSE_BUS, db, {}, bus, repo, git, () => new Date(SWEEPER_TS), () => ({ kind: 'listed', cwds: [] })).free()
   }
   finally {
     db.close()

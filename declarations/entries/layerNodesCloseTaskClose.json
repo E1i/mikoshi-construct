@@ -1,7 +1,7 @@
 {
   "entry": "layerNodesCloseTaskClose",
   "group": null,
-  "path": "scripts/nodes/close/task-close.ts",
+  "path": "scripts/cli/task-close-root.ts",
   "layer": "ghosts",
   "lists": []
 }
