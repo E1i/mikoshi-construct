@@ -1,16 +1,8 @@
 import type { HandoffField } from '../core/handoff-fields.js'
 import { Buffer } from 'node:buffer'
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
-import { handoffDirOf } from '../core/handoff-dir.js'
 import { HANDOFF_FIELDS } from '../core/handoff-fields.js'
 import { HANDOFF_WRITE_COMMAND, PNPM_FORM_LABEL } from '../core/owner-commands.js'
-import { parkedDependsOf } from '../intake/parking-reads.js'
-import { busPortAt } from '../supervisor/composition.js'
 
 export const PREFIX = '[handoff:check] '
 
@@ -281,17 +273,4 @@ export function runHandoffCheck(args: string[], deps: HandoffCheckDeps): number 
   }
   deps.out(`${PREFIX}${file}: all ${HANDOFF_FIELDS.length} fields present, one STOP section, within ${HANDOFF_LIMIT} bytes`)
   return 0
-}
-
-const isEntry = process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))
-if (isEntry) {
-  process.exitCode = runHandoffCheck(process.argv.slice(2), {
-    exists: existsSync,
-    read: file => readFileSync(file, 'utf8'),
-    parked: () => parkedDependsOf(busPortAt(defaultBusPath())),
-    home: os.homedir(),
-    handoffDir: handoffDirOf(process.env, os.homedir(), process.cwd()),
-    out: line => process.stdout.write(`${line}\n`),
-    err: line => process.stderr.write(`${line}\n`),
-  })
 }

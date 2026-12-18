@@ -9,7 +9,8 @@ import { BUS_PULSE, CARD_ADMITTED, CARD_ANSWERED, CARD_HELD, CARD_STARTED, CARD_
 import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
-import { productionDeps, STALL_MS } from '../../window/watch.js'
+import { productionDeps } from '../../window/watch-root.js'
+import { STALL_MS } from '../../window/watch.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 

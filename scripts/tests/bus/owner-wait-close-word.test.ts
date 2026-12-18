@@ -66,8 +66,8 @@ function closes({ made, channel }: Room, wait: string, ...flags: string[]): { ki
   const refuse = (): never => {
     throw new Error('closing a wait uses no tool')
   }
-  expect(runRequest(['owner.wait.close', '--id', wait, '--answer', WORDS, ...flags], made.db, made.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel).run()
+  expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, '--answer', WORDS, ...flags], made.db, made.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(made.db, made.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), channel).run()
   return outcome!
 }
 

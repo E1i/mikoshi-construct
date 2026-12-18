@@ -428,8 +428,8 @@ describe('the launch queue', () => {
     const refuse = (): never => {
       throw new Error('a mode request uses no tool')
     }
-    requestFromWindow(bench.db, new Date().toISOString(), 'test', { kind: 'mode', mode: 'parallel' })
-    new WindowRequests(bench.db, () => new Date(), { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, undefined, undefined, undefined, undefined, windowRequestBus()).run()
+    requestFromWindow(windowRequestBus(), bench.db, new Date().toISOString(), 'test', { kind: 'mode', mode: 'parallel' })
+    new WindowRequests(bench.db, () => new Date(), { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()
     const result = runIntake({ draft, taken: '-', readStdin: () => '1075', parking, parkingRoot: parking, dir: process.cwd(), dryRun: false, autoConfirm: true, events: busCardEvents(bench.db) })
     expect(result.status).toBe('written')
     const cards = result.status === 'written' ? result.cards : []
@@ -1043,8 +1043,8 @@ describe('the launch queue', () => {
     const refuse = (): never => {
       throw new Error('a requeue of a launch uses no tree tool')
     }
-    requestFromWindow(bench.db, ts(), 'test', { kind: 'requeue', task_key: launch(cardId) })
-    expect(new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, undefined, undefined, undefined, undefined, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
+    requestFromWindow(windowRequestBus(), bench.db, ts(), 'test', { kind: 'requeue', task_key: launch(cardId) })
+    expect(new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
     bench.tick()
   }
 

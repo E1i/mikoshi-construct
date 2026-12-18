@@ -246,9 +246,9 @@ function windowOf(db: DatabaseSync): WindowBench {
   const channel = mkdtempSync(path.join(tmpdir(), 'dead-ends-owner-'))
   channels.push(channel)
   const clock = (): Date => new Date(LAST_EVENT_AT)
-  const requests = new WindowRequests(db, clock, { causeHolds: () => null, closeDropped: () => [] } as unknown as RequestTools, channel, () => null, 'repository', {} as GitHub, windowRequestBus())
+  const requests = new WindowRequests(db, clock, { causeHolds: () => null, closeDropped: () => [] } as unknown as RequestTools, windowRequestBus(), channel, () => null, 'repository', {} as GitHub)
   const run = (request: Record<string, unknown>): RequestOutcome => {
-    const id = requestFromWindow(db, LAST_EVENT_AT, 'dead-ends', request)
+    const id = requestFromWindow(windowRequestBus(), db, LAST_EVENT_AT, 'dead-ends', request)
     const outcome = requests.run().find(each => each.request === id)!
     reduced(db)
     return outcome

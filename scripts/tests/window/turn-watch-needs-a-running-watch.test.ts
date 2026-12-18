@@ -44,7 +44,7 @@ function windowWithFreshBeat(): { handoff: string, env: NodeJS.ProcessEnv } {
 
 function turnEnd(env: NodeJS.ProcessEnv): { code: number, lines: string[] } {
   const lines: string[] = []
-  const code = runTurnWatch({ ...realTurnWatchDeps(claudeClient, env, tmpdir()), err: line => lines.push(line) })
+  const code = runTurnWatch({ ...realTurnWatchDeps(WINDOW_SESSION_BUS, claudeClient, env, tmpdir()), err: line => lines.push(line) })
   return { code, lines }
 }
 

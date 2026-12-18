@@ -54,7 +54,7 @@ const IN_THE_HARNESS = 'In the harness.'
 const UNDECLARED_FLAG_PROBE = '--undeclared-flag-probe'
 const PROBE_TIMEOUT_MS = 60_000
 const FLAGS_OF_EVERY_FORM = new Set(['json', 'plain', 'johnny'])
-const THIN_ENTRY_SUFFIX = /-entry\.ts$/
+const THIN_ENTRY_SUFFIX = /-(?:entry|root)\.ts$/
 const TSX_ENTRY = new RegExp(`${packageScriptStarter()} (\\S+\\.ts)(?=\\s|$)`, 'g')
 const FLAG_AT_START = /^--([a-z][\w-]*)/
 const FLAG_NAME = /^[a-z][\w-]*$/

@@ -13,6 +13,7 @@ import { claudeClient } from './claude-client.js'
 import { CLAUDE_VARIABLE, claudeCommand, DEFAULT_CLAUDE } from './claude-window.js'
 
 const LOOP_SOURCE = path.join(import.meta.dirname, '..', '..', 'window', 'loop.ts')
+const LOOP_ROOT = path.join(import.meta.dirname, '..', '..', 'window', 'loop-root.ts')
 const ADAPTER_FILE = /\/ports\/client\/[^/]+\/adapter\.js$/
 const CLIENT_INDEX = '../ports/client/index.js'
 const ADAPTER_BUILDER = 'claudeAdapterWith'
@@ -62,9 +63,9 @@ function windowInvocation(): Invocation {
 describe('the window takes its command from the client contract', () => {
   it('loop takes the window command from the adapter client.roles.window names and takes nothing from an adapter file but the builder of the adapter its root hands down', () => {
     const source = readFileSync(LOOP_SOURCE, 'utf8')
-    const imports = importsOf(source)
-    expect(namesImportedFrom(source, ADAPTER_FILE)).toEqual([ADAPTER_BUILDER])
-    expect(imports).toContain(CLIENT_INDEX)
+    expect(namesImportedFrom(source, ADAPTER_FILE)).toEqual([])
+    expect(importsOf(source)).toContain(CLIENT_INDEX)
+    expect(namesImportedFrom(readFileSync(LOOP_ROOT, 'utf8'), ADAPTER_FILE)).toEqual([ADAPTER_BUILDER])
 
     expect(windowCommandIn(claudeClient, repositoryWith({ roles: { window: codexAdapter.id } }))).toEqual(codexAdapter.window())
     expect(opened(windowCommandIn(claudeClient, repositoryWith({ id: codexAdapter.id, roles: { window: claudeClient.id } }))).command).toBe(opened(claudeClient.window()).command)
@@ -108,8 +109,8 @@ describe('the window takes its command from the client contract', () => {
       throw new Error(`${EXIT_MARK}${code}`)
     })
     try {
-      process.argv = [argv[0]!, realpathSync(LOOP_SOURCE)]
-      await expect(import('../../window/loop.js')).rejects.toThrow(`${EXIT_MARK}1`)
+      process.argv = [argv[0]!, realpathSync(LOOP_ROOT)]
+      await expect(import('../../window/loop-root.js')).rejects.toThrow(`${EXIT_MARK}1`)
     }
     finally {
       process.argv = argv

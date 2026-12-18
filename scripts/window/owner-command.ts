@@ -1,15 +1,8 @@
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { defaultBusPath } from '../core/bus-path.js'
 import { OWNER_COMMAND_COMMAND } from '../core/owner-commands.js'
-import { cardContract } from '../intake/card-contract.js'
 import { withinTouches } from '../policy/touch-scope.js'
-import { processGit } from '../ports/git.js'
-import { busContract, cardReadsOfTheBus } from '../supervisor/composition.js'
 
 export const PREFIX = '[owner:command] '
 export const USAGE = `usage: ${OWNER_COMMAND_COMMAND} --tree <worktree> --card <id> --message <commit message>`
@@ -22,6 +15,10 @@ export interface OwnerCommandPorts {
   probesDir: string
   out: (line: string) => void
   err: (line: string) => void
+}
+
+export function probesDirIn(home: string): string {
+  return path.join(home, '.construct', 'probes')
 }
 
 export function probeDirOf(probesDir: string, cardId: number): string {
@@ -91,30 +88,3 @@ export function runOwnerCommand(argv: string[], ports: OwnerCommandPorts): numbe
   ports.out(`${PREFIX}card #${args.cardId}: ${patchPath} and ${path.join(dir, COMMAND_FILE)} written; ${untracked.length} new file(s) in the patch`)
   return 0
 }
-
-function busTouches(busPath: string): OwnerCommandPorts['touches'] {
-  return (cardId) => {
-    if (!existsSync(busPath))
-      return null
-    const db = busContract().openReadOnly(busPath)
-    try {
-      return cardContract(db, cardReadsOfTheBus(db), cardId)?.touches ?? null
-    }
-    finally {
-      db.close()
-    }
-  }
-}
-
-function realPorts(): OwnerCommandPorts {
-  return {
-    git: (cwd, args) => processGit.read(cwd, args, { maxBuffer: 256 * 1024 * 1024 }),
-    touches: busTouches(defaultBusPath()),
-    probesDir: path.join(os.homedir(), '.construct', 'probes'),
-    out: line => process.stdout.write(`${line}\n`),
-    err: line => process.stderr.write(`${line}\n`),
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runOwnerCommand(process.argv.slice(2), realPorts())

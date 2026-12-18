@@ -10,7 +10,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { cloudOn } from '../../ladder/cloud-key.js'
 import { roleOutcome } from '../../ladder/role.js'
 import { observeRoleStop, returnEndedRole, returnSilentRole, rolesProjection, roleToOwner, WINDOW_ENDS } from '../../nodes/restart/role.js'
-import { busContract, busProjections, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busContract, busProjections, ROLE_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { windowEndObserver } from '../../window/role-end.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
@@ -74,7 +74,7 @@ describe('the window role with the owner', () => {
 
   it('an owner session that ended without miko:exit returns the role once its window is silent, and the bus sends it to the owner again', () => {
     const bus = ownerBus()
-    requestFromWindow(bus.db, at(1000), 'owner-session', { kind: 'status' })
+    requestFromWindow(windowRequestBus(), bus.db, at(1000), 'owner-session', { kind: 'status' })
     expect(returnSilentRole(ROLE_BUS, bus.db, at(1000 + LEASE_MS - 1), 'worker:restart:w')).toBeNull()
 
     expect(returnSilentRole(ROLE_BUS, bus.db, at(1001 + LEASE_MS), 'worker:restart:w')).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: at(1000) })
@@ -89,8 +89,8 @@ describe('the window role with the owner', () => {
   it('a role with the owner stays there while no owner session has shown itself, or while its window is live', () => {
     const bus = ownerBus()
     expect(returnSilentRole(ROLE_BUS, bus.db, at(10 * LEASE_MS), 'worker:restart:w')).toBeNull()
-    requestFromWindow(bus.db, at(10 * LEASE_MS), 'owner-session', { kind: 'status' })
-    requestFromWindow(bus.db, at(10.5 * LEASE_MS), 'owner-session', { kind: 'status' })
+    requestFromWindow(windowRequestBus(), bus.db, at(10 * LEASE_MS), 'owner-session', { kind: 'status' })
+    requestFromWindow(windowRequestBus(), bus.db, at(10.5 * LEASE_MS), 'owner-session', { kind: 'status' })
     expect(returnSilentRole(ROLE_BUS, bus.db, at(11.2 * LEASE_MS), 'worker:restart:w')).toBeNull()
     expect(roleRow(bus.db)).toEqual({ state: 'owner', raises: 0, failures: 0 })
     bus.close()
@@ -98,7 +98,7 @@ describe('the window role with the owner', () => {
 
   it('a live window with a heartbeat keeps its role', () => {
     const bus = ownerBus()
-    requestFromWindow(bus.db, at(1000), 'owner-session', { kind: 'status' })
+    requestFromWindow(windowRequestBus(), bus.db, at(1000), 'owner-session', { kind: 'status' })
     const beats = [0.5, 1, 1.5, 2, 2.5, 3].map(lease => at(1000 + lease * LEASE_MS))
     for (const beat of beats) {
       expect(returnSilentRole(ROLE_BUS, bus.db, beat, 'worker:restart:w')).toBeNull()
@@ -136,7 +136,7 @@ describe('the window role with the owner', () => {
 
   it.each(WINDOW_ENDS)('the end of a window session by Eddies, miko:exit or close returns the role as an event (%s)', (end) => {
     const bus = ownerBus()
-    requestFromWindow(bus.db, at(1000), 'owner-session', { kind: 'status' })
+    requestFromWindow(windowRequestBus(), bus.db, at(1000), 'owner-session', { kind: 'status' })
     recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, at(2000), 'owner-session')
 
     expect(returnEndedRole(ROLE_BUS, bus.db, at(3000), 'worker:miko:7', 'miko', end)).toEqual({ role: 'miko', handoff: HANDOFF, lastSign: at(3000) })

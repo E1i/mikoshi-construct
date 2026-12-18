@@ -1,13 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusEventDraft } from '../core/bus-contract.js'
-import { realpathSync } from 'node:fs'
-import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { defaultBusPath } from '../core/bus-path.js'
 import { WINDOW_SUBAGENT_EVENT } from '../core/events.js'
 import { TSX_COMMAND } from '../core/owner-commands.js'
-import { SESSION_BUS } from '../supervisor/composition.js'
 import { agentLines, agentsFileText } from './window-agents.js'
 
 export const WINDOW_ACTOR = 'owner'
@@ -66,7 +61,7 @@ export function hookSubagentsIn(root: string): HookSubagent[] {
   })
 }
 
-const USAGE = `${TSX_COMMAND} scripts/window/window-subagents.ts --session <id> --role <role> --task <#card> --phase <started|ended> [--tree <path>] [--step <text>]`
+const USAGE = `${TSX_COMMAND} scripts/window/window-subagents-root.ts --session <id> --role <role> --task <#card> --phase <started|ended> [--tree <path>] [--step <text>]`
 
 export type WindowSubagentCall
   = | { kind: 'record', subagent: WindowSubagent }
@@ -103,6 +98,3 @@ export function runWindowSubagent(bus: SubagentBus, argv: string[], busPath: str
     db.close()
   }
 }
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runWindowSubagent(SESSION_BUS, process.argv.slice(2), defaultBusPath(), () => new Date())

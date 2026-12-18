@@ -1,34 +1,29 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusEventDraft, BusInTransaction } from '../core/bus-contract.js'
 import type { Status } from '../core/handoff-status.js'
+import type { WindowSigns } from '../core/window-live.js'
 import type { ClientAdapter, Refusal, Role, WindowCommand } from '../ports/client/contract.js'
 import type { ClientConfig } from '../ports/client/index.js'
 import type { WindowMode } from '../ports/session.js'
 import type { ProcessRow } from './exit.js'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
 import { CLIENT_ROLES, clientIdFor, clientModelOf } from '../../src/client-record.js'
 import { readManifest } from '../../src/manifest.js'
-import { defaultBusPath, isOwnerCheckout } from '../core/bus-path.js'
+import { isOwnerCheckout } from '../core/bus-path.js'
 import { PROCESS_ENDED, PROCESS_HEARTBEAT, PROCESS_REFUSED } from '../core/events.js'
-import { defaultHandoffDir } from '../core/handoff-dir.js'
-import { statusOfFile } from '../core/handoff-status.js'
 import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_EXIT_COMMAND, MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
 import { ClientPort } from '../ports/client/index.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
 import { recordProcessHeartbeatOn } from '../supervisor/heartbeat.js'
 import { beatsLive, SILENT_MS } from '../supervisor/liveness-sites.js'
 import { coreVersionIn, LOADED_CORE_VARIABLE, UNKNOWN } from './eddies-measure.js'
 import { ancestors, chainRowsOf, exitRootOf } from './exit.js'
-import { windowEndObserver } from './role-end.js'
 import { LOOP_PROCESS, loopBeatsOn } from './window-heartbeat.js'
 
 export const PREFIX = '[miko] '
@@ -158,30 +153,37 @@ function loopActor(pid: number): string {
   return `worker:miko:${pid}`
 }
 
-export function liveLoop(db: DatabaseSync, pid: number, nowMs: number): LiveLoop | null {
+export interface LoopBus extends WindowSigns {
+  openBus: (busPath: string) => DatabaseSync
+  inTransaction: BusInTransaction
+  appendEvent: (db: DatabaseSync, event: BusEventDraft) => boolean
+  recordBeat: Parameters<typeof recordProcessHeartbeatOn>[0]['recordBeat']
+}
+
+export function liveLoop(bus: WindowSigns, db: DatabaseSync, pid: number, nowMs: number): LiveLoop | null {
   const own = loopProcess(pid)
-  const live = loopBeatsOn(WINDOW_SESSION_BUS, db).find(beat => beat.name !== own && beatsLive(beat.ts, nowMs))
+  const live = loopBeatsOn(bus, db).find(beat => beat.name !== own && beatsLive(beat.ts, nowMs))
   return live === undefined ? null : { process: live.name, lastBeat: live.ts }
 }
 
-export function claimLoop(db: DatabaseSync, pid: number, now: Date): string | null {
+export function claimLoop(bus: LoopBus, db: DatabaseSync, pid: number, now: Date): string | null {
   const ts = now.toISOString()
   const own = loopProcess(pid)
-  return WINDOW_SESSION_BUS.inTransaction(db, () => {
-    const live = liveLoop(db, pid, now.getTime())
+  return bus.inTransaction(db, () => {
+    const live = liveLoop(bus, db, pid, now.getTime())
     if (live === null) {
-      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, ts, own)
+      recordProcessHeartbeatOn(bus, db, ts, own)
       return null
     }
-    WINDOW_SESSION_BUS.appendEvent(db, { ts, type: PROCESS_REFUSED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_REFUSED}:${own}:${ts}`, payload: { process: own, live: live.process, last_beat: live.lastBeat }, legacy: false })
+    bus.appendEvent(db, { ts, type: PROCESS_REFUSED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_REFUSED}:${own}:${ts}`, payload: { process: own, live: live.process, last_beat: live.lastBeat }, legacy: false })
     return `${PREFIX}another ${MIKO_COMMAND} loop is alive as ${live.process} (last heartbeat ${live.lastBeat}, within ${SILENT_MS / 60_000} min): ${PROCESS_REFUSED}, this one starts no session`
   })
 }
 
-export function recordLoopEnded(db: DatabaseSync, pid: number, now: Date): void {
+export function recordLoopEnded(bus: Pick<LoopBus, 'appendEvent'>, db: DatabaseSync, pid: number, now: Date): void {
   const ts = now.toISOString()
   const own = loopProcess(pid)
-  WINDOW_SESSION_BUS.appendEvent(db, { ts, type: PROCESS_ENDED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_ENDED}:${own}:${ts}`, payload: { process: own }, legacy: false })
+  bus.appendEvent(db, { ts, type: PROCESS_ENDED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_ENDED}:${own}:${ts}`, payload: { process: own }, legacy: false })
 }
 
 export interface LoopInstance {
@@ -190,10 +192,10 @@ export interface LoopInstance {
   end: () => void
 }
 
-export function loopInstance(busPath: string, pid: number, now: () => Date, err: (line: string) => void): LoopInstance {
+export function loopInstance(bus: LoopBus, busPath: string, pid: number, now: () => Date, err: (line: string) => void): LoopInstance {
   const onBus = (what: string, work: (db: DatabaseSync) => void): void => {
     try {
-      const db = WINDOW_SESSION_BUS.openBus(busPath)
+      const db = bus.openBus(busPath)
       try {
         work(db)
       }
@@ -209,12 +211,12 @@ export function loopInstance(busPath: string, pid: number, now: () => Date, err:
     claim: () => {
       let refusal: string | null = null
       onBus('the start heartbeat', (db) => {
-        refusal = claimLoop(db, pid, now())
+        refusal = claimLoop(bus, db, pid, now())
       })
       return refusal
     },
-    beat: () => onBus(PROCESS_HEARTBEAT, db => recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, now().toISOString(), loopProcess(pid))),
-    end: () => onBus(PROCESS_ENDED, db => recordLoopEnded(db, pid, now())),
+    beat: () => onBus(PROCESS_HEARTBEAT, db => recordProcessHeartbeatOn(bus, db, now().toISOString(), loopProcess(pid))),
+    end: () => onBus(PROCESS_ENDED, db => recordLoopEnded(bus, db, pid, now())),
   }
 }
 
@@ -333,7 +335,7 @@ async function sessionsUntilTheWindowEnds(deps: MikoLoopDeps): Promise<number> {
   }
 }
 
-function mtimeOf(file: string): number | undefined {
+export function mtimeOf(file: string): number | undefined {
   return existsSync(file) ? statSync(file).mtimeMs : undefined
 }
 
@@ -411,57 +413,5 @@ export function endOnHangup(ended: () => void, exit: (code: number) => void): vo
       ended()
       exit(128 + os.constants.signals[signal])
     })
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const window = windowCommandIn(claudeAdapterWith({ shiftSettings, settingsFlag }), process.cwd())
-  if ('kind' in window) {
-    console.error(`${PREFIX}${window.reason}`)
-    process.exit(1)
-  }
-  const command = window.command(process.env)
-  if (process.argv[2] === TAB_WORD) {
-    process.on('SIGINT', () => {})
-    process.exit(runTabSession(command, process.argv.slice(3)))
-  }
-  const refusal = compoundCommandRefusal(command, window.variable)
-  if (refusal !== null) {
-    console.error(refusal)
-    process.exit(1)
-  }
-  const instance = loopInstance(defaultBusPath(), process.pid, () => new Date(), line => console.error(line))
-  const refused = instance.claim()
-  if (refused !== null) {
-    console.error(refused)
-    process.exit(1)
-  }
-  const beating = setInterval(instance.beat, LOOP_BEAT_MS)
-  beating.unref()
-  const ctrlC = doubleCtrlCWatcher(Date.now, doubleCtrlCWindowOf(process.env))
-  process.on('SIGINT', pressCountedIn(process.env[CTRL_C_COUNT_FILE_VARIABLE], ctrlC))
-  const handoffDir = defaultHandoffDir()
-  mkdirSync(handoffDir, { recursive: true })
-  const handoff = mikoHandoff(handoffDir)
-  const request = exitRequestFile(handoffDir, process.pid)
-  const ended = once(() => {
-    clearInterval(beating)
-    instance.end()
-    windowEndObserver({ writes: ROLE_BUS, open: ROLE_BUS.open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) })('close')
-  })
-  endOnHangup(ended, code => process.exit(code))
-  try {
-    process.exitCode = await runMikoLoop({
-      status: () => statusOfFile(handoff),
-      handoffMtime: () => mtimeOf(handoff),
-      ...sessionAndPauseSharingCtrlCs(ctrlC, prompt => runSession(command, prompt, request)),
-      doubleCtrlC: ctrlC.seen,
-      err: line => console.error(line),
-      ended,
-      continuePrompt: repositoryContinuePrompt(process.cwd(), handoff),
-    })
-  }
-  finally {
-    rmSync(request, { force: true })
   }
 }
