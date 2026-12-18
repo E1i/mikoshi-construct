@@ -1,13 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Invoker } from '../owner/channel.js'
 import { realpathSync } from 'node:fs'
-import os from 'node:os'
 import process from 'node:process'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { defaultBusPath } from '../core/bus-path.js'
 import { REQUEST_DONE, REQUEST_REFUSED } from '../core/events.js'
-import { asksForHelp, ownerChannelOfBus, sayToOwnerChannel } from '../owner/channel.js'
+import { asksForHelp, sayToOwnerChannel } from '../owner/channel.js'
 import { invokerOf, REFUSED_EXIT, refusedOutsideTheOwner } from '../owner/say.js'
+import { withOwnerShellBus } from '../owner/shell-bus.js'
 import { roundLimitHeadRefusal } from '../policy/decisions/add.js'
 import { OWNER_SOURCE, PREFIX } from '../policy/decisions/decisions.js'
 import { ADD_COMMAND, CARD_FLAG, CARD_REFERENCE, FILE_FLAG, parseArgs, SETTLED_FLAG, sourceRefusal, SUPERSEDES_FLAG, UNTIL_FLAG } from '../policy/decisions/writer.js'
@@ -115,16 +113,7 @@ export function requestFromOwnerShell(args: string[], channel: string, db: Datab
   return requestDecision(['--from', 'answer', ...args], db, now, OWNER_SHELL_SESSION, out, run)
 }
 
-export function withOwnerShellBus(run: (db: DatabaseSync, channel: string) => number): number {
-  const busPath = defaultBusPath()
-  const db = BUS_CONTRACT.open(busPath)
-  try {
-    return run(db, ownerChannelOfBus(os.homedir(), busPath))
-  }
-  finally {
-    db.close()
-  }
-}
+export { withOwnerShellBus }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
   process.exitCode = decisionBeforeTheBus(process.argv.slice(2), invokerOf(process.env, process.env[SESSION_VARIABLE]), line => console.log(line), line => console.error(line))

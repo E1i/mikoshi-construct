@@ -5,7 +5,7 @@ import { runMain } from 'citty'
 import { createMain } from '../../src/program.js'
 import { BUS_CONTRACT } from '../core/bus-adapter.js'
 import { defaultBusPath } from '../core/bus-path.js'
-import { busIntakePorts } from './intake-root.js'
+import { busIntakePorts } from '../intake/intake-ports.js'
 import * as mutate from './mutate.js'
 
 const MUTATE_SUBCOMMAND = 'mutate'
