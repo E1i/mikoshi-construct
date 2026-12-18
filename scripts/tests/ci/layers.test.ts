@@ -164,7 +164,7 @@ describe('the layer rules hold over scripts and src', () => {
       ['scripts/core/reducer.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/nodes/review/review-root.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/core/events.ts', 'scripts/supervisor/composition.ts'],
-      ['scripts/supervisor/heartbeat.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/supervisor/heartbeat-process.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/supervisor/scheduler.ts', 'scripts/supervisor/composition.ts'],
     ], 'scripts')
     expect(result.violations.sort()).toEqual([

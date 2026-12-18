@@ -1,5 +1,4 @@
 import type { busProjections } from './composition.js'
-import type { RunBus } from './run-process.js'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
@@ -10,7 +9,7 @@ import { DECISION_EVENT_READS, runBusParts, SUPERVISOR_BUS, windowRequestBus } f
 import { REDUCER_LOOP_BUS_PATH, REDUCER_LOOP_HOME, REDUCER_LOOP_PERIOD, REDUCER_PASS_DONE } from './reducer-loop.js'
 import { composeReducerPassOn, reducerLoopOn } from './run-process.js'
 
-const REDUCER_BUS: RunBus<ReturnType<typeof busProjections>> = {
+const REDUCER_BUS: Parameters<typeof composeReducerPassOn<ReturnType<typeof busProjections>>>[0] = {
   ...runBusParts(),
   windowRequests: (db, busPath, clock, home, repo, env, projections) => {
     const requestBus = windowRequestBus()

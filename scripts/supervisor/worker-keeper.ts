@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusLeaseHolders } from '../core/bus-contract.js'
 import type { BgResult, DetachedLaunch, ProcessList, RunningProcess } from './bg.js'
+import type { BeatsBus } from './heartbeat.js'
 import type { SignalSent } from './signal-sent.js'
 import { statSync } from 'node:fs'
 import path from 'node:path'
@@ -10,13 +11,13 @@ import { PROCESS_JUDGED, WORKER_DOWN } from '../core/events.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
 import { launchName, PREFIX, runningInstance } from './bg.js'
 import { REDUCE_IN_PROCESS } from './bus-heal.js'
-import { lastProcessBeats } from './heartbeat.js'
+import { lastProcessBeatsOn } from './heartbeat.js'
 import { processName, recordSupervisorSilent, SUPERVISOR_PROCESS, SUPERVISOR_SILENT_MS } from './liveness-judge.js'
 import { NOTHING_RECORDED, recordedThenSent, signal, stopSending } from './signal-sent.js'
 
 export type KeeperBus = Pick<BusLeaseHolders, 'appendEvent'>
 
-export type SupervisorWatchBus = KeeperBus & Pick<BusLeaseHolders, 'openBus' | 'defaultBusPath'>
+export type SupervisorWatchBus = KeeperBus & Pick<BusLeaseHolders, 'openBus' | 'defaultBusPath'> & { heartbeats: BeatsBus }
 
 export const SUPERVISE_FLAG = '--supervise'
 export const SUPERVISOR_INSTANCE_FILE = 'bus-bg.pid'
@@ -204,11 +205,11 @@ export interface SupervisorWatch {
   stop: (running: RunningProcess) => Promise<void>
 }
 
-export async function restartSilentSupervisor(bus: KeeperBus, watch: SupervisorWatch): Promise<string[]> {
+export async function restartSilentSupervisor(bus: KeeperBus & { heartbeats: BeatsBus }, watch: SupervisorWatch): Promise<string[]> {
   const running = runningInstance(watch.processes(), SUPERVISOR_LAUNCH.markers)
   if (running === undefined)
     return []
-  const beat = lastProcessBeats(watch.db).find(each => each.process === SUPERVISOR_PROCESS)?.ts
+  const beat = lastProcessBeatsOn(bus.heartbeats, watch.db).find(each => each.process === SUPERVISOR_PROCESS)?.ts
   const since = Math.max(beat === undefined ? Number.NEGATIVE_INFINITY : Date.parse(beat), watch.startedAt() ?? Number.NEGATIVE_INFINITY)
   const nowMs = watch.now()
   if (!Number.isFinite(since) || nowMs - since <= SUPERVISOR_SILENT_MS)

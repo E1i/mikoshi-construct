@@ -24,7 +24,7 @@ import { OsProcessTable } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../ports/session.js'
 import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../supervisor/heartbeat.js'
+import { recordProcessHeartbeatOn } from '../supervisor/heartbeat.js'
 import { beatsLive, SILENT_MS } from '../supervisor/liveness-sites.js'
 import { coreVersionIn, LOADED_CORE_VARIABLE, UNKNOWN } from './eddies-measure.js'
 import { ancestors, chainRowsOf, exitRootOf } from './exit.js'
@@ -170,7 +170,7 @@ export function claimLoop(db: DatabaseSync, pid: number, now: Date): string | nu
   return WINDOW_SESSION_BUS.inTransaction(db, () => {
     const live = liveLoop(db, pid, now.getTime())
     if (live === null) {
-      recordProcessHeartbeat(db, ts, own)
+      recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, ts, own)
       return null
     }
     WINDOW_SESSION_BUS.appendEvent(db, { ts, type: PROCESS_REFUSED, actor: loopActor(pid), cardId: null, pr: null, head: null, dedupeKey: `${PROCESS_REFUSED}:${own}:${ts}`, payload: { process: own, live: live.process, last_beat: live.lastBeat }, legacy: false })
@@ -213,7 +213,7 @@ export function loopInstance(busPath: string, pid: number, now: () => Date, err:
       })
       return refusal
     },
-    beat: () => onBus(PROCESS_HEARTBEAT, db => recordProcessHeartbeat(db, now().toISOString(), loopProcess(pid))),
+    beat: () => onBus(PROCESS_HEARTBEAT, db => recordProcessHeartbeatOn(WINDOW_SESSION_BUS, db, now().toISOString(), loopProcess(pid))),
     end: () => onBus(PROCESS_ENDED, db => recordLoopEnded(db, pid, now())),
   }
 }

@@ -3,19 +3,16 @@ import type { BusDerived, BusReduceCount, BusSupervisorDb } from '../core/bus-co
 import type { GitHubPost } from '../core/pr-status.js'
 import type { ClientAdapter } from '../ports/client/contract.js'
 import type { GitHub } from '../ports/github.js'
-import type { Poll } from '../ports/netwatch.js'
 import type { BgResult, ProcessList } from './bg.js'
 import type { StartedReducerLoop } from './reducer-loop.js'
 import { existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { startBoardTimer } from '../cli/board-page.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { WINDOW_REQUEST, WORKER_DOWN } from '../core/events.js'
 import * as prs from '../core/pr-readings.js'
 import { setStepStatuses, statusesSwitchedOff, statusFailureLine, statusLine } from '../core/pr-status.js'
-import { NetWatch, pollLine } from '../ports/netwatch.js'
 import { OsProcessTable } from '../ports/process-table.js'
 import { alive, BUS_RUN_MARKERS, instancesOf, RUN_SCRIPT } from './bg.js'
 import { closeWaitsOfEndedCardsOn } from './card-waits.js'
@@ -27,7 +24,21 @@ import { StalledSessions } from './stalled-sessions.js'
 export const PREFIX = '[bus:run] '
 export const RUN_LOCK = 'bus-run.lock'
 
-type NetWatchParts = ConstructorParameters<typeof NetWatch>
+export interface PollReading {
+  kind: string
+}
+
+export interface NetWatchReading {
+  poll: () => PollReading | null
+}
+
+export interface StartedBoardTimer {
+  file: string
+  dataFile: string
+  stop: () => Promise<void>
+}
+
+export type BoardTimerSpawn = (entry: URL, workerData: Record<string, unknown>) => { on: ((event: 'error', listener: (error: Error) => void) => unknown) & ((event: 'exit', listener: (code: number) => void) => unknown), terminate: () => Promise<unknown> }
 type StalledParts = ConstructorParameters<typeof StalledSessions>[2]
 
 export interface CardStanding {
@@ -62,9 +73,9 @@ export interface RunBus<P> {
   client: () => Pick<ClientAdapter, 'processes'>
   cards: () => StalledParts['cards']
   deadEndParts: (db: DatabaseSync) => ConstructorParameters<typeof DeadEnds>[2]
-  netwatch: NetWatchParts[0]
-  requiredCheck: () => string
-  prHistory: NetWatchParts[6]
+  netWatchOf: (db: DatabaseSync, gitHub: GitHub, clock: () => Date, name: string) => NetWatchReading
+  pollLine: (poll: PollReading) => string
+  boardTimer: (busPath: string, periodMs: number, spawn: BoardTimerSpawn | undefined, ended: (cause: string) => void) => StartedBoardTimer
   boardThread: string
   boardPeriodMs: number
 }
@@ -196,7 +207,7 @@ export interface StepTiming {
 }
 
 export interface Tick {
-  poll: Poll
+  poll: PollReading
   reduced: BusReduceCount | null
   derived: BusDerived | null
   spooled: string[]
@@ -207,7 +218,7 @@ export class BusTickOn<P> {
   lastSteps: readonly StepTiming[] = []
   private readonly inlineReducer: ReducerPass<P> | null
 
-  constructor(private readonly bus: Pick<RunBus<P>, 'supervisor' | 'compose' | 'deriveQueues'>, private readonly db: DatabaseSync, reducedInline: P | ReducerPass<P> | null, private readonly netWatch: NetWatch, private readonly clock: () => Date, requests: () => void = () => {}, private readonly statuses: () => void = () => {}, private readonly stalled: () => void = () => {}, private readonly spools: () => string[] = () => [], private readonly elapsedMs: () => number = () => performance.now(), private readonly deadEnds: () => void = () => {}) {
+  constructor(private readonly bus: Pick<RunBus<P>, 'supervisor' | 'compose' | 'deriveQueues'>, private readonly db: DatabaseSync, reducedInline: P | ReducerPass<P> | null, private readonly netWatch: NetWatchReading, private readonly clock: () => Date, requests: () => void = () => {}, private readonly statuses: () => void = () => {}, private readonly stalled: () => void = () => {}, private readonly spools: () => string[] = () => [], private readonly elapsedMs: () => number = () => performance.now(), private readonly deadEnds: () => void = () => {}) {
     bus.compose(db)
     this.inlineReducer = reducedInline === null ? null : reducedInline instanceof ReducerPass ? reducedInline as ReducerPass<P> : new ReducerPass<P>(bus.supervisor, db, reducedInline, clock, requests)
   }
@@ -245,8 +256,8 @@ export function stepTimingLine(steps: readonly StepTiming[]): string {
   return `${PREFIX}tick steps: ${steps.map(each => `${each.step} ${(each.ms / 1000).toFixed(2)} s`).join(', ')}`
 }
 
-export function tickLines(tick: Tick): string[] {
-  const lines = [pollLine(tick.poll), stepTimingLine(tick.steps)]
+export function tickLinesOn(bus: Pick<RunBus<unknown>, 'pollLine'>, tick: Tick): string[] {
+  const lines = [bus.pollLine(tick.poll), stepTimingLine(tick.steps)]
   if (tick.reduced !== null)
     lines.push(`${PREFIX}reduced: applied ${tick.reduced.applied}, rejected ${tick.reduced.rejected}`)
   if (tick.derived !== null && tick.derived.superseded.length + tick.derived.queued.length > 0)
@@ -254,15 +265,15 @@ export function tickLines(tick: Tick): string[] {
   return [...lines, ...tick.spooled]
 }
 
-export function tickOrLockedOn(bus: Pick<BusSupervisorDb<unknown>, 'isLocked' | 'lockedText'>, busTick: { run: () => Tick | null, lastSteps: readonly StepTiming[] }): string[] {
+export function tickOrLockedOn(bus: Pick<RunBus<unknown>, 'pollLine'> & { supervisor: Pick<BusSupervisorDb<unknown>, 'isLocked' | 'lockedText'> }, busTick: { run: () => Tick | null, lastSteps: readonly StepTiming[] }): string[] {
   try {
     const tick = busTick.run()
-    return tick === null ? [] : tickLines(tick)
+    return tick === null ? [] : tickLinesOn(bus, tick)
   }
   catch (error) {
-    if (!bus.isLocked(error))
+    if (!bus.supervisor.isLocked(error))
       throw error
-    return [`${PREFIX}the tick hit ${bus.lockedText}; it is retried in ${CHECK_MS / 1000} s, and bus:run stays up`, stepTimingLine(busTick.lastSteps)]
+    return [`${PREFIX}the tick hit ${bus.supervisor.lockedText}; it is retried in ${CHECK_MS / 1000} s, and bus:run stays up`, stepTimingLine(busTick.lastSteps)]
   }
 }
 
@@ -272,7 +283,7 @@ export interface ComposedTickOn<P> {
 
 export const QUIET_REDUCED_MS = TICK_MS
 
-export function composeReducerPassOn<P>(bus: RunBus<P>, db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass<P> {
+export function composeReducerPassOn<P>(bus: Pick<RunBus<P>, 'supervisor' | 'compose' | 'projections' | 'windowRequests'>, db: DatabaseSync, busPath: string, clock: () => Date, home: string, repo: string = process.cwd(), env: NodeJS.ProcessEnv = process.env, log: (line: string) => void = console.log, quietMs: number = QUIET_REDUCED_MS): ReducerPass<P> {
   bus.compose(db)
   const projections = bus.projections()
   const requests = bus.windowRequests(db, busPath, clock, home, repo, env, projections)
@@ -317,7 +328,7 @@ export function composeBusTickOn<P>(bus: RunBus<P>, db: DatabaseSync, busPath: s
     for (const line of ends.step())
       console.log(`${PREFIX}${line}`)
   }
-  return { busTick: new BusTickOn(bus, db, reducer, new NetWatch(bus.netwatch, db, gitHub, clock, RUN_SCRIPT, bus.requiredCheck, bus.prHistory), clock, () => {}, statuses, stalled, spools, () => performance.now(), deadEnds) }
+  return { busTick: new BusTickOn(bus, db, reducer, bus.netWatchOf(db, gitHub, clock, RUN_SCRIPT), clock, () => {}, statuses, stalled, spools, () => performance.now(), deadEnds) }
 }
 
 export function startBusOn<P>(bus: Pick<RunBus<P>, 'supervisor' | 'endedCardBus'>, db: DatabaseSync, clock: () => Date): string[] {
@@ -332,9 +343,6 @@ export function cardStandingsOn<P>(bus: Pick<RunBus<P>, 'cardReads'>, db: Databa
     return { card, state, prs: own.map(pull => pull.pr), openPr: own.some(pull => pull.state === 'open'), openWait: waiting.has(card) }
   })
 }
-
-type BoardTimerSpawn = NonNullable<Parameters<typeof startBoardTimer>[2]>
-type StartedBoardTimer = ReturnType<typeof startBoardTimer>
 
 export const BOARD_RESTART_CAP_MS = 300_000
 const PERIODS_THAT_CLEAR_THE_FAILURES = 2
@@ -364,11 +372,11 @@ class KeptBoardThread {
   private startedMs = 0
   private restart: ReturnType<typeof setTimeout> | null = null
 
-  constructor(private readonly boardThread: string, private readonly busPath: string, private readonly periodMs: number, private readonly spawn: BoardTimerSpawn | undefined, private readonly down: (down: BoardThreadDown) => void, private readonly now: () => number) {}
+  constructor(private readonly boardTimer: RunBus<unknown>['boardTimer'], private readonly boardThread: string, private readonly busPath: string, private readonly periodMs: number, private readonly spawn: BoardTimerSpawn | undefined, private readonly down: (down: BoardThreadDown) => void, private readonly now: () => number) {}
 
   start(): StartedBoardTimer {
     this.startedMs = this.now()
-    const thread: StartedBoardTimer = startBoardTimer(this.busPath, this.periodMs, this.spawn, cause => this.ended(thread, cause))
+    const thread: StartedBoardTimer = this.boardTimer(this.busPath, this.periodMs, this.spawn, cause => this.ended(thread, cause))
     this.thread = thread
     return thread
   }
@@ -403,8 +411,8 @@ class KeptBoardThread {
   }
 }
 
-export function keepBoardThreadOn<P>(bus: Pick<RunBus<P>, 'boardThread' | 'boardPeriodMs'>, busPath: string, periodMs: number = bus.boardPeriodMs, spawn?: BoardTimerSpawn, down: (down: BoardThreadDown) => void = () => {}, now: () => number = Date.now): StartedBoardTimer {
-  const kept = new KeptBoardThread(bus.boardThread, busPath, periodMs, spawn, down, now)
+export function keepBoardThreadOn<P>(bus: Pick<RunBus<P>, 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, busPath: string, periodMs: number = bus.boardPeriodMs, spawn?: BoardTimerSpawn, down: (down: BoardThreadDown) => void = () => {}, now: () => number = Date.now): StartedBoardTimer {
+  const kept = new KeptBoardThread(bus.boardTimer, bus.boardThread, busPath, periodMs, spawn, down, now)
   const first = kept.start()
   return { file: first.file, dataFile: first.dataFile, stop: async () => kept.stop() }
 }
@@ -416,11 +424,11 @@ export function boardThreadDownRecorderOn<P>(bus: Pick<RunBus<P>, 'supervisor'>,
   }
 }
 
-export function startBoardThreadOn<P>(bus: Pick<RunBus<P>, 'supervisor' | 'boardThread' | 'boardPeriodMs'>, db: DatabaseSync, busPath: string, periodMs: number = bus.boardPeriodMs, spawn?: BoardTimerSpawn): StartedBoardTimer {
+export function startBoardThreadOn<P>(bus: Pick<RunBus<P>, 'supervisor' | 'boardTimer' | 'boardThread' | 'boardPeriodMs'>, db: DatabaseSync, busPath: string, periodMs: number = bus.boardPeriodMs, spawn?: BoardTimerSpawn): StartedBoardTimer {
   return keepBoardThreadOn(bus, busPath, periodMs, spawn, boardThreadDownRecorderOn(bus, db))
 }
 
-export function tickWhileReducingOn(bus: Pick<BusSupervisorDb<unknown>, 'isLocked' | 'lockedText'>, busTick: Parameters<typeof tickOrLockedOn>[1], reducer: Pick<StartedReducerLoop, 'failure'>): string[] {
+export function tickWhileReducingOn(bus: Parameters<typeof tickOrLockedOn>[0], busTick: Parameters<typeof tickOrLockedOn>[1], reducer: Pick<StartedReducerLoop, 'failure'>): string[] {
   const failed = reducer.failure()
   if (failed !== null)
     throw new Error(`${PREFIX}the reducer thread ended (${failed.message.split('\n')[0]}), so bus:run ends with it`)

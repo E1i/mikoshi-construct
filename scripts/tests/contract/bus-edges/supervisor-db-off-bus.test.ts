@@ -20,7 +20,7 @@ const DB_MODULES = [
   'scripts/supervisor/gate-run-spool.ts',
   'scripts/supervisor/review-bg.ts',
 ]
-const IMPORTS_THE_ROOT_ALREADY = ['scripts/supervisor/review-bg.ts']
+const IMPORTS_THE_ROOT_ALREADY = ['scripts/supervisor/review-bg.ts', 'scripts/supervisor/reducer-thread.ts']
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const MEASURE_TIMEOUT = 180_000
 const roots: string[] = []

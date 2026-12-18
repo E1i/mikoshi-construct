@@ -1,7 +1,6 @@
 import type { WindowShard } from '../policy/shards.js'
 import type { BusEvent } from '../ports/bus-shapes.js'
 import type { BgResult, ProcessList, RunningProcess } from './bg.js'
-import type { SupervisorBus } from './composition.js'
 import type { KeepAliveParts } from './launchd/install.js'
 import type { BusWorker, FactoryMode } from './workers.js'
 import { spawn } from 'node:child_process'
@@ -16,6 +15,8 @@ import { KEPT_BOARD_VARIABLE } from '../../src/commands/board/opener.js'
 import { busDirOf } from '../core/bus-path.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../core/events.js'
 import { ghostProtocolWord, MODE_FLAG, SAY_COMMAND, sayCommand, START_BIN } from '../core/owner-commands.js'
+import { shadowReading } from '../core/report.js'
+import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { consumeOwnerWord, ownerChannelOfBus, USED_WORD } from '../owner/channel.js'
 import { inForceInText, OWNER_SOURCE } from '../policy/decisions/decisions.js'
 import { decisionsAdderOpeningTheBus, projectionText } from '../policy/decisions/projection.js'
@@ -23,15 +24,19 @@ import { allowLiveText, namesQueueLive } from '../policy/live-decision.js'
 import { activeWindowShards, DECISIONS_SCOPE, WINDOW_SHARD_HOURS, windowShardEnded } from '../policy/shards.js'
 import { GH_ACCOUNT_FLAG } from '../ports/gh.js'
 import { installedPackage, instancesOf, printBg, provenOnBus, psList } from './bg.js'
-import { DECISION_EVENT_READS, RULE_READS, SUPERVISOR_BUS } from './composition.js'
+import { busProjections, DECISION_EVENT_READS, reviewBgBusOf, RULE_READS, SUPERVISOR_BUS, supervisorProcessBusOf } from './composition.js'
 import { accountChoiceOf, chooseAccount, factoryBusOf, failed, HOLD_FLAG, installKeepAlive, keepAliveFileOf, MIKO_START, NO_ACCOUNT, RAISED_WITHIN_S, readOrNull, recallAccount, START_PREFIX, startedMarkOf, systemLaunchctl } from './launchd/install.js'
-import { startBus, SUPERVISOR_LAUNCH } from './supervisor.js'
+import { recordOn, withBusOn } from './start-process.js'
+import { startBusOn } from './supervisor-process.js'
+import { SUPERVISOR_LAUNCH } from './worker-keeper.js'
 import { DEFAULT_MODE, FACTORY_MODES, isBusWorker, isFactoryMode, MODE_LIVE, MODE_WORKERS, startingMode, switchDetection, switchMode } from './workers.js'
 
 export { agentLabel, LAUNCH_AGENTS } from '../core/bus-path.js'
 export { ghostProtocolWord, sayCommand, START_BIN } from '../core/owner-commands.js'
 export { AGENT_LOG, factoryBusOf, HOLD_FLAG, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, START_PREFIX, STARTED_MARK, startedMarkOf } from './launchd/install.js'
 export type { LaunchctlRun } from './launchd/install.js'
+
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOf(reviewBgBusOf(db => shadowReading(db, busProjections(), REVIEW_READS).problems))
 
 export const MIKO_FLAG = '--miko'
 export const SANDBOX_SIGNAL = 'SANDBOX_RUNTIME'
@@ -98,7 +103,7 @@ export function leftToKeepAlive(repository: string, home: string, env: NodeJS.Pr
     : { stdout: [], stderr: [`${inherited}; no keep-alive is installed at ${plist} to start the factory outside the sandbox, so run ${START_BIN} ${MIKO_FLAG} in ${repository} once from a terminal`], exitCode: 1 }
 }
 
-export async function runStart(repository: string, installed: string | null, parts: KeepAliveParts, start: () => Promise<BgResult> = () => startBus(parts.busDir)): Promise<BgResult> {
+export async function runStart(repository: string, installed: string | null, parts: KeepAliveParts, start: () => Promise<BgResult> = async () => startBusOn(SUPERVISOR_PROCESS_BUS, parts.busDir)): Promise<BgResult> {
   const account = recallAccount(repository, parts)
   const mode = startingMode(parts.busDir)
   const fresh = mode === null ? [] : [`${START_PREFIX}a fresh factory starts in mode ${mode}: ${MODE_WORKERS[mode].join(', ')} switched on, merge off, a human merges; ${START_BIN} ${MODE_FLAG} ${FACTORY_MODES[1]} switches to ${FACTORY_MODES[1]} on the owner's word`]
@@ -422,16 +427,6 @@ export function runMode(command: Exclude<StartCommand, { kind: 'start' }>, parts
   return command.mode === DEFAULT_MODE ? windowMode(parts) : ghostProtocol(parts, command.hours)
 }
 
-function withBus<T>(busDb: string, read: (db: ReturnType<SupervisorBus['openBus']>) => T): T {
-  const db = SUPERVISOR_BUS.openBus(busDb)
-  try {
-    return read(db)
-  }
-  finally {
-    db.close()
-  }
-}
-
 export function busDecisionsText(busDb: string): ModeParts['decisionsText'] {
   return () => projectionText(busDb)
 }
@@ -470,8 +465,8 @@ async function main(): Promise<void> {
       channel: ownerChannelOfBus(os.homedir(), busDb),
       now: () => new Date(),
       uuid: randomUUID,
-      record: event => withBus(busDb, db => SUPERVISOR_BUS.appendEvent(db, event)),
-      activeWindows: now => withBus(busDb, db => activeWindowShards(db, RULE_READS, now)),
+      record: recordOn(SUPERVISOR_BUS, busDb),
+      activeWindows: now => withBusOn(SUPERVISOR_BUS, busDb, db => activeWindowShards(db, RULE_READS, now)),
       addDecision: busDecisionsAdder(busDb, () => new Date()),
       decisionsText: busDecisionsText(busDb),
     }))

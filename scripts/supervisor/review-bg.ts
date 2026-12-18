@@ -8,17 +8,10 @@ import { busDirOf, pinBus } from '../core/bus-path.js'
 import { shadowReading } from '../core/report.js'
 import { REVIEW_READS } from '../nodes/review/review-worker.js'
 import { printBg, psList } from './bg.js'
-import { busProjections, LEASE_HOLDER_BUS, REVIEW_INSTANCE_FILE, REVIEW_WORKER_MARKERS, reviewLaunch, SUPERVISOR_BUS } from './composition.js'
+import { busProjections, reviewBgBusOf, reviewLaunch } from './composition.js'
 import { busShadowProblemsOn, startReviewWorkerOn } from './review-bg-process.js'
 
-export const REVIEW_BG_BUS: ReviewBgBus = {
-  openBus: SUPERVISOR_BUS.openBus,
-  shadowProblems: db => shadowReading(db, busProjections(), REVIEW_READS).problems,
-  holders: LEASE_HOLDER_BUS,
-  reviewProcess: SUPERVISOR_BUS.reviewProcess,
-  instanceFile: REVIEW_INSTANCE_FILE,
-  markers: REVIEW_WORKER_MARKERS,
-}
+export const REVIEW_BG_BUS: ReviewBgBus = reviewBgBusOf(db => shadowReading(db, busProjections(), REVIEW_READS).problems)
 
 export function busShadowProblems(busPath: string): string[] {
   return busShadowProblemsOn(REVIEW_BG_BUS, busPath)

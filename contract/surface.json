@@ -1824,22 +1824,8 @@
       "entries": [
         "scripts/supervisor/supervisor.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
-      "flags": [
-        "ff-only",
-        "is-ancestor",
-        "live",
-        "name-only",
-        "off",
-        "on",
-        "quiet",
-        "shadow",
-        "supervise",
-        "verify"
-      ],
+      "exits": [],
+      "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },

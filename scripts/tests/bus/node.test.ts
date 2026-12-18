@@ -9,7 +9,7 @@ import { NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, TASK_ENQUEUED, TASK
 import { Rejection } from '../../core/stored-event.js'
 import { RateLimited } from '../../ports/meter.js'
 import { busProjections, cardTransitions, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
-import { lastProcessBeats } from '../../supervisor/heartbeat.js'
+import { lastProcessBeats } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { SLOTS, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { COMPLETION_OF, windowOf } from '../../window/window.js'

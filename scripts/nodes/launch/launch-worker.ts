@@ -30,7 +30,7 @@ import { lacksItsPackages } from '../../ports/prepare-tree.js'
 import { storedInput } from '../../ports/prompt-store.js'
 import { launchDirOf } from '../../ports/tree-publish.js'
 import { isAlive } from '../../quality/lock.js'
-import { lastHeartbeat } from '../../supervisor/heartbeat.js'
+import { lastHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { latestAdmission, readmission } from '../../supervisor/readmission.js'
 import { launchStillRuns, snapshotProcesses } from '../restart/chain-process.js'
 import { onlyThePriorityMoved, shortSha } from './body-amend.js'
@@ -232,7 +232,7 @@ export class LaunchDuty {
   private readonly usageLimitedUntil: (card: StartedCard) => string | null
   private readonly host: HostGate
 
-  constructor(private readonly bus: LaunchBus, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchNodeParts) {
+  constructor(private readonly bus: LaunchBus & { heartbeats: Parameters<typeof lastHeartbeatOn>[0] }, private readonly self: LaunchNodeSelf, private readonly launchParts: LaunchNodeParts) {
     this.db = launchParts.db
     this.actor = self.actor
     this.executor = new LaunchExecutor({ ...launchParts, bus, starter: hostFaultAware(launchParts.starter), ...(launchParts.ladder === undefined ? {} : { ladder: hostFaultAware(launchParts.ladder) }), cards: { appendedOnCard: (db, event) => self.cards().appendedOnCard(db, event) } })
@@ -327,7 +327,7 @@ export class LaunchDuty {
   }
 
   private lastSignOf(start: RunningStart): string {
-    const beat = lastHeartbeat(this.db, start.card_id)
+    const beat = lastHeartbeatOn(this.bus.heartbeats, this.db, start.card_id)
     return beat !== null && Date.parse(beat.ts) > Date.parse(start.ts) ? beat.ts : start.ts
   }
 

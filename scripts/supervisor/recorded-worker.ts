@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { BusChildStart, BusIdentityReader, BusLeaseHolders, BusProcessIdentity, BusWorkerIdentity } from '../core/bus-contract.js'
 import type { ProcessRow, ProcessSnapshot, ProcessTable } from '../ports/process-table.js'
 import type { ProcessList, RunningProcess, Starter, StartOptions } from './bg.js'
+import type { BeatsBus } from './heartbeat.js'
 import { existsSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { CHILD_ENDED, CHILD_STARTED, WORKER_STARTED } from '../core/events.js'
@@ -10,7 +11,7 @@ import { payloadOf } from '../core/stored-event.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../ports/bus-process-flags.js'
 import { identityOf, lstartOf, OsProcessTable, rowOf, rowsOf, SampledProcessTable, spawnedIdentity, StoredProcessTable } from '../ports/process-table.js'
 import { alive, carriesMarker, provenOnBus, servesBus, spawnedActor, startDetached, thisBus, withBuses } from './bg.js'
-import { lastProcessBeats } from './heartbeat.js'
+import { lastProcessBeatsOn } from './heartbeat.js'
 import { beatsLive } from './liveness-sites.js'
 
 export type WorkerRecords = Pick<BusLeaseHolders, 'matchingEvents' | 'executorModes'>
@@ -19,12 +20,14 @@ export type SpawnRecords = Pick<BusLeaseHolders, 'openBus' | 'recordWorkerIdenti
 
 export type RecordedWorkerBus = WorkerRecords & SpawnRecords
 
-export function processBeatsOn(bus: Pick<BusLeaseHolders, 'openBus'>, busPath: string | undefined, name: string, nowMs: number): boolean {
+export type BeatingBus = Pick<BusLeaseHolders, 'openBus'> & { heartbeats: BeatsBus }
+
+export function processBeatsOn(bus: BeatingBus, busPath: string | undefined, name: string, nowMs: number): boolean {
   if (busPath === undefined || !existsSync(busPath))
     return false
   const db = bus.openBus(busPath)
   try {
-    const beat = lastProcessBeats(db).find(each => each.process === name)
+    const beat = lastProcessBeatsOn(bus.heartbeats, db).find(each => each.process === name)
     return beat !== undefined && beatsLive(beat.ts, nowMs)
   }
   finally {
@@ -80,7 +83,7 @@ export function recordedPid(file: string): number | null {
   return Number.isInteger(pid) && pid > 0 ? pid : null
 }
 
-export function recordedWorker(bus: Pick<BusLeaseHolders, 'openBus'>, site: RecordedWorkerSite, processes: ProcessList, isAlive: PidAlive = alive, nowMs: number = Date.now()): RunningProcess | undefined {
+export function recordedWorker(bus: BeatingBus, site: RecordedWorkerSite, processes: ProcessList, isAlive: PidAlive = alive, nowMs: number = Date.now()): RunningProcess | undefined {
   const pid = recordedPid(site.file)
   if (pid === null || pid === process.pid || !recordedPidLives(pid, isAlive) || !processBeatsOn(bus, site.bus, site.node, nowMs))
     return undefined
