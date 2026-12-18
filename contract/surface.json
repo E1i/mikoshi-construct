@@ -1996,9 +1996,7 @@
       "entries": [
         "scripts/supervisor/review-bg.ts"
       ],
-      "exits": [
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"
@@ -2007,10 +2005,7 @@
       "entries": [
         "scripts/supervisor/run.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"

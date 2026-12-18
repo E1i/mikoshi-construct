@@ -40,6 +40,7 @@ import type { QueueBus, QueuePass, QueueRules } from './derive-queues.js'
 import type { SpoolPlaces } from './gate-run-spool.js'
 import type { SessionMeasure } from './heartbeat.js'
 import type { ReleaseWaitBus } from './release-waits.js'
+import type { RunBus } from './run-process.js'
 import type { LiftedStop, MergeAsk, MergeReadingParts, MergeSeen, UnliftedWait, WaitLiftBus, WaitLiftParts } from './wait-lifts.js'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -793,6 +794,29 @@ export function waitLiftsTick(db: DatabaseSync, clock: () => Date = () => new Da
 }
 
 const prefixed = (tick: { step: () => string[] }): { step: () => string[] } => ({ step: () => tick.step().map(line => `${PREFIX}${line}`) })
+
+export function runBusParts(): Omit<RunBus<Projections>, 'windowRequests'> {
+  return {
+    supervisor: SUPERVISOR_BUS,
+    dirOf: BUS_CONTRACT.dirOf,
+    holders: LEASE_HOLDER_BUS,
+    ownerWait: (db, ts, text, command) => BUS_CONTRACT.openOwnerWait(db, cardReadsOfTheBus(db).closedWaitIds(), ts, BUS_CONTRACT.queueActor, { need: 'command', text, command, lift: { on: ['owner-answer'] } }),
+    cardReads: cardReadsOfTheBus,
+    endedCardBus: cardBusOfTheBus,
+    compose: composeBus,
+    projections: busProjections,
+    deriveQueues: deriveQueuesOfTheBus,
+    statusBus: STATUS_BUS,
+    client: clientAdapterOfTheBus,
+    cards: cardTransitions,
+    deadEndParts: db => deadEndParts(db),
+    netwatch: NETWATCH_BUS,
+    requiredCheck: () => requiredCheckAt(),
+    prHistory: PR_HISTORY,
+    boardThread: BUS_CONTRACT.boardTimerProcess,
+    boardPeriodMs: BOARD_TIMER_PERIOD_MS,
+  }
+}
 
 export function orderAndShardTermTicks(db: DatabaseSync, root: string): { step: () => string[] } {
   const ticks = [busOrderTick(db, root), shardTermTick(db), waitLiftsTick(db, () => new Date(), ghInRepositoryOf(root, execGh)), prefixed(releaseWaitsTick(RELEASE_WAIT_BUS, db, () => new Date()))]
