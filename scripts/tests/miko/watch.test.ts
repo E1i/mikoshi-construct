@@ -37,6 +37,7 @@ const RELAUNCH_ACTOR = 'worker:relaunch:'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
 const WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'watch-root.ts')
+const WATCH_LIBRARY = path.join(REPO_ROOT, 'scripts', 'window', 'watch.ts')
 const CLAUDE_CLIENT = path.join(REPO_ROOT, 'scripts', 'tests', 'client', 'claude-client.ts')
 const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx')
 const DEADLINE_MS = 15_000
@@ -806,7 +807,8 @@ describe('pnpm miko:watch --once keeps its cursor in a SQLite file that one cons
     const merge = append(file, { event: 'merge', task: '930' })
     const pausedBeforeCommit = 'paused before COMMIT'
     const script = [
-      `const { productionDeps, runOnce } = await import(${JSON.stringify(pathToFileURL(WATCH).href)})`,
+      `const { productionDeps } = await import(${JSON.stringify(pathToFileURL(WATCH).href)})`,
+      `const { runOnce } = await import(${JSON.stringify(pathToFileURL(WATCH_LIBRARY).href)})`,
       `const { claudeClient } = await import(${JSON.stringify(pathToFileURL(CLAUDE_CLIENT).href)})`,
       'const handoff = process.env.CONSTRUCT_HANDOFF_DIR',
       `const deps = { ...productionDeps(handoff, process.env.CONSTRUCT_BUS_DB, claudeClient), beforeCommit: () => { process.stderr.write(${JSON.stringify(`${pausedBeforeCommit}\n`)}); return new Promise(() => {}) } }`,

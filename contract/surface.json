@@ -1940,7 +1940,32 @@
         "scripts/window/window-requests-root.ts"
       ],
       "exits": [],
-      "flags": [],
+      "flags": [
+        "answer",
+        "auto-confirm",
+        "before",
+        "card",
+        "command",
+        "dry-run",
+        "file",
+        "from",
+        "head",
+        "help",
+        "id",
+        "ids",
+        "keep-tree",
+        "need",
+        "owner-words",
+        "pr",
+        "priority",
+        "reason",
+        "set",
+        "supersedes",
+        "task",
+        "text",
+        "until",
+        "until-merged"
+      ],
       "json": false,
       "unknownFlag": "not read"
     },
@@ -2046,9 +2071,13 @@
         "scripts/window/card-measure-root.ts"
       ],
       "exits": [],
-      "flags": [],
+      "flags": [
+        "after",
+        "before",
+        "list"
+      ],
       "json": false,
-      "unknownFlag": "not read"
+      "unknownFlag": "strict parseArgs"
     },
     "changeset": {
       "entries": [],
@@ -2506,7 +2535,7 @@
         "json"
       ],
       "json": true,
-      "unknownFlag": "not read"
+      "unknownFlag": "strict parseArgs"
     },
     "intake": {
       "entries": [
@@ -2590,7 +2619,11 @@
         1,
         2
       ],
-      "flags": [],
+      "flags": [
+        "card",
+        "once",
+        "tail"
+      ],
       "json": false,
       "unknownFlag": "not read"
     },
@@ -2666,9 +2699,17 @@
         "scripts/window/owner-command-root.ts"
       ],
       "exits": [],
-      "flags": [],
+      "flags": [
+        "binary",
+        "card",
+        "exclude-standard",
+        "intent-to-add",
+        "message",
+        "others",
+        "tree"
+      ],
       "json": false,
-      "unknownFlag": "not read"
+      "unknownFlag": "strict parseArgs"
     },
     "owner:say": {
       "entries": [
