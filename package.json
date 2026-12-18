@@ -65,7 +65,7 @@
     "bus:slot": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/supervisor/slot-root.ts",
     "bus:update": "node --import tsx scripts/nodes/update/update-root.ts",
     "bus:witness": "node --import tsx scripts/nodes/witness/witness-root.ts",
-    "bus:witness-backfill": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/intake/witness-fields-backfill.ts",
+    "bus:witness-backfill": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/intake/witness-fields-backfill-root.ts",
     "card": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/cli/card-root.ts",
     "card:measure": "node --disable-warning=ExperimentalWarning scripts/core/built-entry.ts scripts/window/card-measure-root.ts",
     "changeset": "changeset",

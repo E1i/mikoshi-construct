@@ -38,7 +38,7 @@ const STARTS: Record<string, { args: string[], exit: number, prints: string }> =
   'scripts/owner/inbox-root.ts': { args: [], exit: 0, prints: 'the owner inbox is empty' },
   'scripts/supervisor/report-root.ts': { args: [], exit: 0, prints: 'over the whole log: 0 ticks' },
   'scripts/supervisor/slot-root.ts': { args: [], exit: 1, prints: '[bus:slot] the kind is one of quality | vitest' },
-  'scripts/intake/witness-fields-backfill.ts': { args: [], exit: 0, prints: '[bus:witness-backfill] ' },
+  'scripts/intake/witness-fields-backfill-root.ts': { args: [], exit: 0, prints: '[bus:witness-backfill] ' },
   'scripts/cli/import-root.ts': { args: [], exit: 1, prints: '[bus:import] no journal at' },
   'scripts/nodes/close/task-close.ts': { args: [], exit: 1, prints: '[task:close] one task id is needed' },
   'scripts/cli/task-start-root.ts': { args: [], exit: 1, prints: '[task:start] a task starts from its card now' },

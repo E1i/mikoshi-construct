@@ -22,7 +22,7 @@
     "scripts/supervisor/heartbeat-process.ts",
     "scripts/supervisor/slot-root.ts",
     "scripts/supervisor/report-root.ts",
-    "scripts/intake/witness-fields-backfill.ts",
+    "scripts/intake/witness-fields-backfill-root.ts",
     "scripts/window/card-measure-root.ts",
     "scripts/window/exit-root.ts",
     "scripts/window/handoff-check-root.ts",

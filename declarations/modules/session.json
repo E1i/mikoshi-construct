@@ -13,6 +13,7 @@
     "scripts/core/cadence.ts",
     "scripts/core/window-live.ts",
     "scripts/intake/witness-fields-backfill.ts",
+    "scripts/intake/witness-fields-backfill-root.ts",
     "scripts/window/eddies-measure.ts",
     "scripts/window/handoff-check.ts",
     "scripts/window/handoff-check-root.ts",

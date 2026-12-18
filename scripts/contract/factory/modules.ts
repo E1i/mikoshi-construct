@@ -323,8 +323,9 @@ export function renderModuleOwns(owns: Readonly<Record<string, readonly string[]
 export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWithOwns(MODULE_OWNS))
 
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
+const BACKFILL_ROOT = factory('intake/witness-fields-backfill-root.ts')
 
-const SESSION_ENTRIES = [...supervisor('heartbeat-process', 'slot-root', 'report-root'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS]
+const SESSION_ENTRIES = [...supervisor('heartbeat-process', 'slot-root', 'report-root'), BACKFILL_ROOT, ...WINDOW_ROOTS]
 const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root', 'reducer-thread', 'reduce-root'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox-root.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
@@ -374,7 +375,7 @@ const HANDOFF_CHECK = factory('window/handoff-check.ts')
 const CONTINUATION = factory('nodes/launch/continuation.ts')
 
 const SESSION_PARTS: readonly DrawnPart[] = [
-  { id: 'session', owns: [...SESSION_CONTRACT.filter(file => file !== HANDOFF_CHECK && file !== CONTINUATION), tree('supervisor')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'session', owns: [...SESSION_CONTRACT.filter(file => file !== HANDOFF_CHECK && file !== CONTINUATION), BACKFILL_ROOT, tree('supervisor')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'handoff-check', owns: [HANDOFF_CHECK], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'continuation', owns: [CONTINUATION], contract: OWNS_ARE_THE_CONTRACT },
 ]

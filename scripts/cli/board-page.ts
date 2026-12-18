@@ -163,7 +163,7 @@ export function readRepositoryUrl(file: string = PACKAGE_FILE): string | null {
 
 function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept: (card: number) => CardDetail | undefined): Map<number, CardDetail> {
   const prs = bus.board.cardReads(db).linkedPrs()
-  const backfill = recordedWitnessFieldsBackfill(db)
+  const backfill = recordedWitnessFieldsBackfill(bus.chain, db)
   const catalog: CheckCatalog = { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
   const map = readLayerMap()
   return new Map(facts.cards.map((card): [number, CardDetail] => {
@@ -172,7 +172,7 @@ function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept:
       return [card.id, reused]
     const contract = cardContract(db, bus.board.cardReads(db), card.id)
     const pr = prs.get(card.id) ?? null
-    const witnessTable = witnessTableOf(db, contract, pr, number => headOf(db, number), backfill)
+    const witnessTable = witnessTableOf(bus.chain, db, contract, pr, number => headOf(db, number), backfill)
     const named = witnessTable?.runs ?? contract?.runs ?? []
     const runs = contract === null
       ? null
