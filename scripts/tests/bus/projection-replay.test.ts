@@ -8,7 +8,7 @@ import { completeTask, expireLeases, failTask, LEASE_MS, leaseNext, releaseTask,
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
 import { reduce, reducedThrough } from '../../core/reducer.js'
-import { FOLDED_ON_APPEND, replayDifferences } from '../../core/report.js'
+import { foldedOnAppend, replayDifferences } from '../../core/report.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
 import { observeRoleStop, returnEndedRole, returnSilentRole, rolesProjection, roleToOwner } from '../../nodes/restart/role.js'
@@ -119,7 +119,7 @@ describe('roles are a projection the reducer alone writes', () => {
   })
 
   it('the roles replay needs no fold-on-append compensation', () => {
-    expect(Object.keys(rolesProjection(LEASE_MS).folds).filter(type => FOLDED_ON_APPEND.has(type))).toEqual([])
+    expect(Object.keys(rolesProjection(LEASE_MS).folds).filter(type => foldedOnAppend(busProjections().report).has(type))).toEqual([])
     const db = liveRoles()
     expect(reducedThrough(db)).toBeLessThan(watermarkOf(db, 'roles'))
     expect(replayDifferences(db, busProjections()).differences).toEqual([])

@@ -7,7 +7,6 @@
     "scripts/supervisor/netwatch-root.ts",
     "scripts/supervisor/reducer-thread.ts",
     "scripts/supervisor/reduce-root.ts",
-    "scripts/core/report.ts",
     "scripts/nodes/answer/answer-root.ts",
     "scripts/nodes/close/close-root.ts",
     "scripts/nodes/launch/launch-root.ts",
