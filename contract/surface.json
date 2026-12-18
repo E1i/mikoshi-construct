@@ -2068,16 +2068,12 @@
     },
     "card:measure": {
       "entries": [
-        "scripts/window/card-measure.ts"
+        "scripts/window/card-measure-root.ts"
       ],
       "exits": [],
-      "flags": [
-        "after",
-        "before",
-        "list"
-      ],
+      "flags": [],
       "json": false,
-      "unknownFlag": "strict parseArgs"
+      "unknownFlag": "not read"
     },
     "changeset": {
       "entries": [],
@@ -2517,7 +2513,7 @@
     },
     "handoff:check": {
       "entries": [
-        "scripts/window/handoff-check.ts"
+        "scripts/window/handoff-check-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2696,20 +2692,12 @@
     },
     "owner:command": {
       "entries": [
-        "scripts/window/owner-command.ts"
+        "scripts/window/owner-command-root.ts"
       ],
       "exits": [],
-      "flags": [
-        "binary",
-        "card",
-        "exclude-standard",
-        "intent-to-add",
-        "message",
-        "others",
-        "tree"
-      ],
+      "flags": [],
       "json": false,
-      "unknownFlag": "strict parseArgs"
+      "unknownFlag": "not read"
     },
     "owner:say": {
       "entries": [

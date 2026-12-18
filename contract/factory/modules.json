@@ -23,6 +23,10 @@
     "scripts/owner/session.ts",
     "scripts/owner/answer.ts",
     "scripts/supervisor/composition.ts",
-    "scripts/window/window-door.ts"
+    "scripts/window/window-door.ts",
+    "scripts/window/card-measure-root.ts",
+    "scripts/window/handoff-check-root.ts",
+    "scripts/window/owner-command-root.ts",
+    "scripts/window/window-subagents-root.ts"
   ]
 }
