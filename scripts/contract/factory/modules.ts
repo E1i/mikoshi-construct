@@ -77,8 +77,11 @@ const SESSION_CONTRACT = [
 const INTAKE_COMMAND = 'src/commands/intake'
 const CI_COMMAND = 'src/commands/ci'
 
+const INTAKE_PORTS = factory('intake/intake-ports.ts')
+
 const INTAKE_CONTRACT = [
   factory('intake/bus-intake.ts'),
+  INTAKE_PORTS,
   ...within(INTAKE_COMMAND, 'admit.ts', 'amend.ts', 'bash-syntax.ts', 'check.ts', 'confirm.ts', 'draft.ts', 'export.ts', 'facts.ts', 'index.ts', 'move.ts', 'numbers.ts', 'parking-tree.ts', 'shared-code-masks.ts', 'slice.ts'),
 ]
 
@@ -109,6 +112,8 @@ const WINDOW_CONTRACT = [...within(factory('window'), 'board.ts', 'card-measure.
 const UI_CONTRACT = within('src/ui', 'console.ts', 'limit-lore.ts', 'lore/index.ts', 'signal.ts', 'theme.ts')
 
 export const COMPOSITION_MODULE = factory('supervisor/composition.ts')
+
+export const BUS_PORTS: readonly string[] = [factory('cli/board-page/board-bus.ts'), INTAKE_PORTS]
 
 const WINDOW_DOOR = factory('window/window-door.ts')
 
@@ -319,7 +324,7 @@ export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWith
 
 const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 
-const SESSION_ENTRIES = [...supervisor('heartbeat-process'), factory('cli/slot.ts'), factory('cli/board-root.ts'), factory('cli/intake-root.ts'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS]
+const SESSION_ENTRIES = [...supervisor('heartbeat-process'), factory('cli/slot.ts'), factory('intake/witness-fields-backfill.ts'), ...WINDOW_ROOTS]
 const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root', 'reducer-thread'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), WINDOW_DOOR, factory('owner/inbox.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }

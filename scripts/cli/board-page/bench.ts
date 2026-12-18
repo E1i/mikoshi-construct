@@ -1,14 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BenchBus } from '../board-root.js'
+import type { BenchBus } from './board-bus.js'
 import { chmodSync, copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { SNAPSHOT_FILE } from '../../core/bus-path.js'
 import { ANSWER_STEP } from '../../core/events.js'
-import { DISK_FILES } from '../board-page.js'
-import { BENCH_BUS, boardProjection } from '../board-root.js'
+import { boardProjection, DISK_FILES } from '../board-page.js'
 import { MainUpToDate } from '../board-warnings.js'
+import { BENCH_BUS, BOARD_PAGE_BUS } from './board-bus.js'
 
 export const BENCH_PREFIX = '[board:bench] '
 export const BENCH_PLANS = ['full', 'cards'] as const
@@ -104,7 +104,7 @@ class BenchCopy {
 
   projection(): (now: Date) => number {
     const main = new MainUpToDate(offlineGithub, Date.now)
-    const projection = boardProjection(this.reader, this.bus, BENCH_TICK_MS, DISK_FILES, path.join(this.dir, HANDOFF_NAME), main, () => {
+    const projection = boardProjection(BOARD_PAGE_BUS, this.reader, this.bus, BENCH_TICK_MS, DISK_FILES, path.join(this.dir, HANDOFF_NAME), main, () => {
       this.builds += 1
     })
     return (now) => {

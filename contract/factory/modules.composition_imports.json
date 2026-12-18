@@ -22,8 +22,6 @@
     "scripts/owner/inbox.ts",
     "scripts/supervisor/heartbeat-process.ts",
     "scripts/cli/slot.ts",
-    "scripts/cli/board-root.ts",
-    "scripts/cli/intake-root.ts",
     "scripts/intake/witness-fields-backfill.ts",
     "scripts/window/card-measure-root.ts",
     "scripts/window/exit-root.ts",

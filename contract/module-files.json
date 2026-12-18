@@ -119,6 +119,7 @@
   "board": [
     "scripts/cli/board-page.ts",
     "scripts/cli/board-page/bench.ts",
+    "scripts/cli/board-page/board-bus.ts",
     "scripts/cli/board-page/bus-panel.ts",
     "scripts/cli/board-page/bus-picker.ts",
     "scripts/cli/board-page/bus-port.ts",
@@ -977,6 +978,7 @@
     "scripts/tests/contract/bus-edges/port-seams-node-review.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-rest.test.ts",
     "scripts/tests/contract/bus-edges/quality-off-bus.test.ts",
+    "scripts/tests/contract/bus-edges/rest-off-roots-board-intake.test.ts",
     "scripts/tests/contract/bus-edges/rules-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/session-entries-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/session-libraries-off-bus.test.ts",
@@ -1587,6 +1589,7 @@
     "scripts/intake/bus-intake.ts",
     "scripts/intake/card-closure.ts",
     "scripts/intake/import.ts",
+    "scripts/intake/intake-ports.ts",
     "scripts/intake/intake.ts",
     "src/commands/intake/admit.ts",
     "src/commands/intake/amend.ts",

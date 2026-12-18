@@ -6,6 +6,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const MODULE_OWNS = 'scripts/contract/factory/module-owns.ts'
 const PROGRAM = 'src/program.ts'
 const BOARD_ROOT = 'scripts/cli/board-root.ts'
+const BOARD_PORT = 'scripts/cli/board-page/board-bus.ts'
 const BOARD_PAGE = 'scripts/cli/board-page.ts'
 const BUS_RUN = 'scripts/supervisor/run.ts'
 const BINDING = 'src/commands/board/bus-binding.ts'
@@ -38,10 +39,11 @@ const EXPORTED_NAME = /^export\s+(?:declare\s+)?(?:const|let|function|class|inte
 const ROOT_BINDS_THE_BOARD_BUS = /export const BOARD_BUS = boardBusBindingOf\(busReadings\)/
 const ROOT_TAKES_THE_READINGS = /import \* as busReadings from '[./]*(?:scripts\/)?core\/bus-readings\.js'/
 const ROOT_TAKES_THE_BINDING = /import \{ boardBusBindingOf \} from '[./]*(?:src\/)?commands\/board\/bus-binding\.js'/
-const PAGE_BUS_BOUND_AT_THE_ROOT = /export const BOARD_PAGE_BUS: BoardPageBus = \{\s*board: BOARD_BUS,/
+const PAGE_BUS_BOUND_AT_THE_PORT = /export const BOARD_PAGE_BUS: BoardPageBus = \{\s*board: BOARD_BUS,/
+const ROOT_TAKES_THE_PAGE_BUS = /import \{ BOARD_BUS, BOARD_PAGE_BUS \} from '\.\/board-page\/board-bus\.js'/
 const BINDS_THE_CORE = /boardBusOf\(|readLastReduced\(|function lastReducedAsLine/
-const BOARD_ROOTS = [PROGRAM, BOARD_ROOT, BINDING]
-const ROOTS = [PROGRAM, BOARD_ROOT]
+const BOARD_ROOTS = [PROGRAM, BOARD_ROOT, BOARD_PORT, BINDING]
+const BINDERS = [PROGRAM, BOARD_PORT]
 const ROOT_IS_THE_ENTRY = /if \(process\.argv\[1\] !== undefined && realpathSync\(process\.argv\[1\]\) === import\.meta\.filename\)\s*process\.exitCode = runBoardCli\(\)/
 const BOARD_SCRIPT = /"board": "[^"]*scripts\/cli\/board-root\.ts"/
 const PAGE_PERIOD = /BOARD_PERIOD_MS|BOARD_TIMER_PERIOD_MS|\b10_000\b/
@@ -107,12 +109,12 @@ describe('the board reads the bus through a port its roots bind', () => {
       .toEqual(CUT_FILES.map(file => ({ file, busCore: [] })))
   })
 
-  it('the binding takes the bus readings as a port and exports only boardBusBindingOf; each root binds BOARD_BUS with the real readings', () => {
+  it('the binding takes the bus readings as a port and exports only boardBusBindingOf; the program and the board port each bind BOARD_BUS with the real readings', () => {
     expect(BOARD_ROOTS.filter(file => BINDS_THE_CORE.test(textOf(file)))).toEqual([BINDING])
     expect(busImportsOf(BINDING, textOf(BINDING), busOwnedPaths())).toEqual([])
     expect(exportedNames(textOf(BINDING))).toEqual(['boardBusBindingOf'])
-    expect(ROOTS.map(file => ({ file, binds: [ROOT_BINDS_THE_BOARD_BUS, ROOT_TAKES_THE_READINGS, ROOT_TAKES_THE_BINDING].every(rule => rule.test(textOf(file))) })))
-      .toEqual(ROOTS.map(file => ({ file, binds: true })))
+    expect(BINDERS.map(file => ({ file, binds: [ROOT_BINDS_THE_BOARD_BUS, ROOT_TAKES_THE_READINGS, ROOT_TAKES_THE_BINDING].every(rule => rule.test(textOf(file))) })))
+      .toEqual(BINDERS.map(file => ({ file, binds: true })))
   })
 
   it('the program is the only file under src that imports a bus-owned file, and it reaches only the bus readings the binding reached before', () => {
@@ -122,9 +124,10 @@ describe('the board reads the bus through a port its roots bind', () => {
     expect(busImportsOf(PROGRAM, textOf(PROGRAM), owned)).toEqual([BUS_READINGS])
   })
 
-  it('the board root binds the page bus port and is the entry of pnpm board', () => {
+  it('the board port binds the page bus; the board root takes it from there and is the entry of pnpm board', () => {
     const root = textOf(BOARD_ROOT)
-    expect(PAGE_BUS_BOUND_AT_THE_ROOT.test(root)).toBe(true)
+    expect(PAGE_BUS_BOUND_AT_THE_PORT.test(textOf(BOARD_PORT))).toBe(true)
+    expect(ROOT_TAKES_THE_PAGE_BUS.test(root)).toBe(true)
     expect(ROOT_IS_THE_ENTRY.test(root)).toBe(true)
     expect(BOARD_SCRIPT.test(textOf(PACKAGE))).toBe(true)
   })
@@ -133,7 +136,7 @@ describe('the board reads the bus through a port its roots bind', () => {
     const page = textOf(BOARD_PAGE)
     expect(PAGE_PERIOD.test(page)).toBe(false)
     expect(TIMER_TAKES_THE_PERIOD.test(page)).toBe(true)
-    expect(PORT_PERIOD.test(textOf(BOARD_ROOT))).toBe(true)
+    expect(PORT_PERIOD.test(textOf(BOARD_PORT))).toBe(true)
     expect(BUS_PASSES_THE_PORT_PERIOD.test(textOf(BUS_RUN))).toBe(true)
     expect(BUS_PORT_PERIOD.test(textOf(BUS_RUN))).toBe(true)
     expect(WINDOW_SESSION_BUS_PERIOD.test(textOf(COMPOSITION))).toBe(true)
