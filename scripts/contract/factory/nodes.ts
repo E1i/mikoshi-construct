@@ -1,18 +1,15 @@
-import { ANSWER_NODE } from '../../nodes/answer/answer-root.js'
-import { CLOSE_NODE } from '../../nodes/close/close-root.js'
-import { LAUNCH_NODE } from '../../nodes/launch/launch-root.js'
-import { MERGE_NODE } from '../../nodes/merge/merge-root.js'
-import { REVIEW_NODE } from '../../nodes/review/review-root.js'
-import { UPDATE_NODE } from '../../nodes/update/update-root.js'
-import { WITNESS_NODE } from '../../nodes/witness/witness-root.js'
+import type { UnderstoodVersions } from '../../nodes/node-rows.js'
+import { ANSWER_NODE, CLOSE_NODE, LAUNCH_NODE, MERGE_NODE, REVIEW_NODE, UPDATE_NODE, WITNESS_NODE } from '../../nodes/node-rows.js'
 
 export interface NodeRow {
   on: readonly string[]
-  understands: { bus: readonly number[], card: readonly number[] }
+  understands: UnderstoodVersions
 }
 
+const DECLARED = [ANSWER_NODE, CLOSE_NODE, LAUNCH_NODE, MERGE_NODE, REVIEW_NODE, UPDATE_NODE, WITNESS_NODE] as const
+
 export interface DeclaredNode extends NodeRow {
-  kind: typeof UPDATE_NODE['kind']
+  kind: typeof DECLARED[number]['kind']
 }
 
 export interface NodesSection {
@@ -22,7 +19,7 @@ export interface NodesSection {
 
 export const NODES_VERSION = 8
 
-export const NODE_DECLARATIONS: readonly DeclaredNode[] = [ANSWER_NODE, CLOSE_NODE, LAUNCH_NODE, MERGE_NODE, REVIEW_NODE, UPDATE_NODE, WITNESS_NODE]
+export const NODE_DECLARATIONS: readonly DeclaredNode[] = DECLARED
 
 export function nodesSection(declarations: readonly DeclaredNode[] = NODE_DECLARATIONS): NodesSection {
   return {

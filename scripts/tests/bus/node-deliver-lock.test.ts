@@ -12,7 +12,7 @@ import { NODE_DETECTED, TASK_ENQUEUED } from '../../core/events.js'
 import { NODE_CURSORS } from '../../core/node.js'
 import { keyOf, queueTask } from '../../core/queue.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
-import { LAUNCH_ON } from '../../nodes/launch/launch-worker.js'
+import { LAUNCH_NODE } from '../../nodes/node-rows.js'
 import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { Clock } from './github-fake.js'
@@ -23,7 +23,7 @@ const FILLER_CARDS = 20
 const HOLD_LIMIT_MS = 1_000
 const COMPUTES_PER_TICK = 1
 const COMPUTES_PER_DELIVER = 1
-const SUBSCRIBED = LAUNCH_ON[0]
+const SUBSCRIBED = LAUNCH_NODE.on[0]
 const EVENT_CARD = 7_000
 
 const OPEN_FILLER_CARDS = `

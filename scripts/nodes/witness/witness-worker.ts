@@ -2,9 +2,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type { StoredEvent } from '../../core/stored-event.js'
 import type { QueuedWitness } from './witness-candidates.js'
 import type { TimedShell, WitnessTrees } from './witness-executor.js'
-import { CARD_ADMITTED, PR_OBSERVED, PR_OPENED, REDUCED } from '../../core/events.js'
-
-export const WITNESS_ON = [REDUCED, PR_OBSERVED, PR_OPENED, CARD_ADMITTED] as const
+import { REDUCED } from '../../core/events.js'
 
 export const CI_ENVIRONMENT = { CI: 'true' } as const
 

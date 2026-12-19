@@ -6,10 +6,9 @@ import type { GitHub, GitHubPut } from '../../ports/github.js'
 import type { MergeMain } from '../../ports/main-merge.js'
 import type { QueuedUpdate } from './update-candidates.js'
 import type { DerivedHolds, ThresholdSet, UpdateOutcome } from './update-executor.js'
-import { CARD_ADMITTED, CARD_STOPPED, POLICY_DENIED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED } from '../../core/events.js'
+import { CARD_ADMITTED, PR_GROUPS, PR_OBSERVED, REDUCED } from '../../core/events.js'
 
 export const SETTLE_MS = 2000
-export const UPDATE_ON = [REDUCED, PR_OBSERVED, PR_OPENED, PR_GROUPS, CARD_ADMITTED, POLICY_DENIED, CARD_STOPPED] as const
 
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED, PR_GROUPS, CARD_ADMITTED])
 const SCOPED_BY_PR_ON: ReadonlySet<string> = new Set([PR_OBSERVED])

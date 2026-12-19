@@ -11,12 +11,10 @@ import type { Answerer, CardText } from './answerer.js'
 import type { AnswerOutcome, TreePublishing } from './duties/index.js'
 import { existsSync } from 'node:fs'
 import { parseParkingFile } from '../../../src/card/parking.js'
-import { CARD_ADMITTED, CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
+import { DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_OBSERVED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { restoreReport, savedReportOf, treeHoldsACommit, treePrPublisher } from '../../ports/tree-publish.js'
-
-export const ANSWER_ON = [REDUCED, PR_OBSERVED, PR_CLOSED, PR_OPENED, REVIEW_RECORDED, CARD_STOPPED, CARD_ANSWERED, CARD_STARTED, CARD_ADMITTED, DECISION_RECORDED, MERGE_DONE] as const
 
 export interface AnswerLeaseOrder {
   onePerCard: boolean

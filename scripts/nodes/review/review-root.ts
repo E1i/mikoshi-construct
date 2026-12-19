@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusCardTransitions } from '../../core/bus-contract.js'
 import type { GitHub } from '../../ports/github.js'
-import type { CardSessionMeasure, DetectionMode, NodeDeclaration } from '../../supervisor/composition.js'
+import type { CardSessionMeasure, DetectionMode } from '../../supervisor/composition.js'
 import type { Lease, ReviewTask } from './depth-sources.js'
 import type { ReviewPlanner } from './review-depth.js'
 import type { ExecutorParts, Step } from './review-executor.js'
@@ -31,20 +31,21 @@ import { promptsDirOf } from '../../ports/prompt-store.js'
 import { reviewSessionSpawner } from '../../ports/session.js'
 import { busProjections, cardBodiesAt, cardSessionMeasure, cardSessionPulse, cardStatesOfTheBus, cardTransitions, clientAdapterOfTheBus, nodeLiveness, nodeSupply, planOfCard, pullRequests, requiredCheckAt, REVIEW_BUS, reviewCandidatesOfTheBus, withSlots } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
+import { REVIEW_NODE } from '../node-rows.js'
 import { BusTailIntake } from './bus-tail-intake.js'
 import { busUnstartedTails } from './depth-sources.js'
 import { recordForeignDivergences } from './divergence-alarm.js'
 import { keepDryRun } from './dry-run-record.js'
 import { RoundLimitRecutter } from './pr-close.js'
 import { planned, recordLeftovers, ReviewExecutor } from './review-executor.js'
-import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, DRY_RUN_FLAG, dryRunLines, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_ON, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
+import { busReviewPlanner, childReviewPlanner, decisionsOnTheCard, DRY_RUN_FLAG, dryRunLines, ghNotePr, gitHubPrBody, inReviewScope, NO_CARD_BODY, releasedLines, REVIEW_READS, reviewBeatLine, reviewIsolationCommand, reviewMode, reviewScopeOf, reviewsDir, ShadowNotClean, stepLine } from './review-worker.js'
 import { claudeReviewer, GIT_TREE_TOOLS, PREFIX, realReviewStart, REVIEW_BEAT_MS, ReviewFailed, ReviewTrees } from './reviewer.js'
 import { limitChoiceLine } from './tail-card.js'
 
 const WORKER_SCRIPT = fileURLToPath(import.meta.url)
 const BUS_DIR = defaultBusDir()
 
-export const REVIEW_NODE: NodeDeclaration = { kind: 'review', on: REVIEW_ON, understands: REVIEW_BUS.UNDERSTOOD_NOW }
+export { REVIEW_NODE }
 
 export function cardBodyOfKey(db: DatabaseSync, lease: Lease, held: string | null): string | null {
   const named = REVIEW_BUS.reviewInputOfKey(lease.taskKey)?.cardBody ?? null

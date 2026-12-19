@@ -18,7 +18,7 @@ import { Buffer } from 'node:buffer'
 import path from 'node:path'
 import process from 'node:process'
 import { defaultBusDir } from '../../core/bus-path.js'
-import { CARD_ADMITTED, PR_CLOSED, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED } from '../../core/events.js'
+import { CARD_ADMITTED, REDUCED } from '../../core/events.js'
 import { namesCard } from '../../policy/decisions/decisions.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
@@ -79,8 +79,6 @@ export async function planLeaseOnStdin(planner: () => ReviewPlanner, argv: reado
     return PLANNER_REFUSED
   return planInThisProcess(planner(), await stdinText(), text => process.stdout.write(text))
 }
-
-export const REVIEW_ON = [REDUCED, PR_OBSERVED, PR_CLOSED, PR_OPENED, REVIEW_RECORDED, CARD_ADMITTED, TASK_ENQUEUED, TASK_REQUEUED, TASK_SUPERSEDED, TASK_COMPLETED, TASK_FAILED, TASK_RELEASED, TASK_EXPIRED] as const
 
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED])
 const SCOPED_BY_CARD_ON: ReadonlySet<string> = new Set([CARD_ADMITTED])

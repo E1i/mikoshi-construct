@@ -1,4 +1,4 @@
-import type { NodeDeclaration, Scope } from '../../supervisor/composition.js'
+import type { Scope } from '../../supervisor/composition.js'
 import type { Lease, QueuedUpdate } from './update-candidates.js'
 import type { UpdateNodeParts, UpdateRun, UpdateStep } from './update-worker.js'
 import { randomUUID } from 'node:crypto'
@@ -15,13 +15,14 @@ import { mainMergeInCardTree } from '../../ports/main-merge.js'
 import { gitIn } from '../../ports/worktree.js'
 import { derivedHolds, nodeLiveness, nodeSupply, ratchetThresholdSets, UPDATE_BUS, updateParts } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
+import { UPDATE_NODE } from '../node-rows.js'
 import { updateCandidates } from './update-candidates.js'
 import { UpdateExecutor } from './update-executor.js'
-import { blockFor, inUpdateScope, SETTLE_MS, UPDATE_ON, updateScopeOf, updateStepLine } from './update-worker.js'
+import { blockFor, inUpdateScope, SETTLE_MS, updateScopeOf, updateStepLine } from './update-worker.js'
 
 const { Node, runNode, cardTree, defaultBusPath } = UPDATE_BUS
 
-export const UPDATE_NODE: NodeDeclaration = { kind: 'update', on: UPDATE_ON, understands: UPDATE_BUS.understands }
+export { UPDATE_NODE }
 
 export class UpdateNode extends Node<UpdateStep> {
   private readonly executor: UpdateExecutor

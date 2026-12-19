@@ -413,6 +413,7 @@
     "scripts/cli/decisions-root.ts",
     "scripts/core/card-decisions.ts",
     "scripts/core/inbox.ts",
+    "scripts/owner/answer-process.ts",
     "scripts/owner/answer.ts",
     "scripts/owner/channel.ts",
     "scripts/owner/inbox-root.ts",
@@ -460,7 +461,8 @@
   "events": [
     "scripts/core/entry-line.ts",
     "scripts/core/events.ts",
-    "scripts/core/stored-event.ts"
+    "scripts/core/stored-event.ts",
+    "scripts/nodes/node-rows.ts"
   ],
   "factory-tests": [
     "scripts/tests/attach/earlier-carriers.test.ts",
@@ -973,6 +975,7 @@
     "scripts/tests/contract/bus-edges/fake-queue-lease.test.ts",
     "scripts/tests/contract/bus-edges/fake-small-capabilities.test.ts",
     "scripts/tests/contract/bus-edges/ladder-off-db.test.ts",
+    "scripts/tests/contract/bus-edges/node-rows-tree-pr-answer-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/nodes-close-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/nodes-workers-off-roots.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-answer.test.ts",
@@ -2125,7 +2128,8 @@
     "scripts/nodes/launch/session-journal.ts",
     "scripts/nodes/launch/shared-files.ts",
     "scripts/nodes/launch/start-pick.ts",
-    "scripts/nodes/launch/tree-pr-cli.ts"
+    "scripts/nodes/launch/tree-pr-cli.ts",
+    "scripts/nodes/launch/tree-pr-process.ts"
   ],
   "node-merge": [
     "scripts/nodes/merge/merge-candidates.ts",

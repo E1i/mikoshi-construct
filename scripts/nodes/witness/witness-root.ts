@@ -1,4 +1,4 @@
-import type { NodeDeclaration, Scope } from '../../supervisor/composition.js'
+import type { Scope } from '../../supervisor/composition.js'
 import type { QueuedWitness } from './witness-candidates.js'
 import type { Lease, WitnessOutcome } from './witness-executor.js'
 import type { WitnessNodeParts, WitnessRun } from './witness-worker.js'
@@ -10,13 +10,14 @@ import { fileURLToPath } from 'node:url'
 import { loadedCodeSha } from '../../ports/git.js'
 import { nodeLiveness, nodeSupply, WITNESS_BUS, witnessChildIdentity, witnessParts } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
+import { WITNESS_NODE } from '../node-rows.js'
 import { witnessCandidates } from './witness-candidates.js'
 import { gitWitnessTrees, realTimedShell, WitnessExecutor } from './witness-executor.js'
-import { inCiEnvironment, inWitnessScope, WITNESS_ON, witnessScopeOf } from './witness-worker.js'
+import { inCiEnvironment, inWitnessScope, witnessScopeOf } from './witness-worker.js'
 
 const { Node, runNode, defaultPath: defaultBusPath } = WITNESS_BUS
 
-export const WITNESS_NODE: NodeDeclaration = { kind: 'witness', on: WITNESS_ON, understands: WITNESS_BUS.understands }
+export { WITNESS_NODE }
 
 export class WitnessNode extends Node<WitnessOutcome> {
   private readonly executor: WitnessExecutor

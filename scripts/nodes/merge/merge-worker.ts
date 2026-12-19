@@ -7,10 +7,9 @@ import type { GitHub, GitHubPut } from '../../ports/github.js'
 import type { MainOverlap, MergeOutcome } from './merge-executor.js'
 import type { VersionSmoke } from './version-smoke.js'
 import type { DriftWatch } from './weights-drift.js'
-import { CARD_ADMITTED, DECISION_RECORDED, MERGE_DONE, PR_CLOSED, PR_GROUPS, PR_OBSERVED, PR_OPENED, REDUCED, REVIEW_RECORDED } from '../../core/events.js'
+import { DECISION_RECORDED, MERGE_DONE, PR_GROUPS, REDUCED } from '../../core/events.js'
 
 export const CATALOG_REBUILD_FAILED = 'catalog_rebuild_failed'
-export const MERGE_ON = [REDUCED, PR_OBSERVED, PR_CLOSED, PR_OPENED, PR_GROUPS, CARD_ADMITTED, MERGE_DONE, REVIEW_RECORDED, DECISION_RECORDED] as const
 
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED, PR_GROUPS, MERGE_DONE, DECISION_RECORDED])
 

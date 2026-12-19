@@ -17,12 +17,12 @@ import { Rejection } from '../../core/stored-event.js'
 import { LaunchNode, reportCollector, reportSince } from '../../nodes/launch/launch-root.js'
 import { launchArgv } from '../../nodes/launch/launch-starter.js'
 import { collectReport, REPORT_MISSING } from '../../nodes/launch/report-collect.js'
-import { busCardReturned, busCardStopped, busCardWaited, busLastRefusal, busPrOpened, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
+import { busCardReturned, busCardStopped, busCardWaited, busLastRefusal, busPrOpened, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { restoreReport } from '../../ports/tree-publish.js'
 import { LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
@@ -101,14 +101,14 @@ function treePrIn(tree: CardTree): { code: number, stops: { code?: string, detai
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-10-22T04:00:00.000Z', type: CARD_STARTED, actor: 'worker:launch:1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:launch:${CARD}:1`, payload: {}, legacy: false })
   db.close()
-  const bus = { busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: () => {} }
+  const bus = { bus: treePrBusOnFakeStore(DatabaseSync, Rejection), busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: () => {} }
   const card = parkingFileText({ card: `#${CARD} x [implement/netwatch/S/cheap/auto] · depends — · blocks —`, branch: 'feat/x', touches: ['docs/x.md'], continue: 'stop', who: 'shift', body: 'Do x.' })
   const code = runTreePr([String(CARD), tree.worktree, reportPath(tree.launchDir, String(CARD))], {
     card: cardId => cardId === CARD ? card : null,
     opened: busPrOpened(bus),
     stopped: busCardStopped(bus),
     waited: busCardWaited(bus),
-    lastRefusal: busLastRefusal(busPath),
+    lastRefusal: busLastRefusal(bus.bus, busPath),
     returned: busCardReturned(bus),
     git,
     gh: openingGh(),

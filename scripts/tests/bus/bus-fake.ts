@@ -1,14 +1,16 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusAfterFailure, BusBoundDecision, BusCandidate, BusCandidateRules, BusCardTransitions, BusCarriedTree, BusContract, BusDerived, BusEventDraft, BusFailure, BusLease, BusMayRequeue, BusOwnerAsk, BusProjection, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusRequeueRow, BusReviewInput, BusReviewTaskRow, BusTaskContract, BusWait, BusWaitAsk } from '../../core/bus-contract.js'
 import type { ContinuationReads } from '../../core/card-decisions.js'
-import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTask, CardBusTaskFilter, CardEventReads } from '../../core/card-reads.js'
+import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTask, CardBusTaskFilter, CardEventReads, OwnerWaitRow } from '../../core/card-reads.js'
 import type { EventType } from '../../core/events.js'
 import type { Fold, StoredEvent, WaitLift, WaitLiftKind } from '../../core/stored-event.js'
 import type { AnswerCandidateBus } from '../../nodes/answer/answer-candidates.js'
 import type { LaunchReads } from '../../nodes/launch/launch-executor.js'
+import type { TreePrBus } from '../../nodes/launch/tree-pr-process.js'
 import type { MergeBusReads, MergeOrder, MergePr, MergeRow, MergeRules } from '../../nodes/merge/merge-candidates.js'
 import type { UpdateBusReads } from '../../nodes/update/update-candidates.js'
 import type { WitnessReads } from '../../nodes/witness/witness-candidates.js'
+import type { AnswerReadsOf } from '../../owner/answer-process.js'
 import type { RoundReads } from '../../policy/round-limit-decision.js'
 import type { ShardReads } from '../../policy/shards.js'
 import type { BACKFILL_SOURCE } from '../../ports/identifier-shapes.js'
@@ -1926,6 +1928,25 @@ export function contractOnFakeStore(rejection: RejectionClass, product: Pick<Bus
     markReduced: (db, table, through) => storeOf(db).mark([table], through),
     reduceProjection: (db, projection) => storeOf(db).reduceProjection(projection),
     openWait: OPEN_OWNER_WAIT,
+  }
+}
+
+const FAKE_WAIT_ROW = `SELECT id, state, need, card_id, pr FROM ${OWNER_WAITS_TABLE}`
+
+export function answerReadsOnFakeStore(rejection: RejectionClass): AnswerReadsOf {
+  return db => ({
+    ownerWaitOf: id => (db.prepare(`${FAKE_WAIT_ROW} WHERE id = ?`).get(id) ?? null) as OwnerWaitRow | null,
+    openWaitsOfCard: cardId => db.prepare(`${FAKE_WAIT_ROW} WHERE card_id = ? AND state = '${OPEN_OWNER_WAIT}' ORDER BY event_id`).all(cardId) as unknown as OwnerWaitRow[],
+    events: query => new BusFakeStore(db, rejection).events(query) as CardBusEvent[],
+  })
+}
+
+export function treePrBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): TreePrBus {
+  const { openBus } = busOnFakeStore(Database, rejection)
+  return {
+    ...contractOnFakeStore(rejection, { openReadOnly: openBus, cardVersion: { current: UNRECORDED_VERSION, of: () => UNRECORDED_VERSION } }),
+    open: openBus,
+    cardReads: cardJournalOnFakeStore(rejection),
   }
 }
 

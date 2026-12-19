@@ -16,13 +16,13 @@ import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busClosedWaitTexts } from '../../nodes/launch/tree-pr-cli.js'
+import { busClosedWaitTexts } from '../../nodes/launch/tree-pr-process.js'
 import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/launch/tree-pr.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { derivedGrowthLine, growthAskedBefore, growthToAsk } from '../../policy/derived-files.js'
 import { cardAllowances, cardReadsOfTheBus, cardTransitions, derivedHolds, LAUNCH_BUS, recordDecision, updateParts, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
 import { detectUpdate } from './update-detection.js'
@@ -45,7 +45,7 @@ const NODES_THAT_ASK_ABOUT_GROWTH: Record<string, { files: readonly string[], re
   update: { files: ['scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-root.ts', 'scripts/supervisor/composition.ts'], readsTheCard: /allowances\(cardId\)/ },
   answer: { files: ['scripts/nodes/answer/answerer.ts'], readsTheCard: /request\.allowances/ },
 }
-const LAUNCH_PORTS = { file: 'scripts/nodes/launch/tree-pr-cli.ts', readsTheBus: /allowances: busAllowances\(REAL_BUS\.busPath\),\s+closedWaitTexts: busClosedWaitTexts\(REAL_BUS\.busPath\)/ }
+const LAUNCH_PORTS = { file: 'scripts/nodes/launch/tree-pr-cli.ts', readsTheBus: /allowances: busAllowances\(LAUNCH_BUS, REAL_BUS\.busPath, cardAllowances\),\s+closedWaitTexts: busClosedWaitTexts\(LAUNCH_BUS, REAL_BUS\.busPath\)/ }
 const JUDGES = ['scripts/policy/derived-files.ts', 'scripts/policy/touch-scope.ts']
 
 function json(value: unknown): string {
@@ -185,7 +185,7 @@ function launchedWaits(from: number, to: number, decide: (made: MergeBench) => v
   const tree = launchedTree(from, to)
   const card: TreeCard = { branch: `feat/card-${CARD}`, title: `growth-asked-once (#${CARD})`, commitMessage: `growth-asked-once (#${CARD})`, cardLine: cardText(CARD).split('\n')[0]!, contour: 'cheap', touches: [TOUCHED], runs: [], namedPathReason: null, cardId: CARD }
   const opened: string[] = []
-  const launched = treePr({ git: gitIn, rebuild: reproduces, gh: args => args[1] === 'list' ? '[]' : `https://github.com/o/r/pull/${PR}\n`, ownerWait: (_card, text) => String(opened.push(text)), allowances: () => [], closedWaitTexts: busClosedWaitTexts(made.busPath) }, card, tree, null)
+  const launched = treePr({ git: gitIn, rebuild: reproduces, gh: args => args[1] === 'list' ? '[]' : `https://github.com/o/r/pull/${PR}\n`, ownerWait: (_card, text) => String(opened.push(text)), allowances: () => [], closedWaitTexts: busClosedWaitTexts(treePrBusOnFakeStore(DatabaseSync, Rejection), made.busPath) }, card, tree, null)
   expect(launched).toMatchObject({ kind: 'pr', number: String(PR) })
   return opened
 }
