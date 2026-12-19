@@ -1,4 +1,3 @@
-import type { NetWatch } from '../../ports/netwatch.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -8,10 +7,11 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { NetWatch } from '../../ports/netwatch.js'
+import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { busProjections, NETWATCH_BUS, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
-import { benchNetWatch } from './net-watch-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -31,7 +31,7 @@ function bench(): { db: Bus, gitHub: FakeGitHub, netWatch: NetWatch, clock: Cloc
   const db = openBus(path.join(root, 'bus.db'))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
-  return { db, gitHub, netWatch: benchNetWatch(db, gitHub.client, clock.now), clock }
+  return { db, gitHub, netWatch: new NetWatch(NETWATCH_BUS, db, gitHub.client, clock.now, RUN_SCRIPT, () => requiredCheckAt(), PR_HISTORY), clock }
 }
 
 function admitBody(db: Bus, cardId: number, branch: string): void {

@@ -23,14 +23,15 @@ import { ABANDONED_READ_AS_RERUN, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_R
 import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
+import { NetWatch } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { busProjections, cardTransitions, updateParts } from '../../supervisor/composition.js'
+import { RUN_SCRIPT } from '../../supervisor/bg.js'
+import { busProjections, cardTransitions, NETWATCH_BUS, PR_HISTORY, requiredCheckAt, updateParts } from '../../supervisor/composition.js'
 import { BusTick } from '../../supervisor/run.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { BUS_ALIVE_MS, STALL_MS, stalledOf } from '../../window/watch.js'
 import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
-import { benchNetWatch } from '../bus/net-watch-bench.js'
 import { reachesSite } from './law-reach.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
@@ -130,7 +131,7 @@ function abandonedReadAsRerun(): void {
       const body = response.body as { check_runs: { name: string, conclusion: string | null }[] }
       return { ...response, body: { check_runs: body.check_runs.map(check => check.name === 'required' && check.conclusion === 'failure' ? { ...check, id, output: { annotations_count: 1, annotations_url: `https://api.github.com/repos/{owner}/{repo}/check-runs/${id}/annotations` } } : check) } }
     }
-    const tick = new BusTick(db, busProjections(), benchNetWatch(db, client, clock.now), clock.now)
+    const tick = new BusTick(db, busProjections(), new NetWatch(NETWATCH_BUS, db, client, clock.now, RUN_SCRIPT, () => requiredCheckAt(), PR_HISTORY), clock.now)
     tick.run()
     clock.advance(TICK_MS)
     gitHub.open({ number: 1493, head: abandonedHead, required: 'failure', failed: [] })

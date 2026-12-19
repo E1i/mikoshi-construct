@@ -993,6 +993,7 @@
     "scripts/tests/contract/bus-edges/supervisor-off-roots.test.ts",
     "scripts/tests/contract/bus-edges/supervisor-queue-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/supervisor-roots-off-db.test.ts",
+    "scripts/tests/contract/bus-edges/test-benches-off-roots.test.ts",
     "scripts/tests/contract/bus-edges/test-helper-homes.test.ts",
     "scripts/tests/contract/bus-edges/tests-onto-fake.test.ts",
     "scripts/tests/contract/bus-edges/version-smoke-on-fake.test.ts",
