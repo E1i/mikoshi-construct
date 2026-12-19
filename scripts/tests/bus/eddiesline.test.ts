@@ -1,6 +1,6 @@
 import type { CardStart, QueuedCard, StartedCard } from '../../nodes/launch/launch-executor.js'
 import type { SessionContinuer } from '../../nodes/launch/launch-starter.js'
-import type { TreePrCliPorts } from '../../nodes/launch/tree-pr-cli.js'
+import type { TreePrCliPorts } from '../../nodes/launch/tree-pr-process.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import type { CardTreeTools } from '../../ports/card-tree.js'
 import type { Lease } from './bus-fake.js'
@@ -18,16 +18,17 @@ import { ANSWER_RESTARTS, AnswerExecutor } from '../../nodes/answer/answer-execu
 import { answerHandoffPath, claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { MAX_RESTARTS, reachedContextLine } from '../../nodes/launch/continuation.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
-import { busAtContextLine, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
+import { busAtContextLine, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 import { eventsOf, mergeBench } from './merge-bench.js'
 
 const { appendEvent, leaseNext, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
 const roots: string[] = []
@@ -169,14 +170,14 @@ describe('the launch session at the context warn', () => {
     const untouchable = (): never => {
       throw new Error('tree-pr went past the guard')
     }
-    const ports = { card: untouchable, atContextLine: busAtContextLine(busPath) } as unknown as TreePrCliPorts
+    const ports = { card: untouchable, atContextLine: busAtContextLine(TREE_PR_BUS, busPath) } as unknown as TreePrCliPorts
     const lines: string[] = []
 
     journalIn(root, [{ event: 'budget-warn', level: 'session-context', session_id: 'first' }])
-    expect(busAtContextLine(busPath)(1704, root)).toBe(false)
+    expect(busAtContextLine(TREE_PR_BUS, busPath)(1704, root)).toBe(false)
 
     journalIn(root, [{ event: 'budget-warn', level: 'session-spend', session_id: 'second' }])
-    expect(busAtContextLine(busPath)(1704, root)).toBe(false)
+    expect(busAtContextLine(TREE_PR_BUS, busPath)(1704, root)).toBe(false)
 
     journalIn(root, [{ event: 'budget-warn', level: 'session-context', session_id: 'second' }])
     expect(runTreePr(['1704', root], ports, line => lines.push(line))).toBe(0)
@@ -184,7 +185,7 @@ describe('the launch session at the context warn', () => {
 
     turn(CARD_STOPPED, { reason: 'fault' })
     db.close()
-    expect(busAtContextLine(busPath)(1704, root)).toBe(false)
+    expect(busAtContextLine(TREE_PR_BUS, busPath)(1704, root)).toBe(false)
   })
 
   it('the context line is a budget-warn of this session at the context level, and a spend warn is not', () => {

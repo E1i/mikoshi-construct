@@ -10,8 +10,8 @@ import { Rejection } from '../../core/stored-event.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
-import { claudeResume } from '../../nodes/launch/tree-pr-cli.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { claudeResume } from '../../nodes/launch/tree-pr-process.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
@@ -79,7 +79,7 @@ function resumeArgv(): string[] {
   const seen = path.join(root, 'seen.txt')
   writeFileSync(claude, `#!/bin/sh\nprintf '%s\\n' "$@" > ${seen}\n`)
   chmodSync(claude, 0o755)
-  claudeResume(claudeClient, busPath, claude, 10_000)(CARD, tree, 'merge a fresh origin/main')
+  claudeResume(treePrBusOnFakeStore(DatabaseSync, Rejection), claudeClient, busPath, claude, 10_000)(CARD, tree, 'merge a fresh origin/main')
   return readFileSync(seen, 'utf8').trim().split('\n')
 }
 

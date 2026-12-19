@@ -1,4 +1,4 @@
-import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-cli.js'
+import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-process.js'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_STARTED, PR_OPENED } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-process.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -51,7 +51,7 @@ function startedBus(dir: string): PrOpenedBus {
   const db = openBus(busPath)
   appendEvent(db, { ts: '2026-11-19T04:00:00.000Z', type: CARD_STARTED, actor: 'worker:launch:1', cardId: 951, pr: null, head: null, dedupeKey: `${CARD_STARTED}:launch:951:1`, payload: {}, legacy: false })
   db.close()
-  return { busPath, pid: 4242, now: () => new Date('2026-11-19T05:00:00.000Z'), err: () => {} }
+  return { bus: treePrBusOnFakeStore(DatabaseSync, Rejection), busPath, pid: 4242, now: () => new Date('2026-11-19T05:00:00.000Z'), err: () => {} }
 }
 
 function prOpenedOn(busPath: string): unknown[] {

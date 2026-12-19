@@ -19,15 +19,16 @@ import { ghApi, ghApiPut } from '../../ports/github.js'
 import { Meter } from '../../ports/meter.js'
 import { busContract, candidateRules, cardBusOfTheBus, mainOverlapAt, MERGE_BUS, nodeLiveness, nodeSupply, requiredCheckAt, weightsDriftWatch, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
+import { MERGE_NODE } from '../node-rows.js'
 import { mergeCandidates } from './merge-candidates.js'
 import { MergeExecutor } from './merge-executor.js'
-import { CATALOG_REBUILD_FAILED, inMergeScope, MERGE_ON, mergeScopeOf } from './merge-worker.js'
+import { CATALOG_REBUILD_FAILED, inMergeScope, mergeScopeOf } from './merge-worker.js'
 import { VERSION_SMOKE_DUTY, VersionHeadWatch, versionSmokeOnTheMachine } from './version-smoke.js'
 import { driftLine } from './weights-drift.js'
 
 const { Node, runNode, appendEvent, defaultBusPath } = MERGE_BUS
 
-export const MERGE_NODE = { kind: 'merge', on: MERGE_ON, understands: MERGE_BUS.understands } as const
+export { MERGE_NODE }
 
 export class MergeNode extends Node<MergeStep> {
   private readonly executor: MergeExecutor

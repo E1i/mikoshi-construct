@@ -359,7 +359,7 @@ const LAUNCH_ROOT = within(LAUNCH_FOLDER, 'launch-root.ts', 'tree-pr-cli.ts')
 const LADDER_STARTER = factory('ladder/ladder-starter.ts')
 
 const NODE_LAUNCH_PARTS: readonly DrawnPart[] = [
-  { id: 'node', owns: [tree('nodes/launch'), ...carving(...LAUNCH_ROOT)], contract: within(LAUNCH_FOLDER, 'launch-executor.ts', 'launch-starter.ts', 'launch-withdraw.ts', 'launch-worker.ts', 'prompt.ts', 'report-collect.ts', 'session-journal.ts') },
+  { id: 'node', owns: [tree('nodes/launch'), ...carving(...LAUNCH_ROOT)], contract: within(LAUNCH_FOLDER, 'launch-executor.ts', 'launch-starter.ts', 'launch-withdraw.ts', 'launch-worker.ts', 'prompt.ts', 'report-collect.ts', 'session-journal.ts', 'tree-pr-process.ts') },
   { id: 'ladder-starter', owns: [LADDER_STARTER], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'root', owns: LAUNCH_ROOT, contract: OWNS_ARE_THE_CONTRACT },
 ]
@@ -416,6 +416,7 @@ const EVENTS_PARTS: readonly DrawnPart[] = [
   { id: 'stored-event', owns: core('stored-event.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'catalog', owns: core('events.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'entry-line', owns: core('entry-line.ts'), contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'node-rows', owns: [factory('nodes/node-rows.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const COMMAND_REGISTRY_PARTS: readonly DrawnPart[] = [
@@ -434,6 +435,7 @@ const DECISIONS_PARTS: readonly DrawnPart[] = [
   { id: 'channel', owns: within(factory('owner'), 'channel.ts', 'say.ts', 'shell-bus.ts'), contract: OWNS_ARE_THE_CONTRACT },
   { id: 'inbox', owns: [...core('inbox.ts'), ...within(factory('owner'), 'inbox.ts', 'inbox-root.ts')], contract: OWNS_ARE_THE_CONTRACT },
   { id: 'decisions', owns: [tree('policy/decisions'), factory('policy/live-decision.ts'), factory('cli/decisions-root.ts'), ...core('card-decisions.ts')], contract: OWNS_ARE_THE_CONTRACT },
+  { id: 'answer', owns: [factory('owner/answer-process.ts')], contract: OWNS_ARE_THE_CONTRACT },
 ]
 
 const RELEASE_PARTS: readonly DrawnPart[] = [

@@ -139,6 +139,7 @@ describe('the node versions', () => {
       expect(declaration!.on.length, file).toBeGreaterThan(0)
       expect(declaration!.understands.bus, file).toEqual(expect.arrayContaining([UNRECORDED_VERSION, BUS_VERSION]))
       expect(declaration!.understands.card, file).toContain(CARD_VERSION)
+      expect(declaration!.understands, file).toEqual(UNDERSTOOD_NOW)
       expect(recorded.declared[declaration!.kind], file).toEqual(nodesSection([declaration!]).declared[declaration!.kind])
     }
     expect(recorded).toEqual(JSON.parse(JSON.stringify(nodesSection())))

@@ -73,11 +73,12 @@ describe('the node workers take the bus from a root that nothing imports', () =>
     expect(entries.filter(entry => !COMPOSITION_IMPORTS[COMPOSITION_MODULE]!.includes(entry))).toEqual([])
   })
 
-  it('only the contract generator imports a node root, for the declaration it records, and every root takes the bus from the composition module', () => {
+  it('nothing imports a node root, the contract generator included, and every root takes the bus from the composition module', () => {
     const roots = [...CREATED_ROOTS, LAUNCH_ROOT]
     const all = sourceFiles(ROOT, SOURCE_TREES)
     const importers = new Set(buildImportGraph(ROOT, all, all).filter(({ from, to }) => roots.includes(to) && !from.startsWith(TESTS)).map(({ from }) => from))
-    expect([...importers]).toEqual([NODE_DECLARATIONS])
+    expect(all).toContain(NODE_DECLARATIONS)
+    expect([...importers]).toEqual([])
     expect(edgesOf(ROOT, SOURCE_TREES, roots).filter(({ to }) => to === COMPOSITION_MODULE).map(({ from }) => from).sort()).toEqual([...roots].sort())
   }, MEASURE_TIMEOUT)
 

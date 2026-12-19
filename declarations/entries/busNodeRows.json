@@ -1,0 +1,9 @@
+{
+  "entry": "busNodeRows",
+  "group": null,
+  "path": "scripts/nodes/node-rows.ts",
+  "layer": null,
+  "lists": [
+    "busShared"
+  ]
+}

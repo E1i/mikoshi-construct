@@ -17,7 +17,7 @@ import { DIRTY_ROWS, projectionDump, reduce, REDUCE_BATCH, reducedThrough, SNAPS
 import { WATERMARKS } from '../../core/watermark.js'
 import { fallRecorder } from '../../ladder/supervise.js'
 import { waitOnDroppedDependencies } from '../../nodes/launch/launch-candidates.js'
-import { shiftWaitAsk } from '../../nodes/launch/tree-pr-cli.js'
+import { shiftWaitAsk } from '../../nodes/launch/tree-pr-process.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { allowLiveCommand } from '../../policy/live-decision.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'

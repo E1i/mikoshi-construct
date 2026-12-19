@@ -1,5 +1,5 @@
 import type { CardStarter } from '../../nodes/launch/launch-executor.js'
-import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-cli.js'
+import type { PrOpenedBus, TreePrCliPorts } from '../../nodes/launch/tree-pr-process.js'
 import type { TreeCard, TreePrPorts } from '../../nodes/launch/tree-pr.js'
 import type { ProcessTable } from '../../nodes/restart/chain-process.js'
 import { execFileSync } from 'node:child_process'
@@ -16,15 +16,16 @@ import { Rejection } from '../../core/stored-event.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
 import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { collectReport } from '../../nodes/launch/report-collect.js'
-import { busCardReturned, busCardStopped, busCardText, busCardWaited, busLastRefusal, busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-cli.js'
+import { busCardReturned, busCardStopped, busCardText, busCardWaited, busLastRefusal, busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { reportClosingOf, treePr } from '../../nodes/launch/tree-pr.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { busProjections, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
 import { eventsOf, mergeBench } from '../bus/merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
 
@@ -129,7 +130,7 @@ describe('tree-pr reads its card from the bus', () => {
     const opened: [number, number][] = []
     const lines: string[] = []
 
-    const code = runTreePr(['951', root], { ...docsOnlyPorts(bodies), card: busCardText(busPath), opened: (cardId, pr) => opened.push([cardId, pr]), ...UNREFUSED }, line => lines.push(line))
+    const code = runTreePr(['951', root], { ...docsOnlyPorts(bodies), card: busCardText(TREE_PR_BUS, busPath), opened: (cardId, pr) => opened.push([cardId, pr]), ...UNREFUSED }, line => lines.push(line))
 
     expect({ code, lines, opened, cardLine: bodies.map(body => body.split('\n')[0]) }).toEqual({ code: 0, lines: [`${PREFIX}card #951: PR #901`], opened: [[951, 901]], cardLine: ['#951 x [implement/netwatch/S/cheap/auto] · depends — · blocks —'] })
   })
@@ -140,7 +141,7 @@ describe('tree-pr reads its card from the bus', () => {
     const busPath = busWithCard(root)
     const absent = path.join(root, 'no-bus.db')
 
-    expect({ admitted: busCardText(busPath)(951), other: busCardText(busPath)(952), absent: busCardText(absent)(951), created: existsSync(absent) }).toEqual({ admitted: CARD_TEXT, other: null, absent: null, created: false })
+    expect({ admitted: busCardText(TREE_PR_BUS, busPath)(951), other: busCardText(TREE_PR_BUS, busPath)(952), absent: busCardText(TREE_PR_BUS, absent)(951), created: existsSync(absent) }).toEqual({ admitted: CARD_TEXT, other: null, absent: null, created: false })
   })
 })
 
@@ -266,7 +267,7 @@ function launchedBus(root: string, cardIds: number[]): PrOpenedBus {
   for (const cardId of cardIds)
     appendEvent(db, { ts: '2026-10-22T04:00:00.000Z', type: CARD_STARTED, actor: 'worker:launch:1', cardId, pr: null, head: null, dedupeKey: `${CARD_STARTED}:launch:${cardId}:1`, payload: {}, legacy: false })
   db.close()
-  return { busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: untouchable }
+  return { bus: TREE_PR_BUS, busPath, pid: 4242, now: () => new Date('2026-10-22T05:00:00.000Z'), err: untouchable }
 }
 
 type BusPorts = Omit<TreePrCliPorts, 'git' | 'gh' | 'resume'>
@@ -277,7 +278,7 @@ function busPorts(bus: PrOpenedBus, text: string): BusPorts {
     opened: busPrOpened(bus),
     stopped: busCardStopped(bus),
     waited: busCardWaited(bus),
-    lastRefusal: busLastRefusal(bus.busPath),
+    lastRefusal: busLastRefusal(TREE_PR_BUS, bus.busPath),
     returned: busCardReturned(bus),
   }
 }

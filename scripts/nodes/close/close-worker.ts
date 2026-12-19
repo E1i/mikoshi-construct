@@ -5,10 +5,8 @@ import type { FreedArtifact, RootSize } from './artifact-lifetimes.js'
 import type { CardTreeRemover, CloseOutcome, ReportedVerification } from './close-executor.js'
 import type { EndedTree } from './ended-card-trees.js'
 import type { TaskCloseBus } from './task-close.js'
-import { CARD_VERIFIED, PR_CLOSED, PR_OPENED, REDUCED, WITNESS_RECORDED } from '../../core/events.js'
+import { PR_CLOSED, REDUCED } from '../../core/events.js'
 import { cardVerifiedClosings, closingVerificationOf, legacyLines } from './task-close.js'
-
-export const CLOSE_ON = [REDUCED, PR_CLOSED, PR_OPENED, CARD_VERIFIED, WITNESS_RECORDED] as const
 
 const WHOLE_QUEUE_ON: ReadonlySet<string> = new Set([REDUCED])
 const SCOPED_BY_PR_ON: ReadonlySet<string> = new Set([PR_CLOSED])

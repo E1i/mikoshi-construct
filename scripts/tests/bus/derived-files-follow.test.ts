@@ -19,7 +19,7 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
-import { busAllowances } from '../../nodes/launch/tree-pr-cli.js'
+import { busAllowances } from '../../nodes/launch/tree-pr-process.js'
 import { treePr } from '../../nodes/launch/tree-pr.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { allowancesOf, grownEntries, judgeDerived, removesEntriesOnly, unallowedGrowth } from '../../policy/derived-files.js'
@@ -28,7 +28,7 @@ import { treeReading } from '../../ports/git.js'
 import { cardAllowances, cardTransitions, derivedHolds, LAUNCH_BUS, recordDecision, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
 import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
@@ -234,7 +234,7 @@ function launch(name: ScenarioName, waits = true, decide: (made: MergeBench) => 
       bodies.push(args[args.indexOf('--body') + 1]!)
       return 'https://github.com/o/r/pull/1588\n'
     },
-    allowances: busAllowances(made.busPath),
+    allowances: busAllowances(treePrBusOnFakeStore(DatabaseSync, Rejection), made.busPath, cardAllowances),
     ...(waits ? { ownerWait: (waiting: number | null, text: string) => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', text, ...(waiting === null ? {} : { card: waiting }) }) } : {}),
   }
   return { made, opened: treePr(ports, card, worktree, null), bodies }

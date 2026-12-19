@@ -12,14 +12,14 @@ import { ownerAnsweredTheDowngrade } from '../../../src/commands/intake/downgrad
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, QUESTION_AGENT, WITNESS_DOWNGRADE } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { runOwnerAnswer } from '../../owner/answer.js'
+import { runOwnerAnswer } from '../../owner/answer-process.js'
 import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { BusDecisions } from '../../policy/decisions/index.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { downgradeWaitId } from '../../supervisor/card-waits.js'
 import { busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
-import { requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
+import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { liveBench } from '../bus/merge-bench.js'
 
@@ -85,7 +85,7 @@ function tools(at: Room): RequestTools {
 }
 
 function answer(at: Room, words: string): RequestOutcome {
-  expect(runOwnerAnswer([`#${CARD}`, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, windowRequestBus()))).toBe(0)
+  expect(runOwnerAnswer([`#${CARD}`, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, windowRequestBus()), ownerAnswerReads.bind(null, windowRequestBus()))).toBe(0)
   reduce(at.bench.db, 'pending', busProjections())
   const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), windowRequestBus(), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', busProjections())

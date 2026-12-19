@@ -29,10 +29,11 @@ import { CARD_SESSION_SANDBOX } from '../../ports/shift-settings.js'
 import { launchDirOf, treePrOfThisBuild } from '../../ports/tree-publish.js'
 import { ANSWER_BUS, answerParts, cardAllowances, cardBodiesAt, cardBusOfTheBus, clientAdapterOfTheBus, composeBus, nodeLiveness, nodeSupply, windowDecisionOfTheBus } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
+import { ANSWER_NODE } from '../node-rows.js'
 import { answerCandidates } from './answer-candidates.js'
 import { AnswerExecutor } from './answer-executor.js'
 import { answerSourceOf, EITHER_JOURNAL } from './answer-source.js'
-import { AMEND_NOT_FOLDED, ANSWER_ON, answerLeaseOrderAmong, answerScopeOf, answerStepLine, inAnswerScope, STALE_ANSWER_HEAD, treePublishing, VERDICT_NOT_RECORDED } from './answer-worker.js'
+import { AMEND_NOT_FOLDED, answerLeaseOrderAmong, answerScopeOf, answerStepLine, inAnswerScope, STALE_ANSWER_HEAD, treePublishing, VERDICT_NOT_RECORDED } from './answer-worker.js'
 import { claudeAnswerer, PREFIX, realAnswererTools } from './answerer.js'
 
 const ANSWERS_DIR = path.join(defaultBusDir(), 'answers')
@@ -41,7 +42,7 @@ type DetectionMode = ConstructorParameters<typeof ANSWER_BUS.Node>[1]['mode']
 type Lease = Parameters<ReturnType<typeof nodeSupply>['refuses']>[1]
 type QueuedTask = Parameters<typeof ANSWER_BUS.keyOf>[0]
 
-export const ANSWER_NODE = { kind: 'answer', on: ANSWER_ON, understands: ANSWER_BUS.understoodNow } as const
+export { ANSWER_NODE }
 
 export function answerLeaseOrder(db: DatabaseSync, cardText: CardText): AnswerLeaseOrder {
   return answerLeaseOrderAmong(ANSWER_BUS.queuedAnswerCards(db), cardText)

@@ -20,7 +20,7 @@ import { TICK_MS } from '../../core/cadence.js'
 import { CLOSED_CARD, DROPPED_CARD, MERGED_CARD, RUNNING_CARD } from '../../core/card-automaton.js'
 import { admittedBodies, admittedBodyText, bodyNotFoldedYet, pathsOutsideTheBody } from '../../core/card-bodies.js'
 import { cardHoldOn, HOLD_RECHECK_MS, sessionStopOf } from '../../core/card-hold.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, MERGE_DONE, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_CLOSED, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, REDUCED, SESSION_STALLED, TASK_COMPLETED, TASK_ENQUEUED, TASK_EXPIRED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, TASK_REQUEUED, TASK_SUPERSEDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_CONTINUED, CARD_HELD, CARD_PULSE, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING, GHOST_ROW, LADDER_APPROVAL, OPEN_QUESTION, OUTSIDE_TOUCHES, PR_OBSERVED, PR_OPENED, QUESTION_AGENT, SESSION_STALLED, TASK_LEASED, TASK_SUPERSEDED } from '../../core/events.js'
 import { busNameOfDb, MACHINE_POLL_MS, machineProcesses, machineSessions } from '../../core/machine-sessions.js'
 import { ownerMoveCommand } from '../../core/owner-commands.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
@@ -57,7 +57,6 @@ interface Stall { cause: string, since: string, why: string }
 function runsOnUntilTheOwnerStops(cardId: number): string {
   return `the session runs on and is not stopped; only the owner's stop ends it: ${ownerMoveCommand('stop', cardId)}`
 }
-const LEGACY_MERGE = 'merge'
 export type PidAlive = (pid: number) => boolean
 
 function recordedPidLivesIn(pid: number, pidAlive: PidAlive): boolean {
@@ -67,9 +66,6 @@ function recordedPidLivesIn(pid: number, pidAlive: PidAlive): boolean {
 function ownerMovedSince(bus: LaunchBus, db: DatabaseSync, cardId: number, move: 'stop' | 'launch', since?: number): boolean {
   return commandRanSince(bus, db, cardId, ownerMoveCommand(move, cardId), since)
 }
-
-const LEGACY_PATH = 'path'
-export const LAUNCH_ON = [CARD_ADMITTED, CARD_STARTED, CARD_CLOSED, CARD_STOPPED, PR_CLOSED, PR_OBSERVED, PR_OPENED, LEGACY_MERGE, LEGACY_PATH, TASK_ENQUEUED, TASK_REQUEUED, TASK_COMPLETED, TASK_FAILED, TASK_SUPERSEDED, TASK_RELEASED, TASK_EXPIRED, MERGE_DONE, GHOST_ROW, REDUCED] as const
 
 export interface WaitStep {
   kind: 'waiting'

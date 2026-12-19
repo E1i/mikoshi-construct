@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { Lease } from '../../core/lease.js'
-import type { DetectionMode, NodeDeclaration, Scope } from '../../core/node.js'
+import type { DetectionMode, Scope } from '../../core/node.js'
 import type { QueuedTask } from '../../core/queue.js'
 import type { CloseNodeParts, CloseRun, CloseStep } from './close-worker.js'
 import { randomUUID } from 'node:crypto'
@@ -12,21 +12,22 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { busDirOf } from '../../core/bus-path.js'
 import { defaultBusPath } from '../../core/db.js'
-import { Node, prefixOf, runNode, UNDERSTOOD_NOW } from '../../core/node.js'
+import { Node, prefixOf, runNode } from '../../core/node.js'
 import { answerCardBodyOf, cardBodyShaOfCard } from '../../core/queue.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { clientCwdsOf } from '../../ports/process-table.js'
 import { clientAdapterOfTheBus, CLOSE_BUS, closeCandidatesOfTheBus, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
+import { CLOSE_NODE } from '../node-rows.js'
 import { alarmOverBudget, HOME_BUDGET_BYTES, recordFreedArtifacts, sweepArtifacts } from './artifact-lifetimes.js'
 import { cardClosed, CloseExecutor, probeClosingCardIds } from './close-executor.js'
-import { CLOSE_ON, closeScopeOf, closingVerification, HOME_MEASURED_EVERY_MS, inCloseScope } from './close-worker.js'
+import { closeScopeOf, closingVerification, HOME_MEASURED_EVERY_MS, inCloseScope } from './close-worker.js'
 import { cardTreeSweep, gitWorktrees, recordEndedTrees } from './ended-card-trees.js'
 
 export const PREFIX = prefixOf('close')
 
-export const CLOSE_NODE: NodeDeclaration = { kind: 'close', on: CLOSE_ON, understands: UNDERSTOOD_NOW }
+export { CLOSE_NODE }
 
 function probeCandidates(db: DatabaseSync): QueuedTask[] {
   return probeClosingCardIds(CLOSE_BUS, db).map(cardId => reportCloseTask(db, cardId))

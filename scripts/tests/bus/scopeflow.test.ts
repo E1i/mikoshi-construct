@@ -9,8 +9,8 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STOPPED, OWNER_WAIT_OPENED, PR_OPENED, QUESTION_AGENT, QUESTION_OWNER, SHARD_ISSUED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { scopeWideningAsked } from '../../nodes/answer/answer-executor.js'
-import { ANSWER_ON } from '../../nodes/answer/answer-worker.js'
 import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { ANSWER_NODE } from '../../nodes/node-rows.js'
 import { roundsOf } from '../../policy/round-limit-decision.js'
 import { cardDecisionCommand, DECISIONS_SCOPE } from '../../policy/shards.js'
 import { pathsOutside } from '../../policy/touch-scope.js'
@@ -109,7 +109,7 @@ describe('scope questions settle on the bus', () => {
   })
 
   it('an amend wakes the answer worker', () => {
-    expect(ANSWER_ON).toContain(CARD_ADMITTED)
+    expect(ANSWER_NODE.on).toContain(CARD_ADMITTED)
   })
 
   it('a touches amend on an open PR spends no round', () => {
