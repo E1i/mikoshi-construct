@@ -1708,6 +1708,7 @@
     "declarations/entries/busLease.json",
     "declarations/entries/busMergeExecutor.json",
     "declarations/entries/busNode.json",
+    "declarations/entries/busNodeRows.json",
     "declarations/entries/busQueue.json",
     "declarations/entries/busReducer.json",
     "declarations/entries/busRoundLimitDecision.json",
