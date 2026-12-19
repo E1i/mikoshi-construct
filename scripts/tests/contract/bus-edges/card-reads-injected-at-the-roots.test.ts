@@ -49,7 +49,7 @@ describe('the intake readers take their card reads from the roots', () => {
 })
 
 const HELD_CARD_ROOTS = [
-  { file: 'scripts/cli/intake-root.ts', root: 'function heldCardsOf(db: DatabaseSync): CardsOfTheBus {' },
+  { file: 'scripts/intake/intake-ports.ts', root: 'function heldCardsOf(db: DatabaseSync): CardsOfTheBus {' },
   { file: 'scripts/supervisor/composition.ts', root: 'export function cardStatesOfTheBus(db: DatabaseSync): CardsOfTheBus {' },
 ]
 const BINDS_EVERY_EVENT_CARD = 'cardIdsInEvents: () => cardIdsInEvents(db)'

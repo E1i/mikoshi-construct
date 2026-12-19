@@ -19,7 +19,7 @@ import { ShiftCardStarter, staleTreeLine } from '../../nodes/launch/launch-start
 import { GIT_TREE_TOOLS, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { gitCardTrees } from '../../ports/card-tree.js'
 import { cutTree, FREE_TREE_CAPACITY, FREE_TREES, pnpmInstall } from '../../ports/worktree.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, CLOSE_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
@@ -99,8 +99,8 @@ function closedEvent(cardId: number): void {
 }
 
 function sweep(cwds: () => ProcessCwds = NO_SESSION): void {
-  const ended = new EndedCardTrees(bench.db, [home], gitWorktrees(repo), bench.clock.now, [home], cwds).free()
-  recordEndedTrees(bench.db, 'worker:close:pass', bench.clock.now().toISOString(), ended)
+  const ended = new EndedCardTrees(CLOSE_BUS, bench.db, [home], gitWorktrees(repo), bench.clock.now, [home], cwds).free()
+  recordEndedTrees(CLOSE_BUS, bench.db, 'worker:close:pass', bench.clock.now().toISOString(), ended)
 }
 
 beforeEach(() => {
@@ -215,13 +215,13 @@ describe('what never enters the pool', () => {
     const first = cut(FIRST)
     const card = { session: 's', worktree: first.worktree, branch: `feat/card-${FIRST}` }
     started(FIRST, first.worktree)
-    expect(treeMayBeReused(bench.db, FIRST, card, NO_SESSION)).toBe(true)
-    expect(treeMayBeReused(bench.db, FIRST, card, () => ({ kind: 'listed', cwds: [`${first.worktree}/scripts`] }))).toBe(false)
-    expect(treeMayBeReused(bench.db, FIRST, card, () => ({ kind: 'unreadable', why: 'lsof refused' }))).toBe(false)
+    expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, NO_SESSION)).toBe(true)
+    expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, () => ({ kind: 'listed', cwds: [`${first.worktree}/scripts`] }))).toBe(false)
+    expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, () => ({ kind: 'unreadable', why: 'lsof refused' }))).toBe(false)
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: FIRST, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${FIRST}`, payload: { card: `#${FIRST} part [implement/netwatch/S/cheap/auto] · depends — · blocks —`, lane: null, decision: 'auto', contour: 'cheap', depends: [] }, legacy: false })
     reduce(bench.db, 'pending', busProjections())
     bench.db.prepare('UPDATE cards SET state = ? WHERE card_id = ?').run(STOPPED_CARD, FIRST)
-    expect(treeMayBeReused(bench.db, FIRST, card, NO_SESSION)).toBe(false)
+    expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, NO_SESSION)).toBe(false)
   })
 
   it('the sweep parks an ended card\'s clean tree and records where, and removes one with a live session', () => {
@@ -255,7 +255,7 @@ describe('the close that frees and the start that takes are one lifecycle', () =
     bench.tick()
     detectClose(bench.db, bench.clock.now)
     const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'close', 'worker:close:lifecycle')!
-    const executor = new CloseExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: () => 'run', clock: bench.clock.now, parking: path.join(root, 'parking'), trees: gitTreeRemover(repo, FREE_TREE_CAPACITY), cwds: NO_SESSION })
+    const executor = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: () => 'run', clock: bench.clock.now, parking: path.join(root, 'parking'), trees: gitTreeRemover(repo, FREE_TREE_CAPACITY), cwds: NO_SESSION })
 
     expect(executor.close(lease)).toMatchObject({ kind: 'closed' })
 

@@ -17,7 +17,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
 import { busMergeSet, runEvidence } from '../../release/evidence.js'
-import { busContract, NETWATCH_BUS } from '../../supervisor/composition.js'
+import { busContract, CLOSE_BUS, NETWATCH_BUS } from '../../supervisor/composition.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 
@@ -299,7 +299,7 @@ describe('release:evidence prints the execution profile of every merged card in 
       db.close()
       const period = new Set([1, 2, 3, 4].map(commit))
       const fromJournal = journal.filter(line => line.event === 'merge' && period.has(String(line.commit)))
-      const fromBus = busMergeSet({ bus, history: () => busHistory(bus), busMerges: () => busMerges(bus) }, period).map(({ entry }) => entry)
+      const fromBus = busMergeSet({ bus, history: () => busHistory(bus), busMerges: () => busMerges(CLOSE_BUS, bus) }, period).map(({ entry }) => entry)
       const merge = ({ task, pr, by, commit, merged }: Record<string, unknown>): Record<string, unknown> => ({ task, pr, by, commit, merged })
       expect(fromBus.map(merge)).toEqual(fromJournal.map(merge))
       expect(fromBus.map(entry => entry.task)).toEqual(['1', '2', '3', '4'])

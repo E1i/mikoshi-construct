@@ -14,7 +14,7 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { inForceDecisions } from '../../policy/decisions/index.js'
 import { liveDecisionOf } from '../../policy/live-decision.js'
 import { LIVE_FLAG } from '../../ports/bus-process-flags.js'
-import { recordDecision, reviewLaunch } from '../../supervisor/composition.js'
+import { recordDecision, reviewLaunch, windowRequestBus } from '../../supervisor/composition.js'
 import { composeBusTick } from '../../supervisor/run.js'
 import { startingMode, wantedLaunches } from '../../supervisor/workers.js'
 import { requestFromWindow } from '../../window/window-requests.js'
@@ -117,7 +117,7 @@ describe('owner decisions belong to the bus of their repository', () => {
     const { home, clock, machine, repository } = twoBuses()
     const words = 'allow-live launch'
     sayToOwnerChannel(ownerChannelOfBus(home, machine.path), words, clock.now())
-    const request = requestFromWindow(repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
+    const request = requestFromWindow(windowRequestBus(), repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
 
     repository.composed.busTick.run()
 
@@ -125,7 +125,7 @@ describe('owner decisions belong to the bus of their repository', () => {
 
     clock.advance(TICK_MS)
     sayToOwnerChannel(ownerChannelOfBus(home, repository.path), words, clock.now())
-    const own = requestFromWindow(repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
+    const own = requestFromWindow(windowRequestBus(), repository.db, clock.now().toISOString(), 'window-1', { kind: 'decisions:add', from: ANSWER_SOURCE, text: `[owner] ${words}` })
     expect(repository.composed.busTick.run()?.poll.kind).toBe('ticked')
 
     expect(answerOf(repository.db, own).type).toBe(REQUEST_DONE)

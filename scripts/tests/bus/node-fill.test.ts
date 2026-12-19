@@ -136,7 +136,7 @@ describe('a drain before a restart', () => {
 
     expect(leasedEvents(db, key)).toBe(0)
 
-    recordRestarted(db, ts, 'b'.repeat(40))
+    recordRestarted(SUPERVISOR_BUS, db, ts, 'b'.repeat(40))
     await onePass(node)
 
     expect(leasedEvents(db, key)).toBe(1)

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, GATE_RUN } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
 import { OVER_TIME, RoundOverTime } from '../../supervisor/expected-time.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
@@ -64,19 +65,19 @@ describe('a round is over_time only past its expected time plus its own gate sec
     const { bench, round, at } = room()
     const limit = EXPECTED_MINUTES + GATE_MINUTES
 
-    const [under] = new RoundOverTime(bench.db, at(limit - 1), () => ACTION).readings([round])
+    const [under] = new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(limit - 1), () => ACTION).readings([round])
     expect(under?.gate).toEqual({ runs: 2, seconds: 1300, minutes: GATE_MINUTES })
     expect(under?.line).toContain(`has run ${limit - 1} min within its expected ${EXPECTED_MINUTES} min`)
-    expect(new RoundOverTime(bench.db, at(limit - 1), () => ACTION).check([round])).toEqual([])
-    expect(new RoundOverTime(bench.db, at(limit), () => ACTION).check([round])).toEqual([])
+    expect(new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(limit - 1), () => ACTION).check([round])).toEqual([])
+    expect(new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(limit), () => ACTION).check([round])).toEqual([])
     expect(alarms(bench)).toEqual([])
 
-    const raised = new RoundOverTime(bench.db, at(limit + 1), () => ACTION).check([round])
+    const raised = new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(limit + 1), () => ACTION).check([round])
 
     const gateTerm = `plus its own gate G = ${GATE_MINUTES} min (1300 s in 2 ${GATE_RUN} events since the lease)`
     expect(raised).toEqual([expect.stringContaining(`has run ${limit + 1} min past its expected ${EXPECTED_MINUTES} min for M/ladder (3 rounds measured) ${gateTerm}`)])
     expect(alarms(bench)).toEqual([{ card_id: CARD, payload: expect.objectContaining({ reason: OVER_TIME, task_key: round.lease.taskKey, lease_gen: 1, detail: expect.stringContaining(gateTerm) }) }])
-    expect(new RoundOverTime(bench.db, at(limit + 30), () => ACTION).check([round])).toEqual([])
+    expect(new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(limit + 30), () => ACTION).check([round])).toEqual([])
     expect(alarms(bench)).toHaveLength(1)
   })
 
@@ -84,7 +85,7 @@ describe('a round is over_time only past its expected time plus its own gate sec
     const { bench, round, at } = room()
     const ungated = { ...round, lease: { ...round.lease, cardId: OTHER_CARD + 1 } }
     admitted(bench, ungated.lease.cardId)
-    const [reading] = new RoundOverTime(bench.db, at(EXPECTED_MINUTES + 1), () => ACTION).readings([ungated])
+    const [reading] = new RoundOverTime(LEASE_HOLDER_BUS, bench.db, at(EXPECTED_MINUTES + 1), () => ACTION).readings([ungated])
     expect(reading?.gate).toEqual({ runs: 0, seconds: 0, minutes: 0 })
     expect(reading?.line).not.toContain('gate')
   })

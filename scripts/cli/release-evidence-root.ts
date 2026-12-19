@@ -2,7 +2,7 @@ import type { BusMerge } from '../nodes/close/task-merged.js'
 import type { EvidenceBus, EvidenceDeps, GreenWitness } from '../release/evidence.js'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import process from 'node:process'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { BUS_CONTRACT, CLOSE_BUS } from '../core/bus-adapter.js'
 import { busHistory } from '../core/bus-history.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import { events } from '../core/events-query.js'
@@ -28,8 +28,8 @@ function realDeps(): EvidenceDeps {
   return {
     bus,
     history: () => busHistory(bus),
-    busMerges: () => [...busMerges(bus), ...mergesLinkedOnlyThroughThePr(bus)].sort((left, right) => left.event - right.event),
-    verified: () => cardVerifiedClosings(bus),
+    busMerges: () => [...busMerges(CLOSE_BUS, bus), ...mergesLinkedOnlyThroughThePr(bus)].sort((left, right) => left.event - right.event),
+    verified: () => cardVerifiedClosings(CLOSE_BUS, bus),
     witnessed: () => greenWitnesses(bus),
     admissions: () => busIntakeAdmissions(BUS_CONTRACT, bus),
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,

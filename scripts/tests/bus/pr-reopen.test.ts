@@ -5,7 +5,7 @@ import { CARD_DROPPED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSE
 import { Rejection } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { PrReopener } from '../../nodes/review/pr-reopen.js'
-import { REVIEW_BUS } from '../../supervisor/composition.js'
+import { REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
@@ -54,11 +54,11 @@ function requests(bench: MergeBench): WindowRequests {
       const outcome = reopener.reopen(request)
       return { done: outcome.kind === 'reopened', why: outcome.detail }
     },
-  })
+  }, windowRequestBus())
 }
 
 function ask(bench: MergeBench, kind: 'close-pr' | 'reopen-pr', card = CARD): number {
-  return requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', { kind, pr: PR, card, reason: `${kind} by the window` })
+  return requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', { kind, pr: PR, card, reason: `${kind} by the window` })
 }
 
 function answerType(bench: MergeBench, request: number): string {

@@ -3,6 +3,7 @@ import type { BusFacts } from '../../../src/commands/board/bus.js'
 import type { BoardPort } from '../../../src/commands/board/index.js'
 import type { EventType } from '../../core/events.js'
 import type { InForceDecision } from '../../policy/decisions/index.js'
+import type { EventReads } from '../../supervisor/expected-time.js'
 import type { LaunchStalls } from '../board-warnings.js'
 import type { CardChainBus } from '../card-chain.js'
 import type { CursorReads } from './sections.js'
@@ -31,6 +32,7 @@ export interface BoardPageBus {
   launch: LaunchStalls
   chain: CardChainBus
   withArchivedCards: (facts: BusFacts, db: DatabaseSync) => BusFacts
+  rounds: EventReads
   slices: (db: DatabaseSync, where: BoardSliceWhere, type: EventType, fields: readonly string[], take: 'all' | 'last') => BoardSlice[]
   decisions: (db: DatabaseSync) => BoardDecisions
   cursorReads: (db: DatabaseSync) => CursorReads

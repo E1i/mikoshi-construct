@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { REDUCED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, LAUNCH_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { busDrain, BusSupervisor, freeLeasesOf, withoutRetiring } from '../../supervisor/supervisor.js'
@@ -106,7 +106,7 @@ function supervised(db: DatabaseSync, ts: () => string): BusSupervisor {
     stop: async (instance) => {
       alive = alive.filter(each => each.pid !== instance.pid)
     },
-    freeLeases: list => freeLeasesOf(db, cardTransitions(), ts(), list),
+    freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
     drain: busDrain(db, ts),
     processes,
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],

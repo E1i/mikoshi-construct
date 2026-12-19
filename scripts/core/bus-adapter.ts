@@ -1,25 +1,30 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { ArchiveParts } from './archive.js'
-import type { BusLease } from './bus-contract.js'
+import type { BusLease, BusLeaseHolders, BusSliceReader, BusSupervisorDb } from './bus-contract.js'
+import type { BusEvent } from './db.js'
+import type { EventType } from './events.js'
 import type { Lease } from './lease.js'
 import type { IdentityReader } from './node.js'
 import type { Candidate, CandidateRules, QueuedTask } from './queue.js'
+import { cardTree, cardTreeRoots } from '../ports/worktree-home.js'
 import { archivedInState, BusArchive, convertBusAtStart, withArchivedCards } from './archive.js'
-import { ghostLinesText } from './bus-history.js'
+import { ghostLines, ghostLinesText } from './bus-history.js'
 import { archivePathOf, busDirOf, defaultBusPath } from './bus-path.js'
 import { BusRead } from './bus-read/index.js'
-import { busCardReads } from './bus-readings.js'
+import { busCardReads, currentLane, latestAssignment } from './bus-readings.js'
 import { CARD_VERSION, cardVersionIn } from './bus-version.js'
-import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, liftHeldAtOpen, OPEN_WAIT, openBus, openBusWait } from './db.js'
+import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, liftHeldAtOpen, OPEN_WAIT, openBus, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, readOnlyBusPortAt } from './db.js'
 import { messageOf } from './errors.js'
-import { byId, events, eventsWhere, latest, latestEventIdWhere, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows } from './events-query.js'
-import { decisionOfKey, REVIEW_ROUNDS } from './identifiers.js'
-import { assertHeld, completeTask, cutByRestart, failTask, queuedCards, releaseTask, RESTART_CUT, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, waitTask } from './lease.js'
+import { BY_CARD, byId, duplicateKeyUnindexed, EITHER_JOURNAL, eventRowsUnindexed, events, EVENTS_COUNT_UNINDEXED, eventsWhere, lastEventIdUnindexed, lastPer, latest, latestEventIdWhere, MERGE_RECORD, mergeRecordOf, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows, watermarkRows } from './events-query.js'
+import { wakingEventsNotifier, writeEventsStamp } from './every.js'
+import { decisionOfKey, generationOfKey, REVIEW_ROUNDS } from './identifiers.js'
+import { assertHeld, codeHandedSinceStart, completeTask, cutByRestart, expireLeases, expireLeasesHeldBy, failTask, generationStartedAt, judgeHolders, leasedBy, leasesHeldBy, leaseWhileFree, queuedCards, releaseTask, RENEW_MS, renewLease, RESTART_CUT, retireHolders, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, waitTask, workerRetiring } from './lease.js'
 import { legacyHistory } from './legacy-history.js'
-import { busWriteAt, ChildLog, DATABASE_LOCKED, isDatabaseLocked, Node, runNode, UNDERSTOOD_NOW } from './node.js'
-import { A_RERUN_DUE, machineOverloadedLine, timeoutUnderLoadOutside } from './observations.js'
-import { anOpenQuestion, answerCardBodyOf, answerOnAnOldCardBody, candidateRows, cardBodyAdmissionOf, cardBodyShaOf, cardBodyShaOfCard, dependencyUpdateDueOn, DOWNGRADE_WAIT_OPEN, everyRow, FAILURES_TO_STOP, HELD_BY_A_DEPENDENCY, keyOf, latestAnswerOf, latestReleaseOf, latestTurnOf, latestWidenStopOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, MERGE_REFUSED, NEEDS_UPDATE, openCandidates, QUESTION_OPEN, QUEUE_ACTOR, reviewsInFlightOn, supersededAnswerWithinItsLease, unmergedDependenciesOf, widenedOnTheAdmission } from './queue.js'
+import { busWriteAt, ChildLog, DATABASE_LOCKED, EXECUTOR_MODES, instanceOf, isDatabaseLocked, matchingEvents, Node, nodeProcess, prefixOf, recordChildEnded, recordChildStarted, recordWorkerIdentity, runNode, TREE_LEFT, UNDERSTOOD_NOW } from './node.js'
+import { A_RERUN_DUE, MACHINE_OVERLOADED, machineOverloadedLine, timeoutUnderLoadOutside } from './observations.js'
+import { anOpenQuestion, answerCardBodyOf, answerOnAnOldCardBody, appendedAndReduced, candidateRows, cardBodyAdmissionOf, cardBodyShaOf, cardBodyShaOfCard, COMPLETED, dependencyUpdateDueOn, DOWNGRADE_WAIT_OPEN, everyRow, FAILURES_TO_STOP, HELD_BY_A_DEPENDENCY, keyOf, latestAnswerOf, latestReleaseOf, latestTurnOf, latestWidenStopOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, MERGE_REFUSED, NEEDS_UPDATE, openCandidates, QUESTION_OPEN, QUEUE_ACTOR, replacingAdmission, reviewsInFlightOn, STALE_ADMISSION, STOPPED, supersededAnswerWithinItsLease, TASK_FOLDS, unmergedDependenciesOf, widenedOnTheAdmission } from './queue.js'
 import { openDatabase } from './sqlite.js'
+import { storedByKey } from './stored.js'
 import * as tasks from './tasks-query.js'
 import { CursorFold, lastEventId, markReduced, reduceProjection, watermarkOf } from './watermark.js'
 
@@ -72,6 +77,33 @@ export const BUS_CONTRACT = {
   isLocked: isDatabaseLocked,
   lockedText: DATABASE_LOCKED,
   boardTimerProcess: BOARD_TIMER_PROCESS,
+} as const
+
+const MERGE_COMMIT = `SELECT CASE json_type(payload, '$.commit') WHEN 'text' THEN json_extract(payload, '$.commit') END AS merge_commit FROM (${MERGE_RECORD})`
+
+function mergeCommitOf(db: DatabaseSync, pr: number): string | null {
+  const record = db.prepare(MERGE_COMMIT).get(pr) as { merge_commit: string | null } | undefined
+  return record?.merge_commit ?? null
+}
+
+export const CLOSE_BUS = {
+  ...BUS_CONTRACT,
+  eventsOf: events,
+  mergeRecordOf,
+  mergeCommitOf,
+  leasedTasksOfCard: (db: DatabaseSync, card: number) => tasks.ofCard(db, card, { state: LEASED }),
+  treeLeft: TREE_LEFT,
+  cardTreeRoots,
+  legacyHistory,
+  ghostLines,
+  readOnlyPortAt: readOnlyBusPortAt,
+  cardJournal: busCardReads,
+  Node,
+  runNode,
+  prefixOf,
+  understands: UNDERSTOOD_NOW,
+  answerCardBodyOf,
+  cardBodyShaOfCard,
 } as const
 
 const ANSWER_QUEUE = 'answer'
@@ -137,3 +169,68 @@ export const ANSWER_BUS_PARTS = {
   Node,
   runNode,
 } as const
+
+function sliceReaderOf(read: BusRead): BusSliceReader {
+  return {
+    where: filter => sliceReaderOf(read.where(filter)),
+    slice: (type, fields, take) => read.slice(type as EventType, fields as readonly never[], take),
+  }
+}
+
+export const LEASE_HOLDERS: Omit<BusLeaseHolders, 'cardsWithAState'> = {
+  appendEvent,
+  openBus,
+  read: db => sliceReaderOf(new BusRead(db)),
+  matchingEvents,
+  recordWorkerIdentity,
+  executorModes: EXECUTOR_MODES,
+  lastStartOfEachCard: (db, types) => lastPer(db, BY_CARD, { types, withCard: true }).map(row => ({ card: row.card_id, ts: row.ts })),
+  leasesHeldBy,
+  expireLeasesHeldBy,
+  judgeHolders,
+  generationStartedAt,
+  codeHandedSinceStart,
+  leasedBy,
+  workerRetiring,
+  retireHolders,
+  expireLeases,
+  leaseWhileFree,
+  renewLease,
+  completeTask: (db, cards, ts, lease, outcome) => completeTask(db, cards, ts, lease, outcome),
+  isStaleLease: error => error instanceof StaleLease,
+  renewMs: RENEW_MS,
+  openReadOnly: BUS_CONTRACT.openReadOnly,
+  defaultBusPath,
+}
+
+export const SUPERVISOR_DB: Omit<BusSupervisorDb<unknown>, 'reduce' | 'reducedThrough'> = {
+  appendEvent,
+  inTransaction,
+  openBus,
+  openExisting: BUS_CONTRACT.openExisting,
+  openReadOnly: BUS_CONTRACT.openReadOnly,
+  defaultBusPath,
+  openOwnerWait,
+  ownerAnswerLift: OWNER_ANSWER_LIFT,
+  lastEventId,
+  lastIdOfEither: (db, types) => latest(db, { types, legacy: EITHER_JOURNAL })?.id ?? 0,
+  lastEventIdUnindexed,
+  eventRowsUnindexed,
+  duplicateKeyUnindexed,
+  watermarkRows,
+  eventsCountUnindexed: EVENTS_COUNT_UNINDEXED,
+  wakingEventsNotifier,
+  writeEventsStamp,
+  isLocked: isDatabaseLocked,
+  lockedText: DATABASE_LOCKED,
+  reviewProcess: nodeProcess('review'),
+}
+
+export function appendedAndFolded(db: DatabaseSync, event: BusEvent): boolean {
+  const appended = appendEvent(db, event)
+  if (appended)
+    TASK_FOLDS[event.type]!(db, storedByKey(db, event.dedupeKey))
+  return appended
+}
+
+export const LAUNCH_BUS_PARTS = { ...BUS_CONTRACT, BY_CARD, EITHER_JOURNAL, LEASED, COMPLETED, STOPPED, STALE_ADMISSION, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MACHINE_OVERLOADED, StaleLease, ChildLog, Node, runNode, understands: UNDERSTOOD_NOW, lastPer, slicesOf: (db: DatabaseSync) => new BusRead(db), cardReads: busCardReads, tasksOfQueue: tasks.ofQueue, allTasks: tasks.all, currentLane, latestAssignment, generationOfKey, replacingAdmission, appendTask: appendedAndFolded, appendedAndReduced, instanceOf, recordChildStarted, recordChildEnded, ownerWait: openOwnerWait, machineOverloadedLine, timeoutUnderLoadOutside, cardTree } as const

@@ -258,18 +258,18 @@ describe('a held card has no launch task, and the owner\'s launch goes first', (
     releaseTask(bench.db, cardTransitions(), bench.clock.now().toISOString(), lease, 'the launch node let it go')
     expect(taskState(bench.db, LAUNCH)).toMatchObject({ state: 'queued', lease_gen: 1 })
 
-    requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
+    requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
 
-    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]).not.toMatchObject({ kind: 'done' })
+    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus()).run()[0]).not.toMatchObject({ kind: 'done' })
     expect(eventsOf(bench.db, CARD_TAKEOVER)).toEqual([])
     expect(taskState(bench.db, LAUNCH).state).toBe('queued')
   })
 
   it('a takeover of a card whose only route is a launch task no node ever leased withdraws that task', () => {
     const bench = benchWithAQueuedLaunch()
-    requestFromWindow(bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
+    requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
 
-    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run()[0]).toMatchObject({ kind: 'done' })
+    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus()).run()[0]).toMatchObject({ kind: 'done' })
     expect(eventsOf(bench.db, CARD_TAKEOVER)).toEqual([expect.objectContaining({ ground: expect.stringContaining('no launch node ever leased') as unknown })])
     expect(taskState(bench.db, LAUNCH).state).toBe('withdrawn')
   })

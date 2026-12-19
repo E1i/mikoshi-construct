@@ -82,8 +82,8 @@ function context({ made, root }: Room): RequestContext {
 }
 
 function takeover({ made, root }: Room): RequestOutcome {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_TOOLS, path.join(root, 'owner-answers'), () => null, root, made.gitHub.client, windowRequestBus()).run()[0]!
+  requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', REASON])!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_TOOLS, windowRequestBus(), path.join(root, 'owner-answers'), () => null, root, made.gitHub.client).run()[0]!
 }
 
 function sweep({ made }: Room, trees = new InMemoryProcessTable({})): string[] {

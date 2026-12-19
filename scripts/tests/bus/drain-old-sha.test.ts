@@ -8,7 +8,7 @@ import { LEASES_DRAINING } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, reviewLaunch } from '../../supervisor/composition.js'
+import { cardTransitions, LEASE_HOLDER_BUS, reviewLaunch } from '../../supervisor/composition.js'
 import { busDrain, BusSupervisor, freeLeasesOf } from '../../supervisor/supervisor.js'
 import { workerLaunches } from '../../supervisor/workers.js'
 import { busOnFakeStore } from './bus-fake.js'
@@ -50,7 +50,7 @@ function bench() {
     stop: async (instance) => {
       alive = alive.filter(candidate => candidate.pid !== instance.pid)
     },
-    freeLeases: stopped => freeLeasesOf(db, cardTransitions(), ts(), stopped),
+    freeLeases: stopped => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), stopped),
     drain: busDrain(db, ts),
     processes: () => alive,
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],

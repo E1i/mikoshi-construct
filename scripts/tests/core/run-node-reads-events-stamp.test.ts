@@ -9,7 +9,7 @@ import { CHECK_MS, TICK_MS } from '../../core/cadence.js'
 import { OWNER_WAIT_OPENED, PROCESS_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
-import { busContract, busProjections, cardReadsOfTheBus, LAUNCH_BUS, nodeSupply, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, LAUNCH_BUS, nodeSupply, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { ReducerPass } from '../../supervisor/reducer-loop.js'
 import { composeReducerPass } from '../../supervisor/run.js'
@@ -20,7 +20,7 @@ const { lastEventId, openOwnerWait: openBusWait } = busContract()
 const { Node, runNode } = LAUNCH_BUS
 const { reducedThrough } = WINDOW_SESSION_BUS
 
-type Projections = ReturnType<typeof busProjections>
+type Projections = Omit<ReturnType<typeof busProjections>, 'report'>
 
 const START = Date.parse('2026-11-28T12:00:00.000Z')
 const QUIET_SECONDS = 50
@@ -185,7 +185,7 @@ describe('the events stamp names only events the reducer has reduced', () => {
         openWait(bus, START)
       requested = false
     }
-    const pass = new ReducerPass(bus, projections, () => new Date(START), requests, 0, through => notified.push({ through, reduced: reducedThrough(bus) }))
+    const pass = new ReducerPass(SUPERVISOR_BUS, bus, projections, () => new Date(START), requests, 0, through => notified.push({ through, reduced: reducedThrough(bus) }))
     try {
       pass.run()
       requested = true

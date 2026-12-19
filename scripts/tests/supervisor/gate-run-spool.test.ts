@@ -12,7 +12,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busPrFolds, gateRunSpoolPlaces, NETWATCH_BUS } from '../../supervisor/composition.js'
+import { busPrFolds, gateRunSpoolPlaces, NETWATCH_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
 import { GateRunSpool } from '../../supervisor/gate-run-spool.js'
 import { BusTick, PREFIX, TICK_STEPS, tickLines } from '../../supervisor/run.js'
 import { busOnFakeStore, busWorktreeHomeOf } from '../bus/bus-fake.js'
@@ -61,7 +61,7 @@ function tickOver(root: string): { db: DatabaseSync, tick: () => string[] } {
   const db = openBus(':memory:')
   buses.push(db)
   const clock = new Clock()
-  const spool = new GateRunSpool(db, { homes: [root], spool: GATE_RUN_SPOOL }, PREFIX)
+  const spool = new GateRunSpool(SUPERVISOR_BUS, db, { homes: [root], spool: GATE_RUN_SPOOL }, PREFIX)
   const busTick = new BusTick(db, { folds: [busPrFolds()], incremental: [] }, new NetWatchThatTicks(NETWATCH_BUS, db, new FakeGitHub().client, clock.now, RUN_SCRIPT, () => REQUIRED_CHECK, NO_PR_HISTORY), clock.now, () => {}, () => {}, () => {}, () => spool.step())
   return { db, tick: () => tickLines(busTick.run()!) }
 }
@@ -124,7 +124,7 @@ describe('the bus tick imports the gate-run spools of the card trees', () => {
     writeFileSync(partial, `${spooledLine({ ...RUN, card: 11 }, '2026-11-18T00:03:00.000Z')}\n${later.slice(0, 10)}`)
     const db = openBus(':memory:')
     buses.push(db)
-    new GateRunSpool(db, { homes: [one, two, path.join(two, 'missing')], spool: GATE_RUN_SPOOL }, PREFIX).step()
+    new GateRunSpool(SUPERVISOR_BUS, db, { homes: [one, two, path.join(two, 'missing')], spool: GATE_RUN_SPOOL }, PREFIX).step()
     expect(gateRuns(db).map(run => run.card_id).sort()).toEqual([11, 2011])
     expect(existsSync(first)).toBe(false)
     expect(readFileSync(partial, 'utf8')).toBe(later.slice(0, 10))

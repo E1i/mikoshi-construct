@@ -4,9 +4,9 @@ import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const NODES = ['scripts/nodes/restart', 'scripts/nodes/update', 'scripts/nodes/witness']
-const RESTART_ROOT = 'scripts/nodes/restart/restart-worker.ts'
-const UPDATE_ROOT = 'scripts/nodes/update/update-worker.ts'
-const WITNESS_ROOT = 'scripts/nodes/witness/witness-worker.ts'
+const RESTART_ROOT = 'scripts/nodes/restart/restart-root.ts'
+const UPDATE_ROOT = 'scripts/nodes/update/update-root.ts'
+const WITNESS_ROOT = 'scripts/nodes/witness/witness-root.ts'
 const NODE_ROOTS = [RESTART_ROOT, UPDATE_ROOT, WITNESS_ROOT]
 const COMPOSITION = 'scripts/supervisor/composition.ts'
 const DB = 'scripts/core/db.ts'

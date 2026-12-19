@@ -13,8 +13,8 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, LAUNCH_BUS, reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
-import { ownStart } from '../../supervisor/heartbeat.js'
+import { cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { ownStart } from '../../supervisor/heartbeat-process.js'
 import { LivenessJudge } from '../../supervisor/liveness-judge.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { SAME_START_MS } from '../../supervisor/recorded-worker.js'
@@ -68,7 +68,7 @@ function bench(): Bench {
     recordWorkerStarted(db, ts(), worker, holder)
     return holder
   }
-  const judge = new LivenessJudge(db, () => STARTED_AT + clock.now, () => () => false, async () => [], { startOf: pid => startOf(pid), cards: cardTransitions() })
+  const judge = new LivenessJudge(LEASE_HOLDER_BUS, db, () => STARTED_AT + clock.now, () => () => false, async () => [], { startOf: pid => startOf(pid), cards: cardTransitions() })
   return { db, clock, ts, processes, startOf, start, judge }
 }
 
@@ -281,7 +281,7 @@ describe('the restart drain waits only for the leases of live holders', () => {
       stop: async (instance) => {
         alive = alive.filter(candidate => candidate.pid !== instance.pid)
       },
-      freeLeases: stopped => freeLeasesOf(b.db, cardTransitions(), b.ts(), stopped),
+      freeLeases: stopped => freeLeasesOf(LEASE_HOLDER_BUS, b.db, cardTransitions(), b.ts(), stopped),
       drain: busDrain(b.db, b.ts, pid => b.startOf(pid)),
       processes: () => alive,
       mainSince: () => [{ id: 1, sha: NEW_MAIN }],

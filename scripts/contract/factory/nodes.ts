@@ -1,10 +1,10 @@
-import { ANSWER_NODE } from '../../nodes/answer/answer-worker.js'
-import { CLOSE_NODE } from '../../nodes/close/close-worker.js'
+import { ANSWER_NODE } from '../../nodes/answer/answer-root.js'
+import { CLOSE_NODE } from '../../nodes/close/close-root.js'
 import { LAUNCH_NODE } from '../../nodes/launch/launch-root.js'
-import { MERGE_NODE } from '../../nodes/merge/merge-worker.js'
-import { REVIEW_NODE } from '../../nodes/review/review-worker.js'
-import { UPDATE_NODE } from '../../nodes/update/update-worker.js'
-import { WITNESS_NODE } from '../../nodes/witness/witness-worker.js'
+import { MERGE_NODE } from '../../nodes/merge/merge-root.js'
+import { REVIEW_NODE } from '../../nodes/review/review-root.js'
+import { UPDATE_NODE } from '../../nodes/update/update-root.js'
+import { WITNESS_NODE } from '../../nodes/witness/witness-root.js'
 
 export interface NodeRow {
   on: readonly string[]

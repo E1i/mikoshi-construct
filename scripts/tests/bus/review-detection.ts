@@ -2,7 +2,7 @@ import type { IsolationReader } from '../../ports/isolation.js'
 import type { DetectionScope } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { ReviewNode } from '../../nodes/review/review-worker.js'
+import { ReviewNode } from '../../nodes/review/review-root.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { latestStoredEvent } from './bus-fake.js'
 

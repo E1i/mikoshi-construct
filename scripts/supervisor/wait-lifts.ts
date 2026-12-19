@@ -1,17 +1,24 @@
 import type { DatabaseSync } from 'node:sqlite'
+import type { BusEventsOf, BusInTransaction, BusEventRow as EventRow, BusQueuedTask as QueuedTask } from '../core/bus-contract.js'
 import type { HoldBus, LiftableHold } from '../core/card-hold.js'
-import type { WaitLift, WaitLiftKind } from '../core/db.js'
-import type { EventRow } from '../core/events-query.js'
-import type { QueuedTask } from '../core/queue.js'
+import type { CardReads } from '../core/card-reads.js'
+import type { WaitLift, WaitLiftKind } from '../core/stored-event.js'
 import type { ShardOnTerm } from './shard-term.js'
-import { busCardReads } from '../core/bus-readings.js'
 import { liftHoldsOn, outsideTouchesLift } from '../core/card-hold.js'
-import { cardReadsOf } from '../core/card-reads.js'
-import { closeOwnerWait, currentHeadOf, headPassed, inTransaction, isWaitLift, mergeOfPr } from '../core/db.js'
-import { events } from '../core/events-query.js'
 import { CARD_ADMITTED, CARD_ANSWERED, CARD_STOPPED, OUTSIDE_TOUCHES, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, REJECTED } from '../core/events.js'
-import { queueTask } from '../core/queue.js'
+import { isWaitLift } from '../core/stored-event.js'
 import { renewalOf, renewedShardAnswer, SHARD_TERM_ACTOR } from './shard-term.js'
+
+export interface WaitLiftBus {
+  events: BusEventsOf
+  cards: (db: DatabaseSync) => Pick<CardReads, 'closedWaitIds'>
+  closeOwnerWait: (db: DatabaseSync, ts: string, actor: string, id: string, answer: string, request: number) => boolean
+  currentHeadOf: (db: DatabaseSync, pr: number) => string | null
+  headPassed: (db: DatabaseSync, pr: number) => string | null
+  mergeOfPr: (db: DatabaseSync, pr: number) => number | null
+  inTransaction: BusInTransaction
+  queueTask: (db: DatabaseSync, ts: string, task: QueuedTask) => boolean
+}
 
 export const WAIT_LIFT_ACTOR = 'worker:supervisor:wait-lifts'
 
@@ -35,6 +42,7 @@ export interface LiftedStop {
 }
 
 export interface WaitLiftParts {
+  bus: WaitLiftBus
   decidedForTheCardSince: (card: number, eventId: number) => boolean
   unmergedDependencies: (card: number) => readonly number[]
   liftOfAnUnliftedWait: (wait: UnliftedWait) => WaitLift | null
@@ -63,8 +71,8 @@ function isMergeWait(event: EventRow): boolean {
   return event.data?.need === MERGE_NEED && event.pr !== null
 }
 
-function closedWaits(db: DatabaseSync): Set<unknown> {
-  return new Set<unknown>([...events(db, { types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id), ...cardReadsOf(db, busCardReads(db)).closedWaitIds()])
+function closedWaits(bus: Pick<WaitLiftBus, 'events' | 'cards'>, db: DatabaseSync): Set<unknown> {
+  return new Set<unknown>([...bus.events(db, { types: [OWNER_WAIT_CLOSED] }).map(event => event.data?.id), ...bus.cards(db).closedWaitIds()])
 }
 
 export interface MergeAsk {
@@ -84,6 +92,7 @@ export interface MergeSeen {
 }
 
 export interface MergeReadingParts {
+  bus: Pick<WaitLiftBus, 'events' | 'cards' | 'inTransaction'>
   unendedCards: () => readonly number[]
   branchOf: (card: number) => string | null
   mergeOnGitHub: (ask: MergeAsk) => MergeSeen | null
@@ -106,7 +115,7 @@ export class UnrecordedMerges {
     return due.flatMap((ask) => {
       this.askedAt.set(askKey(ask), now.getTime())
       const seen = this.parts.mergeOnGitHub(this.withTheCardBranch(ask))
-      if (seen === null || !inTransaction(this.db, () => this.parts.recordMerge(ts, seen)))
+      if (seen === null || !this.parts.bus.inTransaction(this.db, () => this.parts.recordMerge(ts, seen)))
         return []
       return [`pull request #${seen.pr}${seen.card === null ? '' : ` of card #${seen.card}`} merged on GitHub at ${seen.mergedAt ?? 'an unknown time'} and the bus had no record of it: recorded`]
     })
@@ -115,14 +124,14 @@ export class UnrecordedMerges {
   private withTheCardBranch(ask: MergeAsk): MergeAsk {
     if (ask.pr !== null || ask.card === null)
       return ask
-    const admitted = events(this.db, { types: [CARD_ADMITTED], card: ask.card, limit: 1 })[0]
+    const admitted = this.parts.bus.events(this.db, { types: [CARD_ADMITTED], card: ask.card, limit: 1 })[0]
     return { ...ask, branch: this.parts.branchOf(ask.card), admittedAt: admitted?.ts ?? null }
   }
 
   private asks(): MergeAsk[] {
-    const recorded = new Set(events(this.db, { types: [PR_CLOSED] }).map(closed => closed.pr))
-    const closed = closedWaits(this.db)
-    const waits = events(this.db, { types: [OWNER_WAIT_OPENED] })
+    const recorded = new Set(this.parts.bus.events(this.db, { types: [PR_CLOSED] }).map(closed => closed.pr))
+    const closed = closedWaits(this.parts.bus, this.db)
+    const waits = this.parts.bus.events(this.db, { types: [OWNER_WAIT_OPENED] })
       .filter(opened => isMergeWait(opened) && !closed.has(opened.data?.id) && !recorded.has(opened.pr))
       .map(opened => ({ card: opened.card_id, pr: opened.pr, branch: null, admittedAt: null }))
     const asked = new Set(waits.map(wait => wait.card))
@@ -140,12 +149,16 @@ export class WaitLifts {
       'amend': wait => this.amended(wait),
       'passed-on-head': wait => this.passedOnHead(wait),
       'decision': wait => wait.card !== null && this.parts.decidedForTheCardSince(wait.card, wait.event) ? `lifted: a decision bound to card #${wait.card} was recorded` : null,
-      'pr-merged': wait => wait.pr !== null && mergeOfPr(this.db, wait.pr) !== null ? `lifted: pull request #${wait.pr} merged` : null,
+      'pr-merged': wait => wait.pr !== null && this.bus.mergeOfPr(this.db, wait.pr) !== null ? `lifted: pull request #${wait.pr} merged` : null,
       'dependency-merged': wait => wait.card !== null && this.parts.unmergedDependencies(wait.card).length === 0 ? `lifted: every dependency of card #${wait.card} is merged` : null,
       'card-merged': wait => wait.lift?.card !== undefined && this.parts.cardMerged(wait.lift.card) ? `lifted: card #${wait.lift.card} merged` : null,
       'touches-cover': wait => this.touchesCover(wait),
       'owner-answer': () => null,
     }
+  }
+
+  private get bus(): WaitLiftBus {
+    return this.parts.bus
   }
 
   step(): string[] {
@@ -154,26 +167,26 @@ export class WaitLifts {
   }
 
   private ownerWaits(ts: string): string[] {
-    const closed = closedWaits(this.db)
-    return events(this.db, { types: [OWNER_WAIT_OPENED] }).flatMap((event) => {
+    const closed = closedWaits(this.bus, this.db)
+    return this.bus.events(this.db, { types: [OWNER_WAIT_OPENED] }).flatMap((event) => {
       const wait = this.openedWaitOf(event)
       if (wait === null || closed.has(wait.id))
         return []
       const answer = this.refusalOf(event) ?? this.liftOf(wait) ?? this.renewal(event)
       if (answer === null)
         return []
-      return inTransaction(this.db, () => closeOwnerWait(this.db, ts, WAIT_LIFT_ACTOR, wait.id, answer, wait.event)) ? [`${wait.id}${wait.card === null ? '' : ` #${wait.card}`} ${answer}`] : []
+      return this.bus.inTransaction(this.db, () => this.bus.closeOwnerWait(this.db, ts, WAIT_LIFT_ACTOR, wait.id, answer, wait.event)) ? [`${wait.id}${wait.card === null ? '' : ` #${wait.card}`} ${answer}`] : []
     })
   }
 
   private holds(ts: string): string[] {
     const answerOf = (hold: LiftableHold): string | null => this.liftOf({ event: hold.event, id: `hold ${hold.event}`, card: hold.card, pr: null, lift: hold.lift ?? null })
-    return liftHoldsOn(this.parts.holds, ts, this.clock(), answerOf, run => inTransaction(this.db, run))
+    return liftHoldsOn(this.parts.holds, ts, this.clock(), answerOf, run => this.bus.inTransaction(this.db, run))
   }
 
   private outsideTouchesStops(ts: string): string[] {
     const latest = new Map<number, EventRow>()
-    for (const stop of events(this.db, { types: [CARD_STOPPED] })) {
+    for (const stop of this.bus.events(this.db, { types: [CARD_STOPPED] })) {
       if (stop.card_id !== null)
         latest.set(stop.card_id, stop)
     }
@@ -183,7 +196,7 @@ export class WaitLifts {
       const paths = namedPaths(stop.data.paths)
       const answer = paths.length === 0 ? null : this.liftOf({ event: stop.id, id: `stop ${stop.id}`, card, pr: stop.pr, lift: outsideTouchesLift(paths) })
       const task = answer === null ? null : this.parts.taskAfterALiftedStop({ event: stop.id, card, pr: stop.pr, actor: stop.actor })
-      if (task === null || !queueTask(this.db, ts, task))
+      if (task === null || !this.bus.queueTask(this.db, ts, task))
         return []
       return [`stop ${stop.id} #${card} ${answer}; queued: ${task.queue}`]
     })
@@ -215,7 +228,7 @@ export class WaitLifts {
   }
 
   private refusalOf(opened: EventRow): string | null {
-    const refused = events(this.db, { types: [REJECTED], keys: [`${REJECTED}:${opened.dedupe_key}`], limit: 1 })[0]
+    const refused = this.bus.events(this.db, { types: [REJECTED], keys: [`${REJECTED}:${opened.dedupe_key}`], limit: 1 })[0]
     return refused === undefined ? null : `refused by the reducer: ${String(refused.data?.reason)}`
   }
 
@@ -229,29 +242,29 @@ export class WaitLifts {
   private newHead(wait: OpenedWait): string | null {
     if (wait.pr === null)
       return this.newAnswerHead(wait)
-    const head = currentHeadOf(this.db, wait.pr)
-    const before = wait.lift?.head ?? events(this.db, { types: [PR_OBSERVED], pr: wait.pr, before: wait.event, newestFirst: true, limit: 1 })[0]?.head ?? null
+    const head = this.bus.currentHeadOf(this.db, wait.pr)
+    const before = wait.lift?.head ?? this.bus.events(this.db, { types: [PR_OBSERVED], pr: wait.pr, before: wait.event, newestFirst: true, limit: 1 })[0]?.head ?? null
     return head !== null && before !== null && head !== before ? `lifted: a new head ${head} on pull request #${wait.pr}` : null
   }
 
   private newAnswerHead(wait: OpenedWait): string | null {
     if (wait.card === null)
       return null
-    const answered = events(this.db, { types: [CARD_ANSWERED], card: wait.card, since: wait.event, newestFirst: true, limit: 1 })[0]?.data?.to
+    const answered = this.bus.events(this.db, { types: [CARD_ANSWERED], card: wait.card, since: wait.event, newestFirst: true, limit: 1 })[0]?.data?.to
     return typeof answered === 'string' && answered !== wait.lift?.head ? `lifted: a new head ${answered} on card #${wait.card}` : null
   }
 
   private amended(wait: OpenedWait): string | null {
     if (wait.card === null)
       return null
-    const amend = events(this.db, { types: [CARD_ADMITTED], card: wait.card, since: wait.event }).some(admitted => admitted.data?.source === AMEND_ADMISSION)
+    const amend = this.bus.events(this.db, { types: [CARD_ADMITTED], card: wait.card, since: wait.event }).some(admitted => admitted.data?.source === AMEND_ADMISSION)
     return amend ? `lifted: card #${wait.card} was amended` : null
   }
 
   private passedOnHead(wait: OpenedWait): string | null {
     if (wait.pr === null)
       return null
-    const head = headPassed(this.db, wait.pr)
+    const head = this.bus.headPassed(this.db, wait.pr)
     return head === null ? null : `lifted: green witnesses and a review pass on ${head} of pull request #${wait.pr}`
   }
 }

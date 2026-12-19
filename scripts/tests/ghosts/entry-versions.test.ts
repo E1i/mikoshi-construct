@@ -5,7 +5,7 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { entryOf } from '../../core/entry-line.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
-import { busContract } from '../../supervisor/composition.js'
+import { busContract, CLOSE_BUS } from '../../supervisor/composition.js'
 import { read } from '../core/gh-fake.js'
 import { journalInBus } from './card-started-bus.js'
 
@@ -20,6 +20,7 @@ function closeCard(journal: string[], id: string): string[] {
   const busPath = path.join(mkdtempSync(path.join(tmpdir(), 'entry-versions-')), 'bus.db')
   journalInBus(busPath, journal, busContract())
   const deps: TaskCloseDeps = {
+    bus: CLOSE_BUS,
     cwd: '/work',
     read: () => null,
     busPath,

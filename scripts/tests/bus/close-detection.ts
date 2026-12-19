@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { DetectionScope } from './bus-fake.js'
-import { CloseNode } from '../../nodes/close/close-worker.js'
+import { CloseNode } from '../../nodes/close/close-root.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { latestStoredEvent } from './bus-fake.js'
 

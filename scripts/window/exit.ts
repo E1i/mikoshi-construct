@@ -1,31 +1,19 @@
 import type { RoleStop, WindowEnd } from '../nodes/restart/role.js'
-import type { ClientAdapter, ClientProcesses } from '../ports/client/contract.js'
+import type { ClientProcesses } from '../ports/client/contract.js'
 import type { ProcessTable } from '../ports/process-table.js'
 import type { ExitLine, ExitReadings, Reading, StopReason } from './eddies-measure.js'
-import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
+import { readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
-import { defaultBusPath } from '../core/bus-path.js'
 import { FACTORY_RUNTIME } from '../core/factory-paths.js'
-import { defaultHandoffDir } from '../core/handoff-dir.js'
-import { statusOfFile } from '../core/handoff-status.js'
 import { HANDOFF_WRITE_COMMAND, MIKO_COMMAND, MIKO_WATCH_COMMAND } from '../core/owner-commands.js'
-import { RAISED_STATUS, raisedByTheBus } from '../nodes/restart/role.js'
-import { claudeAdapterWith, ownerMessagesOf } from '../ports/client/claude/adapter.js'
-import { OsProcessTable, rowsOf } from '../ports/process-table.js'
+import { RAISED_STATUS } from '../nodes/restart/role.js'
+import { ownerMessagesOf } from '../ports/client/claude/adapter.js'
+import { rowsOf } from '../ports/process-table.js'
 import { EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE } from '../ports/session.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
-import { ROLE_BUS, WINDOW_SESSION_BUS } from '../supervisor/composition.js'
-import { appendExitLine, EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, realExitReadings, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
-import { MIKO_HANDOFF_NAME, mikoHandoff, PREFIX } from './loop.js'
-import { realRoleStopObserver } from './role-bus.js'
-import { windowEndObserver } from './role-end.js'
-import { cardTreeHomes, tabWindowOf } from './tab.js'
-import { dirtyOpenCardTrees, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn } from './window-agents.js'
-import { busActivitySince } from './window-heartbeat.js'
-import { SESSION_VARIABLE } from './window-requests.js'
+import { EDDIES_JOURNAL_FILE, exitLineOf, PROJECT_VARIABLE, projectRoot, SESSION_EXIT_EVENT, stopReasonOf, UNKNOWN } from './eddies-measure.js'
+import { MIKO_HANDOFF_NAME, PREFIX } from './loop.js'
+import { cardTreeHomes } from './tab.js'
 
 export { ownerMessagesOf, stopReasonOf }
 
@@ -68,7 +56,7 @@ export interface MikoExitDeps {
   ownerMessages?: () => number | null
 }
 
-function ownerMessagesIn(transcript: string | null): number | null {
+export function ownerMessagesIn(transcript: string | null): number | null {
   if (transcript === null)
     return null
   try {
@@ -282,7 +270,7 @@ export function loopRequestOf(env: NodeJS.ProcessEnv): string | undefined {
   return env[LOOP_PID_VARIABLE] === undefined ? undefined : env[EXIT_REQUEST_VARIABLE]
 }
 
-function mtimeOf(file: string): number | undefined {
+export function mtimeOf(file: string): number | undefined {
   try {
     return statSync(file).mtimeMs
   }
@@ -291,44 +279,14 @@ function mtimeOf(file: string): number | undefined {
   }
 }
 
-export function windowTreeHomes(env: NodeJS.ProcessEnv, busPath: string): string[] {
-  return cardTreeHomes(env, WINDOW_SESSION_BUS.busWorktreeHome(busPath))
+export function windowTreeHomes(env: NodeJS.ProcessEnv, busPath: string, worktreeHomeOf: (busPath: string) => string): string[] {
+  return cardTreeHomes(env, worktreeHomeOf(busPath))
+}
+
+export function endSession(pid: number): void {
+  process.kill(pid, 'SIGTERM')
 }
 
 export function exitRootOf(env: NodeJS.ProcessEnv, cwd: string): string {
   return projectRoot({ [PROJECT_VARIABLE]: env[PROJECT_VARIABLE] || cwd })
 }
-
-export function realMikoExitDeps(client: ClientAdapter, handoff: string): MikoExitDeps {
-  const root = exitRootOf(process.env, process.cwd())
-  const transcript = (): string | null => sessionTranscriptOf(os.homedir(), process.env[SESSION_VARIABLE])
-  const table = (): ProcessRow[] => chainRowsOf(new OsProcessTable())
-  return {
-    client: client.processes,
-    pid: process.pid,
-    table,
-    handoffMtime: () => mtimeOf(handoff),
-    now: () => Date.now(),
-    kill: pid => process.kill(pid, 'SIGTERM'),
-    loopRequest: loopRequestOf(process.env),
-    requestEnd: (request) => {
-      mkdirSync(path.dirname(request), { recursive: true })
-      writeFileSync(request, `${sessionClaudeOf(client.processes, table, process.pid) ?? ''}\n`)
-    },
-    err: line => console.error(line),
-    readings: () => realExitReadings(client, process.env, os.homedir(), root, defaultBusPath(), (busPath, startedAt) => busActivitySince(WINDOW_SESSION_BUS, busPath, startedAt)),
-    recordExit: line => appendExitLine(root, line),
-    handoff,
-    status: () => statusOfFile(handoff) ?? null,
-    raised: raisedByTheBus(process.env),
-    observeStop: realRoleStopObserver(ROLE_BUS, line => console.error(`${PREFIX}${line}`)),
-    endWindow: windowEndObserver({ writes: ROLE_BUS, open: ROLE_BUS.open, busPath: defaultBusPath(), pid: process.pid, now: () => new Date(), err: line => console.error(`${PREFIX}${line}`) }),
-    tab: tabWindowOf(client, process.env) !== null,
-    liveAgents: () => liveAgentsOf(root, process.env, stoppedTasksIn(transcript())),
-    dirtyTrees: () => dirtyOpenCardTrees({ open: WINDOW_SESSION_BUS.openBus, treeOf: WINDOW_SESSION_BUS.cardTree }, process.env, defaultBusPath()),
-    ownerMessages: () => ownerMessagesIn(transcript()),
-  }
-}
-
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))
-  process.exitCode = runMikoExit(realMikoExitDeps(claudeAdapterWith({ shiftSettings, settingsFlag }), mikoHandoff(defaultHandoffDir())))

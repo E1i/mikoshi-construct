@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_ALARM } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { LEASE_HOLDER_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { DRAIN_LIMIT_MS, GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
 import { livesIn } from '../../supervisor/supervisor.js'
 import { busOnFakeStore, HANDOVER_DEADLINE_MS, QUEUE_HELD } from '../bus/bus-fake.js'
@@ -67,7 +67,7 @@ class Machine {
       this.rows.delete(running.pid)
     }
     const lives = (): ReturnType<ReturnType<typeof livesIn>> => livesIn(new InMemoryProcessTable({ rows: [...this.rows.values()] }))()
-    return { step: new GenerationHandover(this.db, lives, () => atMs, stop, () => handed), stopped }
+    return { step: new GenerationHandover(LEASE_HOLDER_BUS, this.db, lives, () => atMs, stop, () => handed), stopped }
   }
 
   alarms(): number {
@@ -81,7 +81,7 @@ function afterAMerge(): Machine {
   const machine = new Machine()
   machine.started(HOLDER, HOLDER_PID, OLD_GENERATION, HOLDER_STARTED)
   machine.started('worker:supervisor:new', SUPERVISOR_PID, NEW_GENERATION, iso(HANDED_AT))
-  recordRestarted(machine.db, iso(HANDED_AT), NEW_GENERATION)
+  recordRestarted(LEASE_HOLDER_BUS, machine.db, iso(HANDED_AT), NEW_GENERATION)
   return machine
 }
 

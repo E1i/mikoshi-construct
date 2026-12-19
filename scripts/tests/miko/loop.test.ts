@@ -11,8 +11,8 @@ import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { Rejection } from '../../core/stored-event.js'
 import { observeRoleStop, roleToOwner } from '../../nodes/restart/role.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { busProjections, ROLE_BUS } from '../../supervisor/composition.js'
-import { lastProcessBeats, recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { busProjections, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { lastProcessBeats, recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { LOADED_CORE_VARIABLE, PROJECT_VARIABLE, THRESHOLDS } from '../../window/eddies-measure.js'
 import { STATE_LABELS } from '../../window/handoff-check.js'
@@ -24,7 +24,7 @@ import { waitFor } from '../wait-for.js'
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop.ts')
+const LOOP = path.join(REPO_ROOT, 'scripts', 'window', 'loop-root.ts')
 const READY_DEADLINE_MS = 15_000
 const WINDOW_PAST_THE_TEST_MS = 60_000
 const TICKS_PAST_THE_DEFAULT_WINDOW = Math.ceil(DOUBLE_CTRL_C_WINDOW_MS / 1000) + 1
@@ -63,17 +63,17 @@ case "$1" in
     exit 0 ;;
   hang) echo 'STATUS: CONTINUE' > "$HOME/.construct/handoff/miko.md"; : > "$STUB_DIR/ready"; exec sleep 30 ;;
   threshold)
-    node --disable-warning=ExperimentalWarning --import tsx scripts/window/handoff-write.ts "$HOME/.construct/handoff/miko.md" "$STUB_DIR/draft.md" >> "$STUB_DIR/threshold.log" 2>&1
-    node --disable-warning=ExperimentalWarning --import tsx scripts/window/exit.ts >> "$STUB_DIR/threshold.log" 2>&1
+    node --disable-warning=ExperimentalWarning --import tsx scripts/window/handoff-write-root.ts "$HOME/.construct/handoff/miko.md" "$STUB_DIR/draft.md" >> "$STUB_DIR/threshold.log" 2>&1
+    node --disable-warning=ExperimentalWarning --import tsx scripts/window/exit-root.ts >> "$STUB_DIR/threshold.log" 2>&1
     exec sleep 30 ;;
   write)
-    node --disable-warning=ExperimentalWarning --import tsx scripts/window/handoff-write.ts "$HOME/.construct/handoff/miko.md" "$STUB_DIR/draft.md" >> "$STUB_DIR/threshold.log" 2>&1
+    node --disable-warning=ExperimentalWarning --import tsx scripts/window/handoff-write-root.ts "$HOME/.construct/handoff/miko.md" "$STUB_DIR/draft.md" >> "$STUB_DIR/threshold.log" 2>&1
     : > "$STUB_DIR/survived"
     exit 0 ;;
   done)
     echo 'STATUS: DONE' > "$HOME/.construct/handoff/miko.md"
     touch -t 200001010000 "$HOME/.construct/handoff/miko.md"
-    node --disable-warning=ExperimentalWarning --import tsx scripts/window/exit.ts >> "$STUB_DIR/threshold.log" 2>&1
+    node --disable-warning=ExperimentalWarning --import tsx scripts/window/exit-root.ts >> "$STUB_DIR/threshold.log" 2>&1
     exec sleep 30 ;;
 esac
 exit 0
@@ -787,7 +787,7 @@ describe('the loop owns the end of a session: a request file asks it to end the 
   })
 
   describe('an exit request ends the session only from a pid that descends from the claude the loop started', () => {
-    const table = [[10, 1, 'node tsx scripts/window/loop.ts'], [11, 10, 'claude'], [12, 11, 'zsh'], [13, 12, 'node exit.ts'], [20, 1, 'zsh'], [21, 20, 'claude'], [22, 21, 'node exit.ts']].map(([pid, ppid, args]) => ({ pid: Number(pid), ppid: Number(ppid), args: String(args) }))
+    const table = [[10, 1, 'node tsx scripts/window/loop-root.ts'], [11, 10, 'claude'], [12, 11, 'zsh'], [13, 12, 'node exit.ts'], [20, 1, 'zsh'], [21, 20, 'claude'], [22, 21, 'node exit.ts']].map(([pid, ppid, args]) => ({ pid: Number(pid), ppid: Number(ppid), args: String(args) }))
 
     it('ends it for a pid under the session', () => {
       expect(requestEndsSession(table, 13, 11)).toBe(true)
@@ -903,17 +903,17 @@ describe('one pnpm miko loop at a time, judged by its heartbeat', () => {
     const db = busOf(dir)
     try {
       recordProcessHeartbeat(db, minutesAgo(1), loopProcess(7))
-      expect(liveLoop(db, 7, NOW)).toBeNull()
+      expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
       recordProcessHeartbeat(db, minutesAgo(SILENT_MS / 60_000 + 1), loopProcess(8))
-      expect(liveLoop(db, 7, NOW)).toBeNull()
+      expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
       recordProcessHeartbeat(db, minutesAgo(2), loopProcess(9))
-      expect(liveLoop(db, 7, NOW)).toEqual({ process: loopProcess(9), lastBeat: minutesAgo(2) })
-      recordLoopEnded(db, 9, new Date(NOW - 60_000))
-      expect(liveLoop(db, 7, NOW)).toBeNull()
+      expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toEqual({ process: loopProcess(9), lastBeat: minutesAgo(2) })
+      recordLoopEnded(WINDOW_SESSION_BUS, db, 9, new Date(NOW - 60_000))
+      expect(liveLoop(WINDOW_SESSION_BUS, db, 7, NOW)).toBeNull()
       recordProcessHeartbeat(db, minutesAgo(0.5), 'bus:merge')
-      expect(claimLoop(db, 7, new Date(NOW))).toBeNull()
+      expect(claimLoop(WINDOW_SESSION_BUS, db, 7, new Date(NOW))).toBeNull()
       expect(lastProcessBeats(db).find(beat => beat.process === loopProcess(7))?.ts).toBe(new Date(NOW).toISOString())
-      expect(claimLoop(db, 10, new Date(NOW))).toContain(loopProcess(7))
+      expect(claimLoop(WINDOW_SESSION_BUS, db, 10, new Date(NOW))).toContain(loopProcess(7))
     }
     finally {
       db.close()

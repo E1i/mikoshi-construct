@@ -20,12 +20,12 @@ import { observeChain } from '../../core/chain.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, CARD_STOPPED, CUTOVER, MERGE_DONE, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OBSERVED, PR_OPENED, RESTARTED, REVIEW_RECORDED, SHARD_ISSUED, SHARD_REVOKED, TASK_COMPLETED, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { OWNER, RESTART_MISSED } from '../../core/inbox.js'
 import { payloadOf, Rejection } from '../../core/stored-event.js'
-import { answerLeaseOrder } from '../../nodes/answer/answer-worker.js'
-import { busReviewPulse } from '../../nodes/review/review-worker.js'
+import { answerLeaseOrder } from '../../nodes/answer/answer-root.js'
+import { busReviewPulse } from '../../nodes/review/review-root.js'
 import { RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { windowShardEnded } from '../../policy/shards.js'
-import { boardReadsOfTheBus, busContract, busProjections, cardTransitions, pullRequests, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { busSessionPulse, measureCardSession, recordHeartbeat, recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { boardReadsOfTheBus, busContract, busProjections, cardTransitions, LEASE_HOLDER_BUS, pullRequests, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busSessionPulse, measureCardSession, recordHeartbeat, recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
 import { BusTick } from '../../supervisor/run.js'
 import { FRESH_MS, MERGE_PAST_THE_BUS, readBoard, SILENT_PROCESS } from '../../window/board.js'
@@ -602,7 +602,7 @@ describe('the factory board', () => {
     recordProcessHeartbeat(bench.db, lastBeat, 'bus:merge')
     expect(bench.tick().contract.find(link => link.link === SILENT_PROCESS)).toEqual({ link: SILENT_PROCESS, green: true, fact: 'no process judged silent' })
 
-    recordJudged(bench.db, bench.ts(), { process: 'bus:merge', lastBeat, silentMs: 21 * 60_000 })
+    recordJudged(LEASE_HOLDER_BUS, bench.db, bench.ts(), { process: 'bus:merge', lastBeat, silentMs: 21 * 60_000 })
     expect(bench.tick().contract.find(link => link.link === SILENT_PROCESS)).toEqual({ link: SILENT_PROCESS, green: false, fact: `judged silent, no heartbeat since: bus:merge (last beat ${lastBeat})` })
 
     recordProcessHeartbeat(bench.db, bench.ts(), 'bus:merge')

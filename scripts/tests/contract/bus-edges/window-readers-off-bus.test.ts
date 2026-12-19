@@ -3,8 +3,8 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const ROOT = path.resolve(import.meta.dirname, '../../../..')
-const ENTRIES = ['scripts/window/card-measure.ts', 'scripts/window/handoff-write.ts', 'scripts/window/window-subagents.ts']
-const LIBRARIES = ['scripts/window/board.ts', 'scripts/window/operator-work.ts', 'scripts/window/plan-export.ts', 'scripts/window/tab.ts', 'scripts/window/window-agents.ts', 'scripts/window/window-prs.ts']
+const ENTRIES = ['scripts/window/card-measure-root.ts', 'scripts/window/handoff-write-root.ts', 'scripts/window/window-subagents-root.ts']
+const LIBRARIES = ['scripts/window/card-measure.ts', 'scripts/window/handoff-write.ts', 'scripts/window/window-subagents.ts', 'scripts/window/board.ts', 'scripts/window/operator-work.ts', 'scripts/window/plan-export.ts', 'scripts/window/tab.ts', 'scripts/window/window-agents.ts', 'scripts/window/window-prs.ts']
 const READERS = [...ENTRIES, ...LIBRARIES]
 const DB = 'scripts/core/db.ts'
 const EVENTS_QUERY = 'scripts/core/events-query.ts'

@@ -8,12 +8,12 @@ import { completeTask, expireLeases, failTask, LEASE_MS, leaseNext, releaseTask,
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { FAILURES_TO_STOP, queueTask } from '../../core/queue.js'
 import { reduce, reducedThrough } from '../../core/reducer.js'
-import { FOLDED_ON_APPEND, replayDifferences } from '../../core/report.js'
+import { foldedOnAppend, replayDifferences } from '../../core/report.js'
 import { watermarkOf } from '../../core/watermark.js'
 import { withdrawLegacyLaunchTasks } from '../../nodes/launch/launch-withdraw.js'
 import { observeRoleStop, returnEndedRole, returnSilentRole, rolesProjection, roleToOwner } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, ROLE_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { THRESHOLDS } from '../../window/eddies-measure.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
@@ -34,7 +34,7 @@ function liveRoles(): DatabaseSync {
   stop(db, 0, 'miko', '/handoff/miko.md')
   reduce(db, 'pending', busProjections())
   roleToOwner(ROLE_BUS, db, at(10), ACTOR, THRESHOLDS)
-  requestFromWindow(db, at(20), 'owner-session', { kind: 'status' })
+  requestFromWindow(windowRequestBus(), db, at(20), 'owner-session', { kind: 'status' })
   recordWindowHeartbeat(WINDOW_SESSION_BUS, db, at(30), 'owner-session')
   returnSilentRole(ROLE_BUS, db, at(40 + LEASE_MS), ACTOR)
   stop(db, 50 + LEASE_MS, 'operator', '/handoff/operator.md')
@@ -119,7 +119,7 @@ describe('roles are a projection the reducer alone writes', () => {
   })
 
   it('the roles replay needs no fold-on-append compensation', () => {
-    expect(Object.keys(rolesProjection(LEASE_MS).folds).filter(type => FOLDED_ON_APPEND.has(type))).toEqual([])
+    expect(Object.keys(rolesProjection(LEASE_MS).folds).filter(type => foldedOnAppend(busProjections().report).has(type))).toEqual([])
     const db = liveRoles()
     expect(reducedThrough(db)).toBeLessThan(watermarkOf(db, 'roles'))
     expect(replayDifferences(db, busProjections()).differences).toEqual([])

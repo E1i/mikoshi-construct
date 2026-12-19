@@ -16,7 +16,7 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { closedByRounds } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { busProjections, DECISION_EVENT_READS, LAUNCH_BUS, RULE_READS } from '../../supervisor/composition.js'
+import { busProjections, DECISION_EVENT_READS, LAUNCH_BUS, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
@@ -86,13 +86,13 @@ function tools(room: Room): RequestTools {
 
 function busRun(room: Room): RequestOutcome[] {
   reduce(room.bench.db, 'pending', busProjections())
-  const outcomes = new WindowRequests(room.bench.db, room.bench.clock.now, tools(room), room.channel, () => null, process.cwd(), room.bench.gitHub.client).run()
+  const outcomes = new WindowRequests(room.bench.db, room.bench.clock.now, tools(room), windowRequestBus(), room.channel, () => null, process.cwd(), room.bench.gitHub.client).run()
   reduce(room.bench.db, 'pending', busProjections())
   return outcomes
 }
 
 function answer(room: Room, named: string, words: string): RequestOutcome {
-  expect(runOwnerAnswer([named, words], room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow)).toBe(0)
+  expect(runOwnerAnswer([named, words], room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow.bind(null, windowRequestBus()))).toBe(0)
   const [outcome] = busRun(room)
   return outcome!
 }
@@ -198,12 +198,12 @@ describe('owner:answer <Q|#card> "words"', () => {
     const room = roomWithPr(1864, 1586)
     const before = eventCount(room.bench.db)
     for (const args of [[], ['Q1'], ['nonsense', 'words'], ['да', 'мержить'], ['Q1', '  '], ['Q1', '“', '”'], ['#1864', '«»']])
-      expect(runOwnerAnswer(args, room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow)).toBe(2)
+      expect(runOwnerAnswer(args, room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow.bind(null, windowRequestBus()))).toBe(2)
     expect(eventCount(room.bench.db)).toBe(before)
     expect(existsSync(room.channel)).toBe(false)
 
     const wait = waitOn(room, 1864, 1586, 'decision')
-    requestFromWindow(room.bench.db, room.bench.clock.now().toISOString(), 'forged', { kind: 'owner.answer', id: wait, text: 'a forged answer', from: 'answer' })
+    requestFromWindow(windowRequestBus(), room.bench.db, room.bench.clock.now().toISOString(), 'forged', { kind: 'owner.answer', id: wait, text: 'a forged answer', from: 'answer' })
     expect(busRun(room)).toMatchObject([{ kind: 'refused', detail: expect.stringContaining(answerWord(wait, 'a forged answer')) }])
     expect(stateOf(room, wait)).toBe('open')
     sayToOwnerChannel(room.channel, answerWord(wait, 'said once'), room.bench.clock.now())
@@ -214,7 +214,7 @@ describe('owner:answer <Q|#card> "words"', () => {
     const room = roomWithPr(1864, 1586)
     const said = [['Q1', 'да', 'мержить'], ['Q1', '“да мержить”'], ['Q1', '«да', 'мержить»'], ['Q1', '‘да мержить’'], ['Q1', 'да мержить']]
     for (const args of said)
-      expect(runOwnerAnswer(args, room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow)).toBe(0)
+      expect(runOwnerAnswer(args, room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow.bind(null, windowRequestBus()))).toBe(0)
 
     expect(eventsOf(room.bench.db, WINDOW_REQUEST)).toEqual(said.map(() => expect.objectContaining({ kind: 'owner.answer', id: 'Q1', text: 'да мержить' })))
     const words = readdirSync(room.channel).filter(file => file.endsWith('.md')).map(file => readFileSync(path.join(room.channel, file), 'utf8'))
@@ -227,7 +227,7 @@ describe('owner:answer <Q|#card> "words"', () => {
     const room = roomWithPr(1864, 1586)
     const wait = waitOn(room, 1864, 1586, 'decision')
     const said = sayToOwnerChannel(room.channel, answerWord(wait, 'the words the owner said'), room.bench.clock.now())
-    requestFromWindow(room.bench.db, room.bench.clock.now().toISOString(), 'altered', { kind: 'owner.answer', id: wait, text: 'other words in the request', from: 'answer' })
+    requestFromWindow(windowRequestBus(), room.bench.db, room.bench.clock.now().toISOString(), 'altered', { kind: 'owner.answer', id: wait, text: 'other words in the request', from: 'answer' })
 
     expect(busRun(room)).toMatchObject([{ kind: 'refused', detail: expect.stringContaining(answerWord(wait, 'other words in the request')) }])
     expect(stateOf(room, wait)).toBe('open')
@@ -241,7 +241,7 @@ describe('owner:answer <Q|#card> "words"', () => {
     const wait = openOwnerWait(room.bench.db, room.bench.clock.now().toISOString(), 'policy', { need: 'merge', text: `PR #${pr} of card #${card} waits for the owner's merge`, card, pr })
     reduce(room.bench.db, 'pending', busProjections())
 
-    expect(runOwnerAnswer([wait, 'merged by hand'], room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow)).toBe(2)
+    expect(runOwnerAnswer([wait, 'merged by hand'], room.bench.db, room.channel, room.bench.clock.now(), line => room.lines.push(line), requestFromWindow.bind(null, windowRequestBus()))).toBe(2)
 
     expect(room.lines.join('\n')).toContain(`closes when PR #${pr} merges, not on an answer; the owner runs: merge PR #${pr} (owner)`)
     expect(stateOf(room, wait)).toBe('open')

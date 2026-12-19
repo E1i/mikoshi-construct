@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SUPERVISOR_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { busOnFakeStore, HEARTBEATS, RETIRED_FIELD } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)

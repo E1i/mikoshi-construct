@@ -10,8 +10,8 @@ import { idleLoad, MachineSessions, machineVitalsWriter, VITALS_FRESH_MS } from 
 import { Rejection } from '../../core/stored-event.js'
 import { HostGate } from '../../nodes/launch/host-gate.js'
 import { HOST_HOT, HOST_THERMAL, hostThermal, THERMAL_ADAPTERS } from '../../ports/host-thermal.js'
-import { LAUNCH_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat.js'
+import { LAUNCH_BUS, LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
+import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { MACHINE_PROBE, PROCESS_COUNT_MS, VitalsSampler } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_BEAT_MS } from '../../supervisor/liveness-judge.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -85,7 +85,7 @@ function bus(): Bus {
   return {
     db,
     machine: new MachineSessions(machineDir, () => false, 16, () => new Date(host.nowMs), idleLoad(16)),
-    judge: new LivenessJudge(db, () => host.nowMs, () => () => false, async () => [], undefined, () => sampler.sample()),
+    judge: new LivenessJudge(LEASE_HOLDER_BUS, db, () => host.nowMs, () => () => false, async () => [], undefined, () => sampler.sample()),
   }
 }
 

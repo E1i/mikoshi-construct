@@ -11,7 +11,7 @@ import { PROCESS_HEARTBEAT } from '../../scripts/core/events.js'
 import { ANSWER_SOURCE } from '../../scripts/core/inbox.js'
 import { Rejection } from '../../scripts/core/stored-event.js'
 import { sayToOwnerChannel } from '../../scripts/owner/channel.js'
-import { busProjections, composeBus, LAUNCH_BUS, nodeSupply } from '../../scripts/supervisor/composition.js'
+import { busProjections, composeBus, LAUNCH_BUS, nodeSupply, windowRequestBus } from '../../scripts/supervisor/composition.js'
 import { SILENT_MS } from '../../scripts/supervisor/liveness-sites.js'
 import { slotsVariable } from '../../scripts/supervisor/scheduler.js'
 import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
@@ -127,19 +127,19 @@ describe('the board bus reader', () => {
       throw new Error('not used by an owner wait')
     }
     const channel = path.join(scratch(), 'owner-answers')
-    const requests = new WindowRequests(db, clock, { treeOf: refusing, exists: refusing, cutTree: refusing, dryRunOf: refusing, addDecision: refusing, causeHolds: refusing, closePr: refusing, closeDropped: () => [] }, channel)
+    const requests = new WindowRequests(db, clock, { treeOf: refusing, exists: refusing, cutTree: refusing, dryRunOf: refusing, addDecision: refusing, causeHolds: refusing, closePr: refusing, closeDropped: () => [] }, windowRequestBus(), channel)
     const board = busReaderAt(file, clock)
     const waitsOnTheBoard = (): BusFacts['waits'] => {
       const reading = board(BOARD_BUS)
       return reading.status === 'read' ? reading.facts.waits : []
     }
     try {
-      requestFromWindow(db, ago(HOUR), 'window-1', { kind: 'owner.wait', need: 'decision', text: 'which path for #1213?', card: 1213 })
+      requestFromWindow(windowRequestBus(), db, ago(HOUR), 'window-1', { kind: 'owner.wait', need: 'decision', text: 'which path for #1213?', card: 1213 })
       expect(requests.run().map(outcome => outcome.detail)).toEqual(['opened Q1'])
       reduce(db, 'pending', busProjections())
       expect(waitsOnTheBoard()).toEqual([{ id: 'Q1', need: 'decision', text: 'which path for #1213?', command: 'construct-answer Q1 "…"', card: 1213, pr: null, since: NOW.toISOString(), lifter: 'owner', decision: null }])
       sayToOwnerChannel(channel, 'Q1: the first path', NOW)
-      requestFromWindow(db, NOW.toISOString(), 'window-1', { kind: 'owner.wait.close', id: 'Q1', answer: 'the first path', from: ANSWER_SOURCE })
+      requestFromWindow(windowRequestBus(), db, NOW.toISOString(), 'window-1', { kind: 'owner.wait.close', id: 'Q1', answer: 'the first path', from: ANSWER_SOURCE })
       expect(requests.run().map(outcome => outcome.kind)).toEqual(['done'])
       expect(waitsOnTheBoard()).toEqual([])
       reduce(db, 'pending', busProjections())

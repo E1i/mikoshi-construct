@@ -53,8 +53,8 @@ function plainRequeue(bench: MergeBench, cardId: number, cause: string): { kind:
   const refuse = (): never => {
     throw new Error('the way back writes nothing in the tree')
   }
-  requestFromWindow(bench.db, bench.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(cardId) })
-  const outcomes = new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => cause, closePr: refuse, closeDropped: () => [] }, undefined, undefined, undefined, undefined, windowRequestBus()).run()
+  requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'test', { kind: 'requeue', task_key: launchKey(cardId) })
+  const outcomes = new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => cause, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()
   bench.tick()
   return outcomes
 }

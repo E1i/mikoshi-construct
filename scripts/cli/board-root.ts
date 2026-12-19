@@ -1,77 +1,17 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { BusFacts } from '../../src/commands/board/bus.js'
 import type { BoardBeatWriter, BoardFiles, BoardFormat, BoardProjection, BoardRequest, ReadOnlyBoard } from './board-page.js'
-import type { BoardPageBus } from './board-page/bus-port.js'
-import type { CursorReads, Viewing } from './board-page/sections.js'
-import type { LaunchStalls, MainUpToDate } from './board-warnings.js'
+import type { Viewing } from './board-page/sections.js'
+import type { MainUpToDate } from './board-warnings.js'
 import { realpathSync } from 'node:fs'
 import process from 'node:process'
-import { BOARD_BUS } from '../../src/commands/board/bus-binding.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
-import { BusRead } from '../core/bus-read/index.js'
-import { DECISIONS, readCurrent, staleLine } from '../core/bus-readings.js'
-import { BUS_VERSION } from '../core/bus-version.js'
-import { appendEvent, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, BUSY_TIMEOUT_MS, defaultBusPath, openBoardBeatWriter, openBus, recordBoardBeat } from '../core/db.js'
-import { EITHER_JOURNAL, events, lastEventId } from '../core/events-query.js'
-import { SERVICE_EVENTS } from '../core/every.js'
-import { openDatabase } from '../core/sqlite.js'
-import { plannedStalls, questionReleasedOverlaps } from '../nodes/launch/launch-candidates.js'
-import { currentDecisions } from '../policy/decisions/index.js'
-import { LAUNCH_BUS } from '../supervisor/composition.js'
+import { defaultBusPath } from '../core/bus-path.js'
 import * as page from './board-page.js'
+import { BOARD_BUS, BOARD_PAGE_BUS } from './board-page/board-bus.js'
 
-function openReadOnly(busPath: string): DatabaseSync {
-  return openDatabase(busPath, { readOnly: true, timeout: BUSY_TIMEOUT_MS })
-}
-
-export function cursorReadsOf(db: DatabaseSync): CursorReads {
-  return {
-    lastEventId: () => lastEventId(db),
-    eventsSince: (since, limit) => events(db, { since, legacy: EITHER_JOURNAL, limit }),
-    serviceEvents: SERVICE_EVENTS,
-  }
-}
-
-export const LAUNCH_STALLS: LaunchStalls = {
-  planned: (db, nowMs) => plannedStalls(LAUNCH_BUS, db, nowMs),
-  released: (db, nowMs) => questionReleasedOverlaps(LAUNCH_BUS, db, nowMs),
-}
-
-export const BOARD_PAGE_BUS: BoardPageBus = {
-  board: BOARD_BUS,
-  launch: LAUNCH_STALLS,
-  chain: BUS_CONTRACT,
-  withArchivedCards: (facts, db) => BUS_CONTRACT.withArchivedCards(facts, db),
-  slices: (db, where, type, fields, take) => new BusRead(db).where(where).slice(type, fields as never[], take),
-  decisions: (db) => {
-    const reading = currentDecisions(db, (bus, read) => readCurrent(bus, [DECISIONS], read))
-    return reading.stale === null ? reading : { stale: staleLine(reading.stale) }
-  },
-  cursorReads: cursorReadsOf,
-  openReadOnly,
-  openBeats: (busPath) => {
-    const beats = openBoardBeatWriter(busPath)
-    return { record: ts => recordBoardBeat(beats, ts), close: () => beats.close() }
-  },
-  staleTicks: BOARD_STALE_TICKS,
-  periodMs: BOARD_TIMER_PERIOD_MS,
-  version: BUS_VERSION,
-}
-
-export interface BenchBus {
-  openWriter: (busPath: string) => DatabaseSync
-  openReader: (busPath: string) => DatabaseSync
-  touch: (db: DatabaseSync, event: { ts: string, type: string, actor: string, card: number, dedupeKey: string, payload: Record<string, unknown> }) => void
-  newestCard: (db: DatabaseSync) => number | null
-}
-
-export const BENCH_BUS: BenchBus = {
-  openWriter: openBus,
-  openReader: openReadOnly,
-  touch: (db, event) => void appendEvent(db, { ts: event.ts, type: event.type, actor: event.actor, cardId: event.card, pr: null, head: null, dedupeKey: event.dedupeKey, payload: event.payload, legacy: false }),
-  newestCard: db => events(db, { withCard: true, newestFirst: true, limit: 1 })[0]?.card_id ?? null,
-}
+export type { BenchBus } from './board-page/board-bus.js'
+export { BENCH_BUS, BOARD_BUS, BOARD_PAGE_BUS, cursorReadsOf, LAUNCH_STALLS } from './board-page/board-bus.js'
 
 export function busFacts(db: DatabaseSync, now: Date): BusFacts {
   return boardFacts(BOARD_BUS, db, now)

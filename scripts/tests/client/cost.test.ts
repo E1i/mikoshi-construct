@@ -17,6 +17,7 @@ const CLOSED_BYPASSES = [
   'src/commands/cost/daemon.ts',
   'src/commands/cost/index.ts',
   'scripts/nodes/close/task-close.ts',
+  'scripts/cli/task-close-root.ts',
   'scripts/ladder/expect-sample.ts',
   'tests/daemon.test.ts',
 ]

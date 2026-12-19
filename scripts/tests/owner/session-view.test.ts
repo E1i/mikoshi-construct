@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_STARTED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
 import { cardSessionOf } from '../../supervisor/expected-time.js'
 import { PREFIX, runOwnerSession, USAGE } from '../../supervisor/session-view.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -58,7 +59,7 @@ describe('the owner session view', () => {
     const read: [string, string][] = []
     const out: string[] = []
 
-    expect(runOwnerSession({ args: [`#${CARD}`], coverageFlag: COVERAGE }, bench.db, (tree, session) => {
+    expect(runOwnerSession(LEASE_HOLDER_BUS, { args: [`#${CARD}`], coverageFlag: COVERAGE }, bench.db, (tree, session) => {
       read.push([tree, session])
       return TRANSCRIPT
     }, NOW, line => out.push(line))).toBe(0)
@@ -82,11 +83,11 @@ describe('the owner session view', () => {
   it('says where the transcript is missing and refuses a word that names no card', () => {
     const bench = room()
     const out: string[] = []
-    expect(runOwnerSession({ args: [String(CARD)], coverageFlag: COVERAGE }, bench.db, () => null, NOW, line => out.push(line))).toBe(0)
+    expect(runOwnerSession(LEASE_HOLDER_BUS, { args: [String(CARD)], coverageFlag: COVERAGE }, bench.db, () => null, NOW, line => out.push(line))).toBe(0)
     expect(out.at(-1)).toBe(`${PREFIX}no transcript of session ${SESSION} was found for the tree ${TREE}`)
-    expect(cardSessionOf(bench.db, 4040)).toBeNull()
+    expect(cardSessionOf(LEASE_HOLDER_BUS, bench.db, 4040)).toBeNull()
     const refused: string[] = []
-    expect(runOwnerSession({ args: ['stop'], coverageFlag: COVERAGE }, bench.db, () => null, NOW, line => refused.push(line))).toBe(2)
+    expect(runOwnerSession(LEASE_HOLDER_BUS, { args: ['stop'], coverageFlag: COVERAGE }, bench.db, () => null, NOW, line => refused.push(line))).toBe(2)
     expect(refused).toEqual([`${PREFIX}${USAGE}`])
   })
 })

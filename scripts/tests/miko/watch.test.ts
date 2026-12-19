@@ -16,12 +16,13 @@ import { Rejection } from '../../core/stored-event.js'
 import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-executor.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { busContract, NETWATCH_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busContract, NETWATCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
 import { recordWorkerDown } from '../../supervisor/supervisor.js'
 import { ReleaseLoops } from '../../window/release-loop.js'
+import { productionDeps } from '../../window/watch-root.js'
 import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../window/watch-store.js'
-import { BOARD_STALE, boardStaleOf, BUS_ALIVE_MS, cardOfEvent, deliverOnce, LEGACY_CURSOR, ONCE, parseWatchArgs, parseWokenStalls, productionDeps, selectOnce, skippedLine, STALL_MS, stalledOf, STOP_EVENT, stuckOf, tick, USER_SETTINGS, wakesTheWindow, WATCHING, WATCHING_FROM_CURSOR, watchState, withWoken, withWokenSignals, WOKEN_SIGNALS, WOKEN_STALLS } from '../../window/watch.js'
+import { BOARD_STALE, boardStaleOf, BUS_ALIVE_MS, cardOfEvent, deliverOnce, LEGACY_CURSOR, ONCE, parseWatchArgs, parseWokenStalls, selectOnce, skippedLine, STALL_MS, stalledOf, STOP_EVENT, stuckOf, tick, USER_SETTINGS, wakesTheWindow, WATCHING, WATCHING_FROM_CURSOR, watchState, withWoken, withWokenSignals, WOKEN_SIGNALS, WOKEN_STALLS } from '../../window/watch.js'
 import { requestActor } from '../../window/window-requests.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
@@ -35,7 +36,8 @@ const { prClosed } = NETWATCH_BUS
 const RELAUNCH_ACTOR = 'worker:relaunch:'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
-const WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'watch.ts')
+const WATCH = path.join(REPO_ROOT, 'scripts', 'window', 'watch-root.ts')
+const WATCH_LIBRARY = path.join(REPO_ROOT, 'scripts', 'window', 'watch.ts')
 const CLAUDE_CLIENT = path.join(REPO_ROOT, 'scripts', 'tests', 'client', 'claude-client.ts')
 const TSX = path.join(REPO_ROOT, 'node_modules', '.bin', 'tsx')
 const DEADLINE_MS = 15_000
@@ -83,6 +85,8 @@ function fileDeps(file: string, events: BusEvent[] = [], stalls: CardActivity[] 
   let wokenSignals = new Map<string, string>()
   return {
     bus: file,
+    heldQueues: WINDOW_SESSION_BUS.HEARTBEAT_QUEUES,
+    openStore: WINDOW_SESSION_BUS.openStore,
     observedUpTo: id => latestPerPr(events, PR_OBSERVED, id),
     witnessedUpTo: id => latestPerPr(events, WITNESS_RECORDED, id),
     deniedUpTo: id => events.filter(event => event.type === POLICY_DENIED && event.id <= id),
@@ -519,7 +523,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const file = journal()
     const bus = path.join(path.dirname(file), 'bus.db')
     writeStop(bus, 1)
-    writeBusEvent(bus, WINDOW_REQUEST, requestActor(claudeClient, process.env), 'window.request:own', JSON.stringify({ kind: 'tree.cut', card: 1050 }), null, null, 1050)
+    writeBusEvent(bus, WINDOW_REQUEST, requestActor(windowRequestBus(), claudeClient, process.env), 'window.request:own', JSON.stringify({ kind: 'tree.cut', card: 1050 }), null, null, 1050)
     writeBusEvent(bus, WINDOW_REQUEST, 'worker:window:another-session', 'window.request:other', JSON.stringify({ kind: 'tree.cut', card: 1051 }), null, null, 1051)
     const deps = { ...productionDeps(path.dirname(file), bus, claudeClient), beat: () => {} }
     const state = watchState(deps)
@@ -531,7 +535,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
 
   describe('wakesTheWindow wakes the window on what changes on its own card', () => {
     const WINDOW_PR = 1161
-    const memory = (ownRequests: number[] = []): Parameters<typeof wakesTheWindow>[0] => ({ ciByPr: new Map(), witnessByPr: new Map(), deniedByTask: new Map(), releaseLoops: new ReleaseLoops({ released: TASK_RELEASED, completed: TASK_COMPLETED, fieldsOf: () => ({}) }), windowPrs: new Set([WINDOW_PR]), ownRequest: request => ownRequests.includes(request) })
+    const memory = (ownRequests: number[] = []): Parameters<typeof wakesTheWindow>[0] => ({ ciByPr: new Map(), witnessByPr: new Map(), deniedByTask: new Map(), releaseLoops: new ReleaseLoops({ released: TASK_RELEASED, completed: TASK_COMPLETED, fieldsOf: () => ({}) }), windowPrs: new Set([WINDOW_PR]), ownRequest: request => ownRequests.includes(request), heldQueues: WINDOW_SESSION_BUS.HEARTBEAT_QUEUES })
     const event = (type: string, payload: object, pr: number | null = WINDOW_PR): BusEvent => ({ id: 1, type, cardId: 1357, pr, head: 'h1', payload: JSON.stringify(payload) })
 
     it('wakes on a window.request.done of a request this window made, and not on one of another', () => {
@@ -803,7 +807,8 @@ describe('pnpm miko:watch --once keeps its cursor in a SQLite file that one cons
     const merge = append(file, { event: 'merge', task: '930' })
     const pausedBeforeCommit = 'paused before COMMIT'
     const script = [
-      `const { productionDeps, runOnce } = await import(${JSON.stringify(pathToFileURL(WATCH).href)})`,
+      `const { productionDeps } = await import(${JSON.stringify(pathToFileURL(WATCH).href)})`,
+      `const { runOnce } = await import(${JSON.stringify(pathToFileURL(WATCH_LIBRARY).href)})`,
       `const { claudeClient } = await import(${JSON.stringify(pathToFileURL(CLAUDE_CLIENT).href)})`,
       'const handoff = process.env.CONSTRUCT_HANDOFF_DIR',
       `const deps = { ...productionDeps(handoff, process.env.CONSTRUCT_BUS_DB, claudeClient), beforeCommit: () => { process.stderr.write(${JSON.stringify(`${pausedBeforeCommit}\n`)}); return new Promise(() => {}) } }`,
@@ -1124,7 +1129,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     const offset = 0
     const bus = path.join(path.dirname(file), 'bus.db')
     const db = openBus(bus)
-    recordWorkerDown(db, '2026-10-20T19:48:00.000Z', { worker: 'bus:review --on --live', failures: 5, cause: '[bus:bg] spawn failed', nextAttemptAt: Date.parse('2026-10-20T19:49:20.000Z') })
+    recordWorkerDown(SUPERVISOR_BUS, db, '2026-10-20T19:48:00.000Z', { worker: 'bus:review --on --live', failures: 5, cause: '[bus:bg] spawn failed', nextAttemptAt: Date.parse('2026-10-20T19:49:20.000Z') })
     const row = db.prepare('SELECT id, type, card_id, pr, head, payload FROM events WHERE type = ?').get(WORKER_DOWN) as { id: number, type: string, payload: string }
     db.close()
     const down: BusEvent = { id: Number(row.id), type: row.type, cardId: null, pr: null, head: null, payload: row.payload }
@@ -1286,7 +1291,7 @@ describe('pnpm miko:watch wakes the window where the bus is stuck, not only on a
     const db = openBus(bus)
     try {
       for (const ts of ['2026-10-21T12:00:00.000Z', '2026-10-21T12:00:30.000Z'])
-        recordJudged(db, ts, { process: 'card:1071', lastBeat: '2026-10-21T11:30:00.000Z', silentMs: 30 * 60_000 })
+        recordJudged(WINDOW_SESSION_BUS, db, ts, { process: 'card:1071', lastBeat: '2026-10-21T11:30:00.000Z', silentMs: 30 * 60_000 })
     }
     finally {
       db.close()
@@ -1392,7 +1397,7 @@ describe('miko:watch wakes the window once per unchanged signal, whatever its ki
   }
 
   it('a second unchanged signal of the same kind and subject does not wake the window', async () => {
-    for (const signal of [boardStaleOf(beatAt(5), NOW)[0]!, OTHER_KIND]) {
+    for (const signal of [boardStaleOf(WINDOW_SESSION_BUS, beatAt(5), NOW)[0]!, OTHER_KIND]) {
       const watch = onceWatch(() => [signal])
       await watch.run()
       expect(watch.emitted).toEqual([signal.line])
@@ -1402,11 +1407,11 @@ describe('miko:watch wakes the window once per unchanged signal, whatever its ki
   }, 10_000)
 
   it('a signal with a new fact wakes the window again', async () => {
-    let reading = [boardStaleOf(beatAt(5), NOW)[0]!, OTHER_KIND]
+    let reading = [boardStaleOf(WINDOW_SESSION_BUS, beatAt(5), NOW)[0]!, OTHER_KIND]
     const watch = onceWatch(() => reading)
     await watch.run()
     expect(watch.emitted).toEqual([reading.map(signal => signal.line).join('\n')])
-    reading = [boardStaleOf(beatAt(2), NOW)[0]!, { ...OTHER_KIND, facts: 'fact 2', line: 'any kind: fact 2' }]
+    reading = [boardStaleOf(WINDOW_SESSION_BUS, beatAt(2), NOW)[0]!, { ...OTHER_KIND, facts: 'fact 2', line: 'any kind: fact 2' }]
     await watch.run()
     expect(watch.emitted.slice(1)).toEqual([reading.map(signal => signal.line).join('\n')])
     expect(reading[0]!.kind).toBe(BOARD_STALE)
@@ -1426,7 +1431,7 @@ describe('miko:watch wakes the window once per unchanged signal, whatever its ki
     roots.push(handoff)
     const deps = productionDeps(handoff, path.join(handoff, 'bus.db'), claudeClient)
     expect(deps.wokenSignals()).toEqual(new Map())
-    deps.rememberSignals([boardStaleOf(beatAt(5), NOW)[0]!, OTHER_KIND])
+    deps.rememberSignals([boardStaleOf(WINDOW_SESSION_BUS, beatAt(5), NOW)[0]!, OTHER_KIND])
     deps.rememberSignals([{ ...OTHER_KIND, facts: 'fact 2' }])
     expect(productionDeps(handoff, path.join(handoff, 'bus.db'), claudeClient).wokenSignals()).toEqual(new Map([[`${BOARD_STALE} · board timer`, beatAt(5)], ['any kind · any subject', 'fact 2']]))
     expect(existsSync(path.join(handoff, WOKEN_SIGNALS))).toBe(true)

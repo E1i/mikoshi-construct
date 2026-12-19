@@ -22,7 +22,7 @@ const BINDINGS: Readonly<Record<string, readonly RegExp[]>> = {
     /checkMatrix\(args, BUS_CONTRACT\)/,
     /processParts\(heavyStep, UNMIGRATED_BUS\)/,
   ],
-  'scripts/nodes/answer/answer-worker.ts': [
+  'scripts/nodes/answer/answer-root.ts': [
     /greenGateOfCard\(card\.worktree, cardId, ANSWER_BUS, busPath\)/,
     /busCheckCatalog\(ANSWER_BUS, busPath\)/,
   ],

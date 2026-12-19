@@ -1,4 +1,4 @@
 {
   "worker": "update",
-  "path": "scripts/nodes/update/update-worker.ts"
+  "path": "scripts/nodes/update/update-root.ts"
 }

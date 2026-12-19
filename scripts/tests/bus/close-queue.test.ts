@@ -13,10 +13,11 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { CloseExecutor } from '../../nodes/close/close-executor.js'
-import { CloseNode, closingVerification, runCloseWorker } from '../../nodes/close/close-worker.js'
+import { CloseNode, runCloseWorker } from '../../nodes/close/close-root.js'
+import { closingVerification } from '../../nodes/close/close-worker.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections, cardTransitions, deriveQueuesOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, CLOSE_BUS, deriveQueuesOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { read } from '../core/gh-fake.js'
 import { busOnFakeStore, FAILURES_TO_STOP, LEASE_MS, taskKey } from './bus-fake.js'
@@ -43,7 +44,7 @@ function closeBench(reported: Record<number, string> = {}) {
   const bench = mergeBench()
   const root = mkdtempSync(path.join(tmpdir(), 'bus-close-cycle-'))
   const parking = path.join(root, 'parking')
-  const executor = new CloseExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: cardId => reported[cardId] ?? null, clock: bench.clock.now, parking })
+  const executor = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: cardId => reported[cardId] ?? null, clock: bench.clock.now, parking })
   return {
     ...bench,
     root,
@@ -97,6 +98,7 @@ function windowStartLine(cardId: number): string {
 
 function taskCloseDeps(root: string, busPath: string, now = new Date('2026-10-11T18:00:00.000Z')): TaskCloseDeps {
   return {
+    bus: CLOSE_BUS,
     cwd: root,
     read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
     now: () => now,
@@ -164,7 +166,7 @@ describe('the close queue', () => {
     bench.tick()
     detectClose(bench.db, bench.clock.now)
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(988), verification: 'code-reading' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([{ verification: 'code-reading' }])
     bench.close()
@@ -525,7 +527,7 @@ describe('the close queue', () => {
     bench.merged(1014, false)
     reviewed(bench, 1014, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(1014), verification: 'code-reading' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([{ verification: 'code-reading' }])
     expect(reduce(bench.db, 'pending', busProjections()).rejected).toBe(0)
@@ -546,7 +548,7 @@ describe('the close queue', () => {
     bench.merged(1016, false)
     reviewed(bench, 1016, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toMatchObject({ kind: 'closed', taskKey: close(1016), verification: 'code-reading' })
     bench.close()
   })
@@ -554,7 +556,7 @@ describe('the close queue', () => {
   it('gets the closing check of a PR from before the cutoff from the legacy lines of the bus', () => {
     const bench = closeBench()
     bench.journalLine(JSON.stringify({ event: 'path', task: '1117', path: 'cheap', pr: 1017, verification: 'code-reading', ts: '2026-10-11T18:00:00.000Z' }))
-    const reported = closingVerification(bench.busPath)
+    const reported = closingVerification(CLOSE_BUS, bench.busPath)
     expect(reported(1117, 1017)).toBe('code-reading')
     expect(reported(1117, 1099)).toBeNull()
     bench.close()
@@ -567,7 +569,7 @@ describe('the close queue', () => {
     bench.merged(1015, false)
     reviewed(bench, 1015, sha('a'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'window', parking: bench.parking })
     expect(await step(worker)).toEqual({ kind: 'idle' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([])
     bench.close()
@@ -595,7 +597,7 @@ describe('the close queue', () => {
     reviewed(bench, 1012, sha('a'), 'changes')
     reviewed(bench, 1012, sha('b'), 'pass')
 
-    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(bench.busPath), clock: bench.clock.now, session: 'none', parking: bench.parking })
+    const worker = closeNode({ silentMs: SILENT_MS, db: bench.db, reported: closingVerification(CLOSE_BUS, bench.busPath), clock: bench.clock.now, session: 'none', parking: bench.parking })
     expect(await step(worker)).toEqual({ kind: 'idle' })
     expect(eventsOf(bench.db, CARD_CLOSED)).toEqual([])
     bench.close()

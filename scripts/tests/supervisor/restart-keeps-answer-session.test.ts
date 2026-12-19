@@ -10,7 +10,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { AnswerOutcomes } from '../../nodes/answer/duties/outcomes.js'
 import { INSTANCE_VARIABLE } from '../../ports/bus-process-flags.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, LAUNCH_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { slotsVariable } from '../../supervisor/scheduler.js'
 import { RESTART_WHY, signalLog } from '../../supervisor/signal-sent.js'
@@ -100,7 +100,7 @@ function bench() {
   let alive: RunningProcess[] = [
     { pid: CLOSE_PID, args: `node pnpm.cjs --silent ${launchName(close)}` },
     { pid: ANSWER_WRAPPER_PID, args: `node pnpm.cjs --silent ${launchName(answer)}` },
-    { pid: ANSWER_PID, args: `node --import tsx scripts/nodes/answer/answer-worker.ts --on` },
+    { pid: ANSWER_PID, args: `node --import tsx scripts/nodes/answer/answer-root.ts --on` },
   ]
   const stopped: number[] = []
   const freedFor: string[] = []
@@ -123,7 +123,7 @@ function bench() {
     },
     freeLeases: (list) => {
       freedFor.push(...list.map(launchName))
-      return freeLeasesOf(db, cardTransitions(), ts(), list)
+      return freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list)
     },
     drain: busDrain(db, ts),
     processes,
@@ -182,7 +182,7 @@ describe('a restart after merge.done keeps a live answer session', () => {
     const log = new ChildLog(write => write(db), pid => ({ pid, pgid: ANSWER_PID, lstart: ts() }), date, { [INSTANCE_VARIABLE]: 'old' })
     expect(log.started({ actor: lease.actor, taskKey: lease.taskKey, kind: 'answer', tree: null }, ANSWER_SESSION_PID)).toBe(true)
     await supervisor.step()
-    signalLog(db, RESTART_WHY, date)(ANSWER_PID, 'SIGTERM')
+    signalLog(LEASE_HOLDER_BUS, db, RESTART_WHY, date)(ANSWER_PID, 'SIGTERM')
 
     const outcome = outcomesOn(db, date).denied(lease, { kind: 'technical', reason: 'answer_failed', detail: 'the session exited 143' })
 

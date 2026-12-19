@@ -15,8 +15,8 @@ import { syncThroughPort } from '../../ports/git.js'
 import { ghApi } from '../../ports/github.js'
 import { HOST_DEGRADED, HOST_FAILURES } from '../../ports/host-fault.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
-import { LAUNCH_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat, SUPERVISOR_BEAT } from '../../supervisor/heartbeat.js'
+import { LAUNCH_BUS, LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
+import { recordProcessHeartbeat, SUPERVISOR_BEAT } from '../../supervisor/heartbeat-process.js'
 import { sampleVitals } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_PROCESS } from '../../supervisor/liveness-judge.js'
 import { HEARTBEATS } from '../bus/bus-fake.js'
@@ -150,11 +150,11 @@ describe('the host vitals of the supervisor heartbeat', () => {
 
   it('the liveness judge beats with the vitals its root hands it, and a judge handed none samples no host', async () => {
     const sampled = bench()
-    await new LivenessJudge(sampled.db, () => sampled.clock.now().getTime(), () => () => false, async () => [], undefined, () => sampleVitals(probe(8, 'heavy'))).step()
+    await new LivenessJudge(LEASE_HOLDER_BUS, sampled.db, () => sampled.clock.now().getTime(), () => () => false, async () => [], undefined, () => sampleVitals(probe(8, 'heavy'))).step()
     expect(beatOf(sampled.db, SUPERVISOR_PROCESS)).toMatchObject({ vitals: { thermal: 'heavy' } })
 
     const unsampled = bench()
-    await new LivenessJudge(unsampled.db, () => unsampled.clock.now().getTime(), () => () => false).step()
+    await new LivenessJudge(LEASE_HOLDER_BUS, unsampled.db, () => unsampled.clock.now().getTime(), () => () => false).step()
     expect(beatOf(unsampled.db, SUPERVISOR_PROCESS)).toEqual({ process: SUPERVISOR_PROCESS })
     expect(eventsOf(unsampled.db, BOARD_ALARM)).toEqual([])
   })

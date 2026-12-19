@@ -13,9 +13,10 @@ import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RestartExecutor } from '../../nodes/restart/restart-executor.js'
-import { launchSwitchedOn, restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-worker.js'
+import { restartStepLine, RestartWorker, runRestartWorker } from '../../nodes/restart/restart-root.js'
+import { launchSwitchedOn } from '../../nodes/restart/restart-worker.js'
 import { observeRoleStop } from '../../nodes/restart/role.js'
-import { busProjections, cardTransitions, RESTART_BUS, ROLE_BUS } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, RESTART_BUS, ROLE_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchWorker } from '../../supervisor/workers.js'
 import { MIKO_HANDOFF_NAME } from '../../window/loop.js'
@@ -331,7 +332,7 @@ describe('a role stopped at a threshold', () => {
     bench.stopRole({ role: 'miko', handoff: MIKO_HANDOFF, status: 'CONTINUE', reason: 'context' })
     bench.tick()
     expect(worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko', wait: 'Q1' })
-    requestFromWindow(bench.db, bench.clock.now().toISOString(), 'owner-session', { kind: 'status' })
+    requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'owner-session', { kind: 'status' })
     bench.clock.advance(LEASE_MS + 1)
 
     const returned = worker.step()

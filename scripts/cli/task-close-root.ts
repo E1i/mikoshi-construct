@@ -1,0 +1,58 @@
+import type { CostBus } from '../../src/commands/cost/bus.js'
+import type { TaskCloseDeps } from '../nodes/close/task-close.js'
+import type { ClientAdapter } from '../ports/client/contract.js'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import process from 'node:process'
+import { readOnlyBus } from '../../src/commands/cost/bus.js'
+import { cheapForecastOf, claudeProjectsDir, defaultShiftRoot } from '../../src/commands/cost/cheap.js'
+import { terminalStyle } from '../../src/ui/signal.js'
+import { CLOSE_BUS } from '../core/bus-adapter.js'
+import { busCardReads } from '../core/bus-readings.js'
+import { cardReadsOf } from '../core/card-reads.js'
+import { defaultBusPath } from '../core/db.js'
+import { ghInRepositoryOf } from '../core/places.js'
+import { openIssueOf, prBodyOf, prCardOf, realpathOrSelf, runTaskClose } from '../nodes/close/task-close.js'
+import { defaultDecisionsFile } from '../policy/decisions/read.js'
+import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
+import { execGh } from '../ports/gh.js'
+import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+
+const CLOSE_COST_BUS: CostBus = {
+  readOnly: readOnlyBus,
+  busReads: busCardReads,
+  cardReads: db => cardReadsOf(db, busCardReads(db)),
+}
+
+function realDeps(client: Pick<ClientAdapter, 'ownSession'>): TaskCloseDeps {
+  const gh = ghInRepositoryOf(process.cwd(), execGh)
+  return {
+    bus: CLOSE_BUS,
+    cwd: process.cwd(),
+    read: file => existsSync(file) ? readFileSync(file, 'utf8') : null,
+    now: () => new Date(),
+    constructDir: path.join(os.homedir(), '.construct'),
+    realpath: realpathOrSelf,
+    busPath: defaultBusPath(),
+    prCard: pr => prCardOf(CLOSE_BUS, defaultBusPath(), pr),
+    exists: existsSync,
+    session: client.ownSession(process.env) ?? undefined,
+    projectsDir: claudeProjectsDir(),
+    forecast: taskClass => cheapForecastOf(defaultShiftRoot(), taskClass, claudeProjectsDir(), defaultBusPath(), CLOSE_COST_BUS),
+    style: terminalStyle(process.stdout.isTTY, process.env.NO_COLOR),
+    prBody: prBodyOf(gh),
+    decisionsFile: defaultDecisionsFile(),
+    openIssue: openIssueOf(gh),
+    closeIssue: (issue, comment) => gh(['issue', 'close', String(issue), '--comment', comment]),
+  }
+}
+
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename) {
+  const result = runTaskClose(process.argv.slice(2), realDeps(claudeAdapterWith({ shiftSettings, settingsFlag })))
+  for (const line of result.stdout)
+    console.log(line)
+  for (const line of result.stderr)
+    console.error(line)
+  process.exitCode = result.exitCode
+}

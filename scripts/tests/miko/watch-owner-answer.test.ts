@@ -12,7 +12,8 @@ import { runOwnerAnswer } from '../../owner/answer.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { busProjections, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision, windowRequestBus } from '../../supervisor/composition.js'
-import { productionDeps, selectOnce } from '../../window/watch.js'
+import { productionDeps } from '../../window/watch-root.js'
+import { selectOnce } from '../../window/watch.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
@@ -68,9 +69,9 @@ function tools(at: Room): RequestTools {
 }
 
 function ownerAnswers(at: Room, named: string, words: string): void {
-  expect(runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow)).toBe(0)
+  expect(runOwnerAnswer([named, words], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, windowRequestBus()))).toBe(0)
   reduce(at.bench.db, 'pending', busProjections())
-  const outcomes = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  const outcomes = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), windowRequestBus(), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', busProjections())
   expect(outcomes.map(outcome => outcome.kind), JSON.stringify(outcomes)).toEqual(['done'])
 }

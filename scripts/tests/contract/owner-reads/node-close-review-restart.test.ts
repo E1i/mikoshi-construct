@@ -11,8 +11,8 @@ import { leasedAt } from '../../../nodes/close/ended-card-trees.js'
 import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
 import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
-import { sessionsUnderLiveLeases } from '../../../nodes/review/review-worker.js'
-import { busProjections, REVIEW_BUS, ROLE_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { sessionsUnderLiveLeases } from '../../../nodes/review/review-root.js'
+import { busProjections, CLOSE_BUS, REVIEW_BUS, ROLE_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../../supervisor/composition.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
 import { recordWindowHeartbeat } from '../../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../../window/window-requests.js'
@@ -74,7 +74,7 @@ describe('a silent owner session is judged from the signs past the event of the 
     const roleEvent = (db.prepare(OWNED_ROLES).get() as { event_id: number }).event_id
     expect(signStampsSince(db, roleEvent, WINDOW_SIGNS)).toEqual([])
 
-    requestFromWindow(db, at(1000), 'owner-session', { kind: 'status' })
+    requestFromWindow(windowRequestBus(), db, at(1000), 'owner-session', { kind: 'status' })
     for (const beat of [0.5, 1, 1.5].map(lease => at(1000 + lease * LEASE_MS)))
       expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, beat, 'owner-session')).toBe(true)
     const stamps = signStampsSince(db, roleEvent, WINDOW_SIGNS)
@@ -113,8 +113,8 @@ describe('the readings the nodes now take from the owners keep their filters', (
   it('a card closed only in the legacy journal is closed', () => {
     const db = openBus(':memory:')
     event(db, CARD_CLOSED, `${CARD_CLOSED}:legacy`, { cardId: CARD, legacy: true })
-    expect(cardClosed(db, CARD)).toBe(true)
-    expect(cardClosed(db, CARD + 1)).toBe(false)
+    expect(cardClosed(CLOSE_BUS, db, CARD)).toBe(true)
+    expect(cardClosed(CLOSE_BUS, db, CARD + 1)).toBe(false)
     db.close()
   })
 
@@ -122,7 +122,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const db = openBus(':memory:')
     event(db, CARD_VERIFIED, `${CARD_VERIFIED}:probe`, { cardId: CARD, payload: { report: 'reports/probe.md', verification: 'run' } })
     event(db, CARD_VERIFIED, `${CARD_VERIFIED}:pr`, { cardId: CARD + 1, pr: 77, payload: { report: 'reports/pr.md', verification: 'run' } })
-    expect(probeClosingCardIds(db)).toEqual([CARD])
+    expect(probeClosingCardIds(CLOSE_BUS, db)).toEqual([CARD])
     db.close()
   })
 
@@ -136,7 +136,7 @@ describe('the readings the nodes now take from the owners keep their filters', (
       db.prepare('INSERT INTO prs (pr, card_id, state, event_id) VALUES (?, ?, \'open\', (SELECT max(id) FROM events))').run(pr, CARD)
     }
     db.close()
-    expect(pullRequestOfCard(busPath, String(CARD))).toBe(23)
+    expect(pullRequestOfCard(CLOSE_BUS, busPath, String(CARD))).toBe(23)
   })
 
   it('a lease holds a card only until its lease_until', () => {
@@ -144,8 +144,8 @@ describe('the readings the nodes now take from the owners keep their filters', (
     const task = { queue: 'close' as const, cardId: CARD }
     queueTask(db, TS, task)
     leaseQueued(db, TS, keyOf(task), 'worker:close:1')
-    expect(leasedAt(db, CARD, TS)).toBe(true)
-    expect(leasedAt(db, CARD, new Date(Date.parse(TS) + 10 * LEASE_MS).toISOString())).toBe(false)
+    expect(leasedAt(CLOSE_BUS, db, CARD, TS)).toBe(true)
+    expect(leasedAt(CLOSE_BUS, db, CARD, new Date(Date.parse(TS) + 10 * LEASE_MS).toISOString())).toBe(false)
     db.close()
   })
 

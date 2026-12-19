@@ -75,7 +75,7 @@ function superviseTheUpdateQueue(db: DatabaseSync): Supervised {
     processes: () => [],
     reduce: () => [],
     journal: () => {},
-    down: down => recordWorkerDown(db, new Date(clock.now).toISOString(), down),
+    down: down => recordWorkerDown(SUPERVISOR_BUS, db, new Date(clock.now).toISOString(), down),
     held: launch => workerKindsOf([launch]).some(kind => queueHeldByGeneration(db, kind, HANDED, identityOf)),
     now: () => clock.now,
   })
@@ -132,7 +132,7 @@ describe('a live holder of the generation the supervisor hands is no handover', 
   it('a holder of an older generation keeps the refusal and the alarm once a restart onto other code is recorded after it started', () => {
     const db = bus()
     holderRunning(db, OLDER)
-    recordRestarted(db, HOLDER_STARTED, HANDED)
+    recordRestarted(SUPERVISOR_BUS, db, HOLDER_STARTED, HANDED)
     expect(queueHeldByGeneration(db, 'update', HANDED, identityOf)).toBe(false)
     const supervised = superviseTheUpdateQueue(db)
     expect(supervised.starts).toBeGreaterThan(1)

@@ -163,7 +163,7 @@ export function readRepositoryUrl(file: string = PACKAGE_FILE): string | null {
 
 function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept: (card: number) => CardDetail | undefined): Map<number, CardDetail> {
   const prs = bus.board.cardReads(db).linkedPrs()
-  const backfill = recordedWitnessFieldsBackfill(db)
+  const backfill = recordedWitnessFieldsBackfill(bus.chain, db)
   const catalog: CheckCatalog = { testLayers: catalogLayersByTest(db), moduleLayers: catalogModuleLayers(db) }
   const map = readLayerMap()
   return new Map(facts.cards.map((card): [number, CardDetail] => {
@@ -172,7 +172,7 @@ function cardDetails(bus: BoardPageBus, db: DatabaseSync, facts: BusFacts, kept:
       return [card.id, reused]
     const contract = cardContract(db, bus.board.cardReads(db), card.id)
     const pr = prs.get(card.id) ?? null
-    const witnessTable = witnessTableOf(db, contract, pr, number => headOf(db, number), backfill)
+    const witnessTable = witnessTableOf(bus.chain, db, contract, pr, number => headOf(db, number), backfill)
     const named = witnessTable?.runs ?? contract?.runs ?? []
     const runs = contract === null
       ? null
@@ -194,7 +194,7 @@ function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, service: BusService,
   const slices: EventSlices = (type, fields, from, last) => bus.slices(db, { card, from }, type, fields, last ? 'last' : 'all')
   if (SESSIONLESS_ROLES.has(service.role))
     return nodeViewOf(slices, service.role)
-  const session = cardSessionOf(db, card)
+  const session = cardSessionOf(bus.rounds, db, card)
   const lease = bus.slices(db, { card }, TASK_LEASED, ['queue'], 'last')[0]
   const kind = ROUND_QUEUES[service.role]
   const expected = kind === undefined ? null : expectedMinutes(samples(), kind, shapeOf(cardLine))
@@ -206,7 +206,7 @@ function sessionViewOf(bus: BoardPageBus, db: DatabaseSync, service: BusService,
 
 function sessionViewsOf(bus: BoardPageBus, db: DatabaseSync, facts: Pick<BusFacts, 'services' | 'cards'>, transcripts: TranscriptReader = clientTranscriptReader): Map<string, SessionView> {
   let samples: readonly RoundSample[] | null = null
-  const measured = (): readonly RoundSample[] => samples ??= roundSamples(db)
+  const measured = (): readonly RoundSample[] => samples ??= roundSamples(bus.rounds, db)
   const lineOf = (task: string): string | null => facts.cards.find(card => `#${card.id}` === task)?.line ?? null
   return new Map(facts.services.filter(service => CARD_TASK.test(service.task)).map(service => [`${service.role} ${service.task}`, sessionViewOf(bus, db, service, lineOf(service.task), measured, transcripts)]))
 }

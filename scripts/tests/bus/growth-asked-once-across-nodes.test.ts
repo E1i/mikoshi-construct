@@ -16,7 +16,7 @@ import { CARD_ADMITTED, OWNER_WAIT_OPENED } from '../../core/events.js'
 import { RATCHET_FILE } from '../../core/generated-files.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busClosedWaitTexts } from '../../nodes/launch/launch-root.js'
+import { busClosedWaitTexts } from '../../nodes/launch/tree-pr-cli.js'
 import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/launch/tree-pr.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { derivedGrowthLine, growthAskedBefore, growthToAsk } from '../../policy/derived-files.js'
@@ -42,7 +42,7 @@ const GROWTH_JUDGEMENT = /\b(?:derivedGrowthLine|derivedHoldOf|derivedSplit|answ
 
 const NODES_THAT_ASK_ABOUT_GROWTH: Record<string, { files: readonly string[], readsTheCard: RegExp }> = {
   launch: { files: ['scripts/nodes/launch/tree-pr.ts'], readsTheCard: /growthToAsk\(verdict\.grown, allowances, closedWaitTexts\)/ },
-  update: { files: ['scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-worker.ts', 'scripts/supervisor/composition.ts'], readsTheCard: /allowances\(cardId\)/ },
+  update: { files: ['scripts/nodes/update/update-executor.ts', 'scripts/nodes/update/update-root.ts', 'scripts/supervisor/composition.ts'], readsTheCard: /allowances\(cardId\)/ },
   answer: { files: ['scripts/nodes/answer/answerer.ts'], readsTheCard: /request\.allowances/ },
 }
 const LAUNCH_PORTS = { file: 'scripts/nodes/launch/tree-pr-cli.ts', readsTheBus: /allowances: busAllowances\(REAL_BUS\.busPath\),\s+closedWaitTexts: busClosedWaitTexts\(REAL_BUS\.busPath\)/ }

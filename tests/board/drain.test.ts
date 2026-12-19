@@ -50,7 +50,7 @@ describe('the board drain reader', () => {
   it('a closed drain, a lapsed one and one from before the last restart are not shown', () => {
     const file = busWith((db) => {
       openDrain(db, '2026-11-03T15:00:00.000Z', NEW_MAIN, UNTIL, 'merge', OLD_MAIN)
-      recordRestarted(db, '2026-11-03T15:10:00.000Z', NEW_MAIN)
+      recordRestarted(SUPERVISOR_BUS, db, '2026-11-03T15:10:00.000Z', NEW_MAIN)
       openDrain(db, OPENED, NEW_MAIN, UNTIL, 'answer', OLD_MAIN)
       closeDrain(db, '2026-11-03T16:35:00.000Z', NEW_MAIN, 'answer')
       openDrain(db, OPENED, NEW_MAIN, '2026-11-03T16:39:00.000Z', 'close', OLD_MAIN)

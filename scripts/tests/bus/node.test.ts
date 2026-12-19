@@ -8,8 +8,8 @@ import { TICK_MS } from '../../core/cadence.js'
 import { NODE_DETECTED, NODE_EQUIVALENCE, PROCESS_HEARTBEAT, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RELEASED, WORKER_STARTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { RateLimited } from '../../ports/meter.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
-import { lastProcessBeats } from '../../supervisor/heartbeat.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, nodeSupply, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { lastProcessBeats } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { SLOTS, slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { COMPLETION_OF, windowOf } from '../../window/window.js'
@@ -279,7 +279,7 @@ describe('a node', () => {
     node.derived = [task(972)]
     await once(node)
 
-    const window = windowOf(db, 'merge')
+    const window = windowOf(WINDOW_SESSION_BUS, db, 'merge')
     expect(window.run.map(entry => entry.key)).toEqual([key])
     expect(window.ticks).toBe(1)
     expect(window.oneSided.map(({ only_node, only_derive }) => ({ only_node, only_derive }))).toEqual([{ only_node: [keyOf(task(970))], only_derive: [keyOf(task(972))] }])
