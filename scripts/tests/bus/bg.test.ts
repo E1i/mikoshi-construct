@@ -13,8 +13,8 @@ import { RERUN_VARIABLE } from '../../cli/check-catalog.js'
 import { busDirOf, machineBusPath } from '../../core/bus-path.js'
 import { appendEvent, openBus } from '../../core/db.js'
 import { REVIEW_RECORDED } from '../../core/events.js'
-import { MergeNode } from '../../nodes/merge/merge-worker.js'
-import { UpdateNode } from '../../nodes/update/update-worker.js'
+import { MergeNode } from '../../nodes/merge/merge-root.js'
+import { UpdateNode } from '../../nodes/update/update-root.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { AGENT_ENV, alive, BUS_FLAG, BUS_RUN_LAUNCH, BUS_RUN_MARKERS, busInArgs, carriesMarker, flagsInArgs, instancesOf, launchArgv, launchName, PREFIX, psList, RUN_SCRIPT, runBusBg, runningBus, runningInstance, servesBus, SHADOW_LOG, START_LOCK, START_LOCK_LIMIT_MS, startDetached, withBuses } from '../../supervisor/bg.js'
 import { REVIEW_WORKER_MARKERS, reviewLaunch } from '../../supervisor/composition.js'
@@ -141,7 +141,7 @@ function supervisorServing(bus: string | undefined): RunningProcess {
   return { pid: 16780, args: `node /x/node_modules/mikoshi-construct/dist/${SUPERVISOR_LAUNCH.markers[0]!.replace('.ts', '.js')}`, ...bus === undefined ? {} : { bus } }
 }
 
-const MERGE_WORKER_LINE = 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/merge/merge-worker.ts --on'
+const MERGE_WORKER_LINE = 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/merge/merge-root.ts --on'
 const SUPERVISOR_LINE = 'node /x/node_modules/tsx/dist/cli.mjs scripts/supervisor/supervisor.ts --supervise'
 const OWN_PACKAGE = '/own/package'
 
@@ -286,7 +286,7 @@ describe('pnpm bus:bg', () => {
     const unproven = handOver(w, [{ pid: 4242, args: MERGE_WORKER_LINE }])
     await unproven.run([mergeLaunch()], env)
     expect(unproven.stops).toEqual([])
-    const foreign = handOver(w, withBuses([{ pid: 4243, args: `node /other/package/dist/scripts/nodes/merge/merge-worker.js --on ${BUS_FLAG} ${bus}` }]))
+    const foreign = handOver(w, withBuses([{ pid: 4243, args: `node /other/package/dist/scripts/nodes/merge/merge-root.js --on ${BUS_FLAG} ${bus}` }]))
     await foreign.run([mergeLaunch()], env)
     expect(foreign.stops).toEqual([])
   })
@@ -456,7 +456,7 @@ describe('pnpm bus:bg', () => {
     const w = world()
     switchWorker(w.busDir, 'review', true)
     switchWorker(w.busDir, 'merge', true)
-    const mergeByHand: RunningProcess = { pid: 4242, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/merge/merge-worker.ts --on' }
+    const mergeByHand: RunningProcess = { pid: 4242, args: 'node /x/node_modules/tsx/dist/cli.mjs scripts/nodes/merge/merge-root.ts --on' }
     const processes: ProcessList = () => [...w.processes(), mergeByHand]
     const first = runBusBg(w.busDir, wantedLaunches(w.busDir, NO_REVIEW_PREFLIGHT), w.env, processes)
     started.push(...pidsOf(first))
@@ -844,18 +844,18 @@ describe('bus:bg --supervise', () => {
     switchWorker(busDir, 'review', true)
     const bus = '/x/E1i--live-0-44/bus.db'
     const busRun: RunningProcess = { pid: 101, args: `node /p/dist/scripts/supervisor/run.js --bus ${bus}` }
-    const shadow = supervised(r, busDir, [busRun, { pid: 102, args: `node /p/dist/scripts/nodes/review/review-worker.js --on --bus ${bus}` }])
+    const shadow = supervised(r, busDir, [busRun, { pid: 102, args: `node /p/dist/scripts/nodes/review/review-root.js --on --bus ${bus}` }])
     expect(await shadow.supervisor.step()).toEqual([])
     expect(shadow.stopped).toEqual([])
-    const live = supervised(r, busDir, [busRun, { pid: 102, args: `node /p/dist/scripts/nodes/review/review-worker.js --on --live --bus ${bus}` }])
+    const live = supervised(r, busDir, [busRun, { pid: 102, args: `node /p/dist/scripts/nodes/review/review-root.js --on --live --bus ${bus}` }])
     await live.supervisor.step()
     expect(live.stopped).toEqual([102])
     expect(live.starts.map(start => start.name)).toEqual(['bus:review --on'])
   })
 
   it('live in the bus path: flags and markers are read before the last --bus, never inside the bus path', () => {
-    const args = 'node /p/dist/scripts/nodes/review/review-worker.js --on --bus /x/E1i--live-0-44/bus.db'
-    expect(flagsInArgs(args)).toEqual(['node', '/p/dist/scripts/nodes/review/review-worker.js', '--on'])
+    const args = 'node /p/dist/scripts/nodes/review/review-root.js --on --bus /x/E1i--live-0-44/bus.db'
+    expect(flagsInArgs(args)).toEqual(['node', '/p/dist/scripts/nodes/review/review-root.js', '--on'])
     expect(flagsInArgs(`node w.js --on --live --bus /x/bus.db`)).toContain('--live')
     expect(carriesMarker('node /p/w.js --bus /x/scripts/supervisor/run.js/bus.db', BUS_RUN_MARKERS)).toBe(false)
     expect(carriesMarker('node /p/dist/scripts/supervisor/run.js --bus /x/bus.db', BUS_RUN_MARKERS)).toBe(true)
@@ -951,14 +951,14 @@ describe('bus:bg --supervise', () => {
     expect(pulls).toBe(2)
   })
 
-  it('a merge that changes answer-worker.ts restarts only answer on the new sha', async () => {
+  it('a merge that changes answer-root.ts restarts only answer on the new sha', async () => {
     const r = repo()
     const busDir = path.join(tempRoot('bus-bg-sup-'), 'bus')
     switchWorker(busDir, 'answer', true)
     switchWorker(busDir, 'close', true)
     const running = [...RUNNING.slice(0, 1), { pid: 104, args: 'node pnpm.cjs --silent bus:answer --on' }, { pid: 105, args: 'node pnpm.cjs --silent bus:close --on' }]
     const s = supervised(r, busDir, running)
-    const next = r.commit('scripts/nodes/answer/answer-worker.ts')
+    const next = r.commit('scripts/nodes/answer/answer-root.ts')
     s.advance(next)
     const lines = await s.supervisor.step()
     expect(s.stopped).toEqual([104])

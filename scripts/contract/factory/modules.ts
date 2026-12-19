@@ -314,11 +314,10 @@ export function renderModuleOwns(owns: Readonly<Record<string, readonly string[]
 
 export const MODULES: Readonly<Record<string, ModuleSpec>> = carvedOut(drawnWithOwns(MODULE_OWNS))
 
-const WORKER_FILE = /-worker\.ts$/
-const WORKER_ENTRIES = [...Object.values(FACTORY_WORKERS).filter(file => WORKER_FILE.test(file)), ...Object.values(FACTORY_WORKERS).filter(file => !WORKER_FILE.test(file))]
+const WORKER_ENTRIES = Object.values(FACTORY_WORKERS)
 
 const SESSION_ENTRIES = [...supervisor('heartbeat'), factory('cli/slot.ts'), factory('cli/board-root.ts'), factory('cli/intake-root.ts'), factory('intake/witness-fields-backfill.ts'), factory('window/handoff-check.ts'), factory('window/card-measure.ts'), factory('window/window-subagents.ts'), factory('window/window-requests.ts'), factory('window/owner-command.ts'), ...within(factory('window'), 'watch.ts', 'turn-watch.ts', 'loop.ts', 'exit.ts', 'window.ts')]
-const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('window/handoff-write.ts'), factory('owner/inbox.ts'), ...SESSION_ENTRIES]
+const PROCESS_ROOTS = [...supervisor('start', 'run', 'supervisor', 'review-bg', 'netwatch-root'), ...core('report.ts', 'reducer.ts'), ...WORKER_ENTRIES, factory('nodes/review/review-planner-worker.ts'), factory('nodes/launch/tree-pr-cli.ts'), factory('window/handoff-write.ts'), factory('owner/inbox.ts'), ...SESSION_ENTRIES]
 
 export const COMPOSITION_IMPORTS: Readonly<Record<string, readonly string[]>> = { [COMPOSITION_MODULE]: PROCESS_ROOTS, [WINDOW_DOOR]: [factory('cli/decisions-add-root.ts'), factory('owner/answer.ts')] }
 
@@ -381,13 +380,13 @@ function workerAbove(folder: string, workers: readonly string[], below: readonly
 }
 
 export const NODE_MODULES_PARTS: Readonly<Record<string, readonly DrawnPart[]>> = {
-  'node-answer': workerAbove('nodes/answer', ['answer-worker.ts'], [factory('ports/card-tree.ts')]),
-  'node-close': workerAbove('nodes/close', ['close-worker.ts']),
-  'node-merge': workerAbove('nodes/merge', ['merge-worker.ts']),
-  'node-restart': workerAbove('nodes/restart', ['restart-worker.ts']),
-  'node-review': workerAbove('nodes/review', ['review-worker.ts', 'review-planner-worker.ts']),
-  'node-update': workerAbove('nodes/update', ['update-worker.ts']),
-  'node-witness': workerAbove('nodes/witness', ['witness-worker.ts']),
+  'node-answer': workerAbove('nodes/answer', ['answer-root.ts'], [factory('ports/card-tree.ts')]),
+  'node-close': workerAbove('nodes/close', ['close-root.ts']),
+  'node-merge': workerAbove('nodes/merge', ['merge-root.ts']),
+  'node-restart': workerAbove('nodes/restart', ['restart-root.ts']),
+  'node-review': workerAbove('nodes/review', ['review-root.ts', 'review-planner-worker.ts']),
+  'node-update': workerAbove('nodes/update', ['update-root.ts']),
+  'node-witness': workerAbove('nodes/witness', ['witness-root.ts']),
 }
 
 const productTree = (entry: string): string => `src/${entry}${ANY_DEPTH}`

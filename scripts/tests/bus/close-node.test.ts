@@ -14,7 +14,7 @@ import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_MOVED, 
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { CloseExecutor } from '../../nodes/close/close-executor.js'
-import { CloseNode } from '../../nodes/close/close-worker.js'
+import { CloseNode } from '../../nodes/close/close-root.js'
 import { candidateRules, cardTransitions, CLOSE_BUS, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'

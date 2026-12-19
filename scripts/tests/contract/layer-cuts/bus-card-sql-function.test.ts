@@ -11,7 +11,7 @@ import { appendEvent, BUS_DB_VARIABLE, openBus, openBusWait } from '../../../cor
 import { CARD_STOPPED, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../../core/events.js'
 import { CARD_BLOCKS } from '../../../core/inbox.js'
 import { reduce } from '../../../core/reducer.js'
-import { answerNodeOf } from '../../../nodes/answer/answer-worker.js'
+import { answerNodeOf } from '../../../nodes/answer/answer-root.js'
 import { cardDecisionCommand } from '../../../policy/shards.js'
 import { busProjections, cardReadsOfTheBus, openComposedBus } from '../../../supervisor/composition.js'
 import { runReducerLoop } from '../../../supervisor/reducer-thread.js'

@@ -1,4 +1,11 @@
+import type { ReviewPlanner } from './review-depth.js'
 import process from 'node:process'
-import { planLeaseOnStdin } from './review-worker.js'
+import { cardBodiesAt, REVIEW_BUS } from '../../supervisor/composition.js'
+import { busReviewPlanner, planLeaseOnStdin } from './review-worker.js'
 
-process.exitCode = await planLeaseOnStdin(process.cwd(), process.argv.slice(2))
+function plannerOfTheBus(): ReviewPlanner {
+  const busPath = REVIEW_BUS.defaultPath()
+  return busReviewPlanner(REVIEW_BUS, cardBodiesAt(busPath), process.cwd(), busPath)
+}
+
+process.exitCode = await planLeaseOnStdin(plannerOfTheBus, process.argv.slice(2))

@@ -17,7 +17,7 @@ import { BOARD_ALARM, CARD_ADMITTED, MERGE_DONE, OWNER_WAIT_OPENED, REVIEW_RECOR
 import { Rejection } from '../../core/stored-event.js'
 import { BusWeightsRecompute, WEIGHTS_DRIFT_SOURCE, WEIGHTS_DRIFT_UNREAD } from '../../intake/intake.js'
 import { handFile, ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
-import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-worker.js'
+import { liveMergeRun, MergeNode } from '../../nodes/merge/merge-root.js'
 import { RUNS_LOOKED_BACK, WeightsDriftWatch } from '../../nodes/merge/weights-drift.js'
 import { busContract, cardStatesOfTheBus, weightsDriftWatch } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'

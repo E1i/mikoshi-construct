@@ -82,7 +82,7 @@ const PATH_BESIDE_AN_ENTRY = /path\.dirname\(FACTORY_\w+\.\w+\)/
 
 const REVIEW_PLANNER_PORT = 'scripts/ports/review-planner.ts'
 const REVIEW_WORKER = 'scripts/nodes/review/review-worker.ts'
-const MERGE_WORKER = 'scripts/nodes/merge/merge-worker.ts'
+const MERGE_ROOT = 'scripts/nodes/merge/merge-root.ts'
 const LAYER_MAP_READER = 'scripts/core/layer-map.ts'
 const PLANNER_TIMEOUT_MS = 60_000
 const UNKNOWN_HEAD_LEASE = { taskKey: 'review:1:consumer', queue: 'review', cardId: 1, pr: null, head: null, leaseGen: 1, actor: 'worker:review' }
@@ -451,7 +451,7 @@ describe('the packed tarball in an empty consumer', () => {
     gitOfTheConsumer('remote', 'add', 'origin', origin)
     gitOfTheConsumer('push', '-q', 'origin', 'main')
 
-    const worker = pathToFileURL(path.join(consumer.installed, builtPathOf(MERGE_WORKER))).href
+    const worker = pathToFileURL(path.join(consumer.installed, builtPathOf(MERGE_ROOT))).href
     const evaluate = [
       'const { liveMergeRun } = await import(process.env.WORKER)',
       'const rebuilt = liveMergeRun(process.cwd(), process.env.CONSTRUCT_BUS_DB).rebuildCatalog(process.env.REF)',

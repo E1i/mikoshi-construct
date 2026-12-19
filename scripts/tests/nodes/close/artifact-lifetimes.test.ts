@@ -16,7 +16,7 @@ import { ARTIFACT_REMOVED, BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED
 import { all as pullRequests } from '../../../core/pr-readings.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { ARTIFACT_LIFETIMES, ENDED_TREE_PATCH_DAYS, HOME_OVER_BUDGET, recordFreedArtifacts, rootOf, rootSizes, rowOfRoot, sweepArtifacts } from '../../../nodes/close/artifact-lifetimes.js'
-import { CloseNode, closeNodeOf } from '../../../nodes/close/close-worker.js'
+import { CloseNode, closeNodeOf } from '../../../nodes/close/close-root.js'
 import { cardTreeSweep, DIRTY, EndedCardTrees, gitWorktrees, recordEndedTrees, TREE_PATCH, UNSAVED } from '../../../nodes/close/ended-card-trees.js'
 import { dryRunReviewsDir, keepDryRun } from '../../../nodes/review/dry-run-record.js'
 import { reviewsDir } from '../../../nodes/review/review-worker.js'

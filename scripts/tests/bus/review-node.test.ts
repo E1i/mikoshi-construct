@@ -17,7 +17,7 @@ import { CARD_ADMITTED, NODE_DETECTED, NODE_EQUIVALENCE, REVIEW_RECORDED, TASK_E
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
 import { ReviewExecutor } from '../../nodes/review/review-executor.js'
-import { ReviewNode, ReviewWorker, runReview } from '../../nodes/review/review-worker.js'
+import { ReviewNode, ReviewWorker, runReview } from '../../nodes/review/review-root.js'
 import { reviewPrompt } from '../../nodes/review/reviewer.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
 import { candidateRules, REVIEW_BUS } from '../../supervisor/composition.js'

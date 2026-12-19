@@ -931,6 +931,7 @@
     "scripts/tests/contract/bus-cut/witnesses-run-in-quality.test.ts",
     "scripts/tests/contract/bus-cut/witnesses-to-card.test.ts",
     "scripts/tests/contract/bus-edges/backfill-source-off-identifiers.test.ts",
+    "scripts/tests/contract/bus-edges/board-bus-binding-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/board-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/bus-constants-leaf.test.ts",
     "scripts/tests/contract/bus-edges/bus-fake-now-homes.test.ts",
@@ -969,6 +970,7 @@
     "scripts/tests/contract/bus-edges/fake-small-capabilities.test.ts",
     "scripts/tests/contract/bus-edges/ladder-off-db.test.ts",
     "scripts/tests/contract/bus-edges/nodes-close-off-bus.test.ts",
+    "scripts/tests/contract/bus-edges/nodes-workers-off-roots.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-answer.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-launch.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-merge.test.ts",
@@ -2056,6 +2058,7 @@
     "scripts/nodes/answer/answer-action.ts",
     "scripts/nodes/answer/answer-candidates.ts",
     "scripts/nodes/answer/answer-executor.ts",
+    "scripts/nodes/answer/answer-root.ts",
     "scripts/nodes/answer/answer-worker.ts",
     "scripts/nodes/answer/answered-stop-route.ts",
     "scripts/nodes/answer/answerer.ts",
@@ -2080,6 +2083,7 @@
     "scripts/nodes/close/artifact-lifetimes.ts",
     "scripts/nodes/close/card-calibration.ts",
     "scripts/nodes/close/close-executor.ts",
+    "scripts/nodes/close/close-root.ts",
     "scripts/nodes/close/close-worker.ts",
     "scripts/nodes/close/ended-card-trees.ts",
     "scripts/nodes/close/task-close.ts",
@@ -2112,12 +2116,14 @@
   "node-merge": [
     "scripts/nodes/merge/merge-candidates.ts",
     "scripts/nodes/merge/merge-executor.ts",
+    "scripts/nodes/merge/merge-root.ts",
     "scripts/nodes/merge/merge-worker.ts",
     "scripts/nodes/merge/version-smoke.ts",
     "scripts/nodes/merge/weights-drift.ts"
   ],
   "node-restart": [
     "scripts/nodes/restart/restart-executor.ts",
+    "scripts/nodes/restart/restart-root.ts",
     "scripts/nodes/restart/restart-worker.ts",
     "scripts/nodes/restart/role-readings.ts",
     "scripts/nodes/restart/role.ts"
@@ -2131,6 +2137,7 @@
     "scripts/nodes/review/review-depth.ts",
     "scripts/nodes/review/review-executor.ts",
     "scripts/nodes/review/review-planner-worker.ts",
+    "scripts/nodes/review/review-root.ts",
     "scripts/nodes/review/review-worker.ts",
     "scripts/nodes/review/reviewer.ts",
     "scripts/nodes/review/tail-card.ts"
@@ -2141,11 +2148,13 @@
     "scripts/nodes/update/update-candidates.ts",
     "scripts/nodes/update/update-done.ts",
     "scripts/nodes/update/update-executor.ts",
+    "scripts/nodes/update/update-root.ts",
     "scripts/nodes/update/update-worker.ts"
   ],
   "node-witness": [
     "scripts/nodes/witness/witness-candidates.ts",
     "scripts/nodes/witness/witness-executor.ts",
+    "scripts/nodes/witness/witness-root.ts",
     "scripts/nodes/witness/witness-worker.ts"
   ],
   "plan": [

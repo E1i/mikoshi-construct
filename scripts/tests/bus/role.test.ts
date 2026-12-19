@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { CARD_STOPPED, ROLE_LEASED, ROLE_RAISE_FAILED, ROLE_RAISED, ROLE_TO_OWNER } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import * as restartExecutor from '../../nodes/restart/restart-executor.js'
+import * as restartRoot from '../../nodes/restart/restart-root.js'
 import * as restartWorker from '../../nodes/restart/restart-worker.js'
 import * as role from '../../nodes/restart/role.js'
 import { busProjections, LAUNCH_BUS, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
@@ -26,7 +27,7 @@ function roleBus() {
   const root = mkdtempSync(path.join(tmpdir(), 'role-wait-'))
   const db = openBus(path.join(root, 'bus.db'))
   let now = START
-  const worker = new restartWorker.RestartWorker({ silentMs: SILENT_MS, db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => false, clock: () => new Date(now), session: 'worker-1' })
+  const worker = new restartRoot.RestartWorker({ silentMs: SILENT_MS, db, processes: { commandLine: () => null, signalGroup: () => {} }, launchSwitchedOn: () => false, clock: () => new Date(now), session: 'worker-1' })
   return {
     db,
     worker,
@@ -59,7 +60,7 @@ describe('a role stopped at a threshold', () => {
 
     const step = bus.worker.step()
     expect(step).toMatchObject({ kind: 'to_owner', role: 'miko', handoff: MIKO_HANDOFF, wait: 'Q1' })
-    expect(restartWorker.restartStepLine(step)).toContain('as owner wait Q1')
+    expect(restartRoot.restartStepLine(step)).toContain('as owner wait Q1')
     expect(bus.worker.step()).toEqual({ kind: 'idle' })
     reduce(bus.db, 'pending', busProjections())
     expect(waits(bus.db)).toEqual([{ id: 'Q1', need: 'command', command: 'miko', state: 'open' }])
@@ -74,7 +75,7 @@ describe('a role stopped at a threshold', () => {
   it('no raise into handoff/miko.md is left in the bus', () => {
     for (const raise of ['leaseRole', 'raiseRole', 'failRaise', 'assertRoleHeld', 'RAISES_PER_HANDOFF'])
       expect(Object.keys(role)).not.toContain(raise)
-    expect(Object.keys(restartWorker)).not.toContain('roleLauncher')
+    expect([...Object.keys(restartWorker), ...Object.keys(restartRoot)]).not.toContain('roleLauncher')
     expect(Object.getOwnPropertyNames(restartExecutor.RestartExecutor.prototype)).not.toContain('relaunch')
 
     const bus = roleBus()
@@ -132,7 +133,7 @@ describe('a role stopped at a threshold', () => {
 
     const step = bus.worker.step()
     expect(step).toMatchObject({ kind: 'to_owner', role: 'operator', wait: null })
-    expect(restartWorker.restartStepLine(step)).toContain('with no wait')
+    expect(restartRoot.restartStepLine(step)).toContain('with no wait')
     reduce(bus.db, 'pending', busProjections())
     expect(waits(bus.db)).toEqual([])
     expect(countOf(bus.db, RAISE_EVENTS)).toBe(0)

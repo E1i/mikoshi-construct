@@ -21,7 +21,7 @@ import { continuedAndRecorded, LaunchExecutor } from '../../../nodes/launch/laun
 import { psPgid, ShiftCardStarter, spawnDetached } from '../../../nodes/launch/launch-starter.js'
 import { realReviewStart } from '../../../nodes/review/reviewer.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../../nodes/witness/witness-worker.js'
+import { WitnessNode } from '../../../nodes/witness/witness-root.js'
 import { GENERATION_VARIABLE, INSTANCE_VARIABLE, UNHANDED } from '../../../ports/bus-process-flags.js'
 import { identityOf, OsProcessTable } from '../../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../../ports/worktree.js'

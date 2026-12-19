@@ -100,7 +100,7 @@ function bench() {
   let alive: RunningProcess[] = [
     { pid: CLOSE_PID, args: `node pnpm.cjs --silent ${launchName(close)}` },
     { pid: ANSWER_WRAPPER_PID, args: `node pnpm.cjs --silent ${launchName(answer)}` },
-    { pid: ANSWER_PID, args: `node --import tsx scripts/nodes/answer/answer-worker.ts --on` },
+    { pid: ANSWER_PID, args: `node --import tsx scripts/nodes/answer/answer-root.ts --on` },
   ]
   const stopped: number[] = []
   const freedFor: string[] = []

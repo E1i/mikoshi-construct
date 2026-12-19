@@ -1813,7 +1813,7 @@
     },
     "bus:answer": {
       "entries": [
-        "scripts/nodes/answer/answer-worker.ts"
+        "scripts/nodes/answer/answer-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1845,7 +1845,7 @@
     },
     "bus:close": {
       "entries": [
-        "scripts/nodes/close/close-worker.ts"
+        "scripts/nodes/close/close-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1897,7 +1897,7 @@
     },
     "bus:merge": {
       "entries": [
-        "scripts/nodes/merge/merge-worker.ts"
+        "scripts/nodes/merge/merge-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1971,7 +1971,7 @@
     },
     "bus:restart": {
       "entries": [
-        "scripts/nodes/restart/restart-worker.ts"
+        "scripts/nodes/restart/restart-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1982,17 +1982,14 @@
     },
     "bus:review": {
       "entries": [
-        "scripts/nodes/review/review-worker.ts"
+        "scripts/nodes/review/review-root.ts"
       ],
       "exits": [],
       "flags": [
-        "body-file",
         "dry-run",
-        "json",
-        "on",
-        "plan"
+        "on"
       ],
-      "json": true,
+      "json": false,
       "unknownFlag": "not read"
     },
     "bus:review:bg": {
@@ -2031,7 +2028,7 @@
     },
     "bus:update": {
       "entries": [
-        "scripts/nodes/update/update-worker.ts"
+        "scripts/nodes/update/update-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2040,7 +2037,7 @@
     },
     "bus:witness": {
       "entries": [
-        "scripts/nodes/witness/witness-worker.ts"
+        "scripts/nodes/witness/witness-root.ts"
       ],
       "exits": [],
       "flags": [],

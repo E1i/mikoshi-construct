@@ -11,7 +11,7 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, RE
 import { firstLiveVerdict } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { MergeNode, runMergeWorker } from '../../nodes/merge/merge-worker.js'
+import { MergeNode, runMergeWorker } from '../../nodes/merge/merge-root.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { activeWindowShards, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
