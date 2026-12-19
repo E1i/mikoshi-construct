@@ -16,7 +16,7 @@ import { Rejection } from '../../core/stored-event.js'
 import { GENERATION_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../ports/bus-process-flags.js'
 import { StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
 import { AGENT_ENV, startDetached } from '../../supervisor/bg.js'
-import { HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, renderAgent, START_PREFIX, STARTED_MARK, startedMarkOf } from '../../supervisor/launchd/install.js'
+import { HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, renderAgent, START_PREFIX, STARTED_MARK, startedMarkOf } from '../../supervisor/launchd/install-process.js'
 import { startTable } from '../../supervisor/recorded-worker.js'
 import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, startAndHold, startCommandOf, startThroughMiko } from '../../supervisor/start-process.js'
 import { startBusOn } from '../../supervisor/supervisor-process.js'
@@ -32,7 +32,7 @@ const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rej
 const SCRIPTS = path.resolve(import.meta.dirname, '..', '..')
 const TESTS = path.join(SCRIPTS, 'tests')
 const START_SOURCE = path.join(SCRIPTS, 'supervisor', 'start.ts')
-const KEEP_ALIVE_SOURCE = path.join(SCRIPTS, 'supervisor', 'launchd', 'install.ts')
+const KEEP_ALIVE_SOURCE = path.join(SCRIPTS, 'supervisor', 'launchd', 'install-process.ts')
 const OWNER_TEMPLATE = path.join(SCRIPTS, 'supervisor', 'launchd', 'dev.mikoshi.bus.plist')
 const MIKO_SOURCE = path.join(SCRIPTS, 'window', 'miko.ts')
 const BUS_DIR = '/factory/home/.construct/bus'

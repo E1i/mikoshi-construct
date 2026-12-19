@@ -70,7 +70,7 @@ const SESSION_CONTRACT = [
   factory('cli/slot.ts'),
   'src/commands/liveness.ts',
   ...supervisor('bg', 'expected-time', 'heartbeat', 'liveness-sites', 'readmission', 'scheduler', 'stamp', 'workers'),
-  ...supervisor('run-process', 'review-bg-process', 'supervisor-process', 'start-process'),
+  ...supervisor('run-process', 'review-bg-process', 'supervisor-process', 'start-process', 'launchd/install-process'),
   ...supervisor('bus-heal', 'bus-snapshot', 'dead-ends', 'derive-queues', 'executor-lease', 'gate-run-spool', 'generation-handover', 'liveness-judge', 'package-generation', 'process-groups', 'recorded-worker', 'reducer-loop', 'release-waits', 'session-view', 'shard-term', 'signal-sent', 'stalled-sessions', 'wait-lifts', 'worker-keeper'),
 ]
 

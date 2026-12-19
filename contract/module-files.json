@@ -3185,6 +3185,7 @@
     "scripts/supervisor/heartbeat.ts",
     "scripts/supervisor/host-vitals.ts",
     "scripts/supervisor/launchd/dev.mikoshi.bus.plist",
+    "scripts/supervisor/launchd/install-process.ts",
     "scripts/supervisor/launchd/install.ts",
     "scripts/supervisor/liveness-judge.ts",
     "scripts/supervisor/liveness-sites.known.json",

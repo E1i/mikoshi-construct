@@ -12,9 +12,9 @@ const ROOT = path.resolve(import.meta.dirname, '../../../..')
 const BUS = 'bus'
 const START_ENTRY = 'scripts/supervisor/start.ts'
 const START_PROCESS = 'scripts/supervisor/start-process.ts'
-const KEEP_ALIVE = 'scripts/supervisor/launchd/install.ts'
+const KEEP_ALIVE = 'scripts/supervisor/launchd/install-process.ts'
 const MIKO = 'scripts/window/miko.ts'
-const ROOTS_THAT_BIND_NO_BUS = [KEEP_ALIVE, MIKO]
+const ROOTS_THAT_BIND_NO_BUS = [MIKO]
 const NODE_OR_CLI_ROOT = /^scripts\/.+-root\.ts$/
 const ONEWORD = 'scripts/tests/supervisor/oneword.test.ts'
 const TESTS_OF_START = [
@@ -88,7 +88,7 @@ describe('the start of the factory takes the bus from its entry', () => {
     const measured = [START_PROCESS, ...TESTS_OF_START]
     expect(measured.filter(file => !existsSync(path.join(ROOT, file)))).toEqual([])
     expect((MODULE_OWNS.bus ?? []).filter(file => !ownerOf(MODULE_GRAPH, file).includes(BUS))).toEqual([])
-    expect([START_ENTRY, COMPOSITION_MODULE].filter(file => !isForbidden(file))).toEqual([])
+    expect([START_ENTRY, 'scripts/supervisor/launchd/install.ts', COMPOSITION_MODULE].filter(file => !isForbidden(file))).toEqual([])
     const edges = edgesOf(ROOT, TREES_WITH_TESTS)
     expect(directlyForbidden(edges, measured)).toEqual([])
     expect(edges.filter(({ to }) => to === START_ENTRY).map(({ from }) => from)).toEqual([])
@@ -96,7 +96,7 @@ describe('the start of the factory takes the bus from its entry', () => {
 
   it('no chain of imports leads from the start process or a test of start to the bus, but the one the merge bench of oneword holds', () => {
     const edges = edgesOf(ROOT, TREES_WITH_TESTS)
-    const chained = [START_PROCESS, ...ROOTS_THAT_BIND_NO_BUS, ...TESTS_OF_START.filter(file => file !== ONEWORD)]
+    const chained = [START_PROCESS, KEEP_ALIVE, ...ROOTS_THAT_BIND_NO_BUS, ...TESTS_OF_START.filter(file => file !== ONEWORD)]
     expect(chained.flatMap(file => chainsFrom(file, edges))).toEqual([])
     expect(chainsFrom(ONEWORD, edges.filter(({ from }) => from !== MERGE_BENCH))).toEqual([])
   }, MEASURE_TIMEOUT)
@@ -111,7 +111,7 @@ describe('the start of the factory takes the bus from its entry', () => {
       'scripts/supervisor/through.ts': `import { between } from './between.js'\nvoid between\n`,
       'scripts/supervisor/entry.ts': `import { STARTED } from './start.js'\nvoid STARTED\n`,
       'scripts/supervisor/root.ts': `import { WIRED } from './composition.js'\nvoid WIRED\n`,
-      'scripts/supervisor/free.ts': `import { KEPT } from './launchd/install.js'\nvoid KEPT\n`,
+      'scripts/supervisor/free.ts': `import { KEPT } from './launchd/install-process.js'\nvoid KEPT\n`,
     }
     const edges = edgesOf(sampleTree(samples), ['scripts'])
     const files = ['entry', 'free', 'root', 'through'].map(name => `scripts/supervisor/${name}.ts`)
