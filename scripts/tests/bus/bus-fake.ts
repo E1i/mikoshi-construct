@@ -11,10 +11,13 @@ import type { MergeBusReads, MergeOrder, MergePr, MergeRow, MergeRules } from '.
 import type { UpdateBusReads } from '../../nodes/update/update-candidates.js'
 import type { WitnessReads } from '../../nodes/witness/witness-candidates.js'
 import type { AnswerReadsOf } from '../../owner/answer-process.js'
+import type { DecisionEventReads } from '../../policy/decisions/index.js'
 import type { RoundReads } from '../../policy/round-limit-decision.js'
 import type { ShardReads } from '../../policy/shards.js'
 import type { BACKFILL_SOURCE } from '../../ports/identifier-shapes.js'
+import type { DetachedLaunch } from '../../supervisor/bg.js'
 import type { QueueBus } from '../../supervisor/derive-queues.js'
+import type { SupervisorProcessBus } from '../../supervisor/supervisor-process.js'
 
 const EITHER_JOURNAL = 'either'
 
@@ -1308,6 +1311,10 @@ class TaskQueueFake {
     return this.store.byKey(`${WORKER_RETIRING}:${actor}`) !== null
   }
 
+  holdsALease(actor: string): boolean {
+    return this.rows('state = ?', LEASED).some(row => this.leasedEventOf(row)?.actor === actor)
+  }
+
   leasedByRetiring(queue: Queue): number {
     return this.rows('queue = ?', queue).filter(row => row.state === LEASED && this.workerRetiring(this.leasedEventOf(row)?.actor ?? '')).length
   }
@@ -1836,6 +1843,84 @@ export function decisionRequestsOnFakeStore(rejection: RejectionClass): Decision
     },
     events: (db, query) => storeOf(db).events(query),
     cardsOf: db => ({ cardsWithAState: () => cardStatesIn(db) }),
+  }
+}
+
+const DECISIONS_PROJECTED: EventType = 'decisions.projected'
+const DECISION_EXPIRED: EventType = 'decision.expired'
+const DECISION_RECORDED: EventType = 'decision.recorded'
+const OWNER_ACTOR = 'owner'
+const NETWATCH_ACTOR = 'netwatch'
+const ENDED_CARD_STATES: readonly (string | null)[] = ['merged', 'closed', 'dropped']
+
+export function decisionEventReadsOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): DecisionEventReads {
+  const { openBus, reduce } = busOnFakeStore(Database, rejection)
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  return {
+    actorOf: (db, eventId) => storeOf(db).events({ ids: [eventId], legacy: EITHER_JOURNAL })[0]?.actor ?? null,
+    projectedBefore: (db, eventId) => storeOf(db).events({ types: [DECISIONS_PROJECTED], legacy: EITHER_JOURNAL, before: eventId }).length > 0,
+    expiredDecisionIds: db => storeOf(db).events({ types: [DECISION_EXPIRED], legacy: EITHER_JOURNAL }).map(event => event.data?.decision_id),
+    recordedByTheOwner: db => storeOf(db).events({ types: [DECISION_RECORDED] }).filter(event => event.actor === OWNER_ACTOR),
+    tsOf: (db, eventIds) => new Map(storeOf(db).events({ ids: eventIds, legacy: EITHER_JOURNAL }).map(event => [event.id, event.ts])),
+    cardEnded: state => ENDED_CARD_STATES.includes(state),
+    waitIdsAmong: (db, ids) => (db.prepare(`SELECT id FROM ${OWNER_WAITS_TABLE} ORDER BY id`).all() as { id: string }[]).map(row => row.id).filter(id => ids.includes(id)),
+    appendEvent: (db, event) => storeOf(db).append(event),
+    netwatch: NETWATCH_ACTOR,
+    cardStates: db => new Map((db.prepare('SELECT card_id, state FROM cards ORDER BY card_id').all() as { card_id: number, state: string | null }[]).map(row => [row.card_id, row.state] as const)),
+    reducePending: (db, projections) => void reduce(db, 'pending', projections),
+    openBus,
+  }
+}
+
+function notOnTheFake(duty: string): () => never {
+  return () => {
+    throw new Error(`the start on the fake store never reaches ${duty}`)
+  }
+}
+
+function retiringPidsIn(store: BusFakeStore, tasks: TaskQueueFake): Set<number> {
+  return new Set(store.journal([WORKER_RETIRING]).filter(event => tasks.holdsALease(String(event.data.worker))).flatMap(event => event.data.pids as number[]))
+}
+
+function lastPerKeyIn(store: BusFakeStore, key: string, query: EventsQuery): EventRow[] {
+  return key === 'card_id' ? lastPerCardIn(store, query) : [...new Map(store.events(query).map(event => [event.data?.[key.slice('$.'.length)], event])).values()].sort((a, b) => a.id - b.id)
+}
+
+export function fakeReviewLaunch(worker: string, switchFlag: string, preflight: () => string[] = () => []): DetachedLaunch {
+  return { prefix: '[bus:review:bg] ', script: 'bus:review', args: [switchFlag], markers: [`${worker} ${switchFlag}`, `--silent bus:review ${switchFlag}`], instanceFile: 'bus-review.pid', startLock: 'bus-review-bg.lock', log: 'review.log', preflight }
+}
+
+export function supervisorProcessBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, review: DetachedLaunch, defaultBusPath: () => string): SupervisorProcessBus {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const { openBus, appendEvent, recordWorkerIdentity } = busOnFakeStore(Database, rejection)
+  return {
+    review,
+    cards: notOnTheFake('the card transitions'),
+    startReviewWorker: notOnTheFake('the review worker'),
+    supervisor: {
+      openBus,
+      appendEvent,
+      defaultBusPath,
+      recordWorkerIdentity: (db, ts, identity) => recordWorkerIdentity(db, ts, identity),
+      executorModes: ['child', 'inline'],
+      matchingEvents: (db, types, after, through) => storeOf(db).events({ types, since: after, legacy: EITHER_JOURNAL }).filter(event => event.id <= through).map(storedOf),
+      heartbeats: {
+        BY_CARD: 'card_id',
+        lastPer: (db, key, query = {}) => lastPerKeyIn(storeOf(db), key, query as EventsQuery) as ReturnType<SupervisorProcessBus['supervisor']['heartbeats']['lastPer']>,
+        processBeats: db => db.prepare(`SELECT process, ts FROM ${HEARTBEATS} WHERE type = ? ORDER BY process`).all(PROCESS_HEARTBEAT) as { process: string, ts: string }[],
+      },
+      retiringPids: db => retiringPidsIn(storeOf(db), new TaskQueueFake(storeOf(db), {})),
+      EITHER_JOURNAL,
+      latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
+      events: (db, query) => storeOf(db).events(query) as ReturnType<SupervisorProcessBus['supervisor']['events']>,
+      judgeHolders: notOnTheFake('the holders judge'),
+      leasesHeldBy: notOnTheFake('the held leases'),
+      expireLeasesHeldBy: notOnTheFake('the lease expiry'),
+      retireHolders: notOnTheFake('the retirement'),
+      openDrain: notOnTheFake('a drain'),
+      closeDrain: notOnTheFake('a drain'),
+      queueHeldByGeneration: notOnTheFake('the generation handover'),
+    },
   }
 }
 

@@ -1,6 +1,7 @@
 import type { SpawnSyncReturns } from 'node:child_process'
 import type { WindowShard } from '../scripts/policy/shards.js'
-import type { LaunchctlRun, ModeParts } from '../scripts/supervisor/start.js'
+import type { LaunchctlRun } from '../scripts/supervisor/launchd/install.js'
+import type { ModeParts } from '../scripts/supervisor/start-process.js'
 import type { BusEvent } from '../scripts/tests/bus/bus-fake.js'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,25 +12,28 @@ import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { build } from 'tsup'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, OWNER_AGENT, OWNER_AGENT_FILE, repoIdOf } from '../scripts/core/bus-path.js'
+import { agentLabel, BUS_DB_VARIABLE, busDirOf, GH_ACCOUNT_VARIABLE, LAUNCH_AGENTS, OWNER_AGENT, OWNER_AGENT_FILE, repoIdOf } from '../scripts/core/bus-path.js'
 import { SHARD_ISSUED, SHARD_REVOKED } from '../scripts/core/events.js'
 import { FACTORY_WORKERS } from '../scripts/core/factory-paths.js'
+import { ghostProtocolWord, sayCommand, START_BIN } from '../scripts/core/owner-commands.js'
 import { Rejection } from '../scripts/core/stored-event.js'
 import { sayToOwnerChannel, USED_WORD } from '../scripts/owner/channel.js'
 import { activeWindowShards } from '../scripts/policy/shards.js'
-import { LIVE_FLAG } from '../scripts/ports/bus-process-flags.js'
+import { LIVE_FLAG, SWITCH_FLAG } from '../scripts/ports/bus-process-flags.js'
 import { BUS_FLAG, BUS_RUN_LAUNCH, carriesMarker, installedPackage, launchArgv, runBusBg } from '../scripts/supervisor/bg.js'
-import { reviewLaunch, RULE_READS } from '../scripts/supervisor/composition.js'
-import { chooseAccount } from '../scripts/supervisor/launchd/install.js'
-import { AGENT_LOG, agentLabel, factoryBusOf, ghostProtocolWord, HOLD_CHECK_MS, HOLD_FLAG, holdWhileSupervised, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, LAUNCH_AGENTS, MIKO_FLAG, RAISED_WITHIN_S, runMode, runStart, sayCommand, START_BIN, startAndHold, startCommandOf, startedMarkOf, USAGE } from '../scripts/supervisor/start.js'
-import { startUnderAgentEnv, SUPERVISE_FLAG, SUPERVISOR_LAUNCH } from '../scripts/supervisor/supervisor.js'
+import { AGENT_LOG, chooseAccount, factoryBusOf, HOLD_FLAG, installKeepAlive, KEEP_ALIVE_PLATFORM, KEEP_ALIVE_PROGRAM, RAISED_WITHIN_S, startedMarkOf } from '../scripts/supervisor/launchd/install.js'
+import { HOLD_CHECK_MS, holdWhileSupervised, MIKO_FLAG, runMode, runStart, startAndHold, startCommandOf, USAGE } from '../scripts/supervisor/start-process.js'
+import { startUnderAgentEnv } from '../scripts/supervisor/supervisor-process.js'
+import { SUPERVISE_FLAG, SUPERVISOR_LAUNCH } from '../scripts/supervisor/worker-keeper.js'
 import { liveWorkers, MODE_WORKERS, modeOf, returnToWindowAtTermEnd, switchDetection, switchedOn, switchWorker, termEndOf, wantedLaunches, WORKERS, WORKERS_FILE } from '../scripts/supervisor/workers.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
-import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, shardReadsOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { waitFor } from '../scripts/tests/wait-for.js'
 import { copyFactoryAssets, factoryBuild, factoryEntries, OUT_DIR, productBuild } from '../tsup.config.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const RULE_READS = shardReadsOnFakeStore(Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..')
 const PACKAGE_NAME = 'mikoshi-construct'
@@ -540,7 +544,7 @@ describe('the modes of the factory', () => {
     const parts = keepAliveParts(tempRoot('factory-home-'), recordingLaunchctl().run, 'linux')
 
     await runStart(tempRoot('factory-user-'), REPOSITORY, parts, fresh)
-    const launches = wantedLaunches(parts.busDir, reviewLaunch(() => []), [], NOW)
+    const launches = wantedLaunches(parts.busDir, REVIEW_LAUNCH, [], NOW)
 
     expect(liveWorkers(parts.busDir)).toEqual(WINDOW_WORKERS)
     expect(launches.filter(launch => launch.args.includes(LIVE_FLAG)).map(launch => launch.script).sort()).toEqual(['bus:answer', 'bus:launch', 'bus:review', 'bus:witness'])
@@ -661,7 +665,7 @@ describe('the modes of the factory', () => {
     const bench = modeBench()
     sayToOwnerChannel(bench.channel, ghostProtocolWord(8), NOW)
     runMode(modeCommand('--mode', 'ghost-protocol', '--hours', '8'), bench.parts)
-    const scripts = (now: Date) => wantedLaunches(bench.parts.busDir, reviewLaunch(() => []), [], now).map(launch => launch.script)
+    const scripts = (now: Date) => wantedLaunches(bench.parts.busDir, REVIEW_LAUNCH, [], now).map(launch => launch.script)
 
     expect(termEndOf(bench.parts.busDir)).toBe(TERM_END)
     expect(scripts(new Date('2026-10-25T19:59:59.000Z'))).toContain('bus:merge')

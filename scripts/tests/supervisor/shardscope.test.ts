@@ -1,17 +1,19 @@
-import type { ModeParts } from '../../supervisor/start.js'
+import type { ModeParts } from '../../supervisor/start-process.js'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { ghostProtocolWord } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
 import { sayToOwnerChannel } from '../../owner/channel.js'
 import { activeDecisionsShard, activeWindowShards, DECISIONS_SCOPE } from '../../policy/shards.js'
-import { RULE_READS } from '../../supervisor/composition.js'
-import { busDecisionsAdder, busDecisionsText, ghostProtocolWord, runMode, startCommandOf } from '../../supervisor/start.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busDecisionsAdder, busDecisionsText, runMode, startCommandOf } from '../../supervisor/start-process.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, shardReadsOnFakeStore } from '../bus/bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = shardReadsOnFakeStore(Rejection)
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-03T12:00:00.000Z')
 const HOURS = 8
@@ -48,7 +50,7 @@ function bench(): { parts: ModeParts, onBus: <T>(read: (db: DatabaseSync) => T) 
       uuid: () => 'shard-1',
       record: event => onBus(db => appendEvent(db, event)),
       activeWindows: now => onBus(db => activeWindowShards(db, RULE_READS, now)),
-      addDecision: busDecisionsAdder(busDb, () => NOW),
+      addDecision: busDecisionsAdder(DECISION_READS, busDb, () => NOW),
       decisionsText: busDecisionsText(busDb),
     },
   }

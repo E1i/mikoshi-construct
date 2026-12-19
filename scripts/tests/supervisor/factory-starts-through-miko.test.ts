@@ -1,24 +1,33 @@
 import type { ProcessRow } from '../../ports/process-table.js'
 import type { BgResult, DetachedLaunch, ProcessList } from '../../supervisor/bg.js'
-import type { KeptDaemon, KeptProcess } from '../../supervisor/start.js'
+import type { KeptDaemon, KeptProcess } from '../../supervisor/start-process.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { KEPT_BOARD_VARIABLE } from '../../../src/commands/board/opener.js'
-import { agentLabel, BUS_DB_VARIABLE, LAUNCH_AGENTS } from '../../core/bus-path.js'
+import { agentLabel, BUS_DB_VARIABLE, defaultBusPath, LAUNCH_AGENTS } from '../../core/bus-path.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { machineProcesses, machineProcessesWriter } from '../../core/machine-sessions.js'
-import { GENERATION_VARIABLE, UNHANDED } from '../../ports/bus-process-flags.js'
+import { START_BIN } from '../../core/owner-commands.js'
+import { Rejection } from '../../core/stored-event.js'
+import { GENERATION_VARIABLE, SWITCH_FLAG, UNHANDED } from '../../ports/bus-process-flags.js'
 import { StoredProcessTable, storedRowsOf } from '../../ports/process-table.js'
-import { startDetached } from '../../supervisor/bg.js'
-import { reviewLaunch, SUPERVISOR_BUS } from '../../supervisor/composition.js'
-import { renderAgent } from '../../supervisor/launchd/install.js'
+import { AGENT_ENV, startDetached } from '../../supervisor/bg.js'
+import { HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, RAISED_WITHIN_S, renderAgent, START_PREFIX, STARTED_MARK, startedMarkOf } from '../../supervisor/launchd/install.js'
 import { startTable } from '../../supervisor/recorded-worker.js'
-import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, HOLD_FLAG, KEEP_ALIVE_PROGRAM, keepAlivePlist, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, RAISED_WITHIN_S, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, START_BIN, START_PREFIX, startAndHold, startCommandOf, STARTED_MARK, startedMarkOf, startThroughMiko } from '../../supervisor/start.js'
-import { startBus, SUPERVISOR_LAUNCH } from '../../supervisor/supervisor.js'
+import { BOARD_SERVER_PROGRAM, BOARD_SERVER_RAISED_MS, BOARD_SERVER_RECHECK_MS, BoardServerKeeper, BOOT_READ_SLACK_MS, bootTime, leftToKeepAlive, markOfThisBoot, MIKO_FLAG, raiseByKeepAlive, restartRefusal, SANDBOX_SIGNAL, spawnBoardServer, startAndHold, startCommandOf, startThroughMiko } from '../../supervisor/start-process.js'
+import { startBusOn } from '../../supervisor/supervisor-process.js'
+import { SUPERVISOR_LAUNCH } from '../../supervisor/worker-keeper.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { FACTORY_START_WORD, FACTORY_STARTER_FLAG, mikoRoute } from '../../window/miko.js'
+import { busOnFakeStore, fakeReviewLaunch, supervisorProcessBusOnFakeStore } from '../bus/bus-fake.js'
+
+const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, defaultBusPath)
 
 const SCRIPTS = path.resolve(import.meta.dirname, '..', '..')
 const TESTS = path.join(SCRIPTS, 'tests')
@@ -237,9 +246,11 @@ function factory(): { busDir: string, busDb: string, machine: string } {
   mkdirSync(busDir, { recursive: true })
   mkdirSync(machine, { recursive: true })
   const busDb = path.join(root, 'bus.db')
-  SUPERVISOR_BUS.openBus(busDb).close()
+  openBus(busDb).close()
   vi.stubEnv(BUS_DB_VARIABLE, busDb)
   vi.stubEnv(GENERATION_VARIABLE, UNHANDED)
+  for (const variable of AGENT_ENV)
+    vi.stubEnv(variable, undefined)
   return { busDir, busDb, machine }
 }
 
@@ -248,7 +259,7 @@ function fakeStart(launch: DetachedLaunch, busDir: string, env: NodeJS.ProcessEn
 }
 
 function busRows(busDb: string): ProcessRow[] {
-  return [SUPERVISOR_LAUNCH, ...busLaunches(reviewLaunch(() => []))].map((launch, index) => ({ pid: 70_000 + index, ppid: 1, pgid: 70_000 + index, started: STARTED_AT, command: `${launch.markers[0]} --bus ${busDb}` }))
+  return [SUPERVISOR_LAUNCH, ...busLaunches(REVIEW_LAUNCH)].map((launch, index) => ({ pid: 70_000 + index, ppid: 1, pgid: 70_000 + index, started: STARTED_AT, command: `${launch.markers[0]} --bus ${busDb}` }))
 }
 
 function storedIn(machine: string): StoredProcessTable {
@@ -256,7 +267,7 @@ function storedIn(machine: string): StoredProcessTable {
 }
 
 async function startFromSnapshot(busDir: string, machine: string): Promise<BgResult> {
-  return startBus(busDir, undefined, undefined, fakeStart, startTable(storedIn(machine)))
+  return startBusOn(SUPERVISOR_PROCESS_BUS, busDir, undefined, undefined, fakeStart, startTable(storedIn(machine)))
 }
 
 describe('miko start reads the process table through the snapshot, not through ps', () => {
@@ -422,7 +433,7 @@ describe('the keep-alive keeps the live board server up as a daemon', () => {
   it('spawns the server marked as kept, so it opens no browser, with its output sent nowhere, and reports a spawn error as an exit by a signal', () => {
     const calls: Array<{ program: string, args: string[], stdio: string, kept: string | undefined, home: string | undefined }> = []
     const listeners = new Map<string, (code: number | null) => void>()
-    const kept = spawnBoardServer('/repo', { HOME: '/home/owner' }, (program, args, options) => {
+    const kept = spawnBoardServer('/repo', { HOME: '/home/owner' }, KEPT_BOARD_VARIABLE, (program, args, options) => {
       calls.push({ program, args, stdio: options.stdio, kept: options.env[KEPT_BOARD_VARIABLE], home: options.env.HOME })
       return { once: (event, listener) => listeners.set(event, listener), kill: () => {} }
     })

@@ -2341,8 +2341,6 @@
         "scripts/supervisor/start.ts"
       ],
       "exits": [
-        0,
-        1,
         2
       ],
       "flags": [
@@ -2352,9 +2350,7 @@
         "live",
         "miko",
         "mode",
-        "shadow",
-        "supersedes",
-        "until"
+        "shadow"
       ],
       "json": false,
       "unknownFlag": "not read"
