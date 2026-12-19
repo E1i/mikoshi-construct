@@ -21,13 +21,14 @@ import { runTaskStart } from '../scripts/ports/task-start.js'
 import { busContract, busProjections, LAUNCH_BUS, recordDecision, SESSION_BUS } from '../scripts/supervisor/composition.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
+import { createMain } from '../src/command-tree.js'
 import { downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
 import { bodySha, bodyShaWithoutTouches } from '../src/commands/intake/confirm.js'
 import { runExport } from '../src/commands/intake/export.js'
 import { HELD_FOR_CONFIRMATION, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { isWithin, parkingTree } from '../src/commands/intake/parking-tree.js'
 import { IMPORTER_REASON, SHARED_REASON } from '../src/commands/intake/settle-touches.js'
-import { createMain } from '../src/program.js'
+import { BOARD_BUS } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
@@ -1367,7 +1368,7 @@ describe('construct intake --admit through the CLI entry', () => {
     })
     const previousExit = process.exitCode
     try {
-      await runCommand(createMain(), { rawArgs: ['intake', '--plain', '--admit', file, '--dir', w.repo, '--parking', w.parking, ...extra] })
+      await runCommand(createMain(() => BOARD_BUS), { rawArgs: ['intake', '--plain', '--admit', file, '--dir', w.repo, '--parking', w.parking, ...extra] })
       return { exit: process.exitCode, output: written.join('') }
     }
     finally {

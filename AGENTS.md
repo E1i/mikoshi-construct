@@ -15,7 +15,7 @@ whoever changes the thing they describe.
 `mikoshi-construct` is a CLI (`construct`, `miko`, `npx mikoshi-construct`) that materializes a
 construct — architecture policy, an optional OpenAPI contract, a quality harness and agent
 instructions — into a new or existing repository, hands the repository to the agent for discovery,
-and afterwards reads back what that repository has become. The commands `src/program.ts` lists:
+and afterwards reads back what that repository has become. Its commands:
 `init`, `attach` (alias `jack-in`), `detach` (alias `jack-out`), `soulkill` (aliases `inspect`,
 `capture`), `doctor`, `sync`, `cost`, `board`, `graph`, `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record`. Pitch and lifecycle:
 [README.md § What it does](README.md#what-it-does); every command, its flags and its output:
@@ -101,9 +101,9 @@ here. Before proposing an architecture, answer the questions and name the catego
 
 - *Composition roots.*
   <!-- construct:discover:composition-roots -->
-  `src/program.ts` wires each command and alias — `init`, `attach`/`jack-in`,
+  `program` binds the bus; `src/command-tree.ts` wires each command — `init`, `attach`/`jack-in`,
   `detach`/`jack-out`, `soulkill`/`inspect`/`capture`, `doctor`, `sync`, `cost`, `board`, `graph`,
-  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record` — to `src/commands/*` and `src/atlas`, `say` straight to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
+  `atlas`, `intake`, `mutate`, `say`, `limit`, `run-record` — to `src/commands/*` and `src/atlas`, `say` to `scripts/owner/channel.ts`, creates the `Ui` (theme, lore, writer) and the
   clack `Prompter`, and is the only place that reads `process.stdout` / `process.stdin` for a TTY or
   picks `stderrWriter` over `stdoutWriter` so a `--json` run keeps stdout machine-readable.
 
@@ -123,7 +123,7 @@ here. Before proposing an architecture, answer the questions and name the catego
   ([doctor.yaml](architecture/composition/doctor.yaml)) reads `construct.json` and
   `construct.model.json` and writes nothing, including the manifest it just normalised. `soulkill` is a `detect` call followed by a print.
 
-  Adding a command: define it in `src/program.ts`; put the logic in `src/commands/<name>.ts`, or
+  Adding a command: define it in `src/command-tree.ts`; put the logic in `src/commands/<name>.ts`, or
   `<name>/index.ts` once it needs more than one file, as `run<Name>(...)` plus `print<Name>(ui, ...)`
   taking a `Ui`; add every string under `src/ui/lore/` with its `PLAIN_LORE` counterpart; give the module
   its row in `ALLOWED_INTERNAL_IMPORTS` in `eslint.config.mjs`; model the flow as
@@ -140,7 +140,7 @@ here. Before proposing an architecture, answer the questions and name the catego
   `ui`; `materialize` and `ui` `presets`; `manifest` `client-record`, `detect`, `materialize`, `presets`,
   `record-ahead`; `sync` `manifest`, `materialize`, `presets`; `failure` `record-ahead`, `ui`;
   `commands` `card`, `detect`, `manifest`, `materialize`, `model`, `presets`, `sync`, `ui`, `version`;
-  `program` `atlas`, `commands`, `detect`, `failure`, `known-flags`, `presets`, `ui`, `version`; `cli`
+  `program` `command-tree` and, like it, `atlas`, `commands`, `detect`, `failure`, `known-flags`, `presets`, `ui`, `version`; `cli`
   only `program`. Three further blocks narrow it. `doctorReadsThroughOneReader` forbids `readFileSync`
   and `readdirSync` anywhere under `src/commands/doctor/` except `readings.ts`, so every read of an
   inspected repository goes through one reader that reports a path it could not read. `spawnPolicy` forbids importing `node:child_process` under `src/`, and

@@ -33,7 +33,7 @@ import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busContract, busPortAt, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision, REVIEW_BUS, ROLE_BUS, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
+import { busContract, busPortAt, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision, REVIEW_BUS, ROLE_BUS, RULE_READS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
@@ -1177,7 +1177,7 @@ describe('the window takes the bus contract from the composition root', () => {
     const made = room()
     ask(made, { kind: 'hold', card: CARD, reason: 'the owner holds it' })
     expect(made.requests().run()).toMatchObject([{ kind: 'done' }])
-    const reader = holdsReadBy(made.bench.db)
+    const reader = holdsReadBy(WINDOW_SESSION_BUS.busCardReads, made.bench.db)
     expect(cardHoldOn(reader, CARD)).toBe(`card #${CARD} is held for the owner: the owner holds it`)
     const before = eventsOf(made.bench.db, CARD_RELEASED).length
     const release = { ts: made.bench.clock.now().toISOString(), type: CARD_RELEASED, actor: 'owner', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_RELEASED}:reader`, payload: {}, legacy: false }

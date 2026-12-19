@@ -10,10 +10,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMain } from '../../../src/command-tree.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { bodySha } from '../../../src/commands/intake/confirm.js'
 import { runMove } from '../../../src/commands/intake/move.js'
-import { createMain } from '../../../src/program.js'
+import { BOARD_BUS } from '../../../src/program.js'
 import { importJournalFile } from '../../cli/import-root.js'
 import { busCardEvents, busIntakePorts } from '../../cli/intake-root.js'
 import { BUS_DB_VARIABLE, busPathOf, ForeignBusRefused, machineBusPath, OWNER_AGENT_FILE, repoHome, repoIdOf } from '../../core/bus-path.js'
@@ -338,7 +339,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     const file = park(w, '')
     const db = openBus(w.bus)
     try {
-      await runMain(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
+      await runMain(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
     }
     finally {
       db.close()
@@ -355,7 +356,7 @@ describe('pnpm intake writes card events to bus.db', () => {
     const db = openBus(w.bus)
     try {
       for (let run = 0; run < 2; run++)
-        await runMain(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
+        await runMain(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--admit', file, '--dir', w.repo, '--plain'] })
     }
     finally {
       db.close()
@@ -382,7 +383,7 @@ describe('pnpm intake writes card events to bus.db', () => {
       writeFileSync(w.journal, `${JSON.stringify({ event: 'merge', task: '81', pr: 181, by: 'E1i', commit: 'c0ffee', ts: '2026-10-12T18:00:00.000Z' })}\n`)
       const ended = parkAs(91, '#80')
       const late = parkAs(92, '#81')
-      const main = createMain(busIntakePorts(db))
+      const main = createMain(() => BOARD_BUS, busIntakePorts(db))
       await runMain(main, { rawArgs: ['intake', '--admit', ended, '--dir', w.repo, '--plain', '--auto-confirm'] })
       await runMain(main, { rawArgs: ['intake', '--admit', late, '--dir', w.repo, '--plain'] })
     }

@@ -37,6 +37,7 @@ export const LAUNCH_STALLS: LaunchStalls = {
 export const BOARD_PAGE_BUS: BoardPageBus = {
   board: BOARD_BUS,
   launch: LAUNCH_STALLS,
+  heldCardReads: busReadings.busCardReads,
   chain: BUS_CONTRACT,
   withArchivedCards: (facts, db) => BUS_CONTRACT.withArchivedCards(facts, db),
   rounds: LEASE_HOLDERS,

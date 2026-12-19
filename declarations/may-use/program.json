@@ -1,6 +1,6 @@
 {
   "module": "program",
-  "may_use": ["atlas", "commands", "detect", "failure", "known-flags", "presets", "ui", "version"],
+  "may_use": ["atlas", "command-tree", "commands", "detect", "failure", "known-flags", "presets", "ui", "version"],
   "may_use_factory": [
     "core/bus-path.js",
     "core/bus-readings.js",

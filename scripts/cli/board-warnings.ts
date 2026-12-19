@@ -5,6 +5,7 @@ import type { PlannedStall, QuestionReleasedOverlap } from '../nodes/launch/laun
 import type { RecordedVerdict } from '../nodes/update/update-executor.js'
 import type { GitHub } from '../ports/github.js'
 import type { SlotKind } from '../supervisor/scheduler.js'
+import type { HeldCardReads } from '../window/watch-holds.js'
 import { boardFacts } from '../../src/commands/board/bus.js'
 import { BY_CARD } from '../../src/commands/board/index.js'
 import { outsideTouchesStopsOn } from '../core/card-hold.js'
@@ -96,8 +97,8 @@ function openPassHeads(db: DatabaseSync): { pr: number, head: string }[] {
   return everyPr(db).flatMap(row => row.state === OPEN && row.verdict_on_head === PASS && row.head !== null ? [{ pr: row.pr, head: row.head }] : [])
 }
 
-export function outsideTouchesStopsReadBy(db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
-  return outsideTouchesStopsOn(holdsReadBy(db), stops)
+export function outsideTouchesStopsReadBy(busCardReads: HeldCardReads, db: DatabaseSync, stops: readonly StopRow[]): Map<number, string> {
+  return outsideTouchesStopsOn(holdsReadBy(busCardReads, db), stops)
 }
 
 export function stalePassCountOf(bus: Pick<BoardBus, 'events'>, db: DatabaseSync): number {

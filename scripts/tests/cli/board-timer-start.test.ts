@@ -40,7 +40,7 @@ describe('startBoardTimer and the board thread bus:run keeps', () => {
   it('starts the board timer worker with the bus path and the period', () => {
     const { spawn, started } = fakeSpawn()
     const timer = startBoardTimer('/bus/home/bus.db', 1234, spawn)
-    expect(started.entry?.pathname.endsWith('/board-page/timer.ts')).toBe(true)
+    expect(started.entry?.pathname.endsWith('/cli/board-root.ts')).toBe(true)
     expect(started.workerData).toEqual({ [BOARD_TIMER_BUS_PATH]: '/bus/home/bus.db', [BOARD_TIMER_PERIOD]: 1234 })
     expect(timer.file.startsWith('/bus/home/')).toBe(true)
     expect(timer.dataFile.startsWith('/bus/home/')).toBe(true)

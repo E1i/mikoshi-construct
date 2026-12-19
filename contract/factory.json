@@ -71,6 +71,7 @@
       "contract/factory/ports.boundary~a.jsonl",
       "contract/factory/ports.boundary~ca.jsonl",
       "contract/factory/ports.boundary~cl.jsonl",
+      "contract/factory/ports.boundary~command-.jsonl",
       "contract/factory/ports.boundary~commands+2fa.jsonl",
       "contract/factory/ports.boundary~commands+2fb.jsonl",
       "contract/factory/ports.boundary~commands+2fc.jsonl",

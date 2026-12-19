@@ -11,7 +11,7 @@ import { currentVersion } from '../../../src/version.js'
 import { DISK_FILES, renderShell } from '../../cli/board-page.js'
 import { BOARD_HISTORY_FILE, liveCardsOf, MERGED_SHOWN_HOURS } from '../../cli/board-page/live-cards.js'
 import { BoardTimer, boardTimerLine, runBoardTimer } from '../../cli/board-page/timer.js'
-import { boardProjection, runBoardCli } from '../../cli/board-root.js'
+import { BOARD_PAGE_BUS, boardProjection, runBoardCli } from '../../cli/board-root.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
@@ -199,7 +199,7 @@ describe('the board timer', () => {
     db.close()
     const lines: string[] = []
     let runs = 0
-    await runBoardTimer(busPath, 1, () => runs++ < 2, line => lines.push(line))
+    await runBoardTimer(BOARD_PAGE_BUS, busPath, 1, () => runs++ < 2, line => lines.push(line))
     expect(lines).toHaveLength(2)
     expect(lines[0]).toMatch(/^\[bus:board-timer\] board projected in \d+\.\d\d s$/)
     expect(existsSync(path.join(path.dirname(busPath), 'board-data.js'))).toBe(true)
