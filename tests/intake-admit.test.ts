@@ -18,7 +18,7 @@ import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
 import { cardWitnessesOf } from '../scripts/policy/policy.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
-import { busContract, busProjections, LAUNCH_BUS, recordDecision } from '../scripts/supervisor/composition.js'
+import { busContract, busProjections, LAUNCH_BUS, recordDecision, SESSION_BUS } from '../scripts/supervisor/composition.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
 import { downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
@@ -1000,7 +1000,7 @@ describe('construct intake --admit reads the witness fields', () => {
     expect(admitThroughBus(w, backfilled, { decisions: heldIn(decisionsOf(w)) })).toMatchObject({ status: 'admitted', source: 'admit' })
     const db2 = openBus(busOf(w))
     reduce(db2, 'pending', busProjections())
-    const backfill = backfillWitnessFields(db2, '2026-11-04T12:00:00.000Z').backfill
+    const backfill = backfillWitnessFields(SESSION_BUS, db2, '2026-11-04T12:00:00.000Z').backfill
     const shownBefore = witnessFieldsOfCard({ id: 82, witnessFields: [], runs: [], text: latestText(w, backfilled) }, backfill)
     expect(shownBefore).toMatchObject({ witnesses: [{ id: 'W1', run: 'pnpm exec vitest run scripts/tests/board/run.test.ts', test: 'the board runs' }], runs: ['tests/board/**'] })
     const backfilledExport = runExport({ card: '#82', admissions: busCardAdmissions(db2) })

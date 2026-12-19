@@ -1824,21 +1824,13 @@
       "entries": [
         "scripts/supervisor/supervisor.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [
-        "ff-only",
-        "is-ancestor",
         "live",
-        "name-only",
         "off",
         "on",
-        "quiet",
         "shadow",
-        "supervise",
-        "verify"
+        "supervise"
       ],
       "json": false,
       "unknownFlag": "not read"
@@ -1874,7 +1866,7 @@
     },
     "bus:inbox": {
       "entries": [
-        "scripts/owner/inbox.ts"
+        "scripts/owner/inbox-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1917,7 +1909,7 @@
     },
     "bus:reduce": {
       "entries": [
-        "scripts/core/reducer.ts"
+        "scripts/supervisor/reduce-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -1926,7 +1918,7 @@
     },
     "bus:report": {
       "entries": [
-        "scripts/core/report.ts"
+        "scripts/supervisor/report-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1937,7 +1929,7 @@
     },
     "bus:request": {
       "entries": [
-        "scripts/window/window-requests.ts"
+        "scripts/window/window-requests-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -1996,9 +1988,7 @@
       "entries": [
         "scripts/supervisor/review-bg.ts"
       ],
-      "exits": [
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"
@@ -2007,17 +1997,14 @@
       "entries": [
         "scripts/supervisor/run.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [],
       "json": false,
       "unknownFlag": "not read"
     },
     "bus:slot": {
       "entries": [
-        "scripts/cli/slot.ts"
+        "scripts/supervisor/slot-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2046,7 +2033,7 @@
     },
     "bus:witness-backfill": {
       "entries": [
-        "scripts/intake/witness-fields-backfill.ts"
+        "scripts/intake/witness-fields-backfill-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2068,7 +2055,7 @@
     },
     "card:measure": {
       "entries": [
-        "scripts/window/card-measure.ts"
+        "scripts/window/card-measure-root.ts"
       ],
       "exits": [],
       "flags": [
@@ -2517,7 +2504,7 @@
     },
     "handoff:check": {
       "entries": [
-        "scripts/window/handoff-check.ts"
+        "scripts/window/handoff-check-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2526,7 +2513,7 @@
     },
     "handoff:write": {
       "entries": [
-        "scripts/window/handoff-write.ts"
+        "scripts/window/handoff-write-root.ts"
       ],
       "exits": [
         1
@@ -2591,7 +2578,7 @@
     },
     "miko:exit": {
       "entries": [
-        "scripts/window/exit.ts"
+        "scripts/window/exit-root.ts"
       ],
       "exits": [],
       "flags": [],
@@ -2613,7 +2600,7 @@
     },
     "miko:watch": {
       "entries": [
-        "scripts/window/watch.ts"
+        "scripts/window/watch-root.ts"
       ],
       "exits": [
         1,
@@ -2696,7 +2683,7 @@
     },
     "owner:command": {
       "entries": [
-        "scripts/window/owner-command.ts"
+        "scripts/window/owner-command-root.ts"
       ],
       "exits": [],
       "flags": [

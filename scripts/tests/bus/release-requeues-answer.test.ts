@@ -64,11 +64,11 @@ function cardStoppedWithAQuestion(): HeldCard {
 }
 
 function requested(made: MergeBench, argv: string[]): void {
-  requestFromWindow(made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
 }
 
 function requestsApplied(made: MergeBench): string[] {
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, undefined, undefined, undefined, undefined, windowRequestBus()).run().map(outcome => outcome.detail)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus()).run().map(outcome => outcome.detail)
 }
 
 function executor({ made, trees }: HeldCard, clock: () => Date = made.clock.now): AnswerExecutor {

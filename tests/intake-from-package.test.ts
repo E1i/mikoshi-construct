@@ -30,7 +30,7 @@ const CLI_BIN = 'construct'
 const ANSWER_BIN = 'construct-answer'
 const ANSWER_ENTRY = path.join('scripts', 'owner', 'answer.js')
 const BUS_RUN_ENTRY = path.join('scripts', 'supervisor', 'run.js')
-const REDUCER_ENTRY = path.join('scripts', 'core', 'reducer.js')
+const REDUCER_ENTRY = path.join('scripts', 'supervisor', 'reduce-root.js')
 const SUPERVISOR_ENTRY = path.join('scripts', 'supervisor', 'supervisor.js')
 const NEXT_VERSION_TAG = 'next.1'
 const STOPPED_WITHIN_MS = 10_000
@@ -266,7 +266,7 @@ describe('a factory installed from the packed package', () => {
 
     it('the published launch path starts a session for an admitted card, or denies it disk_low on a runner under the disk floor', async () => {
       const built = (entry: string): string => path.join(foreign.installed, OUT_DIR, 'scripts', entry)
-      const reduce = boundedSpawn(process.execPath, [built('core/reducer.js')], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
+      const reduce = boundedSpawn(process.execPath, [built('supervisor/reduce-root.js')], { cwd: foreign.repo, env: foreign.env, encoding: 'utf8' })
       expect(reduce.status, reduce.stderr).toBe(0)
       const underTheFloor = freeBytes(statfsReader(foreign.repo)) < DISK_FLOOR_BYTES
       let worker: ChildProcess | undefined

@@ -21,11 +21,11 @@ function generatedPath(id: string): string {
 export const FACTORY_RUNTIME = {
   busRunEntry: 'scripts/supervisor/run.ts',
   busSupervisor: 'scripts/supervisor/supervisor.ts',
-  busWindow: 'scripts/window/window.ts',
+  busWindow: 'scripts/window/window-root.ts',
   knownLivenessSites: 'scripts/supervisor/liveness-sites.known.json',
   layerMap: generatedPath('layer-map'),
   livenessJudge: 'scripts/supervisor/liveness-judge.ts',
-  mikoLoopEntry: 'scripts/window/loop.ts',
+  mikoLoopEntry: 'scripts/window/loop-root.ts',
   shiftBriefFinish: 'scripts/ladder/brief-finish-entry.ts',
   shiftHeader: 'scripts/nodes/launch/header.md',
   shiftTreePr: 'scripts/nodes/launch/tree-pr-cli.ts',
@@ -89,7 +89,7 @@ export const FACTORY_FORMER_FOLDERS = {
 
 export const FACTORY_FOLDERS = {
   busTests: ['scripts/tests/bus'],
-  entries: ['cli', 'core', 'intake', 'ladder', 'nodes', 'owner', 'supervisor', 'window'],
+  entries: ['cli', 'intake', 'ladder', 'nodes', 'owner', 'supervisor', 'window'],
   sharedCode: ['scripts/cli', 'scripts/core', 'scripts/intake', 'scripts/ladder', 'scripts/nodes', 'scripts/policy', 'scripts/ports', 'scripts/supervisor', 'scripts/window'],
   tests: ['scripts/tests'],
 } as const satisfies Record<string, readonly string[]>

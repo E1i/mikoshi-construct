@@ -15,7 +15,7 @@ import { reducedThrough } from '../../core/reducer.js'
 import { REQUIRED_CHECK } from '../../ports/gh.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busProjections, cardReadsOfTheBus, NETWATCH_BUS, SUPERVISOR_BUS } from '../../supervisor/composition.js'
+import { busProjections, cardReadsOfTheBus, NETWATCH_BUS, SUPERVISOR_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { lockedLine, REDUCER_LOOP_BUS_PATH, REDUCER_LOOP_HOME, REDUCER_LOOP_PERIOD, REDUCER_PASS_DONE, REDUCER_PERIOD_MS, REDUCER_PREFIX, REDUCER_THREAD, ReducerLoop, ReducerPass, reducerThreadBeside, startReducerLoop } from '../../supervisor/reducer-loop.js'
 import { BusTick, TICK_STEPS, tickWhileReducing } from '../../supervisor/run.js'
 import { requestFromWindow } from '../../window/window-requests.js'
@@ -122,7 +122,7 @@ describe('the reducer runs in its own thread, off the slow bus tick', () => {
   it('a window request is answered within one reducer period, not one tick', async () => {
     const { busPath, home, db } = scratchBus()
     await startedLoop(busPath, home, db)
-    const request = requestFromWindow(db, new Date().toISOString(), 'reducer-off-the-slow-tick', { kind: 'no.such.request' } as Parameters<typeof requestFromWindow>[3])
+    const request = requestFromWindow(windowRequestBus(), db, new Date().toISOString(), 'reducer-off-the-slow-tick', { kind: 'no.such.request' } as Parameters<typeof requestFromWindow>[4])
     const answer = db.prepare('SELECT type FROM events WHERE type IN (?, ?) AND json_extract(payload, \'$.request\') = ?')
 
     const { tick, heldMs } = slowTick(db, () => answer.get(REQUEST_DONE, REQUEST_REFUSED, request) !== undefined)

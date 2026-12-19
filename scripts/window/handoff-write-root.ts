@@ -1,0 +1,158 @@
+import type { WindowShard } from '../policy/shards.js'
+import type { ParkedDepends } from './handoff-check.js'
+import type { MergedReading, OpenWaitsReading, PrState, QuestionReading, StateReading } from './handoff-write.js'
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
+import { defaultBusPath } from '../core/bus-path.js'
+import { MERGE_DONE } from '../core/events.js'
+import { handoffDirOf } from '../core/handoff-dir.js'
+import { parkedDependsOf } from '../intake/parking-reads.js'
+import { activeDecisionsShard } from '../policy/shards.js'
+import { execGh, readGhJson } from '../ports/gh.js'
+import { boardReadsOfTheBus, busPortAt, busProjections, cardReadsOfTheBus, clientAdapterOfTheBus, pullRequests, RULE_READS, SESSION_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../supervisor/composition.js'
+import { readBoard } from './board.js'
+import { projectRoot, realExitReadings } from './eddies-measure.js'
+import { stopReasonOf } from './exit.js'
+import { errorLine, PREFIX, runHandoffWrite, sessionHandoffOf, UNREAD_WAITS } from './handoff-write.js'
+import { noWindowRefusal } from './tab.js'
+import { busActivitySince } from './window-heartbeat.js'
+import { openWindowQuestion, requestSession } from './window-requests.js'
+import { windowOf } from './window.js'
+
+export function busParked(busPath: string): ParkedDepends {
+  try {
+    return parkedDependsOf(busPortAt(busPath))
+  }
+  catch {
+    return new Map()
+  }
+}
+
+export function busState(busPath: string): StateReading {
+  if (!existsSync(busPath))
+    return { kind: 'unread', why: `no bus at ${busPath}` }
+  try {
+    const db = SESSION_BUS.openBus(busPath)
+    try {
+      return { kind: 'read', state: readBoard({ bus: boardReadsOfTheBus(db), now: new Date(), watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(db) }) }
+    }
+    finally {
+      db.close()
+    }
+  }
+  catch (error) {
+    return { kind: 'unread', why: `bus state at ${busPath} unreadable (${errorLine(error)})` }
+  }
+}
+
+export function busMerged(busPath: string, since: string): MergedReading {
+  if (!existsSync(busPath))
+    return { kind: 'unread', why: `no bus at ${busPath}` }
+  try {
+    const db = SESSION_BUS.openBus(busPath)
+    try {
+      const done = SESSION_BUS.events(db, { types: [MERGE_DONE], from: since, withCard: true, legacy: SESSION_BUS.EITHER_JOURNAL })
+      const cards = [...new Set(done.map(row => Number(row.card_id)))].sort((a, b) => a - b)
+      return { kind: 'read', cards, merges: windowOf(WINDOW_SESSION_BUS, db, 'merge').run.length, updates: windowOf(WINDOW_SESSION_BUS, db, 'update').run.length }
+    }
+    finally {
+      db.close()
+    }
+  }
+  catch (error) {
+    return { kind: 'unread', why: `bus at ${busPath} unreadable (${errorLine(error)})` }
+  }
+}
+
+export function busDecisionsShard(busPath: string, now: Date): WindowShard | null {
+  if (!existsSync(busPath))
+    return null
+  try {
+    const db = SESSION_BUS.openBus(busPath)
+    try {
+      return activeDecisionsShard(db, RULE_READS, now)
+    }
+    finally {
+      db.close()
+    }
+  }
+  catch {
+    return null
+  }
+}
+
+export function busOpenQuestion(busPath: string, session: string, now: Date, question: string): QuestionReading {
+  if (!existsSync(busPath))
+    return { kind: 'unread', why: `no bus at ${busPath}` }
+  try {
+    const db = SESSION_BUS.openBus(busPath)
+    try {
+      return { kind: 'read', id: openWindowQuestion(windowRequestBus(), db, now.toISOString(), session, question) }
+    }
+    finally {
+      db.close()
+    }
+  }
+  catch (error) {
+    return { kind: 'unread', why: `bus at ${busPath} unwritable (${errorLine(error)})` }
+  }
+}
+
+export function busOpenWaits(busPath: string): OpenWaitsReading {
+  if (!existsSync(busPath))
+    return UNREAD_WAITS
+  try {
+    const db = SESSION_BUS.openBus(busPath)
+    try {
+      return { kind: 'read', ids: cardReadsOfTheBus(db).openOwnerWaits().map(wait => wait.id) }
+    }
+    finally {
+      db.close()
+    }
+  }
+  catch {
+    return UNREAD_WAITS
+  }
+}
+
+export function ghPrState(pr: number): PrState {
+  const read = readGhJson<{ state?: string } | null>(execGh, ['pr', 'view', String(pr), '--json', 'state'])
+  const state = read.kind === 'read' ? read.value?.state : undefined
+  return state === 'OPEN' || state === 'MERGED' || state === 'CLOSED' ? state : 'unread'
+}
+
+if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const client = clientAdapterOfTheBus()
+  const refusal = noWindowRefusal(client, process.env)
+  if (refusal !== null) {
+    console.error(`${PREFIX}${refusal}`)
+    process.exit(1)
+  }
+  process.exitCode = runHandoffWrite(process.argv.slice(2), {
+    cwd: process.cwd(),
+    handoffDir: handoffDirOf(process.env, os.homedir(), process.cwd()),
+    sessionHandoff: sessionHandoffOf(process.env, os.homedir()),
+    exists: existsSync,
+    read: file => readFileSync(file, 'utf8'),
+    listDir: readdirSync,
+    makeDir: dir => mkdirSync(dir, { recursive: true }),
+    write: (file, text) => writeFileSync(file, text),
+    writeNew: (file, text) => writeFileSync(file, text, { flag: 'wx' }),
+    rename: renameSync,
+    parked: () => busParked(defaultBusPath()),
+    state: () => busState(defaultBusPath()),
+    merged: since => busMerged(defaultBusPath(), since),
+    prState: ghPrState,
+    decisionsShard: now => busDecisionsShard(defaultBusPath(), now),
+    openQuestion: question => busOpenQuestion(defaultBusPath(), requestSession(client, process.env), new Date(), question),
+    openWaits: () => busOpenWaits(defaultBusPath()),
+    readings: () => realExitReadings(client, process.env, os.homedir(), projectRoot(process.env), defaultBusPath(), (busPath, startedAt) => busActivitySince(WINDOW_SESSION_BUS, busPath, startedAt)),
+    stopReason: stopReasonOf,
+    now: () => new Date(),
+    home: os.homedir(),
+    out: line => console.log(line),
+    err: line => console.error(line),
+  })
+}

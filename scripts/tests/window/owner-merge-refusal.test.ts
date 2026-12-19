@@ -12,7 +12,7 @@ import { decisionOnAWait, sayToOwnerChannel } from '../../owner/channel.js'
 import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS } from '../../supervisor/composition.js'
+import { busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
@@ -76,8 +76,8 @@ function mergeWait(at: Room): string {
 
 function ownerCloses(at: Room, wait: string, answer: string): { kind: string, detail: string } {
   sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
-  expect(runRequest(['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), windowRequestBus(), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
   reduce(at.bench.db, 'pending', busProjections())
   return outcome!
 }

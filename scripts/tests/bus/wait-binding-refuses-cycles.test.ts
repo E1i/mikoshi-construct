@@ -85,9 +85,9 @@ function withOpenPr(w: World, id: number, pr: number): void {
 }
 
 function amended(w: World, request: Record<string, unknown>): { type: string, detail: string } {
-  const id = requestFromWindow(w.db, NOW.toISOString(), 'test', { kind: 'amend', ...request })
+  const id = requestFromWindow(windowRequestBus(), w.db, NOW.toISOString(), 'test', { kind: 'amend', ...request })
   const tools = { closeDropped: () => [] } as unknown as RequestTools
-  new WindowRequests(w.db, () => new Date(NOW.getTime() + id * 1000), tools, path.join(w.root, 'channel'), () => null, w.repo, {} as never, windowRequestBus()).run()
+  new WindowRequests(w.db, () => new Date(NOW.getTime() + id * 1000), tools, windowRequestBus(), path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
   reduce(w.db, 'pending', busProjections())
   return w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
 }

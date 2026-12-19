@@ -9,7 +9,7 @@ import * as restartExecutor from '../../nodes/restart/restart-executor.js'
 import * as restartRoot from '../../nodes/restart/restart-root.js'
 import * as restartWorker from '../../nodes/restart/restart-worker.js'
 import * as role from '../../nodes/restart/role.js'
-import { busProjections, LAUNCH_BUS, ROLE_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { busProjections, LAUNCH_BUS, ROLE_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claimLoop, recordLoopEnded } from '../../window/loop.js'
 import { recordWindowHeartbeat } from '../../window/window-heartbeat.js'
@@ -81,7 +81,7 @@ describe('a role stopped at a threshold', () => {
     const bus = roleBus()
     bus.stopMiko()
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', wait: 'Q1' })
-    requestFromWindow(bus.db, bus.at(), 'owner-session', { kind: 'status' })
+    requestFromWindow(windowRequestBus(), bus.db, bus.at(), 'owner-session', { kind: 'status' })
     bus.advance(LEASE_MS + 1)
     expect(bus.worker.step()).toMatchObject({ kind: 'returned', role: 'miko' })
     expect(bus.worker.step()).toMatchObject({ kind: 'to_owner', role: 'miko', wait: 'Q2' })
@@ -154,7 +154,7 @@ describe('a role stopped at a threshold', () => {
 
   it('a role stopped at its threshold under a live pnpm miko loop opens no Q3', () => {
     const bus = roleBus()
-    claimLoop(bus.db, 4242, new Date(bus.at()))
+    claimLoop(WINDOW_SESSION_BUS, bus.db, 4242, new Date(bus.at()))
     bus.advance(60_000)
     bus.stopMiko()
 
@@ -180,8 +180,8 @@ describe('a role stopped at a threshold', () => {
 
   it('a role stopped at its threshold with no live window of either mode still opens the start question', () => {
     const bus = roleBus()
-    claimLoop(bus.db, 4242, new Date(bus.at()))
-    recordLoopEnded(bus.db, 4242, new Date(bus.at()))
+    claimLoop(WINDOW_SESSION_BUS, bus.db, 4242, new Date(bus.at()))
+    recordLoopEnded(WINDOW_SESSION_BUS, bus.db, 4242, new Date(bus.at()))
     recordWindowHeartbeat(WINDOW_SESSION_BUS, bus.db, bus.at(), 'tab-1', { mode: 'tab' })
     bus.advance(SILENT_MS + 1)
     bus.stopMiko()

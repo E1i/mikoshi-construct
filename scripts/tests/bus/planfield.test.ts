@@ -8,7 +8,7 @@ import { runBusIntake } from '../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_PLANNED, CARD_UNPLANNED, PLAN_BACKFILLED, PLAN_CLOSED, PLAN_ITEM_ADDED, PLAN_ITEM_LINKED, PLAN_OPENED, REJECTED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busProjections } from '../../supervisor/composition.js'
+import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
 import { runRequest, WindowRequests } from '../../window/window-requests.js'
 import { busOnFakeStore } from './bus-fake.js'
 
@@ -47,11 +47,11 @@ function requests(db: DatabaseSync): WindowRequests {
   const refuse = (): never => {
     throw new Error('not used by a plan request')
   }
-  return new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, path.join(tmpdir(), 'planfield-no-channel'), () => '0.45.2', process.cwd())
+  return new WindowRequests(db, () => NOW, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), path.join(tmpdir(), 'planfield-no-channel'), () => '0.45.2', process.cwd())
 }
 
 function asked(db: DatabaseSync, ...argv: string[]): string[] {
-  expect(runRequest(['plan', ...argv], db, NOW, SESSION, () => {})).toBe(0)
+  expect(runRequest(windowRequestBus(), ['plan', ...argv], db, NOW, SESSION, () => {})).toBe(0)
   return requests(db).run().map(outcome => `${outcome.kind}: ${outcome.detail}`)
 }
 

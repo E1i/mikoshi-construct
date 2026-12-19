@@ -98,8 +98,8 @@ function windowOf({ made, root }: Card): { channel: string, run: (...argv: strin
   return {
     channel,
     run: (...argv) => {
-      expect(runRequest(argv, made.db, made.clock.now(), 'test', () => {})).toBe(0)
-      const [outcome] = new WindowRequests(made.db, made.clock.now, tools, channel).run()
+      expect(runRequest(windowRequestBus(), argv, made.db, made.clock.now(), 'test', () => {})).toBe(0)
+      const [outcome] = new WindowRequests(made.db, made.clock.now, tools, windowRequestBus(), channel).run()
       made.tick()
       made.tick()
       return outcome!

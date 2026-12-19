@@ -7,7 +7,7 @@ import type { CardPrReadings } from '../core/card-automaton.js'
 import type { SliceParentsBackfill } from '../core/card-bodies.js'
 import type { CardDecisionSources, ContinuationReads } from '../core/card-decisions.js'
 import type { CardBus, CardReads, OpenDecisionWait } from '../core/card-reads.js'
-import type { BusEvent, WaitLift } from '../core/db.js'
+import type { WaitLift } from '../core/db.js'
 import type { EventType } from '../core/events.js'
 import type { InboxPrReadings } from '../core/inbox.js'
 import type { CardTransitions, HolderStart, Lease, PullHead } from '../core/lease.js'
@@ -16,6 +16,7 @@ import type { PrOrderTick } from '../core/order/turn.js'
 import type { PlanOfCard } from '../core/plan-readings.js'
 import type { CandidateRules, Derived, MayRequeue, QueuedTask, QueueSource, RequeueRow } from '../core/queue.js'
 import type { Projections } from '../core/reducer.js'
+import type { ReportBus } from '../core/report.js'
 import type { Fold, StoredEvent } from '../core/stored.js'
 import type { BusPort, CardBodyReader } from '../intake/parking-reads.js'
 import type { AnswerParts } from '../nodes/answer/answer-candidates.js'
@@ -51,9 +52,9 @@ import { readAttachRecord } from '../../src/commands/attach/record.js'
 import { automatonOf, selectingNodes } from '../ci/card-automaton.js'
 import { GATE_RUN_SPOOL } from '../ci/gate-runs.js'
 import { driftOfRun } from '../ci/weights-law.js'
-import { ANSWER_BUS_PARTS, BUS_CONTRACT, LEASE_HOLDERS, SUPERVISOR_DB } from '../core/bus-adapter.js'
+import { ANSWER_BUS_PARTS, appendedAndFolded, BUS_CONTRACT, LAUNCH_BUS_PARTS, LEASE_HOLDERS, SUPERVISOR_DB } from '../core/bus-adapter.js'
 import { ANY, BusRead } from '../core/bus-read/index.js'
-import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, currentLane, latestAssignment, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, ownerQuestionAnswered, readCurrent, readLastReduced, readOnlyBusAt } from '../core/bus-readings.js'
+import { blocksOfCardLine, busCardReads, CARDS, closeOpenWaitsOfCard, latestOfEachType, OPEN_OWNER_STOP_OF_CARD, OWNER_QUESTION_ANSWERED, OWNER_WAITS, ownerQuestionAnswered, readCurrent, readLastReduced, readOnlyBusAt } from '../core/bus-readings.js'
 import { BUS_VERSION, BUS_VERSION_RECORD } from '../core/bus-version.js'
 import { CHECK_MS, TICK_MS } from '../core/cadence.js'
 import { appendedOnCard, cardFolds, cardLinkObserved, cardPrMerged, cardPrOpened, CARDS_PROJECTION, cardsAnswered, CHANGES_CARD, CLOSED_CARD, DEFERRED_CARD, DROPPED_CARD, FALLEN_CARD, IN_REVIEW_CARD, MERGED_CARD, QUEUED_CARD, READY_CARD, RUNNING_CARD, STOPPED_CARD } from '../core/card-automaton.js'
@@ -68,9 +69,9 @@ import { CARD_DEFERRED, CARD_MOVED, CARD_PLANNED, CARD_STOPPED, CARD_UNPLANNED, 
 import { FACTORY_WORKERS } from '../core/factory-paths.js'
 import { A_CARD_DECISION_REOPENS, cardDecisionKeyOf, generationOfKey, HEAVY_RUNS, latestCardDecision, prOf, QUEUES, REVIEW_ROUNDS, reviewInputOf, reviewInputOfKey, taskKey, tasksTheHeadOrTheCardDecisionSupersedes } from '../core/identifiers.js'
 import { amendLeavesTheWidenOfTheWaitUncoveredOn, CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../core/inbox.js'
-import { closeDrain, expireLeases, grantOrder, HEARTBEAT_QUEUES, judgeHolders, LEASE_FOLDS, leasedOn, leaseNext, leaseQueued, leasesHeldBy, openDrain, queueHeldByGeneration, RENEW_MS, renewLease, retireHolders, retiringPids, StaleLease, supersedeLease } from '../core/lease.js'
+import { closeDrain, expireLeases, grantOrder, HEARTBEAT_QUEUES, judgeHolders, LEASE_FOLDS, leasedOn, leaseNext, leaseQueued, leasesHeldBy, openDrain, queueHeldByGeneration, RENEW_MS, renewLease, retireHolders, retiringPids, supersedeLease } from '../core/lease.js'
 import { busWriteAt, ChildLog, DRY_RUN_ACTOR, foreignVersion, instanceOf, LIVE_REVIEWER, moveCursor, Node, NodeRefused, openCursor, provenIdentity, recordChildEnded, recordChildStarted, recordWorkerIdentity, runNode, SWITCH_FLAG, TREE_LEFT, UNDERSTOOD_NOW, UNHANDED, WINDOW_ACTOR } from '../core/node.js'
-import { closedKey, MACHINE_OVERLOADED, machineOverloadedLine, NETWATCH, pathsOfTheLastObservation, prClosed, previousObservationOf, reopeningOf, rerunDueOn, timeoutUnderLoadOutside, withTheHeadsARerunIsDueOn } from '../core/observations.js'
+import { closedKey, NETWATCH, pathsOfTheLastObservation, prClosed, previousObservationOf, reopeningOf, rerunDueOn, withTheHeadsARerunIsDueOn } from '../core/observations.js'
 import { orderDeclarationsAt, overlaps } from '../core/order/overlap.js'
 import { orderEventsFrom, prOrderTickAt } from '../core/order/turn.js'
 import { ownerWaitCommand, shardRenewalCommand } from '../core/owner-commands.js'
@@ -78,7 +79,7 @@ import { ghInRepositoryOf } from '../core/places.js'
 import { plans } from '../core/plan-readings.js'
 import { linkRefusalOn, openedPrOf, prFolds } from '../core/pr-folds.js'
 import * as prs from '../core/pr-readings.js'
-import { A_DEPENDENCY_UPDATE_DUE, A_MERGE_SENT_TO_UPDATE_ON_THE_HEAD, aMergeCandidate, answersOfAnOldCardBody, appendedAndReduced, aTaskInFlight, baseOfKey, candidateRows, cardBodyShaOf, cardBodyShaOfCard, closeCandidateRows, COMPLETED, decidedPastRoundLimit, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, holdsTheTurn, identityOfRow, inPrOrder, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, LEASED, LIVE_STATES, MERGE_REFUSED, mergeCandidateRows, mergeCandidateRowsWithoutPass, noTurnHeldBeside, onTheHead as onTheReviewedHead, openCandidates, QUESTION_OPEN, queueTask, queueTaskWithin, recordedOrder, replacingAdmission, reviewTasks, STALE_ADMISSION, STOPPED, SUPERSEDED, supersedeTask, TASK_FOLDS, taskRow, TASKS_PROJECTION, UNDER_A_PR_BODY, unmergedDependenciesOf, WITHDRAWN, withdrawTask, withdrawTaskWithin, withTheCardBody } from '../core/queue.js'
+import { A_DEPENDENCY_UPDATE_DUE, A_MERGE_SENT_TO_UPDATE_ON_THE_HEAD, aMergeCandidate, answersOfAnOldCardBody, appendedAndReduced, aTaskInFlight, baseOfKey, candidateRows, cardBodyShaOf, cardBodyShaOfCard, closeCandidateRows, COMPLETED, decidedPastRoundLimit, deriveQueues, DOWNGRADE_WAIT_OPEN, FAILURES_TO_STOP, FAULT, holdsTheTurn, identityOfRow, inPrOrder, keyOf, latestTurnOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASE_MS, LEASED, LIVE_STATES, MERGE_REFUSED, mergeCandidateRows, mergeCandidateRowsWithoutPass, noTurnHeldBeside, onTheHead as onTheReviewedHead, openCandidates, QUESTION_OPEN, queueTask, queueTaskWithin, recordedOrder, reviewTasks, STOPPED, SUPERSEDED, supersedeTask, TASK_FOLDS, taskRow, TASKS_PROJECTION, UNDER_A_PR_BODY, unmergedDependenciesOf, WITHDRAWN, withdrawTask, withdrawTaskWithin, withTheCardBody } from '../core/queue.js'
 import { PROJECTION_KEYS, projectionDump, reduce, reducedThrough } from '../core/reducer.js'
 import { payloadOf, storedByKey } from '../core/stored.js'
 import * as tasks from '../core/tasks-query.js'
@@ -120,7 +121,7 @@ import { cardWaitFolds, closeWaitsOfAnEndedCardOn, closingTheWaitsOfAClosedPr, o
 import { DEAD_END_ACTOR, DEAD_END_LIFTS } from './dead-ends.js'
 import { causeGoneSource, closeCandidates, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, reviewCandidates, settleSource, stopNoLongerHoldsSource } from './derive-queues.js'
 import { unendedStarts } from './expected-time.js'
-import { busSessionPulse, heartbeatEnv, measureCardSession, ownStart, recordProcessHeartbeat } from './heartbeat.js'
+import { busSessionPulseOn, heartbeatEnv, measureCardSession, ownStart, recordProcessHeartbeatOn, stillSilent } from './heartbeat.js'
 import { SILENT_MS } from './liveness-sites.js'
 import { detachedChildIdentity, ownIdentity, snapshotIdentities } from './recorded-worker.js'
 import { releaseWaitsTick, unreleasedMainShas } from './release-waits.js'
@@ -130,17 +131,18 @@ import { UnrecordedMerges, WaitLifts } from './wait-lifts.js'
 import { FACTORY_MODES } from './workers.js'
 
 export { CLOSE_BUS } from '../core/bus-adapter.js'
-export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, cardsWithAState: (db: DatabaseSync) => cardReadsOfTheBus(db).cardsWithAState() } as const
+export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.js'
 export const SESSION_BUS = { openBus, appendEvent, inTransaction, recordBeat, storedByKey, busCardReads, BY_CARD, EITHER_JOURNAL, events, eventLog, lastPer, latest, processBeats, allTasks: tasks.all, HEAVY_RUNS, LEASE_FOLDS, TASK_FOLDS, projectionKeys: () => PROJECTION_KEYS, projectionDump, reduce, reducedThrough, watermarkOf: BUS_CONTRACT.watermarkOf, archivedInState: BUS_CONTRACT.archivedInState } as const
+export const LEASE_HOLDER_BUS = { ...LEASE_HOLDERS, heartbeats: SESSION_BUS, cardsWithAState: (db: DatabaseSync) => cardReadsOfTheBus(db).cardsWithAState() } as const
 export const SUPERVISOR_BUS = { ...LEASE_HOLDER_BUS, ...SUPERVISOR_DB, reducedThrough, openBus, defaultBusPath, appendEvent, events, latest, reduce, EITHER_JOURNAL, closeDrain, judgeHolders, leasesHeldBy, openDrain, queueHeldByGeneration, retireHolders, retirePreviousGeneration, retiringPids } as const
 export type SupervisorBus = typeof SUPERVISOR_BUS
-export const ANSWER_BUS = { ...ANSWER_BUS_PARTS, cardsOf: cardReadsOfTheBus, cardTree, read: LEASE_HOLDER_BUS.read } as const
+export const ANSWER_BUS = { ...ANSWER_BUS_PARTS, heartbeats: SESSION_BUS, cardsOf: cardReadsOfTheBus, cardTree, read: LEASE_HOLDER_BUS.read } as const
 export const WINDOW_SESSION_BUS = { ...SESSION_BUS, portAt: busPortAt, openStore: openBoardBeatWriter, slicesOf: (db: DatabaseSync) => new BusRead(db), byId, BY_PR, lastEventId, eventsSince, readCurrent, CARDS, OWNER_WAITS, tasksOfQueue: tasks.ofQueue, lastBoardBeat, BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, HEARTBEAT_QUEUES, windowActor: WINDOW_ACTOR, cardTree, busWorktreeHome } as const
-export const LAUNCH_BUS = { ...BUS_CONTRACT, BY_CARD, EITHER_JOURNAL, LEASED, COMPLETED, STOPPED, STALE_ADMISSION, LAUNCH_STOP_WITH_NO_PULL_REQUEST, MACHINE_OVERLOADED, StaleLease, ChildLog, Node, runNode, understands: UNDERSTOOD_NOW, lastPer, slicesOf: (db: DatabaseSync) => new BusRead(db), cardReads: busCardReads, tasksOfQueue: tasks.ofQueue, allTasks: tasks.all, currentLane, latestAssignment, generationOfKey, replacingAdmission, appendTask: appendedAndFolded, appendedAndReduced, instanceOf, recordChildStarted, recordChildEnded, ownerWait: openOwnerWait, machineOverloadedLine, timeoutUnderLoadOutside, cardTree } as const
+export const LAUNCH_BUS = { ...LAUNCH_BUS_PARTS, heartbeats: SESSION_BUS } as const
 const LIVE_VERDICT_BUS = { events, LIVE_REVIEWER, DRY_RUN_ACTOR, NodeRefused } as const
 export const STATUS_BUS = { events, lastStatusSetOnHead, appendEvent, openCursor, moveCursor } as const
 export const FACTORY_BUS = { version: BUS_VERSION, versionRecord: BUS_VERSION_RECORD, open: openBus } as const
-export const NETWATCH_BUS = { open: openBus, appendEvent, inTransaction, pathsOfTheLastObservation, prClosed, reopeningOf } as const
+export const NETWATCH_BUS = { open: openBus, heartbeats: SESSION_BUS, appendEvent, inTransaction, pathsOfTheLastObservation, prClosed, reopeningOf } as const
 export const MERGE_BUS = { ...LIVE_VERDICT_BUS, Node, runNode, understands: UNDERSTOOD_NOW, appendEvent, defaultBusPath } as const
 export const UPDATE_BUS = { ...LIVE_VERDICT_BUS, Node, runNode, understands: UNDERSTOOD_NOW, cardTree, defaultBusPath } as const
 export const WITNESS_BUS = { ...BUS_CONTRACT, Node, runNode, understands: UNDERSTOOD_NOW, baseOfKey, instanceOf, recordChildStarted, recordChildEnded, witnessBudgetMs: LEASE_MS - RENEW_MS } as const
@@ -233,15 +235,9 @@ export function boardReadsOfTheBus(db: DatabaseSync): BoardReads {
     countOf: query => countOf(db, query),
     latestTs: query => latestTs(db, query),
     lastTsPerActor: () => lastTsPerActor(db),
+    stillSilent: () => stillSilent(SESSION_BUS, db),
     inGrantOrder: (pulls, orders) => QUEUES.map(queue => ({ queue, waiting: grantOrder(db, pulls, queue, orders[queue]) })),
   }
-}
-
-function appendedAndFolded(db: DatabaseSync, event: BusEvent): boolean {
-  const appended = appendEvent(db, event)
-  if (appended)
-    TASK_FOLDS[event.type]!(db, storedByKey(db, event.dedupeKey))
-  return appended
 }
 
 export function cardBusOfTheBus(db: DatabaseSync): CardBus<OwnerWaitNeed> {
@@ -265,7 +261,6 @@ function endedCardBusOf(db: DatabaseSync): EndedCardBus {
 }
 
 const COMPOSED_BUS_CONTRACT = { ...BUS_CONTRACT, ...RULE_READS, openDecisionWaitsOfCard: (db: DatabaseSync, cardId: number): OpenDecisionWait[] => cardReadsOfTheBus(db).openDecisionWaitsOfCard(cardId) }
-export type { HolderProcess, HolderStart, ProcessStartOf } from '../core/lease.js'
 export { windowDecisionOfTheCard as windowDecisionOfTheBus } from './card-waits.js'
 
 export function busContract(): typeof COMPOSED_BUS_CONTRACT {
@@ -300,7 +295,7 @@ export function nodeSupply(): NodeSupply {
   return {
     cards: cardTransitions(),
     cadence: { checkMs: CHECK_MS, tickMs: TICK_MS },
-    recordProcessHeartbeat,
+    recordProcessHeartbeat: (db: DatabaseSync, ts: string, name: string, capacity?: Parameters<typeof recordProcessHeartbeatOn>[4]) => recordProcessHeartbeatOn(SESSION_BUS, db, ts, name, capacity),
     slotsOf: (kind: NodeKind, env: NodeJS.ProcessEnv) => slotsOf(kind, env),
     ownStart,
     ...snapshotIdentities(),
@@ -318,12 +313,10 @@ export function clientAdapterOfTheBus(): ClientAdapter {
 }
 
 export function cardSessionPulse(busPath: string, clock: () => Date, measure: SessionMeasure): (lease: Lease, session: string) => string {
-  return busSessionPulse(busPath, clock, measure)
+  return busSessionPulseOn(SESSION_BUS, busPath, clock, measure)
 }
 
-export function cardSessionMeasure(client: ClientAdapter): SessionMeasure {
-  return measureCardSession(client)
-}
+export const cardSessionMeasure: (client: ClientAdapter) => SessionMeasure = measureCardSession
 
 export function launchSessionEnv(cardId: number): Record<string, string> {
   return heartbeatEnv({ cardId, pr: null, head: null, queue: 'launch' })
@@ -466,12 +459,17 @@ export function busOwnerWaitFolds(): Record<string, Fold> {
   return ownerWaitFolds({ commandOf: ownerWaitCommand, decisionFolds: busDecisionFolds(), answersOfTheDecisions: (db, eventId) => answersOfTheDecisions(db, eventId, DECISION_EVENT_READS), closeWaitsOfAnEndedCard: (db, cardId, eventId) => closeWaitsOfAnEndedCardOn(endedCardBusOf(db), cardId, eventId), eventsOf: (db, query) => events(db, query), latestIdOf: (db, type) => latestOfEachType(db, [type as EventType])[0]?.latest ?? null })
 }
 
-export function busProjections(): Projections {
+function reportBusOf(projections: Projections): ReportBus {
+  return { ...SESSION_BUS, pullRequests, reducePending: db => void reduce(db, 'pending', projections) }
+}
+
+export function busProjections(): Projections & { report: ReportBus } {
   const roles = rolesProjection(LEASE_MS)
-  return {
+  const projections: Projections = {
     folds: [releasingTakeoverOnPush(busPrFolds(), [PR_OBSERVED, PR_OPENED], db => new BusRead(db), cardBusOfTheBus), TASKS_PROJECTION.folds, CHAINS_PROJECTION.folds, roles.folds, busDecisionFolds(), busCardFolds(), busOwnerWaitFolds(), planFolds(), cardWaitFolds(cardWaitParts())],
     incremental: [roles, TASKS_PROJECTION, CHAINS_PROJECTION, CARDS_PROJECTION],
   }
+  return { ...projections, report: reportBusOf(projections) }
 }
 
 function reduceRoles(db: DatabaseSync): void {

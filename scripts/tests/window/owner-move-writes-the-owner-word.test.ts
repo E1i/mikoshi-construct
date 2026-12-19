@@ -72,11 +72,11 @@ function supersededLaunchTask(made: Room): string {
 
 function requeuedBy(made: Room, invoker: Invoker, taskKey: string): { code: number, lines: string[], outcome: RequestOutcome } {
   const lines: string[] = []
-  const code = runRequest(['owner.requeue', '--task', taskKey], made.bench.db, made.bench.clock.now(), 'by-hand', line => lines.push(line), { invoker, ownerChannel: channel(made) })
+  const code = runRequest(windowRequestBus(), ['owner.requeue', '--task', taskKey], made.bench.db, made.bench.clock.now(), 'by-hand', line => lines.push(line), { invoker, ownerChannel: channel(made) })
   const refuse = (): never => {
     throw new Error('an owner requeue calls no other tool')
   }
-  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, channel(made), () => null, made.root, made.bench.gitHub.client, windowRequestBus()).run()
+  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), channel(made), () => null, made.root, made.bench.gitHub.client).run()
   reduce(made.bench.db, 'pending', busProjections())
   return { code, lines, outcome: outcome! }
 }
@@ -96,8 +96,8 @@ function close(made: Room, wait: string, answer?: string): { kind: string, detai
   const refuse = (): never => {
     throw new Error('closing a wait uses no tool')
   }
-  expect(runRequest(['owner.wait.close', '--id', wait, ...(answer === undefined ? [] : ['--answer', answer]), '--from', ANSWER_SOURCE], made.bench.db, made.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel(made)).run()
+  expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, ...(answer === undefined ? [] : ['--answer', answer]), '--from', ANSWER_SOURCE], made.bench.db, made.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), channel(made)).run()
   return outcome!
 }
 
@@ -178,8 +178,8 @@ describe('a word of the owner is bound to one wait, used once, within its term',
     closeOwnerWait(open.bench.db, now(open), 'policy', wait, 'decided elsewhere', 8)
     expect(stateOf(open, wait)).toBe('closed')
     const word = sayToOwnerChannel(channel(open), `answer ${wait}: ${ANSWER}`, open.bench.clock.now())
-    requestFromWindow(open.bench.db, now(open), 'test', { kind: 'owner.answer', id: wait, text: ANSWER, from: ANSWER_SOURCE })
-    const [outcome] = new WindowRequests(open.bench.db, open.bench.clock.now, { closeDropped: () => [] } as never, channel(open)).run()
+    requestFromWindow(windowRequestBus(), open.bench.db, now(open), 'test', { kind: 'owner.answer', id: wait, text: ANSWER, from: ANSWER_SOURCE })
+    const [outcome] = new WindowRequests(open.bench.db, open.bench.clock.now, { closeDropped: () => [] } as never, windowRequestBus(), channel(open)).run()
 
     expect(outcome).toMatchObject({ kind: 'refused', detail: `${wait} is no open owner wait; nothing moves` })
     expect(existsSync(word)).toBe(true)

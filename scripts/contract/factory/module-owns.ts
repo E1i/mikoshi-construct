@@ -299,6 +299,7 @@ export const MODULE_OWNS: Readonly<Record<string, readonly string[]>> = {
     `${FACTORY_ROOT}/core/cadence.ts`,
     `${FACTORY_ROOT}/core/window-live.ts`,
     `${FACTORY_ROOT}/intake/witness-fields-backfill.ts`,
+    `${FACTORY_ROOT}/intake/witness-fields-backfill-root.ts`,
     `${FACTORY_ROOT}/window/eddies-measure.ts`,
     `${FACTORY_ROOT}/window/handoff-check.ts`,
     `${FACTORY_ROOT}/nodes/launch/continuation.ts`,

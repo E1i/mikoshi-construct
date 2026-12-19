@@ -43,7 +43,7 @@
     "scripts/nodes/witness/witness-root.ts": "bus:witness",
     "scripts/nodes/witness/witness-worker.ts": "bus:witness",
     "scripts/ports/task-start.ts": "ghosts",
-    "scripts/window/handoff-check.ts": "ghosts",
+    "scripts/window/handoff-check-root.ts": "ghosts",
     "scripts/window/operator-work.ts": "bus",
     "src/commands/board/bus.ts": "src",
     "src/commands/intake/confirm.ts": "src",

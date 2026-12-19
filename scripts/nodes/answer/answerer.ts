@@ -37,7 +37,7 @@ import { CARD_SIZE_VARIABLE, CARD_VARIABLE, cardSessionOverlay, cardSizeIn, clie
 import { MAIN_BRANCH } from '../../ports/snapshot.js'
 import { unselectedWitnessesLine } from '../../ports/witnesses.js'
 import { isAlive } from '../../quality/lock.js'
-import { busSessionPulse, measureCardSession } from '../../supervisor/heartbeat.js'
+import { busSessionPulseOn, measureCardSession } from '../../supervisor/heartbeat.js'
 import { projectRoot, realExitReadings, sessionGauges, UNKNOWN } from '../../window/eddies-measure.js'
 import { answerFollowed, commitAndPush, CONCEPT_RULES, followedLine, freshBaseProblem, freshBaseTask, worktreeCoverage, worktreeImporters } from '../launch/tree-pr.js'
 import { conceptWidening } from './concept-scope.js'
@@ -531,13 +531,13 @@ function busLeaseHeld(bus: AnswererBus, busPath: string): (lease: Lease) => bool
   }
 }
 
-export function realAnswererTools(bus: AnswererBus, client: ClientAdapter, busPath: string, cardText: CardBodyReader): AnswererTools {
+export function realAnswererTools(bus: AnswererBus & { heartbeats: Parameters<typeof busSessionPulseOn>[0] }, client: ClientAdapter, busPath: string, cardText: CardBodyReader): AnswererTools {
   return {
     client,
     underLoad: bus,
     machine: machineGate(busNameOf(busPath), 'answer', { machine: machineSessions(isAlive) }),
     held: busLeaseHeld(bus, busPath),
-    pulse: busSessionPulse(busPath, () => new Date(), measureCardSession(client)),
+    pulse: busSessionPulseOn(bus.heartbeats, busPath, () => new Date(), measureCardSession(client)),
     cardText,
     available: card => hasClientTranscript(process.env, card.worktree, card.session),
     remoteHead,

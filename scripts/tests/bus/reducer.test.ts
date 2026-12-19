@@ -23,7 +23,7 @@ import { allowLiveCommand } from '../../policy/live-decision.js'
 import { cardIdOfDescription } from '../../ports/identifier-shapes.js'
 import { HEAL_ACTOR, HEAL_FLAG, healWaitAsk } from '../../supervisor/bus-heal.js'
 import { closeWaitsOfEndedCardsOn } from '../../supervisor/card-waits.js'
-import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, LAUNCH_BUS, openComposedBus, recordDecision, RELEASE_WAIT_BUS, waitLiftParts } from '../../supervisor/composition.js'
+import { busProjections, cardBusOfTheBus, cardReadsOfTheBus, LAUNCH_BUS, openComposedBus, recordDecision, RELEASE_WAIT_BUS, waitLiftParts, windowRequestBus } from '../../supervisor/composition.js'
 import { DEAD_END_ACTOR, deadEndWaitAsk } from '../../supervisor/dead-ends.js'
 import { lostRecutWaitText } from '../../supervisor/derive-queues.js'
 import { openRedMainWaits, openReleaseWaits, RED_RELEASE } from '../../supervisor/release-waits.js'
@@ -785,10 +785,10 @@ describe('the reducer of the owner_waits projection', () => {
       throw new Error('closing a wait uses no tool')
     }
     const channel = ownerChannelWith(`${id}: the downgrade is withdrawn`)
-    requestFromWindow(db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the downgrade is withdrawn' })
-    requestFromWindow(db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the downgrade is withdrawn', from: ANSWER_SOURCE })
+    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the downgrade is withdrawn' })
+    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the downgrade is withdrawn', from: ANSWER_SOURCE })
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
-    expect(new WindowRequests(db, () => new Date('2026-10-09T12:00:00.000Z'), tools, channel).run()).toMatchObject([{ kind: 'refused' }, { kind: 'done' }])
+    expect(new WindowRequests(db, () => new Date('2026-10-09T12:00:00.000Z'), tools, windowRequestBus(), channel).run()).toMatchObject([{ kind: 'refused' }, { kind: 'done' }])
     expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
     expect(waits(db).map(each => [each.id, each.state, each.answer])).toEqual([[id, 'closed', 'the downgrade is withdrawn']])
     db.close()
@@ -806,9 +806,9 @@ describe('the reducer of the owner_waits projection', () => {
     }
     const tools = { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
     const channel = ownerChannelWith(`${id}: card #1262 dropped, the wait is void`)
-    const requests = new WindowRequests(db, () => new Date('2026-10-09T12:00:00.000Z'), tools, channel)
-    requestFromWindow(db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'card #1262 dropped, the wait is void', from: ANSWER_SOURCE })
-    requestFromWindow(db, '2026-10-09T12:00:01.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the same close again', from: ANSWER_SOURCE })
+    const requests = new WindowRequests(db, () => new Date('2026-10-09T12:00:00.000Z'), tools, windowRequestBus(), channel)
+    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:00.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'card #1262 dropped, the wait is void', from: ANSWER_SOURCE })
+    requestFromWindow(windowRequestBus(), db, '2026-10-09T12:00:01.000Z', 'test', { kind: 'owner.wait.close', id, answer: 'the same close again', from: ANSWER_SOURCE })
     expect(requests.run().map(outcome => outcome.kind)).toEqual(['done', 'refused'])
     expect(reduce(db, 'pending', busProjections()).rejected).toBe(0)
     expect(waits(db).map(each => [each.id, each.state, each.answer])).toEqual([[id, 'closed', 'card #1262 dropped, the wait is void']])

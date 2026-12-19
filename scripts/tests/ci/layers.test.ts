@@ -161,14 +161,17 @@ describe('the layer rules hold over scripts and src', () => {
 
   it('lets the process roots the module spec lists import the composition module, and refuses every other importer', () => {
     const result = violationsOf([
+      ['scripts/supervisor/reduce-root.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/owner/inbox-root.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/core/reducer.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/nodes/review/review-root.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/core/events.ts', 'scripts/supervisor/composition.ts'],
-      ['scripts/supervisor/heartbeat.ts', 'scripts/supervisor/composition.ts'],
+      ['scripts/supervisor/heartbeat-process.ts', 'scripts/supervisor/composition.ts'],
       ['scripts/supervisor/scheduler.ts', 'scripts/supervisor/composition.ts'],
     ], 'scripts')
     expect(result.violations.sort()).toEqual([
       'composition-module-only-from-its-listed-roots scripts/core/events.ts -> scripts/supervisor/composition.ts',
+      'composition-module-only-from-its-listed-roots scripts/core/reducer.ts -> scripts/supervisor/composition.ts',
       'composition-module-only-from-its-listed-roots scripts/supervisor/scheduler.ts -> scripts/supervisor/composition.ts',
     ])
   }, CRUISE_TIMEOUT_MS)

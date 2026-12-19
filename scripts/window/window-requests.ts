@@ -9,24 +9,19 @@ import type { GitHub, StoredEvent } from './requests/reach.js'
 import type { RequestOutcome, RequestPayload, RequestTools } from './requests/request.js'
 import type { SessionOwner } from './window-heartbeat.js'
 import { randomUUID } from 'node:crypto'
-import { realpathSync } from 'node:fs'
 import os from 'node:os'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 import { holdEndOf } from '../core/card-hold.js'
 import { OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED } from '../core/events.js'
 import { machineDir } from '../core/machine-sessions.js'
 import { BUS_REQUEST_COMMAND } from '../core/owner-commands.js'
-import { invokerOf, ownerChannelOfBus, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
-import { claudeAdapterWith } from '../ports/client/claude/adapter.js'
-import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
+import { invokerOf, ownerIdentityRefusal, sayToOwnerChannel } from '../owner/channel.js'
 import { closedPrOf } from '../ports/snapshot.js'
-import { windowRequestBus } from '../supervisor/composition.js'
 import { DELIVERED_KIND, deliveredClose, pullReadingOf } from './delivered-close.js'
 import { EITHER_JOURNAL, heldCardIn, RequestContext } from './requests/context.js'
 import { dispatchRequest } from './requests/index.js'
 import { applyLimit, LIMIT_REQUEST, LIMIT_USAGE, limitEventKey, limitGivenOf } from './requests/limit.js'
-import { ANSWER_SOURCE, cardBodyText, cardIdOf, declaredPayload, defaultBusPath, FACTORY_MODES, ghApi, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, observedHeadsOnTheBus as observedHeadsWith, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './requests/reach.js'
+import { ANSWER_SOURCE, cardBodyText, cardIdOf, declaredPayload, FACTORY_MODES, ghApi, isFactoryMode, isFullSha, isOwnerMoveRequest, isOwnerWaitNeed, LEASED, listFlagOf, observedHeadsOnTheBus as observedHeadsWith, openPrOfCard, OWNER_WAIT_NEEDS, ownerChannelOf, ownerMoveCommand, ownerMoveOf, ownerMoveRequestOf, ownerMoveUsage, parseTaken, POLICY_DENIED, prOf, QUEUE_ACTOR, readReleaseVersion, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from './requests/reach.js'
 import { ENDED_CARDS, foreignIdsOf, HEAD_WORD, isRequestKind, OWNER_ANSWER_USAGE, PLAN_OPS, text, unknownRequestKind } from './requests/request.js'
 
 export { SESSION_VARIABLE } from '../ports/client/claude/adapter.js'
@@ -44,24 +39,22 @@ export const PREFIX = '[bus:request] '
 export const USAGE = `usage: ${BUS_REQUEST_COMMAND} tree.cut --card <N> | amend --card <N> [--touches +<path>,-<path>] [--add-witness <witness>]... [--remove-witness <witness>]... [--owner-words <the owner's words>] [--depends +#<N>,-#<N>] [--priority p0|p1|p2|none] [--auto-confirm] | allow-merge --pr <N> --head <sha>|${HEAD_WORD} --dry-run <reviewer session> | close-pr|reopen-pr --pr <N> --card <N> --reason <text> | pr.body --pr <N> [--file <absolute path in the card tree>] | ci.rerun --pr <N> | requeue --task <task_key> [--keep-tree] | mode --set ${FACTORY_MODES.join('|')} | plan --op ${[...PLAN_OPS.keys()].join('|')} [--plan <id>] [--title <text>] [--goal <text>] [--file <absolute plan file>] [--gate <word>] [--card <N>] | owner.wait --need ${OWNER_WAIT_NEEDS.join('|')} --text <what the owner decides> [--command <line>] [--card <N>] [--pr <N>] | owner.wait.close --id Q<N> --answer <answer> [--from ${ANSWER_SOURCE}] | owner.wait.close --id Q<N> --from ${ANSWER_SOURCE} | decisions:add --from ${ANSWER_SOURCE} [--supersedes D-M]... [--card #N]... [--until <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>" | hold --card <N> --reason <why the owner holds it> [--until-merged #<N>] [--until <ISO time with its zone>] | release --card <N> | takeover --card <N> --reason <why the bus has no route for it> | drop --card <N> --reason <why a card with no body is dropped> | ${DELIVERED_KIND} --card <N> --pr <merged PR that delivered it> --reason <text> | numbers.foreign --ids <card ids of another factory's row, comma separated> | ${ownerMoveUsage()} | ${LIMIT_USAGE}`
 
 const BY_HAND = 'by-hand'
-const HELP_FLAGS = ['--help', '-h']
+export const HELP_FLAGS = ['--help', '-h']
 
 const ANSWERED_REQUEST = { prefix: `${WINDOW_REQUEST}:`, suffix: ':answered' }
 
 export type OwnerAnswerReads = Pick<CardBus, 'ownerWaitOf' | 'openWaitsOfCard' | 'events'>
 
-export function observedHeadsOnTheBus(db: DatabaseSync, pr: number): string[] {
-  return observedHeadsWith(db, windowRequestBus(), pr)
+export function observedHeadsOnTheBus(bus: WindowRequestBus, db: DatabaseSync, pr: number): string[] {
+  return observedHeadsWith(db, bus, pr)
 }
 
-export function ownerAnswerReads(db: DatabaseSync): OwnerAnswerReads {
-  const bus = windowRequestBus()
+export function ownerAnswerReads(bus: WindowRequestBus, db: DatabaseSync): OwnerAnswerReads {
   const cards = bus.cardsOf(db)
   return { ownerWaitOf: cards.ownerWaitOf, openWaitsOfCard: cards.openWaitsOfCard, events: query => bus.events(db, query) }
 }
 
-export function requestFromWindow(db: DatabaseSync, ts: string, session: string, request: RequestPayload): number {
-  const bus = windowRequestBus()
+export function requestFromWindow(bus: WindowRequestBus, db: DatabaseSync, ts: string, session: string, request: RequestPayload): number {
   const dedupeKey = `${WINDOW_REQUEST}:${session}:${ts}:${randomUUID()}`
   const cardId = cardIdOf(request.card)
   const pr = prOf(request.pr)
@@ -72,8 +65,7 @@ export function requestFromWindow(db: DatabaseSync, ts: string, session: string,
 
 const DECISION_NEED = 'decision'
 
-function unclosedDecisionWaitWithText(db: DatabaseSync, text: string): string | null {
-  const bus = windowRequestBus()
+function unclosedDecisionWaitWithText(bus: WindowRequestBus, db: DatabaseSync, text: string): string | null {
   const closedEvents = bus.events(db, { types: [OWNER_WAIT_CLOSED], legacy: EITHER_JOURNAL }).map(closed => closed.data?.id)
   const closed = new Set<unknown>([...bus.cardsOf(db).closedWaitIds(), ...closedEvents])
   const opened = bus.events(db, { types: [OWNER_WAIT_OPENED], valid: true })
@@ -81,32 +73,31 @@ function unclosedDecisionWaitWithText(db: DatabaseSync, text: string): string | 
   return opened === undefined ? null : String(opened.data?.id)
 }
 
-export function openWindowQuestion(db: DatabaseSync, ts: string, session: string, question: string): string {
-  const bus = windowRequestBus()
+export function openWindowQuestion(bus: WindowRequestBus, db: DatabaseSync, ts: string, session: string, question: string): string {
   return bus.inTransaction(db, () => {
-    const open = unclosedDecisionWaitWithText(db, question)
+    const open = unclosedDecisionWaitWithText(bus, db, question)
     if (open !== null)
       return open
-    const request = requestFromWindow(db, ts, session, { kind: 'owner.wait', need: 'decision', text: question })
+    const request = requestFromWindow(bus, db, ts, session, { kind: 'owner.wait', need: 'decision', text: question })
     const id = bus.ownerWaits.openOwnerWait(db, ts, QUEUE_ACTOR, { need: 'decision', text: question, request, lift: { on: ['owner-answer'] } })
     bus.appendEvent(db, { ts, type: REQUEST_DONE, actor: QUEUE_ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${WINDOW_REQUEST}:${request}:answered`, payload: { request, kind: 'owner.wait', detail: `opened ${id}` }, legacy: false })
     return id
   })
 }
 
-export function pendingRequests(db: DatabaseSync): StoredEvent[] {
-  return windowRequestBus().unanswered(db, WINDOW_REQUEST, ANSWERED_REQUEST).map(({ id, ts, type, actor, card_id, pr, head, dedupe_key, payload }) => ({ id, ts, type, actor, card_id, pr, head, dedupe_key, payload }))
+export function pendingRequests(bus: WindowRequestBus, db: DatabaseSync): StoredEvent[] {
+  return bus.unanswered(db, WINDOW_REQUEST, ANSWERED_REQUEST).map(({ id, ts, type, actor, card_id, pr, head, dedupe_key, payload }) => ({ id, ts, type, actor, card_id, pr, head, dedupe_key, payload }))
 }
 
 export class WindowRequests {
   private readonly context: RequestContext
 
-  constructor(private readonly db: DatabaseSync, clock: () => Date, private readonly tools: RequestTools, ownerChannel: string = ownerChannelOf(os.homedir()), releaseVersion: () => string | null = () => readReleaseVersion(), repository: string = process.cwd(), gitHub: GitHub = ghApi(repository), bus: WindowRequestBus = windowRequestBus()) {
+  constructor(private readonly db: DatabaseSync, clock: () => Date, private readonly tools: RequestTools, private readonly bus: WindowRequestBus, ownerChannel: string = ownerChannelOf(os.homedir()), releaseVersion: () => string | null = () => readReleaseVersion(), repository: string = process.cwd(), gitHub: GitHub = ghApi(repository)) {
     this.context = new RequestContext(db, clock, tools, ownerChannel, releaseVersion, repository, gitHub, bus)
   }
 
   run(): RequestOutcome[] {
-    const answered = pendingRequests(this.db).map(request => this.answer(request))
+    const answered = pendingRequests(this.bus, this.db).map(request => this.answer(request))
     this.tools.closeDropped()
     this.tools.settleDecisions?.()
     return answered
@@ -306,13 +297,12 @@ export function requestOf(argv: readonly string[]): RequestPayload | null {
   return isOwnerMoveRequest(kind) ? ownerMoveRequestOf(kind, argv) : { kind }
 }
 
-function printUsage(out: (line: string) => void): void {
+export function printUsage(out: (line: string) => void): void {
   out(`${PREFIX}${USAGE}`)
   out(`${PREFIX}${OWNER_ANSWER_USAGE}`)
 }
 
-function runLimitRequest(argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void): number {
-  const bus = windowRequestBus()
+function runLimitRequest(bus: WindowRequestBus, argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void): number {
   const record = (event: LimitEvent): void => {
     bus.appendEvent(db, { ts: event.ts, type: event.type, actor: `${bus.windowActor}${session}`, cardId: null, pr: null, head: null, dedupeKey: limitEventKey(event), payload: event.payload, legacy: false })
   }
@@ -344,16 +334,16 @@ function ownerMoveSaid(request: RequestPayload, invocation: RequestInvocation | 
   out(`${PREFIX}the owner's word "${command}" written to ${sayToOwnerChannel(invocation.ownerChannel, command, now)}`)
 }
 
-export function runRequest(argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void, invocation: RequestInvocation | null = null): number {
+export function runRequest(bus: WindowRequestBus, argv: readonly string[], db: DatabaseSync, now: Date, session: string, out: (line: string) => void, invocation: RequestInvocation | null = null): number {
   if (argv[0] === LIMIT_REQUEST)
-    return runLimitRequest(argv.slice(1), db, now, session, out)
+    return runLimitRequest(bus, argv.slice(1), db, now, session, out)
   const request = requestOf(argv)
   if (request === null) {
     printUsage(out)
     return 2
   }
   ownerMoveSaid(request, invocation, now, out)
-  const id = requestFromWindow(db, now.toISOString(), session, request)
+  const id = requestFromWindow(bus, db, now.toISOString(), session, request)
   out(`${PREFIX}${WINDOW_REQUEST} ${id} (${String(request.kind)}) written; bus:run answers it with ${REQUEST_DONE} or ${REQUEST_REFUSED} on its next tick`)
   return 0
 }
@@ -362,25 +352,10 @@ export function requestSession(client: SessionOwner, env: NodeJS.ProcessEnv): st
   return text(client.ownSession(env)) ?? BY_HAND
 }
 
-export function requestActor(client: SessionOwner, env: NodeJS.ProcessEnv): string {
-  return `${windowRequestBus().windowActor}${requestSession(client, env)}`
+export function invocationOf(client: SessionOwner, env: NodeJS.ProcessEnv, ownerChannel: string): RequestInvocation {
+  return { invoker: invokerOf(env, text(client.ownSession(env))), ownerChannel }
 }
 
-if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const argv = process.argv.slice(2)
-  if (argv.some(argument => HELP_FLAGS.includes(argument))) {
-    printUsage(line => console.log(line))
-  }
-  else {
-    const busPath = defaultBusPath()
-    const db = windowRequestBus().open(busPath)
-    try {
-      const client = claudeAdapterWith({ shiftSettings, settingsFlag })
-      const invocation = { invoker: invokerOf(process.env, text(client.ownSession(process.env))), ownerChannel: ownerChannelOfBus(os.homedir(), busPath) }
-      process.exitCode = runRequest(argv, db, new Date(), requestSession(client, process.env), line => console.log(line), invocation)
-    }
-    finally {
-      db.close()
-    }
-  }
+export function requestActor(bus: Pick<WindowRequestBus, 'windowActor'>, client: SessionOwner, env: NodeJS.ProcessEnv): string {
+  return `${bus.windowActor}${requestSession(client, env)}`
 }

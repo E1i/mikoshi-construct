@@ -20,7 +20,7 @@ const { lastEventId, openOwnerWait: openBusWait } = busContract()
 const { Node, runNode } = LAUNCH_BUS
 const { reducedThrough } = WINDOW_SESSION_BUS
 
-type Projections = ReturnType<typeof busProjections>
+type Projections = Omit<ReturnType<typeof busProjections>, 'report'>
 
 const START = Date.parse('2026-11-28T12:00:00.000Z')
 const QUIET_SECONDS = 50

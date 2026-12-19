@@ -7,7 +7,7 @@ import { busPanelFacts } from '../../../src/commands/board/bus-panel.js'
 import { PROCESS_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat, retiredRowsLines } from '../../supervisor/heartbeat.js'
+import { recordProcessHeartbeat, retiredRowsLines } from '../../supervisor/heartbeat-process.js'
 import { busOnFakeStore, HEARTBEATS, RETIRED_FIELD } from '../bus/bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)

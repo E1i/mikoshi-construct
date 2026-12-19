@@ -9,8 +9,8 @@ function refuse(): never {
 }
 const db = windowRequestBus().open(busPath!)
 try {
-  requestFromWindow(db, new Date().toISOString(), 'window-race', { kind: 'decisions:add', text: `[owner] ${words!}`, from: ANSWER_SOURCE, cards: [], supersedes: [] })
-  const requests = new WindowRequests(db, () => new Date(), { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: () => ({ code: 0, lines: ['written'] }), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, channel!)
+  requestFromWindow(windowRequestBus(), db, new Date().toISOString(), 'window-race', { kind: 'decisions:add', text: `[owner] ${words!}`, from: ANSWER_SOURCE, cards: [], supersedes: [] })
+  const requests = new WindowRequests(db, () => new Date(), { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: () => ({ code: 0, lines: ['written'] }), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus(), channel!)
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.max(0, Number(startAt) - Date.now()))
   console.log(requests.run().map(outcome => outcome.kind).join(','))
 }

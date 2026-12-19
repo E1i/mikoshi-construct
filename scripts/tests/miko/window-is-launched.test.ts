@@ -83,17 +83,17 @@ describe('a window is what miko started, not what a hook read', () => {
     windowBeat(WINDOW_SESSION_BUS, bus, windowOf(claudeClient, TAB), Date.now, () => ({}), () => {})()
     expect(heartbeats(bus)).toBe(1)
 
-    const write = script('handoff-write', [handoff, draft], dir, BARE)
+    const write = script('handoff-write-root', [handoff, draft], dir, BARE)
     expect(write.status).toBe(1)
     expect(write.stderr).toContain(NO_WINDOW)
     expect(existsSync(handoff)).toBe(false)
 
-    const watch = script('watch', ['--once'], dir, BARE)
+    const watch = script('watch-root', ['--once'], dir, BARE)
     expect(watch.status).toBe(1)
     expect(watch.stderr).toContain(NO_WINDOW)
     expect(heartbeats(bus)).toBe(1)
 
-    const help = script('watch', ['--help'], dir, BARE)
+    const help = script('watch-root', ['--help'], dir, BARE)
     expect(help.status).toBe(2)
     expect(help.stderr).toContain('usage:')
     expect(help.stderr).not.toContain(NO_WINDOW)

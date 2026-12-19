@@ -3,9 +3,10 @@ import { realpathSync } from 'node:fs'
 import process from 'node:process'
 import { runMain } from 'citty'
 import { createMain } from '../../src/program.js'
-import { BUS_CONTRACT } from '../core/bus-adapter.js'
+import { BUS_CONTRACT, LAUNCH_BUS_PARTS } from '../core/bus-adapter.js'
 import { defaultBusPath } from '../core/bus-path.js'
-import { busIntakePorts } from './intake-root.js'
+import { busIntakePorts } from '../intake/intake-ports.js'
+import { launchWaitsOf } from '../nodes/launch/lane-assign.js'
 import * as mutate from './mutate.js'
 
 const MUTATE_SUBCOMMAND = 'mutate'
@@ -17,7 +18,7 @@ export function busMutationJudged(busPath: string): MutationJudgedPort {
 async function main(): Promise<void> {
   const db = BUS_CONTRACT.open(defaultBusPath())
   try {
-    await runMain(createMain({ ...busIntakePorts(db), mutationJudged: busMutationJudged(defaultBusPath()) }), { rawArgs: [MUTATE_SUBCOMMAND, ...process.argv.slice(2)] })
+    await runMain(createMain({ ...busIntakePorts(db), cardWaits: launchWaitsOf(LAUNCH_BUS_PARTS, db), mutationJudged: busMutationJudged(defaultBusPath()) }), { rawArgs: [MUTATE_SUBCOMMAND, ...process.argv.slice(2)] })
   }
   finally {
     db.close()
