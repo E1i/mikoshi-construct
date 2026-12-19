@@ -1952,6 +1952,7 @@
     "declarations/may-use/card.json",
     "declarations/may-use/cli.json",
     "declarations/may-use/client-record.json",
+    "declarations/may-use/command-tree.json",
     "declarations/may-use/commands.json",
     "declarations/may-use/detect.json",
     "declarations/may-use/failure.json",
