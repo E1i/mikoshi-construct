@@ -22,7 +22,7 @@ import { dryRunReviewsDir, keepDryRun } from '../../../nodes/review/dry-run-reco
 import { reviewsDir } from '../../../nodes/review/review-worker.js'
 import { gitWitnessTrees } from '../../../nodes/witness/witness-executor.js'
 import { smokeRootsOf } from '../../../release/consumer-smoke.js'
-import { busProjections, gateRunSpoolPlaces, REVIEW_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
+import { busProjections, CLOSE_BUS, gateRunSpoolPlaces, REVIEW_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { busOnFakeStore } from '../../bus/bus-fake.js'
 import { detectClose } from '../../bus/close-detection.js'
 import { cardVerified, eventsOf, mergeBench } from '../../bus/merge-bench.js'
@@ -148,7 +148,7 @@ describe('the artifact lifetime table', () => {
       saves.push(into)
       return { patch: null, branch: null }
     } }
-    cardTreeSweep(bench.db, {}, bus, repo, capturing, bench.clock.now, NO_LIVE_SESSION).free()
+    cardTreeSweep(CLOSE_BUS, bench.db, {}, bus, repo, capturing, bench.clock.now, NO_LIVE_SESSION).free()
     expect(saves).toHaveLength(1)
     expect(existsSync(tree)).toBe(false)
 
@@ -189,9 +189,9 @@ describe('the artifact lifetime table', () => {
     const expired = savedPatch(77, ENDED_TREE_PATCH_DAYS + 1)
     const fresh = savedPatch(78, 1)
 
-    recordEndedTrees(bench.db, SWEEPER, at(), cardTreeSweep(bench.db, {}, bus, repo, gitWorktrees(repo), bench.clock.now, NO_LIVE_SESSION).free())
-    const freed = sweepArtifacts(bench.db, places(), gitWorktrees(repo), bench.clock.now())
-    recordFreedArtifacts(bench.db, SWEEPER, at(), freed)
+    recordEndedTrees(CLOSE_BUS, bench.db, SWEEPER, at(), cardTreeSweep(CLOSE_BUS, bench.db, {}, bus, repo, gitWorktrees(repo), bench.clock.now, NO_LIVE_SESSION).free())
+    const freed = sweepArtifacts(CLOSE_BUS, bench.db, places(), gitWorktrees(repo), bench.clock.now())
+    recordFreedArtifacts(CLOSE_BUS, bench.db, SWEEPER, at(), freed)
 
     expect(existsSync(cardTree)).toBe(false)
     expect(existsSync(path.join(busDir, 'probes', 'ended-trees', String(CARD), 'tree.patch'))).toBe(true)
@@ -256,7 +256,7 @@ describe('the artifact lifetime table', () => {
 
   it('the close node pass runs the artifact sweep and records what it freed', async () => {
     const reviewed = dryRunTree('reviewed', true)
-    const node = new CloseNode({ silentMs: 60_000, db: bench.db, reported: () => 'run', clock: bench.clock.now, session: 'node-1', parking: path.join(root, 'parking'), mode: 'live', env: {}, trees: { remove: () => null }, artifacts: () => sweepArtifacts(bench.db, places(), gitWorktrees(repo), bench.clock.now()) })
+    const node = new CloseNode({ silentMs: 60_000, db: bench.db, reported: () => 'run', clock: bench.clock.now, session: 'node-1', parking: path.join(root, 'parking'), mode: 'live', env: {}, trees: { remove: () => null }, artifacts: () => sweepArtifacts(CLOSE_BUS, bench.db, places(), gitWorktrees(repo), bench.clock.now()) })
 
     await node.run({ pause: async () => {}, signal: AbortSignal.abort() })
 
@@ -271,7 +271,7 @@ describe('the artifact lifetime table', () => {
     writeFileSync(report, '# report\n')
     probeClosed(PROBE_CARD, report)
 
-    const freed = sweepArtifacts(bench.db, places(), gitWorktrees(repo), bench.clock.now())
+    const freed = sweepArtifacts(CLOSE_BUS, bench.db, places(), gitWorktrees(repo), bench.clock.now())
 
     expect(freed).toEqual([])
     expect(existsSync(outside.copy)).toBe(true)
@@ -285,7 +285,7 @@ describe('the artifact lifetime table', () => {
       throw new Error('fatal: Directory not empty')
     } }
 
-    const freed = sweepArtifacts(bench.db, places(), refusing, bench.clock.now())
+    const freed = sweepArtifacts(CLOSE_BUS, bench.db, places(), refusing, bench.clock.now())
 
     expect(freed.map(each => ({ path: each.path, left: each.left }))).toEqual([{ path: reviewed, left: null }])
     expect(existsSync(reviewed)).toBe(false)
@@ -295,7 +295,7 @@ describe('the artifact lifetime table', () => {
   it('the close worker entry wires the artifact sweep and the size budget into its node', async () => {
     const reviewed = dryRunTree('reviewed', true)
     writeFileSync(path.join(home, 'bus.db'), Buffer.alloc(5000))
-    const run = { busPath: bus, reported: () => 'run', session: 'node-1', parking: path.join(root, 'parking'), pause: async () => {}, artifacts: () => () => sweepArtifacts(bench.db, places(), gitWorktrees(repo), bench.clock.now()), home: { path: home, budget: 1000, everyMs: 60_000 } }
+    const run = { busPath: bus, reported: () => 'run', session: 'node-1', parking: path.join(root, 'parking'), pause: async () => {}, artifacts: () => () => sweepArtifacts(CLOSE_BUS, bench.db, places(), gitWorktrees(repo), bench.clock.now()), home: { path: home, budget: 1000, everyMs: 60_000 } }
 
     await closeNodeOf(run, bench.db, 'live', bench.clock.now).run({ pause: async () => {}, signal: AbortSignal.abort() })
 
@@ -352,8 +352,8 @@ function savedTreePatch(cardId: number): string {
 }
 
 function sweepPass(trees: WorktreeGit = gitWorktrees(repo)): void {
-  const ended = new EndedCardTrees(bench.db, [root], trees, bench.clock.now, [], undefined, treesBusDir()).free()
-  recordEndedTrees(bench.db, CLOSER, bench.clock.now().toISOString(), ended)
+  const ended = new EndedCardTrees(CLOSE_BUS, bench.db, [root], trees, bench.clock.now, [], undefined, treesBusDir()).free()
+  recordEndedTrees(CLOSE_BUS, bench.db, CLOSER, bench.clock.now().toISOString(), ended)
 }
 
 describe('the close worker frees the trees of ended cards', () => {
@@ -452,7 +452,7 @@ describe('the close worker frees the trees of ended cards', () => {
     startedIn(CLOSED, tree)
     closedCard(CLOSED)
 
-    recordEndedTrees(bench.db, CLOSER, bench.clock.now().toISOString(), new EndedCardTrees(bench.db, [root], gitWorktrees(repo), bench.clock.now).free())
+    recordEndedTrees(CLOSE_BUS, bench.db, CLOSER, bench.clock.now().toISOString(), new EndedCardTrees(CLOSE_BUS, bench.db, [root], gitWorktrees(repo), bench.clock.now).free())
 
     expect(readFileSync(path.join(tree, 'package.json'), 'utf8')).toBe('{"edited":true}\n')
     expect(eventsOf(bench.db, ARTIFACT_REMOVED)).toEqual([])
@@ -483,8 +483,8 @@ describe('the close worker frees the trees of ended cards', () => {
     closedCard(CLOSED)
     closedCard(RUNNING)
 
-    const ended = new EndedCardTrees(bench.db, [root, perBus], gitWorktrees(repo), bench.clock.now, [perBus]).free()
-    recordEndedTrees(bench.db, CLOSER, bench.clock.now().toISOString(), ended)
+    const ended = new EndedCardTrees(CLOSE_BUS, bench.db, [root, perBus], gitWorktrees(repo), bench.clock.now, [perBus]).free()
+    recordEndedTrees(CLOSE_BUS, bench.db, CLOSER, bench.clock.now().toISOString(), ended)
 
     expect(existsSync(current)).toBe(false)
     expect(existsSync(old)).toBe(false)
@@ -498,7 +498,7 @@ describe('the close worker frees the trees of ended cards', () => {
     startedIn(CLOSED, tree)
     closedCard(CLOSED)
 
-    new EndedCardTrees(bench.db, [root, perBus], gitWorktrees(repo), bench.clock.now, [perBus]).free()
+    new EndedCardTrees(CLOSE_BUS, bench.db, [root, perBus], gitWorktrees(repo), bench.clock.now, [perBus]).free()
 
     expect(existsSync(path.join(tree, 'package.json'))).toBe(true)
     expect(eventsOf(bench.db, ARTIFACT_REMOVED)).toEqual([])
@@ -515,7 +515,7 @@ describe('the close worker frees the trees of ended cards', () => {
     closedCard(CLOSED)
     closedCard(CLOSED_BESIDE_REPO)
 
-    const ended = cardTreeSweep(bench.db, {}, bus, repo, gitWorktrees(repo), bench.clock.now).free()
+    const ended = cardTreeSweep(CLOSE_BUS, bench.db, {}, bus, repo, gitWorktrees(repo), bench.clock.now).free()
 
     expect(ended).toEqual([{ cardId: CLOSED, path: perBusTree, left: null }])
     expect(existsSync(perBusTree)).toBe(false)

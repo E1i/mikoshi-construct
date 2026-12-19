@@ -4,6 +4,7 @@ import type { ProcessCwds } from '../../ports/client/contract.js'
 import type { FreedArtifact, RootSize } from './artifact-lifetimes.js'
 import type { CardTreeRemover, CloseOutcome, ReportedVerification } from './close-executor.js'
 import type { EndedTree } from './ended-card-trees.js'
+import type { TaskCloseBus } from './task-close.js'
 import { CARD_VERIFIED, PR_CLOSED, PR_OPENED, REDUCED, WITNESS_RECORDED } from '../../core/events.js'
 import { cardVerifiedClosings, closingVerificationOf, legacyLines } from './task-close.js'
 
@@ -57,8 +58,8 @@ export function inCloseScope(task: { pr?: number | null, cardId: number }, scope
   return (scope.pr === undefined || task.pr === scope.pr) && (scope.cardId === undefined || task.cardId === scope.cardId)
 }
 
-export function closingVerification(busPath: string): ReportedVerification {
-  return (cardId, pr) => pr === null ? null : closingVerificationOf(legacyLines(busPath), cardVerifiedClosings(busPath), String(cardId), pr)
+export function closingVerification(bus: TaskCloseBus, busPath: string): ReportedVerification {
+  return (cardId, pr) => pr === null ? null : closingVerificationOf(legacyLines(bus, busPath), cardVerifiedClosings(bus, busPath), String(cardId), pr)
 }
 
 export interface CloseRun {

@@ -6,21 +6,21 @@ import type { EventType } from './events.js'
 import type { Lease } from './lease.js'
 import type { IdentityReader } from './node.js'
 import type { Candidate, CandidateRules, QueuedTask } from './queue.js'
-import { cardTree } from '../ports/worktree-home.js'
+import { cardTree, cardTreeRoots } from '../ports/worktree-home.js'
 import { archivedInState, BusArchive, convertBusAtStart, withArchivedCards } from './archive.js'
-import { ghostLinesText } from './bus-history.js'
+import { ghostLines, ghostLinesText } from './bus-history.js'
 import { archivePathOf, busDirOf, defaultBusPath } from './bus-path.js'
 import { BusRead } from './bus-read/index.js'
 import { busCardReads, currentLane, latestAssignment } from './bus-readings.js'
 import { CARD_VERSION, cardVersionIn } from './bus-version.js'
-import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, liftHeldAtOpen, OPEN_WAIT, openBus, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT } from './db.js'
+import { appendEvent, BOARD_TIMER_PROCESS, BUSY_TIMEOUT_MS, inTransaction, liftHeldAtOpen, OPEN_WAIT, openBus, openBusWait, openOwnerWait, OWNER_ANSWER_LIFT, readOnlyBusPortAt } from './db.js'
 import { messageOf } from './errors.js'
-import { BY_CARD, byId, duplicateKeyUnindexed, EITHER_JOURNAL, eventRowsUnindexed, events, EVENTS_COUNT_UNINDEXED, eventsWhere, lastEventIdUnindexed, lastPer, latest, latestEventIdWhere, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows, watermarkRows } from './events-query.js'
+import { BY_CARD, byId, duplicateKeyUnindexed, EITHER_JOURNAL, eventRowsUnindexed, events, EVENTS_COUNT_UNINDEXED, eventsWhere, lastEventIdUnindexed, lastPer, latest, latestEventIdWhere, MERGE_RECORD, mergeRecordOf, ofCard, ofPr, perCard, unendedWindowShardRows, unspentShardRows, watermarkRows } from './events-query.js'
 import { wakingEventsNotifier, writeEventsStamp } from './every.js'
 import { decisionOfKey, generationOfKey, REVIEW_ROUNDS } from './identifiers.js'
 import { assertHeld, codeHandedSinceStart, completeTask, cutByRestart, expireLeases, expireLeasesHeldBy, failTask, generationStartedAt, judgeHolders, leasedBy, leasesHeldBy, leaseWhileFree, queuedCards, releaseTask, RENEW_MS, renewLease, RESTART_CUT, retireHolders, StaleLease, supersedeLease, TREE_CARRIER_QUEUE, waitTask, workerRetiring } from './lease.js'
 import { legacyHistory } from './legacy-history.js'
-import { busWriteAt, ChildLog, DATABASE_LOCKED, EXECUTOR_MODES, instanceOf, isDatabaseLocked, matchingEvents, Node, nodeProcess, recordChildEnded, recordChildStarted, recordWorkerIdentity, runNode, UNDERSTOOD_NOW } from './node.js'
+import { busWriteAt, ChildLog, DATABASE_LOCKED, EXECUTOR_MODES, instanceOf, isDatabaseLocked, matchingEvents, Node, nodeProcess, prefixOf, recordChildEnded, recordChildStarted, recordWorkerIdentity, runNode, TREE_LEFT, UNDERSTOOD_NOW } from './node.js'
 import { A_RERUN_DUE, MACHINE_OVERLOADED, machineOverloadedLine, timeoutUnderLoadOutside } from './observations.js'
 import { anOpenQuestion, answerCardBodyOf, answerOnAnOldCardBody, appendedAndReduced, candidateRows, cardBodyAdmissionOf, cardBodyShaOf, cardBodyShaOfCard, COMPLETED, dependencyUpdateDueOn, DOWNGRADE_WAIT_OPEN, everyRow, FAILURES_TO_STOP, HELD_BY_A_DEPENDENCY, keyOf, latestAnswerOf, latestReleaseOf, latestTurnOf, latestWidenStopOf, LAUNCH_STOP_WITH_NO_PULL_REQUEST, LEASED, MERGE_REFUSED, NEEDS_UPDATE, openCandidates, QUESTION_OPEN, QUEUE_ACTOR, replacingAdmission, reviewsInFlightOn, STALE_ADMISSION, STOPPED, supersededAnswerWithinItsLease, TASK_FOLDS, unmergedDependenciesOf, widenedOnTheAdmission } from './queue.js'
 import { openDatabase } from './sqlite.js'
@@ -77,6 +77,33 @@ export const BUS_CONTRACT = {
   isLocked: isDatabaseLocked,
   lockedText: DATABASE_LOCKED,
   boardTimerProcess: BOARD_TIMER_PROCESS,
+} as const
+
+const MERGE_COMMIT = `SELECT CASE json_type(payload, '$.commit') WHEN 'text' THEN json_extract(payload, '$.commit') END AS merge_commit FROM (${MERGE_RECORD})`
+
+function mergeCommitOf(db: DatabaseSync, pr: number): string | null {
+  const record = db.prepare(MERGE_COMMIT).get(pr) as { merge_commit: string | null } | undefined
+  return record?.merge_commit ?? null
+}
+
+export const CLOSE_BUS = {
+  ...BUS_CONTRACT,
+  eventsOf: events,
+  mergeRecordOf,
+  mergeCommitOf,
+  leasedTasksOfCard: (db: DatabaseSync, card: number) => tasks.ofCard(db, card, { state: LEASED }),
+  treeLeft: TREE_LEFT,
+  cardTreeRoots,
+  legacyHistory,
+  ghostLines,
+  readOnlyPortAt: readOnlyBusPortAt,
+  cardJournal: busCardReads,
+  Node,
+  runNode,
+  prefixOf,
+  understands: UNDERSTOOD_NOW,
+  answerCardBodyOf,
+  cardBodyShaOfCard,
 } as const
 
 const ANSWER_QUEUE = 'answer'

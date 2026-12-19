@@ -972,6 +972,7 @@
     "scripts/tests/contract/bus-edges/fake-queue-lease.test.ts",
     "scripts/tests/contract/bus-edges/fake-small-capabilities.test.ts",
     "scripts/tests/contract/bus-edges/ladder-off-db.test.ts",
+    "scripts/tests/contract/bus-edges/nodes-close-off-bus.test.ts",
     "scripts/tests/contract/bus-edges/nodes-workers-off-roots.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-answer.test.ts",
     "scripts/tests/contract/bus-edges/port-seams-node-launch.test.ts",
@@ -2088,6 +2089,7 @@
     "scripts/ports/card-tree.ts"
   ],
   "node-close": [
+    "scripts/cli/task-close-root.ts",
     "scripts/nodes/close/artifact-lifetimes.ts",
     "scripts/nodes/close/card-calibration.ts",
     "scripts/nodes/close/close-executor.ts",

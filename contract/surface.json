@@ -2819,24 +2819,13 @@
     },
     "task:close": {
       "entries": [
-        "scripts/nodes/close/task-close.ts"
+        "scripts/cli/task-close-root.ts"
       ],
-      "exits": [
-        0,
-        1
-      ],
+      "exits": [],
       "flags": [
-        "comment",
-        "json",
-        "limit",
-        "override-report",
-        "pr",
-        "report",
-        "shared-by",
-        "state",
-        "verification"
+        "comment"
       ],
-      "json": true,
+      "json": false,
       "unknownFlag": "not read"
     },
     "task:start": {

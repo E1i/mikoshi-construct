@@ -18,7 +18,7 @@ import { busMerges } from '../../nodes/close/task-merged.js'
 import { GREEN } from '../../policy/policy.js'
 import { prObserved } from '../../ports/netwatch.js'
 import { runEvidence } from '../../release/evidence.js'
-import { boardReadsOfTheBus, busContract, busProjections, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
+import { boardReadsOfTheBus, busContract, busProjections, CLOSE_BUS, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
@@ -112,8 +112,8 @@ function verificationLine(bench: Bench): string {
     read: () => null,
     history: () => [],
     commits: () => new Set([COMMIT]),
-    busMerges: () => busMerges(bench.busPath),
-    verified: () => cardVerifiedClosings(bench.busPath),
+    busMerges: () => busMerges(CLOSE_BUS, bench.busPath),
+    verified: () => cardVerifiedClosings(CLOSE_BUS, bench.busPath),
     witnessed: () => greenWitnesses(bench.busPath),
     admissions: () => busIntakeAdmissions(bench.busPath),
   }

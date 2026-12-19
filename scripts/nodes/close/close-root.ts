@@ -17,7 +17,7 @@ import { answerCardBodyOf, cardBodyShaOfCard } from '../../core/queue.js'
 import { loadedCodeSha } from '../../ports/git.js'
 import { failureOf } from '../../ports/prepare-tree.js'
 import { clientCwdsOf } from '../../ports/process-table.js'
-import { clientAdapterOfTheBus, closeCandidatesOfTheBus, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
+import { clientAdapterOfTheBus, CLOSE_BUS, closeCandidatesOfTheBus, nodeLiveness, nodeSupply } from '../../supervisor/composition.js'
 import { stampLogOutput } from '../../supervisor/stamp.js'
 import { alarmOverBudget, HOME_BUDGET_BYTES, recordFreedArtifacts, sweepArtifacts } from './artifact-lifetimes.js'
 import { cardClosed, CloseExecutor, probeClosingCardIds } from './close-executor.js'
@@ -29,11 +29,11 @@ export const PREFIX = prefixOf('close')
 export const CLOSE_NODE: NodeDeclaration = { kind: 'close', on: CLOSE_ON, understands: UNDERSTOOD_NOW }
 
 function probeCandidates(db: DatabaseSync): QueuedTask[] {
-  return probeClosingCardIds(db).map(cardId => reportCloseTask(db, cardId))
+  return probeClosingCardIds(CLOSE_BUS, db).map(cardId => reportCloseTask(db, cardId))
 }
 
 function reportCloseTask(db: DatabaseSync, cardId: number): QueuedTask {
-  const cardBody = cardClosed(db, cardId) ? answerCardBodyOf({ card_body: cardBodyShaOfCard(db, cardId) }) : undefined
+  const cardBody = cardClosed(CLOSE_BUS, db, cardId) ? answerCardBodyOf({ card_body: cardBodyShaOfCard(db, cardId) }) : undefined
   return cardBody === undefined ? { queue: 'close', cardId } : { queue: 'close', cardId, cardBody }
 }
 
@@ -43,7 +43,7 @@ export class CloseNode extends Node<CloseStep> {
 
   constructor(private readonly closeParts: CloseNodeParts) {
     super('close', { db: closeParts.db, clock: closeParts.clock, session: closeParts.session, mode: closeParts.mode, env: closeParts.env, silentMs: closeParts.silentMs, supply: nodeSupply() })
-    this.executor = new CloseExecutor({ db: closeParts.db, cards: this.suppliedCards, reported: closeParts.reported, clock: closeParts.clock, parking: closeParts.parking, silentMs: closeParts.silentMs, trees: closeParts.trees, cwds: closeParts.cwds, mergeDiff: closeParts.mergeDiff })
+    this.executor = new CloseExecutor({ bus: CLOSE_BUS, db: closeParts.db, cards: this.suppliedCards, reported: closeParts.reported, clock: closeParts.clock, parking: closeParts.parking, silentMs: closeParts.silentMs, trees: closeParts.trees, cwds: closeParts.cwds, mergeDiff: closeParts.mergeDiff })
     this.declare(CLOSE_NODE, closeScopeOf)
   }
 
@@ -51,7 +51,7 @@ export class CloseNode extends Node<CloseStep> {
     if (this.closeParts.endedTrees === undefined)
       return
     try {
-      recordEndedTrees(this.db, this.actor, this.ts(), this.closeParts.endedTrees())
+      recordEndedTrees(CLOSE_BUS, this.db, this.actor, this.ts(), this.closeParts.endedTrees())
     }
     catch (error) {
       console.error(`${PREFIX}the pass over ended cards' trees failed, the close goes on: ${failureOf(error)}`)
@@ -62,7 +62,7 @@ export class CloseNode extends Node<CloseStep> {
     if (this.closeParts.artifacts === undefined)
       return
     try {
-      recordFreedArtifacts(this.db, this.actor, this.ts(), this.closeParts.artifacts())
+      recordFreedArtifacts(CLOSE_BUS, this.db, this.actor, this.ts(), this.closeParts.artifacts())
     }
     catch (error) {
       console.error(`${PREFIX}the pass over ended artifacts failed, the close goes on: ${failureOf(error)}`)
@@ -76,7 +76,7 @@ export class CloseNode extends Node<CloseStep> {
       return
     this.homeMeasuredAt = now
     try {
-      alarmOverBudget(this.db, this.actor, this.ts(), home.path, home.budget, home.sizes)
+      alarmOverBudget(CLOSE_BUS, this.db, this.actor, this.ts(), home.path, home.budget, home.sizes)
     }
     catch (error) {
       console.error(`${PREFIX}measuring the construct home failed, the close goes on: ${failureOf(error)}`)
@@ -105,7 +105,7 @@ export class CloseNode extends Node<CloseStep> {
     this.keepTheHome()
     const outcome = this.executor.close(lease)
     if (outcome.kind === 'closed' && outcome.cycle.treeLeft !== null)
-      recordEndedTrees(this.db, this.actor, this.ts(), [{ cardId: lease.cardId, ...outcome.cycle.treeLeft }])
+      recordEndedTrees(CLOSE_BUS, this.db, this.actor, this.ts(), [{ cardId: lease.cardId, ...outcome.cycle.treeLeft }])
     return outcome
   }
 
@@ -131,12 +131,12 @@ async function main(): Promise<number> {
   const places = { home: construct, busDir: busDirOf(busPath) }
   const cwds = clientCwdsOf(clientAdapterOfTheBus().processes)
   const endedTrees = (db: DatabaseSync) => {
-    const trees = cardTreeSweep(db, process.env, busPath, repo, gitWorktrees(repo), () => new Date(), cwds)
+    const trees = cardTreeSweep(CLOSE_BUS, db, process.env, busPath, repo, gitWorktrees(repo), () => new Date(), cwds)
     return () => trees.free()
   }
-  const artifacts = (db: DatabaseSync) => () => sweepArtifacts(db, places, gitWorktrees(repo), new Date())
+  const artifacts = (db: DatabaseSync) => () => sweepArtifacts(CLOSE_BUS, db, places, gitWorktrees(repo), new Date())
   const home = { path: construct, budget: HOME_BUDGET_BYTES, everyMs: HOME_MEASURED_EVERY_MS }
-  return runCloseWorker(process.argv.slice(2), { busPath, reported: closingVerification(busPath), session: randomUUID(), parking: path.join(construct, 'parking'), pause: sleep, cwds, endedTrees, artifacts, home })
+  return runCloseWorker(process.argv.slice(2), { busPath, reported: closingVerification(CLOSE_BUS, busPath), session: randomUUID(), parking: path.join(construct, 'parking'), pause: sleep, cwds, endedTrees, artifacts, home })
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

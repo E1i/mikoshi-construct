@@ -20,6 +20,7 @@
     "scripts/cli/intake-root.ts",
     "scripts/cli/decisions-add-root.ts",
     "scripts/cli/release-evidence-root.ts",
+    "scripts/cli/task-close-root.ts",
     "scripts/owner/session.ts",
     "scripts/owner/answer.ts",
     "scripts/supervisor/composition.ts",
