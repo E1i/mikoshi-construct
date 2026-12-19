@@ -58,11 +58,11 @@ import { WitnessNode } from '../../nodes/witness/witness-root.js'
 import { GREEN, WITNESS_REASON } from '../../policy/policy.js'
 import { activeDecisionsShard, DECISIONS_SCOPE, WINDOW_SHARD_HOURS } from '../../policy/shards.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
-import { NETWATCH_SCRIPT } from '../../ports/netwatch.js'
+import { NetWatch, NETWATCH_SCRIPT } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
 import { launchName } from '../../supervisor/bg.js'
-import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, nodeSupply, recordDecision, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
+import { ANSWER_BUS, answerParts, busContract, busProjections, cardTransitions, LAUNCH_BUS, LEASE_HOLDER_BUS, NETWATCH_BUS, nodeSupply, PR_HISTORY, recordDecision, requiredCheckAt, reviewLaunch, ROLE_BUS, RULE_READS, updateParts } from '../../supervisor/composition.js'
 import { lastProcessBeats, leaseHeartbeat, recordHeartbeat } from '../../supervisor/heartbeat-process.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { BusTick } from '../../supervisor/run.js'
@@ -319,7 +319,7 @@ function netwatchBeatsBesideItsPulse(): void {
         throw new Error('GitHub cannot be reached')
       return gitHub.client(endpoint)
     }
-    const netWatch = benchNetWatch(db, client, clock.now, NETWATCH_SCRIPT)
+    const netWatch = new NetWatch(NETWATCH_BUS, db, client, clock.now, NETWATCH_SCRIPT, () => requiredCheckAt(), PR_HISTORY)
     const beat = (): string | undefined => lastProcessBeats(db).find(each => each.process === NETWATCH_SCRIPT)?.ts
     netWatch.poll()
     if (eventsOf(db, BUS_PULSE).length !== 0 || eventsOf(db, NETWATCH_SKIPPED).length !== 1 || beat() !== clock.now().toISOString())
