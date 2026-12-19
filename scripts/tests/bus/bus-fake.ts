@@ -1,9 +1,18 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusAfterFailure, BusCardTransitions, BusCarriedTree, BusEventDraft, BusFailure, BusLease, BusWait } from '../../core/bus-contract.js'
+import type { BusAfterFailure, BusBoundDecision, BusCandidate, BusCandidateRules, BusCardTransitions, BusCarriedTree, BusContract, BusDerived, BusEventDraft, BusFailure, BusLease, BusMayRequeue, BusOwnerAsk, BusProjection, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusRequeueRow, BusReviewInput, BusReviewTaskRow, BusTaskContract, BusWait, BusWaitAsk } from '../../core/bus-contract.js'
+import type { ContinuationReads } from '../../core/card-decisions.js'
+import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTask, CardBusTaskFilter, CardEventReads } from '../../core/card-reads.js'
 import type { EventType } from '../../core/events.js'
 import type { Fold, StoredEvent, WaitLift, WaitLiftKind } from '../../core/stored-event.js'
+import type { AnswerCandidateBus } from '../../nodes/answer/answer-candidates.js'
+import type { LaunchReads } from '../../nodes/launch/launch-executor.js'
 import type { MergeBusReads, MergeOrder, MergePr, MergeRow, MergeRules } from '../../nodes/merge/merge-candidates.js'
+import type { UpdateBusReads } from '../../nodes/update/update-candidates.js'
+import type { WitnessReads } from '../../nodes/witness/witness-candidates.js'
+import type { RoundReads } from '../../policy/round-limit-decision.js'
+import type { ShardReads } from '../../policy/shards.js'
 import type { BACKFILL_SOURCE } from '../../ports/identifier-shapes.js'
+import type { QueueBus } from '../../supervisor/derive-queues.js'
 
 const EITHER_JOURNAL = 'either'
 
@@ -247,6 +256,10 @@ interface EventsQuery {
   ts?: string
   actorPrefix?: string
   mentions?: string
+  notBy?: string
+  withCard?: boolean
+  withPr?: boolean
+  present?: readonly string[]
   legacy?: boolean | typeof EITHER_JOURNAL
   newestFirst?: boolean
   limit?: number
@@ -365,6 +378,7 @@ function matches(row: EventRow, query: EventsQuery): boolean {
     && (query.types === undefined || query.types.includes(row.type))
     && (query.card === undefined || row.card_id === query.card)
     && (query.pr === undefined || row.pr === query.pr)
+    && (query.head === undefined || row.head === query.head)
     && (query.task === undefined || taskKeyOf(row.payload) === query.task)
     && (query.since === undefined || row.id > query.since)
     && (query.before === undefined || row.id < query.before)
@@ -372,6 +386,11 @@ function matches(row: EventRow, query: EventsQuery): boolean {
     && (query.keys === undefined || query.keys.includes(row.dedupe_key))
     && (query.ts === undefined || row.ts === query.ts)
     && (query.actorPrefix === undefined || (row.actor !== null && row.actor.startsWith(query.actorPrefix)))
+    && (query.notBy === undefined || row.actor !== query.notBy)
+    && (query.mentions === undefined || row.payload.includes(query.mentions))
+    && (query.withCard !== true || row.card_id !== null)
+    && (query.withPr !== true || row.pr !== null)
+    && (query.present ?? []).every(field => row.data?.[field] !== undefined && row.data[field] !== null)
 }
 
 export class BusFake {
@@ -595,7 +614,25 @@ export class BusFakeStore {
       this.db.exec(`DELETE FROM ${table}; DELETE FROM main.sqlite_sequence WHERE name = '${table}';`)
   }
 
-  private mark(marks: readonly string[], through: number): void {
+  lastEventId(): number {
+    return this.numberIn('SELECT max(id) AS n FROM events')
+  }
+
+  watermarkOf(projection: string): number {
+    return this.numberIn(`SELECT max(through_event_id) AS n FROM projection_watermarks WHERE projection = '${projection}'`)
+  }
+
+  reduceProjection({ table, folds }: BusProjection): void {
+    const through = this.lastEventId()
+    for (const stored of this.foldable(folds, this.watermarkOf(table), through)) {
+      const rejection = this.rejectionBy(stored, folds[stored.type]!)
+      if (rejection !== null)
+        this.append(rejectionOf(stored, rejection))
+    }
+    this.mark([table], through)
+  }
+
+  mark(marks: readonly string[], through: number): void {
     const mark = this.db.prepare('INSERT INTO projection_watermarks (projection, through_event_id) VALUES (?, ?) ON CONFLICT (projection) DO UPDATE SET through_event_id = excluded.through_event_id')
     for (const projection of marks)
       mark.run(projection, through)
@@ -796,6 +833,17 @@ export const STALE_ADMISSION = 'stale_admission'
 export const MERGE_REFUSED = 'merge_refused'
 export const DOWNGRADE_WAIT_OPEN = 'downgrade_wait_open'
 export const LAUNCH_STOP_WITH_NO_PULL_REQUEST = 'card.stopped:no-pull-request:'
+const CARD_ANSWERED: EventType = 'card.answered'
+const CARD_STARTED: EventType = 'card.started'
+const CARD_CLOSED: EventType = 'card.closed'
+const CARD_DROPPED: EventType = 'card.dropped'
+const UPDATE_DONE: EventType = 'update.done'
+const CI_RERUN_REQUESTED: EventType = 'ci.rerun.requested'
+const LANE_ASSIGNED: EventType = 'lane.assigned'
+const INTAKE_EVENT = 'intake'
+const INTAKE_MOVE_EVENT = 'intake-move'
+const QUESTION_AGENT = 'question.agent'
+const QUESTION_OWNER = 'question.owner'
 const QUEUED = 'queued'
 const WITHDRAWN = 'withdrawn'
 const SUPERSEDED = 'superseded'
@@ -1047,7 +1095,7 @@ export interface TaskBusParts {
 }
 
 class TaskQueueFake {
-  private readonly folds: Readonly<Record<string, Fold>>
+  readonly folds: Readonly<Record<string, Fold>>
 
   constructor(private readonly store: BusFakeStore, private readonly parts: TaskBusParts) {
     this.folds = {
@@ -1572,6 +1620,16 @@ export function busOnFakeStore(Database: StoreDatabase, rejection: RejectionClas
   }
 }
 
+const TASK_EVENTS: readonly EventType[] = [TASK_ENQUEUED, TASK_SUPERSEDED, TASK_WITHDRAWN, TASK_REQUEUED, TASK_LEASED, TASK_RENEWED, TASK_COMPLETED, TASK_RELEASED, TASK_FAILED, TASK_EXPIRED, SESSION_HEARTBEAT]
+
+export function taskFoldsOnFakeStore(rejection: RejectionClass): Record<string, Fold> {
+  return Object.fromEntries(TASK_EVENTS.map(type => [type, (db: DatabaseSync, event: StoredEvent) => new TaskQueueFake(new BusFakeStore(db, rejection), {}).folds[type]!(db, event)]))
+}
+
+export function closeOpenWaitsOfCardOnFakeStore(db: DatabaseSync, cardId: number, answer: string, eventId: number): void {
+  db.prepare(`UPDATE ${OWNER_WAITS_TABLE} SET state = 'closed', answer = ?, event_id = ? WHERE state = 'open' AND card_id = ?`).run(answer, eventId, cardId)
+}
+
 const PR_GROUPS: EventType = 'pr.groups'
 const POLICY_DENIED: EventType = 'policy.denied'
 const MAIN = 'main'
@@ -1587,6 +1645,14 @@ function orderRecordedIn(store: BusFakeStore): MergeOrder {
   return {
     groups: Array.isArray(order?.groups) ? order.groups as MergeOrder['groups'] : [],
     needUpdate: new Set(Array.isArray(order?.needUpdate) ? order.needUpdate as number[] : []),
+  }
+}
+
+function orderReadsOn(storeOf: (db: DatabaseSync) => BusFakeStore): Pick<MergeBusReads, 'recordedOrder' | 'holdsTheTurn' | 'noTurnHeldBeside'> {
+  return {
+    recordedOrder: db => orderRecordedIn(storeOf(db)),
+    holdsTheTurn: (order, pr) => pr !== null && order.groups.some(group => group.turn === pr),
+    noTurnHeldBeside: (order, pr) => pr !== null && (order.groups.find(group => group.prs.includes(pr))?.turn ?? null) === null,
   }
 }
 
@@ -1616,15 +1682,125 @@ export function mergeReadsOnFakeStore(rejection: RejectionClass, cardReads: Merg
     byId: (db, id) => storeOf(db).events({ ids: [id], legacy: EITHER_JOURNAL })[0] ?? null,
     events: (db, query) => storeOf(db).events(query),
     tasksOfQueue: (db, queue) => db.prepare('SELECT * FROM tasks WHERE queue = ? ORDER BY id').all(queue) as unknown as TaskRow[],
-    recordedOrder: db => orderRecordedIn(storeOf(db)),
-    holdsTheTurn: (order, pr) => pr !== null && order.groups.some(group => group.turn === pr),
-    noTurnHeldBeside: (order, pr) => pr !== null && (order.groups.find(group => group.prs.includes(pr))?.turn ?? null) === null,
+    ...orderReadsOn(storeOf),
     rowsWithAPass: (db, pulls, mergedCards) => mergeRowsIn(storeOf(db), pulls, mergedCards, true),
     rowsWithoutAPass: (db, pulls, mergedCards) => mergeRowsIn(storeOf(db), pulls, mergedCards, false),
     decidedPastRoundLimit: (db, ts) => row => rules.mergeDecided(db, ts, row.pr, row.head) !== null,
     openMerges: (db, ts, rows) => rows
       .filter(row => rules.mayRequeue(db, ts, { queue: 'merge', pr: row.pr, head: row.head }))
       .map(row => ({ cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, prBody: BODY_SHA.test(row.body_sha ?? '') ? row.body_sha! : undefined, decision: decisionOn(db, ts, row.card_id) })),
+  }
+}
+
+export const FAKE_REVIEW_ROUNDS = 3
+export const FAKE_OWNER_QUESTION_ANSWERED = 'owner_question_answered'
+export const FAKE_REVIEWS_OF_A_PR = `
+  SELECT id, head, json_extract(payload, '$.verdict') AS verdict, json_extract(payload, '$.card_body') AS card_body FROM events
+  WHERE type = 'review.recorded' AND legacy = 0 AND pr = ? ORDER BY id
+`
+const OWNER_WAIT_OPENED: EventType = 'owner.wait.opened'
+const OWNER_WAIT_CLOSED: EventType = 'owner.wait.closed'
+const CARD_MOVED: EventType = 'card.moved'
+
+export interface FakeRecordedReview {
+  id: number
+  head: string | null
+  verdict: unknown
+  card_body: unknown
+}
+
+export function roundReadsOnFakeStore(rejection: RejectionClass): RoundReads & { reviewsOfPr: (db: DatabaseSync, pr: number) => FakeRecordedReview[] } {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  return {
+    all: (db, types, query) => storeOf(db).events({ ...query, types }),
+    ofPr: (db, pr, query) => storeOf(db).events({ ...query, pr }),
+    reviewsOfPr: (db, pr) => storeOf(db).events({ types: [REVIEW_RECORDED], pr }).map(({ id, head, data }) => ({ id, head, verdict: data?.verdict ?? null, card_body: data?.card_body ?? null })),
+    bodiesAdmittedBySourceForAPr: source => source,
+    bodiesAdmittedBySource: (db, source, pr) => {
+      const store = storeOf(db)
+      const reviewed = new Set(store.events({ types: [REVIEW_RECORDED], pr, withCard: true }).map(event => event.card_id))
+      return new Set(store.events({ types: [CARD_ADMITTED] }).filter(event => reviewed.has(event.card_id) && event.data?.source === source).flatMap(({ data }) => typeof data?.bodySha === 'string' ? [data.bodySha] : []))
+    },
+    reviewRounds: FAKE_REVIEW_ROUNDS,
+  }
+}
+
+const READ_PROJECTIONS: Readonly<Record<string, { inOrder: readonly EventType[], onAppend?: readonly EventType[] }>> = {
+  cards: {
+    inOrder: ['card.admitted', 'card.answered', 'card.closed', 'card.deferred', 'card.dropped', 'card.fell', 'card.moved', 'card.started', 'card.stopped', 'decision.recorded', 'decisions.imported', 'merge.done', 'pr.closed', 'pr.observed', 'pr.opened', 'review.recorded'],
+    onAppend: ['card.stopped', 'merge.done', 'review.recorded'],
+  },
+  decisions: { inOrder: ['card.closed', 'card.dropped', 'card.moved', 'decision.expired', 'decision.recorded', 'decisions.imported', 'merge.done', 'pr.closed'] },
+  [OWNER_WAITS_TABLE]: { inOrder: ['card.admitted', 'card.closed', 'card.dropped', 'card.moved', 'card.waiting', 'decision.recorded', 'decisions.imported', 'merge.done', 'owner.wait.closed', 'owner.wait.opened', 'pr.closed'] },
+}
+
+function staleLineIn(store: BusFakeStore, projections: readonly string[]): string | null {
+  const markOf = (mark: string): number => Number((store.db.prepare('SELECT through_event_id AS through FROM projection_watermarks WHERE projection = ?').get(mark) as { through: number } | undefined)?.through ?? 0)
+  for (const projection of projections) {
+    const { inOrder, onAppend = inOrder } = READ_PROJECTIONS[projection]!
+    const through = (type: EventType): number => Math.max(markOf(IN_ORDER_MARK), onAppend.includes(type) ? markOf(projection) : 0)
+    const lastOfEachType = new Map(store.events({ types: inOrder }).map(event => [event.type as EventType, event.id]))
+    const behind = [...lastOfEachType].sort((a, b) => b[1] - a[1]).find(([type, latest]) => latest > through(type))
+    if (behind !== undefined)
+      return `${projection} is stale: reduced through event ${through(behind[0])}, behind ${behind[0]} ${behind[1]}`
+  }
+  return null
+}
+
+function lastPerCardIn(store: BusFakeStore, query: EventsQuery): EventRow[] {
+  return [...new Map(store.events(query).map(event => [event.card_id, event])).values()].sort((a, b) => a.id - b.id)
+}
+
+type StoredCardTask = CardBusTask & { id: number }
+
+function tasksOf(store: BusFakeStore, filter: CardBusTaskFilter & { card?: number }): StoredCardTask[] {
+  return (store.db.prepare('SELECT * FROM tasks ORDER BY event_id, id').all() as unknown as StoredCardTask[]).filter(task =>
+    (filter.card === undefined || task.card_id === filter.card)
+    && (filter.queue === undefined || task.queue === filter.queue)
+    && (filter.state === undefined || task.state === filter.state)
+    && (filter.after === undefined || task.event_id > filter.after))
+}
+
+function cardJournalIn(store: BusFakeStore): CardEventReads {
+  return {
+    eitherJournal: EITHER_JOURNAL,
+    events: query => store.events(query),
+    latest: query => store.events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
+    lastLaneTurns: () => new Map(store.events({ types: [CARD_ADMITTED, CARD_MOVED], withCard: true }).flatMap(({ card_id, data }) => typeof data?.lane === 'string' ? [[card_id!, data.lane]] : [])),
+    waitIdsClosedByAnEvent: () => new Set(store.events({ types: [OWNER_WAIT_CLOSED] }).map(closed => closed.data?.id)),
+    decisionsOfWaitOpenings: ids => new Map(store.events({ types: [OWNER_WAIT_OPENED], keys: ids.map(id => `${OWNER_WAIT_OPENED}:${id}`), legacy: EITHER_JOURNAL }).map(event => [event.dedupe_key.slice(OWNER_WAIT_OPENED.length + 1), (event.data?.decision ?? null) as string | null])),
+    latestSessionHeartbeat: card => store.events({ types: [SESSION_HEARTBEAT], card, legacy: EITHER_JOURNAL, newestFirst: true, limit: 1 }).map(beat => ({ ...beat, ts: beat.ts! }))[0] ?? null,
+  }
+}
+
+export function cardJournalOnFakeStore(rejection: RejectionClass): (db: DatabaseSync) => CardEventReads {
+  return db => cardJournalIn(new BusFakeStore(db, rejection))
+}
+
+export interface FakeCardOpsParts extends Pick<CardBusOps, 'mergedCards' | 'pathsOutsideTheBody' | 'decidedOnTheCardAfter'> {
+  blocksFunction: string
+  prOf: (pr: number) => CardBusPr | null
+}
+
+export function cardOpsOnFakeStore(rejection: RejectionClass, db: DatabaseSync, { blocksFunction, ...product }: FakeCardOpsParts): CardBusOps {
+  const store = new BusFakeStore(db, rejection)
+  const tasks = new TaskQueueFake(store, {})
+  return {
+    ...product,
+    events: query => store.events(query) as ReturnType<CardBusOps['events']>,
+    lastPer: (_card, query) => lastPerCardIn(store, query) as ReturnType<CardBusOps['lastPer']>,
+    allTasks: () => tasksOf(store, {}),
+    tasksOfCard: (card, filter) => tasksOf(store, { ...filter, card }),
+    tasksOfQueue: queue => tasksOf(store, { queue }),
+    append: event => store.append(event),
+    appendTask: event => tasks.appendedAndReduced(event),
+    generationOfKey: (key, { queue, cardId, pr, head }) => generationOf({ task_key: key, queue: queue as Queue, card_id: cardId, pr: pr ?? null, head: head ?? null }).generation,
+    waitClosedBefore: (id, eventId) => db.prepare(`SELECT 1 FROM ${OWNER_WAITS_TABLE} WHERE id = ? AND state = 'closed' AND event_id < ?`).get(id, eventId) !== undefined,
+    blocksOfCardLine: (line) => {
+      const { blocks } = db.prepare(`SELECT ${blocksFunction}(?) AS blocks`).get(line) as { blocks: string | null }
+      return blocks === null ? null : JSON.parse(blocks) as unknown[]
+    },
+    staleLineOf: projections => staleLineIn(store, projections),
   }
 }
 
@@ -1658,6 +1834,479 @@ export function decisionRequestsOnFakeStore(rejection: RejectionClass): Decision
     },
     events: (db, query) => storeOf(db).events(query),
     cardsOf: db => ({ cardsWithAState: () => cardStatesIn(db) }),
+  }
+}
+
+const ANY_VALUE = 'any'
+
+type SliceTake = 'all' | 'last' | 'last-per-card' | 'newest'
+
+interface SliceWhere {
+  card?: number | typeof ANY_VALUE
+  pr?: number | typeof ANY_VALUE
+  from?: number
+  actor?: string
+  present?: readonly string[]
+  legacy?: boolean
+  limit?: number
+}
+
+interface FakeSlice {
+  id: number
+  ts: string | null
+  actor: string | null
+  card: number | null
+  pr: number | null
+  head: string | null
+  fields: Record<string, unknown>
+}
+
+export class FakeSlices {
+  constructor(private readonly store: BusFakeStore, private readonly filter: SliceWhere = {}) {}
+
+  where(filter: SliceWhere): FakeSlices {
+    return new FakeSlices(this.store, { ...this.filter, ...filter })
+  }
+
+  slice(type: string, fields: readonly string[], take: SliceTake = 'all'): FakeSlice[] {
+    return this.taken(type, take).map(({ id, ts, actor, card_id: card, pr, head, data }) => ({ id, ts, actor, card, pr, head, fields: Object.fromEntries(Object.entries(data ?? {}).filter(([field]) => fields.includes(field))) }))
+  }
+
+  private taken(type: string, take: SliceTake): EventRow[] {
+    const { card, pr, from, actor, present, legacy, limit } = this.filter
+    const match: EventsQuery = {
+      types: [type],
+      card: card === ANY_VALUE ? undefined : card,
+      withCard: card === ANY_VALUE,
+      pr: pr === ANY_VALUE ? undefined : pr,
+      withPr: pr === ANY_VALUE,
+      since: from === undefined ? undefined : from - 1,
+      actorPrefix: actor,
+      legacy: legacy === true ? EITHER_JOURNAL : false,
+    }
+    if (take === 'last-per-card') {
+      const lastOfEach = new Map(this.store.events(match).map(row => [row.card_id, row]))
+      return [...lastOfEach.values()].filter(row => matches(row, { ...match, present })).sort((a, b) => (a.card_id ?? -1) - (b.card_id ?? -1) || a.id - b.id)
+    }
+    if (take === 'all')
+      return this.store.events({ ...match, present })
+    return this.store.events({ ...match, present, newestFirst: true, limit: take === 'last' ? 1 : limit })
+  }
+}
+
+export function slicesOnFakeStore(rejection: RejectionClass): (db: DatabaseSync) => FakeSlices {
+  return db => new FakeSlices(new BusFakeStore(db, rejection))
+}
+
+const OPEN_OWNER_WAIT = 'open'
+const OWNER_WAIT_ID = /^Q(\d+)$/
+const SCOPE_WIDENED: EventType = 'scope.widened'
+const SHARD_ISSUED: EventType = 'shard.issued'
+const SHARD_USED: EventType = 'shard.used'
+const ENDS_OF_A_SHARD: readonly EventType[] = ['shard.revoked', 'shard.expired']
+
+export function contractOnFakeStore(rejection: RejectionClass, product: Pick<BusContract, 'openReadOnly' | 'cardVersion'>): BusContract {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  return {
+    ...product,
+    appendEvent: (db, event) => storeOf(db).append(event),
+    events: (db, query) => storeOf(db).events(query),
+    latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
+    byId: (db, id) => storeOf(db).events({ ids: [id], legacy: EITHER_JOURNAL })[0] ?? null,
+    ofCard: (db, card, query) => storeOf(db).events({ ...query, card }),
+    perCard: (db, query) => {
+      const grouped = new Map<number, EventRow[]>()
+      for (const row of storeOf(db).events({ ...query, withCard: true }))
+        grouped.set(row.card_id!, [...grouped.get(row.card_id!) ?? [], row])
+      return new Map([...grouped].sort(([a], [b]) => a - b))
+    },
+    tasksOfCard: (db, card, filter) => tasksOf(storeOf(db), { ...filter, card }),
+    lastEventId: db => storeOf(db).lastEventId(),
+    watermarkOf: (db, table) => storeOf(db).watermarkOf(table),
+    markReduced: (db, table, through) => storeOf(db).mark([table], through),
+    reduceProjection: (db, projection) => storeOf(db).reduceProjection(projection),
+    openWait: OPEN_OWNER_WAIT,
+  }
+}
+
+function ownerWaitOpenedOn(store: BusFakeStore, closedWaits: readonly string[], ts: string, actor: string, ask: BusOwnerAsk | BusWaitAsk): string {
+  const opened = store.events({ types: [OWNER_WAIT_OPENED] })
+  const closedByEvent = new Set(store.events({ types: [OWNER_WAIT_CLOSED], legacy: EITHER_JOURNAL }).map(event => event.data?.id))
+  const refused = (id: string): boolean => store.byKey(`${REJECTED}:${OWNER_WAIT_OPENED}:${id}`) !== null
+  const standing = opened.filter(({ data }) => data?.need === ask.need && (data.command ?? null) === (ask.command ?? null)).filter(({ data }) => {
+    const id = String(data?.id)
+    return !closedWaits.includes(id) && !closedByEvent.has(id) && !refused(id)
+  })
+  const same = standing.find(({ data }) => (data?.pr ?? null) === (ask.pr ?? null))
+    ?? standing.find(({ card_id, data }) => ask.card !== undefined && card_id === ask.card && data?.text === ask.text)
+  if (same !== undefined)
+    return String(same.data?.id)
+  const numbers = store.events({ types: [OWNER_WAIT_OPENED], legacy: EITHER_JOURNAL }).map(({ data }) => Number(OWNER_WAIT_ID.exec(String(data?.id))?.[1] ?? 0))
+  const id = `Q${Math.max(0, ...numbers) + 1}`
+  const { need, text, ...named } = ask
+  store.append({ ts, type: OWNER_WAIT_OPENED, actor, cardId: ask.card ?? null, pr: ask.pr ?? null, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:${id}`, payload: { id, need, text, ...named }, legacy: false })
+  return id
+}
+
+export function shardReadsOnFakeStore(rejection: RejectionClass): ShardReads {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const idsOf = (store: BusFakeStore, types: readonly string[]): Set<unknown> => new Set(store.events({ types, legacy: EITHER_JOURNAL }).map(event => event.data?.id))
+  const issuedIn = (store: BusFakeStore): EventRow[] => store.events({ types: [SHARD_ISSUED], legacy: EITHER_JOURNAL })
+  return {
+    unendedWindowShardRows: (db) => {
+      const ended = idsOf(storeOf(db), ENDS_OF_A_SHARD)
+      return issuedIn(storeOf(db)).filter(({ data }) => (data?.window === true || data?.window === 1) && !ended.has(data.id)).reverse().map(({ data }) => ({ id: data?.id, by: data?.by, scope: data?.scope, until: data?.until }))
+    },
+    unspentShardRows: (db, cardId, pr) => {
+      const used = idsOf(storeOf(db), [SHARD_USED])
+      return issuedIn(storeOf(db)).filter(row => (row.card_id === cardId || (pr !== null && row.pr === pr)) && !used.has(row.data?.id)).map(({ data }) => ({ id: data?.id, under: data?.under ?? null }))
+    },
+    shardUsedByRun: (db, run) => storeOf(db).events({ types: [SHARD_USED], legacy: EITHER_JOURNAL }).some(({ data }) => data?.run === run),
+  }
+}
+
+export type MergeExecutorBus = BusContract & ShardReads & BusTaskContract<Queue, QueuedTask>
+
+export function mergeExecutorBusOnFakeStore(rejection: RejectionClass, contract: BusContract, product: Pick<MergeExecutorBus, 'openDecisionWaitsOfCard' | 'messageOf'>): MergeExecutorBus {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const { assertHeld, completeTask, waitTask, failTask, releaseTask } = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
+  return {
+    ...contract,
+    ...shardReadsOnFakeStore(rejection),
+    ...product,
+    assertHeld,
+    completeTask,
+    waitTask,
+    failTask,
+    releaseTask,
+    isStaleLease: error => error instanceof FakeStaleLease,
+    keyOf,
+    openOwnerWait: (db, closedWaits, ts, actor, ask) => ownerWaitOpenedOn(storeOf(db), closedWaits, ts, actor, ask),
+    reviewsInFlightOn: (db, pr, head) => tasksOf(storeOf(db), { queue: 'review' }).filter(task => [QUEUED, LEASED].includes(task.state) && task.pr === pr && task.head === head).sort((a, b) => a.id - b.id).map(task => task.task_key),
+    widenedOnTheAdmission: (db, cardId, admission) => storeOf(db).events({ types: [SCOPE_WIDENED], card: cardId }).flatMap(({ data }) => data?.admission === admission && Array.isArray(data.paths) ? data.paths as string[] : []),
+    queueActor: POLICY,
+    needsUpdate: 'needs_update',
+    questionOpen: QUESTION_OPEN,
+  }
+}
+
+const FAKE_SQL = { cardBody: 'fake_card_body', latestTurn: 'fake_latest_turn', sentToUpdate: 'fake_merge_sent_to_update', updateDue: 'fake_dependency_update_due', held: 'fake_held_by_a_dependency', rerunDue: 'fake_rerun_due' }
+
+function cardBodyIn(store: BusFakeStore, card: number): string | null {
+  const bodies = store.events({ types: [CARD_ADMITTED, INTAKE_EVENT, INTAKE_MOVE_EVENT], card, legacy: EITHER_JOURNAL })
+    .filter(event => typeof event.data?.bodySha === 'string' && event.legacy === (event.type !== CARD_ADMITTED))
+  return (bodies.at(-1)?.data?.bodySha ?? null) as string | null
+}
+
+function latestTurnIn(store: BusFakeStore, card: number): number | null {
+  return store.events({ types: [CARD_STOPPED, CARD_ANSWERED, CARD_STARTED, UPDATE_DONE], card })
+    .filter(({ type, data }) => type !== UPDATE_DONE || (data?.clean === true && data.to != null))
+    .at(-1)
+    ?.id ?? null
+}
+
+function mergeSentToUpdateIn(store: BusFakeStore, pr: number, head: string): number | null {
+  return store.events({ types: [POLICY_DENIED], pr, head }).filter(({ data }) => data?.command === 'merge' && data.reason === 'needs_update').at(-1)?.id ?? null
+}
+
+function rerunDueIn(store: BusFakeStore, pr: number, head: string): boolean {
+  const seen = store.events({ types: [PR_OBSERVED], pr, head, legacy: EITHER_JOURNAL }).at(-1)?.data
+  const sizeOf = (checks: unknown): number => Array.isArray(checks) ? checks.length : 0
+  const cancelledOnly = seen?.ci === 'red' && sizeOf(seen.failed_checks) > 0 && sizeOf(seen.cancelled_checks) === sizeOf(seen.failed_checks)
+  return cancelledOnly && store.events({ types: [CI_RERUN_REQUESTED], pr, head }).length === 0
+}
+
+export function registerFakeQueueFunctions(rejection: RejectionClass, db: DatabaseSync, mergedCards: (db: DatabaseSync) => readonly number[]): void {
+  const store = new BusFakeStore(db, rejection)
+  const tasks = new TaskQueueFake(store, {})
+  const unmerged = (card: number): boolean => tasks.unmergedDependenciesOf(mergedCards(db), card).length > 0
+  const due = (card: number, pr: unknown, head: unknown): boolean => pr !== null && head !== null && tasks.dependencyUpdateDueOn(mergedCards(db), { card, pr: Number(pr), head: String(head) })
+  db.function(FAKE_SQL.cardBody, card => card === null ? null : cardBodyIn(store, Number(card)))
+  db.function(FAKE_SQL.latestTurn, card => card === null ? null : latestTurnIn(store, Number(card)))
+  db.function(FAKE_SQL.sentToUpdate, (pr, head) => pr === null || head === null ? null : mergeSentToUpdateIn(store, Number(pr), String(head)))
+  db.function(FAKE_SQL.updateDue, (card, pr, head) => card === null ? 0 : Number(due(Number(card), pr, head)))
+  db.function(FAKE_SQL.held, (card, pr, head) => card === null ? 0 : Number(unmerged(Number(card)) || due(Number(card), pr, head)))
+  db.function(FAKE_SQL.rerunDue, (pr, head) => pr === null || head === null ? 0 : Number(rerunDueIn(store, Number(pr), String(head))))
+}
+
+const fakeEventsWhere = (alias: string, columns: string, condition: string): string => `SELECT ${columns} FROM events AS ${alias} WHERE ${condition} ORDER BY ${alias}.id`
+
+export const FAKE_QUEUE_SQL = {
+  eventsWhere: fakeEventsWhere,
+  anEventWhere: (alias: string, condition: string): string => `EXISTS (${fakeEventsWhere(alias, '1', condition)})`,
+  latestEventIdWhere: (alias: string, condition: string): string => `(SELECT max(${alias}.id) FROM events AS ${alias} WHERE ${condition})`,
+  cardBodyShaOf: (card: string): string => `${FAKE_SQL.cardBody}(${card})`,
+  latestTurnOf: (card: string): string => `${FAKE_SQL.latestTurn}(${card})`,
+  aTaskInFlight: (queue: string, match: string): string => `EXISTS (SELECT 1 FROM tasks AS live WHERE live.queue = '${queue}' AND ${match} AND live.state IN ('queued', 'leased'))`,
+  anOpenQuestion: (answered: (stop: string) => string): string => `(json_extract(stop.payload, '$.reason') = '${QUESTION_AGENT}' OR (json_extract(stop.payload, '$.reason') = '${QUESTION_OWNER}' AND NOT ${answered('stop')}))`,
+  aMergeSentToUpdate: `${FAKE_SQL.sentToUpdate}(prs.pr, prs.head)`,
+  aDependencyUpdateDue: `${FAKE_SQL.updateDue}(prs.card_id, prs.pr, prs.head)`,
+  heldByADependency: `${FAKE_SQL.held}(prs.card_id, prs.pr, prs.head)`,
+  aRerunDue: `(${FAKE_SQL.rerunDue}(prs.pr, prs.head) = 1)`,
+}
+
+const UNENDED_WINDOW_SHARDS = `SELECT issued.id AS event_id, json_extract(issued.payload, '$.id') AS id, json_extract(issued.payload, '$.until') AS until FROM events issued
+  WHERE issued.type = 'shard.issued' AND json_extract(issued.payload, '$.window') = 1
+    AND NOT EXISTS (SELECT 1 FROM events ended WHERE ended.type IN ('shard.revoked', 'shard.expired') AND json_extract(ended.payload, '$.id') = json_extract(issued.payload, '$.id'))`
+export const FAKE_LATER_SHARDS = {
+  named: `SELECT issued.id AS event_id, json_extract(issued.payload, '$.id') AS id FROM events issued
+  WHERE issued.type = 'shard.issued' AND (issued.card_id = tasks.card_id OR issued.pr = tasks.pr)
+    AND NOT EXISTS (SELECT 1 FROM events used WHERE used.type = 'shard.used' AND json_extract(used.payload, '$.id') = json_extract(issued.payload, '$.id'))`,
+  window: `${UNENDED_WINDOW_SHARDS} AND json_extract(issued.payload, '$.until') > ?`,
+}
+
+function identityOfRow(row: BusQueueRow): QueuedTask {
+  const queue = row.queue as Queue
+  return { queue, cardId: row.card_id, pr: row.pr ?? undefined, head: row.head ?? undefined, ...generationOf({ ...row, queue }), ...segmentsOfKey(queue, row.task_key) }
+}
+
+function ofAnEarlierAdmission(store: BusFakeStore, row: BusQueueRow): boolean {
+  const { generation } = identityOfRow(row)
+  if (generation === undefined)
+    return false
+  const of = (admission: string): boolean => generation === admission || generation.startsWith(`${admission}:`)
+  const admissions = store.events({ types: [CARD_ADMITTED], card: row.card_id }).map(({ data, dedupe_key }) => typeof data?.admission === 'string' && data.admission !== '' ? data.admission : dedupe_key)
+  return admissions.length > 0 && !of(admissions.at(-1)!) && admissions.some(of)
+}
+
+function requeued(store: BusFakeStore, ts: string, row: BusRequeueRow, mayRequeue: BusMayRequeue): boolean {
+  const continuesADecision = row.cause === undefined && row.queue === 'answer' && identityOfRow(row).decision !== undefined
+  if (ofAnEarlierAdmission(store, row) || !(continuesADecision || mayRequeue(store.db, ts, row)))
+    return false
+  const event = queueEvent(ts, TASK_REQUEUED, identityOfRow(row), undefined, { failure: row.failure, ...(row.fault === true ? { fault: true } : {}), ...(row.cause === undefined ? {} : { cause: row.cause }) })
+  return store.within(() => new TaskQueueFake(store, {}).appendedAndReduced({ ...event, dedupeKey: `${event.dedupeKey}:${row.failure}` }))
+}
+
+function derivedOn(store: BusFakeStore, ts: string, sources: readonly BusQueueSource[], mayRequeue: BusMayRequeue): BusDerived {
+  const { db } = store
+  const tasks = new TaskQueueFake(store, {})
+  const queued: string[] = []
+  for (const row of tasksOf(store, {}).filter(task => [QUEUED, LEASED, STOPPED].includes(task.state) && task.pr === null && task.head === null) as unknown as BusQueueRow[]) {
+    if (ofAnEarlierAdmission(store, row))
+      tasks.withdrawTask(ts, identityOfRow(row), STALE_ADMISSION)
+  }
+  for (const source of sources)
+    queued.push(...(source.requeue?.(db, ts) ?? []).filter(row => requeued(store, ts, row, mayRequeue)).map(row => row.task_key))
+  for (const source of sources)
+    source.settle?.(db, ts)
+  for (const source of sources)
+    queued.push(...(source.enqueue?.(db, ts) ?? []).filter(task => tasks.queueTask(ts, task as QueuedTask)).map(task => keyOf(task as QueuedTask)))
+  return { queued, superseded: [] }
+}
+
+const latestDecisionOf = (decisions: readonly BusBoundDecision[], card: number): number | undefined => decisions.filter(each => each.cards.includes(card)).map(each => each.decisionId).sort((a, b) => a - b).at(-1)
+const KEYED_ON_THE_CARD_DECISION = ['merge', 'update']
+const reviewInputOf = (prBody: string | null, cardBody: unknown): BusReviewInput | undefined => prBody !== null && BODY_SHA.test(prBody) ? { prBody, cardBody: answerCardBodyOf({ card_body: cardBody }) ?? null } : undefined
+
+function openCandidatesOn(db: DatabaseSync, ts: string, queue: BusQueueName, rows: BusCandidate[], rules: BusCandidateRules): BusQueuedTask[] {
+  return rows.filter(row => rules.mayRequeue(db, ts, { queue, pr: row.pr, head: row.head })).map((row) => {
+    const cardBody = QUEUES_OF_A_CARD_BODY.includes(queue as Queue) ? answerCardBodyOf(row) : undefined
+    return {
+      queue,
+      cardId: row.card_id,
+      pr: row.pr ?? undefined,
+      head: row.head ?? undefined,
+      stop: row.stop ?? undefined,
+      cardBody,
+      input: queue === 'review' && row.body_sha !== undefined ? reviewInputOf(row.body_sha, row.card_body) : undefined,
+      base: queue === 'witness' && cardBody !== undefined ? row.witness_base ?? undefined : undefined,
+      prBody: queue === 'merge' && BODY_SHA.test(row.body_sha ?? '') ? row.body_sha! : undefined,
+      action: QUEUES_OF_AN_ACTION.includes(queue as Queue) ? row.action : undefined,
+      decision: KEYED_ON_THE_CARD_DECISION.includes(queue) ? latestDecisionOf(rules.decisionsAt(db, ts), row.card_id) : undefined,
+    }
+  })
+}
+
+export function queueBusOnFakeStore(rejection: RejectionClass, contract: BusContract, cards: QueueBus['cards']): QueueBus {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const byKey = <Row extends { task_key: string }>(rows: Row[]): Row[] => rows.sort((a, b) => a.task_key < b.task_key ? -1 : 1)
+  const withTheCardBody: QueueBus['withTheCardBody'] = (db, row) => ({ ...row, card_body: cardBodyIn(storeOf(db), row.card_id) })
+  const closedWaits = (db: DatabaseSync): string[] => (db.prepare(`SELECT id FROM ${OWNER_WAITS_TABLE} WHERE state = 'closed'`).all() as { id: string }[]).map(wait => wait.id)
+  return {
+    events: (db, query) => storeOf(db).events(query),
+    byId: contract.byId,
+    latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
+    appendEvent: contract.appendEvent,
+    inTransaction: (db, work) => storeOf(db).within(work),
+    openOwnerWait: (db, ts, actor, ask) => ownerWaitOpenedOn(storeOf(db), closedWaits(db), ts, actor, ask),
+    allTasks: db => tasksOf(storeOf(db), {}),
+    tasksOfQueue: (db, queue) => tasksOf(storeOf(db), { queue }),
+    cards,
+    reviewTasks: db => byKey(tasksOf(storeOf(db), { queue: 'review' }) as BusReviewTaskRow[]),
+    withTheCardBody,
+    openCandidates: openCandidatesOn,
+    mergeCandidateRows: (db, prs, mergedCards) => mergeRowsIn(storeOf(db), prs, mergedCards, true).map(row => withTheCardBody(db, row)),
+    closeCandidateRows: (db, prs) => {
+      const store = storeOf(db)
+      const closed = new Set(store.events({ types: [CARD_CLOSED], legacy: EITHER_JOURNAL }).map(event => event.card_id))
+      const verified = store.events({ types: [CARD_VERIFIED], withCard: true, withPr: true })
+      const rows = new Map(verified.map(event => [`${event.pr}:${event.card_id}`, { pr: event.pr!, card: event.card_id! }]))
+      return [...rows.values()].sort((a, b) => a.pr - b.pr || a.card - b.card).flatMap(({ pr, card }) => {
+        const pull = prs.find(each => each.pr === pr && each.state === 'merged' && each.card_id !== null && each.head !== null)
+        const shared = verified.some(event => event.pr === pr && event.card_id === card && typeof event.data?.sharedBy === 'string')
+        return pull !== undefined && (pull.card_id === card || shared) && !closed.has(card) ? [{ pr, card_id: card, head: pull.head }] : []
+      })
+    },
+    answersOfAnOldCardBody: db => byKey(tasksOf(storeOf(db), { queue: 'answer' }) as BusReviewTaskRow[]).filter((task) => {
+      const current = answerCardBodyOf({ card_body: cardBodyIn(storeOf(db), task.card_id) })
+      const keyed = segmentsOfKey('answer', task.task_key).cardBody
+      return current !== undefined && keyed !== current && (task.state === QUEUED || (task.state === LEASED && keyed !== undefined))
+    }),
+    deriveQueues: (db, ts, sources, mayRequeue) => derivedOn(storeOf(db), ts, sources, mayRequeue),
+    supersedeTask: (db, ts, task) => new TaskQueueFake(storeOf(db), {}).supersedeTask(ts, task as QueuedTask),
+    withdrawTask: (db, ts, task, reason) => new TaskQueueFake(storeOf(db), {}).withdrawTask(ts, task as QueuedTask, reason),
+    identityOfRow,
+    keyOf: task => keyOf(task as QueuedTask),
+    reviewInputOf,
+    inPrOrder: prs => [...prs].sort((a, b) => a.pr - b.pr),
+    onTheHead: (task, pr) => task.pr === pr.pr && task.head !== null && task.head === pr.head,
+    supersededByTheHeadOrTheCardDecision: (rows, decisions, identityOf) => rows.filter((row) => {
+      const task = identityOf(row)
+      return row.head_moved === 1 || (KEYED_ON_THE_CARD_DECISION.includes(task.queue) && task.decision !== latestDecisionOf(decisions, task.cardId))
+    }),
+    states: { leased: LEASED, completed: COMPLETED, stopped: STOPPED, superseded: SUPERSEDED, fault: 'fault' },
+    liveStates: [QUEUED, LEASED],
+    underAPrBody: ':pr-body-',
+    failuresToStop: FAILURES_TO_STOP,
+    downgradeWaitOpen: DOWNGRADE_WAIT_OPEN,
+    launchStopKey: LAUNCH_STOP_WITH_NO_PULL_REQUEST,
+  }
+}
+
+class FakeCursorFold<S> {
+  private readonly held = new WeakMap<DatabaseSync, { through: number, state: S }>()
+  constructor(private readonly parts: { start: () => S, advance: (db: DatabaseSync, state: S, after: number, through: number) => void }) {}
+  cursorOf(db: DatabaseSync): number { return this.held.get(db)?.through ?? 0 }
+  of(db: DatabaseSync): S {
+    const through = Number((db.prepare('SELECT max(id) AS n FROM events').get() as { n: number | null }).n ?? 0)
+    const was = this.held.get(db)
+    const kept = was !== undefined && was.through <= through ? was : { through: 0, state: this.parts.start() }
+    if (kept.through < through)
+      this.parts.advance(db, kept.state, kept.through, through)
+    this.held.set(db, { through, state: kept.state })
+    return kept.state
+  }
+}
+
+function admittedRows<Row>(db: DatabaseSync, query: string, admits: (row: Row) => boolean): Row[] {
+  return (db.prepare(query).all() as Row[]).filter(admits)
+}
+
+export function updateBusOnFakeStore(rejection: RejectionClass, contract: BusContract, cardReads: UpdateBusReads['cardReads'], rules: BusCandidateRules): UpdateBusReads {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const { holdsTheTurn, noTurnHeldBeside, recordedOrder } = orderReadsOn(storeOf)
+  const decidedPastRoundLimit: UpdateBusReads['decidedPastRoundLimit'] = (db, ts) => row => rules.mergeDecided(db, ts, row.pr, row.head) !== null
+  return {
+    cardReads,
+    events: contract.events,
+    taskRow: (db, key) => tasksOf(storeOf(db), {}).find(task => task.task_key === key),
+    keyOf,
+    decisionKeyOf: (db, ts, cardId) => latestDecisionOf(rules.decisionsAt(db, ts), cardId),
+    recordedOrder,
+    holdsTheTurn,
+    noTurnHeldBeside,
+    rerunDueOn: (db, pull, head) => pull !== null && pull.head === head && pull.ci === 'red' && rerunDueIn(storeOf(db), pull.pr, head),
+    withTheHeadsARerunIsDueOn: (db, pulls, taken) => {
+      const due = pulls.flatMap(({ pr, card_id, head, state, ci }) => state === 'open' && ci === 'red' && card_id !== null && head !== null && rerunDueIn(storeOf(db), pr, head) ? [{ pr, card_id, head }] : [])
+      return [...taken, ...due.sort((a, b) => a.pr - b.pr).filter(row => !taken.some(each => each.pr === row.pr && each.head === row.head))]
+    },
+    aMergeCandidate: (db, ts) => {
+      const decided = decidedPastRoundLimit(db, ts)
+      return row => (row.verdict_on_head === 'pass' || decided(row)) && rules.mayRequeue(db, ts, { queue: 'merge', pr: row.pr, head: row.head })
+    },
+    decidedPastRoundLimit,
+    rowsAdmitted: admittedRows,
+    openUpdates: (db, ts, rows) => openCandidatesOn(db, ts, 'update', rows, rules),
+    aDependencyUpdateDue: FAKE_QUEUE_SQL.aDependencyUpdateDue,
+    aMergeSentToUpdate: FAKE_QUEUE_SQL.aMergeSentToUpdate,
+    aTaskInFlight: FAKE_QUEUE_SQL.aTaskInFlight,
+    completed: COMPLETED,
+    mergeRefused: MERGE_REFUSED,
+  }
+}
+
+export function witnessBusOnFakeStore(rejection: RejectionClass, contract: BusContract, rules: BusCandidateRules): WitnessReads {
+  const { cardBodyShaOf, anEventWhere, eventsWhere, latestEventIdWhere } = FAKE_QUEUE_SQL
+  return {
+    cardBodyShaOf,
+    anEventWhere,
+    eventsWhere,
+    latestEventIdWhere,
+    events: contract.events,
+    allTasks: db => tasksOf(new BusFakeStore(db, rejection), {}),
+    rowsAdmitted: admittedRows,
+    openWitnesses: (db, ts, rows) => openCandidatesOn(db, ts, 'witness', rows, rules),
+  }
+}
+
+export function answerBusOnFakeStore(rejection: RejectionClass, cardsOf: AnswerCandidateBus['cardsOf']): AnswerCandidateBus {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const { eventsWhere, latestEventIdWhere, anOpenQuestion, cardBodyShaOf, latestTurnOf, aRerunDue, heldByADependency } = FAKE_QUEUE_SQL
+  return {
+    cardsOf,
+    slicesOf: slicesOnFakeStore(rejection) as unknown as AnswerCandidateBus['slicesOf'],
+    unmergedDependenciesOf: (db, mergedCards, card) => new TaskQueueFake(storeOf(db), {}).unmergedDependenciesOf(mergedCards, card),
+    cardJournal: db => ({ events: query => storeOf(db).events(query), lastPer: (_card, query) => lastPerCardIn(storeOf(db), query) }) as ReturnType<AnswerCandidateBus['cardJournal']>,
+    eventsWhere,
+    latestEventIdWhere,
+    anOpenQuestion,
+    cardBodyShaOf,
+    cardBodyShaOfCard: (db, cardId) => cardBodyIn(storeOf(db), cardId),
+    answerCardBodyOf,
+    latestTurnOf,
+    dependencyUpdateDueOn: (db, mergedCards, head) => new TaskQueueFake(storeOf(db), {}).dependencyUpdateDueOn(mergedCards, head),
+    rowsOf: (db, query) => admittedRows(db, query, () => true),
+    openAnswers: (db, ts, rows, rules) => openCandidatesOn(db, ts, 'answer', rows, rules as unknown as BusCandidateRules) as ReturnType<AnswerCandidateBus['openAnswers']>,
+    tasksOfQueue: (db, queue) => tasksOf(storeOf(db), { queue }),
+    keyOf,
+    aRerunDue,
+    heldByADependency,
+    launchStopKey: LAUNCH_STOP_WITH_NO_PULL_REQUEST,
+    mergeRefused: MERGE_REFUSED,
+  }
+}
+
+export function continuationReadsOnFakeStore(rejection: RejectionClass, openPrOf: ContinuationReads['openPrOf']): ContinuationReads {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  return {
+    events: (db, query) => storeOf(db).events(query),
+    taskOf: (db, key) => tasksOf(storeOf(db), {}).find(task => task.task_key === key) ?? null,
+    answersOfCard: (db, card) => tasksOf(storeOf(db), { queue: 'answer', card }),
+    answers: db => tasksOf(storeOf(db), { queue: 'answer' }),
+    openPrOf,
+  }
+}
+
+function currentLaneIn(store: BusFakeStore, card: number): string | null {
+  const assigned = store.events({ types: [LANE_ASSIGNED], card }).at(-1)
+  const ended = assigned !== undefined && store.events({ types: [CARD_DROPPED, CARD_CLOSED, MERGE_DONE], card, since: assigned.id }).length > 0
+  return typeof assigned?.data?.lane === 'string' && !ended ? assigned.data.lane : null
+}
+
+export function launchReadsOnFakeStore(rejection: RejectionClass, contract: BusContract, writtenBeforeHistoryEnds: (payload: Record<string, unknown>) => boolean): LaunchReads {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const ofCard = (db: DatabaseSync, card: number, filter?: CardBusTaskFilter): StoredCardTask[] => tasksOf(storeOf(db), { ...filter, card })
+  const ofQueue = (db: DatabaseSync, queue: string): StoredCardTask[] => tasksOf(storeOf(db), { queue })
+  return {
+    ...contract,
+    BY_CARD: 'card_id',
+    EITHER_JOURNAL,
+    CursorFold: FakeCursorFold,
+    events: (db, query) => storeOf(db).events(query),
+    latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
+    lastPer: (db, _card, query) => lastPerCardIn(storeOf(db), query),
+    slicesOf: slicesOnFakeStore(rejection) as unknown as LaunchReads['slicesOf'],
+    cardReads: db => ({ ...cardJournalIn(storeOf(db)), events: query => storeOf(db).events(query) as CardBusEvent[], tasksOfCard: (card, filter) => ofCard(db, card, filter), tasksOfQueue: queue => ofQueue(db, queue) }),
+    tasksOfCard: ofCard,
+    tasksOfQueue: ofQueue,
+    allTasks: db => tasksOf(storeOf(db), {}),
+    currentLane: (db, card) => currentLaneIn(storeOf(db), card),
+    latestAssignment: (db, card) => {
+      const assigned = storeOf(db).events({ types: [LANE_ASSIGNED], card }).at(-1)
+      return assigned === undefined ? undefined : { id: assigned.id, lane: assigned.data?.lane, reason: assigned.data?.reason, after: assigned.data?.after ?? null } as ReturnType<LaunchReads['latestAssignment']>
+    },
+    archivedInState: () => [],
+    legacyHistory: db => storeOf(db).events({ legacy: true }).flatMap(({ data }) => data !== null && writtenBeforeHistoryEnds(data) ? [data] : []),
   }
 }
 
