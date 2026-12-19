@@ -2033,7 +2033,7 @@
     },
     "bus:witness-backfill": {
       "entries": [
-        "scripts/intake/witness-fields-backfill.ts"
+        "scripts/intake/witness-fields-backfill-root.ts"
       ],
       "exits": [],
       "flags": [],
