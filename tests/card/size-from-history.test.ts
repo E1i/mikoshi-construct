@@ -13,8 +13,9 @@ import { cardCalibration } from '../../scripts/nodes/close/card-calibration.js'
 import { openingItsDirectory } from '../../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { CHARACTERS_PER_TOKEN, EDDIES_FILE, HISTORY_MINIMUM, HISTORY_NEIGHBOURS, HISTORY_PREFIX, historyLines, sizeFromHistory, volumeSignal } from '../../src/card/complexity.js'
+import { createMain } from '../../src/command-tree.js'
 import { runIntake } from '../../src/commands/intake/index.js'
-import { createMain } from '../../src/program.js'
+import { BOARD_BUS } from '../../src/program.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
 
@@ -185,7 +186,7 @@ describe('a card is sized by the measured cost of similar past cards', () => {
     })
     const previousExit = process.exitCode
     try {
-      await runCommand(createMain(busIntakePorts(db)), { rawArgs: ['intake', '--plain', '--dir', repo, '--parking', path.join(root, 'parking'), '--dry-run', '--draft', draft, '--taken', taken] })
+      await runCommand(createMain(() => BOARD_BUS, busIntakePorts(db)), { rawArgs: ['intake', '--plain', '--dir', repo, '--parking', path.join(root, 'parking'), '--dry-run', '--draft', draft, '--taken', taken] })
     }
     finally {
       process.exitCode = previousExit

@@ -1,6 +1,7 @@
 {
   "composition_roots": [
     "src/cli.ts",
+    "src/command-tree.ts",
     "src/program.ts",
     "scripts/window/miko.ts",
     "scripts/intake/intake.ts",

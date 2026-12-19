@@ -24,6 +24,7 @@
     "scripts/ports/shift-settings.ts",
     "scripts/ports/prepare-tree.ts",
     "src/cli.ts",
+    "src/command-tree.ts",
     "src/program.ts"
   ],
   "exclude": [],

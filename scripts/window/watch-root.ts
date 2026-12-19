@@ -84,7 +84,7 @@ function signalsReader(bus: string): (now: number) => WatchSignal[] {
 }
 
 function heldWithItsPullRequestClosed(db: DatabaseSync, cardId: number): boolean {
-  if (cardHoldOn(holdsReadBy(db), cardId) === null)
+  if (cardHoldOn(holdsReadBy(WINDOW_SESSION_BUS.busCardReads, db), cardId) === null)
     return false
   const states = prsOfCard(db, cardId).map(row => row.state)
   return states.includes(CLOSED_PR) && !states.includes(OPEN_PR)
@@ -108,7 +108,7 @@ function stuckPrs(bus: string): StuckPr[] {
 }
 
 function windowHolds(bus: string, card: number): boolean {
-  return readBus(bus, db => startedByTheWindow(WINDOW_SESSION_BUS.latest(db, { card, types: [CARD_STARTED] })) || holdLayersOn(holdsReadBy(db), card).takeover !== null)
+  return readBus(bus, db => startedByTheWindow(WINDOW_SESSION_BUS.latest(db, { card, types: [CARD_STARTED] })) || holdLayersOn(holdsReadBy(WINDOW_SESSION_BUS.busCardReads, db), card).takeover !== null)
 }
 
 function recordWake(bus: string, actor: string, wake: Wake, ts: string): void {

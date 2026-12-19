@@ -82,7 +82,7 @@ describe('board minors of #444', () => {
   })
 })
 
-const PROGRAM_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/program.ts'), 'utf8')
+const PROGRAM_SOURCE = readFileSync(path.resolve(import.meta.dirname, '../../src/command-tree.ts'), 'utf8')
 
 describe('construct board with no flag opens the live board in the browser', () => {
   const PAGE = 'http://127.0.0.1:4100/board.html?token=t'

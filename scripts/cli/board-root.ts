@@ -9,6 +9,7 @@ import { boardFacts } from '../../src/commands/board/bus.js'
 import { defaultBusPath } from '../core/bus-path.js'
 import * as page from './board-page.js'
 import { BOARD_BUS, BOARD_PAGE_BUS } from './board-page/board-bus.js'
+import * as timer from './board-page/timer.js'
 
 export type { BenchBus } from './board-page/board-bus.js'
 export { BENCH_BUS, BOARD_BUS, BOARD_PAGE_BUS, cursorReadsOf, LAUNCH_STALLS } from './board-page/board-bus.js'
@@ -58,6 +59,8 @@ export function boardProjection(db: DatabaseSync, busPath: string, tickMs: numbe
 export function readOnlyBoardProjection(busPath: string, periodMs: number, beat?: (writer: BoardBeatWriter) => () => void): ReadOnlyBoard {
   return page.readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, periodMs, beat)
 }
+
+await timer.runBoardTimerOfThisThread(BOARD_PAGE_BUS)
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === import.meta.filename)
   process.exitCode = runBoardCli()

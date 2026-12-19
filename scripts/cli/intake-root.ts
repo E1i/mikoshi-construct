@@ -1,14 +1,14 @@
 import type { DatabaseSync } from 'node:sqlite'
-import type { BusPorts } from '../../src/program.js'
+import type { BusPorts } from '../../src/command-tree.js'
 import type { IntakeAdmission } from '../intake/bus-intake.js'
 import type { LimitEvent } from '../window/requests/limit.js'
 import type { SessionOwner } from '../window/window-heartbeat.js'
 import { existsSync, realpathSync } from 'node:fs'
 import process from 'node:process'
 import { runMain } from 'citty'
+import { createMain } from '../../src/command-tree.js'
 import { WINDOW_SHARD_VARIABLE } from '../../src/commands/intake/confirm.js'
 import { printExport, runExport } from '../../src/commands/intake/export.js'
-import { createMain } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 import { BUS_CONTRACT, LAUNCH_BUS_PARTS } from '../core/bus-adapter.js'
@@ -28,6 +28,7 @@ import { settingsFlag, shiftSettings } from '../ports/shift-settings.js'
 import { limitEventKey, limitPortOf } from '../window/requests/limit.js'
 import { tabWindowOf } from '../window/tab.js'
 import { windowSessionOf } from '../window/window-heartbeat.js'
+import { BOARD_BUS } from './board-page/board-bus.js'
 
 const INTAKE_SUBCOMMAND = 'intake'
 const RUN_RECORD_SUBCOMMAND = 'run-record'
@@ -72,7 +73,7 @@ export async function runBusIntake(db: DatabaseSync, argv: readonly string[], se
     return
   }
   const rest = releaseAt === -1 ? argv : [...argv.slice(0, releaseAt), ...argv.slice(releaseAt + 2)]
-  await runMain(createMain(busIntakePorts(db, session, release, declarationsRoot)), { rawArgs: [INTAKE_SUBCOMMAND, ...rest] })
+  await runMain(createMain(() => BOARD_BUS, busIntakePorts(db, session, release, declarationsRoot)), { rawArgs: [INTAKE_SUBCOMMAND, ...rest] })
 }
 
 function refused(message: string): null {
@@ -100,7 +101,7 @@ function intakeBusPath(): string | null {
 }
 
 async function runRunRecord(argv: readonly string[]): Promise<void> {
-  await runMain(createMain({ ladderRun: busLadderRun }), { rawArgs: [...argv] })
+  await runMain(createMain(() => BOARD_BUS, { ladderRun: busLadderRun }), { rawArgs: [...argv] })
 }
 
 function limitEventOn(db: DatabaseSync): (event: LimitEvent) => void {
@@ -113,7 +114,7 @@ export async function runLimitOn(db: DatabaseSync, argv: readonly string[], env:
   const client = claudeAdapterWith({ shiftSettings, settingsFlag })
   const inSession = windowSessionOf(client, env) !== null || tabWindowOf(client, env) !== null
   const machineLimit = limitPortOf({ dir: machineDir(env), inSession, now: () => new Date(), record: limitEventOn(db) })
-  await runMain(createMain({ machineLimit }), { rawArgs: [...argv] })
+  await runMain(createMain(() => BOARD_BUS, { machineLimit }), { rawArgs: [...argv] })
 }
 
 async function runLimit(argv: readonly string[]): Promise<void> {

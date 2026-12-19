@@ -593,7 +593,7 @@ function boardPageOf(bus: BoardPageBus, db: DatabaseSync, busPath: string, now: 
 
 function ownerHoldsOf(bus: BoardPageBus, db: DatabaseSync): Map<number, string> {
   const slice = (type: EventType, fields: readonly string[]): BoardSlice[] => bus.slices(db, {}, type, fields, 'all')
-  return ownerHolds(slice(CARD_HELD, ['reason', 'takeover']), slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsReadBy(db, slice(CARD_STOPPED, ['code', 'paths'])))
+  return ownerHolds(slice(CARD_HELD, ['reason', 'takeover']), slice(CARD_RELEASED, ['takeover']), outsideTouchesStopsReadBy(bus.heldCardReads, db, slice(CARD_STOPPED, ['code', 'paths'])))
 }
 
 export function writeBoardPage(file: string, html: string, files: BoardFiles = DISK_FILES): void {
@@ -723,7 +723,7 @@ export function boardProjection(bus: BoardPageBus, db: DatabaseSync, busPath: st
   }
 }
 
-const BOARD_TIMER_ENTRY = builtEntry(new URL('./board-page/timer.ts', import.meta.url), import.meta.url).url
+const BOARD_TIMER_ENTRY = builtEntry(new URL('./board-root.ts', import.meta.url), import.meta.url).url
 
 export interface ReadOnlyBoard { projection: BoardProjection, close: () => void }
 export interface BoardBeatWriter { record: (ts: string) => boolean, staleTicks: number }

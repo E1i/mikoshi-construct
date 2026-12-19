@@ -45,6 +45,7 @@ const FACTORY_FILES = [
   'scripts/nodes/close/task-close.ts',
   'src/commands/board/bus.ts',
   'src/commands/board/index.ts',
+  'src/command-tree.ts',
   'src/program.ts',
 ]
 const OWNER_NAMES = [/E1i/, /projects\/mikoshi-construct/, /'projects', 'mikoshi-construct'/]

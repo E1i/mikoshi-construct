@@ -27,7 +27,7 @@ const RUNTIME_ROOTS = ['scripts', 'src']
 const TESTS_ROOT = 'scripts/tests'
 
 const INTAKE_SIDE = new Set([
-  'src/program.ts',
+  'src/command-tree.ts',
   'src/commands/intake/index.ts',
   'src/commands/intake/admit.ts',
   'src/commands/intake/move.ts',
