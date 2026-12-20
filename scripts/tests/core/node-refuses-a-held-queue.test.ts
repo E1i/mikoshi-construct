@@ -1,6 +1,7 @@
-import type { pullRequests, witnessChildIdentity } from '../../supervisor/composition.js'
-import type { Lease, QueuedTask } from '../bus/bus-fake.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { BusProcessIdentity } from '../../core/bus-contract.js'
+import type { all as pullRequests } from '../../core/pr-readings.js'
+import type { DetectionScope, Lease, NodeStep, QueuedTask } from '../bus/bus-fake.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -8,26 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_ALARM, GENERATION_ENDED, TASK_LEASED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
 import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { GENERATION_VARIABLE } from '../../ports/bus-process-flags.js'
-import { LAUNCH_BUS, nodeSupply, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { recordRestarted } from '../../supervisor/generation-handover.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, QUEUE_HELD } from '../bus/bus-fake.js'
+import { busOnFakeStore, FakeNodeRefused, FakeQueueHeld, NodeOnFakeStore, nodeSupplyOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 
-const { Node } = LAUNCH_BUS
 const { appendEvent, leaseNext, openBus, queueTask, slotsHeldInHandover } = busOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const REAL_NODE = readFileSync(path.resolve(import.meta.dirname, '../../core/node.ts'), 'utf8')
 
-type PullHead = ReturnType<typeof pullRequests>[number]
-type ProcessIdentity = NonNullable<ReturnType<ReturnType<typeof witnessChildIdentity>>>
-
-interface NodeStep {
-  kind: string
-  taskKey?: string
-}
-
-interface Scope {
-  pr?: number
-  cardId?: number
-}
+type PullHead = Pick<ReturnType<typeof pullRequests>[number], 'pr' | 'state' | 'head'>
 
 const HOLDER_STARTED = '2026-11-29T15:00:00.000Z'
 const NOW = Date.parse('2026-11-29T17:38:00.000Z')
@@ -65,13 +56,13 @@ function bus(): DatabaseSync {
 
 type Living = ReadonlySet<number>
 
-class MergeNode extends Node<NodeStep> {
+class MergeNode extends NodeOnFakeStore {
   constructor(db: DatabaseSync, session: string, pid: number, living: Living, generation: string, lstart = HOLDER_STARTED, pulls: readonly PullHead[] = []) {
-    const identityOf = (asked: number): ProcessIdentity | null => living.has(asked) ? { pid: asked, pgid: asked, lstart } : null
-    super('merge', { silentMs: SILENT_MS, db, clock: () => new Date(NOW), session, mode: 'live', env: { [GENERATION_VARIABLE]: generation }, self: { pid, started: new Date(NOW).toISOString() }, supply: { ...nodeSupply(), identityOf, pullRequests: () => pulls } })
+    const identityOf = (asked: number): BusProcessIdentity | null => living.has(asked) ? { pid: asked, pgid: asked, lstart } : null
+    super('merge', { rejection: Rejection, silentMs: SILENT_MS, db, clock: () => new Date(NOW), session, mode: 'live', env: { [GENERATION_VARIABLE]: generation }, self: { pid, started: new Date(NOW).toISOString() }, supply: { ...nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), () => pulls), identityOf } })
   }
 
-  protected candidates(_scope?: Scope): QueuedTask[] {
+  protected candidates(_scope?: DetectionScope): QueuedTask[] {
     return []
   }
 
@@ -101,24 +92,27 @@ function holderRetiring(db: DatabaseSync): void {
 }
 
 function leasedBy(db: DatabaseSync): string[] {
-  return WINDOW_SESSION_BUS.slicesOf(db).slice(TASK_LEASED, ['task_key']).map(each => String(each.actor))
+  return slicesOf(db).slice(TASK_LEASED, ['task_key']).map(each => String(each.actor))
 }
 
 function startedWorkers(db: DatabaseSync): string[] {
-  return WINDOW_SESSION_BUS.slicesOf(db).slice(WORKER_STARTED, ['worker']).map(each => String(each.fields.worker))
+  return slicesOf(db).slice(WORKER_STARTED, ['worker']).map(each => String(each.fields.worker))
 }
 
 describe('a node refuses to start while another live process holds its queue', () => {
   it('a second start of the merge node is refused, recorded as a board alarm, and takes nothing', async () => {
     const db = bus()
     holderRunning(db)
-    recordRestarted(WINDOW_SESSION_BUS, db, REUSED_START, NEW_GENERATION)
+    recordRestarted({ appendEvent }, db, REUSED_START, NEW_GENERATION)
     const starter = new MergeNode(db, 'second', STARTER_PID, new Set([HOLDER_PID]), NEW_GENERATION)
 
     const refused = await start(starter).catch((error: unknown) => error)
-    expect(classesOf(refused)).toEqual(['QueueHeld', 'NodeRefused', 'Error'])
+    expect(classesOf(refused)).toEqual([FakeQueueHeld.name, FakeNodeRefused.name, 'Error'])
+    expect(REAL_NODE).toContain('export class NodeRefused extends Error {}')
+    expect(REAL_NODE).toContain('export class QueueHeld extends NodeRefused {}')
+    expect(REAL_NODE).toContain('const held = refusedForAHeldQueue(this.db, this.ts(), this.kind, this.identity(), this.supply.identityOf)\n    if (held !== null)\n      throw new QueueHeld(held)')
     expect(startedWorkers(db)).toEqual([HOLDER])
-    expect(WINDOW_SESSION_BUS.slicesOf(db).slice(BOARD_ALARM, ['reason', 'worker', 'cause', 'ref']).map(each => each.fields)).toEqual([{ reason: QUEUE_HELD, worker: HOLDER, cause: NEW_GENERATION, ref: 'worker:merge:second' }])
+    expect(slicesOf(db).slice(BOARD_ALARM, ['reason', 'worker', 'cause', 'ref']).map(each => each.fields)).toEqual([{ reason: QUEUE_HELD, worker: HOLDER, cause: NEW_GENERATION, ref: 'worker:merge:second' }])
   })
 
   it('a second start of the same generation is refused as well', async () => {

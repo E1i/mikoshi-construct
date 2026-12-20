@@ -8,6 +8,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUS_SHARED, CHANGESET_READERS } from '../../../ci/layers.js'
+import { cardReadsOf } from '../../../core/card-reads.js'
 import { ASSEMBLED_LAYER_MAP, COMPOSITION_ROOTS_RECORD, FACTORY_PATHS, INTERNAL_MODULES_FILE, layerMapOf, MODULE_FILES, moduleFilesOf, readDeclarations, renderFactoryPaths, renderLayerMap, renderModuleFiles, trackedFrom, validateDeclarations } from '../../../core/declarations.js'
 import { OWNER_WAIT_OPENED, PR_ORDERED } from '../../../core/events.js'
 import { FACTORY_LISTS, FACTORY_NAMED, FACTORY_RUNTIME, FACTORY_WORKERS } from '../../../core/factory-paths.js'
@@ -16,14 +17,14 @@ import { overlapDeclarationsOf } from '../../../core/order/overlap.js'
 import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, readOrder } from '../../../core/order/turn.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { LAW_NODES } from '../../../nodes/laws.js'
-import { busContract, cardReadsOfTheBus, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
-import { SHARED_BUS_CODE } from '../../../supervisor/supervisor.js'
-import { busOnFakeStore } from '../bus-fake.js'
+import { SHARED_BUS_CODE } from '../../../supervisor/supervisor-process.js'
+import { busOnFakeStore, slicesOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
+import { contract, journalOf } from '../merge-detection.js'
 import { benchNetWatch } from '../net-watch-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const { slicesOf } = WINDOW_SESSION_BUS
+const slicesOf = slicesOnFakeStore(Rejection)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const DECLARATIONS = 'declarations'
@@ -115,7 +116,7 @@ function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDe
 
 function groupsOf(cards: readonly Card[]): { prs: number[], owners: number } {
   const { db, declarations } = observedBus(cards)
-  new PrOrderTick(busContract(), db, busEvents(db), () => '2026-11-15T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
+  new PrOrderTick(contract, db, busEvents(db), () => '2026-11-15T00:00:30Z', () => declarations, '', () => cardReadsOf(db, journalOf(db)).openOwnerWaits()).step()
   const groups = orderGroups(readOrder(busEvents(db), declarations), declarations)
   const owners = Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(OWNER_WAIT_OPENED) as { n: number }).n)
   db.close()

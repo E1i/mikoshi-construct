@@ -1,24 +1,134 @@
+import type { NodeCandidates } from '../../ci/card-automaton.js'
+import type { BusQueueSource } from '../../core/bus-contract.js'
 import type { GitHubPost } from '../../core/pr-status.js'
 import type { MergeTechnicalReason } from '../../nodes/merge/merge-executor.js'
 import type { AuthorityRule } from '../../policy/policy.js'
+import type { GitHub } from '../../ports/github.js'
+import type { Poll } from '../../ports/netwatch.js'
+import type { DeadEndEvents } from '../../supervisor/dead-ends.js'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { boardProjection } from '../../cli/board-root.js'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { selectingNodes } from '../../ci/card-automaton.js'
+import { boardProjection } from '../../cli/board-page.js'
 import { TICK_MS } from '../../core/cadence.js'
-import { COMMAND_EXECUTED, PR_STATUS_REFUSED, PR_STATUS_SET } from '../../core/events.js'
+import { backfillPendingSliceParents } from '../../core/card-bodies.js'
+import { reviewsTheCardDecisionReopens, withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
+import { CARD_DEFERRED, CARD_MOVED, COMMAND_EXECUTED, PR_STATUS_REFUSED, PR_STATUS_SET } from '../../core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../../core/handoff-dir.js'
+import { CARD_BLOCKS, OWNER, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import * as prs from '../../core/pr-readings.js'
 import { PREFIX, setStepStatuses, STATUS_BATCH, STATUS_CONTEXT, STATUS_OFF_FILE } from '../../core/pr-status.js'
 import { Rejection } from '../../core/stored-event.js'
-import { STATUS_BUS } from '../../supervisor/composition.js'
-import { composeBusTick } from '../../supervisor/run.js'
+import { answerSource } from '../../nodes/answer/answer-candidates.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
+import { launchSource } from '../../nodes/launch/launch-candidates.js'
+import { mergeCandidates, mergeSource } from '../../nodes/merge/merge-candidates.js'
+import { updateCandidates, updateSource } from '../../nodes/update/update-candidates.js'
+import { witnessSource } from '../../nodes/witness/witness-candidates.js'
+import { ownerChannelOfBus } from '../../owner/channel.js'
+import { decisionsInForceAt, withDecisionsHeldAt } from '../../policy/shards.js'
+import { NetWatch, pollLine } from '../../ports/netwatch.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { causeGoneSource, closeCandidates, derivedQueues, downgradeParkedSource, dueAgainSource, noCardTreeSource, restartSource, reviewCandidates, settleSource, stopNoLongerHoldsSource } from '../../supervisor/derive-queues.js'
+import { unendedStarts } from '../../supervisor/expected-time.js'
+import { composeBusTickOn } from '../../supervisor/run-process.js'
+import { realRequestTools } from '../../window/window-request-tools.js'
+import { WindowRequests } from '../../window/window-requests.js'
 import { projectedScript } from '../cli/projected-board.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { claudeClient } from '../client/claude-client.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAKE_LATER_SHARDS, FAKE_OWNER_QUESTION_ANSWERED, leaseHolderReadsOnFakeStore, netWatchBusOnFakeStore, openOwnerWaitOnFakeStore, prHistoryOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, runBusOnFakeStore, sliceParentsOnceOnFakeStore, slicesOnFakeStore, statusBusOnFakeStore, windowRequestBusOnFakeStore, witnessBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub } from './github-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS } from './merge-bench.js'
+import { contract, decisionReadsOnTheCard, decisionsAt, QUEUES, RULES } from './merge-detection.js'
+import { UPDATE } from './update-detection.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const STATUS_BUS = statusBusOnFakeStore(Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...WINDOW_REQUEST_BUS }
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const PR_HISTORY = prHistoryOnFakeStore(Rejection, prs.all)
+const LEASE_HOLDER_READS = leaseHolderReadsOnFakeStore(Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfillPendingSliceParents)
+const questionAnswered = (stop: string): string => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`
+const compose = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS)
+    registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => prs.ofCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const NAMED_QUEUE_SOURCES: readonly { node: string, source: BusQueueSource }[] = [
+  { node: 'answer', source: noCardTreeSource(QUEUES, prs) },
+  { node: 'witness', source: witnessSource({ bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: row => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }) },
+  { node: 'merge', source: mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS }) },
+  { node: 'answer', source: downgradeParkedSource(QUEUES, prs) },
+  { node: 'merge', source: dueAgainSource(QUEUES, prs, (db, ts) => [...mergeCandidates(db, ts, RULES), ...updateCandidates(db, ts, UPDATE)]) },
+  { node: 'update', source: updateSource(UPDATE) },
+  { node: 'review', source: causeGoneSource(QUEUES, prs, (db, ts) => reviewsTheCardDecisionReopens(decisionReadsOnTheCard(db, ts), reviewCandidates(db, ts, RULES), QUEUES.keyOf, key => UPDATE.bus.taskRow(db, key))) },
+  { node: 'answer', source: stopNoLongerHoldsSource(QUEUES, prs, questionAnswered, cardBusOnTheFake) },
+  { node: 'window', source: settleSource(QUEUES, prs, cardBusOnTheFake) },
+  { node: 'restart', source: restartSource(prs, RULES) },
+  { node: 'answer', source: answerSource(answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard: prs.ofCard, windowWho: WINDOW_WHO })) },
+  { node: 'launch', source: launchSource(LAUNCH_BUS) },
+]
+
+function deadEndEvents(db: DatabaseSync): DeadEndEvents {
+  return deadEndEventsOnFakeStore(Rejection, db, {
+    cardsOf: cardBusOnTheFake,
+    holdsOf: cardBusOnTheFake,
+    mergedCards: prs.mergedCards,
+    decisionsAt: decisionsInForceAt,
+    openOwnerWait: openOwnerWaitOnFakeStore(Rejection),
+    nobodyHolds: (at, heldElsewhere, ignoredActor) => cardsNobodyHoldsOn(cardBusOnTheFake(at), heldElsewhere, ignoredActor),
+  })
+}
+
+function cardsDeferredByTheOwner(db: DatabaseSync): number[] {
+  const lastPerCard = (type: typeof CARD_DEFERRED | typeof CARD_MOVED): Map<number, number> => new Map(slicesOf(db).slice(type, []).filter(event => event.card !== null).map(event => [event.card!, event.id]))
+  const moved = lastPerCard(CARD_MOVED)
+  return [...lastPerCard(CARD_DEFERRED)].filter(([card, id]) => (moved.get(card) ?? 0) < id).map(([card]) => card)
+}
+
+const CANDIDATES: readonly NodeCandidates[] = [
+  ...NAMED_QUEUE_SOURCES.map(({ node, source }): NodeCandidates => ({ node, selects: (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)] })),
+  { node: 'review', selects: (db, ts) => reviewCandidates(db, ts, RULES).map(task => task.cardId) },
+  { node: 'merge', selects: (db, ts) => mergeCandidates(db, ts, RULES).map(task => task.cardId) },
+  { node: 'close', selects: (db, ts) => closeCandidates(db, ts, RULES).map(task => task.cardId) },
+  { node: 'supervisor', selects: db => unendedStarts(LEASE_HOLDER_READS, db).map(start => start.card_id) },
+  { node: OWNER, selects: db => [...deadEndEvents(db).cardsOfUnclosedOwnerWaits(), ...cardsDeferredByTheOwner(db)] },
+]
+
+const RUN_BUS = runBusOnFakeStore(DatabaseSync, Rejection, STAMP, {
+  compose,
+  projections: busProjections,
+  cards: cardTransitionsOnTheFake,
+  client: () => claudeClient,
+  deriveQueues: (db, ts) => {
+    sliceParentsOnce(db, ts)
+    return derivedQueues(db, ts, { queues: QUEUES, prs, sources: NAMED_QUEUE_SOURCES.map(named => named.source), mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
+  },
+  deadEndParts: db => ({ selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card), events: deadEndEvents(db), relaunchesOnItsAnswer }),
+  netWatchOf: (db, gitHub, clock, name) => new NetWatch(NETWATCH_BUS, db, gitHub, clock, name, () => requiredCheckOf(readAttachRecord), PR_HISTORY),
+  pollLine: poll => pollLine(poll as Poll),
+  windowRequests: (db, busPath, clock, home, repo, env, projections) => new WindowRequests(db, clock, realRequestTools(REQUEST_TOOLS_BUS, db, busPath, repo, env, projections, DECISION_READS), WINDOW_REQUEST_BUS, ownerChannelOfBus(home, busPath)),
+})
+
+function composeBusTick(db: DatabaseSync, busPath: string, gitHub: GitHub, post: GitHubPost, clock: () => Date, home: string): ReturnType<typeof composeBusTickOn<ReturnType<typeof busProjections>>> {
+  return composeBusTickOn(RUN_BUS, db, busPath, gitHub, post, clock, home)
+}
 
 const HEAD = 'b'.repeat(40)
 const NEXT = 'c'.repeat(40)
@@ -269,7 +379,7 @@ describe('the PR status check the bus sets', () => {
     step(db, 'task.leased', HEAD, { task_key: 'review:1091:950', queue: 'review', lease_gen: 1 })
     clock.advance(TICK_MS)
     expect(busTick.run()?.poll.kind).toBe('ticked')
-    const board = boardProjection(db, busPath, TICK_MS)
+    const board = boardProjection(BOARD_PAGE_BUS, db, busPath, TICK_MS)
     board.project(clock.now())
     expect(projectedScript(board.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)).toContain('card #1091 fell')
     db.close()

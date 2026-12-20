@@ -5,19 +5,26 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PR_OBSERVED, SIGNAL_SENT, TASK_EXPIRED, TASK_LEASED, WORKER_RETIRING } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { busProjections, cardTransitions, LEASE_HOLDER_BUS, reviewLaunch, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { freeLeasesOf } from '../../supervisor/executor-lease.js'
 import { DRAIN_LIMIT_MS, DRAIN_WHY, GenerationHandover, INLINE_WORKERS, overdueInlineWorkers } from '../../supervisor/generation-handover.js'
+import { livesIn } from '../../supervisor/process-groups.js'
 import { signalLog } from '../../supervisor/signal-sent.js'
-import { busDrain, BusSupervisor, freeLeasesOf, livesIn, withoutRetiring } from '../../supervisor/supervisor.js'
+import { busDrainOn, BusSupervisor, withoutRetiringOn } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore, taskKey } from '../bus/bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, slicesOnFakeStore, supervisorProcessBusOnFakeStore, taskKey } from '../bus/bus-fake.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
 
 const { appendEvent, leaseNext, openBus, queueTask, recordChildStarted, recordWorkerIdentity, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const { slicesOf } = WINDOW_SESSION_BUS
+const slicesOf = slicesOnFakeStore(Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
 
 const OLD_GENERATION = 'a'.repeat(40)
 const NEW_GENERATION = 'b'.repeat(40)
@@ -148,11 +155,11 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
     expect(leaseNext(db, pullRequests(db), ts(), 'update', actorOf('update'))?.taskKey).toBe(key)
     inlineChild(db, 'update', OLD_PID, key)
 
-    const { update } = workerLaunches(reviewLaunch(() => []))
+    const { update } = workerLaunches(REVIEW_LAUNCH)
     let alive: RunningProcess[] = [{ pid: OLD_PID, args: `node pnpm.cjs --silent ${launchName(update)}` }]
     const stopped: number[] = []
     let codeHead = OLD_GENERATION
-    const processes = withoutRetiring(() => alive, db)
+    const processes = withoutRetiringOn(SUPERVISOR_PROCESS_BUS.supervisor, () => alive, db)
     const supervisor = new BusSupervisor({
       known: [update],
       wanted: () => [update],
@@ -165,7 +172,7 @@ describe('generation handover: the drain-limit stop of an inline worker', () => 
         alive = alive.filter(each => each.pid !== instance.pid)
       },
       freeLeases: list => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), list),
-      drain: busDrain(db, ts),
+      drain: busDrainOn(SUPERVISOR_PROCESS_BUS, db, ts),
       processes,
       mainSince: () => [{ id: 1, sha: NEW_GENERATION }],
       code: {

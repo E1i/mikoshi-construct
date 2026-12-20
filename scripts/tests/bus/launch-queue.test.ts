@@ -16,40 +16,55 @@ import { SANDBOX_EXCLUDED_COMMANDS } from '../../../src/client-record.js'
 import { PROCESS_TABLE_COMMAND } from '../../../src/commands/attach/settings.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runIntake } from '../../../src/commands/intake/index.js'
-import { importJournal } from '../../cli/import-root.js'
-import { busCardAdmissions, busCardEvents } from '../../cli/intake-root.js'
 import { cardBodyText } from '../../core/card-bodies.js'
-import { CARD_DECISIONS_HEADING } from '../../core/card-decisions.js'
+import { busCardDecisions, CARD_DECISIONS_HEADING, withCardDecisions } from '../../core/card-decisions.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_MOVED, CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, GHOST_ROW } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
+import { importJournal as importJournalOn } from '../../intake/import.js'
 import { cardBodyReaderOf } from '../../intake/parking-reads.js'
 import { FENCED_SESSION } from '../../nodes/launch/fenced-session.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor } from '../../nodes/launch/launch-executor.js'
-import { busStarterPorts, LaunchNode } from '../../nodes/launch/launch-root.js'
 import { cardCommand, killQuietly, pathTokens, psPgid, ShiftCardStarter, spawnDetached } from '../../nodes/launch/launch-starter.js'
-import { LAUNCH_LIMIT_MINUTES } from '../../nodes/launch/launch-worker.js'
+import { LAUNCH_LIMIT_MINUTES, LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { taskConflicts } from '../../nodes/launch/overlap.js'
 import { renderPrompt } from '../../nodes/launch/prompt.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
+import { recordDecision } from '../../policy/decisions/index.js'
+import { cardDecisionLines } from '../../policy/shards.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { sessionEnv } from '../../ports/session.js'
 import { SESSION_BASH_CAP, TSX_PIPE_DIRECTORY } from '../../ports/shift-settings.js'
 import { WIDE_VITEST_HOOKS } from '../../ports/wide-vitest-guard.js'
-import { busPortAt, busProjections, cardStatesOfTheBus, cardTransitions, LAUNCH_BUS, nodeSupply, recordDecision, reviewLaunch, windowRequestBus } from '../../supervisor/composition.js'
-import { measureCardSession, recordHeartbeat } from '../../supervisor/heartbeat-process.js'
+import { measureCardSession, recordHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busLaunches } from '../../supervisor/workers.js'
 import { requestFromWindow, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
-import { busOnFakeStore, FAILURES_TO_STOP, taskKey } from './bus-fake.js'
-import { eventCount, eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { answererBusOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, FAILURES_TO_STOP, fakeReviewLaunch, intakeOnFakeStore, LaunchNodeOnFakeStore, netWatchBusOnFakeStore, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, starterPortsOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
 
 const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { heartbeats } = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitions().bus)
+const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const IMPORT_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitions())
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+
+function busStarterPorts(busPath: string): StarterPorts {
+  const decisionsOf = busCardDecisions(BUS_CONTRACT.openReadOnly, busPath, cardDecisionLines)
+  return starterPortsOnFakeStore({ client: claudeClient, bodyOf: cardBodyReaderOf(busPortAt(busPath)), header: { text: '', render: renderPrompt, decided: task => withCardDecisions(task, decisionsOf(task.card.id)) } })
+}
 
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 const roomy: DiskReader = () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES })
@@ -428,8 +443,8 @@ describe('the launch queue', () => {
     const refuse = (): never => {
       throw new Error('a mode request uses no tool')
     }
-    requestFromWindow(windowRequestBus(), bench.db, new Date().toISOString(), 'test', { kind: 'mode', mode: 'parallel' })
-    new WindowRequests(bench.db, () => new Date(), { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()
+    requestFromWindow(WINDOW_REQUEST_BUS, bench.db, new Date().toISOString(), 'test', { kind: 'mode', mode: 'parallel' })
+    new WindowRequests(bench.db, () => new Date(), { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: refuse, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS).run()
     const result = runIntake({ draft, taken: '-', readStdin: () => '1075', parking, parkingRoot: parking, dir: process.cwd(), dryRun: false, autoConfirm: true, events: busCardEvents(bench.db) })
     expect(result.status).toBe('written')
     const cards = result.status === 'written' ? result.cards : []
@@ -468,7 +483,7 @@ describe('the launch queue', () => {
     bench.admit(916, 'lane-b')
     bench.admit(917, 'lane-c')
     bench.admit(918, 'lane-d')
-    importJournal(bench.db, [
+    importJournalOn(IMPORT_BUS, bench.db, [
       JSON.stringify({ event: 'path', task: '916', path: 'cheap', started: '2026-10-01T05:00:00Z', branch: 'feat/card-916', ts: '2026-10-01T05:00:00Z' }),
       JSON.stringify({ event: 'merge', task: '917', pr: 817, by: 'eli', commit: 'abc', ts: '2026-10-01T06:00:00Z' }),
     ].join('\n'))
@@ -612,7 +627,7 @@ describe('the launch queue', () => {
     const tree = path.join(tempRoot(), 'mc-1096')
     mkdirSync(tree)
     stoppedInTree(bench, 1096, tree)
-    recordHeartbeat(bench.db, new Date().toISOString(), { card: 1096, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeatOn(heartbeats, bench.db, new Date().toISOString(), { card: 1096, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient))
     bench.tick()
 
     expect(taskState(bench.db, launch(1096, 'again-1096'))).toBeUndefined()
@@ -629,7 +644,7 @@ describe('the launch queue', () => {
     mkdirSync(tree)
     stoppedInTree(bench, 1160, tree)
     const beatAt = Date.parse('2026-10-01T00:00:00.000Z')
-    recordHeartbeat(bench.db, new Date(beatAt).toISOString(), { card: 1160, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient))
+    recordHeartbeatOn(heartbeats, bench.db, new Date(beatAt).toISOString(), { card: 1160, pr: null, head: null, step: 'launch', session: 'earlier', lease: null }, measureCardSession(claudeClient))
 
     expect(launchCandidates(LAUNCH_BUS, bench.db, existsSync, () => beatAt + SILENT_MS)).toEqual([])
     expect(launchCandidates(LAUNCH_BUS, bench.db, existsSync, () => beatAt + SILENT_MS + 1)).toEqual([{ cardId: 1160, generation: 'again-1160', continueIn: tree }])
@@ -795,7 +810,7 @@ describe('the launch queue', () => {
       const db = openBus(busPath)
       try {
         appendEvent(db, { ts: '2026-10-20T00:00:00.000Z', type: CARD_ADMITTED, actor: 'policy', cardId: 931, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:931`, payload: { lane: 'lane-x', decision: 'auto', contour: 'cheap', depends: [], admission: admission(931), text: BUS_TEXT, textSha: textSha(BUS_TEXT) }, legacy: false })
-        reduce(db, 'pending', busProjections())
+        reduce(db, 'pending', projectionsOnTheFake())
       }
       finally {
         db.close()
@@ -823,7 +838,14 @@ describe('the launch queue', () => {
       const root = tempRoot()
       const busPath = busWithBody(root)
       parked(root, '931.md')
-      expect(busStarterPorts(claudeClient, busPath, root, {}, '', () => 'u').read(931)).toBe(BUS_TEXT)
+      expect(busStarterPorts(busPath).read(931)).toBe(BUS_TEXT)
+    })
+
+    it('the launch root hands its ports the bodies, the sessions and the decisions of the bus path it is given', () => {
+      const root = readFileSync(path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts'), 'utf8')
+      expect(root).toContain('...realStarterPorts(client, repo, env, header, uuid, cardBodiesAt(busPath), busCardSessions(busPath), installedPackage(), busPath, prepareTree, origins, busCardDecisions(LAUNCH_BUS.openReadOnly, busPath, cardDecisionLines)), admissionOf: busAdmission(busPath)')
+      expect(root).toContain('read: bodyOf,')
+      expect(root).toContain('prompt: (task, places) => renderPrompt(header, withCardDecisions(continuedOnCardText(task, bodyOf), decisionsOf(task.card.id)), places)')
     })
 
     it('the launch prompt the ports build from the bus path carries the decisions of the card', () => {
@@ -831,9 +853,9 @@ describe('the launch queue', () => {
       const busPath = busWithBody(root)
       const db = openBus(busPath)
       try {
-        recordDecision(db, { ts: '2026-10-20T00:00:00.000Z', decisionId: 4931, text: 'launch reads this decision.', cards: [931] })
-        recordDecision(db, { ts: '2026-10-20T00:00:00.000Z', decisionId: 4932, text: 'another card decision.', cards: [932] })
-        reduce(db, 'pending', busProjections())
+        recordDecision(db, { ts: '2026-10-20T00:00:00.000Z', decisionId: 4931, text: 'launch reads this decision.', cards: [931] }, DECISION_READS)
+        recordDecision(db, { ts: '2026-10-20T00:00:00.000Z', decisionId: 4932, text: 'another card decision.', cards: [932] }, DECISION_READS)
+        reduce(db, 'pending', projectionsOnTheFake())
       }
       finally {
         db.close()
@@ -841,7 +863,7 @@ describe('the launch queue', () => {
       const parsed = parseParkingFile('931.md', BUS_TEXT)
       if (parsed.kind !== 'parked')
         throw new Error('the bus text does not parse')
-      const prompt = busStarterPorts(claudeClient, busPath, root, {}, '', () => 'u').prompt(parsed.parked.task, { worktree: '/t', report: '/t/report.md', gate: { prepush: [], handoffWrite: null, codeMatrix: null } })
+      const prompt = busStarterPorts(busPath).prompt(parsed.parked.task, { worktree: '/t', report: '/t/report.md', gate: { prepush: [], handoffWrite: null, codeMatrix: null } })
       expect(prompt).toContain(`${CARD_DECISIONS_HEADING}\nD-4931: launch reads this decision.`)
       expect(prompt).not.toContain('D-4932')
     })
@@ -850,7 +872,7 @@ describe('the launch queue', () => {
       const root = tempRoot()
       const busPath = busWithBody(root)
       parked(root, '933.md')
-      expect(busStarterPorts(claudeClient, busPath, root, {}, '', () => 'u').read(933)).toBeNull()
+      expect(busStarterPorts(busPath).read(933)).toBeNull()
     })
   })
 
@@ -1043,8 +1065,8 @@ describe('the launch queue', () => {
     const refuse = (): never => {
       throw new Error('a requeue of a launch uses no tree tool')
     }
-    requestFromWindow(windowRequestBus(), bench.db, ts(), 'test', { kind: 'requeue', task_key: launch(cardId) })
-    expect(new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, windowRequestBus()).run()).toMatchObject([{ kind: 'done' }])
+    requestFromWindow(WINDOW_REQUEST_BUS, bench.db, ts(), 'test', { kind: 'requeue', task_key: launch(cardId) })
+    expect(new WindowRequests(bench.db, bench.clock.now, { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, WINDOW_REQUEST_BUS).run()).toMatchObject([{ kind: 'done' }])
     bench.tick()
   }
 
@@ -1079,10 +1101,10 @@ describe('the launch queue', () => {
       expect(bench.launch(bench.leaseLaunch()!).kind).toBe('started')
       bench.tick()
       const processes: ProcessTable = { commandLine: () => typeof commandLine === 'function' ? commandLine(starter) : commandLine, signalGroup: () => {} }
-      const node = new LaunchNode({ silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, session: 'w1', mode, env: {}, processes, disk: roomy, isolation: sandboxed })
+      const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, session: 'w1', mode, env: {}, processes, disk: roomy, isolation: sandboxed })
       const advanceToLimitPlus = (offsetMs: number): void => {
         bench.clock.advance(startedAt + LIMIT_MS + offsetMs - bench.clock.now().getTime())
-        recordHeartbeat(bench.db, bench.clock.now().toISOString(), { card: 947, pr: null, head: null, step: 'PostToolUse', session: 's-947', lease: null }, measureCardSession(claudeClient))
+        recordHeartbeatOn(heartbeats, bench.db, bench.clock.now().toISOString(), { card: 947, pr: null, head: null, step: 'PostToolUse', session: 's-947', lease: null }, measureCardSession(claudeClient))
       }
       return { bench, starter, node, advanceToLimitPlus }
     }
@@ -1156,15 +1178,15 @@ describe('the launch queue', () => {
     const bench = launchBench(starter)
     bench.admit(960, 'lane-a')
     bench.tick()
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, session: 'w1', mode: 'live', env: {}, disk: roomy, isolation: sandboxed })
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: bench.db, starter, clock: bench.clock.now, session: 'w1', mode: 'live', env: {}, disk: roomy, isolation: sandboxed })
     const controller = new AbortController()
-    const once = async (): Promise<void> => node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    const once = async (): Promise<void> => node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
     vi.spyOn(console, 'log').mockImplementation(() => {})
 
     await once()
     expect(starter.starts.map(card => card.cardId)).toEqual([960])
     expect(taskState(bench.db, launch(960))).toMatchObject({ state: 'completed' })
-    expect(busLaunches(reviewLaunch(() => [])).map(each => [each.script, ...each.args].join(' '))).toContain('bus:launch --on')
+    expect(busLaunches(fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)).map(each => [each.script, ...each.args].join(' '))).toContain('bus:launch --on')
     bench.close()
   })
 })
@@ -1220,7 +1242,7 @@ describe('the intake journal admits no card', () => {
   it('an intake admit line in the journal imports as a legacy line and queues no launch', () => {
     const bench = launchBench()
     const line = JSON.stringify({ event: 'intake', task: '970', card: '#970 card-970 [implement/netwatch/S/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: 'body1', source: 'admit', ts: '2026-10-10T13:01:00.000Z' })
-    expect(importJournal(bench.db, line)).toEqual({ imported: 1, present: 0, unreadable: [] })
+    expect(importJournalOn(IMPORT_BUS, bench.db, line)).toEqual({ imported: 1, present: 0, unreadable: [] })
     bench.tick()
 
     expect(eventsOf(bench.db, CARD_ADMITTED)).toEqual([])

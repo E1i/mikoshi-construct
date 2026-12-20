@@ -19,17 +19,21 @@ import { Rejection } from '../../core/stored-event.js'
 import { busClosedWaitTexts } from '../../nodes/launch/tree-pr-process.js'
 import { answerFollowed, derivedSplit, ownerHeardOn, treePr } from '../../nodes/launch/tree-pr.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
+import { BusDecisions, recordDecision } from '../../policy/decisions/index.js'
 import { derivedGrowthLine, growthAskedBefore, growthToAsk } from '../../policy/derived-files.js'
-import { cardAllowances, cardReadsOfTheBus, cardTransitions, derivedHolds, LAUNCH_BUS, recordDecision, updateParts, windowRequestBus } from '../../supervisor/composition.js'
+import { cardAllowancesIn, derivedHoldOf } from '../../policy/touch-scope.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, treePrBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench } from './merge-bench.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
 
-const { closeOwnerWait } = windowRequestBus().ownerWaits
-const openOwnerWait = LAUNCH_BUS.ownerWait
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const cardAllowances = (db: DatabaseSync) => (cardId: number): string[] => cardAllowancesIn(new BusDecisions(db), cardId)
 
 const RATCHET = RATCHET_FILE.path
 const ROW = 'boundary:core->ports'
@@ -109,7 +113,7 @@ function cardText(cardId: number): string {
 }
 
 function allows(text: string): (made: MergeBench) => void {
-  return made => recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 2145, text, cards: [CARD] })
+  return made => recordDecision(made.db, { ts: made.clock.now().toISOString(), decisionId: 2145, text, cards: [CARD] }, DECISION_READS)
 }
 
 function askedAndClosed(text: string, card = CARD): (made: MergeBench) => void {
@@ -131,7 +135,7 @@ function update(from: number, to: number, decide: (made: MergeBench) => void = (
   detectUpdate(made)
   queueTask(made.db, made.clock.now().toISOString(), { queue: 'update', cardId: CARD, pr: PR, head: sha('c') })
   const lease = leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'update', 'worker:update:worker-1') as Lease
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: derivedHolds(made.db, () => readingOf(from, to)) })
+  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, put: made.gitHub.put, publish: made.gitHub.publish, clock: made.clock.now, settle: () => {}, mergeMain: () => ({ kind: 'merged', to: sha('m'), tookMain: [], rebuilt: [] }), derived: (cardId, scope, files) => derivedHoldOf(scope, files, () => readingOf(from, to), () => cardAllowances(made.db)(cardId)) })
   return { made, outcome: executor.update(lease) }
 }
 
@@ -218,12 +222,12 @@ describe('the owner is asked about a derived growth once per card, row and value
     expect(launchedWaits(1, 3, askedAndClosed(asked, CARD + 1))).toEqual([expect.stringContaining(`${ROW} (1 → 3)`)])
 
     const updated = update(1, 3, askedAndClosed(asked))
-    expect(cardReadsOfTheBus(updated.made.db).closedWaitTextsOf(CARD)).toEqual([asked])
+    expect(cardBusOnTheFake(updated.made.db).closedWaitTextsOf(CARD)).toEqual([asked])
     expect(updated.outcome).toMatchObject({ kind: 'updated', to: sha('m') })
     expect(waitTexts(updated.made)).toEqual([asked])
 
     const stillOpen = update(1, 3, made => openOwnerWait(made.db, made.clock.now().toISOString(), 'worker:shift:test', { need: 'decision', text: asked, card: CARD, pr: PR }))
-    expect(cardReadsOfTheBus(stillOpen.made.db).closedWaitTextsOf(CARD)).toEqual([])
+    expect(cardBusOnTheFake(stillOpen.made.db).closedWaitTextsOf(CARD)).toEqual([])
     expect(stillOpen.outcome).toMatchObject({ kind: 'denied', denial: { reason: 'not_behind' } })
     expect(waitTexts(stillOpen.made)).toEqual([asked])
   })
@@ -245,8 +249,8 @@ describe('the owner is asked about a derived growth once per card, row and value
 
     const anotherCard = `card #${CARD + 1}: ${derivedGrowthLine(growth(2, 3))}`
     const otherCardAsked = update(2, 3, askedAndClosed(anotherCard, CARD + 1))
-    expect(cardReadsOfTheBus(otherCardAsked.made.db).closedWaitTextsOf(CARD + 1)).toEqual([anotherCard])
-    expect(cardReadsOfTheBus(otherCardAsked.made.db).closedWaitTextsOf(CARD)).toEqual([])
+    expect(cardBusOnTheFake(otherCardAsked.made.db).closedWaitTextsOf(CARD + 1)).toEqual([anotherCard])
+    expect(cardBusOnTheFake(otherCardAsked.made.db).closedWaitTextsOf(CARD)).toEqual([])
     expect(otherCardAsked.outcome).toMatchObject({ kind: 'stopped', reason: 'question.owner' })
   })
 })

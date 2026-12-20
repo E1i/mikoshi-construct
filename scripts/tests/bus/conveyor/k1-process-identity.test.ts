@@ -15,18 +15,21 @@ import { CHILD_STARTED, MAIN_ADVANCED, WORKER_STARTED } from '../../../core/even
 import { FACTORY_RUNTIME, FACTORY_WORKERS } from '../../../core/factory-paths.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { realTimedShell } from '../../../nodes/witness/witness-executor.js'
-import { GENERATION_VARIABLE, INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
+import { GENERATION_VARIABLE, INSTANCE_VARIABLE, SWITCH_FLAG } from '../../../ports/bus-process-flags.js'
 import { identityOf } from '../../../ports/process-table.js'
 import { BUS_RUN_LAUNCH, handedIdentity, PREFIX, startDetached } from '../../../supervisor/bg.js'
-import { LEASE_HOLDER_BUS, reviewLaunch, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { childrenNotEnded, identifiedOnBus, identifiedProcesses, readableRows, recordedWorkers, runningAs, SAME_START_MS, sameStart } from '../../../supervisor/recorded-worker.js'
-import { BusSupervisor, mainAdvancedSince, stopInstance, SUPERVISOR_LAUNCH, withoutRetiring } from '../../../supervisor/supervisor.js'
+import { BusSupervisor, mainAdvancedSinceOn, withoutRetiringOn } from '../../../supervisor/supervisor-process.js'
+import { stopInstance, SUPERVISOR_LAUNCH } from '../../../supervisor/worker-keeper.js'
 import { workerLaunches } from '../../../supervisor/workers.js'
 import { waitFor } from '../../wait-for.js'
-import { busOnFakeStore } from '../bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, slicesOnFakeStore, supervisorProcessBusOnFakeStore } from '../bus-fake.js'
 
 const { appendEvent, openBus, recordChildEnded, recordChildStarted, recordWorkerIdentity, recordWorkerStarted } = busOnFakeStore(DatabaseSync, Rejection)
-const { slicesOf } = WINDOW_SESSION_BUS
+const slicesOf = slicesOnFakeStore(Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const { supervisor: SUPERVISOR_BUS } = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '')
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -141,8 +144,8 @@ describe('scenario 03 (K1): a restart stops workers by recorded identity only', 
     }
     appendEvent(db, { ts: ts(), type: MAIN_ADVANCED, actor: 'netwatch', cardId: null, pr: null, head: null, dedupeKey: `${MAIN_ADVANCED}:${NEW_MAIN}`, payload: { sha: NEW_MAIN }, legacy: false })
 
-    const { launch } = workerLaunches(reviewLaunch(() => []))
-    const processes = withoutRetiring(identifiedProcesses(LEASE_HOLDER_BUS, table, db), db)
+    const { launch } = workerLaunches(REVIEW_LAUNCH)
+    const processes = withoutRetiringOn(SUPERVISOR_BUS, identifiedProcesses(LEASE_HOLDER_BUS, table, db), db)
     let head = OLD_MAIN
     const started: string[] = []
     const supervisor = new BusSupervisor({
@@ -154,7 +157,7 @@ describe('scenario 03 (K1): a restart stops workers by recorded identity only', 
       },
       stop: running => stopInstance(running, processes),
       processes,
-      mainSince: afterId => mainAdvancedSince(db, afterId),
+      mainSince: afterId => mainAdvancedSinceOn(SUPERVISOR_BUS, db, afterId),
       code: {
         head: () => head,
         holds: sha => sha === head,

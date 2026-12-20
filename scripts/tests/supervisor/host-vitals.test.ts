@@ -1,27 +1,31 @@
-import type { DatabaseSync } from 'node:sqlite'
 import type { ThermalLevel } from '../../ports/host-thermal.js'
 import type { VitalsProbe } from '../../supervisor/host-vitals.js'
 import type { MergeBench } from '../bus/merge-bench.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { BOARD_ALARM, PROCESS_HEARTBEAT } from '../../core/events.js'
 import { idleLoad, MachineSessions } from '../../core/machine-sessions.js'
+import { Rejection } from '../../core/stored-event.js'
 import { HostGate } from '../../nodes/launch/host-gate.js'
 import { ghPort } from '../../ports/gh.js'
 import { syncThroughPort } from '../../ports/git.js'
 import { ghApi } from '../../ports/github.js'
 import { HOST_DEGRADED, HOST_FAILURES } from '../../ports/host-fault.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
-import { LAUNCH_BUS, LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat, SUPERVISOR_BEAT } from '../../supervisor/heartbeat-process.js'
+import { recordProcessHeartbeatOn, SUPERVISOR_BEAT } from '../../supervisor/heartbeat.js'
 import { sampleVitals } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_PROCESS } from '../../supervisor/liveness-judge.js'
-import { HEARTBEATS } from '../bus/bus-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { HEARTBEATS, leaseHoldersOnFakeStore } from '../bus/bus-fake.js'
+import { eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
+type HeartbeatArgs = Parameters<typeof recordProcessHeartbeatOn> extends [unknown, ...infer Rest] ? Rest : never
+
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const recordProcessHeartbeat = (...beat: HeartbeatArgs): boolean => recordProcessHeartbeatOn(LEASE_HOLDER_BUS.heartbeats, ...beat)
 const benches: MergeBench[] = []
 const roots: string[] = []
 

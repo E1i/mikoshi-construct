@@ -1,18 +1,41 @@
 import type { StoredEvent } from '../../core/stored-event.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { appendCardEvent, backfillSliceParents, foldCardBody, SLICE_PARENTS_BUS_ACTOR } from '../../core/card-bodies.js'
+import { appendCardEvent, backfillPendingSliceParents, backfillSliceParents, foldCardBody, SLICE_PARENTS_BUS_ACTOR } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, SLICE_PARENTS_BACKFILLED } from '../../core/events.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { mainsSinceLastMechanics, mergedCards, ofPr as pullOf, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract, composeBus, deriveQueuesOfTheBus, sliceParentsOnce } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { launchSource } from '../../nodes/launch/launch-candidates.js'
+import { mergeSource } from '../../nodes/merge/merge-candidates.js'
+import { withDecisionsHeldAt } from '../../policy/shards.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
+import { busOnFakeStore, composeBusOnFakeStore, FAKE_LATER_SHARDS, registerFakeQueueFunctions, sliceParentsOnceOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
+import { contract, decisionsAt, QUEUES, RULES } from '../bus/merge-detection.js'
 
-const BUS_CONTRACT = busContract()
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const sliceParentsOnce = sliceParentsOnceOnFakeStore(Rejection, contract, backfillPendingSliceParents)
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS)
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const PRS = { all: pullRequests, ofPr: pullOf, mainsSinceLastMechanics }
+const COMPOSITION = readFileSync(path.resolve(import.meta.dirname, '../../supervisor/composition.ts'), 'utf8')
+const ROOT_BACKFILLS_BEFORE_IT_DERIVES = 'export function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): Derived {\n  sliceParentsOnce(db, ts)\n  return derivedQueues(db, ts, queuePass())\n}'
+
+function deriveQueuesOfTheBus(db: DatabaseSync, ts: string): void {
+  sliceParentsOnce(db, ts)
+  derivedQueues(db, ts, { queues: QUEUES, prs: PRS, sources: [mergeSource({ rules: RULES, laterShards: FAKE_LATER_SHARDS }), launchSource(LAUNCH_BUS)], mayRequeue: RULES.mayRequeue, decisionsAt, held: (bus, at, work) => withDecisionsHeldAt(bus, new Date(at), work), cardBus: cardBusOnTheFake })
+}
 
 const TS = '2026-11-17T09:00:00.000Z'
 const LATER = '2026-11-17T10:00:00.000Z'
@@ -41,6 +64,7 @@ function backfills(db: DatabaseSync): { actor: string, payload: string }[] {
 
 describe('the bus runs the slice-parent backfill once', () => {
   it('a bus with slice cards and no slice.parents.backfilled event gets exactly one on the first run, and a second run writes nothing', () => {
+    expect(COMPOSITION).toContain(ROOT_BACKFILLS_BEFORE_IT_DERIVES)
     const db = bus()
     try {
       admitBeforeTheField(db, 60, 'shredded-slice-1')
