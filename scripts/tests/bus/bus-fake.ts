@@ -460,6 +460,19 @@ function storedOf(row: EventRow): StoredEvent {
   return { id: row.id, ts: row.ts, type: row.type, card_id: row.card_id, pr: row.pr, head: row.head, dedupe_key: row.dedupe_key, payload: row.payload }
 }
 
+function narrowedInTheStore({ types, card, pr, since, before, ids }: EventsQuery): { where: string, values: (string | number | null)[] } {
+  const listed = (list: readonly unknown[] | undefined): string | undefined => list === undefined ? undefined : JSON.stringify(list)
+  const terms = ([
+    ['type IN (SELECT value FROM json_each(?))', listed(types)],
+    ['card_id IS ?', card],
+    ['pr IS ?', pr],
+    ['id > ?', since],
+    ['id < ?', before],
+    ['id IN (SELECT value FROM json_each(?))', listed(ids)],
+  ] as const).flatMap(([term, value]) => value === undefined ? [] : [{ term, value }])
+  return { where: terms.length === 0 ? '' : `WHERE ${terms.map(each => each.term).join(' AND ')}`, values: terms.map(each => each.value) }
+}
+
 function matches(row: EventRow, query: EventsQuery): boolean {
   const legacy = query.legacy ?? false
   return (legacy === EITHER_JOURNAL || row.legacy === legacy)
@@ -655,7 +668,8 @@ export class BusFakeStore {
   }
 
   events(query: EventsQuery = {}): EventRow[] {
-    const rows = this.db.prepare('SELECT * FROM events ORDER BY id').all() as unknown as (StoredEvent & { actor: string | null, legacy: number })[]
+    const { where, values } = narrowedInTheStore(query)
+    const rows = this.db.prepare(`SELECT * FROM events ${where} ORDER BY id`).all(...values) as unknown as (StoredEvent & { actor: string | null, legacy: number })[]
     const found = rows.map(row => ({ ...row, legacy: row.legacy === 1, data: dataOf(row.payload) })).filter(row => matches(row, query))
     const ordered = query.newestFirst === true ? found.reverse() : found
     return query.limit === undefined ? ordered : ordered.slice(0, query.limit)
