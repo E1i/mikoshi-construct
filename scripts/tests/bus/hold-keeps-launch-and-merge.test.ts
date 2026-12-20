@@ -8,22 +8,24 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { cardHoldOn, HOLD_RECHECK_MS } from '../../core/card-hold.js'
 import { CARD_ADMITTED, CARD_CONTINUED, CARD_HELD, CARD_RELEASED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, POLICY_DENIED, PR_OBSERVED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { ownerHoldOf } from '../../nodes/answer/answer-source.js'
 import { assignMovedLane, layLanes } from '../../nodes/launch/lane-assign.js'
 import { HELD_AT_THE_EXIT, launchCandidates, startableCards } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { HELD_FOR_OWNER } from '../../nodes/merge/merge-executor.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, cardBusOfTheBus, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, intakeOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const { busCardEvents } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-11-05T10:00:00.000Z'
@@ -31,8 +33,8 @@ const LANES = 3
 const CARD = 7
 const PARENT = 6
 
-function cardHoldOf(db: Parameters<typeof cardBusOfTheBus>[0], card: number): string | null {
-  return cardHoldOn(cardBusOfTheBus(db), card)
+function cardHoldOf(db: Parameters<typeof cardBusOnTheFake>[0], card: number): string | null {
+  return cardHoldOn(cardBusOnTheFake(db), card)
 }
 const HEAD = 'b'.repeat(40)
 const MERGE_PUT = 'repos/{owner}/{repo}/pulls/970/merge'
@@ -64,25 +66,25 @@ function admit(db: DatabaseSync, id: number, depends: number[]): void {
   const text = `card: #${id} card-${id} [implement/netwatch/S/cheap/auto] · depends ${dependsOn} · blocks —\nbranch: feat/card-${id}\ntouches: src/card-${id}.ts\ncontinue: stop\nwho: shift\n\nDo the thing.\n`
   busCardEvents(db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
   layLanes(LAUNCH_BUS, db, LANES, TS, 'worker:launch:s1', id)
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 function parentMerged(db: DatabaseSync): void {
   const pr = PARENT + 1000
   appendEvent(db, { ts: TS, type: PR_OBSERVED, actor: 'policy', cardId: PARENT, pr, head: HEAD, dedupeKey: `${PR_OBSERVED}:${pr}`, payload: { card_id: PARENT, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
   appendEvent(db, { ts: TS, type: MERGE_DONE, actor: 'worker:merge:worker-1', cardId: PARENT, pr, head: HEAD, dedupeKey: `${MERGE_DONE}:${pr}`, payload: { commit: 'c'.repeat(40), rule: 'auto', task_key: `merge:${pr}`, lease_gen: 1 }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 function draftPr(db: DatabaseSync, cardId: number): void {
   const pr = cardId + 2000
   appendEvent(db, { ts: TS, type: PR_OBSERVED, actor: 'policy', cardId, pr, head: HEAD, dedupeKey: `${PR_OBSERVED}:draft-${pr}`, payload: { card_id: cardId, base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: true }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 function holdEvent(db: DatabaseSync, ts: string, type: string, cardId: number, key: string, payload: Record<string, unknown>): void {
   appendEvent(db, { ts, type, actor: 'owner', cardId, pr: null, head: null, dedupeKey: `${type}:${key}`, payload, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 function candidates(db: DatabaseSync): number[] {
@@ -126,7 +128,7 @@ describe('a hold keeps the launch node', () => {
     const db = busWithCards()
     draftPr(db, PARENT)
 
-    expect(ownerHoldOf(db, cardBusOfTheBus(db), PARENT)).toContain('has the draft pull request')
+    expect(ownerHoldOf(db, cardBusOnTheFake(db), PARENT)).toContain('has the draft pull request')
     expect(cardHoldOf(db, PARENT)).toBeNull()
     db.close()
   })
@@ -197,7 +199,7 @@ const AMENDED_BODY = 'card: #1801 amended\n\nThe amended body.\n'
 
 interface ExitedSession {
   made: MergeBench
-  node: LaunchNode
+  node: LaunchNodeOnFakeStore
   started: () => number
   bodiesAtContinuation: (string | null)[]
 }
@@ -229,13 +231,13 @@ function launchNodeOn(made: MergeBench, options: SessionOptions): Omit<ExitedSes
     },
   }
   const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, atContextLine: () => options.atContextLine ?? false, collected: () => null, reportOf: () => null, buildHandoff: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, atContextLine: () => options.atContextLine ?? false, collected: () => null, reportOf: () => null, buildHandoff: () => {}, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   return { node, started: () => startedSessions, bodiesAtContinuation }
 }
 
-async function oneRound(node: LaunchNode): Promise<void> {
+async function oneRound(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
 async function sessionThatExited(options: SessionOptions = {}): Promise<ExitedSession> {
@@ -312,7 +314,7 @@ describe('a continuation and an admission that has not folded', () => {
     expect(bodiesAtContinuation).toEqual([])
     expect(eventsOf(made.db, CARD_STOPPED)).toEqual([])
 
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
     expect(node.stopOverdue()).toEqual([])
 
     expect(bodiesAtContinuation).toEqual([AMENDED_BODY])

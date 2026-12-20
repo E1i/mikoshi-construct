@@ -5,21 +5,21 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PROGRESS_ORDER } from '../../scripts/cli/board-page.js'
-import { printBoard } from '../../scripts/cli/board-root.js'
-import { CARD_PLANNED, CARD_UNPLANNED, PLAN_OPENED, RESTARTED } from '../../scripts/core/events.js'
+import { CARD_PLANNED, CARD_UNPLANNED, EVENT_PAYLOADS, PLAN_OPENED, RESTARTED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
 import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
-import { busContract, SESSION_BUS } from '../../scripts/supervisor/composition.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt, CARD_STAGES, FLOW_STAGES, openLineCards } from '../../src/commands/board/bus.js'
 import { backlogLines, flowLines, isQueued, QUEUE_STAGE } from '../../src/commands/board/screens.js'
-import { BOARD_BUS } from '../../src/program.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
-const { byId } = busContract()
-const { storedByKey } = SESSION_BUS
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+const { byId } = BUS_CONTRACT
+const { storedByKey } = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-27T12:00:00.000Z')
@@ -79,7 +79,7 @@ class Bench {
 
   html(): string {
     let html = ''
-    expect(printBoard(this.file, NOW, (text) => {
+    expect(printBoardOnTheFake(this.file, NOW, (text) => {
       html += text
     }, path.join(path.dirname(this.file), 'miko.md'), 'html')).toBe(0)
     return html

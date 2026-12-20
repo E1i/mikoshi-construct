@@ -8,15 +8,16 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BOARD_BUS } from '../../../src/program.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { readEddiesLimits, renderBoard } from '../../cli/board-page.js'
-import { LAUNCH_STALLS } from '../../cli/board-root.js'
 import { boardWarnings, LAUNCH_GATE_SLOTS, MAIN_PROTECTION_ENDPOINT, MAIN_RULES_ENDPOINT, MainUpToDate, openPrCountOf, openPrLimitOf, overheadBusFacts, plannedStallLines, SAVING_OFF_WARNING, savingOff, stallLines, UP_TO_DATE_READ_MS } from '../../cli/board-warnings.js'
 import { BUS_PULSE, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_OBSERVED, PR_OPENED, REVIEW_RECORDED } from '../../core/events.js'
 import { slotsOf, slotsVariable } from '../../supervisor/scheduler.js'
 import { overheadReadingOf } from '../../window/board.js'
 import { STALL_MS } from '../../window/watch.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+
+const { board: BOARD_BUS, launch: LAUNCH_STALLS } = BOARD_PAGE_BUS
 
 const BY_LAYERS = { BUS_RERUN: 'by-layers' }
 const NOTHING_TO_WARN: WarningReadings = {

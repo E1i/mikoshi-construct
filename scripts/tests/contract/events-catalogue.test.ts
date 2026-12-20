@@ -14,12 +14,11 @@ import { parsedFiles } from '../../contract/factory/walk.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED, CARD_STOPPED, declaredPayload, EVENT_PAYLOADS, TASK_LEASED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract, busProjections, SESSION_BUS } from '../../supervisor/composition.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
-import { busOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST } from '../bus/bus-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST, sessionBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, eventsOf, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
-const BUS_CONTRACT = busContract()
+const SESSION_BUS = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
 const CARD_VERSION = BUS_CONTRACT.cardVersion.current
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const ROOT = process.cwd()
@@ -146,7 +145,7 @@ describe('the typed catalogue of bus events', () => {
   })
 
   it('folds in the reducer only types the catalogue declares', () => {
-    const reducedTypes = [...new Set(busProjections().folds.flatMap(folds => Object.keys(folds)))]
+    const reducedTypes = [...new Set(projectionsOnTheFake().folds.flatMap(folds => Object.keys(folds)))]
     expect(reducedTypes.length).toBeGreaterThan(0)
     expect(reducedTypes.filter(type => !Object.hasOwn(EVENT_PAYLOADS, type))).toEqual([])
     expect(reducedTypes).toEqual(expect.arrayContaining(['card.admitted', 'owner.wait.opened', 'pr.observed', 'main.advanced']))

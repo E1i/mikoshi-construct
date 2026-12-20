@@ -8,22 +8,23 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
-import { importJournal } from '../../cli/import-root.js'
 import { CARD_ANSWERED, CARD_STARTED, CARD_STOPPED, POLICY_DENIED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { importJournal } from '../../intake/import.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { cardlessTreeName, cardlessTreeOf, cardTreeOf, CardTreeRefused, gitCardTrees, realCardTrees } from '../../ports/card-tree.js'
 import { packagesStayBrokenAfterRecreateLine } from '../../ports/prepare-tree.js'
 import { cutTree, taskWorktree } from '../../ports/worktree.js'
-import { ANSWER_BUS, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
 
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const BRANCH = 'feat/card-1199'
@@ -70,7 +71,7 @@ function startedByLaunch(bench: Bench, tree: string): void {
 
 function startedByShiftChain(bench: Bench, tree: string): void {
   const ts = bench.clock.now().toISOString()
-  importJournal(bench.db, JSON.stringify({ event: 'path', task: '1199', path: 'cheap', started: ts, session: SESSION, shift: '/shift/2026-10-11-a', worktree: tree, branch: BRANCH, ts }))
+  importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'path', task: '1199', path: 'cheap', started: ts, session: SESSION, shift: '/shift/2026-10-11-a', worktree: tree, branch: BRANCH, ts }))
 }
 
 function deletedAfter(start: (bench: Bench, tree: string) => void): (bench: Bench, tree: string, repo: string) => void {
@@ -117,7 +118,7 @@ async function roundInRecreatedTree(treeOf: (root: string) => string, start: (be
       gitTrees.recreate(worktree, branch)
     },
   }
-  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
+  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
 
   const outcome = await executor.answer(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!)
 
@@ -164,7 +165,7 @@ async function roundInAnExistingTree(prepare: (tree: string) => void) {
     publish: () => {},
   })
   const trees = { ...gitCardTrees(repo, path.join(root, 'worktrees'), () => {}), branchOf: () => BRANCH }
-  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
+  const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
   const outcome = await executor.answer(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!)
   return {
     tree,
@@ -282,7 +283,7 @@ describe('the card tree', () => {
         throw new Error(`'${branch}' is already used by worktree at '${worktree}'`)
       },
     }
-    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
+    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, answerer, ownerMerges: () => '', clock: bench.clock.now, trees })
     const outcome = await executor.answer(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')!)
     expect(outcome).toMatchObject({ kind: 'answered' })
     expect(recreated).toEqual([])

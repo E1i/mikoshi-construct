@@ -11,23 +11,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
 import { runAmend } from '../../../src/commands/intake/amend.js'
-import { busIntakePorts } from '../../cli/intake-root.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { cardBodyText } from '../../core/card-bodies.js'
 import { CARD_CONTINUED, CARD_STOPPED, CARD_WAITING } from '../../core/events.js'
 import { QUEUED, Rejection } from '../../core/stored-event.js'
-import { LaunchNode, realStarterPorts } from '../../nodes/launch/launch-root.js'
+import * as intake from '../../intake/bus-intake.js'
+import { launchWaitsOf } from '../../nodes/launch/lane-assign.js'
 import { ShiftCardStarter } from '../../nodes/launch/launch-starter.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { renderPrompt } from '../../nodes/launch/prompt.js'
+import { BusDecisions } from '../../policy/decisions/index.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { nodeSupply, REVIEW_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, keyOf, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, recutBusOnFakeStore, starterPortsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, taskState } from './merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
+const busIntakePorts = intakePortsOnFakeStore(intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake }), { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
 const { queueTask } = busOnFakeStore(DatabaseSync, Rejection)
-const { cardBodyShaOfCard } = REVIEW_BUS
+const { cardBodyShaOfCard } = recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake)
 
 const CARD = 1786
 const PR = 1501
@@ -49,16 +54,16 @@ afterEach(() => {
     rmSync(root, { recursive: true, force: true })
 })
 
-async function once(node: LaunchNode): Promise<void> {
+async function once(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
-function liveSession(made: MergeBench, root: string): { node: LaunchNode, spawned: unknown[], live: Set<string> } {
+function liveSession(made: MergeBench, root: string): { node: LaunchNodeOnFakeStore, spawned: unknown[], live: Set<string> } {
   const spawned: unknown[] = []
   const live = new Set<string>()
   let sessions = 0
-  const real = realStarterPorts(claudeClient, root, {}, 'Shift task {{task}}\n\n', () => 'unused', id => cardBodyText(made.db, id))
+  const real = starterPortsOnFakeStore({ client: claudeClient, bodyOf: id => cardBodyText(made.db, id), header: { text: 'Shift task {{task}}\n\n', render: renderPrompt } })
   const ports: StarterPorts = {
     ...real,
     cut: () => `/trees/mc-${CARD}`,
@@ -83,7 +88,7 @@ function liveSession(made: MergeBench, root: string): { node: LaunchNode, spawne
   }
   const starter = new ShiftCardStarter({ launchDir: path.join(root, 'launch'), claude: 'agent', treePr: 'tree-pr' }, ports)
   const processes: ProcessTable = { commandLine: () => live.size === 0 ? null : `sh -c agent ${[...live].at(-1)}`, signalGroup: () => {} }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, continuer: starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, handedOff: () => false, disk: roomy, isolation: sandboxed })
   return { node, spawned, live }
 }
 

@@ -3,18 +3,18 @@ import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { importJournal } from '../../cli/import-root.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { ghostJournalAt } from '../../core/journal.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardStartedLines, parseTasksFile, startedTree } from '../../core/tasks.js'
+import { importJournal } from '../../intake/import.js'
 import { cardSessionOf } from '../../nodes/answer/answer-source.js'
-import { busContract } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, decisionRequestsOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { busWithCardStarted } from './card-started-bus.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
 const { ghostLinesText } = BUS_CONTRACT
 
 const CARD = '#160 window-close [implement/ghosts/S/ladder/owner] · depends — · blocks —'
@@ -170,7 +170,7 @@ describe('startedTree reads card.started from the bus', () => {
     const pathLine = line({ worktree: '/w/journal-160', branch: 'feat/journal', session: 'chain-1', shift: '/shift' })
     const db = openBus(bus.file)
     try {
-      importJournal(db, pathLine)
+      importJournal(IMPORT_BUS, db, pathLine)
       expect(startedTree(pathLine, card, ghostJournalOf(bus.file).cardStarts())).toEqual({ worktree: '/w/journal-160', branch: 'feat/journal' })
       expect(startedTree(pathLine, card, ghostJournalOf(path.join(path.dirname(bus.file), 'absent.db')).cardStarts())).toEqual({ worktree: '/w/journal-160', branch: 'feat/journal' })
       expect(cardSessionOf(BUS_CONTRACT, db, 160)).toEqual({ session: 'chain-1', worktree: '/w/journal-160', branch: 'feat/journal' })

@@ -14,18 +14,17 @@ import { readRatchet } from '../../contract/ratchet.js'
 import { scriptSurfaces } from '../../contract/surface.js'
 import { CARD_ADMITTED, CARD_STARTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { realStarterPorts } from '../../nodes/launch/launch-root.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
 import { cutTree } from '../../ports/worktree.js'
-import { busProjections, DECISION_EVENT_READS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { realRequestTools } from '../../window/window-request-tools.js'
 import { openingItsDirectory } from '../bus/bus-fake-dirs.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, cardTreeOf as cardTree, decisionEventReadsOnFakeStore, recutBusOnFakeStore, starterPortsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
-
-const { cardTree } = WINDOW_SESSION_BUS
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const REQUEST_TOOLS_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }) }
 
 const CARD_ID = 987654
 const CARD = `#${CARD_ID} window-card [implement/ghosts/S/cheap/auto] · depends — · blocks —`
@@ -153,7 +152,7 @@ it('the bus tree.cut path still cuts the tree', () => {
   const db = openBus(world.bus)
   try {
     const bus = envOf(world, { [WINDOW_VARIABLE]: 'tab', [LOOP_PID_VARIABLE]: '4242', [EXIT_REQUEST_VARIABLE]: '/h/miko-exit.4242.request' })
-    const tools = realRequestTools(windowRequestBus(), db, world.bus, world.repo, bus, busProjections(), DECISION_EVENT_READS)
+    const tools = realRequestTools(REQUEST_TOOLS_BUS, db, world.bus, world.repo, bus, projectionsOnTheFake(), DECISION_EVENT_READS)
     tools.cutTree(BRANCH, CARD)
     expect(existsSync(tools.treeOf(CARD_ID))).toBe(true)
     expect(branchHeld(world.repo, BRANCH)).toBe(true)
@@ -166,7 +165,12 @@ it('the bus tree.cut path still cuts the tree', () => {
 
 it('the launch cut from a bus a window raised still cuts the tree', () => {
   const world = cliWorld()
-  const ports = realStarterPorts(claudeClient, world.repo, envOf(world, { [WINDOW_VARIABLE]: WINDOW_MARK, [LOOP_PID_VARIABLE]: '4242' }), '', () => 'u', () => null, () => [], null, world.bus)
+  const ports = starterPortsOnFakeStore({ client: claudeClient, cut: {
+    env: envOf(world, { [WINDOW_VARIABLE]: WINDOW_MARK, [LOOP_PID_VARIABLE]: '4242' }),
+    busPath: world.bus,
+    windowMarks: [WINDOW_VARIABLE, LOOP_PID_VARIABLE, EXIT_REQUEST_VARIABLE],
+    taskStart: (args, env) => execFileSync('pnpm', args, { cwd: world.repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
+  } })
   const worktree = ports.cut({ card: { id: CARD_ID, line: CARD }, branch: BRANCH } as ShiftTask)
   expect(existsSync(worktree)).toBe(true)
   expect(startsIn(world.bus)).toBe(1)
