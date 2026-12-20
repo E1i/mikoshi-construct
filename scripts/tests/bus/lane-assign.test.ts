@@ -10,18 +10,19 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents, busIntakePorts } from '../../cli/intake-root.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, LANE_OVERLAP, POLICY_DENIED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { busCardEvents, busIntakePorts } from '../../intake/intake-ports.js'
 import { chainLaneNumber, DEFAULT_LANE_COUNT, laneCount, laneOverlapRecorder, layLanes, liveLanes, OWNER_MERGE, repositoryLanes, STALLED } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, taskKey } from './bus-fake.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, openOwnerWaitOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
-const { closeOwnerWait } = windowRequestBus().ownerWaits
-const openOwnerWait = LAUNCH_BUS.ownerWait
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, failTask, leaseQueued, openBus, queueTask, reduce, supersedeTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const TS = '2026-10-22T10:00:00.000Z'
@@ -62,7 +63,7 @@ class Bench {
     this.admissions += 1
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}-${this.admissions}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends, decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
     layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'worker:launch:s1', id)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -75,13 +76,13 @@ class Bench {
 
   start(id: number): this {
     appendEvent(this.db, { ts: TS, type: CARD_STARTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${id}`, payload: {}, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   drop(id: number): this {
     appendEvent(this.db, { ts: TS, type: CARD_DROPPED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:${id}`, payload: {}, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -102,42 +103,42 @@ class Bench {
   openPr(id: number, head = HEAD): number {
     const pr = id + 1000
     appendEvent(this.db, { ts: TS, type: PR_OBSERVED, actor: 'netwatch', cardId: id, pr, head, dedupeKey: `${PR_OBSERVED}:${pr}:${head}`, payload: { card_id: id, base: 'main', head, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false }, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return pr
   }
 
   admitWithoutBody(id: number): this {
     appendEvent(this.db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `bodiless-${id}`, payload: { lane: null, depends: [] }, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'policy')
     return this
   }
 
   queued(task: QueuedTask): this {
     queueTask(this.db, TS, task)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   withdrawn(task: QueuedTask, reason = 'not_mine', context: BusEvent[] = []): this {
     queueTask(this.db, TS, task)
     const lease = leaseQueued(this.db, TS, taskKey(task), `worker:${task.queue}:w1`)!
-    failTask(this.db, cardTransitions(), TS, lease, { reason, withdraw: true }, SILENT_MS, context)
-    reduce(this.db, 'pending', busProjections())
+    failTask(this.db, cardTransitionsOnTheFake(), TS, lease, { reason, withdraw: true }, SILENT_MS, context)
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   leased(task: QueuedTask): this {
     queueTask(this.db, TS, task)
     leaseQueued(this.db, TS, taskKey(task), `worker:${task.queue}:w1`)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   superseded(task: QueuedTask): this {
     queueTask(this.db, TS, task)
     supersedeTask(this.db, TS, task)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -162,14 +163,14 @@ class Bench {
     const wait = openOwnerWait(this.db, TS, 'policy', { need, text: 'over to the owner', card: id, pr })
     if (closed)
       closeOwnerWait(this.db, TS, 'owner', wait, 'done', 1)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   closedPr(id: number, merged: boolean): this {
     const pr = id + 1000
     appendEvent(this.db, { ts: TS, type: PR_CLOSED, actor: 'netwatch', cardId: id, pr, head: null, dedupeKey: `${PR_CLOSED}:${pr}`, payload: { merged }, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -195,14 +196,14 @@ class Bench {
   }
 }
 
-class LayingLaunchNode extends LaunchNode {
+class LayingLaunchNode extends LaunchNodeOnFakeStore {
   laid(): QueuedTask[] {
     return this.candidates()
   }
 }
 
 function launchNode(db: DatabaseSync, lanes?: () => number): LayingLaunchNode {
-  return new LayingLaunchNode({ silentMs: SILENT_MS, db, starter: {} as CardStarter, clock: () => new Date(TS), session: 'w1', mode: 'live', env: {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...(lanes === undefined ? {} : { lanes }) })
+  return new LayingLaunchNode(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db, starter: {} as CardStarter, clock: () => new Date(TS), session: 'w1', mode: 'live', env: {}, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...(lanes === undefined ? {} : { lanes }) })
 }
 
 function repositoryWithLanes(lanes: number): string {
@@ -215,7 +216,7 @@ function repositoryWithLanes(lanes: number): string {
 function admittedWithoutLane(db: DatabaseSync, id: number): void {
   const text = cardText(id, `src/${id}.ts`)
   appendEvent(db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `bare-${id}`, payload: { lane: null, depends: [], text, textSha: textSha(text) }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 function assignedCounts(db: DatabaseSync): number[] {
@@ -225,7 +226,7 @@ function assignedCounts(db: DatabaseSync): number[] {
 function admitThroughPort(db: DatabaseSync, events: ReturnType<typeof busCardEvents>, id: number): void {
   const text = cardText(id, `src/${id}.ts`)
   events({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `port-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 describe('the bus reads N where it assigns', () => {
@@ -344,7 +345,7 @@ describe('a lane is a chain written by lane.assigned', () => {
       const text = cardText(id, `src/${id}.ts`)
       appendEvent(bench.db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `legacy-${id}`, payload: { lane: `lane-0${id + 4}`, depends: [], text, textSha: textSha(text) }, legacy: false })
     }
-    reduce(bench.db, 'pending', busProjections())
+    reduce(bench.db, 'pending', projectionsOnTheFake())
     bench.drop(5)
     expect(layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')).toBe(4)
     expect(layLanes(LAUNCH_BUS, bench.db, 2, TS, 'policy')).toBe(0)
@@ -381,7 +382,7 @@ describe('a lane is a chain written by lane.assigned', () => {
       const text = cardText(id, `src/${id}.ts`, depends)
       appendEvent(bench.db, { ts: TS, type: CARD_ADMITTED, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `legacy-${id}`, payload: { lane: null, depends, text, textSha: textSha(text) }, legacy: false })
     }
-    reduce(bench.db, 'pending', busProjections())
+    reduce(bench.db, 'pending', projectionsOnTheFake())
     layLanes(LAUNCH_BUS, bench.db, 3, TS, 'policy')
     expect(bench.lane(3)).toBe(bench.lane(1))
     expect(bench.lane(2)).not.toBe(bench.lane(1))
@@ -391,14 +392,14 @@ describe('a lane is a chain written by lane.assigned', () => {
     const bench = new Bench(3).admit(1, 'src/a.ts').admit(2, 'src/b.ts').amendAround(2, 'src/a.ts')
     expect([bench.lane(1), bench.lane(2)]).toEqual(['lane-1', 'lane-2'])
     expect(bench.overlapsCaught()).toEqual([])
-    reduce(bench.db, 'pending', busProjections())
+    reduce(bench.db, 'pending', projectionsOnTheFake())
     expect(bench.overlapsCaught()).toEqual([2])
     expect(bench.launchable()).toEqual([1])
   })
 
   it('the safety net records one lane.overlap per generation', () => {
     const bench = new Bench(3).admit(1, 'src/a.ts').admit(2, 'src/b.ts').amendAround(2, 'src/a.ts')
-    reduce(bench.db, 'pending', busProjections())
+    reduce(bench.db, 'pending', projectionsOnTheFake())
     const record = laneOverlapRecorder(LAUNCH_BUS, bench.db, TS, 'policy')
     launchCandidates(LAUNCH_BUS, bench.db, () => false, Date.now, record)
     launchCandidates(LAUNCH_BUS, bench.db, () => false, Date.now, record)

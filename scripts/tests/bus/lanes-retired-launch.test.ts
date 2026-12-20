@@ -12,12 +12,13 @@ import { CARD_ADMITTED, CARD_STARTED, POLICY_DENIED } from '../../core/events.js
 import { MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchableCard, launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
-import { busProjections, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
@@ -53,19 +54,19 @@ class Starter implements CardStarter {
   stop(): void {}
 }
 
-function launchNode(made: MergeBench, starter: Starter, extra: Partial<LaunchNodeParts> = {}): LaunchNode {
-  return new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, machine: new MachineSessions(scratchDir('lanes-retired-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...extra })
+function launchNode(made: MergeBench, starter: Starter, extra: Partial<LaunchNodeParts> = {}): LaunchNodeOnFakeStore {
+  return new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: { commandLine: () => null, signalGroup: () => {} }, pidAlive: () => false, machine: new MachineSessions(scratchDir('lanes-retired-machine-'), () => false, 16), lanes: () => 4, disk: () => ({ bavail: 1, bsize: 1024 ** 4 }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), ...extra })
 }
 
-async function runOnce(node: LaunchNode): Promise<void> {
+async function runOnce(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
 const FREE_MACHINE: MachineReader = { free: () => 4, held: () => null, waiting: () => [] }
 
 function candidates(made: MergeBench): number[] {
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return launchCandidates(LAUNCH_BUS, made.db, () => false, () => made.clock.now().getTime(), () => {}, [], () => 4, FREE_MACHINE).map(candidate => candidate.cardId)
 }
 

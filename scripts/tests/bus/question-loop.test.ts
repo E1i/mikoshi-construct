@@ -9,13 +9,14 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor, questionAskedTwiceLine } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, ownerQuestionPath } from '../../nodes/answer/answerer.js'
-import { cardTransitions, recordDecision } from '../../supervisor/composition.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
 
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1633
@@ -70,7 +71,7 @@ function startedCard(): Card {
       newSession: () => CARD_SESSION,
       publish: () => {},
     })
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null })
     const outcome = await executor.answer(lease)
     made.tick()
     return outcome
@@ -109,7 +110,7 @@ describe('a question the answer session repeats', () => {
   it('a repeat under a decision bound to the card after the stop goes again without a wait', async () => {
     const card = startedCard()
     card.stopOnTheAgent(QUESTION)
-    recordDecision(card.made.db, { ts: card.made.clock.now().toISOString(), decisionId: 901, text: 'the card means the first reading', cards: [CARD] })
+    recordDecision(card.made.db, { ts: card.made.clock.now().toISOString(), decisionId: 901, text: 'the card means the first reading', cards: [CARD] }, DECISION_EVENT_READS)
     card.made.tick()
 
     expect(await card.asks(QUESTION)).toMatchObject({ kind: 'denied', denial: { reason: 'repeated_stop' } })

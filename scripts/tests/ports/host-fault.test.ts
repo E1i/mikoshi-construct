@@ -9,18 +9,19 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_WAITING, T
 import { idleLoad, MachineSessions } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { HOST_FAULT_RETRY_MS } from '../../nodes/launch/host-gate.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { syncThroughPort } from '../../ports/git.js'
 import { HOST_DEGRADED, hostFaultOf, HostFaultPersists } from '../../ports/host-fault.js'
 import { fixedThermal } from '../../ports/host-thermal.js'
 import { spawnSession } from '../../ports/session.js'
-import { nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
@@ -70,15 +71,15 @@ function admit(made: MergeBench, cardId: number, lane: string): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
 }
 
-function nodeOf(made: MergeBench, starter: CardStarter): LaunchNode {
+function nodeOf(made: MergeBench, starter: CardStarter): LaunchNodeOnFakeStore {
   const dir = mkdtempSync(path.join(tmpdir(), 'host-fault-'))
   roots.push(dir)
-  return new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: { CONSTRUCT_BUS_SLOTS_LAUNCH: '2' }, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), machine: new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), thermal: fixedThermal('nominal'), lanes: () => 4 })
+  return new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: { CONSTRUCT_BUS_SLOTS_LAUNCH: '2' }, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), machine: new MachineSessions(dir, () => false, 16, made.clock.now, idleLoad(16)), thermal: fixedThermal('nominal'), lanes: () => 4 })
 }
 
-async function once(node: LaunchNode): Promise<void> {
+async function once(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
 function noCardFault(made: MergeBench): void {

@@ -1,12 +1,16 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DECISIONS_CUT_OVER } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { replayDifferences } from '../../core/report.js'
 import { Rejection } from '../../core/stored-event.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busContract, busProjections, recordDecision } from '../../supervisor/composition.js'
-import { BusFakeStore } from '../bus/bus-fake.js'
+import { BusFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, reportBusOnFakeStore } from '../bus/bus-fake.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
 
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const openBusWait = openBusWaitOnFakeStore(Rejection)
 const CARD = 1876
 const TS = '2026-11-13T09:30:00.000Z'
 const EVENT_COLUMNS = 'id, ts, type, actor, card_id, pr, head, dedupe_key, payload, legacy'
@@ -28,11 +32,11 @@ function closedWaits(store: BusFakeStore): string[] {
 }
 
 function waitOnTheCard(store: BusFakeStore): string {
-  return busContract().openOwnerWait(store.db, closedWaits(store), TS, 'policy', { need: 'decision', text: 'may it?', command: cardDecisionCommand(CARD), card: CARD })
+  return openBusWait(store.db, closedWaits(store), TS, 'policy', { need: 'decision', text: 'may it?', command: cardDecisionCommand(CARD), card: CARD })
 }
 
 function decide({ db }: BusFakeStore, decisionId: number, text: string): void {
-  recordDecision(db, { decisionId, ts: TS, text: `[owner] ${text}`, cards: [CARD] })
+  recordDecision(db, { decisionId, ts: TS, text: `[owner] ${text}`, cards: [CARD] }, DECISION_EVENT_READS)
 }
 
 function waits({ db }: BusFakeStore): Record<string, { state: string, answer: string | null }> {
@@ -49,7 +53,7 @@ function replayed(from: BusFakeStore): BusFakeStore {
   const insert = into.db.prepare(`INSERT INTO events (${EVENT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
   for (const row of from.db.prepare(`SELECT ${EVENT_COLUMNS} FROM events ORDER BY id`).all() as Record<string, string | number | null>[])
     insert.run(row.id!, row.ts!, row.type!, row.actor!, row.card_id!, row.pr!, row.head!, row.dedupe_key!, row.payload!, row.legacy!)
-  into.reduce('pending', busProjections())
+  into.reduce('pending', projectionsOnTheFake())
   return into
 }
 
@@ -58,30 +62,31 @@ describe('a decision closes waits by text or card scope only before the bus\'s o
     const live = bus()
     const before = waitOnTheCard(live)
     decide(live, 1, 'it may')
-    live.reduce('pending', busProjections())
+    live.reduce('pending', projectionsOnTheFake())
     expect(markers(live)).toBe(1)
     const after = waitOnTheCard(live)
     decide(live, 2, `${after}: it may`)
-    live.reduce('pending', busProjections())
+    live.reduce('pending', projectionsOnTheFake())
 
     const closures = waits(live)
     expect(closures).toEqual({ [before]: { state: 'closed', answer: 'D-1' }, [after]: { state: 'open', answer: null } })
     const dump = live.dump()
 
     expect(waits(replayed(live))).toEqual(closures)
-    expect(replayDifferences(live.db, busProjections()).differences).toEqual([])
-    live.reduce('rebuild', busProjections())
+    const projections = projectionsOnTheFake()
+    expect(replayDifferences(live.db, { ...projections, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections }) }).differences).toEqual([])
+    live.reduce('rebuild', projectionsOnTheFake())
     expect(live.dump()).toBe(dump)
     expect(markers(live)).toBe(1)
   })
 
   it('on an empty journal the old fold closes nothing', () => {
     const fresh = bus()
-    fresh.reduce('pending', busProjections())
+    fresh.reduce('pending', projectionsOnTheFake())
     expect(markers(fresh)).toBe(1)
     const wait = waitOnTheCard(fresh)
     decide(fresh, 1, `${wait}: it may`)
-    fresh.reduce('pending', busProjections())
+    fresh.reduce('pending', projectionsOnTheFake())
 
     expect(waits(fresh)).toEqual({ [wait]: { state: 'open', answer: null } })
     expect(markers(fresh)).toBe(1)

@@ -14,18 +14,18 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, COMMAND_EXECUTED, WINDOW_REQUEST } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { REAL_PROCESSES } from '../../nodes/restart/chain-process.js'
 import { runOwnerAnswer, stopReasonOf } from '../../owner/answer-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { OWNER_STOP_CODE, ownerStopExecutor } from '../../window/requests/owner-stop.js'
 import { ownerAnswerReads, requestFromWindow } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1950
@@ -89,7 +89,7 @@ function liveSession(made: Room): number {
   made.child = child
   const pid = child.pid!
   appendEvent(made.bench.db, { ts: now(made), type: CARD_STARTED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:stop-word`, payload: { session: SESSION, worktree: made.tree, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid, pgid: pid, contour: 'cheap' }, legacy: false })
-  reduce(made.bench.db, 'pending', busProjections())
+  reduce(made.bench.db, 'pending', projectionsOnTheFake())
   return pid
 }
 
@@ -106,15 +106,15 @@ function busRuns(made: Room): Executed {
     throw new Error('the owner stop calls no other tool')
   }
   const request = made.bench.db.prepare('SELECT id, payload FROM events WHERE type = ? ORDER BY id DESC LIMIT 1').get(WINDOW_REQUEST) as { id: number, payload: string }
-  const context = new RequestContext(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, path.join(made.root, 'owner-answers'), () => null, made.root, made.bench.gitHub.client, windowRequestBus())
+  const context = new RequestContext(made.bench.db, made.bench.clock.now, { treeOf: refuse, exists: existsSync, cutTree: refuse, dryRunOf: refuse, addDecision: refuse, causeHolds: () => null, closePr: refuse, closeDropped: () => [] }, path.join(made.root, 'owner-answers'), () => null, made.root, made.bench.gitHub.client, WINDOW_REQUEST_BUS)
   return ownerStopExecutor(processes(made))(context, request.id, JSON.parse(request.payload) as RequestPayload)
 }
 
-function launchNode(made: Room): LaunchNode {
+function launchNode(made: Room): LaunchNodeOnFakeStore {
   const starter = { start: (): never => {
     throw new Error('nothing starts here')
   }, stop: () => {} }
-  return new LaunchNode({ silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: processes(made), pidAlive: () => running(made), collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  return new LaunchNodeOnFakeStore({ rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }, { silentMs: SILENT_MS, db: made.bench.db, starter, clock: made.bench.clock.now, session: 'node-1', mode: 'live', env: {}, processes: processes(made), pidAlive: () => running(made), collected: () => null, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
 }
 
 function stops(made: Room): { actor: string, payload: Record<string, unknown> }[] {
@@ -139,10 +139,10 @@ describe('owner:answer with a stop word', () => {
     expect(alive(pid)).toBe(true)
     const said: string[] = []
 
-    expect(runOwnerAnswer([`#${CARD}`, `stop: ${REASON}`], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), requestFromWindow.bind(null, windowRequestBus()), ownerAnswerReads.bind(null, windowRequestBus()))).toBe(0)
+    expect(runOwnerAnswer([`#${CARD}`, `stop: ${REASON}`], made.bench.db, path.join(made.root, 'owner-answers'), made.bench.clock.now(), line => said.push(line), requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
     expect(said.join('\n')).toContain('owner.stop')
     expect(busRuns(made)).toMatchObject({ done: true })
-    reduce(made.bench.db, 'pending', busProjections())
+    reduce(made.bench.db, 'pending', projectionsOnTheFake())
 
     expect(stops(made)).toHaveLength(1)
     expect(await ended(made.child!)).toBe('SIGTERM')

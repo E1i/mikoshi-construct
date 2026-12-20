@@ -3,11 +3,16 @@ import type { AnswerRun } from '../../nodes/answer/duties/index.js'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Rejection } from '../../core/stored-event.js'
 import { claudeAnswerer, realAnswererTools } from '../../nodes/answer/answerer.js'
-import { ANSWER_BUS } from '../../supervisor/composition.js'
 import { claudeClient } from '../client/claude-client.js'
+import { answererBusOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
+import { cardTransitionsOnTheFake } from './merge-bench.js'
+
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 
 const CARD_SESSION = 'card-session-2395'
 const NEW_SESSION = 'new-session-2415'
