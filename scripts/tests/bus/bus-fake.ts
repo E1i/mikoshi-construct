@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { boardBusBindingOf } from '../../../src/commands/board/bus-binding.js'
 import type { BoardDecisions, BoardPageBus } from '../../cli/board-page/bus-port.js'
-import type { BusAfterFailure, BusBoundDecision, BusCandidate, BusCandidateRules, BusCardTransitions, BusCarriedTree, BusContract, BusDerived, BusEventDraft, BusFailure, BusLease, BusMayRequeue, BusOwnerAsk, BusProjection, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusRequeueRow, BusReviewInput, BusReviewTaskRow, BusTaskContract, BusWait, BusWaitAsk } from '../../core/bus-contract.js'
+import type { BusAfterFailure, BusBoundDecision, BusCandidate, BusCandidateRules, BusCardTransitions, BusCarriedTree, BusContract, BusDerived, BusEventDraft, BusFailure, BusLease, BusMayRequeue, BusOpenOwnerWait, BusOwnerAsk, BusProjection, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusRequeueRow, BusReviewInput, BusReviewTaskRow, BusTaskContract, BusWait, BusWaitAsk } from '../../core/bus-contract.js'
 import type { ContinuationReads } from '../../core/card-decisions.js'
 import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTask, CardBusTaskFilter, CardEventReads, OwnerWaitRow } from '../../core/card-reads.js'
 import type { EventType } from '../../core/events.js'
@@ -22,6 +22,9 @@ import type { DetachedLaunch } from '../../supervisor/bg.js'
 import type { QueueBus } from '../../supervisor/derive-queues.js'
 import type { StalledBus } from '../../supervisor/stalled-sessions.js'
 import type { SupervisorProcessBus } from '../../supervisor/supervisor-process.js'
+import type { TurnWatchBus } from '../../window/turn-watch.js'
+import type { OpenStore } from '../../window/watch-store.js'
+import type { OpenOwnerStop, WindowRequestBus } from '../../window/window-requests.js'
 
 const EITHER_JOURNAL = 'either'
 
@@ -205,6 +208,13 @@ export function busWorktreeHomeOf(busPath: string): string {
   return `${besideTheDb}${BUS_DIR_BESIDE_THE_DB}/${BUS_WORKTREES_DIR}`
 }
 
+const FAKE_WORKTREE_HOME_VARIABLE = 'CONSTRUCT_WORKTREE_HOME'
+
+export function cardTreeOf(env: NodeJS.ProcessEnv, busPath: string, id: string): string {
+  const named = env[FAKE_WORKTREE_HOME_VARIABLE]
+  return named === undefined || named === '' ? `${busWorktreeHomeOf(busPath)}/${id}` : `${named}/mc-${id}`
+}
+
 interface PublishedBusContract {
   bus: { busVersion: number }
 }
@@ -268,6 +278,7 @@ interface EventsQuery {
   actorPrefix?: string
   exceptActor?: string
   mentions?: string
+  valid?: boolean
   notBy?: string
   withCard?: boolean
   withPr?: boolean
@@ -377,6 +388,16 @@ function dataOf(payload: string): EventData | null {
   }
 }
 
+function isJson(payload: string): boolean {
+  try {
+    JSON.parse(payload)
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
 function taskKeyOf(payload: string): unknown {
   return dataOf(payload)?.task_key
 }
@@ -404,6 +425,7 @@ function matches(row: EventRow, query: EventsQuery): boolean {
     && (query.actorPrefix === undefined || (row.actor !== null && row.actor.startsWith(query.actorPrefix)))
     && (query.notBy === undefined || row.actor !== query.notBy)
     && (query.mentions === undefined || row.payload.includes(query.mentions))
+    && (query.valid !== true || isJson(row.payload))
     && (query.withCard !== true || row.card_id !== null)
     && (query.withPr !== true || row.pr !== null)
     && (query.withHead !== true || row.head !== null)
@@ -1161,9 +1183,12 @@ class TaskQueueFake {
     return this.store.within(() => this.appendedAndReduced(event))
   }
 
+  withdrawTaskWithin(ts: string, task: QueuedTask, reason?: string): boolean {
+    return this.appendedAndReduced(queueEvent(ts, TASK_WITHDRAWN, task, this.row(keyOf(task))?.event_id, reason === undefined ? {} : { reason }))
+  }
+
   withdrawTask(ts: string, task: QueuedTask, reason?: string): boolean {
-    const event = queueEvent(ts, TASK_WITHDRAWN, task, this.row(keyOf(task))?.event_id, reason === undefined ? {} : { reason })
-    return this.store.within(() => this.appendedAndReduced(event))
+    return this.store.within(() => this.withdrawTaskWithin(ts, task, reason))
   }
 
   leaseNext(pulls: readonly PullHead[], ts: string, queue: Queue, actor: string, order: LeaseOrder = IN_ARRIVAL_ORDER, held: HeldByExecutors = HELD_BY_NOBODY): Lease | null {
@@ -2024,6 +2049,10 @@ export class FakeSlices {
     return this.taken(type, take).map(({ id, ts, actor, card_id: card, pr, head, data }) => ({ id, ts, actor, card, pr, head, fields: Object.fromEntries(Object.entries(data ?? {}).filter(([field]) => fields.includes(field))) }))
   }
 
+  stale(projection: string): StaleReading | null {
+    return staleReadingIn(this.store, [projection])
+  }
+
   private taken(type: string, take: SliceTake): EventRow[] {
     const { card, pr, from, actor, present, legacy, limit } = this.filter
     const match: EventsQuery = {
@@ -2139,8 +2168,18 @@ function ownerWaitOpenedOn(store: BusFakeStore, closedWaits: readonly string[], 
   })
   const same = standing.find(({ data }) => (data?.pr ?? null) === (ask.pr ?? null))
     ?? standing.find(({ card_id, data }) => ask.card !== undefined && card_id === ask.card && data?.text === ask.text)
-  if (same !== undefined)
-    return String(same.data?.id)
+  return same === undefined ? newOwnerWaitOn(store, ts, actor, ask) : String(same.data?.id)
+}
+
+export function openBusWaitOnFakeStore(rejection: RejectionClass): (db: DatabaseSync, closedWaits: readonly string[], ts: string, actor: string, ask: BusWaitAsk) => string {
+  return (db, closedWaits, ts, actor, ask) => ownerWaitOpenedOn(new BusFakeStore(db, rejection), closedWaits, ts, actor, ask)
+}
+
+export function openOwnerWaitOnFakeStore(rejection: RejectionClass): BusOpenOwnerWait {
+  return (db, ts, actor, ask) => newOwnerWaitOn(new BusFakeStore(db, rejection), ts, actor, ask)
+}
+
+function newOwnerWaitOn(store: BusFakeStore, ts: string, actor: string, ask: BusOwnerAsk | BusWaitAsk): string {
   const numbers = store.events({ types: [OWNER_WAIT_OPENED], legacy: EITHER_JOURNAL }).map(({ data }) => Number(OWNER_WAIT_ID.exec(String(data?.id))?.[1] ?? 0))
   const id = `Q${Math.max(0, ...numbers) + 1}`
   const { need, text, ...named } = ask
@@ -2533,10 +2572,6 @@ function timeoutUnderLoadOutside(question: string, outsideTouches: (paths: reado
   return TIMED_OUT.test(question) && UNDER_LOAD.test(question) && named.length > 0 && outsideTouches(named).length === named.length
 }
 
-function closedWaitsIn(db: DatabaseSync): string[] {
-  return (db.prepare(`SELECT id FROM ${OWNER_WAITS_TABLE} WHERE state = 'closed'`).all() as { id: string }[]).map(wait => wait.id)
-}
-
 export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus, cardsOf: AnswerBus['cardsOf']): AnswerBus & StalledBus {
   const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
   const tasks = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
@@ -2578,7 +2613,7 @@ export function answerExecutorBusOnFakeStore(rejection: RejectionClass, contract
     },
     supersededAnswerWithinItsLease: (db, card, ts) => tasksOf(storeOf(db), { queue: 'answer', card, state: SUPERSEDED }).some(({ lease_until: until }) => typeof until === 'string' && until > ts),
     treeCarrierQueue: TREE_CARRIER_QUEUE,
-    cardTree: (_env, busPath, id) => `${busWorktreeHomeOf(busPath)}/${id}`,
+    cardTree: cardTreeOf,
     downgradeWaitOpen: DOWNGRADE_WAIT_OPEN,
     reviewRounds: FAKE_REVIEW_ROUNDS,
     failuresToStop: FAILURES_TO_STOP,
@@ -2617,7 +2652,7 @@ export function launchBusOnFakeStore(rejection: RejectionClass, reads: LaunchRea
     },
     appendTask: tasks.appendedAndReduced,
     instanceOf: () => ({ instance: 'unhanded', generation: 'unhanded' }),
-    ownerWait: (db, ts, actor, ask) => ownerWaitOpenedOn(storeOf(db), closedWaitsIn(db), ts, actor, ask),
+    ownerWait: openOwnerWaitOnFakeStore(rejection),
     machineOverloadedLine: (cardId, question) => `машина перегружена: card #${cardId} timed out under machine load on a path outside its touches; that is a retry, not a card failure and not a question for the owner — the bus pushes the tree and CI judges: ${question}`,
     timeoutUnderLoadOutside,
   }
@@ -2753,6 +2788,119 @@ export function boardPageBusOnFakeStore(Database: StoreDatabase, rejection: Reje
     staleTicks: FAKE_BOARD_STALE_TICKS,
     periodMs: FAKE_BOARD_PERIOD_MS,
     version: parts.version,
+  }
+}
+
+const FAKE_QUEUES_HELD_BY_A_SESSION: readonly Queue[] = ['review']
+const WAITING_FOR_THE_LOCK = 'PRAGMA busy_timeout = 30000;'
+
+export interface WindowSessionBusOnFakeStore extends Omit<TurnWatchBus<string>, 'events'>, Pick<BusOnFakeStore, 'openBus' | 'appendEvent' | 'reduce'> {
+  windowActor: string
+  EITHER_JOURNAL: typeof EITHER_JOURNAL
+  HEARTBEAT_QUEUES: readonly Queue[]
+  openStore: OpenStore
+  events: (db: DatabaseSync, query?: EventsQuery) => EventRow[]
+  slicesOf: (db: DatabaseSync) => FakeSlices
+  tasksOfQueue: (db: DatabaseSync, queue: string) => StoredCardTask[]
+}
+
+export function windowSessionBusOnFakeStore(Database: StoreDatabase, rejection: RejectionClass): WindowSessionBusOnFakeStore {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const { openBus, appendEvent, reduce } = busOnFakeStore(Database, rejection)
+  return {
+    openBus,
+    appendEvent,
+    reduce,
+    windowActor: WINDOW_ACTOR,
+    EITHER_JOURNAL,
+    HEARTBEAT_QUEUES: FAKE_QUEUES_HELD_BY_A_SESSION,
+    OWNER_WAITS: OWNER_WAITS_TABLE,
+    CARDS: 'cards',
+    openStore: (file) => {
+      const db = new Database(file)
+      db.exec(WAITING_FOR_THE_LOCK)
+      return db
+    },
+    busCardReads: cardJournalOnFakeStore(rejection),
+    readCurrent: (db, projections, read) => {
+      const stale = staleReadingIn(storeOf(db), projections)
+      return stale === null ? { stale, rows: read() } : { stale }
+    },
+    events: (db, query) => storeOf(db).events(query),
+    slicesOf: slicesOnFakeStore(rejection),
+    tasksOfQueue: (db, queue) => tasksOf(storeOf(db), { queue }),
+    busWorktreeHome: busWorktreeHomeOf,
+  }
+}
+
+type ClosedPrOnTheBus = Parameters<WindowRequestBus['closedPrEvent']>[2]
+
+function openOwnerStopIn(db: DatabaseSync, cardId: number | null): OpenOwnerStop | undefined {
+  return db.prepare(`
+    SELECT stop.id, stop.payload FROM events AS stop
+    WHERE stop.legacy = 0 AND stop.card_id = ? AND stop.type = '${CARD_STOPPED}'
+      AND json_extract(stop.payload, '$.reason') = '${QUESTION_OWNER}' AND ${FAKE_OWNER_QUESTION_ANSWERED}(stop.id) = 0
+    ORDER BY stop.id DESC LIMIT 1
+  `).get(cardId) as OpenOwnerStop | undefined
+}
+
+function ownerWaitClosedOn(store: BusFakeStore, ts: string, actor: string, id: string, answer: string, request: number): boolean {
+  const { user_version: reducedThrough } = store.db.prepare('PRAGMA user_version').get() as { user_version: number }
+  if (store.events({ types: [OWNER_WAIT_CLOSED], since: reducedThrough }).some(closed => closed.data?.id === id))
+    return false
+  return store.append({ ts, type: OWNER_WAIT_CLOSED, actor, cardId: null, pr: null, head: null, dedupeKey: `${OWNER_WAIT_CLOSED}:${id}:${request}`, payload: { id, answer, request }, legacy: false })
+}
+
+function prClosedOn(store: BusFakeStore, ts: string, { pr, cardId, merged, branch, commit, mergedBy, mergedAt }: ClosedPrOnTheBus): BusEvent {
+  const closedAt = store.events({ types: [PR_CLOSED], pr, legacy: EITHER_JOURNAL }).at(-1)?.id
+  const reopening = closedAt === undefined ? undefined : store.events({ types: [PR_OBSERVED], pr, since: closedAt, legacy: EITHER_JOURNAL })[0]?.id
+  const named = Object.entries({ branch, commit, merged_by: mergedBy, merged_at: mergedAt }).filter(([, value]) => value !== null && value !== undefined)
+  return { ts, type: PR_CLOSED, actor: NETWATCH_ACTOR, cardId, pr, head: null, dedupeKey: `pr:${pr}:closed${reopening === undefined ? '' : `:after-${reopening}`}`, payload: { merged, ...Object.fromEntries(named) }, legacy: false }
+}
+
+export interface FakeWindowRequestParts<Contract extends BusContract> {
+  contract: Contract & FileReadsOnFakeStore
+  cardBusOf: (db: DatabaseSync) => ReturnType<WindowRequestBus['holdsOf']> & ReturnType<WindowRequestBus['cardsOf']>
+  launch: WindowRequestBus['launch']
+}
+
+export function windowRequestBusOnFakeStore<Contract extends BusContract>(rejection: RejectionClass, { contract, cardBusOf, launch }: FakeWindowRequestParts<Contract>): WindowRequestBus {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const queueOf = (db: DatabaseSync): TaskQueueFake => new TaskQueueFake(storeOf(db), {})
+  const { storedByKey, unanswered, inTransaction } = decisionRequestsOnFakeStore(rejection)
+  return {
+    ...contract,
+    ...roundReadsOnFakeStore(rejection),
+    unendedWindowShardRows: shardReadsOnFakeStore(rejection).unendedWindowShardRows,
+    holdsOf: cardBusOf,
+    cardsOf: cardBusOf,
+    launch,
+    slicesOf: slicesOnFakeStore(rejection) as unknown as WindowRequestBus['slicesOf'],
+    events: (db, query) => storeOf(db).events(query),
+    latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
+    storedByKey,
+    unanswered,
+    inTransaction,
+    cardIdsInEvents: db => [...new Set(storeOf(db).events({ withCard: true, legacy: EITHER_JOURNAL }).map(event => event.card_id!))],
+    tasksOfCard: (db, card) => tasksOf(storeOf(db), { card }) as (StoredCardTask & NonNullable<ReturnType<WindowRequestBus['taskOf']>>)[],
+    taskOf: (db, key) => (tasksOf(storeOf(db), {}).find(task => task.task_key === key) ?? null) as ReturnType<WindowRequestBus['taskOf']>,
+    cardBodyShaOfCard: (db, cardId) => cardBodyIn(storeOf(db), cardId),
+    openOwnerStopOf: openOwnerStopIn,
+    reviewInputOf,
+    cardTree: cardTreeOf,
+    latestAnswerOf: (db, card) => tasksOf(storeOf(db), { queue: 'answer', card }).sort((a, b) => a.id - b.id).map(({ task_key, queue, card_id, pr, head, state }) => ({ task_key, queue, card_id, pr, head, state })).at(-1) ?? null,
+    latestTurnIdOf: (db, cardId) => latestTurnIn(storeOf(db), cardId),
+    failuresToStop: FAILURES_TO_STOP,
+    windowActor: WINDOW_ACTOR,
+    appendedAndReduced: (db, event) => queueOf(db).appendedAndReduced(event),
+    queueTask: (db, ts, task) => queueOf(db).queueTask(ts, task),
+    queueTaskWithin: (db, ts, task) => queueOf(db).queueTaskWithin(ts, task),
+    withdrawLaunchWithin: (db, ts, task, reason) => queueOf(db).withdrawTaskWithin(ts, identityOfRow({ ...task, queue: 'launch' }), reason),
+    ownerWaits: {
+      openOwnerWait: openOwnerWaitOnFakeStore(rejection),
+      closeOwnerWait: (db, ts, actor, id, answer, request) => ownerWaitClosedOn(storeOf(db), ts, actor, id, answer, request),
+    },
+    closedPrEvent: (db, ts, closed) => prClosedOn(storeOf(db), ts, closed),
   }
 }
 

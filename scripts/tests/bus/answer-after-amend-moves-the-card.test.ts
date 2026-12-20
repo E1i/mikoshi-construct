@@ -14,13 +14,13 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
-import { busProjections, cardTransitions, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, leaseNext, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const CARD = 1843
 const PR = 1601
@@ -58,7 +58,7 @@ const answered = (): BusEvent => event('card.answered', { actor: 'worker:answer:
 function stepThrough(db: Bus, steps: BusEvent[]): unknown[] {
   return steps.map((next) => {
     appendEvent(db, next)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     return stateOf(db)
   })
 }
@@ -124,7 +124,7 @@ function bodyTouching(touches: string, note = 'Do it.'): string {
 
 function admit(made: MergeBench, text: string, generation: string, source?: string): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: STOPPED_CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${STOPPED_CARD}:${generation}`, payload: { card: `#${STOPPED_CARD}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${generation}`, text, textSha: textSha(text), bodySha: generation, ...(source === undefined ? {} : { source }) }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
 async function stoppedOutsideTheTouches(refused: readonly string[]) {
@@ -145,7 +145,7 @@ async function stoppedOutsideTheTouches(refused: readonly string[]) {
     return { session: 'card-session-1', resumed: true, before: sha('a'), after: sha('e'), owner: null }
   }
   const trees: CardTreeTools = { home: root, exists: existsSync, branchOf: () => 'feat/amend-lifts', recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, liveSession: () => null })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, liveSession: () => null })
   const lease = (): Lease | null => leaseNext(made.db, pullRequests(made.db), made.clock.now().toISOString(), 'answer', 'worker:answer:worker-1')
   const outcome = await executor.answer(lease()!)
   made.tick()
@@ -154,12 +154,12 @@ async function stoppedOutsideTheTouches(refused: readonly string[]) {
 }
 
 function openStopOn(made: MergeBench): number | null {
-  reduce(made.db, 'pending', busProjections())
-  return windowRequestBus().openOwnerStopOf(made.db, STOPPED_CARD)?.id ?? null
+  reduce(made.db, 'pending', projectionsOnTheFake())
+  return WINDOW_REQUEST_BUS.openOwnerStopOf(made.db, STOPPED_CARD)?.id ?? null
 }
 
 function waitStatesOf(made: MergeBench): string[] {
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   return (made.db.prepare('SELECT state FROM owner_waits WHERE card_id = ? ORDER BY id').all(STOPPED_CARD) as { state: string }[]).map(row => row.state)
 }
 

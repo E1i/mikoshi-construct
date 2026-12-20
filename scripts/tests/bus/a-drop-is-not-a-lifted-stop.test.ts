@@ -3,12 +3,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_ADMITTED, CARD_CLOSED, CARD_DROPPED, CARD_STOPPED, PR_CLOSED, PR_OBSERVED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { LIFTED_ADMISSION } from '../../supervisor/derive-queues.js'
-import { busOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST } from './bus-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, LAUNCH_STOP_WITH_NO_PULL_REQUEST, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
-const { closeOwnerWait } = windowRequestBus().ownerWaits
+const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
 const openOwnerWait = LAUNCH_BUS.ownerWait
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 

@@ -4,13 +4,13 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_STARTED, LANE_ASSIGNED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { busCardEvents } from '../../intake/intake-ports.js'
 import { layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busContract, busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -58,16 +58,16 @@ class Lanes {
   }
 
   lay(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     layLanes(LAUNCH_BUS, this.db, this.count, TS, 'policy')
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   laid(): number {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     const count = layLanes(LAUNCH_BUS, this.db, this.count, TS, 'policy')
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return count
   }
 
@@ -82,7 +82,7 @@ class Lanes {
   }
 
   reason(id: number): unknown {
-    return busContract().latest(this.db, { types: [LANE_ASSIGNED], card: id })?.data?.reason
+    return BUS_CONTRACT.latest(this.db, { types: [LANE_ASSIGNED], card: id })?.data?.reason
   }
 
   launchable(): number[] {
@@ -91,7 +91,7 @@ class Lanes {
 
   private append(type: string, id: number): this {
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId: id, pr: null, head: null, dedupeKey: `${type}:${id}:${this.admissions}`, payload: {}, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }

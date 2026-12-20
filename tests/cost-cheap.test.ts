@@ -4,13 +4,15 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { describe, expect, it } from 'vitest'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { JOURNAL_HISTORY_ENDS } from '../src/card/closed.js'
 import { readBusTasks } from '../src/commands/cost/bus.js'
 import { cheapForecast, cheapForecastOf, cheapRows, ClaudeCodeCostSource, costReport, printCost, projectKey, readCheapClasses, readCheapTasks, sessionTokens } from '../src/commands/cost/index.js'
-import { BOARD_BUS } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 import { busCard, writeBus, writeLegacy } from './cost-bus.js'
+
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 
 function root(): string {
   return realpathSync(mkdtempSync(path.join(tmpdir(), 'construct-cheap-')))
@@ -346,11 +348,12 @@ describe('the window journal half of history', () => {
       `syncBuiltinESMExports()`,
     ].join('\n'))
     const bus = path.join(home, '.construct', 'bus.db')
-    const run = spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../node_modules/tsx/dist/cli.mjs'), path.resolve(import.meta.dirname, '../src/cli.ts'), 'cost', '--dir', home, '--json'], {
+    const run = spawnSync(process.execPath, ['--import', 'tsx', path.resolve(import.meta.dirname, '../src/cli.ts'), 'cost', '--dir', home, '--json'], {
       encoding: 'utf8',
       env: { ...process.env, HOME: home, CONSTRUCT_BUS_DB: bus, NODE_OPTIONS: `--import ${recorder}` },
     })
-    expect({ status: run.status, report: JSON.parse(run.stdout).status }, run.stderr).toEqual({ status: 3, report: 'unsupported' })
+    expect(run.status, run.stderr).toBe(3)
+    expect(JSON.parse(run.stdout).status, run.stderr).toBe('unsupported')
     const paths = readFileSync(opened, 'utf8').split('\n')
     expect(paths).not.toContain(path.join(home, '.construct', 'handoff', 'ghosts.jsonl'))
     expect(paths).toContain(bus)

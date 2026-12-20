@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { busCardEvents } from '../scripts/cli/intake-root.js'
 import { Rejection } from '../scripts/core/stored-event.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
+import { busCardEvents } from '../scripts/intake/intake-ports.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { parseCard } from '../src/card/grammar.js'
 import { witnessDowngrades } from '../src/commands/intake/admit.js'
 import { parseDraft } from '../src/commands/intake/draft.js'
@@ -107,7 +107,7 @@ describe('intake cuts cards that run without window edits', () => {
     const result = intake(root, draft, files, { events: busCardEvents(db, 's1') })
     if (result.status !== 'written')
       throw new Error(detail(result))
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     const ids = result.cards.map(each => each.id)
     expect(db.prepare('SELECT plan_id, state, plan_file FROM plans').all()).toEqual([{ plan_id: 'p1', state: 'open', plan_file: path.join(root, 'repo', 'docs/plan.md') }])
     expect(db.prepare('SELECT card_id, release FROM card_releases ORDER BY card_id').all()).toEqual(ids.map(card_id => ({ card_id, release: 'p1' })))
