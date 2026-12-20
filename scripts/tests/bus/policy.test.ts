@@ -2,13 +2,18 @@ import type { CloseFacts, MergeFacts } from '../../policy/policy.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { existsSync, readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
 import { GENERATED_PATHS } from '../../core/generated-files.js'
+import { Rejection } from '../../core/stored-event.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { closePolicy, mergePolicy, MERGES_UNDER_A_SHARD, OWNER_MERGES_RULES } from '../../policy/policy.js'
-import { recordDecision } from '../../supervisor/composition.js'
+import { decisionEventReadsOnFakeStore } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
 import { liveBench, ownerInbox } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const OWNER_MERGES = readFileSync('architecture/owner-merges.md', 'utf8')
 const D77 = [
@@ -19,7 +24,7 @@ const D77 = [
 function underDecisions(decisions: readonly { decisionId: number, text: string }[]): MergeBench {
   const bench = liveBench()
   for (const decision of decisions)
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), ...decision, cards: [] })
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), ...decision, cards: [] }, DECISION_EVENT_READS)
   return bench
 }
 

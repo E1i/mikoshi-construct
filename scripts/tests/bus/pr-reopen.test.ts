@@ -1,16 +1,18 @@
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { CARD_DROPPED, COMMAND_EXECUTED, POLICY_ALLOWED, POLICY_DENIED, PR_CLOSED, REQUEST_DONE, REQUEST_REFUSED, WINDOW_REQUEST } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { PrReopener } from '../../nodes/review/pr-reopen.js'
-import { REVIEW_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, reviewBusOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 const { closedKey, reopeningOf } = REVIEW_BUS
 
@@ -54,11 +56,11 @@ function requests(bench: MergeBench): WindowRequests {
       const outcome = reopener.reopen(request)
       return { done: outcome.kind === 'reopened', why: outcome.detail }
     },
-  }, windowRequestBus())
+  }, WINDOW_REQUEST_BUS)
 }
 
 function ask(bench: MergeBench, kind: 'close-pr' | 'reopen-pr', card = CARD): number {
-  return requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', { kind, pr: PR, card, reason: `${kind} by the window` })
+  return requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'window-1', { kind, pr: PR, card, reason: `${kind} by the window` })
 }
 
 function answerType(bench: MergeBench, request: number): string {

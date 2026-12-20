@@ -17,16 +17,17 @@ import { Rejection } from '../../core/stored-event.js'
 import { ANSWER_RESTARTS, AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { answerHandoffPath, claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { MAX_RESTARTS, reachedContextLine } from '../../nodes/launch/continuation.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { busAtContextLine, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { cardTransitions, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, treePrBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent, leaseNext, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
 
@@ -77,7 +78,7 @@ class ContinuingStarter implements SessionContinuer {
 }
 
 interface LaunchedAtLine {
-  node: LaunchNode
+  node: LaunchNodeOnFakeStore
   starter: ContinuingStarter
   published: string[]
 }
@@ -88,9 +89,9 @@ async function launchedAtLine(made: MergeBench, cardId: number, wired = true): P
   const starter = new ContinuingStarter()
   const published: string[] = []
   const exited: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-  const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, ...(wired ? { continuer: starter } : {}), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: card => published.push(card.session), disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, ...(wired ? { continuer: starter } : {}), clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes: exited, resulted: () => true, handedOff: () => true, warned: () => true, atContextLine: () => true, committed: () => true, publish: card => published.push(card.session), disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
   made.tick()
   return { node, starter, published }
 }
@@ -234,7 +235,7 @@ describe('the answer session at the context warn', () => {
       contextWarn: () => CONTEXT_WARN,
       diff: () => 'diff --git a/x b/x',
     })
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: treesOf(root), liveSession: () => null, dirty: () => false })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: treesOf(root), liveSession: () => null, dirty: () => false })
 
     expect(await executor.answer(lease)).toMatchObject({ kind: 'answered', session: 'fresh-session', resumed: false })
 
@@ -269,7 +270,7 @@ describe('the answer session at the context warn', () => {
       contextWarn: () => CONTEXT_WARN,
       diff: () => null,
     })
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: treesOf(root), liveSession: () => null, dirty: () => false })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: treesOf(root), liveSession: () => null, dirty: () => false })
 
     expect(await executor.answer(lease())).toMatchObject({ kind: 'stopped', reason: 'fault' })
 

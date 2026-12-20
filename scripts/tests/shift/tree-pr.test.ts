@@ -13,17 +13,17 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CARD_WAITING } from '../../core/events.js'
 import { treeReportPath } from '../../core/places.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
-import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
+import { LaunchDuty, noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { collectReport } from '../../nodes/launch/report-collect.js'
 import { busCardReturned, busCardStopped, busCardText, busCardWaited, busLastRefusal, busPrOpened, PREFIX, runTreePr } from '../../nodes/launch/tree-pr-process.js'
 import { reportClosingOf, treePr } from '../../nodes/launch/tree-pr.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
-import { busProjections, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from '../bus/merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const TREE_PR_BUS = treePrBusOnFakeStore(DatabaseSync, Rejection)
 
@@ -87,7 +87,7 @@ describe('tree-pr reads its card from the bus', () => {
     const db = openBus(busPath)
     try {
       appendEvent(db, { ts: '2026-10-21T00:00:00.000Z', type: CARD_ADMITTED, actor: 'policy', cardId: 951, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:951`, payload: { lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-951', text: CARD_TEXT, textSha: textSha(CARD_TEXT) }, legacy: false })
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
     }
     finally {
       db.close()
@@ -154,7 +154,7 @@ describe('a session that ends without a pull request', () => {
       made.close()
   })
 
-  async function endedSession(cardId: number, kind: 'probe' | 'implement'): Promise<{ node: LaunchNode, made: ReturnType<typeof mergeBench> }> {
+  async function endedSession(cardId: number, kind: 'probe' | 'implement'): Promise<{ node: LaunchNodeOnFakeStore, made: ReturnType<typeof mergeBench> }> {
     const made = mergeBench()
     benches.push(made)
     const line = `#${cardId} card-${cardId} [${kind}/netwatch/M/cheap/${kind === 'probe' ? 'none' : 'auto'}] · depends — · blocks —`
@@ -163,9 +163,9 @@ describe('a session that ends without a pull request', () => {
     made.tick()
     const starter: CardStarter = { start: card => ({ kind: 'started', card: { session: `s-${card.cardId}`, worktree: `/trees/mc-${card.cardId}`, branch: `feat/card-${card.cardId}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242 } }), stop: () => {} }
     const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-    const node = new LaunchNode({ silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => REPORT, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
+    const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, { silentMs: SILENT_MS, db: made.db, starter, clock: made.clock.now, session: 'node-1', mode: 'live', env: {}, processes, resulted: () => true, reportOf: () => REPORT, disk: () => ({ bavail: 1, bsize: DISK_FLOOR_BYTES }), isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }) })
     const controller = new AbortController()
-    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+    await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
     made.tick()
     return { node, made }
   }

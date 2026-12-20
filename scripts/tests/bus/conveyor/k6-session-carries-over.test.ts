@@ -12,13 +12,13 @@ import { Rejection } from '../../../core/stored-event.js'
 import { AnswerExecutor } from '../../../nodes/answer/answer-executor.js'
 import { cardSessionOf } from '../../../nodes/answer/answer-source.js'
 import { claudeAnswerer } from '../../../nodes/answer/answerer.js'
-import { ANSWER_BUS, cardTransitions } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { claudeClient } from '../../client/claude-client.js'
 import { busOnFakeStore } from '../bus-fake.js'
 import { sha } from '../github-fake.js'
-import { eventsOf, mergeBench, taskState } from '../merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench, taskState } from '../merge-bench.js'
 
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1852
@@ -106,7 +106,7 @@ describe('scenario 08: the session carries over between rounds', () => {
       context: session => contexts.get(session) ?? null,
       contextWarn: () => CONTEXT_WARN,
     })
-    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitions(), silentMs: SILENT_MS, db: card.made.db, answerer, ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), clock: card.made.clock.now, trees: cardTrees })
+    const executor = new AnswerExecutor({ liveSession: () => null, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: card.made.db, answerer, ownerMerges: () => readFileSync('architecture/owner-merges.md', 'utf8'), clock: card.made.clock.now, trees: cardTrees })
 
     expect(await executor.answer(lease)).toMatchObject({ kind: 'answered', session: ANSWER_SESSION, resumed: true, head: sha('c') })
     expect(ranIn).toEqual([ANSWER_SESSION])

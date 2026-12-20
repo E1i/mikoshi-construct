@@ -18,12 +18,13 @@ import { carriedTreeOf } from '../../../nodes/answer/answer-source.js'
 import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { ANSWER_BUS, cardTransitions, LAUNCH_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
-import { busOnFakeStore, RESTART_CUT } from '../bus-fake.js'
-import { mergeBench } from '../merge-bench.js'
+import { busOnFakeStore, RESTART_CUT, windowSessionBusOnFakeStore } from '../bus-fake.js'
+import { cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from '../merge-bench.js'
 
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 const { ChildLog } = LAUNCH_BUS
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -138,7 +139,7 @@ function sessionKilledFromOutside(made: MergeBench, repo: Repository, script: st
 
 function executorOn(made: MergeBench, repo: Repository, answerer: Answerer, pushPolicy: TreePushPolicy | undefined = 'bus'): AnswerExecutor {
   const cardTrees: CardTreeTools = { home: repo.trees, exists: existsSync, branchOf: () => BRANCH, recreate: () => {}, bringTo: () => {} }
-  return new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'the tree holds the answer session' }), ...(pushPolicy === undefined ? {} : { pushPolicy: () => pushPolicy }) })
+  return new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'the tree holds the answer session' }), ...(pushPolicy === undefined ? {} : { pushPolicy: () => pushPolicy }) })
 }
 
 function answerLease(made: MergeBench): Lease {

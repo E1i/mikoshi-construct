@@ -21,10 +21,11 @@ import { WINDOW_RESUME_REFUSAL } from '../../ports/client/claude/adapter.js'
 import { roleCommandsOf } from '../../ports/client/role-policy.js'
 import { clientInvocation, reviewSessionSpawner, sessionEnv } from '../../ports/session.js'
 import { settingsFlag, shiftSettings } from '../../ports/shift-settings.js'
-import { ANSWER_BUS } from '../../supervisor/composition.js'
-import { busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
+import { answererBusOnFakeStore, busOnFakeStore, treePrBusOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from './claude-client.js'
 
+const ANSWER_BUS = answererBusOnFakeStore(DatabaseSync, Rejection, cardTransitionsOnTheFake().bus)
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const client = vi.hoisted(() => ({ binary: '', specs: [] as SessionSpec[] }))
 

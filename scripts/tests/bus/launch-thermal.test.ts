@@ -13,14 +13,15 @@ import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, TASK_FAILED } f
 import { idleLoad, MachineSessions, setMachineLimit } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { LaunchNode } from '../../nodes/launch/launch-root.js'
+import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { fixedThermal, HOST_HOT, thermalFree } from '../../ports/host-thermal.js'
-import { busProjections, LAUNCH_BUS, nodeSupply } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, DERIVE_EVERY_TICKS } from './bus-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { busOnFakeStore, DERIVE_EVERY_TICKS, LaunchNodeOnFakeStore, nodeSupplyOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
+const LAUNCH_ON_THE_FAKE = { rejection: Rejection, bus: LAUNCH_BUS, duty: LaunchDuty }
+const NODE_SUPPLY = nodeSupplyOnFakeStore(cardTransitionsOnTheFake())
 const { appendEvent, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const benches: MergeBench[] = []
@@ -49,7 +50,7 @@ class FakeStarter implements CardStarter {
   stop(): void {}
 }
 
-interface Rig { made: MergeBench, node: LaunchNode, starter: FakeStarter, level: { now: ThermalLevel }, published: { count: number }, laneReads: { count: number } }
+interface Rig { made: MergeBench, node: LaunchNodeOnFakeStore, starter: FakeStarter, level: { now: ThermalLevel }, published: { count: number }, laneReads: { count: number } }
 
 function rig(limit: number): Rig {
   const made = mergeBench()
@@ -62,7 +63,7 @@ function rig(limit: number): Rig {
   const published = { count: 0 }
   const laneReads = { count: 0 }
   const processes: ProcessTable = { commandLine: () => null, signalGroup: () => {} }
-  const node = new LaunchNode({
+  const node = new LaunchNodeOnFakeStore(LAUNCH_ON_THE_FAKE, {
     silentMs: SILENT_MS,
     db: made.db,
     starter,
@@ -92,9 +93,9 @@ function admit(made: MergeBench, cardId: number, lane: string): void {
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'policy', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { lane, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}` }, legacy: false })
 }
 
-async function once(node: LaunchNode): Promise<void> {
+async function once(node: LaunchNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
-  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: nodeSupply() })
+  await node.run({ pause: async () => controller.abort(), signal: controller.signal, supply: NODE_SUPPLY })
 }
 
 describe('thermal pressure as a launch input', () => {
@@ -106,7 +107,7 @@ describe('thermal pressure as a launch input', () => {
       const text = `card: #${cardId} a-card [implement/construct/S/cheap/auto] · depends — · blocks —\nbranch: feat/card-${cardId}\ntouches: scripts/c${cardId}.ts\ncontinue: stop\nwho: shift\n\nThe card.\n`
       appendEvent(counted.db, { ts: counted.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${cardId}`, payload: { card: `#${cardId}`, lane: null, decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${cardId}`, text, textSha: textSha(text) }, legacy: false })
     }
-    reduce(counted.db, 'pending', busProjections())
+    reduce(counted.db, 'pending', projectionsOnTheFake())
     const twoFree: MachineReader = { free: () => 2, held: () => null, waiting: () => [] }
     const candidatesAt = (thermal: ThermalLevel): number => launchCandidates(LAUNCH_BUS, counted.db, () => false, () => counted.clock.now().getTime(), () => {}, [], () => 8, twoFree, fixedThermal(thermal)).length
     expect([candidatesAt('nominal'), candidatesAt('moderate'), candidatesAt('heavy'), candidatesAt('unknown')]).toEqual([2, 1, 0, 2])

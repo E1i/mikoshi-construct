@@ -2,17 +2,22 @@ import type { MergeBench } from './merge-bench.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runInit } from '../../../src/commands/init.js'
 import { createUi, silentWriter } from '../../../src/ui/console.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
+import { Rejection } from '../../core/stored-event.js'
 import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { DECISION_EVENT_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { ALLOW_MERGE_RECORD, allowMergeRuleInForce, requestFromWindow, WindowRequests } from '../../window/window-requests.js'
+import { decisionEventReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { liveBench, spendReviewRounds } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, liveBench, spendReviewRounds } from './merge-bench.js'
+
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 
 const PR = 980
 const CARD = PR + 100
@@ -66,7 +71,7 @@ function requestsIn(bench: MergeBench, bus: string, repository: string): WindowR
     causeHolds: refuse,
     closePr: refuse,
     closeDropped: () => [],
-  }, windowRequestBus(), path.join(bus, 'owner-answers'), () => null, repository)
+  }, WINDOW_REQUEST_BUS, path.join(bus, 'owner-answers'), () => null, repository)
 }
 
 describe('the window allow-merge rule travels with the construct, not with a decision number', () => {
@@ -85,7 +90,7 @@ describe('the window allow-merge rule travels with the construct, not with a dec
     const bench = roundLimited(bus)
     expect(decisionsInForceAt(bench.db, bench.clock.now()).map(decision => decision.decisionId)).not.toContain(186)
 
-    const request = requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', { kind: 'allow-merge', pr: PR, head: HEAD, dry_run: DRY_RUN })
+    const request = requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'window-1', { kind: 'allow-merge', pr: PR, head: HEAD, dry_run: DRY_RUN })
     expect(requestsIn(bench, bus, repository).run()[0]).toMatchObject({ kind: 'done', request })
     expect(readFileSync(path.join(bus, 'owner-decisions.md'), 'utf8')).toContain(`[owner] allow-merge PR #${PR} at ${HEAD} · by ${ALLOW_MERGE_RECORD} · card #${CARD}`)
   })
@@ -97,7 +102,7 @@ describe('the window allow-merge rule travels with the construct, not with a dec
     const bus = scratch('attachdefaults-bus-')
     const bench = roundLimited(bus)
 
-    const request = requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', { kind: 'allow-merge', pr: PR, head: HEAD, dry_run: DRY_RUN })
+    const request = requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'window-1', { kind: 'allow-merge', pr: PR, head: HEAD, dry_run: DRY_RUN })
     expect(requestsIn(bench, bus, repository).run()).toEqual([{ kind: 'refused', request, detail: `${ALLOW_MERGE_RECORD} is not in force in ${repository}: absent, or its status is not accepted` }])
   })
 })
