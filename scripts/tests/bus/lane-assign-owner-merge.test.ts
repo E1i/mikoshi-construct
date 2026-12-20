@@ -4,12 +4,12 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_STARTED, CARD_STOPPED, LANE_ASSIGNED, OWNER_WAIT_OPENED, PR_OBSERVED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { busCardEvents } from '../../intake/intake-ports.js'
 import { chooseLane, layLanes, ownerMergeHolders } from '../../nodes/launch/lane-assign.js'
-import { busContract, busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -39,7 +39,7 @@ class Bench {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts: TS, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
     layLanes(LAUNCH_BUS, this.db, this.lanes, TS, 'worker:launch:s1', id)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -58,7 +58,7 @@ class Bench {
 
   private append(type: string, cardId: number, pr: number | null, dedupeKey: string, payload: Record<string, unknown>, head: string | null = null): void {
     appendEvent(this.db, { ts: TS, type, actor: 'policy', cardId, pr, head, dedupeKey, payload, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
   }
 }
 
@@ -70,7 +70,7 @@ describe('a lane held by an owner merge', () => {
     expect([...ownerMergeHolders(LAUNCH_BUS, bench.db)]).toEqual([1])
     bench.admit(3, 'src/c.ts')
     expect(bench.lane(3)).toBe('lane-2')
-    expect(busContract().latest(bench.db, { types: [LANE_ASSIGNED], card: 3 })?.data?.reason).toBe('least-loaded')
+    expect(BUS_CONTRACT.latest(bench.db, { types: [LANE_ASSIGNED], card: 3 })?.data?.reason).toBe('least-loaded')
   })
 
   it('least-loaded still takes the lightest lane when every lane waits for an owner merge', () => {

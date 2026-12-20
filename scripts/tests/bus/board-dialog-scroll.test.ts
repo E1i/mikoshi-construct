@@ -4,7 +4,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard } from '../../cli/board-root.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
 
 const NOW = new Date('2026-10-20T08:00:00.000Z')
 
@@ -24,7 +24,7 @@ function emptyPage(): string {
   db.exec('ALTER TABLE card_bodies ADD COLUMN admission_event_id INTEGER; ALTER TABLE card_bodies ADD COLUMN text_sha TEXT NOT NULL DEFAULT \'\'')
   db.close()
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html')).toBe(0)
   return html

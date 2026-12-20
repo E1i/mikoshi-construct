@@ -6,9 +6,8 @@ import { CARD_ADMITTED, CARD_STOPPED, OUTSIDE_TOUCHES, QUESTION_AGENT } from '..
 import { GENERATED_FILES } from '../../core/factory-paths.js'
 import { Rejection } from '../../core/stored-event.js'
 import { heldSessionStop } from '../../nodes/launch/launch-worker.js'
-import { LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
-import { mergeBench } from './merge-bench.js'
+import { LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 

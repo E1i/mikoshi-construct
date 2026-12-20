@@ -11,8 +11,8 @@ import { CARD_ADMITTED, REJECTED, WITNESS_FIELDS_BACKFILLED } from '../../core/e
 import { Rejection } from '../../core/stored-event.js'
 import { backfillWitnessFields, recordedWitnessFieldsBackfill, witnessFieldsBackfillOf, witnessFieldsOfCard } from '../../intake/witness-fields-backfill.js'
 import { cardWitnessesOf } from '../../policy/policy.js'
-import { busProjections } from '../../supervisor/composition.js'
 import { BusFakeStore, busOnFakeStore } from './bus-fake.js'
+import { projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 const bus: BackfillBus = { appendEvent, latest: (db, { types }) => new BusFakeStore(db, Rejection).journal(types ?? []).at(-1) ?? null }
@@ -51,7 +51,7 @@ function freshBus(): DatabaseSync {
 
 function admitted(db: DatabaseSync, id: number, text: string): void {
   appendEvent(db, { ts: NOW, type: CARD_ADMITTED, actor: 'worker:intake:test', cardId: id, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${id}:${textSha(text)}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), lane: 'lane-window', text, textSha: textSha(text) }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 function bodies(db: DatabaseSync): { card_id: number, text: string, text_sha: string, admission_event_id: number }[] {
@@ -102,7 +102,7 @@ describe('the witness fields backfill', () => {
     expect(Object.keys(first.backfill.cards)).toEqual(['90'])
     expect(first.backfill.unparsed).toEqual([{ card: 91, line: 'the owner reads the page' }, { card: 92, line: 'Runs: src/board/run.ts' }])
     expect(backfillWitnessFields(bus, db, NOW)).toEqual({ recorded: false, backfill: first.backfill })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(countOf(db, WITNESS_FIELDS_BACKFILLED)).toBe(1)
     expect(countOf(db, REJECTED)).toBe(0)
     expect(countOf(db, CARD_ADMITTED)).toBe(admissions)

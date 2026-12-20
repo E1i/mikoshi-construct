@@ -16,13 +16,12 @@ import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { pendingPathsOf } from '../../nodes/answer/duties/index.js'
 import { mainAdvanceToUpdateFirst } from '../../policy/policy.js'
-import { busContract, busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { MAIN_1, MAIN_2, sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -70,7 +69,7 @@ function admitted(bench: MergeBench, pr: number): void {
   const card = pr + 100
   const text = `card: #${card} a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —\nbranch: feat/card-${card}\ntouches: scripts/other.ts, ${RATCHET}\ncontinue: stop\nwho: shift\n\nThe card.\n`
   appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${card}:merge`, payload: { card: `#${card}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: `admission-${card}`, text, textSha: textSha(text), bodySha: 'merge' }, legacy: false })
-  reduce(bench.db, 'pending', busProjections())
+  reduce(bench.db, 'pending', projectionsOnTheFake())
 }
 
 function mainMovedAModule(bench: MergeBench): void {
@@ -90,7 +89,7 @@ describe('ratchet growth is measured on a head that holds main (F-update-measure
 
     const judged = bench.merge(bench.lease()!)
 
-    expect(judged).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: busContract().needsUpdate, parkedUntil: 'new_head' } })
+    expect(judged).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: BUS_CONTRACT.needsUpdate, parkedUntil: 'new_head' } })
     expect(JSON.stringify(judged)).toContain(DECLARATION)
     expect(ownerMergeWaits(bench)).toEqual([])
 
@@ -131,7 +130,7 @@ describe('ratchet growth is measured on a head that holds main (F-update-measure
 
     const judged = bench.merge(bench.lease()!)
 
-    expect(judged).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: busContract().needsUpdate, parkedUntil: 'new_head' } })
+    expect(judged).toMatchObject({ kind: 'denied', denial: { kind: 'technical', reason: BUS_CONTRACT.needsUpdate, parkedUntil: 'new_head' } })
     expect(JSON.stringify(judged)).toContain('which counts as an overlap')
     expect(JSON.stringify(judged)).not.toContain('judged on the updated head')
     expect(ownerMergeWaits(bench)).toEqual([])
@@ -204,7 +203,7 @@ async function answerWith(round: (worktree: string) => void, staleOutside = fals
     pending: pendingPathsOf,
   })
   const trees: CardTreeTools = { home, exists: existsSync, branchOf: card => `feat/card-${card}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
   const outcome = await executor.answer(lease)
   return { made, outcome, published, ratchet: readFileSync(path.join(worktree, RATCHET), 'utf8') }
 }

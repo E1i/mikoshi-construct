@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { renderBusDown } from '../../cli/board-page.js'
-import { printBoard } from '../../cli/board-root.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
 
 const NOW = new Date('2026-11-05T12:00:00.000Z')
 const ANIMATED = ['header.panel::before', '.waits-block::before', '.owner-strip::before', 'dialog.drill[open]::before']
@@ -41,7 +41,7 @@ function pageOf(records: boolean): string {
     db.prepare('INSERT INTO owner_waits (id, need, text, command, card_id, pr, state, opened_at, event_id) VALUES (?, ?, ?, ?, ?, ?, \'open\', ?, 0)').run('Q1', 'decision', 'which path?', null, null, null, NOW.toISOString())
   db.close()
   let html = ''
-  expect(printBoard(busPath, NOW, (text) => {
+  expect(printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html')).toBe(0)
   return html

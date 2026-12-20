@@ -18,13 +18,11 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { ANSWER_TREE_GATE_RUN_SPOOL, AnswerExecutor, drainAnswerTreeGateRuns, ROUND_GATE_DECISION } from '../../nodes/answer/answer-executor.js'
 import { collectReport, TREE_GATE_RUN_SPOOL } from '../../nodes/launch/report-collect.js'
-import { busContract, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench } from '../bus/merge-bench.js'
 
 const { appendEvent, leaseNext, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const HEAD = 'b'.repeat(40)
@@ -213,7 +211,7 @@ describe('the card session prepush leaves out what only CI can afford', () => {
       return { session: 'card-session-1', resumed: true, before: HEAD, after: HEAD, owner: null }
     }
     const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: () => `feat/card-${ANSWERED_CARD}`, recreate: () => {}, bringTo: () => {} }
-    const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in this bench' }), changedInTheTree: () => [], localHead: () => HEAD })
+    const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null, prepare: () => {}, mergeMain: () => () => ({ kind: 'refused', why: 'no main in this bench' }), changedInTheTree: () => [], localHead: () => HEAD })
     expect(gateRunsOn(made.busPath)).toBe(0)
 
     await executor.answer(lease).catch(() => null)

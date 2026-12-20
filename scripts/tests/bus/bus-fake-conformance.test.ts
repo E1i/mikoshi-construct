@@ -9,13 +9,14 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { BOARD_PAGE_BUS as REAL_BOARD } from '../../cli/board-page/board-bus.js'
 import { archivedInState } from '../../core/archive.js'
 import { busWorktreeHome } from '../../core/bus-path.js'
 import { IN_ORDER_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
 import { appendEvent, HEARTBEATS, liftHeldAtOpen, openBus, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
 import * as handoverModule from '../../core/handover.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
 import * as leaseModule from '../../core/lease.js'
@@ -26,9 +27,11 @@ import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
+import { busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { BOARD_PAGE_BUS as FAKE_BOARD } from './board-on-fake.js'
 import * as fakeModule from './bus-fake.js'
 import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf, FakeStaleLease } from './bus-fake.js'
+import { cardTransitionsOnTheFake, LAUNCH_BUS as FAKE_LAUNCH } from './merge-bench.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const WORKER = 'worker:launch:s1'
@@ -116,6 +119,10 @@ const QUERIES: Readonly<Record<string, EventsQuery>> = {
   'by ts': { ts: '2026-11-22T11:00:00.000Z' },
   'by actor prefix': { actorPrefix: 'worker:' },
   'by an empty actor prefix': { actorPrefix: '' },
+  'by key prefix': { keyPrefix: 'b' },
+  'from a time': { from: '2026-11-22T10:30:00.000Z' },
+  'but one actor': { exceptActor: WORKER },
+  'with a head': { withHead: true },
   'legacy only': { legacy: true },
   'either journal': { legacy: EITHER_JOURNAL },
   'newest first': { newestFirst: true },
@@ -913,6 +920,25 @@ const TASK_SCENARIOS: Readonly<Record<string, (bench: TaskBench) => unknown>> = 
     const waited = bus.waitTask(db, CARDS, at(1), lease, { reason: 'ci pending', until: at(10) }, [event({ type: 'policy.denied', dedupeKey: 'waits', actor: 'policy', cardId: 7 })], TREE)
     return [waited, states(), [at(9), at(10), at(11)].map(ts => [bus.leaseNext(db, [open(40)], ts, 'merge', ACTOR), bus.leaseQueued(db, ts, keyOf(of), ACTOR)])]
   },
+  'a lease is superseded once, with its context': ({ bus, db, states }) => {
+    const lease = bus.leaseWhileFree(db, NOW, onPr('answer', 7, 40), ACTOR, 1)!
+    const context = [event({ type: 'policy.denied', dedupeKey: 'moved', actor: 'policy', cardId: 7, pr: 40, head: HEAD })]
+    return [bus.supersedeLease(db, CARDS, at(1), lease, context), states(), answerOf(() => bus.supersedeLease(db, CARDS, at(2), lease))]
+  },
+  'a lease is cut by a restart only when the restart signalled its own child': ({ append, bus, db }) => {
+    const lease = bus.leaseWhileFree(db, NOW, onPr('answer', 7, 40), ACTOR, 1)!
+    const cut = (): boolean => bus.cutByRestart(db, lease)
+    const steps: (() => boolean)[] = [
+      () => append(SIGNAL_SENT, 'before the child', { payload: { pid: 21, lstart: NOW } }),
+      () => bus.recordChildStarted(db, at(1), ACTOR, executor({ kind: 'answer', taskKey: lease.taskKey })),
+      () => append(WORKER_RETIRING, `${WORKER_RETIRING}:${OTHER_ACTOR}`, { payload: { worker: OTHER_ACTOR } }),
+      () => append(SIGNAL_SENT, 'another start', { payload: { pid: 21, lstart: at(1) } }),
+      () => append(LEASES_DRAINING, 'another node', { payload: { node: 'merge' } }),
+      () => append(SIGNAL_SENT, 'the child', { payload: { pid: 21, lstart: NOW } }),
+      () => append(LEASES_DRAINING, 'the node', { payload: { node: 'answer' } }),
+    ]
+    return [cut(), steps.map(step => [step(), cut()]), bus.cutByRestart(db, { ...lease, leaseGen: 2 })]
+  },
   'a lapsed lease expires unless a child of it still runs': ({ append, bus, db, states }) => {
     const leases = [40, 41, 42, 43].map(pr => bus.leaseWhileFree(db, NOW, onPr('merge', pr - 33, pr), ACTOR, 9)!)
     const child = (type: string, key: string, lease: Lease, pid: number, instance = 'i1'): boolean => append(type, key, { payload: { instance, pid, lstart: NOW, task_key: lease.taskKey } })
@@ -1194,6 +1220,108 @@ describe('the task queue and the lease of the fake answer as core/queue.ts and c
     append(CARD_ADMITTED, 'admitted', { cardId: 7 })
     bus.reduce(db, 'pending', busProjections())
     expect(rows()).toEqual(written)
+    db.close()
+  })
+})
+
+describe('the answer, launch and board readings of the fake answer as the real ones', () => {
+  const CARD = 7
+  const stored = (type: string, key: string, fields: Partial<BusEvent> = {}): BusEvent => event({ type, dedupeKey: key, cardId: CARD, ...fields })
+  const JOURNAL: readonly BusEvent[] = [
+    stored(CARD_ADMITTED, 'card.admitted:7:a', { payload: { lane: 'lane-1', admission: 'admission-1', bodySha: BODY } }),
+    stored(CARD_ADMITTED, 'card.admitted:7:b', { payload: { admission: 'admission-2', bodySha: BODY.replace('a', 'b') } }),
+    stored(CARD_STOPPED, 'no widen', { payload: { reason: QUESTION_OWNER, detail: 'plain', widen: [] } }),
+    stored(CARD_STOPPED, 'widen', { payload: { reason: QUESTION_OWNER, detail: 'widen it', widen: ['a.ts', 3] } }),
+    stored(CARD_STOPPED, 'agent', { payload: { reason: 'question.agent', widen: ['b.ts'] } }),
+    stored('card.released', 'released', { payload: { request: 12 } }),
+    stored('card.released', 'released of another', { cardId: 8, payload: { request: 'x' } }),
+    stored('lane.assigned', 'assigned', { payload: { lane: 'lane-2', after: [3, 4] } }),
+    stored('lane.assigned', 'assigned without after', { cardId: 8, payload: { lane: 'lane-3', reason: 'least-loaded' } }),
+    stored(CARD_PULSE, 'pulse', { payload: { step: { at: 1 }, note: 'text' } }),
+    stored('bus.pulse', 'tick 1', { cardId: null, ts: at(1) }),
+    stored('bus.pulse', 'tick 2', { cardId: null, ts: at(2) }),
+    stored('bus.pulse', 'tick 3', { cardId: null, ts: at(3) }),
+    stored(PR_OBSERVED, 'seen', { pr: 40, head: HEAD, ts: at(4) }),
+    stored('board.alarm', 'alarm 1', { payload: { reason: 'fault' }, ts: at(5) }),
+  ]
+  const ALARM_STEPS: readonly BusEvent[] = [
+    stored(PR_OBSERVED, 'the same head', { pr: 40, head: HEAD, payload: { again: true } }),
+    stored(PR_OBSERVED, 'a new head', { pr: 40, head: OTHER_HEAD }),
+    stored('board.alarm', 'alarm 2', { cardId: 8 }),
+    stored('board.alarm.cleared', 'cleared', { cardId: null, payload: { alarm: 'alarm 2' } }),
+    stored('board.alarm', 'alarm 3'),
+    stored(PR_CLOSED, 'closed', { pr: 40, payload: { merged: false } }),
+    stored(PR_CLOSED, 'merged', { pr: 40, payload: { merged: true } }),
+  ]
+  const PANEL = { since: at(2), mark: IN_ORDER_MARK, pulse: 'bus.pulse', quiet: ['bus.pulse'], recent: 4, heartbeat: 'process.heartbeat', alarm: 'board.alarm', cleared: 'board.alarm.cleared' }
+
+  function seeded(): DatabaseSync {
+    const db = openBus(':memory:')
+    for (const each of JOURNAL)
+      appendEvent(db, each)
+    const beat = db.prepare(`INSERT INTO ${HEARTBEATS} (process, type, ts, payload) VALUES (?, 'process.heartbeat', ?, ?)`)
+    beat.run('bus:merge', at(1), JSON.stringify({ queue: 'merge', slots: 1 }))
+    beat.run('bus:merge-2', at(2), JSON.stringify({ queue: 'merge', slots: 3 }))
+    beat.run('bus:old', at(1), JSON.stringify({ [RETIRED_FIELD]: true }))
+    for (const [minute, stop] of [[0, 1], [1, 2]] as const)
+      queueModule.queueTask(db, at(minute), task('answer', CARD, { stop }))
+    return db
+  }
+
+  function panelOf(row: Record<string, unknown>): unknown {
+    return Object.fromEntries(Object.entries(row).map(([name, value]) => [name, typeof value === 'string' ? JSON.parse(value) as unknown : value]))
+  }
+
+  it('the answer bus reads the stops, releases, answers and bodies of a card', () => {
+    const db = seeded()
+    const lease = leaseModule.leaseQueued(db, at(2), keyOf(task('answer', CARD, { stop: 1 })), ACTOR)!
+    leaseModule.supersedeLease(db, CARDS, at(3), lease)
+    const read = (bus: Pick<ReturnType<typeof cardTransitionsOnTheFake>['bus'], 'latestWidenStopOf' | 'latestReleaseOf' | 'latestAnswerOf' | 'supersededAnswerWithinItsLease' | 'answerOnAnOldCardBody' | 'decisionOfKey' | 'timeoutUnderLoadOutside'>): unknown => [
+      [CARD, 8, 9].map(card => [bus.latestWidenStopOf(db, card), bus.latestReleaseOf(db, card), bus.latestAnswerOf(db, card)?.task_key, bus.supersededAnswerWithinItsLease(db, card, at(4)), bus.supersededAnswerWithinItsLease(db, card, at(60))]),
+      [BODY, BODY.replace('a', 'b'), undefined].map(cardBody => bus.answerOnAnOldCardBody(db, { taskKey: keyOf(onPr('answer', CARD, 40, { cardBody })), cardId: CARD })),
+      ['answer:7:-:-:decision-12', 'answer:7:-:-', 5].map(key => bus.decisionOfKey(key)),
+      ['a/b.test.ts timed out under load', 'a/b.test.ts timed out', 'timed out under load'].flatMap(question => [(paths: readonly string[]) => paths, () => []].map(outside => bus.timeoutUnderLoadOutside(question, outside))),
+    ]
+    expect(read(cardTransitionsOnTheFake().bus)).toEqual(read(CARDS.bus))
+    expect(cardTransitionsOnTheFake().bus.latestWidenStopOf(db, CARD)?.widen).toEqual(['a.ts'])
+    db.close()
+  })
+
+  it('the launch bus reads the lane and the admission that replaces a generation', () => {
+    const db = seeded()
+    const read = (bus: Pick<typeof FAKE_LAUNCH, 'latestAssignment' | 'currentLane' | 'replacingAdmission'>): unknown => [
+      [CARD, 8, 9].map(card => [bus.latestAssignment(db, card), bus.currentLane(db, card)]),
+      [undefined, 'admission-1', 'admission-1:decision-3', 'admission-2', 'by-hand'].map(generation => bus.replacingAdmission(db, CARD, generation)),
+    ]
+    expect(read(FAKE_LAUNCH)).toEqual(read(LAUNCH_BUS))
+    expect(FAKE_LAUNCH.replacingAdmission(db, CARD, 'admission-1')).toBe('admission-2')
+    db.close()
+  })
+
+  it('the board reads the panel, the slots, the pulses and the last reduced lists', () => {
+    const db = seeded()
+    const read = ({ board, cursorReads, staleTicks, periodMs, version }: typeof REAL_BOARD): unknown => [
+      panelOf({ ...board.busPanelRow(db, PANEL) }),
+      board.lastSlotsPerQueue(db, 'process.heartbeat'),
+      board.lastObjectFieldPerCard(db, CARD_PULSE, 'step'),
+      board.lastObjectFieldPerCard(db, CARD_PULSE, 'note'),
+      board.newestEventsOfEachCard(db, 2),
+      board.tasksInStates(db, ['queued']).map(row => row.task_key),
+      board.busReads(db).stampsAmong([1, 3, 99]),
+      board.lastReducedCards(db, () => 'rows'),
+      board.readOnly.newestAt(db, CARD_PULSE),
+      cursorReads(db).lastEventId(),
+      cursorReads(db).eventsSince(3, 2),
+      [...cursorReads(db).serviceEvents].sort(),
+      [staleTicks, periodMs, version],
+    ]
+    expect(read(FAKE_BOARD)).toEqual(read(REAL_BOARD))
+    for (const step of ALARM_STEPS) {
+      appendEvent(db, step)
+      expect(panelOf({ ...FAKE_BOARD.board.busPanelRow(db, PANEL) }), step.dedupeKey).toEqual(panelOf({ ...REAL_BOARD.board.busPanelRow(db, PANEL) }))
+    }
+    reduce(db, 'pending', busProjections())
+    expect(read(FAKE_BOARD)).toEqual(read(REAL_BOARD))
     db.close()
   })
 })

@@ -5,9 +5,11 @@ import type { InboxLine } from '../../core/inbox.js'
 import type { OverlapDeclarations } from '../../core/order/overlap.js'
 import type { Fold, StoredEvent } from '../../core/stored-event.js'
 import type { AnswerParts } from '../../nodes/answer/answer-candidates.js'
+import type { HoldingCardTransitions } from '../../nodes/answer/answer-executor.js'
 import type { MergeOutcome } from '../../nodes/merge/merge-executor.js'
 import type { DecisionEventReads } from '../../policy/decisions/index.js'
 import type { CardWaitParts } from '../../supervisor/card-waits.js'
+import type { StalledCards } from '../../supervisor/stalled-sessions.js'
 import type { FakeStoreProjections, Lease } from './bus-fake.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -51,7 +53,7 @@ import { causeGoneSource, derivedQueues, downgradeParkedSource, dueAgainSource, 
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { foldPlanEvent } from '../../window/plan-folds.js'
 import { releasingTakeoverOnPush } from '../../window/takeover-push-release.js'
-import { answerBusOnFakeStore, busOnFakeStore, cardOpsOnFakeStore, closeOpenWaitsOfCardOnFakeStore, continuationReadsOnFakeStore, decisionRequestsOnFakeStore, FAKE_LATER_SHARDS, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, launchReadsOnFakeStore, LEASE_MS, mergeExecutorBusOnFakeStore, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore, witnessBusOnFakeStore } from './bus-fake.js'
+import { answerBusOnFakeStore, answerExecutorBusOnFakeStore, busContractOnFakeStore, busOnFakeStore, cardOpsOnFakeStore, closeOpenWaitsOfCardOnFakeStore, continuationReadsOnFakeStore, decisionRequestsOnFakeStore, FAKE_LATER_SHARDS, FAKE_OWNER_QUESTION_ANSWERED, FAKE_REVIEW_ROUNDS, latestStoredEvent, launchBusOnFakeStore, launchReadsOnFakeStore, LEASE_MS, mergeExecutorBusOnFakeStore, registerFakeQueueFunctions, slicesOnFakeStore, taskFoldsOnFakeStore, witnessBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
 import { contract, decisionReadsOnTheCard, decisionsAt, detectMerge, journalOf, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
@@ -64,7 +66,7 @@ const slicesOf = slicesOnFakeStore(Rejection)
 const MERGED = 'merged'
 const executorBus = mergeExecutorBusOnFakeStore(Rejection, contract, { messageOf, openDecisionWaitsOfCard: (db, cardId) => cardReadsOf(db, journalOf(db)).openDecisionWaitsOfCard(cardId) })
 
-function cardBusOnTheFake(db: DatabaseSync): CardBus {
+export function cardBusOnTheFake(db: DatabaseSync): CardBus {
   const journal = journalOf(db)
   return {
     ...cardReadsOf(db, journal),
@@ -77,6 +79,14 @@ function cardBusOnTheFake(db: DatabaseSync): CardBus {
       decidedOnTheCardAfter: (eventId, cardId) => decidedOnTheCardAfter(db, eventId, cardId),
     }),
   }
+}
+
+export const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, executorBus)
+export const LAUNCH_BUS = launchBusOnFakeStore(Rejection, launchReadsOnFakeStore(Rejection, contract, writtenBeforeHistoryEnds), file => new DatabaseSync(file))
+const ANSWER_BUS = answerExecutorBusOnFakeStore(Rejection, executorBus, db => cardReadsOf(db, journalOf(db)))
+
+export function cardTransitionsOnTheFake(): HoldingCardTransitions & StalledCards & { busOf: typeof cardBusOnTheFake } {
+  return { bus: ANSWER_BUS, appendedOnCard: (db, event) => appendedOnCard(contract, db, event), busOf: cardBusOnTheFake }
 }
 
 function mergedAt(db: DatabaseSync, cardId: number): number[] {
@@ -187,7 +197,7 @@ function closeWaitsOfAnEndedCard(db: DatabaseSync, cardId: number | null, eventI
   }, cardId, eventId)
 }
 
-function projectionsOnTheFake(): FakeStoreProjections {
+export function projectionsOnTheFake(): FakeStoreProjections {
   const roles = rolesProjection(LEASE_MS)
   const tasks = { table: 'tasks', folds: taskFoldsOnFakeStore(Rejection) }
   const cards = cardFolds(contract, PR_STATE)
@@ -260,7 +270,7 @@ const QUEUE_SOURCES: readonly BusQueueSource[] = [
   settleSource(QUEUES, PRS, cardBusOnTheFake),
   restartSource(PRS, RULES),
   answerSource(ANSWER),
-  launchSource(launchReadsOnFakeStore(Rejection, contract, writtenBeforeHistoryEnds)),
+  launchSource(LAUNCH_BUS),
 ]
 
 function queuesDerivedOnTheFake(db: DatabaseSync, ts: string): void {
@@ -277,7 +287,7 @@ export function mergeBench(intake: Intake = () => () => {}, liveNodes: LiveNodes
   const clock = new Clock()
   const busTick = benchBusTick(db, gitHub, clock)
   const seed = intake(db, clock)
-  const executor = new MergeExecutor({ bus: executorBus, cards: { appendedOnCard: (bus, event) => appendedOnCard(contract, bus, event), busOf: cardBusOnTheFake }, rules: RULES, silentMs: SILENT_MS, db, gitHub: gitHub.client, put: gitHub.put, publish: gitHub.publish, clock: clock.now, run: RUN, overlaps: benchOverlaps, requiredCheck: () => requiredCheckOf(readAttachRecord), windowDecision: windowDecisionOfTheCard })
+  const executor = new MergeExecutor({ bus: executorBus, cards: cardTransitionsOnTheFake(), rules: RULES, silentMs: SILENT_MS, db, gitHub: gitHub.client, put: gitHub.put, publish: gitHub.publish, clock: clock.now, run: RUN, overlaps: benchOverlaps, requiredCheck: () => requiredCheckOf(readAttachRecord), windowDecision: windowDecisionOfTheCard })
   const order = benchOrderTick(db, clock)
   const tick = (): void => {
     seed()
