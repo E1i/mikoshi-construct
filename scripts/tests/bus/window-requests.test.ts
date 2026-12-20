@@ -1,6 +1,7 @@
 import type { PushPolicy } from '../../../src/commands/attach/record.js'
 import type { CardStarter, LaunchOutcome } from '../../nodes/launch/launch-executor.js'
 import type { GitHubPut } from '../../ports/github.js'
+import type { Poll } from '../../ports/netwatch.js'
 import type { RequestTools } from '../../window/window-requests.js'
 import type { MergeBench } from './merge-bench.js'
 import { execFile, execFileSync } from 'node:child_process'
@@ -14,12 +15,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WORKTREE_HOME_VARIABLE } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
 import { WEIGHTS_PATH } from '../../ci/weights-law.js'
-import { BUS_DB_VARIABLE, busDirOf } from '../../core/bus-path.js'
+import { BUS_DB_VARIABLE, busDirOf, defaultBusPath } from '../../core/bus-path.js'
 import { factoryMode } from '../../core/card-bodies.js'
-import { cardHoldOn } from '../../core/card-hold.js'
+import * as holds from '../../core/card-hold.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { BOARD_ALARM, BUS_PULSE, CARD_ADMITTED, CARD_DROPPED, CARD_RELEASED, CARD_STOPPED, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PLAN_CLOSED, PLAN_OPENED, PR_CLOSED, PR_OPENED, REQUEST_DONE, REQUEST_REFUSED, SHARD_ISSUED, TASK_REQUEUED, WINDOW_REQUEST } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
+import * as prs from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { launchableCard } from '../../nodes/launch/launch-candidates.js'
 import { LaunchExecutor, technical } from '../../nodes/launch/launch-executor.js'
@@ -27,31 +30,56 @@ import { dryRunIn, keepDryRun } from '../../nodes/review/dry-run-record.js'
 import { PrCloser } from '../../nodes/review/pr-close.js'
 import { OWNER_WORD_NOT_FOUND, sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { stampOf } from '../../policy/decisions/decisions.js'
-import { inForceDecisions } from '../../policy/decisions/index.js'
+import { inForceDecisions, recordDecision as recordDecisionWith } from '../../policy/decisions/index.js'
 import { decisionsAdder } from '../../policy/decisions/projection.js'
 import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
 import { DISK_FLOOR_BYTES } from '../../ports/disk.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busContract, busPortAt, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, DECISION_EVENT_READS, LAUNCH_BUS, recordDecision, REVIEW_BUS, ROLE_BUS, RULE_READS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { pollLine } from '../../ports/netwatch.js'
+import { derivedQueues } from '../../supervisor/derive-queues.js'
+import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
+import { BusTickOn } from '../../supervisor/run-process.js'
 import { execute as executeAmend } from '../../window/requests/amend.js'
 import { NO_REQUEST_BUS, RequestContext } from '../../window/requests/context.js'
 import { CONTINUED_FROM_THE_TREE } from '../../window/requests/requeue.js'
 import { HOLDS_READ_ONLY, holdsReadBy } from '../../window/watch-holds.js'
-import { productionDeps } from '../../window/watch-root.js'
-import { STALL_MS } from '../../window/watch.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as store from '../../window/watch-store.js'
+import * as watch from '../../window/watch.js'
+import * as heartbeat from '../../window/window-heartbeat.js'
+import * as windowPrs from '../../window/window-prs.js'
 import { countLineAppender, realRequestTools, worktreesHolding } from '../../window/window-request-tools.js'
-import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
+import { ALLOW_MERGE_RECORD, ANSWER_SOURCE, pendingRequests, PREFIX, REQUEST_KINDS, requestActor, requestFromWindow, runRequest, USAGE, WindowRequests } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore, FAILURES_TO_STOP, taskKey } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, readOnlyPortOnFakeStore, recutBusOnFakeStore, registerFakeQueueFunctions, reviewBusOnFakeStore, supervisorDbOnFakeStore, taskKey, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventsOf, LAUNCH_BUS, liveBench, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+import { decisionsAt, QUEUES, RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
+const { STALL_MS } = watch
+const { cardHoldOn } = holds
+const { all: pullRequests } = prs
 const { appendEvent, failTask, leaseNext, openBus, queueTask, reduce, withdrawTask } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const WINDOW_REQUEST_BUS = { ...recutBusOnFakeStore(Rejection, BUS_CONTRACT, cardBusOnTheFake), ...windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }) }
+const windowRequestBus = (): typeof WINDOW_REQUEST_BUS => WINDOW_REQUEST_BUS
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard: prs.ofCard, prs: windowPrs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
+const TICK_BUS = {
+  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
+  compose: (db: DatabaseSync): DatabaseSync => {
+    registerFakeQueueFunctions(Rejection, db, prs.mergedCards)
+    return db
+  },
+  deriveQueues: (db: DatabaseSync, ts: string) => derivedQueues(db, ts, { queues: QUEUES, prs, sources: [], mayRequeue: RULES.mayRequeue, decisionsAt, held: (_db, _ts, work) => work(), cardBus: cardBusOnTheFake }),
+  pollLine: (poll: { kind: string }) => pollLine(poll as Poll),
+}
+const recordDecision = (db: DatabaseSync, decision: Parameters<typeof recordDecisionWith>[1]): void => recordDecisionWith(db, decision, DECISION_EVENT_READS)
 
 const PR = 970
 const CARD = PR + 100
@@ -246,7 +274,7 @@ describe('requests from the sandboxed window, executed by the bus outside it', (
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${CARD}`, payload: { card: `#${CARD}`, lane: 'lane-1', text, textSha: textSha(text) }, legacy: false })
     const request = ask(made, { kind: 'tree.cut', card: CARD })
     const outcomes: unknown[] = []
-    const busTick = new BusTick(bench.db, busProjections(), benchNetWatch(bench.db, bench.gitHub.client, bench.clock.now), bench.clock.now, () => outcomes.push(...made.requests().run()))
+    const busTick = new BusTickOn(TICK_BUS, bench.db, busProjections(), benchNetWatch(bench.db, bench.gitHub.client, bench.clock.now), bench.clock.now, () => outcomes.push(...made.requests().run()))
 
     expect(busTick.run()?.poll.kind).toBe('ticked')
     expect(outcomes).toEqual([{ kind: 'done', request, detail: `cut ${path.join(made.root, 'worktrees', `mc-${CARD}`)} on feat/card-${CARD}` }])
@@ -1107,13 +1135,18 @@ describe('the window takes the bus contract from the composition root', () => {
   it('the composition root hands out the bus contract, binds the hold port to the card bus and the card port to the card reads', () => {
     const ofTheBus = Object.fromEntries(Object.entries(BUS_CONTRACT).filter(([name]) => name !== ADDED_TO_THE_CONTRACT_BY_THE_ROOT))
     expect(Object.keys(BUS_CONTRACT)).toContain(ADDED_TO_THE_CONTRACT_BY_THE_ROOT)
-    expect(windowRequestBus()).toMatchObject({ ...ofTheBus, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus })
+    expect(Object.keys(windowRequestBus())).toEqual(expect.arrayContaining(Object.keys(ofTheBus)))
+    expect(windowRequestBus()).toMatchObject({ holdsOf: cardBusOnTheFake, cardsOf: cardBusOnTheFake })
+    expect(readFileSync(COMPOSITION_ROOT, 'utf8')).toContain('return { ...BUS_CONTRACT, holdsOf: cardBusOfTheBus, cardsOf: cardReadsOfTheBus, ...REQUEST_READS, ...REQUEST_WRITES }')
   })
 
   it('the request port carries the limits and the writes of the bus itself, never a copy of them', () => {
     const port = windowRequestBus()
-    expect(port).toMatchObject({ reviewRounds: RULE_READS.reviewRounds, failuresToStop: FAILURES_TO_STOP, windowActor: ROLE_BUS.windowActor, ownerWaits: { openOwnerWait: LAUNCH_BUS.ownerWait } })
+    expect(port).toMatchObject({ failuresToStop: FAILURES_TO_STOP, windowActor: WINDOW_SESSION_BUS.windowActor, launch: LAUNCH_BUS })
     const root = readFileSync(COMPOSITION_ROOT, 'utf8')
+    const boundBy = (port: string): string => root.split('\n').find(line => line.startsWith(`const ${port}: `)) ?? ''
+    expect(boundBy('REQUEST_READS')).toMatch(/= \{ \.\.\.RULE_READS, .*failuresToStop: FAILURES_TO_STOP, launch: LAUNCH_BUS, windowActor: WINDOW_ACTOR \}$/)
+    expect(boundBy('REQUEST_WRITES')).toContain('ownerWaits: { openOwnerWait, closeOwnerWait }')
     expect(namesImportedFrom(root, '../core/queue.js')).toContain(port.queueTask.name)
     expect(namesImportedFrom(root, '../core/db.js')).toContain(port.ownerWaits.closeOwnerWait.name)
     expect([port.queueTask.name, port.ownerWaits.closeOwnerWait.name]).toEqual(['queueTask', 'closeOwnerWait'])

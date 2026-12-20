@@ -1,23 +1,34 @@
 import type { UpdateOutcome } from '../../nodes/update/update-executor.js'
+import type { UpdateRun } from '../../nodes/update/update-worker.js'
 import type { Lease, NodeStep } from './bus-fake.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, POLICY_DENIED, REVIEW_RECORDED } from '../../core/events.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { UPDATE_NODE } from '../../nodes/node-rows.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { cleanUpdate, HEAD_READS, UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { runUpdateWorker, UpdateNode } from '../../nodes/update/update-root.js'
+import { updateScopeOf, updateStepLine } from '../../nodes/update/update-worker.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, UPDATE_BUS, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, LEASE_MS, taskKey } from './bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, FakeNodeRefused, LEASE_MS, nodeSupplyOnFakeStore, runSwitchedNodeOnFakeStore, taskKey, UpdateNodeOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr, ownerInbox, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, liveBench, mainMovesPastEveryPr, ownerInbox, taskState } from './merge-bench.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
 
-const { appendEvent, expireLeases, leaseNext, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, expireLeases, leaseNext, openBus, projectionDump, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const updateParts = (): typeof UPDATE => UPDATE
+const UPDATE_WIRING = { rejection: Rejection, supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests), verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine }, declared: UPDATE_NODE, scopeOf: updateScopeOf, candidates: (db: DatabaseSync, ts: string) => updateCandidates(db, ts, UPDATE), executor: UpdateExecutor, source: UPDATE, lineOf: updateStepLine }
+const STAMP = eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })
+
+async function runUpdateWorker(argv: string[], run: UpdateRun): Promise<number> {
+  const build = (db: DatabaseSync, mode: 'shadow' | 'live'): UpdateNodeOnFakeStore => new UpdateNodeOnFakeStore(UPDATE_WIRING, { ...run, silentMs: SILENT_MS, db, clock: () => new Date(), mode, env: {} })
+  return runSwitchedNodeOnFakeStore(openBus, STAMP, { argv, kind: 'update', busPath: run.busPath, build }, { pause: run.pause })
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -307,7 +318,7 @@ describe('the update queue', () => {
   })
 })
 
-async function step(node: UpdateNode): Promise<NodeStep | null> {
+async function step(node: UpdateNodeOnFakeStore): Promise<NodeStep | null> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
   return node.getState().lastStep
@@ -321,10 +332,10 @@ describe('the update worker', () => {
     bench.tick()
     mainMovesPastEveryPr(bench)
     const parts = { silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, session: 'worker-1', mode: 'live' as const, env: {} }
-    await expect(step(new UpdateNode(parts))).rejects.toThrow(UPDATE_BUS.NodeRefused)
+    await expect(step(new UpdateNodeOnFakeStore(UPDATE_WIRING, parts))).rejects.toThrow(FakeNodeRefused)
 
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: REVIEW_RECORDED, actor: 'worker:review:reviewer-1', cardId: 1095, pr: 995, head: sha('a'), dedupeKey: `${REVIEW_RECORDED}:live`, payload: { head: sha('a'), verdict: 'pass', reviewer_session: 'reviewer-1', findings: [] }, legacy: false })
-    const worker = new UpdateNode(parts)
+    const worker = new UpdateNodeOnFakeStore(UPDATE_WIRING, parts)
     expect(await step(worker)).toMatchObject({ kind: 'updated', taskKey: update(995), carry: { carried: 'pass' } })
     expect(await step(worker)).toEqual({ kind: 'idle' })
     bench.close()

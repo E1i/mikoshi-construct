@@ -17,19 +17,20 @@ import { HANDOFF_FIELDS } from '../../core/handoff-fields.js'
 import { statusOf } from '../../core/handoff-status.js'
 import { OPEN_WAIT, Rejection } from '../../core/stored-event.js'
 import { OWNERS_OF_A_STOP } from '../../policy/shards.js'
-import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
 import { waitText } from '../../window/board.js'
 import { archiveOfDay, DAY_FILE_LIMIT, QUESTIONS_HEADING } from '../../window/day-archive.js'
 import { UNREAD } from '../../window/eddies-measure.js'
 import { stopReasonOf } from '../../window/exit.js'
 import { HANDOFF_LIMIT, runHandoffCheck } from '../../window/handoff-check.js'
-import { busMerged, busOpenQuestion } from '../../window/handoff-write-root.js'
-import { nextArchive, OWNER_BOUNDARIES, ROUND_LIMIT_BOUNDARY, runHandoffWrite, sessionHandoffOf, withPrev } from '../../window/handoff-write.js'
-import { pendingRequests } from '../../window/window-requests.js'
-import { COMPLETION_OF } from '../../window/window.js'
-import { busOnFakeStore, keyOf, OWNER_WAITS_TABLE as OWNER_WAITS } from '../bus/bus-fake.js'
+import { errorLine, nextArchive, OWNER_BOUNDARIES, ROUND_LIMIT_BOUNDARY, runHandoffWrite, sessionHandoffOf, withPrev } from '../../window/handoff-write.js'
+import { openWindowQuestion, pendingRequests } from '../../window/window-requests.js'
+import { COMPLETION_OF, windowOf } from '../../window/window.js'
+import { busOnFakeStore, handoffReadingsOnFakeStore, keyOf, OWNER_WAITS_TABLE as OWNER_WAITS, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../bus/merge-bench.js'
 
-const { closeOwnerWait } = windowRequestBus().ownerWaits
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { closeOwnerWait } = WINDOW_REQUEST_BUS.ownerWaits
+const { busMerged, busOpenQuestion } = handoffReadingsOnFakeStore({ exists: existsSync, bus: windowSessionBusOnFakeStore(DatabaseSync, Rejection), requests: WINDOW_REQUEST_BUS, countOf: windowOf, ask: openWindowQuestion, errorLine })
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
@@ -393,7 +394,7 @@ describe('handoff:write', () => {
       expect(readFileSync(handoff, 'utf8')).toContain('owner waits: Q1 open\n')
       expect(result.out.at(-1)).toContain('owner wait Q1 is open')
       const db = openBus(bus.path)
-      expect(pendingRequests(windowRequestBus(), db)).toEqual([])
+      expect(pendingRequests(WINDOW_REQUEST_BUS, db)).toEqual([])
       expect(db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(WINDOW_REQUEST)).toEqual({ n: 1 })
       db.close()
       bus.close()

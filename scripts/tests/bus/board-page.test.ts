@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite'
 import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runsFieldLine, witnessFieldsLine } from '../../../src/card/witness-fields.js'
-import { busReaderAt, CARD_STAGES } from '../../../src/commands/board/bus.js'
+import { boardFacts, busReaderAt, CARD_STAGES } from '../../../src/commands/board/bus.js'
 import { planLine, RELEASE_STAGES } from '../../../src/commands/board/goal.js'
 import { printBoard as printConstructBoard, readBoard } from '../../../src/commands/board/index.js'
 import { backlogCards, QUEUE_STAGE } from '../../../src/commands/board/screens.js'
@@ -21,27 +21,36 @@ import { createUi } from '../../../src/ui/console.js'
 import { BANNER, LORE } from '../../../src/ui/lore/index.js'
 import { resolveTheme } from '../../../src/ui/theme.js'
 import { checkMatrix, subagent, writeBus } from '../../../tests/board/bus-fixture.js'
-import { BOARD_DATA_FILE, DISK_FILES, escaped, FLOW_META, PROGRESS_ORDER, readEddiesLimits, readModelVersion, RELEASE_PROGRESS_ORDER, renderShell, VIEW_KEY, writeBoardPage } from '../../cli/board-page.js'
+import { BOARD_DATA_FILE, boardProjection, DISK_FILES, escaped, FLOW_META, PROGRESS_ORDER, readEddiesLimits, readModelVersion, readOnlyBoardProjection, RELEASE_PROGRESS_ORDER, renderShell, startBoardTimer, VIEW_KEY, writeBoardPage } from '../../cli/board-page.js'
 import { filterRule, readUiVersionPin } from '../../cli/board-page/live-cards.js'
 import { DIALOG_FILE_PREFIX } from '../../cli/board-page/sections.js'
 import { boardBeatRecorder, boardBeatUnrecordedLine } from '../../cli/board-page/timer.js'
-import { BOARD_PAGE_BUS, boardProjection, busFacts, printBoard, readOnlyBoardProjection } from '../../cli/board-root.js'
 import { defaultBusPath } from '../../core/bus-path.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { BOARD_ALARM, BOARD_ALARM_CLEARED, CARD_SESSION_ENDED, CARD_STARTED, MACHINE_LIMIT_CHANGED, MERGE_DONE, PR_CLOSED, PROCESS_HEARTBEAT, REVIEW_RECORDED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, WITNESS_FIELDS_BACKFILLED, WITNESS_RECORDED } from '../../core/events.js'
 import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
 import { Rejection } from '../../core/stored-event.js'
 import { witnessFieldsBackfillOf } from '../../intake/witness-fields-backfill.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { BOARD_THREAD, startBoardThread } from '../../supervisor/run.js'
+import { startBoardThreadOn } from '../../supervisor/run-process.js'
 import { slotsOf as slotsOfKind, slotsVariable } from '../../supervisor/scheduler.js'
 import { BOARD_FILE, FRESH_MS } from '../../window/board.js'
 import { projectedScript } from '../cli/projected-board.js'
-import { busOnFakeStore, HEARTBEATS, nodeProcess } from './bus-fake.js'
+import { BOARD_PAGE_BUS, printBoardOnTheFake as printBoard } from './board-on-fake.js'
+import { BOARD_TIMER_PROCESS as BOARD_THREAD, busOnFakeStore, eventsStampOnFakeStore, HEARTBEATS, nodeProcess, supervisorDbOnFakeStore, watchBusOnFakeStore } from './bus-fake.js'
 
 const { recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
-const { BOARD_STALE_TICKS, lastBoardBeat, openStore: openBoardBeatWriter } = WINDOW_SESSION_BUS
+const { BOARD_STALE_TICKS, lastBoardBeat, openStore: openBoardBeatWriter } = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
 const { version: BUS_VERSION } = BOARD_PAGE_BUS
+const BOARD_THREAD_BUS = {
+  supervisor: supervisorDbOnFakeStore(DatabaseSync, Rejection, eventsStampOnFakeStore(Rejection, { read: () => null, write: () => {} })),
+  boardTimer: startBoardTimer,
+  boardThread: BOARD_THREAD,
+  boardPeriodMs: TICK_MS,
+}
+
+function busFacts(db: DatabaseSync, now: Date): BusFacts {
+  return boardFacts(BOARD_PAGE_BUS.board, db, now)
+}
 
 const roots: string[] = []
 
@@ -1295,7 +1304,7 @@ describe('board.html', () => {
   function projected(busPath: string, now: Date, tickMs: number = TICK_MS): { html: string, data: string } {
     const db = new DatabaseSync(busPath, { readOnly: true })
     try {
-      const projection = boardProjection(db, busPath, tickMs, DISK_FILES, handoffBeside(busPath))
+      const projection = boardProjection(BOARD_PAGE_BUS, db, busPath, tickMs, DISK_FILES, handoffBeside(busPath))
       projection.project(now)
       const data = projectedScript(projection.dataFile, file => existsSync(file) ? readFileSync(file, 'utf8') : undefined)
       return { html: withDialogTemplates(filledPage(readFileSync(projection.file, 'utf8'), boardOf(data)), path.dirname(busPath)), data }
@@ -1329,12 +1338,12 @@ describe('board.html', () => {
     const written: string[] = []
     const reader = new DatabaseSync(busPath, { readOnly: true })
     try {
-      boardProjection(reader, busPath, TICK_MS, DISK_FILES, handoffBeside(busPath), undefined, () => written.push('page')).project(NOW)
+      boardProjection(BOARD_PAGE_BUS, reader, busPath, TICK_MS, DISK_FILES, handoffBeside(busPath), undefined, () => written.push('page')).project(NOW)
       vi.spyOn(console, 'error').mockImplementation(() => {})
       const fullDisk = { write: (): void => {
         throw new Error('no space left on device')
       }, rename: (): void => {} }
-      boardProjection(reader, busPath, TICK_MS, fullDisk, handoffBeside(busPath), undefined, () => written.push('unwritten page')).project(NOW)
+      boardProjection(BOARD_PAGE_BUS, reader, busPath, TICK_MS, fullDisk, handoffBeside(busPath), undefined, () => written.push('unwritten page')).project(NOW)
     }
     finally {
       reader.close()
@@ -1358,7 +1367,7 @@ describe('board.html', () => {
 
   it('the board timer worker records the time of its page write on its own connection to the bus', () => {
     const busPath = seededBus()
-    const board = readOnlyBoardProjection(busPath, TICK_MS, boardBeatRecorder())
+    const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, TICK_MS, boardBeatRecorder())
     const beats = new DatabaseSync(busPath, { readOnly: true })
     try {
       const before = Date.now()
@@ -1381,7 +1390,7 @@ describe('board.html', () => {
     const busPath = seededBus()
     const db = new DatabaseSync(busPath)
     try {
-      const board = startBoardThread(db, busPath, 1234, () => worker)
+      const board = startBoardThreadOn(BOARD_THREAD_BUS, db, busPath, 1234, () => worker)
       expect(worker.listenerCount('message')).toBe(0)
       await board.stop()
     }
@@ -1416,7 +1425,7 @@ describe('board.html', () => {
       refusing.close()
     }
     const ticks: Array<() => void> = []
-    const board = readOnlyBoardProjection(busPath, TICK_MS, (writer) => {
+    const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, TICK_MS, (writer) => {
       const tick = boardBeatRecorder()(writer)
       ticks.push(tick)
       return tick
@@ -1436,7 +1445,7 @@ describe('board.html', () => {
   it('closing the read-only board also closes its beat writer', () => {
     const busPath = seededBus()
     const writers: Array<{ record: (ts: string) => boolean }> = []
-    const board = readOnlyBoardProjection(busPath, TICK_MS, (writer) => {
+    const board = readOnlyBoardProjection(BOARD_PAGE_BUS, busPath, TICK_MS, (writer) => {
       writers.push(writer)
       return () => {}
     })

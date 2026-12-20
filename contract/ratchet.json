@@ -1,5 +1,5 @@
 {
-  "gate:bus": 81,
+  "gate:bus": 70,
   "lines-scope:non-test-code-in-scripts-and-src": 1,
   "overlaps:answer-duties": 0,
   "overlaps:bus-read": 0,
