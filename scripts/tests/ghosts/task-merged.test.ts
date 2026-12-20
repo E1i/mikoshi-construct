@@ -1,15 +1,18 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
+import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
-import { CLOSE_BUS, NETWATCH_BUS } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, netWatchBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const { prClosed } = NETWATCH_BUS
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const { prClosed } = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 
 describe('the merge fact in the bus', () => {
   const roots: string[] = []

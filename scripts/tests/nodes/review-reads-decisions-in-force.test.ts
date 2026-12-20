@@ -5,24 +5,31 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { TICK_MS } from '../../core/cadence.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { defaultBusPath } from '../../core/bus-path.js'
 import { CARD_ADMITTED } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { ReviewWorker } from '../../nodes/review/review-root.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, DECISIONS_BAR_LINE, realReviewStart, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { namesCard } from '../../policy/decisions/decisions.js'
-import { busProjections, candidateRules, recordDecision, REVIEW_BUS } from '../../supervisor/composition.js'
+import { recordDecision } from '../../policy/decisions/index.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
-import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
-import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
-import { benchNetWatch } from '../bus/net-watch-bench.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, keyOf, reviewBusOnFakeStore, reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
+import { sha } from '../bus/github-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, mergeBench } from '../bus/merge-bench.js'
+import { RULES } from '../bus/merge-detection.js'
 import { detectReview } from '../bus/review-detection.js'
 import { claudeClient } from '../client/claude-client.js'
 
-const { appendEvent, openBus, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_BUS = reviewBusOnFakeStore(DatabaseSync, Rejection, { cardsOf: cardBusOnTheFake, defaultPath: defaultBusPath })
+const REVIEW_WIRING = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 
 const CARD = 2056
 const PR = CARD - 100
@@ -46,28 +53,24 @@ interface Recorded { decisionId: number, text: string }
 async function promptOfTheReview(decisions: readonly Recorded[]): Promise<string> {
   const root = mkdtempSync(path.join(tmpdir(), 'review-reads-decisions-'))
   roots.push(root)
-  const db = openBus(path.join(root, 'bus.db'))
-  const gitHub = new FakeGitHub()
-  const clock = new Clock()
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, gitHub.client, clock.now), clock.now)
+  const bench = mergeBench(undefined, detectReview)
+  const { db, gitHub, clock } = bench
   const ts = (): string => clock.now().toISOString()
   appendEvent(db, { ts: ts(), type: CARD_ADMITTED, actor: 'worker:intake:s1', cardId: CARD, pr: null, head: null, dedupeKey: `admitted-${CARD}`, payload: { card: CARD, lane: 'lane-1', text: CARD_TEXT, textSha: textSha(CARD_TEXT), bodySha: 'aaaa1111bbbb2222' }, legacy: false })
   for (const { decisionId, text } of decisions)
-    recordDecision(db, { ts: ts(), decisionId, text, cards: [] })
+    recordDecision(db, { ts: ts(), decisionId, text, cards: [] }, DECISION_EVENT_READS)
   gitHub.open({ number: PR, head: sha('a') })
-  busTick.run()
-  detectReview({ db, gitHub, clock })
-  clock.advance(TICK_MS)
-  const candidate = reviewCandidates(db, ts(), candidateRules()).find(each => each.pr === PR)!
+  bench.tick()
+  const candidate = reviewCandidates(db, ts(), RULES).find(each => each.pr === PR)!
   queueTaskWithin(db, ts(), candidate)
   const prompts: string[] = []
   const reviewer = claudeReviewer(claudeClient, new ReviewTrees('/repo', path.join(root, 'reviews'), { git: () => {}, worktrees: () => [], prepare: () => {}, state: () => ({ head: sha('a'), status: [] }) }), realReviewStart(REVIEW_BUS), async (params) => {
     prompts.push(params.prompt)
     throw new Error('stop after the spawn')
   })
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, db, gitHub: gitHub.client, publish: () => {}, reviewer, plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1', isolation: sandboxed })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW_WIRING, { silentMs: SILENT_MS, db, gitHub: gitHub.client, publish: () => {}, reviewer, plan: () => fullReview('a fixed plan'), clock: clock.now, session: 'worker-1', isolation: sandboxed })
   await worker.stepOn(keyOf(candidate))
-  db.close()
+  bench.close()
   expect(prompts).toHaveLength(1)
   return prompts[0]!
 }

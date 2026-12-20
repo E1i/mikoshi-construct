@@ -9,28 +9,45 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { ABANDONED_TITLE } from '../../ci/required.js'
 import { TICK_MS } from '../../core/cadence.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CI_RERUN_REQUESTED, PR_OBSERVED, WINDOW_REQUEST } from '../../core/events.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
 import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { answerParts, busProjections, cardTransitions, deadEndEvents, updateParts, windowRequestBus } from '../../supervisor/composition.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusTick } from '../../supervisor/run.js'
 import { RequestContext } from '../../window/requests/context.js'
 import { requeue } from '../../window/requests/requeue.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, keyOf, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { Clock, FakeGitHub, sha } from './github-fake.js'
-import { liveBench, mainMovesPastEveryPr, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, liveBench, mainMovesPastEveryPr, projectionsOnTheFake, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
+import { UPDATE as UPDATE_READS } from './update-detection.js'
 
-const { appendEvent, completeTask, leaseNext, openBus, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, completeTask, leaseNext, openBus, queueTaskWithin, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS)
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
 
 const CANCELLED_RUN = 4242
 const FAILED_RUN = 4343
@@ -51,7 +68,7 @@ interface CancelBench {
 
 function cancelBench(): CancelBench {
   const root = mkdtempSync(path.join(tmpdir(), 'bus-cancel-'))
-  const db = openBus(path.join(root, 'bus.db'))
+  const db = composeBus(openBus(path.join(root, 'bus.db')))
   const gitHub = new FakeGitHub()
   const clock = new Clock()
   const cancelled = new Set<string>()
@@ -74,11 +91,12 @@ function cancelBench(): CancelBench {
       return { ...check, id, output: { annotations_count: 1, annotations_url: `https://api.github.com/repos/{owner}/{repo}/check-runs/${id}/annotations` } }
     }) } }
   }
-  const busTick = new BusTick(db, busProjections(), benchNetWatch(db, client, clock.now), clock.now)
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {} })
+  const netWatch = benchNetWatch(db, client, clock.now)
+  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db, gitHub: client, put: gitHub.put, post: gitHub.post, publish: gitHub.publish, clock: clock.now, settle: () => {} })
   const ts = (): string => clock.now().toISOString()
   const tick = (): void => {
-    busTick.run()
+    netWatch.poll()
+    reduce(db, 'pending', projectionsOnTheFake())
     clock.advance(TICK_MS)
   }
   tick()
@@ -88,11 +106,11 @@ function cancelBench(): CancelBench {
     cancelled,
     abandoned,
     tick,
-    answers: pr => answerCandidates(db, ts(), answerParts()).filter(task => task.pr === pr),
-    updates: pr => updateCandidates(db, ts(), updateParts()).filter(task => task.pr === pr),
+    answers: pr => answerCandidates(db, ts(), ANSWER).filter(task => task.pr === pr),
+    updates: pr => updateCandidates(db, ts(), UPDATE).filter(task => task.pr === pr),
     rerunEvents: pr => (db.prepare(`SELECT head, payload FROM events WHERE type = ? AND pr = ? ORDER BY id`).all(CI_RERUN_REQUESTED, pr) as { head: string, payload: string }[]).map(row => ({ head: row.head, payload: JSON.parse(row.payload) as Record<string, unknown> })),
     updateOnce: (pr) => {
-      for (const task of updateCandidates(db, ts(), updateParts()).filter(each => each.pr === pr))
+      for (const task of updateCandidates(db, ts(), UPDATE).filter(each => each.pr === pr))
         queueTaskWithin(db, ts(), task)
       const lease = leaseNext(db, pullRequests(db), ts(), 'update', 'worker:update:worker-1')
       return lease === null ? null : executor.update(lease)
@@ -261,12 +279,12 @@ function ranToTheEnd(made: MergeBench, task: QueuedTask): string {
   expect(queueTaskWithin(made.db, ts(made), task)).toBe(true)
   const lease = leaseNext(made.db, pullRequests(made.db), ts(made), task.queue, `worker:${task.queue}:worker-1`)
   expect(lease?.taskKey).toBe(keyOf(task))
-  completeTask(made.db, cardTransitions(), ts(made), lease!, [])
+  completeTask(made.db, cardTransitionsOnTheFake(), ts(made), lease!, [])
   return keyOf(task)
 }
 
 function updatesOf(made: MergeBench): QueuedTask[] {
-  return updateCandidates(made.db, ts(made), updateParts()).filter(task => task.pr === PR)
+  return updateCandidates(made.db, ts(made), UPDATE).filter(task => task.pr === PR)
 }
 
 function twoPullsOfOneGroupOnHead(made: MergeBench): void {
@@ -287,7 +305,7 @@ function aCiRerunSpentOnTheHead(made: MergeBench): string {
 
 function requestContext(db: DatabaseSync, at: Date): RequestContext {
   const tools = { causeHolds: () => null } as unknown as RequestTools
-  return new RequestContext(db, () => at, tools, 'owner', () => null, 'repository', {} as ReachGitHub, windowRequestBus())
+  return new RequestContext(db, () => at, tools, 'owner', () => null, 'repository', {} as ReachGitHub, WINDOW_REQUEST_BUS)
 }
 
 function alarmKeysOf(db: DatabaseSync): unknown[] {
@@ -329,7 +347,7 @@ describe('case #2209: a CI rerun and the needs-update update on one head derive 
     const other = ranToTheEnd(made, { queue: 'witness', cardId: CARD, pr: PR, head: HEAD })
     made.db.prepare('INSERT OR REPLACE INTO cards (card_id, state, pr, event_id) VALUES (?, ?, ?, (SELECT max(id) FROM events))').run(CARD, 'in_review', PR)
     const at = new Date(made.clock.now().getTime() + PAST_THE_ROUND_MS)
-    const lines = new DeadEnds(made.db, () => at, { selecting: () => ['update'], events: deadEndEvents(made.db), relaunchesOnItsAnswer }).step()
+    const lines = new DeadEnds(made.db, () => at, { selecting: () => ['update'], events: deadEndEventsOnFakeStore(Rejection, made.db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()
     expect(lines).toHaveLength(1)
     expect(alarmKeysOf(made.db)).toEqual([update])
     expect(update).not.toBe(other)
