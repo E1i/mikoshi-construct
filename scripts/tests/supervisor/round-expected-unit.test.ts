@@ -5,12 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_SESSION_ENDED, CARD_STARTED, GATE_RUN } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
 import { OVER_TIME, RoundOverTime, roundSamples } from '../../supervisor/expected-time.js'
 import { STALLED_ACTOR } from '../../supervisor/stalled-sessions.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, leaseHolderReadsOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
 
+const LEASE_HOLDER_BUS = leaseHolderReadsOnFakeStore(Rejection)
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const MINUTE_MS = 60_000

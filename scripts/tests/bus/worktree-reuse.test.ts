@@ -8,9 +8,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { parkingFileText } from '../../../src/card/parking.js'
 import { STOPPED_CARD } from '../../core/card-automaton.js'
-import { ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED } from '../../core/events.js'
+import { ARTIFACT_REMOVED, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { CloseExecutor, gitTreeRemover, treeMayBeReused } from '../../nodes/close/close-executor.js'
@@ -19,13 +20,13 @@ import { ShiftCardStarter, staleTreeLine } from '../../nodes/launch/launch-start
 import { GIT_TREE_TOOLS, ReviewTrees } from '../../nodes/review/reviewer.js'
 import { gitCardTrees } from '../../ports/card-tree.js'
 import { cutTree, FREE_TREE_CAPACITY, FREE_TREES, pnpmInstall } from '../../ports/worktree.js'
-import { busProjections, cardTransitions, CLOSE_BUS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
-import { cardVerified, eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 const { appendEvent, leaseNext, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NO_SESSION = (): ProcessCwds => ({ kind: 'listed', cwds: [] })
@@ -219,7 +220,7 @@ describe('what never enters the pool', () => {
     expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, () => ({ kind: 'listed', cwds: [`${first.worktree}/scripts`] }))).toBe(false)
     expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, () => ({ kind: 'unreadable', why: 'lsof refused' }))).toBe(false)
     appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: FIRST, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${FIRST}`, payload: { card: `#${FIRST} part [implement/netwatch/S/cheap/auto] · depends — · blocks —`, lane: null, decision: 'auto', contour: 'cheap', depends: [] }, legacy: false })
-    reduce(bench.db, 'pending', busProjections())
+    reduce(bench.db, 'pending', projectionsOnTheFake())
     bench.db.prepare('UPDATE cards SET state = ? WHERE card_id = ?').run(STOPPED_CARD, FIRST)
     expect(treeMayBeReused(CLOSE_BUS, bench.db, FIRST, card, NO_SESSION)).toBe(false)
   })
@@ -255,7 +256,7 @@ describe('the close that frees and the start that takes are one lifecycle', () =
     bench.tick()
     detectClose(bench.db, bench.clock.now)
     const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'close', 'worker:close:lifecycle')!
-    const executor = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitions(), silentMs: SILENT_MS, db: bench.db, reported: () => 'run', clock: bench.clock.now, parking: path.join(root, 'parking'), trees: gitTreeRemover(repo, FREE_TREE_CAPACITY), cwds: NO_SESSION })
+    const executor = new CloseExecutor({ bus: CLOSE_BUS, cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: bench.db, reported: () => 'run', clock: bench.clock.now, parking: path.join(root, 'parking'), trees: gitTreeRemover(repo, FREE_TREE_CAPACITY), cwds: NO_SESSION })
 
     expect(executor.close(lease)).toMatchObject({ kind: 'closed' })
 

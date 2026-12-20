@@ -6,12 +6,12 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_ANSWERED, CARD_SESSION_ENDED, CARD_STARTED, REVIEW_RECORDED, TASK_LEASED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions, LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
 import { basisOf, coverageLines, expectedMinutes, NOT_ENOUGH_DATA, OVER_TIME, RoundOverTime, roundSamples, shapeOf } from '../../supervisor/expected-time.js'
 import { StalledSessions } from '../../supervisor/stalled-sessions.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
-import { mergeBench } from '../bus/merge-bench.js'
+import { busOnFakeStore, leaseHolderReadsOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake, mergeBench } from '../bus/merge-bench.js'
 
+const LEASE_HOLDER_BUS = leaseHolderReadsOnFakeStore(Rejection)
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
@@ -91,7 +91,7 @@ describe('expected round time from the bus measurements', () => {
       return ACTION
     })
     const stopped: string[] = []
-    const sessions = new StalledSessions(bench.db, later, { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => 'live', overTime, stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null })
+    const sessions = new StalledSessions(bench.db, later, { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => 'live', overTime, stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null })
 
     const rounds = [UNMEASURED, MEASURED].map(card => ({ lease: { taskKey: `answer:${card}:timed`, queue: 'answer' as const, cardId: card, pr: null, head: null, leaseGen: 1, actor: 'worker:answer:node-1' }, session: null, leasedAt: start }))
     const readings = overTime.readings(rounds)

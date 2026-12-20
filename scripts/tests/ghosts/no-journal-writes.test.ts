@@ -7,21 +7,23 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
+import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { ladderBusAt } from '../../core/journal.js'
 import { Rejection } from '../../core/stored-event.js'
 import { rememberedPreflight } from '../../ladder/hash.js'
 import { fallRecorder } from '../../ladder/supervise.js'
 import { recordDisposition } from '../../ladder/verdict.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
-import { busContract, CLOSE_BUS } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { read } from '../core/gh-fake.js'
 import { journalInBus } from './card-started-bus.js'
 import { ownBusFilePerTest } from './own-bus.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 const { ghostLinesText } = BUS_CONTRACT
 
 const NOW = new Date('2026-10-21T09:00:00.000Z')

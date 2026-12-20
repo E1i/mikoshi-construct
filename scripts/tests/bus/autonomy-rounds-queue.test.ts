@@ -4,10 +4,10 @@ import { CARD_ANSWERED, PR_OBSERVED, REVIEW_RECORDED, ROUND_EXTENDED, SHARD_EXPI
 import { Rejection } from '../../core/stored-event.js'
 import { changesRoundsOf } from '../../policy/round-limit-decision.js'
 import { DECISIONS_SCOPE } from '../../policy/shards.js'
-import { RULE_READS } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, roundReadsOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
 
+const RULE_READS = roundReadsOnFakeStore(Rejection)
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { reviewRounds: REVIEW_ROUNDS } = RULE_READS
 

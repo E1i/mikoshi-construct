@@ -14,16 +14,14 @@ import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { EMPTY_ROUND_LIFTS } from '../../nodes/answer/duties/source.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busContract, cardReadsOfTheBus, cardTransitions, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, FAILURES_TO_STOP } from './bus-fake.js'
+import { busOnFakeStore, FAILURES_TO_STOP, openBusWaitOnFakeStore, FAKE_REVIEW_ROUNDS as REVIEW_ROUNDS, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench } from './merge-bench.js'
 
-const { closeOwnerWait } = windowRequestBus().ownerWaits
+const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
-const openBusWait = busContract().openOwnerWait
-const REVIEW_ROUNDS = RULE_READS.reviewRounds
+const openBusWait = openBusWaitOnFakeStore(Rejection)
 
 const CARD = 2395
 const SESSION = 'answer-session-empty'
@@ -75,7 +73,7 @@ function cardWhoseAnswersLeaveNothing(question?: QuestionStop): Card {
   queueTask(made.db, ts, { queue: 'answer', cardId: CARD, stop, ...(question === undefined ? {} : { head: question.head }) })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
   const answerer: Answerer = async () => ({ session: SESSION, resumed: true, before: HEAD, after: HEAD, owner: null })
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, dirty: () => false, liveSession: () => null })
   let decided = 0
   const decide = (): void => {
     decided += 1
@@ -123,7 +121,7 @@ describe('a question.agent stop after an empty round', () => {
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toEqual([])
-    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
+    expect(cardBusOnTheFake(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
   })
 
   it('a question stop on a head its own answer pushed closes the empty-round wait standing on it', async () => {
@@ -132,7 +130,7 @@ describe('a question.agent stop after an empty round', () => {
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED)).toMatchObject([{ id: standing, answer: expect.stringContaining('the owner holds no question') as unknown }])
-    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
+    expect(cardBusOnTheFake(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toEqual([])
   })
 
   it('a question stop on a head its own answer pushed closes no empty-round wait a second time', async () => {
@@ -140,7 +138,7 @@ describe('a question.agent stop after an empty round', () => {
     const alreadyClosed = anEmptyRoundWaitStanding(card)
     closeOwnerWait(card.made.db, card.made.clock.now().toISOString(), 'owner', alreadyClosed, 'closed by the owner', 1)
     card.made.tick()
-    expect(cardReadsOfTheBus(card.made.db).closedWaitIds()).toContain(alreadyClosed)
+    expect(cardBusOnTheFake(card.made.db).closedWaitIds()).toContain(alreadyClosed)
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED).filter(closed => closed.id === alreadyClosed)).toHaveLength(1)
@@ -148,12 +146,12 @@ describe('a question.agent stop after an empty round', () => {
 
   it('a question stop on a head its own answer pushed leaves the card\'s other open owner wait open', async () => {
     const card = cardWhoseAnswersLeaveNothing({ head: HEAD, answerPushed: HEAD })
-    const other = openBusWait(card.made.db, cardReadsOfTheBus(card.made.db).closedWaitIds(), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD}: which base does the fix go on?`, command: `construct answer #${CARD}`, card: CARD })
+    const other = openBusWait(card.made.db, cardBusOnTheFake(card.made.db).closedWaitIds(), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text: `card #${CARD}: which base does the fix go on?`, command: `construct answer #${CARD}`, card: CARD })
     card.made.tick()
 
     await anEmptyRoundThenTheNext(card)
     expect(eventsOf(card.made.db, OWNER_WAIT_CLOSED).filter(closed => closed.id === other)).toEqual([])
-    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.id)).toContain(other)
+    expect(cardBusOnTheFake(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD).map(wait => wait.id)).toContain(other)
   })
 
   it('a question stop on a head no answer pushed still waits for a decision', async () => {
@@ -161,7 +159,7 @@ describe('a question.agent stop after an empty round', () => {
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`card #${CARD} waits for the owner`) as unknown, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } }])
-    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
+    expect(cardBusOnTheFake(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 
   it('a question stop on a head other than the one its answer pushed still waits for a decision', async () => {
@@ -169,7 +167,7 @@ describe('a question.agent stop after an empty round', () => {
 
     expect(await anEmptyRoundThenTheNext(card)).toEqual(EMPTY_ROUND_THEN_WITHDRAWN)
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`card #${CARD} waits for the owner`) as unknown, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } }])
-    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
+    expect(cardBusOnTheFake(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 })
 
@@ -182,13 +180,13 @@ describe('a question.owner stop after an empty round', () => {
     expect(await card.executor.answer(card.lease()!)).toMatchObject({ kind: 'denied', next: 'withdrawn' })
     card.made.tick()
     expect(eventsOf(card.made.db, OWNER_WAIT_OPENED)).toMatchObject([{ need: 'decision', card: CARD, text: expect.stringContaining(`${QUESTION_OWNER} stop left nothing`) as unknown }])
-    expect(cardReadsOfTheBus(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
+    expect(cardBusOnTheFake(card.made.db).openOwnerWaits().filter(wait => wait.card === CARD)).toHaveLength(1)
   })
 })
 
 function anEmptyRoundWaitStanding(card: Card): string {
   const text = `card #${CARD} waits for the owner: an answer round after its ${QUESTION_AGENT} stop left nothing, so no answer round runs until a decision bound to the card, an amend or a new head`
-  const standing = openBusWait(card.made.db, cardReadsOfTheBus(card.made.db).closedWaitIds(), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text, command: cardDecisionCommand(CARD), card: CARD, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } })
+  const standing = openBusWait(card.made.db, cardBusOnTheFake(card.made.db).closedWaitIds(), card.made.clock.now().toISOString(), 'worker:answer:worker-1', { need: 'decision', text, command: cardDecisionCommand(CARD), card: CARD, lift: { on: [...EMPTY_ROUND_LIFTS], head: HEAD } })
   card.made.tick()
   return standing
 }

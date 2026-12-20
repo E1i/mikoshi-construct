@@ -6,9 +6,12 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STARTED, OWNER_WAIT_CLOSED, REVIEW_RECORDED, WINDOW_REQUEST } from '../../core/events.js'
 import { ANSWER_SOURCE } from '../../core/inbox.js'
+import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { runOwnerAnswer } from '../../owner/answer-process.js'
@@ -17,15 +20,19 @@ import { decisionsFileOf } from '../../policy/decisions/decisions.js'
 import { decisionsAdderOfBus, decisionsSettlerOfBus } from '../../policy/decisions/projection.js'
 import { mergeDecidedPastRoundLimit, RECUT_ACTOR } from '../../policy/round-limit-decision.js'
 import { decisionsInForceAt } from '../../policy/shards.js'
-import { answerParts, busContract, busProjections, cardReadsOfTheBus, DECISION_EVENT_READS, RULE_READS, windowRequestBus } from '../../supervisor/composition.js'
 import { DEAD_END } from '../../supervisor/dead-ends.js'
 import { ownerAnswerReads, requestFromWindow, runRequest, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { answerPartsOnFakeStore, busOnFakeStore, decisionEventReadsOnFakeStore, openBusWaitOnFakeStore, roundReadsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { mergeBench, spendReviewRounds } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake, spendReviewRounds } from '../bus/merge-bench.js'
+import { RULES } from '../bus/merge-detection.js'
 
 const { appendEvent, queueTask, reduce, supersedeTask } = busOnFakeStore(DatabaseSync, Rejection)
-const { openOwnerWait: openBusWait } = busContract()
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = roundReadsOnFakeStore(Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const openBusWait = openBusWaitOnFakeStore(Rejection)
 
 const PR = 1800
 const CARD = PR + 100
@@ -87,7 +94,7 @@ function refuse(): never {
 }
 
 function tools(at: Room): RequestTools {
-  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, busProjections(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
+  return { treeOf: refuse, exists: refuse, cutTree: refuse, dryRunOf: refuse, addDecision: decisionsAdderOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, DECISION_EVENT_READS), settleDecisions: decisionsSettlerOfBus(at.bench.db, at.bench.busPath, at.bench.clock.now, projectionsOnTheFake(), DECISION_EVENT_READS), causeHolds: refuse, closePr: refuse, closeDropped: () => [] }
 }
 
 function changesOn(at: Room, head: string): void {
@@ -96,21 +103,21 @@ function changesOn(at: Room, head: string): void {
 
 function roundLimitWait(at: Room, pr = PR): string {
   const text = `PR #${pr} of card #${CARD} reached the review round limit (D-104) and was not re-cut: the owner decides`
-  const wait = openBusWait(at.bench.db, cardReadsOfTheBus(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), RECUT_ACTOR, { need: 'decision', text, card: CARD, pr })
-  reduce(at.bench.db, 'pending', busProjections())
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), RECUT_ACTOR, { need: 'decision', text, card: CARD, pr })
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
 function mergeWait(at: Room): string {
-  const wait = openBusWait(at.bench.db, cardReadsOfTheBus(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', text: 'policy.denied: a new node:child_process import', card: CARD, pr: PR })
-  reduce(at.bench.db, 'pending', busProjections())
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'worker:merge:s1', { need: 'merge', text: 'policy.denied: a new node:child_process import', card: CARD, pr: PR })
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
 function cardlessWait(at: Room, need: 'decision' | 'command'): string {
   const asked = need === 'command' ? { command: 'rm .construct/bus.lock' } : { request: CARDLESS_REQUEST }
-  const wait = openBusWait(at.bench.db, cardReadsOfTheBus(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'policy', { need, text: 'the bus asks the owner a question bound to no card', ...asked, lift: { on: ['owner-answer'] } })
-  reduce(at.bench.db, 'pending', busProjections())
+  const wait = openBusWait(at.bench.db, cardBusOnTheFake(at.bench.db).closedWaitIds(), at.bench.clock.now().toISOString(), 'policy', { need, text: 'the bus asks the owner a question bound to no card', ...asked, lift: { on: ['owner-answer'] } })
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return wait
 }
 
@@ -121,12 +128,12 @@ function decisionsInForce(at: Room): { cards: readonly number[], text: string }[
 function sessionRuns(at: Room): void {
   expect(supersedeTask(at.bench.db, at.bench.clock.now().toISOString(), { queue: 'launch', cardId: CARD, generation: ADMISSION })).toBe(true)
   appendEvent(at.bench.db, { ts: at.bench.clock.now().toISOString(), type: CARD_STARTED, actor: 'worker:launch:node-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STARTED}:owner-answer-moves`, payload: { session: 'card-session', worktree: `/trees/mc-${CARD}`, branch: `feat/card-${CARD}`, base: 'f'.repeat(40), pid: 4242, pgid: 4242, contour: 'cheap' }, legacy: false })
-  reduce(at.bench.db, 'pending', busProjections())
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
 }
 
 function launchQueuedAlready(at: Room): void {
   expect(queueTask(at.bench.db, at.bench.clock.now().toISOString(), { queue: 'launch', cardId: CARD, generation: 'earlier' })).toBe(true)
-  reduce(at.bench.db, 'pending', busProjections())
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
 }
 
 function prClosed(at: Room): void {
@@ -144,16 +151,16 @@ function lastRequest(at: Room): number {
 
 function ownerAnswers(at: Room, wait: string, answer: string): { kind: string, detail: string } {
   sayToOwnerChannel(at.channel, decisionOnAWait(wait, answer), at.bench.clock.now())
-  expect(runRequest(windowRequestBus(), ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), windowRequestBus(), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
-  reduce(at.bench.db, 'pending', busProjections())
+  expect(runRequest(WINDOW_REQUEST_BUS, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], at.bench.db, at.bench.clock.now(), 'test', () => {})).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
 
 function ownerAnswerCommand(at: Room, wait: string, answer: string): { kind: string, detail: string } {
-  expect(runOwnerAnswer([wait, answer], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, windowRequestBus()), ownerAnswerReads.bind(null, windowRequestBus()))).toBe(0)
-  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), windowRequestBus(), at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
-  reduce(at.bench.db, 'pending', busProjections())
+  expect(runOwnerAnswer([wait, answer], at.bench.db, at.channel, at.bench.clock.now(), () => {}, requestFromWindow.bind(null, WINDOW_REQUEST_BUS), ownerAnswerReads.bind(null, WINDOW_REQUEST_BUS))).toBe(0)
+  const [outcome] = new WindowRequests(at.bench.db, at.bench.clock.now, tools(at), WINDOW_REQUEST_BUS, at.channel, () => null, process.cwd(), at.bench.gitHub.client).run()
+  reduce(at.bench.db, 'pending', projectionsOnTheFake())
   return outcome!
 }
 
@@ -162,7 +169,7 @@ function tasksOf(at: Room, queue: string): TaskRow[] {
 }
 
 function answersPlanned(at: Room): number {
-  return answerCandidates(at.bench.db, at.bench.clock.now().toISOString(), answerParts()).filter(task => task.cardId === CARD).length
+  return answerCandidates(at.bench.db, at.bench.clock.now().toISOString(), ANSWER).filter(task => task.cardId === CARD).length
 }
 
 function eventIds(at: Room, type: string): { id: number, payload: Record<string, unknown> }[] {
