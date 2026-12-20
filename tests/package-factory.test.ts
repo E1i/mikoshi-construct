@@ -8,13 +8,13 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PREPUSH_COMMAND } from '../scripts/ci/prepush.js'
-import { OWNER_SHELL_USAGE } from '../scripts/cli/decisions-add-root.js'
 import { PACKAGE_SCRIPT_LAUNCHER } from '../scripts/core/built-entry.js'
 import { FACTORY_FORMER_FOLDERS, FACTORY_NAMED, FACTORY_RUNTIME } from '../scripts/core/factory-paths.js'
 import { ownerChannelOfBus, UNUSED_WORD } from '../scripts/owner/channel.js'
 import { USAGE as OWNER_SAY_USAGE, PREFIX } from '../scripts/owner/say.js'
+import { ADD_COMMAND, CARD_FLAG, SUPERSEDES_FLAG, UNTIL_FLAG } from '../scripts/policy/decisions/writer.js'
 import { USAGE as SHARD_USAGE } from '../scripts/policy/shard.js'
-import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start.js'
+import { USAGE as FACTORY_START_USAGE } from '../scripts/supervisor/start-process.js'
 import { USAGE as MIKO_WATCH_USAGE } from '../scripts/window/watch.js'
 import { assetsNamedBy, checkoutBuild, checkoutEntries, checkoutOnlyGraph, copyFactoryAssets, FACTORY_DIRECTORIES, factoryAssets, factoryBuild, factoryEntries, factoryGraph, generatedRecordsReadBy, importsOf, launchedBy, locatedBy, OUT_DIR, packIgnores, productBuild, scriptsNamedBy } from '../tsup.config.js'
 
@@ -32,6 +32,8 @@ const SOURCE_ROOTS = /^(?:scripts|src)\//
 const TEST_SOURCES = 'scripts/tests/'
 const SCRIPT_PATH_IN_BUILT_CODE = /(?<![\w./-])((?:scripts|src)\/[\w./-]+\.ts)\b/g
 const BUNDLER_SOURCE_COMMENT = /^\s*\/\/ .*$/gm
+
+const OWNER_SHELL_USAGE = `usage: ${ADD_COMMAND} [${SUPERSEDES_FLAG} D-M]... [${CARD_FLAG} #N]... [--creates <path>]... [${UNTIL_FLAG} <YYYY-MM-DDTHH:MMZ>] "[owner] <decision>"`
 
 const STARTS: Record<string, { args: string[], exit: number, prints: string }> = {
   'scripts/supervisor/reduce-root.ts': { args: [], exit: 0, prints: 'applied 0, rejected 0' },

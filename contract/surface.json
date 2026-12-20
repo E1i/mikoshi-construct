@@ -1796,20 +1796,15 @@
         "scripts/supervisor/launchd/install.ts"
       ],
       "exits": [
-        0,
-        1,
         2
       ],
       "flags": [
         "apply",
         "factory-dir",
-        "gh-account",
-        "hold",
-        "label",
         "token-source"
       ],
       "json": false,
-      "unknownFlag": "strict parseArgs"
+      "unknownFlag": "not read"
     },
     "bus:answer": {
       "entries": [
@@ -2341,8 +2336,6 @@
         "scripts/supervisor/start.ts"
       ],
       "exits": [
-        0,
-        1,
         2
       ],
       "flags": [
@@ -2352,9 +2345,7 @@
         "live",
         "miko",
         "mode",
-        "shadow",
-        "supersedes",
-        "until"
+        "shadow"
       ],
       "json": false,
       "unknownFlag": "not read"
