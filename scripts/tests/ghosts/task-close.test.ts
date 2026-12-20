@@ -5,19 +5,20 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
-import { CARD_VERIFIED } from '../../core/events.js'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
+import { CARD_VERIFIED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { VERIFICATION_WORDS } from '../../core/verification.js'
 import { legacyEventOf } from '../../intake/import.js'
 import { probeClosingCardIds } from '../../nodes/close/close-executor.js'
 import { cardVerifiedClosings, closingHistoryLines, prCardOf, runTaskClose } from '../../nodes/close/task-close.js'
-import { busContract, CLOSE_BUS } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, readOnlyPortOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { failed, ran, read, unread } from '../core/gh-fake.js'
 import { busWithCardStarted, journalInBus } from './card-started-bus.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
 
 const LAUNCH_SESSION = 'ghost-session'
 

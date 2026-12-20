@@ -3,12 +3,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_STARTED, SESSION_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
 import { cardSessionOf } from '../../supervisor/expected-time.js'
 import { PREFIX, runOwnerSession, USAGE } from '../../supervisor/session-view.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, leaseHolderReadsOnFakeStore } from '../bus/bus-fake.js'
 import { mergeBench } from '../bus/merge-bench.js'
 
+const LEASE_HOLDER_BUS = leaseHolderReadsOnFakeStore(Rejection)
 const { appendEvent } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1938

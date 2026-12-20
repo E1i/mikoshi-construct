@@ -1,23 +1,26 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type { boardBusBindingOf } from '../../../src/commands/board/bus-binding.js'
 import type { BoardDecisions, BoardPageBus } from '../../cli/board-page/bus-port.js'
-import type { BusAfterFailure, BusBoundDecision, BusCandidate, BusCandidateRules, BusCardTransitions, BusCarriedTree, BusContract, BusDerived, BusEventDraft, BusFailure, BusLease, BusMayRequeue, BusOpenOwnerWait, BusOwnerAsk, BusProjection, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusRequeueRow, BusReviewInput, BusReviewTaskRow, BusTaskContract, BusWait, BusWaitAsk } from '../../core/bus-contract.js'
+import type { BusAfterFailure, BusBoundDecision, BusCandidate, BusCandidateRules, BusCardTransitions, BusCarriedTree, BusContract, BusDerived, BusEventDraft, BusFailure, BusLease, BusLeaseHolders, BusMayRequeue, BusOpenOwnerWait, BusOwnerAsk, BusProjection, BusQueuedTask, BusQueueName, BusQueueRow, BusQueueSource, BusReadOnlyPort, BusRequeueRow, BusReviewInput, BusReviewTaskRow, BusTaskContract, BusWait, BusWaitAsk } from '../../core/bus-contract.js'
 import type { ContinuationReads } from '../../core/card-decisions.js'
 import type { CardBusEvent, CardBusOps, CardBusPr, CardBusTask, CardBusTaskFilter, CardEventReads, OwnerWaitRow } from '../../core/card-reads.js'
 import type { EventType } from '../../core/events.js'
 import type { ReportBus } from '../../core/report.js'
 import type { Fold, StoredEvent, WaitLift, WaitLiftKind } from '../../core/stored-event.js'
-import type { AnswerCandidateBus } from '../../nodes/answer/answer-candidates.js'
+import type { AnswerCandidateBus, AnswerParts } from '../../nodes/answer/answer-candidates.js'
 import type { AnswerBus, AnswererBus } from '../../nodes/answer/answer-source.js'
+import type { CloseBus as CardCloseBus } from '../../nodes/close/close-executor.js'
 import type { LaunchBus, LaunchReads } from '../../nodes/launch/launch-executor.js'
 import type { LaunchDuty, LaunchNodeParts, LaunchStep } from '../../nodes/launch/launch-worker.js'
 import type { TreePrBus } from '../../nodes/launch/tree-pr-process.js'
 import type { MergeBusReads, MergeOrder, MergePr, MergeRow, MergeRules } from '../../nodes/merge/merge-candidates.js'
-import type { ReviewStartBus } from '../../nodes/review/depth-sources.js'
+import type { ReadOnlyOpener, ReviewStartBus } from '../../nodes/review/depth-sources.js'
 import type { DivergenceBus } from '../../nodes/review/divergence-alarm.js'
 import type { CloseBus } from '../../nodes/review/pr-close.js'
 import type { ReopenBus } from '../../nodes/review/pr-reopen.js'
 import type { RerunBus } from '../../nodes/review/pr-rerun.js'
+import type { ReviewExecutor, ReviewBus as ReviewExecutorBus, Step as ReviewStep } from '../../nodes/review/review-executor.js'
+import type { decisionsOnTheCard, WorkerParts } from '../../nodes/review/review-worker.js'
 import type { UpdateBusReads } from '../../nodes/update/update-candidates.js'
 import type { WitnessReads } from '../../nodes/witness/witness-candidates.js'
 import type { AnswerReadsOf } from '../../owner/answer-process.js'
@@ -2529,6 +2532,26 @@ export function continuationReadsOnFakeStore(rejection: RejectionClass, openPrOf
   }
 }
 
+const OPEN_PR = 'open'
+
+export interface FakeAnswerParts extends Pick<AnswerParts, 'rules' | 'windowWho'> {
+  cardsOf: (db: DatabaseSync) => ReturnType<AnswerCandidateBus['cardsOf']> & ReturnType<AnswerParts['nobodyHolds']>
+  continued: (...planned: [...Parameters<AnswerParts['continuations']>, ContinuationReads]) => ReturnType<AnswerParts['continuations']>
+  pullsOfCard: (db: DatabaseSync, card: number) => readonly (NonNullable<ReturnType<ContinuationReads['openPrOf']>> & { state: string | null })[]
+}
+
+export function answerPartsOnFakeStore(rejection: RejectionClass, { cardsOf, rules, continued, pullsOfCard, windowWho }: FakeAnswerParts): AnswerParts {
+  const reads = continuationReadsOnFakeStore(rejection, (db, card) => pullsOfCard(db, card).filter(row => row.state === OPEN_PR).at(-1) ?? null)
+  return {
+    bus: answerBusOnFakeStore(rejection, cardsOf),
+    rules,
+    answered: stop => `(${FAKE_OWNER_QUESTION_ANSWERED}(${stop}.id) = 1)`,
+    continuations: (db, planned, how) => continued(db, planned, how, reads),
+    windowWho,
+    nobodyHolds: cardsOf,
+  }
+}
+
 function currentLaneIn(store: BusFakeStore, card: number): string | null {
   const assigned = store.events({ types: [LANE_ASSIGNED], card }).at(-1)
   const ended = assigned !== undefined && store.events({ types: [CARD_DROPPED, CARD_CLOSED, MERGE_DONE], card, since: assigned.id }).length > 0
@@ -3203,6 +3226,155 @@ export function windowRequestBusOnFakeStore<Contract extends BusContract>(reject
       closeOwnerWait: (db, ts, actor, id, answer, request) => ownerWaitClosedOn(storeOf(db), ts, actor, id, answer, request),
     },
     closedPrEvent: (db, ts, closed) => prClosedOn(storeOf(db), ts, closed),
+  }
+}
+
+export function leaseHolderReadsOnFakeStore(rejection: RejectionClass): Pick<BusLeaseHolders, 'appendEvent' | 'read'> {
+  return {
+    appendEvent: (db, event) => new BusFakeStore(db, rejection).append(event),
+    read: slicesOnFakeStore(rejection) as unknown as BusLeaseHolders['read'],
+  }
+}
+
+export interface DrainsOnFakeStore extends Pick<BusLeaseHolders, 'appendEvent'> {
+  openDrain: (db: DatabaseSync, ts: string, sha: string, until: string, node: string, from?: string | null) => void
+  closeDrain: (db: DatabaseSync, ts: string, sha: string, node: string) => void
+}
+
+export function drainsOnFakeStore(rejection: RejectionClass): DrainsOnFakeStore {
+  const { appendEvent } = leaseHolderReadsOnFakeStore(rejection)
+  const openDrain: DrainsOnFakeStore['openDrain'] = (db, ts, sha, until, node, from = null) => {
+    appendEvent(db, { ts, type: LEASES_DRAINING, actor: POLICY, cardId: null, pr: null, head: null, dedupeKey: `${LEASES_DRAINING}:${node}:${sha}:${until}`, payload: { sha, until, node, ...(from === null ? {} : { from }) }, legacy: false })
+  }
+  return { appendEvent, openDrain, closeDrain: (db, ts, sha, node) => openDrain(db, ts, sha, ts, node) }
+}
+
+export function readOnlyPortOnFakeStore(exists: (file: string) => boolean, openReadOnly: BusContract['openReadOnly']): (busPath: string) => BusReadOnlyPort {
+  return busPath => (absent, read) => {
+    if (!exists(busPath))
+      return absent
+    const db = openReadOnly(busPath)
+    try {
+      return read(db)
+    }
+    finally {
+      db.close()
+    }
+  }
+}
+
+const FAKE_TREE_LEFT = 'tree_left'
+const TRUE_IN_JSON: readonly unknown[] = [1, true]
+
+export interface FakeCloseParts {
+  contract: MergeExecutorBus & Pick<FileReadsOnFakeStore, 'open'>
+  readOnlyPortAt: CardCloseBus['readOnlyPortAt']
+  worktreeHome: (env: NodeJS.ProcessEnv) => string
+  writtenBeforeHistoryEnds: (payload: Record<string, unknown>) => boolean
+}
+
+export function closeBusOnFakeStore(rejection: RejectionClass, { contract, readOnlyPortAt, worktreeHome, writtenBeforeHistoryEnds }: FakeCloseParts): CardCloseBus {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const { legacyHistory } = launchReadsOnFakeStore(rejection, contract, writtenBeforeHistoryEnds)
+  const mergeRecordOf: CardCloseBus['mergeRecordOf'] = (db, pr) => {
+    const ofThePr = storeOf(db).events({ types: [MERGE_DONE, PR_CLOSED], pr, legacy: EITHER_JOURNAL })
+    const record = ofThePr.find(event => event.type === MERGE_DONE) ?? ofThePr.find(event => event.type === PR_CLOSED && TRUE_IN_JSON.includes(event.data?.merged))
+    return record === undefined ? null : record.data ?? {}
+  }
+  return {
+    ...contract,
+    ...taskBusOn(db => new TaskQueueFake(storeOf(db), {})) as unknown as Pick<CardCloseBus, 'assertHeld' | 'completeTask' | 'failTask'>,
+    eventsOf: (db, query) => storeOf(db).events(query),
+    mergeRecordOf,
+    mergeCommitOf: (db, pr) => {
+      const commit = mergeRecordOf(db, pr)?.commit
+      return typeof commit === 'string' ? commit : null
+    },
+    leasedTasksOfCard: (db, card) => tasksOf(storeOf(db), { card, state: LEASED }) as unknown as ReturnType<CardCloseBus['leasedTasksOfCard']>,
+    treeLeft: FAKE_TREE_LEFT,
+    cardTreeRoots: (env, busPath, repo) => {
+      const perBus = busWorktreeHomeOf(busPath)
+      return { homes: [worktreeHome(env), worktreeHome({}), perBus, repo.slice(0, repo.lastIndexOf('/'))], perBus }
+    },
+    legacyHistory: db => legacyHistory(db).map(line => ({ ...line })),
+    ghostLines: busPath => readOnlyPortAt(busPath)<Record<string, unknown>[]>([], db => storeOf(db).events({ types: [GHOST_LINE] }).map(line => line.data ?? {})),
+    readOnlyPortAt,
+    cardJournal: cardJournalOnFakeStore(rejection),
+  }
+}
+
+export function reviewExecutorBusOnFakeStore(rejection: RejectionClass, contract: MergeExecutorBus): ReviewExecutorBus & ReadOnlyOpener {
+  const storeOf = (db: DatabaseSync): BusFakeStore => new BusFakeStore(db, rejection)
+  const { supersedeLease } = taskBusOn(db => new TaskQueueFake(storeOf(db), {}))
+  return {
+    ...contract,
+    ...roundReadsOnFakeStore(rejection),
+    EITHER_JOURNAL,
+    TREE_LEFT: FAKE_TREE_LEFT,
+    slicesOf: slicesOnFakeStore(rejection) as unknown as ReviewExecutorBus['slicesOf'],
+    reviewInputOfKey: key => segmentsOfKey('review', key).input,
+    events: (db: DatabaseSync, query: EventsQuery) => storeOf(db).events(query),
+    latest: (db, query) => storeOf(db).events({ ...query, newestFirst: true, limit: 1 })[0] ?? null,
+    inTransaction: (db, work) => storeOf(db).within(work),
+    openOwnerWait: openBusWaitOnFakeStore(rejection),
+    supersedeLease,
+  }
+}
+
+export interface FakeReviewWiring {
+  rejection: RejectionClass
+  bus: ReviewExecutorBus
+  executor: typeof ReviewExecutor
+  cards: BusCardTransitions
+  pullRequests: (db: DatabaseSync) => readonly PullHead[]
+  requiredCheck: () => string
+  decisionsOnTheCard: typeof decisionsOnTheCard
+  textSha: (text: string) => string
+}
+
+export class ReviewWorkerOnFakeStore {
+  readonly actor: string
+  private readonly executor: ReviewExecutor
+  private readonly tasks: TaskQueueFake
+
+  constructor(private readonly wiring: FakeReviewWiring, private readonly parts: WorkerParts) {
+    const { bus, cards, requiredCheck, executor: Executor, rejection } = wiring
+    this.actor = `worker:review:${parts.session}`
+    this.tasks = new TaskQueueFake(new BusFakeStore(parts.db, rejection), {})
+    this.executor = new Executor({
+      ...parts,
+      bus,
+      cards,
+      requiredCheck,
+      reviewer: (lease, plan, card, proven) => parts.reviewer(lease, plan, this.bodyOfTheKey(lease, card ?? null), proven, wiring.decisionsOnTheCard(parts.db, lease.cardId, parts.clock(), lease.pr)),
+    })
+  }
+
+  async step(): Promise<ReviewStep> {
+    const lease = this.leased(() => this.tasks.leaseNext(this.wiring.pullRequests(this.parts.db), this.ts(), 'review', this.actor))
+    return lease === null ? { kind: 'idle' } : this.executor.review(lease)
+  }
+
+  async stepOn(key: string): Promise<ReviewStep> {
+    const lease = this.leased(() => this.tasks.leaseQueued(this.ts(), key, this.actor))
+    return lease === null ? { kind: 'idle' } : this.executor.review(lease)
+  }
+
+  private ts(): string {
+    return this.parts.clock().toISOString()
+  }
+
+  private leased(take: () => Lease | null): Lease | null {
+    this.tasks.expireLeases(this.wiring.cards, this.ts(), this.parts.silentMs)
+    return take()
+  }
+
+  private bodyOfTheKey(lease: BusLease<BusQueueName>, held: string | null): string | null {
+    const named = this.wiring.bus.reviewInputOfKey(lease.taskKey)?.cardBody ?? null
+    if (named === null)
+      return held
+    const admitted = new BusFakeStore(this.parts.db, this.wiring.rejection).events({ types: [CARD_ADMITTED], card: lease.cardId, valid: true, newestFirst: true }).map(event => event.data ?? {}).find(({ bodySha, text }) => bodySha === named && typeof text === 'string')
+    return admitted !== undefined && admitted.textSha === this.wiring.textSha(admitted.text as string) ? admitted.text as string : null
   }
 }
 

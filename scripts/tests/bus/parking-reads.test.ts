@@ -7,9 +7,10 @@ import { textSha } from '../../../src/card/text-sha.js'
 import { CARD_ADMITTED, CARD_DROPPED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { cardBodiesOf, cardBodyReaderOf, parkedDependsOf } from '../../intake/parking-reads.js'
-import { busPortAt, busProjections } from '../../supervisor/composition.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, readOnlyPortOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from './merge-bench.js'
 
+const busPortAt = readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly)
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
@@ -35,7 +36,7 @@ function busWith(cards: { id: number, depends: number[] }[], dropped: number[]):
     }
     for (const id of dropped)
       appendEvent(db, { ts: '2026-10-13T00:01:00.000Z', type: CARD_DROPPED, actor: 'worker:intake:test', cardId: id, pr: null, head: null, dedupeKey: `${CARD_DROPPED}:${id}`, payload: { lane: 'dropped' }, legacy: false })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
   }
   finally {
     db.close()

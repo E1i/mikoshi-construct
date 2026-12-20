@@ -6,20 +6,24 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, CARD_STOPPED, OWNER_WAIT_OPENED, UPDATE_DONE } from '../../core/events.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
 import { mainMergeInCardTree } from '../../ports/main-merge.js'
-import { answerParts, cardTransitions, updateParts } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore } from './bus-fake.js'
-import { eventsOf, liveBench, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { answerPartsOnFakeStore, busOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, liveBench, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
 
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
 const { appendEvent, leaseNext } = busOnFakeStore(DatabaseSync, Rejection)
 
 const roots: string[] = []
@@ -92,7 +96,7 @@ function conflictBench(file: string, pr: number) {
   bench.gitHub.open({ number: pr, head: conflict.head, mergeable_state: 'dirty', review: 'success' })
   bench.tick()
   detectUpdate(bench)
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, mergeMain: mainMergeInCardTree(git, () => conflict.tree) })
+  const executor = new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {}, mergeMain: mainMergeInCardTree(git, () => conflict.tree) })
   const lease = (): Lease | null => leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')
   return { bench, conflict, cardId, lease, executor }
 }
@@ -100,8 +104,8 @@ function conflictBench(file: string, pr: number) {
 describe('the update node on a pull request in conflict with main', () => {
   it('a conflicting card pull request is routed to the update node and to no answer', () => {
     const { bench, cardId } = conflictBench(CHANGESET, 1092)
-    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), updateParts()).map(task => task.cardId)).toEqual([cardId])
-    expect(answerCandidates(bench.db, bench.clock.now().toISOString(), answerParts())).toEqual([])
+    expect(updateCandidates(bench.db, bench.clock.now().toISOString(), UPDATE).map(task => task.cardId)).toEqual([cardId])
+    expect(answerCandidates(bench.db, bench.clock.now().toISOString(), ANSWER)).toEqual([])
     bench.close()
   })
 
@@ -137,7 +141,7 @@ describe('the update node on a pull request in conflict with main', () => {
     expect(git(conflict.tree, ['status', '--porcelain'])).toBe('')
     expect(git(conflict.origin, ['rev-parse', `refs/heads/${conflict.branch}`])).toBe(conflict.head)
     expect(taskState(bench.db, leased.taskKey).state).toBe('withdrawn')
-    expect(answerCandidates(bench.db, bench.clock.now().toISOString(), answerParts())).toMatchObject([{ queue: 'answer', cardId, pr: 1094, head: conflict.head }])
+    expect(answerCandidates(bench.db, bench.clock.now().toISOString(), ANSWER)).toMatchObject([{ queue: 'answer', cardId, pr: 1094, head: conflict.head }])
     bench.close()
   })
 
@@ -150,7 +154,7 @@ describe('the update node on a pull request in conflict with main', () => {
     expect(executor.update(leased)).toMatchObject({ kind: 'denied', denial: { reason: 'merge_refused', detail: expect.stringContaining(`not at the head ${conflict.head}`) } })
     expect(git(conflict.origin, ['rev-parse', `refs/heads/${conflict.branch}`])).toBe(conflict.head)
     expect(taskState(bench.db, leased.taskKey).state).toBe('withdrawn')
-    expect(answerCandidates(bench.db, bench.clock.now().toISOString(), answerParts())).toMatchObject([{ queue: 'answer', cardId: 1195, pr: 1095, head: conflict.head }])
+    expect(answerCandidates(bench.db, bench.clock.now().toISOString(), ANSWER)).toMatchObject([{ queue: 'answer', cardId: 1195, pr: 1095, head: conflict.head }])
     bench.close()
   })
 

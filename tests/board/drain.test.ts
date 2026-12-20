@@ -4,17 +4,18 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { Rejection } from '../../scripts/core/stored-event.js'
-import { SUPERVISOR_BUS } from '../../scripts/supervisor/composition.js'
 import { recordRestarted } from '../../scripts/supervisor/generation-handover.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, drainsOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { drainsAt } from '../../src/commands/board/drain.js'
 import { printBoard, readBoard } from '../../src/commands/board/index.js'
-import { BOARD_BUS } from '../../src/program.js'
 import { createUi } from '../../src/ui/console.js'
 import { resolveTheme } from '../../src/ui/theme.js'
 
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_BUS = drainsOnFakeStore(Rejection)
 const { closeDrain, openDrain } = SUPERVISOR_BUS
 
 const NOW = new Date('2026-11-03T16:40:00.000Z')

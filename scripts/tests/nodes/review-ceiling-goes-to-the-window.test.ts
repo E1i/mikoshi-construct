@@ -8,22 +8,27 @@ import path from 'node:path'
 import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parkingFileText, parseParkingFile } from '../../../src/card/parking.js'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { admittedRecord } from '../../../src/commands/intake/index.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { BOARD_ALARM, REVIEW_RECORDED, TASK_FAILED, TASK_LEASED } from '../../core/events.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
+import { Rejection } from '../../core/stored-event.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { REVIEW_FAILED, windowRouteLine } from '../../nodes/review/review-executor.js'
-import { ReviewWorker } from '../../nodes/review/review-root.js'
+import { REVIEW_FAILED, ReviewExecutor, windowRouteLine } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard } from '../../nodes/review/review-worker.js'
 import { claudeReviewer, osDescendants, REVIEW_CEILING, ReviewFailed, reviewPrompt, ReviewTrees, VERDICT_ENDS_LINE, WITNESS_RUNS_LINE } from '../../nodes/review/reviewer.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
 import { clientCommand, sessionSpawner } from '../../ports/session.js'
-import { busContract } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
+import { reviewExecutorBusOnFakeStore, ReviewWorkerOnFakeStore } from '../bus/bus-fake.js'
 import { cardBody, sha } from '../bus/github-fake.js'
-import { eventsOf, liveBench } from '../bus/merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, liveBench } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
-const BUS_CONTRACT = busContract()
+const REVIEW = { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: cardTransitionsOnTheFake(), pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha }
 
 const PR = 1586
 const CARD = PR + 100
@@ -57,7 +62,7 @@ function cardText(): string {
   })
 }
 
-function benchWith(reviewer: Reviewer): { bench: MergeBench, worker: ReviewWorker } {
+function benchWith(reviewer: Reviewer): { bench: MergeBench, worker: ReviewWorkerOnFakeStore } {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const bench = liveBench()
@@ -70,7 +75,7 @@ function benchWith(reviewer: Reviewer): { bench: MergeBench, worker: ReviewWorke
   bench.tick()
   bench.gitHub.open({ number: PR, head: HEAD, ref: `feat/card-${CARD}`, body: cardBody(PR) })
   bench.tick()
-  const worker = new ReviewWorker({ silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1' })
+  const worker = new ReviewWorkerOnFakeStore(REVIEW, { silentMs: SILENT_MS, isolation: () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] }), db: bench.db, gitHub: bench.gitHub.client, publish: bench.gitHub.publish, reviewer, plan: () => fullReview('a fixed plan'), clock: bench.clock.now, session: 'worker-1' })
   return { bench, worker }
 }
 
@@ -121,7 +126,7 @@ function writtenTable(pids: string): ProcessTable {
   return { snapshot, clientCwds: () => quiet.clientCwds(), cpuSample: () => quiet.cpuSample() }
 }
 
-async function afterAllTicks(bench: MergeBench, worker: ReviewWorker): Promise<void> {
+async function afterAllTicks(bench: MergeBench, worker: ReviewWorkerOnFakeStore): Promise<void> {
   for (let round = 0; round < 3; round += 1) {
     bench.tick()
     await worker.step()

@@ -6,13 +6,16 @@ import { CARD_ADMITTED, CARD_STOPPED, REVIEW_RECORDED } from '../../core/events.
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerSourceOf } from '../../nodes/answer/answer-source.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
 import { closedByRounds, pushedAfterContinueFixes } from '../../policy/round-limit-decision.js'
-import { ANSWER_BUS, cardTransitions, recordDecision, RULE_READS } from '../../supervisor/composition.js'
-import { busOnFakeStore, taskKey } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, roundReadsOnFakeStore, taskKey } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { liveBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, liveBench } from './merge-bench.js'
 
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = roundReadsOnFakeStore(Rejection)
+const { bus: ANSWER_BUS } = cardTransitionsOnTheFake()
 const { appendEvent, completeTask, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 const REVIEW_ROUNDS = RULE_READS.reviewRounds
 
@@ -45,7 +48,7 @@ function roundLimited(): MergeBench {
 }
 
 function decide(bench: MergeBench, text: string): void {
-  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text, cards: [] })
+  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text, cards: [] }, DECISION_EVENT_READS)
 }
 
 function queued(bench: MergeBench): { queue: string, head: string }[] {
@@ -122,7 +125,7 @@ describe('continue-fixes past the review round limit', () => {
     const before = admissions()
     expect(queued(bench)).toEqual([])
 
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] })
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] }, DECISION_EVENT_READS)
     bench.tick()
     bench.tick()
 
@@ -136,14 +139,14 @@ describe('continue-fixes past the review round limit', () => {
     const faulted = (bench: MergeBench, key: string): string => {
       const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:test')!
       expect(lease.taskKey).toBe(key)
-      completeTask(bench.db, cardTransitions(), bench.clock.now().toISOString(), lease, [{ ts: bench.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:answer:test', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${CARD_STOPPED}:${key}:${lease.leaseGen}`, payload: { reason: 'fault', detail: 'the chain fell' }, legacy: false }])
+      completeTask(bench.db, cardTransitionsOnTheFake(), bench.clock.now().toISOString(), lease, [{ ts: bench.clock.now().toISOString(), type: CARD_STOPPED, actor: 'worker:answer:test', cardId: CARD, pr: PR, head: HEAD, dedupeKey: `${CARD_STOPPED}:${key}:${lease.leaseGen}`, payload: { reason: 'fault', detail: 'the chain fell' }, legacy: false }])
       bench.tick()
       return (bench.db.prepare('SELECT state FROM tasks WHERE task_key = ?').get(key) as { state: string }).state
     }
     const plain = taskKey({ queue: 'answer', cardId: CARD, pr: PR, head: HEAD })
 
     const decided = roundLimited()
-    recordDecision(decided.db, { ts: decided.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] })
+    recordDecision(decided.db, { ts: decided.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] }, DECISION_EVENT_READS)
     decided.tick()
     expect(closedByRounds(decided.db, RULE_READS, decided.clock.now().toISOString(), 'answer', PR, HEAD)).toBe(true)
     expect(faulted(decided, `${plain}:decision-${DECISION}`)).toBe('queued')
@@ -155,11 +158,11 @@ describe('continue-fixes past the review round limit', () => {
 
   it('past the round limit a decision whose continuation already ran queues no second one on the pushed head', () => {
     const bench = roundLimited()
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] })
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] }, DECISION_EVENT_READS)
     bench.tick()
     const lease = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'answer', 'worker:answer:test')!
     expect(lease.taskKey).toBe(`${taskKey({ queue: 'answer', cardId: CARD, pr: PR, head: HEAD })}:decision-${DECISION}`)
-    completeTask(bench.db, cardTransitions(), bench.clock.now().toISOString(), lease, [])
+    completeTask(bench.db, cardTransitionsOnTheFake(), bench.clock.now().toISOString(), lease, [])
     bench.gitHub.open({ number: PR, head: PUSHED, review: 'failure' })
     bench.tick()
     bench.tick()
@@ -173,7 +176,7 @@ describe('continue-fixes past the review round limit', () => {
     bench.gitHub.open({ number: PR, head: HEAD, review: 'failure' })
     for (let round = 1; round < REVIEW_ROUNDS; round += 1)
       review(bench, sha(String(round)), 'changes', `round-${round}`)
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] })
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: DECISION, text: '[owner] keep fixing the second row, one more round', cards: [CARD] }, DECISION_EVENT_READS)
     review(bench, HEAD, 'changes', `round-${REVIEW_ROUNDS}`, [FINDING])
     bench.tick()
     bench.tick()
