@@ -1,24 +1,37 @@
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { existsSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
 import { BACKFILL_SOURCE } from '../../core/backfill-source.js'
+import { archivePathOf } from '../../core/bus-path.js'
 import { DROPPED_LANE } from '../../core/card-automaton.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { CARD_ADMITTED, CARD_MOVED, CARD_VERIFIED, PR_CLOSED, REVIEW_RECORDED } from '../../core/events.js'
-import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
+import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection, WITHDRAWN } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
 import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
 import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
-import { answerParts, busContract, candidateRules, cardTransitions, deadEndEvents, updateParts } from '../../supervisor/composition.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, FAILURES_TO_STOP, STOPPED, taskKey } from './bus-fake.js'
+import { answerPartsOnFakeStore, busOnFakeStore, deadEndEventsOnFakeStore, FAILURES_TO_STOP, FakeArchiveStore, mergeReadsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, STOPPED, taskKey } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
-import { liveBench, mergeBench, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, liveBench, mergeBench, taskState } from './merge-bench.js'
+import { journalOf, RULES } from './merge-detection.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
 
-const { archivedInState } = busContract()
+const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
+const archivedInState = ARCHIVE_STORE.archivedInState(existsSync, archivePathOf)
+const mergedOrArchived = (db: DatabaseSync): number[] => [...mergedCards(db), ...archivedInState(db, 'merged')]
+const ARCHIVING_RULES = { ...RULES, mergedCards: mergedOrArchived }
+const MERGE_RULES = { ...ARCHIVING_RULES, bus: mergeReadsOnFakeStore(Rejection, journalOf, ARCHIVING_RULES) }
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: ARCHIVING_RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards: mergedOrArchived, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
 const { appendEvent, completeTask, dependencyUpdateDueOn, failTask, leaseNext, leaseQueued, queueTask, unmergedDependenciesOf } = busOnFakeStore(DatabaseSync, Rejection, { archivedMerged: db => archivedInState(db, 'merged') })
 
 const DEPENDENCY_PR = 1756
@@ -54,7 +67,7 @@ function admitted(bench: MergeBench, depends: number[], admission: string, sourc
 }
 
 function unmergedOnTheBus(bench: MergeBench, card: number): readonly number[] {
-  const unmerged = deadEndEvents(bench.db).unmergedDependencies(card)
+  const unmerged = deadEndEventsOnFakeStore(Rejection, bench.db, DEAD_END_PRODUCT).unmergedDependencies(card)
   expect(unmergedDependenciesOf(bench.db, mergedCards(bench.db), card)).toEqual(unmerged)
   return unmerged
 }
@@ -81,15 +94,15 @@ function closeTheDependency(bench: MergeBench, merged: boolean): void {
 }
 
 function updatesOfThePr(bench: MergeBench): (string | undefined)[] {
-  return updateCandidates(bench.db, now(bench), updateParts()).filter(task => task.pr === PR).map(task => task.head)
+  return updateCandidates(bench.db, now(bench), UPDATE).filter(task => task.pr === PR).map(task => task.head)
 }
 
 function answersOfTheCard(bench: MergeBench): (string | undefined)[] {
-  return answerCandidates(bench.db, now(bench), answerParts()).filter(task => task.cardId === CARD).map(task => task.head)
+  return answerCandidates(bench.db, now(bench), ANSWER).filter(task => task.cardId === CARD).map(task => task.head)
 }
 
 function updateExecutor(bench: MergeBench): UpdateExecutor {
-  return new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
+  return new UpdateExecutor({ cards: cardTransitionsOnTheFake(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
 }
 
 function updateKey(head: string): string {
@@ -106,7 +119,7 @@ function failedUntil(bench: MergeBench, head: string, state: typeof WITHDRAWN | 
   const failures = withdraw ? 1 : FAILURES_TO_STOP
   queueTask(bench.db, now(bench), { queue: 'update', cardId: CARD, pr: PR, head })
   for (let failure = 0; failure < failures; failure++)
-    failTask(bench.db, cardTransitions(), now(bench), leaseQueued(bench.db, now(bench), updateKey(head), UPDATE_ACTOR)!, { reason: 'github_error', withdraw }, SILENT_MS)
+    failTask(bench.db, cardTransitionsOnTheFake(), now(bench), leaseQueued(bench.db, now(bench), updateKey(head), UPDATE_ACTOR)!, { reason: 'github_error', withdraw }, SILENT_MS)
   expect(taskState(bench.db, updateKey(head))).toMatchObject({ state })
 }
 
@@ -118,7 +131,7 @@ describe('the settled update that stands in for a dependency-due update', () => 
   it('an update settled on another head of the PR after the dependency merge leaves this head due', () => {
     const bench = openDependent([DEPENDENCY], { review: 'success' })
     closeTheDependency(bench, true)
-    completeTask(bench.db, cardTransitions(), now(bench), leasedUpdate(bench, OTHER_HEAD)!, [])
+    completeTask(bench.db, cardTransitionsOnTheFake(), now(bench), leasedUpdate(bench, OTHER_HEAD)!, [])
 
     expect(dependencyUpdateDueOn(bench.db, mergedCards(bench.db), { card: CARD, pr: PR, head: OLD_HEAD })).toBe(true)
     detectUpdate(bench)
@@ -150,7 +163,7 @@ describe('the admission whose depends stand', () => {
 describe('the merged cards the composition passes', () => {
   it('hold a pull request on its dependency by the list the rules carry, not by a read of the prs table', () => {
     const bench = openDependent([DEPENDENCY], { review: 'failure' })
-    const parts = answerParts()
+    const parts = ANSWER
     const mergedByTheComposition = { ...parts, rules: { ...parts.rules, mergedCards: () => [DEPENDENCY] } }
 
     expect(mergedCards(bench.db)).toEqual([])
@@ -173,7 +186,7 @@ function closedBeforeTheHead(merged: boolean, card = DEPENDENCY): MergeBench {
 }
 
 function answersWithNoMergedCardsRead(bench: MergeBench): (string | undefined)[] {
-  const parts = answerParts()
+  const parts = ANSWER
   const noMergedCards = { ...parts, rules: { ...parts.rules, mergedCards: () => [] } }
   return answerCandidates(bench.db, now(bench), noMergedCards).filter(task => task.cardId === CARD).map(task => task.head)
 }
@@ -273,7 +286,7 @@ function droppedOut(bench: MergeBench): void {
 }
 
 function mergesOfTheDependent(bench: MergeBench): (number | null | undefined)[] {
-  return mergeCandidates(bench.db, now(bench), candidateRules()).map(task => task.pr)
+  return mergeCandidates(bench.db, now(bench), MERGE_RULES).map(task => task.pr)
 }
 
 describe('a dependency that ended without a merge', () => {
@@ -404,8 +417,9 @@ function dependentAskedForChangesOnAMergedDependency(): MergeBench {
 
 function archiveTheDependencyAs(bench: MergeBench, state: 'merged' | 'dropped'): number {
   const standing = { card: ARCHIVED_DEPENDENCY, state, prs: [ARCHIVED_DEPENDENCY_PR], openPr: false, openWait: false }
-  const archived = busContract().archiveOf(bench.busPath, { db: bench.db, standings: () => [standing], now: () => bench.clock.now().getTime() + TWO_DAYS_LATER_MS, prefix: '' }).step()
-  return Number(/events of (\d+) closed cards/.exec(archived.join('\n'))?.[1] ?? 0)
+  const archived = ARCHIVE_STORE.archiveClosedCards(bench.db, archivePathOf(bench.busPath), () => [standing], bench.clock.now().getTime() + TWO_DAYS_LATER_MS)
+  registerFakeQueueFunctions(Rejection, bench.db, mergedOrArchived)
+  return archived
 }
 
 const LIVE_DEPENDENCY_PR = 2282
@@ -428,7 +442,7 @@ function dependentOnAnArchivedAndALiveMerge(): MergeBench {
 }
 
 function mergeCandidatesOfTheArchivedDependent(bench: MergeBench): number[] {
-  return mergeCandidates(bench.db, now(bench), { ...candidateRules(), fastLane: () => true }).map(task => Number(task.pr)).filter(pr => pr === ARCHIVED_DEPENDENT_PR)
+  return mergeCandidates(bench.db, now(bench), { ...MERGE_RULES, fastLane: () => true }).map(task => Number(task.pr)).filter(pr => pr === ARCHIVED_DEPENDENT_PR)
 }
 
 describe('a dependency whose merge the archive moved out', () => {
@@ -454,7 +468,7 @@ describe('a dependency whose merge the archive moved out', () => {
 
   it('a PR asked for changes whose dependency merge was archived is an answer candidate', () => {
     const bench = dependentAskedForChangesOnAMergedDependency()
-    const answersOfTheArchivedDependent = (): (string | undefined)[] => answerCandidates(bench.db, now(bench), answerParts()).filter(task => task.cardId === ARCHIVED_DEPENDENT).map(task => task.head)
+    const answersOfTheArchivedDependent = (): (string | undefined)[] => answerCandidates(bench.db, now(bench), ANSWER).filter(task => task.cardId === ARCHIVED_DEPENDENT).map(task => task.head)
     expect(answersOfTheArchivedDependent()).toEqual([OLD_HEAD])
 
     expect(archiveTheDependencyAs(bench, 'merged')).toBe(1)

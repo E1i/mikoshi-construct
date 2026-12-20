@@ -3,16 +3,20 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { GhBudgetWindow, ghPort } from '../../ports/gh.js'
 import { BUDGET_SPENT_STATUS, ghApi } from '../../ports/github.js'
 import { DEFAULT_RETRY_AFTER_S, GitHubFailed, Meter, RateLimited } from '../../ports/meter.js'
 import { NetWatch } from '../../ports/netwatch.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { NETWATCH_BUS, PR_HISTORY, requiredCheckAt } from '../../supervisor/composition.js'
-import { busOnFakeStore, mustWait, retryAfterSecondsIn } from './bus-fake.js'
+import { busOnFakeStore, mustWait, netWatchBusOnFakeStore, prHistoryOnFakeStore, retryAfterSecondsIn } from './bus-fake.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
 
 const roots: string[] = []
 
@@ -67,7 +71,7 @@ describe('the meter over the gh port', () => {
     roots.push(root)
     const db = openBus(path.join(root, 'bus.db'))
     const start = new Date('2026-10-21T00:00:00.000Z')
-    const poll = new NetWatch(NETWATCH_BUS, db, ghApi('.', oneCallBudgetPort()), () => start, RUN_SCRIPT, () => requiredCheckAt(), PR_HISTORY).poll()
+    const poll = new NetWatch(NETWATCH_BUS, db, ghApi('.', oneCallBudgetPort()), () => start, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord), PR_HISTORY).poll()
     expect(poll).toMatchObject({ kind: 'skipped', cause: 'rate-limited', until: new Date(start.getTime() + BUDGET_WINDOW_S * 1000).toISOString(), detail: `GitHub answered ${BUDGET_SPENT_STATUS}; retry after ${BUDGET_WINDOW_S} s` })
     db.close()
   })

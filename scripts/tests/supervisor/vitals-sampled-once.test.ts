@@ -10,14 +10,16 @@ import { idleLoad, MachineSessions, machineVitalsWriter, VITALS_FRESH_MS } from 
 import { Rejection } from '../../core/stored-event.js'
 import { HostGate } from '../../nodes/launch/host-gate.js'
 import { HOST_HOT, HOST_THERMAL, hostThermal, THERMAL_ADAPTERS } from '../../ports/host-thermal.js'
-import { LAUNCH_BUS, LEASE_HOLDER_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
+import { recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { MACHINE_PROBE, PROCESS_COUNT_MS, VitalsSampler } from '../../supervisor/host-vitals.js'
 import { LivenessJudge, SUPERVISOR_BEAT_MS } from '../../supervisor/liveness-judge.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, leaseHoldersOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS } from '../bus/merge-bench.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const { events } = LAUNCH_BUS
+const { events } = BUS_CONTRACT
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const recordProcessHeartbeat = (db: DatabaseSync, at: string, name: string, capacity: { queue: string, slots: number }): boolean => recordProcessHeartbeatOn(LEASE_HOLDER_BUS.heartbeats, db, at, name, capacity)
 const host = vi.hoisted(() => ({ nowMs: 0, pressure: 0, spawns: [] as { program: string, at: number }[] }))
 
 vi.mock('node:child_process', async (importOriginal) => {

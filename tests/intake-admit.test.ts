@@ -6,20 +6,23 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { runCommand } from 'citty'
+import { runCommand, runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { busCardAdmissions, busCardEvents, runBusIntake } from '../scripts/cli/intake-root.js'
-import { TASK_START_FLAGS } from '../scripts/cli/task-start-root.js'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { cardBodyText } from '../scripts/core/card-bodies.js'
+import { writtenBeforeHistoryEnds } from '../scripts/core/events.js'
 import { Rejection } from '../scripts/core/stored-event.js'
+import * as intake from '../scripts/intake/bus-intake.js'
 import { backfillWitnessFields, witnessFieldsOfCard } from '../scripts/intake/witness-fields-backfill.js'
+import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
 import { launchCandidates } from '../scripts/nodes/launch/launch-candidates.js'
 import { decisionsOfProjection } from '../scripts/policy/decisions/decisions.js'
+import { BusDecisions, recordDecision } from '../scripts/policy/decisions/index.js'
 import { cardWitnessesOf } from '../scripts/policy/policy.js'
 import { runTaskStart } from '../scripts/ports/task-start.js'
-import { busContract, busProjections, LAUNCH_BUS, recordDecision, SESSION_BUS } from '../scripts/supervisor/composition.js'
-import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
 import { runsFieldLine, runsFieldOf, witnessFieldsLine, witnessFieldsOf } from '../src/card/witness-fields.js'
 import { createMain } from '../src/command-tree.js'
 import { downgradeAction, EQUIVALENT_REPLACEMENT_ALLOWANCE, printAdmit, runAdmit, witnessDowngrades } from '../src/commands/intake/admit.js'
@@ -28,11 +31,24 @@ import { runExport } from '../src/commands/intake/export.js'
 import { HELD_FOR_CONFIRMATION, INTAKE_EXIT, runIntake } from '../src/commands/intake/index.js'
 import { isWithin, parkingTree } from '../src/commands/intake/parking-tree.js'
 import { IMPORTER_REASON, SHARED_REASON } from '../src/commands/intake/settle-touches.js'
-import { BOARD_BUS } from '../src/program.js'
 import { createUi } from '../src/ui/console.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardAdmissions, busCardEvents } = INTAKE
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const runBusIntake = runBusIntakeOnFakeStore({
+  ports: busIntakePorts,
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
+  run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
+  refused: (line) => {
+    process.stderr.write(`${line}\n`)
+    process.exitCode = 1
+  },
+})
 
 const NOW = new Date('2026-10-05T09:00:00.000Z')
 const A_MINUTE_LATER = new Date(NOW.getTime() + 60_000)
@@ -100,7 +116,7 @@ function admitThroughBus(w: World, file: string, options: Partial<AdmitOptions> 
   const db = openBus(busOf(w))
   try {
     const result = runAdmit({ file, dir: w.repo, dryRun: false, autoConfirm: false, parkingRoot: w.parking, events: busCardEvents(db), admissions: busCardAdmissions(db), cardStates: () => w.cards, ...options }, () => AFTER_THE_CUTOFF)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     return result
   }
   finally {
@@ -154,7 +170,7 @@ function printed(result: AdmitResult): { lines: string[], exit: number } {
 
 function taskStart(w: World, card: string): number {
   const deps: TaskStartDeps = {
-    contract: busContract(),
+    contract: TASK_START_CONTRACT,
     flags: TASK_START_FLAGS,
     cwd: '/repo',
     git: (_cwd, args) => {
@@ -679,8 +695,8 @@ describe('construct intake --admit holds an amend that lowers an admitted witnes
     writeFileSync(decisionsOf(w), `# Owner decisions\n\n- D-7 · 2026-10-13 — ${text} · card #${cardId} · decisions:add\n`)
     const db = openBus(busOf(w))
     try {
-      recordDecision(db, { ts: AFTER_THE_CUTOFF.toISOString(), decisionId: 7, text, cards: [cardId] })
-      reduce(db, 'pending', busProjections())
+      recordDecision(db, { ts: AFTER_THE_CUTOFF.toISOString(), decisionId: 7, text, cards: [cardId] }, DECISION_EVENT_READS)
+      reduce(db, 'pending', projectionsOnTheFake())
     }
     finally {
       db.close()
@@ -932,8 +948,8 @@ describe('construct intake --admit reads the witness fields', () => {
     writeFileSync(decisionsOf(w), `# Owner decisions\n\n- D-7 · 2026-10-13 — ${text} · card #80 · decisions:add\n`)
     const db = openBus(busOf(w))
     try {
-      recordDecision(db, { ts: AFTER_THE_CUTOFF.toISOString(), decisionId: 7, text, cards: [80] })
-      reduce(db, 'pending', busProjections())
+      recordDecision(db, { ts: AFTER_THE_CUTOFF.toISOString(), decisionId: 7, text, cards: [80] }, DECISION_EVENT_READS)
+      reduce(db, 'pending', projectionsOnTheFake())
       expect(db.prepare('SELECT state, answer FROM owner_waits').all()).toMatchObject([{ state: 'open', answer: null }])
     }
     finally {
@@ -1000,8 +1016,8 @@ describe('construct intake --admit reads the witness fields', () => {
     const backfilled = park(w, 82, CLEAN.replace('#80', '#82'), 'src/board/**', prose)
     expect(admitThroughBus(w, backfilled, { decisions: heldIn(decisionsOf(w)) })).toMatchObject({ status: 'admitted', source: 'admit' })
     const db2 = openBus(busOf(w))
-    reduce(db2, 'pending', busProjections())
-    const backfill = backfillWitnessFields(SESSION_BUS, db2, '2026-11-04T12:00:00.000Z').backfill
+    reduce(db2, 'pending', projectionsOnTheFake())
+    const backfill = backfillWitnessFields(INTAKE.bus, db2, '2026-11-04T12:00:00.000Z').backfill
     const shownBefore = witnessFieldsOfCard({ id: 82, witnessFields: [], runs: [], text: latestText(w, backfilled) }, backfill)
     expect(shownBefore).toMatchObject({ witnesses: [{ id: 'W1', run: 'pnpm exec vitest run scripts/tests/board/run.test.ts', test: 'the board runs' }], runs: ['tests/board/**'] })
     const backfilledExport = runExport({ card: '#82', admissions: busCardAdmissions(db2) })
@@ -1186,8 +1202,8 @@ describe('construct intake --admit reports ok only once its card.admitted is in 
     })
     const previousExit = process.exitCode
     try {
-      recordDecision(db, { ts: NOW.toISOString(), decisionId: 7, text: '[owner] admit the card', cards: [80] })
-      reduce(db, 'pending', busProjections())
+      recordDecision(db, { ts: NOW.toISOString(), decisionId: 7, text: '[owner] admit the card', cards: [80] }, DECISION_EVENT_READS)
+      reduce(db, 'pending', projectionsOnTheFake())
       await runBusIntake(db, ['--plain', '--admit', file, '--dir', w.repo, '--parking', w.parking], 's1')
       expect(process.exitCode ?? 0).toBe(0)
     }
@@ -1368,7 +1384,7 @@ describe('construct intake --admit through the CLI entry', () => {
     })
     const previousExit = process.exitCode
     try {
-      await runCommand(createMain(() => BOARD_BUS), { rawArgs: ['intake', '--plain', '--admit', file, '--dir', w.repo, '--parking', w.parking, ...extra] })
+      await runCommand(createMain(() => BOARD_PAGE_BUS.board), { rawArgs: ['intake', '--plain', '--admit', file, '--dir', w.repo, '--parking', w.parking, ...extra] })
       return { exit: process.exitCode, output: written.join('') }
     }
     finally {

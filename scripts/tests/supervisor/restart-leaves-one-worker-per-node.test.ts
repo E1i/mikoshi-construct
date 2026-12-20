@@ -9,16 +9,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOARD_ALARM, GENERATION_ENDED, WORKER_RETIRING } from '../../core/events.js'
 import { QUEUE_ACTOR, Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { cardTransitions, LEASE_HOLDER_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { DRAIN_WHY, GenerationHandover, recordRestarted, supersededProcesses } from '../../supervisor/generation-handover.js'
+import { livesIn } from '../../supervisor/process-groups.js'
 import { recordedWorkers } from '../../supervisor/recorded-worker.js'
 import { signalLog } from '../../supervisor/signal-sent.js'
-import { livesIn } from '../../supervisor/supervisor.js'
 import { WORKERS } from '../../supervisor/workers.js'
-import { busOnFakeStore, keyOf, QUEUE_HELD } from '../bus/bus-fake.js'
+import { busOnFakeStore, keyOf, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 
 const { appendEvent, completeTask, leaseQueued, openBus, queueTask, recordWorkerIdentity, refusedForAHeldQueue, slotsHeldInHandover } = busOnFakeStore(DatabaseSync, Rejection)
-const { slicesOf } = WINDOW_SESSION_BUS
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
 
 const OLD_GENERATION = 'a'.repeat(40)
 const NEW_GENERATION = 'b'.repeat(40)
@@ -175,8 +176,8 @@ describe('a restart leaves exactly one process per node', () => {
     expect(slotsHeldInHandover(db, 'merge', 3, newStarter('merge'), live.identityOf)).toBe(3)
     expect(stopped).not.toContain(oldPid('merge'))
 
-    completeTask(db, cardTransitions(), iso(NOW), merge, [])
-    completeTask(db, cardTransitions(), iso(NOW), answer, [])
+    completeTask(db, cardTransitionsOnTheFake(), iso(NOW), merge, [])
+    completeTask(db, cardTransitionsOnTheFake(), iso(NOW), answer, [])
     expect(closed(), 'the old merge process holds no lease but still runs').toBe(SLOTS)
 
     const unconfirmed = await step.step()

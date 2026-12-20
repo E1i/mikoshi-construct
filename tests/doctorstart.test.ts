@@ -9,6 +9,7 @@ import { WINDOW_HEARTBEAT } from '../scripts/core/events.js'
 import { HANDOFF_DIR_VARIABLE } from '../scripts/core/handoff-dir.js'
 import { statusOf } from '../scripts/core/handoff-status.js'
 import { Rejection } from '../scripts/core/stored-event.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
 import { openingItsDirectory } from '../scripts/tests/bus/bus-fake-dirs.js'
 import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
 import { sessionHandoffOf } from '../scripts/window/handoff-write.js'
@@ -17,12 +18,12 @@ import { browserLabExcludedCommand, PROCESS_TABLE_COMMAND } from '../src/command
 import { SYNC_APPLY } from '../src/commands/doctor/factory.js'
 import { DOCTOR_EXIT, factoryChecklist, printFactoryChecklist } from '../src/commands/doctor/index.js'
 import { runInit } from '../src/commands/init.js'
-import { LIVENESS_BUS } from '../src/program.js'
 import { createUi, silentWriter } from '../src/ui/console.js'
 import { LORE, PLAIN_LORE } from '../src/ui/lore/index.js'
 import { resolveTheme } from '../src/ui/theme.js'
 
 const { appendEvent, openBus } = openingItsDirectory(busOnFakeStore(DatabaseSync, Rejection))
+const LIVENESS_BUS = BOARD_PAGE_BUS.board.readOnly
 
 const NOW = new Date('2026-11-02T12:00:00.000Z')
 const EDIT_LOCAL_SETTINGS = '$EDITOR .claude/settings.local.json'

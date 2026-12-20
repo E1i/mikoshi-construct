@@ -8,16 +8,17 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { witnessFieldsLine, witnessText } from '../../../src/card/witness-fields.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { runAdmit, untransferred, WITNESS_TRANSFER_IS_NO_DOWNGRADE, witnessTransferIsNoDowngrade } from '../../../src/commands/intake/admit.js'
 import { waitRecordText } from '../../../src/commands/intake/index.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
 import { ABANDONED_TITLE } from '../../ci/required.js'
-import { printBoard } from '../../cli/board-root.js'
 import { lawsSection } from '../../contract/factory/laws.js'
 import { lawGapNumbers, readRatchet } from '../../contract/ratchet.js'
 import { TICK_MS } from '../../core/cadence.js'
 import { CARD_STARTED, CARD_WAITING, CARD_WAITS, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../core/events.js'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { mergedCards, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { ABANDONED_READ_AS_RERUN, gapRows, INFRASTRUCTURE_RETRIED, INTAKE_WAIT_RECORD, INTAKE_WITNESS_TRANSFER, LAW_CELLS, LAW_NODES, LAW_SITES, lawIds, LIVENESS_FROM_TWO_SIGNALS, PULSE_BESIDE_CARD_SILENCE, REVIEW_LIVE_ON_ONE_STALE_SIGNAL, SITES_BEYOND_NODES, sourceOf, WINDOW_BESIDE_SESSIONS, WINDOW_WOKEN_BY_THE_WAIT_AND_ITS_LIFTER } from '../../nodes/laws.js'
 import { CI_RERUN_ACTION } from '../../nodes/update/update-action.js'
@@ -25,16 +26,20 @@ import { updateCandidates } from '../../nodes/update/update-candidates.js'
 import { InMemoryDecisions } from '../../policy/decisions/decisions.js'
 import { NetWatch } from '../../ports/netwatch.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
 import { RUN_SCRIPT } from '../../supervisor/bg.js'
-import { busProjections, cardTransitions, NETWATCH_BUS, PR_HISTORY, requiredCheckAt, updateParts } from '../../supervisor/composition.js'
-import { BusTick } from '../../supervisor/run.js'
 import { NO_PROGRESS_LINES, StalledSessions } from '../../supervisor/stalled-sessions.js'
 import { BUS_ALIVE_MS, STALL_MS, stalledOf } from '../../window/watch.js'
-import { busOnFakeStore, keyOf } from '../bus/bus-fake.js'
+import { printBoardOnTheFake } from '../bus/board-on-fake.js'
+import { busOnFakeStore, keyOf, netWatchBusOnFakeStore, prHistoryOnFakeStore, registerFakeQueueFunctions } from '../bus/bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../bus/github-fake.js'
+import { cardTransitionsOnTheFake, projectionsOnTheFake } from '../bus/merge-bench.js'
+import { UPDATE } from '../bus/update-detection.js'
 import { reachesSite } from './law-reach.js'
 
-const { appendEvent, leaseQueued, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const NETWATCH_BUS = netWatchBusOnFakeStore(DatabaseSync, Rejection)
+const PR_HISTORY = prHistoryOnFakeStore(Rejection, pullRequests)
 
 const UNREAD_TREES = new InMemoryProcessTable({ cwds: { kind: 'unreadable', why: 'this test reads no card tree' } })
 
@@ -80,7 +85,7 @@ function boardReadsLive(events: SeedEvent[]): boolean {
     db.close()
   }
   let html = ''
-  printBoard(busPath, NOW, (text) => {
+  printBoardOnTheFake(busPath, NOW, (text) => {
     html += text
   }, path.join(root, 'miko.md'), 'html')
   return html.includes(LIVE_HEADER)
@@ -131,13 +136,18 @@ function abandonedReadAsRerun(): void {
       const body = response.body as { check_runs: { name: string, conclusion: string | null }[] }
       return { ...response, body: { check_runs: body.check_runs.map(check => check.name === 'required' && check.conclusion === 'failure' ? { ...check, id, output: { annotations_count: 1, annotations_url: `https://api.github.com/repos/{owner}/{repo}/check-runs/${id}/annotations` } } : check) } }
     }
-    const tick = new BusTick(db, busProjections(), new NetWatch(NETWATCH_BUS, db, client, clock.now, RUN_SCRIPT, () => requiredCheckAt(), PR_HISTORY), clock.now)
-    tick.run()
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+    const netWatch = new NetWatch(NETWATCH_BUS, db, client, clock.now, RUN_SCRIPT, () => requiredCheckOf(readAttachRecord), PR_HISTORY)
+    const tick = (): void => {
+      netWatch.poll()
+      reduce(db, 'pending', projectionsOnTheFake())
+    }
+    tick()
     clock.advance(TICK_MS)
     gitHub.open({ number: 1493, head: abandonedHead, required: 'failure', failed: [] })
     gitHub.open({ number: 1494, head: sha('b'), required: 'failure', failed: [] })
-    tick.run()
-    const rerunDueOn = (pr: number, head: string): boolean => updateCandidates(db, clock.now().toISOString(), updateParts()).some(task => task.pr === pr && task.head === head && task.action === CI_RERUN_ACTION)
+    tick()
+    const rerunDueOn = (pr: number, head: string): boolean => updateCandidates(db, clock.now().toISOString(), UPDATE).some(task => task.pr === pr && task.head === head && task.action === CI_RERUN_ACTION)
     if (!rerunDueOn(1493, abandonedHead))
       throw new Error('netwatch read a required red only from abandoned jobs as a defect, not a rerun due')
     if (rerunDueOn(1494, sha('b')))
@@ -162,7 +172,7 @@ function reviewLiveOnOneStaleSignal(): void {
     for (let minute = 1; minute <= line + 1; minute++)
       appendEvent(db, { ts: minuteAt(minute), type: SESSION_HEARTBEAT, actor: 'worker:review:worker-1', cardId: lease.cardId, pr: lease.pr, head: lease.head, dedupeKey: `${SESSION_HEARTBEAT}:${lease.taskKey}:${lease.leaseGen}:${minute}`, payload: { task_key: lease.taskKey, lease_gen: lease.leaseGen, session: 'review-under-watch', context: 62659 }, legacy: false })
     const stopped: string[] = []
-    new StalledSessions(db, () => new Date(leasedAt + (line + 1.5) * MINUTE), { cards: cardTransitions(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null }).step()
+    new StalledSessions(db, () => new Date(leasedAt + (line + 1.5) * MINUTE), { cards: cardTransitionsOnTheFake(), trees: UNREAD_TREES, lifeOf: () => 'live', stop: session => stopped.push(session), spendOf: () => null, pulseOf: () => null }).step()
     if (stopped.length > 0)
       throw new Error('a live review session whose only stale signal is the context reading was sent SIGTERM')
     if ((db.prepare('SELECT state FROM tasks WHERE task_key = ?').get(lease.taskKey) as { state: string }).state !== 'leased')

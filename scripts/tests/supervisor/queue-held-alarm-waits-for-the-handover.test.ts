@@ -9,13 +9,13 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BOARD_ALARM } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { InMemoryProcessTable } from '../../ports/process-table.js'
-import { LEASE_HOLDER_BUS, WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { DRAIN_LIMIT_MS, GenerationHandover, recordRestarted } from '../../supervisor/generation-handover.js'
-import { livesIn } from '../../supervisor/supervisor.js'
-import { busOnFakeStore, HANDOVER_DEADLINE_MS, QUEUE_HELD } from '../bus/bus-fake.js'
+import { livesIn } from '../../supervisor/process-groups.js'
+import { busOnFakeStore, HANDOVER_DEADLINE_MS, leaseHoldersOnFakeStore, QUEUE_HELD, slicesOnFakeStore } from '../bus/bus-fake.js'
 
 const { openBus, recordWorkerIdentity, refusedForAHeldQueue } = busOnFakeStore(DatabaseSync, Rejection)
-const { slicesOf } = WINDOW_SESSION_BUS
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
 
 const OLD_GENERATION = '4e73c46f'.padEnd(40, '0')
 const NEW_GENERATION = '2f6c1f38'.padEnd(40, '0')
