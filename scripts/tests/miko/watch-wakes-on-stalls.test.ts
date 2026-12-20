@@ -1,23 +1,35 @@
 import type { BusEvent, CardActivity, StuckPr, Wake, WatchDeps } from '../../window/watch.js'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events.js'
-import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE } from '../../core/machine-sessions.js'
+import * as holds from '../../core/card-hold.js'
+import { cardReadsOf } from '../../core/card-reads.js'
+import { BOARD_ALARM, CARD_HELD, CARD_STARTED, CARD_STOPPED, EVENT_PAYLOADS, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, REVIEW_RECORDED, SESSION_HEARTBEAT, SESSION_STALLED, TASK_COMPLETED, TASK_RELEASED, WINDOW_HEARTBEAT, WINDOW_WOKEN } from '../../core/events.js'
+import { MACHINE_DIR_VARIABLE, MACHINE_LIMIT_FILE, machineDir, machineQuiet } from '../../core/machine-sessions.js'
+import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
-import { recordProcessHeartbeat } from '../../supervisor/heartbeat-process.js'
+import { lastProcessBeatsOn, recordProcessHeartbeatOn } from '../../supervisor/heartbeat.js'
 import { RELEASES_IN_A_ROW } from '../../window/release-loop.js'
-import { productionDeps } from '../../window/watch-root.js'
+import { holdsReadBy } from '../../window/watch-holds.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as watchStore from '../../window/watch-store.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
+import * as watch from '../../window/watch.js'
 import { BOARD_STALE, CATCHUP_LAG, caughtUpLine, deliverOnce, FACTORY_DOWN, FACTORY_DOWN_MS, FACTORY_START, selectOnce, tick, watchState } from '../../window/watch.js'
+import * as windowHeartbeat from '../../window/window-heartbeat.js'
 import { LOOP_PROCESS } from '../../window/window-heartbeat.js'
+import * as windowPrs from '../../window/window-prs.js'
 import { STARTER_ACTOR } from '../../window/window-prs.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { requestActor } from '../../window/window-requests.js'
+import { busOnFakeStore, sessionBusOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
+const SESSION_BUS = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store: watchStore, holds, holdsReadBy, cardReadsOf, prsOfCard, prs: windowPrs, heartbeat: windowHeartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const { appendEvent, openBus, recordBoardBeat } = busOnFakeStore(DatabaseSync, Rejection)
 const { BOARD_STALE_TICKS, BOARD_TIMER_PERIOD_MS, EITHER_JOURNAL, events } = WINDOW_SESSION_BUS
 
@@ -89,7 +101,7 @@ const WORKER = 'worker:launch:4242'
 function beat(bus: Bus, process: string, at: number): void {
   const db = openBus(bus.file)
   try {
-    recordProcessHeartbeat(db, new Date(at).toISOString(), process)
+    recordProcessHeartbeatOn(SESSION_BUS, db, new Date(at).toISOString(), process)
   }
   finally {
     db.close()

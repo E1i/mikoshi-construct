@@ -1,21 +1,33 @@
 import type { WindowLook, WindowSession } from '../../window/window-heartbeat.js'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as holds from '../../core/card-hold.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
+import { machineDir, machineQuiet } from '../../core/machine-sessions.js'
+import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { CARD_VARIABLE, EXIT_REQUEST_VARIABLE, LOOP_PID_VARIABLE, WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { LOADED_CORE_VARIABLE, NO_TRANSCRIPT, sessionGauges } from '../../window/eddies-measure.js'
-import { productionDeps } from '../../window/watch-root.js'
+import { holdsReadBy } from '../../window/watch-holds.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as store from '../../window/watch-store.js'
+import * as watch from '../../window/watch.js'
+import * as heartbeat from '../../window/window-heartbeat.js'
 import { busActivitySince, lookAtWindow, recordWindowHeartbeat, WINDOW_BEAT_MS, windowBeat, windowOf, windowSessionOf } from '../../window/window-heartbeat.js'
+import * as prs from '../../window/window-prs.js'
+import { requestActor } from '../../window/window-requests.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from './bus-fake.js'
 
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { windowActor: WINDOW_ACTOR } = WINDOW_SESSION_BUS
 

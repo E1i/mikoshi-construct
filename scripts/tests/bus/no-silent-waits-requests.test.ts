@@ -6,26 +6,32 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
 import { runAdmit } from '../../../src/commands/intake/admit.js'
-import { busCardAdmissions, busCardEvents } from '../../cli/intake-root.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { cardHoldOn } from '../../core/card-hold.js'
 import { CARD_SESSION_ENDED, CARD_STARTED, CARD_STOPPED, CARD_TAKEOVER, QUESTION_AGENT, QUESTION_OWNER, REQUEST_DONE, REQUEST_REFUSED } from '../../core/events.js'
-import { ANSWER_SOURCE } from '../../core/inbox.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { ANSWER_SOURCE, CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { sayToOwnerChannel, USED_WORD } from '../../owner/channel.js'
 import { mergePolicy } from '../../policy/policy.js'
 import { cardDecisionCommand } from '../../policy/shards.js'
-import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardStatesOfTheBus, cardTransitions, composeBus, LAUNCH_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, composeBusOnFakeStore, intakeOnFakeStore, openBusWaitOnFakeStore, openOwnerWaitOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, LAUNCH_BUS, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
-const { openOwnerWait: openBusWait } = busContract()
-const { openOwnerStopOf } = windowRequestBus()
-const openOwnerWait = LAUNCH_BUS.ownerWait
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { busCardAdmissions, busCardEvents, cardStatesOfTheBus } = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: db => registerCardFunctions(db, CARD_BLOCKS),
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+const { openOwnerStopOf } = WINDOW_REQUEST_BUS
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
 const { appendEvent, completeTask, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1731
@@ -36,7 +42,7 @@ const REFUSED = 'src/board/tail.ts'
 const NOW = new Date('2026-11-09T09:00:00.000Z')
 
 function cardHoldOf(db: DatabaseSync, card: number): string | null {
-  return cardHoldOn(cardBusOfTheBus(db), card)
+  return cardHoldOn(cardBusOnTheFake(db), card)
 }
 
 const benches: MergeBench[] = []
@@ -68,8 +74,8 @@ function temporary(prefix: string): string {
 }
 
 function request(made: MergeBench, argv: string[], channel?: string): RequestOutcome {
-  requestFromWindow(windowRequestBus(), made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
-  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus(), channel).run()[0]!
+  requestFromWindow(WINDOW_REQUEST_BUS, made.db, made.clock.now().toISOString(), 'window-1', requestOf(argv)!)
+  return new WindowRequests(made.db, made.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS, channel).run()[0]!
 }
 
 function cardWithAQueuedAnswer(): MergeBench {
@@ -114,7 +120,7 @@ function amendWorld(): AmendWorld {
   const body = `card: #${CARD} stopped-card [implement/runner/S/cheap/owner] · depends — · blocks —\nbranch: feat/card-${CARD}\ntouches: ${TOUCH}\ncontinue: stop\nwho: shift\n\nDo the thing.\n\nwitnesses: ${JSON.stringify([{ id: 'W1', run: 'pnpm exec vitest run scripts/tests/w1.test.ts', test: 'the W1 test', head: 'pass', base: 'fail', proves: 'what W1 proves' }])}\n`
   const admitted = runAdmit({ file: path.join(root, `${CARD}.md`), body, dir: repo, dryRun: false, autoConfirm: true, events: busCardEvents(db), admissions: busCardAdmissions(db), cardStates: () => cardStatesOfTheBus(db) }, () => NOW)
   expect(admitted.status).toBe('admitted')
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   return { db, repo, root }
 }
 
@@ -122,16 +128,16 @@ function stoppedOutsideTouches(w: AmendWorld): void {
   const ts = NOW.toISOString()
   queueTask(w.db, ts, { queue: 'answer', cardId: CARD })
   const lease = leaseNext(w.db, pullRequests(w.db), ts, 'answer', 'worker:answer:a1')!
-  completeTask(w.db, cardTransitions(), ts, lease, [])
-  openBusWait(w.db, cardReadsOfTheBus(w.db).closedWaitIds(), ts, 'worker:answer:a1', { need: 'decision', text: `card #${CARD} asks: may the answer touch ${REFUSED}?`, command: cardDecisionCommand(CARD), card: CARD })
+  completeTask(w.db, cardTransitionsOnTheFake(), ts, lease, [])
+  openBusWait(w.db, cardBusOnTheFake(w.db).closedWaitIds(), ts, 'worker:answer:a1', { need: 'decision', text: `card #${CARD} asks: may the answer touch ${REFUSED}?`, command: cardDecisionCommand(CARD), card: CARD })
   appendEvent(w.db, { ts, type: CARD_STOPPED, actor: 'worker:answer:a1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}:outside`, payload: { reason: QUESTION_OWNER, detail: `the answer left changes to ${REFUSED}`, widen: [REFUSED] }, legacy: false })
-  reduce(w.db, 'pending', busProjections())
+  reduce(w.db, 'pending', projectionsOnTheFake())
 }
 
 function amended(w: AmendWorld, touches: string): { type: string, detail: string } {
-  const id = requestFromWindow(windowRequestBus(), w.db, NOW.toISOString(), 'window-1', { kind: 'amend', card: CARD, touches })
-  new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), UNUSED_REQUEST_TOOLS, windowRequestBus(), path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
-  reduce(w.db, 'pending', busProjections())
+  const id = requestFromWindow(WINDOW_REQUEST_BUS, w.db, NOW.toISOString(), 'window-1', { kind: 'amend', card: CARD, touches })
+  new WindowRequests(w.db, () => new Date(NOW.getTime() + 60_000), UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS, path.join(w.root, 'channel'), () => null, w.repo, {} as never).run()
+  reduce(w.db, 'pending', projectionsOnTheFake())
   return w.db.prepare(`SELECT type, json_extract(payload, '$.detail') AS detail FROM events WHERE type IN (?, ?) AND json_extract(payload, '$.request') = ?`).get(REQUEST_DONE, REQUEST_REFUSED, id) as { type: string, detail: string }
 }
 
@@ -141,7 +147,7 @@ describe('no silent waits: window requests, the owner channel, the answer node a
     benches.push(made)
     const channel = path.join(temporary('no-silent-waits-channel-'), 'answers')
     const wait = openOwnerWait(made.db, made.clock.now().toISOString(), 'policy', { need: 'decision', text: 'which path?', card: CARD, request: 7 })
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
 
     const missing = request(made, ['owner.wait.close', '--id', wait, '--from', ANSWER_SOURCE], channel)
     expect(missing.kind).toBe('refused')
@@ -154,7 +160,7 @@ describe('no silent waits: window requests, the owner channel, the answer node a
     expect(closed).toMatchObject({ kind: 'done' })
     expect(closed.detail).toContain('take the second path, worded my own way')
     expect(existsSync(`${word}${USED_WORD}`)).toBe(true)
-    reduce(made.db, 'pending', busProjections())
+    reduce(made.db, 'pending', projectionsOnTheFake())
     expect((made.db.prepare('SELECT state FROM owner_waits WHERE id = ?').get(wait) as { state: string }).state).toBe('closed')
   })
 

@@ -1,18 +1,30 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import * as holds from '../../core/card-hold.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { BUS_PULSE, CARD_HELD, CARD_RELEASED, PR_OPENED } from '../../core/events.js'
+import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { busProjections, windowRequestBus } from '../../supervisor/composition.js'
-import { productionDeps } from '../../window/watch-root.js'
+import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
+import { holdsReadBy } from '../../window/watch-holds.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as store from '../../window/watch-store.js'
+import * as watch from '../../window/watch.js'
 import { STALL_MS } from '../../window/watch.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import * as heartbeat from '../../window/window-heartbeat.js'
+import * as prs from '../../window/window-prs.js'
+import { requestActor } from '../../window/window-requests.js'
+import { busOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 
-const { closedPrEvent } = windowRequestBus()
+const productionDeps = watchDepsOnFakeStore(watchBusOnFakeStore(DatabaseSync, Rejection, existsSync), { watch, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => false, env: process.env })
+const { closedPrEvent } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CARD = 1631
@@ -55,7 +67,7 @@ function stalledCards(story: (db: DatabaseSync) => void): number[] {
     opened(db, PR)
     story(db)
     appendEvent(db, { ts: new Date().toISOString(), type: BUS_PULSE, actor: ACTOR, cardId: null, pr: null, head: null, dedupeKey: `${BUS_PULSE}:alive`, payload: {}, legacy: false })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
   }
   finally {
     db.close()

@@ -2,23 +2,25 @@ import type { FakeRun } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { importJournal } from '../../cli/import-root.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { importJournal } from '../../intake/import.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, recordDecision } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS, taskKey } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, decisionRequestsOnFakeStore, FAILURES_TO_STOP, keyOf, LEASE_MS, taskKey } from './bus-fake.js'
 import { cardBody, MAIN_2, sha } from './github-fake.js'
-import { eventCount, eventsOf, liveBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventCount, eventsOf, LAUNCH_BUS, liveBench, ownerInbox, projectionsOnTheFake, spendReviewRounds, taskState } from './merge-bench.js'
 
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const IMPORT_BUS = { ...BUS_CONTRACT, inTransaction: decisionRequestsOnFakeStore(Rejection).inTransaction }
 const { StaleLease } = LAUNCH_BUS
 const { assertHeld, completeTask, expireLeases, failTask, leaseNext, leaseQueued, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection, { staleLease: StaleLease })
 
 const merge = (pr: number, head = sha('a'), body = cardBody(pr)): string => keyOf({ queue: 'merge', cardId: pr + 100, pr, head, prBody: prBodySha(body) })
 
 function allowMerge(bench: MergeBench, pr: number): void {
-  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 120, text: `[owner] allow-merge PR #${pr} at ${sha('a')} past the round limit`, cards: [] })
+  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 120, text: `[owner] allow-merge PR #${pr} at ${sha('a')} past the round limit`, cards: [] }, DECISION_EVENT_READS)
 }
 const WAITING: FakeRun = { status: 'completed', conclusion: 'action_required' }
 const APPROVED: FakeRun[] = [{ status: 'in_progress', conclusion: null }, { status: 'completed', conclusion: 'success' }, WAITING]
@@ -27,8 +29,8 @@ const AWAITING: FakeRun[] = [WAITING, WAITING]
 describe('the merge executor', () => {
   it('a pass on a green, clean head is queued for merge and merged with its sha', () => {
     const bench = liveBench()
-    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 121, text: '[owner] allow-live merge', cards: [] })
-    reduce(bench.db, 'pending', busProjections())
+    recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 121, text: '[owner] allow-live merge', cards: [] }, DECISION_EVENT_READS)
+    reduce(bench.db, 'pending', projectionsOnTheFake())
     bench.gitHub.open({ number: 960, review: 'success' })
     bench.tick()
 
@@ -37,7 +39,7 @@ describe('the merge executor', () => {
     expect(eventsOf(bench.db, 'merge.done')).toEqual([{ commit: MAIN_2, rule: 'auto', task_key: merge(960), lease_gen: 1 }])
     expect(taskState(bench.db, merge(960))).toEqual({ state: 'completed', lease_gen: 1, failures: 0 })
     const live = projectionDump(bench.db)
-    reduce(bench.db, 'pending', busProjections())
+    reduce(bench.db, 'pending', projectionsOnTheFake())
     expect(projectionDump(bench.db)).toBe(live)
     bench.close()
   })
@@ -46,11 +48,11 @@ describe('the merge executor', () => {
     const bench = liveBench()
     bench.gitHub.open({ number: 970 })
     bench.tick()
-    completeTask(bench.db, cardTransitions(), bench.clock.now().toISOString(), leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:s1')!, [])
+    completeTask(bench.db, cardTransitionsOnTheFake(), bench.clock.now().toISOString(), leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:s1')!, [])
     bench.gitHub.open({ number: 970, review: 'success' })
     bench.tick()
     const lease = bench.lease()!
-    importJournal(bench.db, JSON.stringify({ event: 'intake', task: '1070', card: '#1070 a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: '0123abcd4567ef89', source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
+    importJournal(IMPORT_BUS, bench.db, JSON.stringify({ event: 'intake', task: '1070', card: '#1070 a-card [implement/netwatch/M/cheap/auto] · depends — · blocks —', confirmation: 'auto', corrections: [], bodySha: '0123abcd4567ef89', source: 'admit', ts: '2026-10-11T14:00:00.000Z' }))
     bench.tick()
     const review = leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'review', 'worker:review:s1')!
 
@@ -59,7 +61,7 @@ describe('the merge executor', () => {
     expect(taskState(bench.db, merge(970))).toEqual({ state: 'queued', lease_gen: 1, failures: 0 })
     expect(bench.gitHub.puts).toEqual([])
 
-    completeTask(bench.db, cardTransitions(), bench.clock.now().toISOString(), review, [])
+    completeTask(bench.db, cardTransitionsOnTheFake(), bench.clock.now().toISOString(), review, [])
     bench.tick()
     expect(bench.merge(bench.lease()!)).toEqual({ kind: 'merged', taskKey: merge(970), commit: MAIN_2, rule: 'auto' })
     bench.close()
@@ -115,7 +117,7 @@ describe('the merge executor', () => {
     queueTask(bench.db, ts, { queue: 'update', cardId: 1083, pr: 983, head: sha('a') })
     queueTask(bench.db, ts, { queue: 'merge', cardId: 1083, pr: 983, head: sha('a'), prBody: prBodySha(cardBody(983)) })
     for (let attempt = 0; attempt <= FAILURES_TO_STOP; attempt += 1)
-      failTask(bench.db, cardTransitions(), ts, leaseQueued(bench.db, ts, merge(983), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)
+      failTask(bench.db, cardTransitionsOnTheFake(), ts, leaseQueued(bench.db, ts, merge(983), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)
     expect(taskState(bench.db, merge(983))).toMatchObject({ state: 'queued', failures: 0 })
     expect(eventsOf(bench.db, 'card.stopped')).toEqual([])
     expect(eventsOf(bench.db, 'board.alarm')).toEqual([])
@@ -129,7 +131,7 @@ describe('the merge executor', () => {
     const ts = bench.clock.now().toISOString()
     queueTask(bench.db, ts, { queue: 'merge', cardId: 1084, pr: 984, head: sha('a'), prBody: prBodySha(cardBody(984)) })
     for (let attempt = 1; attempt <= FAILURES_TO_STOP; attempt += 1)
-      expect(failTask(bench.db, cardTransitions(), ts, leaseQueued(bench.db, ts, merge(984), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)).toBe(attempt < FAILURES_TO_STOP ? 'queued' : 'stopped')
+      expect(failTask(bench.db, cardTransitionsOnTheFake(), ts, leaseQueued(bench.db, ts, merge(984), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)).toBe(attempt < FAILURES_TO_STOP ? 'queued' : 'stopped')
     expect(taskState(bench.db, merge(984))).toMatchObject({ state: 'stopped', failures: FAILURES_TO_STOP })
     expect(eventsOf(bench.db, 'card.stopped')).toMatchObject([{ reason: 'fault' }])
     bench.close()
@@ -144,7 +146,7 @@ describe('the merge executor', () => {
     queueTask(bench.db, ts, { queue: 'merge', cardId: 1088, pr: 988, head: sha('a'), prBody: prBodySha(cardBody(988)) })
     leaseQueued(bench.db, ts, taskKey({ queue: 'update', cardId: 1088, pr: 988, head: sha('a') }), 'worker:update:worker-1')
     for (let attempt = 1; attempt <= FAILURES_TO_STOP; attempt += 1)
-      failTask(bench.db, cardTransitions(), ts, leaseQueued(bench.db, ts, merge(988), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)
+      failTask(bench.db, cardTransitionsOnTheFake(), ts, leaseQueued(bench.db, ts, merge(988), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)
     expect(taskState(bench.db, merge(988))).toMatchObject({ state: 'queued', failures: 0 })
     expect(eventsOf(bench.db, 'card.stopped')).toEqual([])
     bench.close()
@@ -158,7 +160,7 @@ describe('the merge executor', () => {
     queueTask(bench.db, ts, { queue: 'update', cardId: 1089, pr: 989, head: sha('b') })
     queueTask(bench.db, ts, { queue: 'merge', cardId: 1089, pr: 989, head: sha('a'), prBody: prBodySha(cardBody(989)) })
     for (let attempt = 1; attempt <= FAILURES_TO_STOP; attempt += 1)
-      failTask(bench.db, cardTransitions(), ts, leaseQueued(bench.db, ts, merge(989), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)
+      failTask(bench.db, cardTransitionsOnTheFake(), ts, leaseQueued(bench.db, ts, merge(989), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)
     expect(taskState(bench.db, merge(989))).toMatchObject({ state: 'stopped', failures: FAILURES_TO_STOP })
     expect(eventsOf(bench.db, 'card.stopped')).toMatchObject([{ reason: 'fault' }])
     bench.close()
@@ -177,12 +179,12 @@ describe('the merge executor', () => {
     queueTask(bench.db, ts, { queue: 'merge', cardId: pr + 100, pr, head: sha('a'), prBody: prBodySha(cardBody(pr)) })
     const updateLease = leaseQueued(bench.db, ts, taskKey(update), 'worker:update:worker-1')!
     if (ended === 'withdrawn')
-      failTask(bench.db, cardTransitions(), ts, updateLease, { reason: 'not_mergeable', withdraw: true }, SILENT_MS)
+      failTask(bench.db, cardTransitionsOnTheFake(), ts, updateLease, { reason: 'not_mergeable', withdraw: true }, SILENT_MS)
     else
-      completeTask(bench.db, cardTransitions(), ts, updateLease, [])
+      completeTask(bench.db, cardTransitionsOnTheFake(), ts, updateLease, [])
     expect(taskState(bench.db, taskKey(update))).toMatchObject({ state: ended })
     for (let attempt = 1; attempt <= FAILURES_TO_STOP; attempt += 1)
-      expect(failTask(bench.db, cardTransitions(), ts, leaseQueued(bench.db, ts, merge(pr), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)).toBe(attempt < FAILURES_TO_STOP ? 'queued' : 'stopped')
+      expect(failTask(bench.db, cardTransitionsOnTheFake(), ts, leaseQueued(bench.db, ts, merge(pr), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false, behind: true }, SILENT_MS)).toBe(attempt < FAILURES_TO_STOP ? 'queued' : 'stopped')
     expect(taskState(bench.db, merge(pr))).toMatchObject({ state: 'stopped', failures: FAILURES_TO_STOP })
     expect(eventsOf(bench.db, 'card.stopped')).toMatchObject([{ reason: 'fault' }])
     bench.close()
@@ -196,7 +198,7 @@ describe('the merge executor', () => {
     queueTask(bench.db, ts, { queue: 'update', cardId: 1087, pr: 987, head: sha('a') })
     queueTask(bench.db, ts, { queue: 'merge', cardId: 1087, pr: 987, head: sha('a'), prBody: prBodySha(cardBody(987)) })
     for (let attempt = 1; attempt <= FAILURES_TO_STOP; attempt += 1)
-      failTask(bench.db, cardTransitions(), ts, leaseQueued(bench.db, ts, merge(987), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false }, SILENT_MS)
+      failTask(bench.db, cardTransitionsOnTheFake(), ts, leaseQueued(bench.db, ts, merge(987), 'worker:merge:worker-1')!, { reason: 'not_mergeable', withdraw: false }, SILENT_MS)
     expect(taskState(bench.db, merge(987))).toMatchObject({ state: 'stopped', failures: FAILURES_TO_STOP })
     expect(eventsOf(bench.db, 'card.stopped')).toMatchObject([{ reason: 'fault' }])
     bench.close()
@@ -229,7 +231,7 @@ describe('the merge executor', () => {
     queueTask(bench.db, ts, { queue: 'update', cardId: 1085, pr: 985, head: sha('a') })
     queueTask(bench.db, ts, { queue: 'merge', cardId: 1085, pr: 985, head: sha('a'), prBody: prBodySha(cardBody(985)) })
     for (let attempt = 1; attempt <= FAILURES_TO_STOP; attempt += 1)
-      failTask(bench.db, cardTransitions(), ts, leaseQueued(bench.db, ts, merge(985), 'worker:merge:worker-1')!, { reason: 'merge_failed', withdraw: false }, SILENT_MS)
+      failTask(bench.db, cardTransitionsOnTheFake(), ts, leaseQueued(bench.db, ts, merge(985), 'worker:merge:worker-1')!, { reason: 'merge_failed', withdraw: false }, SILENT_MS)
     expect(taskState(bench.db, merge(985))).toMatchObject({ state: 'stopped', failures: FAILURES_TO_STOP })
     expect(eventsOf(bench.db, 'card.stopped')).toMatchObject([{ reason: 'fault' }])
     bench.close()
@@ -241,7 +243,7 @@ describe('the merge executor', () => {
     bench.tick()
     const ts = bench.clock.now().toISOString()
     queueTask(bench.db, ts, { queue: 'merge', cardId: 1086, pr: 986, head: sha('a'), prBody: prBodySha(cardBody(986)) })
-    const failOnce = (reason: string): string => failTask(bench.db, cardTransitions(), ts, leaseQueued(bench.db, ts, merge(986), 'worker:merge:worker-1')!, { reason, withdraw: false }, SILENT_MS)
+    const failOnce = (reason: string): string => failTask(bench.db, cardTransitionsOnTheFake(), ts, leaseQueued(bench.db, ts, merge(986), 'worker:merge:worker-1')!, { reason, withdraw: false }, SILENT_MS)
     for (let attempt = 1; attempt < FAILURES_TO_STOP; attempt += 1)
       expect(failOnce('merge_failed')).toBe('queued')
     expect(failOnce('stale_head')).toBe('superseded')
@@ -501,7 +503,7 @@ describe('the merge executor', () => {
     bench.tick()
     const old = bench.lease('worker:merge:old')!
     bench.clock.advance(LEASE_MS + 1)
-    expect(expireLeases(bench.db, cardTransitions(), bench.clock.now().toISOString(), SILENT_MS)).toEqual([merge(968)])
+    expect(expireLeases(bench.db, cardTransitionsOnTheFake(), bench.clock.now().toISOString(), SILENT_MS)).toEqual([merge(968)])
     const current = bench.lease('worker:merge:new')!
     expect([old.leaseGen, current.leaseGen]).toEqual([1, 2])
 

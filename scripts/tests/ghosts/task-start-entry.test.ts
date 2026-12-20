@@ -3,13 +3,15 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
+import { writtenBeforeHistoryEnds } from '../../core/events.js'
 import { ghostJournalAt } from '../../core/journal.js'
+import { Rejection } from '../../core/stored-event.js'
 import { runTaskStart } from '../../ports/task-start.js'
-import { busContract } from '../../supervisor/composition.js'
+import { TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
 
-const BUS_CONTRACT = busContract()
+const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds })
 const { ghostLinesText } = BUS_CONTRACT
 
 const NOW = new Date('2026-10-04T08:00:00.000Z')
@@ -21,7 +23,7 @@ function world(session: string | undefined): { deps: TaskStartDeps, starts: () =
   return {
     starts: () => ghostJournalAt(bus, BUS_CONTRACT, ghostLinesText).cardStarts(),
     deps: {
-      contract: BUS_CONTRACT,
+      contract: TASK_START_CONTRACT,
       flags: TASK_START_FLAGS,
       cwd: '/repo',
       git: (_cwd, args) => {

@@ -5,22 +5,23 @@ import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_ADMITTED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, PLAN_CLOSED, PLAN_OPENED } from '../../scripts/core/events.js'
+import { CARD_ADMITTED, CARD_MOVED, CARD_PLANNED, CARD_UNPLANNED, EVENT_PAYLOADS, PLAN_CLOSED, PLAN_OPENED } from '../../scripts/core/events.js'
 import { OWNER } from '../../scripts/core/inbox.js'
 import { payloadOf, Rejection } from '../../scripts/core/stored-event.js'
 import { RECUT_ACTOR } from '../../scripts/policy/round-limit-decision.js'
-import { busContract, SESSION_BUS } from '../../scripts/supervisor/composition.js'
-import { busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BOARD_PAGE_BUS } from '../../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, sessionBusOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT } from '../../scripts/tests/bus/merge-bench.js'
 import { foldPlanEvent } from '../../scripts/window/plan-folds.js'
 import { busReaderAt } from '../../src/commands/board/bus.js'
 import { droppedLine, goalOf, planLine, RATCHET_FILE, ratchetAt } from '../../src/commands/board/goal.js'
 import { readBoard } from '../../src/commands/board/index.js'
 import { goalLines } from '../../src/commands/board/screens.js'
-import { BOARD_BUS } from '../../src/program.js'
 import { LORE, PLAIN_LORE } from '../../src/ui/lore/index.js'
 
-const { byId } = busContract()
-const { storedByKey } = SESSION_BUS
+const { board: BOARD_BUS } = BOARD_PAGE_BUS
+const { byId } = BUS_CONTRACT
+const { storedByKey } = sessionBusOnFakeStore(DatabaseSync, Rejection, EVENT_PAYLOADS)
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-10-22T12:00:00.000Z')

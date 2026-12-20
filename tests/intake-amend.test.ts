@@ -4,20 +4,38 @@ import type { AmendFlags } from '../src/commands/intake/amend.js'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
+import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { busCardAdmissions, busCardEvents, runBusIntake } from '../scripts/cli/intake-root.js'
 import { BUS_DB_VARIABLE } from '../scripts/core/bus-path.js'
 import { CARD_ADMITTED, CARD_MOVED } from '../scripts/core/events.js'
 import { Rejection } from '../scripts/core/stored-event.js'
+import * as intake from '../scripts/intake/bus-intake.js'
+import { launchWaitsOf } from '../scripts/nodes/launch/lane-assign.js'
 import { InMemoryDecisions } from '../scripts/policy/decisions/decisions.js'
-import { busProjections } from '../scripts/supervisor/composition.js'
-import { busOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BusDecisions } from '../scripts/policy/decisions/index.js'
+import { BOARD_PAGE_BUS } from '../scripts/tests/bus/board-on-fake.js'
+import { busOnFakeStore, intakeOnFakeStore, intakePortsOnFakeStore, runBusIntakeOnFakeStore } from '../scripts/tests/bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../scripts/tests/bus/merge-bench.js'
+import { createMain } from '../src/command-tree.js'
 import { runAdmit } from '../src/commands/intake/admit.js'
 import { amendedText, runAmend } from '../src/commands/intake/amend.js'
 import { INTAKE_EXIT } from '../src/commands/intake/index.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const { busCardAdmissions, busCardEvents } = INTAKE
+const busIntakePorts = intakePortsOnFakeStore(INTAKE, { decisionsOf: db => new BusDecisions(db), waitsOf: db => launchWaitsOf(LAUNCH_BUS, db) })
+const runBusIntake = runBusIntakeOnFakeStore({
+  ports: busIntakePorts,
+  isOpen: (db, release) => intake.isOpenRelease(INTAKE.bus, db, release),
+  run: (ports, rawArgs) => runMain(createMain(() => BOARD_PAGE_BUS.board, ports), { rawArgs }),
+  refused: (line) => {
+    process.stderr.write(`${line}\n`)
+    process.exitCode = 1
+  },
+})
 
 const NOW = new Date('2026-10-13T09:00:00.000Z')
 const CARD = '#80 amend-card [implement/runner/S/cheap/owner] · depends — · blocks —'
@@ -56,7 +74,7 @@ function withBus<T>(w: World, run: (ports: { events: ReturnType<typeof busCardEv
   const db = openBus(w.bus)
   try {
     const result = run({ events: busCardEvents(db), admissions: busCardAdmissions(db) })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     return result
   }
   finally {

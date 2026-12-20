@@ -7,15 +7,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readBodyCard, SIZES } from '../../../src/card/grammar.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard } from '../../cli/board-root.js'
 import { SESSION_HEARTBEAT } from '../../core/events.js'
 import { claudeAnswerer } from '../../nodes/answer/answerer.js'
 import { reachedContextLine } from '../../nodes/launch/continuation.js'
-import { realStarterPorts } from '../../nodes/launch/launch-root.js'
 import { COMPACT_WINDOW_VARIABLE } from '../../ports/client/claude/adapter.js'
 import { CARD_SIZE_VARIABLE, cardSessionOverlay, cardSizeIn, sessionEnv } from '../../ports/session.js'
+import { heartbeatEnv } from '../../supervisor/heartbeat.js'
 import { PROJECT_VARIABLE, realExitReadings } from '../../window/eddies-measure.js'
 import { claudeClient } from '../client/claude-client.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
+import { starterPortsOnFakeStore } from './bus-fake.js'
 
 const HOOK = path.resolve(import.meta.dirname, '../../../templates/ai/claude/scripts/construct/eddies.mjs')
 const UNKNOWN_SIZE_LINE = 120_000
@@ -197,7 +198,7 @@ describe('the session carries the size of its card', () => {
 
   it('a launch session carries it and a card with no readable size does not', () => {
     const root = treeWithLimits()
-    const ports = realStarterPorts(claudeClient, root, {}, '', () => 'u', id => id === 1 ? cardLine(1, 'L') : null, () => [], null, path.join(root, 'bus.db'))
+    const ports = starterPortsOnFakeStore({ client: claudeClient, bodyOf: id => id === 1 ? cardLine(1, 'L') : null, session: { repo: root, env: {}, originEnv: {}, sizeIn: cardSizeIn, overlay: cardSessionOverlay, sessionEnv, heartbeatEnv } })
     expect(ports.envOf(1)).toMatchObject({ [CARD_SIZE_VARIABLE]: 'L', CONSTRUCT_CARD: '1' })
     expect(Number(ports.envOf(1)[COMPACT_WINDOW_VARIABLE])).toBeGreaterThan(L_LINE)
     expect(ports.envOf(2)).not.toHaveProperty(CARD_SIZE_VARIABLE)
@@ -251,7 +252,7 @@ describe('the board reads each card under its own line', () => {
     db.exec('ALTER TABLE card_bodies ADD COLUMN admission_event_id INTEGER; ALTER TABLE card_bodies ADD COLUMN text_sha TEXT NOT NULL DEFAULT \'\'')
     db.close()
     let html = ''
-    expect(printBoard(file, NOW, (text) => {
+    expect(printBoardOnTheFake(file, NOW, (text) => {
       html += text
     }, path.join(root, 'miko.md'), 'html', eddiesFileIn(root))).toBe(0)
     return html

@@ -5,18 +5,21 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { TASK_START_FLAGS } from '../../cli/task-start-root.js'
 import { archivePathOf } from '../../core/bus-path.js'
 import { unsatisfiedDependencies } from '../../core/card-automaton.js'
+import { writtenBeforeHistoryEnds } from '../../core/events.js'
+import { Rejection } from '../../core/stored-event.js'
 import { dependencyReadings } from '../../nodes/launch/launch-candidates.js'
 import { runTaskStart } from '../../ports/task-start.js'
-import { busContract, LAUNCH_BUS } from '../../supervisor/composition.js'
-import { FakeArchiveStore } from '../bus/bus-fake.js'
+import { FakeArchiveStore, TASK_START_FLAGS, taskStartContractOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS } from '../bus/merge-bench.js'
 import { journalInBus } from '../ghosts/card-started-bus.js'
 import { admitCards } from '../shift/fixtures/admitted.js'
 
-const BUS_CONTRACT = busContract()
 const ARCHIVE_STORE = new FakeArchiveStore(DatabaseSync)
+const archivedInState = ARCHIVE_STORE.archivedInState(existsSync, archivePathOf)
+const TASK_START_CONTRACT = taskStartContractOnFakeStore(Rejection, { contract: BUS_CONTRACT, writtenBeforeHistoryEnds, archivedInState })
+const ARCHIVING_LAUNCH_BUS = { ...LAUNCH_BUS, archivedInState }
 const NOW = new Date('2026-10-05T08:00:00.000Z')
 const CARD = '#101 task-card [implement/ghosts/M/cheap/owner] · depends #86 #87 · blocks —'
 const DONE_86 = { event: 'path', task: '86', path: 'cheap', pr: 530, verification: 'run' }
@@ -25,7 +28,7 @@ const MERGED_87 = { event: 'merge', task: '87', pr: 531, by: 'owner', commit: 'd
 const roots: string[] = []
 
 function holdInBus(bus: string, cardId: number, state: string): void {
-  const db = BUS_CONTRACT.openExisting(bus)
+  const db = LAUNCH_BUS.openExisting(bus)
   try {
     db.prepare('INSERT INTO cards (card_id, state, pr, event_id) VALUES (?, ?, NULL, 1)').run(cardId, state)
   }
@@ -39,9 +42,9 @@ function archiveInBus(bus: string, cards: readonly [number, string][]): void {
 }
 
 function launchJudges(bus: string, depends: readonly number[]): number[] {
-  const db = BUS_CONTRACT.openExisting(bus)
+  const db = LAUNCH_BUS.openExisting(bus)
   try {
-    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(LAUNCH_BUS, db))(depends)
+    return unsatisfiedDependencies(BUS_CONTRACT, db, dependencyReadings(ARCHIVING_LAUNCH_BUS, db))(depends)
   }
   finally {
     db.close()
@@ -71,7 +74,7 @@ function world(journalLines: object[]): { root: string, repo: string, deps: Task
   git(repo, ['commit', '-q', '-m', 'world'])
   git(repo, ['push', '-q', 'origin', 'main'])
   const deps: TaskStartDeps = {
-    contract: BUS_CONTRACT,
+    contract: TASK_START_CONTRACT,
     flags: TASK_START_FLAGS,
     cwd: repo,
     git: (cwd, args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: 'pipe' }),
@@ -81,6 +84,7 @@ function world(journalLines: object[]): { root: string, repo: string, deps: Task
     now: () => NOW,
     session: undefined,
   }
+  mkdirSync(path.dirname(deps.bus))
   admitCards(deps.bus, [CARD], BUS_CONTRACT)
   journalInBus(deps.bus, journalLines.map(line => JSON.stringify(line)), BUS_CONTRACT)
   return { root, repo, deps }
