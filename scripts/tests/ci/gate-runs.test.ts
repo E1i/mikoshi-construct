@@ -15,11 +15,11 @@ import { gateRecorder, recordGateRun, sessionSelection, testStep } from '../../c
 import { GATE_RUN } from '../../core/events.js'
 import { GENERATED_FILES } from '../../core/generated-files.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busContractOnFakeStore, busOnFakeStore } from '../bus/bus-fake.js'
+import { contract } from '../bus/merge-detection.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
+const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const MODULE_FILES = GENERATED_FILES.moduleFiles.path

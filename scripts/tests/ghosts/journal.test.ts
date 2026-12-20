@@ -1,13 +1,16 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { ghostJournalAt, journalText, recordGhostLine, taskLine } from '../../core/journal.js'
+import { Rejection } from '../../core/stored-event.js'
 import { approvalOf, journalEvents, revocationOf, revokeEvent } from '../../ladder/approval.js'
-import { busContract } from '../../supervisor/composition.js'
+import { busContractOnFakeStore } from '../bus/bus-fake.js'
+import { contract } from '../bus/merge-detection.js'
 import { ownBusFilePerTest } from './own-bus.js'
 
-const BUS_CONTRACT = busContract()
+const BUS_CONTRACT = busContractOnFakeStore(DatabaseSync, Rejection, contract)
 const { ghostLinesText } = BUS_CONTRACT
 
 function ghostLines(busPath: string): Record<string, unknown>[] {

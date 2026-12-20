@@ -2030,6 +2030,35 @@ export function contractOnFakeStore(rejection: RejectionClass, product: Pick<Bus
   }
 }
 
+const GHOST_LINE: EventType = 'ghost.line'
+
+export interface FileContractOnFakeStore extends Omit<BusContract, 'events' | 'latest'> {
+  open: (file: string) => DatabaseSync
+  events: (db: DatabaseSync, query?: EventsQuery) => EventRow[]
+  latest: (db: DatabaseSync, query: EventsQuery) => EventRow | null
+  ghostLinesText: (busPath: string) => string
+}
+
+export function busContractOnFakeStore(Database: StoreDatabase, rejection: RejectionClass, contract: BusContract): FileContractOnFakeStore {
+  const { openBus } = busOnFakeStore(Database, rejection)
+  const eventsIn = (db: DatabaseSync, query?: EventsQuery): EventRow[] => new BusFakeStore(db, rejection).events(query)
+  return {
+    ...contract,
+    open: openBus,
+    events: eventsIn,
+    latest: (db, query) => eventsIn(db, { ...query, newestFirst: true, limit: 1 })[0] ?? null,
+    ghostLinesText: (busPath) => {
+      const db = openBus(busPath)
+      try {
+        return eventsIn(db, { types: [GHOST_LINE] }).map(line => `${JSON.stringify(line.data)}\n`).join('')
+      }
+      finally {
+        db.close()
+      }
+    },
+  }
+}
+
 const FAKE_WAIT_ROW = `SELECT id, state, need, card_id, pr FROM ${OWNER_WAITS_TABLE}`
 
 export function answerReadsOnFakeStore(rejection: RejectionClass): AnswerReadsOf {
