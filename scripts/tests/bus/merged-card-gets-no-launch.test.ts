@@ -1,26 +1,80 @@
+import type { NodeCandidates } from '../../ci/card-automaton.js'
+import type { BusQueueSource } from '../../core/bus-contract.js'
 import type { GhCall, GhCaller, PullRequestState } from '../../ports/gh.js'
+import type { DeadEndParts } from '../../supervisor/dead-ends.js'
 import type { RequestTools } from '../../window/window-requests.js'
+import type { FakeTick } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { parkingFileText } from '../../../src/card/parking.js'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
+import { selectingNodes } from '../../ci/card-automaton.js'
+import { pathsOutsideTheBody } from '../../core/card-bodies.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { releaseHoldAndQueueAgainOn } from '../../core/card-hold.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_HELD, CARD_RELEASED, CARD_STOPPED, CARD_TAKEOVER, OWNER_WAIT_OPENED, PR_CLOSED, QUESTION_AGENT, REJECTED } from '../../core/events.js'
-import { all as pullRequests } from '../../core/pr-readings.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { cardContract } from '../../intake/card-contract.js'
+import { answerSource } from '../../nodes/answer/answer-candidates.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
+import { launchGenerationOf, launchSource } from '../../nodes/launch/launch-candidates.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
+import * as gh from '../../ports/gh.js'
 import { mergeOfTheCard } from '../../ports/gh.js'
-import { busContract, busProjections, cardBusOfTheBus, cardReadsOfTheBus, cardTransitions, composeBus, deadEndParts, waitLiftsTick, windowRequestBus } from '../../supervisor/composition.js'
 import { DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
-import { MERGES_ASKED_PER_STEP } from '../../supervisor/wait-lifts.js'
+import { reviewCandidates } from '../../supervisor/derive-queues.js'
+import { MERGES_ASKED_PER_STEP, UnrecordedMerges, WaitLifts } from '../../supervisor/wait-lifts.js'
 import { requestFromWindow, requestOf, WindowRequests } from '../../window/window-requests.js'
-import { busOnFakeStore, taskKey } from './bus-fake.js'
+import { answerPartsOnFakeStore, busOnFakeStore, composeBusOnFakeStore, deadEndEventsOnFakeStore, decisionRequestsOnFakeStore, mergeReadingPartsOnFakeStore, openOwnerWaitOnFakeStore, registerFakeQueueFunctions, taskKey, waitLiftPartsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, cardBusOnTheFake, cardTransitionsOnTheFake, eventsOf, LAUNCH_BUS, mergeBench, projectionsOnTheFake, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 
-const { inTransaction } = busContract()
-const { closedPrEvent } = windowRequestBus()
+const { inTransaction } = decisionRequestsOnFakeStore(Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { closedPrEvent } = WINDOW_REQUEST_BUS
 const { appendEvent, leaseNext, openBus, queueTask, reduce, releaseTask } = busOnFakeStore(DatabaseSync, Rejection)
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS)
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+const SOURCES: Readonly<Record<string, BusQueueSource>> = {
+  answer: answerSource(answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })),
+  launch: launchSource(LAUNCH_BUS),
+}
+const CANDIDATES: readonly NodeCandidates[] = [
+  ...Object.entries(SOURCES).map(([node, source]): NodeCandidates => ({ node, selects: (db, ts) => [...(source.requeue?.(db, ts) ?? []).map(row => row.card_id), ...(source.enqueue?.(db, ts) ?? []).map(task => task.cardId)] })),
+  { node: 'review', selects: (db, ts) => reviewCandidates(db, ts, RULES).map(task => task.cardId) },
+]
+
+function deadEndParts(db: DatabaseSync): DeadEndParts {
+  return {
+    selecting: (card, ts) => selectingNodes(db, ts, CANDIDATES, card),
+    events: deadEndEventsOnFakeStore(Rejection, db, {
+      cardsOf: cardBusOnTheFake,
+      holdsOf: cardBusOnTheFake,
+      mergedCards,
+      decisionsAt: decisionsInForceAt,
+      openOwnerWait: openOwnerWaitOnFakeStore(Rejection),
+      nobodyHolds: (bus, heldElsewhere, ignoredActor) => cardsNobodyHoldsOn(cardBusOnTheFake(bus), heldElsewhere, ignoredActor),
+    }),
+    relaunchesOnItsAnswer,
+  }
+}
+
+function waitLiftsTick(db: DatabaseSync, clock: () => Date, caller: GhCaller): FakeTick {
+  const merges = new UnrecordedMerges(db, clock, mergeReadingPartsOnFakeStore(Rejection, db, caller, { cardsOf: cardBusOnTheFake, branchOf: (bus, card) => cardContract(bus, cardBusOnTheFake(bus), card)?.branch ?? null, gh }))
+  const lifts = new WaitLifts(db, clock, waitLiftPartsOnFakeStore(Rejection, db, clock, { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (bus, card) => launchGenerationOf(LAUNCH_BUS, bus, card) }))
+  return { step: () => [...merges.step(), ...lifts.step()] }
+}
 
 const CARD = 4537
 const PR = 4337
@@ -29,7 +83,7 @@ const MERGE_COMMIT = sha('c')
 const ADMITTED_AT = '2026-11-30T08:00:00.000Z'
 
 function cardsWithAState(db: DatabaseSync): Map<number, string> {
-  return cardReadsOfTheBus(db).cardsWithAState()
+  return cardBusOnTheFake(db).cardsWithAState()
 }
 const MERGED_AT = '2026-11-30T09:00:00.000Z'
 const BEFORE_ADMISSION = '2026-11-29T09:00:00.000Z'
@@ -110,18 +164,18 @@ const UNUSED_REQUEST_TOOLS: RequestTools = {
 function legacyMergeWait(db: DatabaseSync): string {
   const id = 'Q4'
   appendEvent(db, { ts: ADMITTED_AT, type: OWNER_WAIT_OPENED, actor: 'policy', cardId: CARD, pr: PR, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:${id}`, payload: { id, need: 'merge', text: 'changes .github/workflows/ci.yml, which stays the owner\'s', card: CARD, pr: PR }, legacy: false })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   return id
 }
 
 function tick(db: DatabaseSync, gh: GhCaller, at: Date = LATER): string[] {
   const lines = waitLiftsTick(db, () => at, gh).step()
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
   return lines
 }
 
 function stillOpen(db: DatabaseSync, id: string): boolean {
-  return cardReadsOfTheBus(db).openOwnerWaits().some(wait => wait.id === id)
+  return cardBusOnTheFake(db).openOwnerWaits().some(wait => wait.id === id)
 }
 
 function mergesOfTheCard(db: DatabaseSync): unknown[] {
@@ -149,7 +203,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
     const db = bus()
     admittedCard(db)
     appendEvent(db, { ts: ADMITTED_AT, type: CARD_STOPPED, actor: 'worker:launch:worker-1', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_STOPPED}:${CARD}`, payload: { reason: QUESTION_AGENT }, legacy: false })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(cardsWithAState(db).get(CARD)).toBe('stopped')
 
     tick(db, gitHubWith([merged()]))
@@ -186,7 +240,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
     const db = bus()
     admittedCard(db)
     appendEvent(db, closedPrEvent(db, MERGED_AT, { pr: PR, cardId: CARD, branch: BRANCH, merged: false, commit: null, mergedBy: null, mergedAt: null }))
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
 
     expect(db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all().map(row => ({ ...row }))).toEqual([{ reason: `pr ${PR} was never observed` }])
     expect(pullRequests(db).map(pull => pull.pr)).not.toContain(PR)
@@ -197,7 +251,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
     const db = bus()
     admittedCard(db)
     appendEvent(db, closedPrEvent(db, MERGED_AT, { pr: PR, cardId: null, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
 
     expect(db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all().map(row => ({ ...row }))).toEqual([{ reason: `pr ${PR} was never observed` }])
     expect(pullRequests(db).map(pull => pull.pr)).not.toContain(PR)
@@ -209,7 +263,7 @@ describe('a card whose pull request merged is closed by the merge and is never l
     const id = 'Q5'
     appendEvent(db, { ts: ADMITTED_AT, type: OWNER_WAIT_OPENED, actor: 'policy', cardId: null, pr: PR, head: null, dedupeKey: `${OWNER_WAIT_OPENED}:${id}`, payload: { id, need: 'merge', text: 'changes .github/workflows/ci.yml, which stays the owner\'s', card: null, pr: PR }, legacy: false })
     appendEvent(db, closedPrEvent(db, MERGED_AT, { pr: PR, cardId: null, branch: BRANCH, merged: true, commit: MERGE_COMMIT, mergedBy: 'owner', mergedAt: MERGED_AT }))
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
 
     expect(pullRequests(db).map(pull => pull.pr)).not.toContain(PR)
     expect(stillOpen(db, id)).toBe(true)
@@ -225,7 +279,7 @@ describe('a held card has no launch task, and the owner\'s launch goes first', (
     expect(taskState(bench.db, LAUNCH).state).toBe('withdrawn')
     expect(leaseLaunch(bench)).toBeNull()
 
-    const release = inTransaction(bench.db, () => releaseHoldAndQueueAgainOn(cardBusOfTheBus(bench.db), bench.clock.now().toISOString(), CARD, { dedupeKey: `${CARD_RELEASED}:${CARD}:2`, reason: null, request: 2, after: 'request-2' }))
+    const release = inTransaction(bench.db, () => releaseHoldAndQueueAgainOn(cardBusOnTheFake(bench.db), bench.clock.now().toISOString(), CARD, { dedupeKey: `${CARD_RELEASED}:${CARD}:2`, reason: null, request: 2, after: 'request-2' }))
 
     expect(release.requeued).toEqual([LAUNCH])
     expect(launchStatesOfTheCard(bench.db)).toContain('queued')
@@ -255,21 +309,21 @@ describe('a held card has no launch task, and the owner\'s launch goes first', (
     const bench = benchWithAQueuedLaunch()
     const lease = leaseLaunch(bench)!
     expect(lease.taskKey).toBe(LAUNCH)
-    releaseTask(bench.db, cardTransitions(), bench.clock.now().toISOString(), lease, 'the launch node let it go')
+    releaseTask(bench.db, cardTransitionsOnTheFake(), bench.clock.now().toISOString(), lease, 'the launch node let it go')
     expect(taskState(bench.db, LAUNCH)).toMatchObject({ state: 'queued', lease_gen: 1 })
 
-    requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
+    requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
 
-    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus()).run()[0]).not.toMatchObject({ kind: 'done' })
+    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS).run()[0]).not.toMatchObject({ kind: 'done' })
     expect(eventsOf(bench.db, CARD_TAKEOVER)).toEqual([])
     expect(taskState(bench.db, LAUNCH).state).toBe('queued')
   })
 
   it('a takeover of a card whose only route is a launch task no node ever leased withdraws that task', () => {
     const bench = benchWithAQueuedLaunch()
-    requestFromWindow(windowRequestBus(), bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
+    requestFromWindow(WINDOW_REQUEST_BUS, bench.db, bench.clock.now().toISOString(), 'window-1', requestOf(['takeover', '--card', String(CARD), '--reason', 'the owner lets the window work the tree'])!)
 
-    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, windowRequestBus()).run()[0]).toMatchObject({ kind: 'done' })
+    expect(new WindowRequests(bench.db, bench.clock.now, UNUSED_REQUEST_TOOLS, WINDOW_REQUEST_BUS).run()[0]).toMatchObject({ kind: 'done' })
     expect(eventsOf(bench.db, CARD_TAKEOVER)).toEqual([expect.objectContaining({ ground: expect.stringContaining('no launch node ever leased') as unknown })])
     expect(taskState(bench.db, LAUNCH).state).toBe('withdrawn')
   })
@@ -287,7 +341,7 @@ describe('a merge found by branch is the card\'s only when it can be no other ca
   it('an unmerged card is asked again only after its interval', () => {
     const db = bus()
     admittedCard(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     const gh = gitHubWith([])
     const lifts = waitLiftsTick(db, () => LATER, gh)
     lifts.step()
@@ -300,7 +354,7 @@ describe('a merge found by branch is the card\'s only when it can be no other ca
     const db = bus()
     for (let card = CARD; card <= CARD + MERGES_ASKED_PER_STEP; card++)
       admittedCard(db, ADMITTED_AT, card)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     const gh = gitHubWith([])
     waitLiftsTick(db, () => LATER, gh).step()
 
@@ -310,7 +364,7 @@ describe('a merge found by branch is the card\'s only when it can be no other ca
   it('a tick does not end a card by a branch merge from before the card was admitted', () => {
     const db = bus()
     admittedCard(db)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
 
     expect(tick(db, gitHubWith([merged({ mergedAt: BEFORE_ADMISSION, body: '' })]))).toEqual([])
     expect(mergesOfTheCard(db)).toEqual([])

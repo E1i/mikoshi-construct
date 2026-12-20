@@ -5,20 +5,51 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { parkingFileText } from '../../../src/card/parking.js'
+import { registerCardFunctions } from '../../../src/card/grammar.js'
+import { parkingFileText, WINDOW_WHO } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { greenWitnesses } from '../../cli/release-evidence-root.js'
+import { witnessesOf } from '../../../src/card/witness-fields.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
 import { CARD_ADMITTED, POLICY_DENIED, PR_OBSERVED, WITNESS_RECORDED } from '../../core/events.js'
+import { CARD_BLOCKS, ownerQuestionAnsweredOn } from '../../core/inbox.js'
+import { mergedCards, all as pullRequests, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
+import { WITNESS_NODE } from '../../nodes/node-rows.js'
 import { witnessCandidates } from '../../nodes/witness/witness-candidates.js'
-import { realTimedShell } from '../../nodes/witness/witness-executor.js'
-import { WitnessNode } from '../../nodes/witness/witness-root.js'
+import { realTimedShell, WitnessExecutor } from '../../nodes/witness/witness-executor.js'
+import { witnessScopeOf } from '../../nodes/witness/witness-worker.js'
 import { GREEN, RED, UNCHECKED, witnessDenial, witnessRecordOf, witnessSubjectOf } from '../../policy/policy.js'
 import { SetupTurns, withWorktreeAsync } from '../../ports/worktree.js'
-import { answerParts, busProjections, composeBus, RULE_READS, witnessParts } from '../../supervisor/composition.js'
+import { greenWitnesses as greenWitnessesOn } from '../../release/evidence.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { BusFakeStore } from './bus-fake.js'
+import { answerPartsOnFakeStore, BusFakeStore, composeBusOnFakeStore, nodeSupplyOnFakeStore, registerFakeQueueFunctions, witnessBusOnFakeStore, witnessExecutorBusOnFakeStore, WitnessNodeOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake } from './merge-bench.js'
+import { contract, RULES } from './merge-detection.js'
+
+const RULE_READS = BUS_CONTRACT
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const WITNESS_READS = { bus: witnessBusOnFakeStore(Rejection, contract, RULES), namesWitnesses: (row: { text?: unknown }) => typeof row.text === 'string' && witnessesOf(row.text).length > 0 }
+const WITNESS_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: WITNESS_NODE,
+  scopeOf: witnessScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => witnessCandidates(db, ts, WITNESS_READS),
+  bus: witnessExecutorBusOnFakeStore(Rejection, BUS_CONTRACT),
+  executor: WitnessExecutor,
+}
+const composeBus = composeBusOnFakeStore({
+  cardFunctions: (db) => {
+    registerCardFunctions(db, CARD_BLOCKS)
+    registerFakeQueueFunctions(Rejection, db, mergedCards)
+  },
+  questionAnswered: (db, stop) => ownerQuestionAnsweredOn(cardBusOnTheFake(db), stop, cardId => pullsOfCard(db, cardId).filter(row => row.state === 'merged').map(row => row.event_id)),
+})
+
+function greenWitnesses(busPath: string): ReturnType<typeof greenWitnessesOn> {
+  return greenWitnessesOn(BUS_CONTRACT, busPath)
+}
 
 const CARD = 1698
 const PR = 2698
@@ -118,7 +149,7 @@ async function answeringButFailing(): Promise<World> {
 async function witnessRun(w: World): Promise<void> {
   const turns = new SetupTurns()
   const trees = { baseOf: async () => w.base, withTree: <T>(base: string, run: (tree: string) => Promise<T>) => withWorktreeAsync(w.repo, base, run, turns) }
-  const node = new WitnessNode({ silentMs: SILENT_MS, db: w.db, clock: () => new Date(NOW), session: 'witness-1', mode: 'live', env: {}, shell: realTimedShell, trees })
+  const node = new WitnessNodeOnFakeStore(WITNESS_WIRING, { silentMs: SILENT_MS, db: w.db, clock: () => new Date(NOW), session: 'witness-1', mode: 'live', env: {}, shell: realTimedShell, trees })
   for (let round = 0; round < 2; round += 1) {
     const controller = new AbortController()
     await node.run({ pause: async () => controller.abort(), signal: controller.signal })
@@ -140,7 +171,7 @@ function readVerdict(w: World): unknown {
 
 function answeredCards(w: World): number[] {
   w.store.reduce('pending', busProjections())
-  return answerCandidates(w.db, NOW, answerParts()).map(task => task.cardId)
+  return answerCandidates(w.db, NOW, ANSWER).map(task => task.cardId)
 }
 
 describe('the witness tells could not check from failed', () => {
@@ -197,7 +228,7 @@ describe('the witness tells could not check from failed', () => {
     stored(w, UNCHECKED, '2026-11-07T10:01:10.000Z')
     const witnessed = (): number[] => {
       w.store.reduce('pending', busProjections())
-      return witnessCandidates(w.db, NOW, witnessParts()).map(task => task.cardId)
+      return witnessCandidates(w.db, NOW, WITNESS_READS).map(task => task.cardId)
     }
     const deniedOn = (base: string, at: string): void => {
       w.store.append({ ts: at, type: POLICY_DENIED, actor: 'policy', cardId: CARD, pr: PR, head: w.head, dedupeKey: `${POLICY_DENIED}:merge:${at}`, payload: { command: 'merge', reason: 'witness', base, detail: 'denied' }, legacy: false })

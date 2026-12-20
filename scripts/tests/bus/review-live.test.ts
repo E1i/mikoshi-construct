@@ -2,30 +2,50 @@ import type { Reviewer } from '../../nodes/review/reviewer.js'
 import type { IsolationReader } from '../../ports/isolation.js'
 import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { textSha } from '../../../src/card/text-sha.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { NODE_DETECTED, REVIEW_RECORDED, TASK_ENQUEUED } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { REVIEW_NODE } from '../../nodes/node-rows.js'
 import { fullReview } from '../../nodes/review/review-depth.js'
-import { ReviewNode } from '../../nodes/review/review-root.js'
+import { ReviewExecutor } from '../../nodes/review/review-executor.js'
+import { decisionsOnTheCard, reviewScopeOf, stepLine } from '../../nodes/review/review-worker.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, nodeSupply, REVIEW_BUS, reviewLaunch } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { switchDetection, switchWorker, wantedLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore, taskKey } from './bus-fake.js'
+import { busOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, nodeSupplyOnFakeStore, reviewExecutorBusOnFakeStore, ReviewNodeOnFakeStore, runSwitchedNodeOnFakeStore, taskKey } from './bus-fake.js'
 import { cardBody } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, cardTransitionsOnTheFake, eventsOf, mergeBench, projectionsOnTheFake } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
-const { reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const CARDS = cardTransitionsOnTheFake()
+const REVIEW_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(CARDS, pullRequests),
+  declared: REVIEW_NODE,
+  scopeOf: reviewScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => reviewCandidates(db, ts, RULES),
+  review: { rejection: Rejection, bus: reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT), executor: ReviewExecutor, cards: CARDS, pullRequests, requiredCheck: () => requiredCheckOf(readAttachRecord), decisionsOnTheCard, textSha },
+  lineOf: stepLine,
+}
 const MODE_READ = 'the mode of the launch was read'
 const sandboxed: IsolationReader = () => ({ level: 'full', mechanism: 'claude-code-sandbox', gaps: [] })
 
 const benches: MergeBench[] = []
-const NO_PREFLIGHT = reviewLaunch(() => [])
+const NO_PREFLIGHT = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -39,7 +59,7 @@ afterEach(() => {
 
 const passing: Reviewer = async lease => ({ verdict: 'pass', findings: [], session: `reviewer-${lease.pr}` })
 
-class ProbedReviewNode extends ReviewNode {
+class ProbedReviewNode extends ReviewNodeOnFakeStore {
   private calls = 0
   private failOnCall: number | null = null
 
@@ -64,10 +84,10 @@ function bench(): MergeBench {
 }
 
 function nodeOf(made: MergeBench, mode: DetectionMode = 'live'): ProbedReviewNode {
-  return new ProbedReviewNode({ silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer: passing, plan: () => fullReview('a fixed plan'), clock: made.clock.now, session: 'node-1', mode, env: {}, isolation: sandboxed })
+  return new ProbedReviewNode(REVIEW_WIRING, { silentMs: SILENT_MS, db: made.db, gitHub: made.gitHub.client, publish: made.gitHub.publish, reviewer: passing, plan: () => fullReview('a fixed plan'), clock: made.clock.now, session: 'node-1', mode, env: {}, isolation: sandboxed })
 }
 
-async function once(node: ReviewNode): Promise<void> {
+async function once(node: ReviewNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
@@ -75,17 +95,18 @@ async function once(node: ReviewNode): Promise<void> {
 async function modeOfTheReviewLaunch(root: string): Promise<DetectionMode> {
   const { args } = wantedLaunches(root, NO_PREFLIGHT).find(launch => launch.script === 'bus:review')!
   const modes: DetectionMode[] = []
-  const started = REVIEW_BUS.runNode(args, 'review', path.join(root, 'bus.db'), (_db, mode) => {
+  const build = (_db: DatabaseSync, mode: DetectionMode): never => {
     modes.push(mode)
     throw new Error(MODE_READ)
-  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  }
+  const started = runSwitchedNodeOnFakeStore(openBus, STAMP, { argv: args, kind: 'review', busPath: path.join(root, 'bus.db'), build }, { pause: async () => {} })
   await expect(started).rejects.toThrow(MODE_READ)
   return modes[0]!
 }
 
 function observedWithoutDeriveQueues(made: MergeBench): void {
   benchNetWatch(made.db, made.gitHub.client, made.clock.now).poll()
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
 }
 
 function headOf(pr: number): string {

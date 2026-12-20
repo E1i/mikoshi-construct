@@ -3,17 +3,20 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { requestDecision, requestFromOwnerShell } from '../../cli/decisions-add-root.js'
 import { PR_OBSERVED, PR_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { sayToOwnerChannel } from '../../owner/channel.js'
 import { roundLimitHeadRefusal } from '../../policy/decisions/add.js'
 import { continueFixesDecisionOf } from '../../policy/decisions/read.js'
-import { roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
-import { windowRequestBus } from '../../supervisor/composition.js'
+import * as writer from '../../policy/decisions/writer.js'
+import { observedHeadsOnTheBus, roundLimitDecisionOf } from '../../policy/round-limit-decision.js'
 import { pendingRequests, runRequest } from '../../window/window-requests.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, decisionDoorOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const { requestDecision, requestFromOwnerShell } = decisionDoorOnFakeStore(Rejection, { writer, headRefusal: roundLimitHeadRefusal, headsOf: observedHeadsOnTheBus, say: sayToOwnerChannel })
 
 const NOW = new Date('2026-11-09T10:00:00.000Z')
 const PR = 1475
@@ -41,7 +44,7 @@ function bus(heads: readonly string[]): DatabaseSync {
 
 function request(db: DatabaseSync, text: string): { code: number, out: string[] } {
   const out: string[] = []
-  const code = requestDecision(['--from', 'answer', '--card', '#1737', text], db, NOW, 'window-1', line => out.push(line), runRequest.bind(null, windowRequestBus()))
+  const code = requestDecision(['--from', 'answer', '--card', '#1737', text], db, NOW, 'window-1', line => out.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))
   return { code, out }
 }
 
@@ -52,7 +55,7 @@ describe('decisions:add and the head a round-limit decision names', () => {
     expect(refused.code).toBe(1)
     expect(refused.out.join('\n')).toContain(`the full head is ${HEAD}: write "[owner] continue-fixes PR #${PR} at ${HEAD}"`)
     expect(refused.out.join('\n')).toContain('nothing requested')
-    expect(pendingRequests(windowRequestBus(), db)).toEqual([])
+    expect(pendingRequests(WINDOW_REQUEST_BUS, db)).toEqual([])
     expect(continueFixesDecisionOf([{ decisionId: 411, text: `[owner] continue-fixes PR #${PR} at d624d0a8`, cards: [] }], PR, HEAD, [])).toBeNull()
   })
 
@@ -61,7 +64,7 @@ describe('decisions:add and the head a round-limit decision names', () => {
     const text = `[owner] continue-fixes PR #${PR} at ${HEAD}`
     const accepted = request(db, text)
     expect(accepted.code, accepted.out.join('\n')).toBe(0)
-    expect(pendingRequests(windowRequestBus(), db)).toHaveLength(1)
+    expect(pendingRequests(WINDOW_REQUEST_BUS, db)).toHaveLength(1)
     expect(continueFixesDecisionOf([{ decisionId: 411, text, cards: [1737] }], PR, HEAD, [])).toBe(411)
   })
 
@@ -97,8 +100,8 @@ describe('decisions:add and the head a round-limit decision names', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'round-limit-channel-'))
     roots.push(root)
     const err: string[] = []
-    expect(requestFromOwnerShell([`[owner] continue-fixes PR #${PR} at d624d0a8`], path.join(root, 'channel'), db, NOW, () => {}, line => err.push(line), runRequest.bind(null, windowRequestBus()))).toBe(1)
+    expect(requestFromOwnerShell([`[owner] continue-fixes PR #${PR} at d624d0a8`], path.join(root, 'channel'), db, NOW, () => {}, line => err.push(line), runRequest.bind(null, WINDOW_REQUEST_BUS))).toBe(1)
     expect(err.join('\n')).toContain(`the full head is ${HEAD}`)
-    expect(pendingRequests(windowRequestBus(), db)).toEqual([])
+    expect(pendingRequests(WINDOW_REQUEST_BUS, db)).toEqual([])
   })
 })

@@ -9,30 +9,41 @@ import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as holds from '../../core/card-hold.js'
+import { cardReadsOf } from '../../core/card-reads.js'
 import { BOARD_ALARM, CARD_CLOSED, CARD_STOPPED, CARD_WAITING, GHOST_LINE, LADDER_APPROVAL, MERGE_DONE, OWNER_WAIT_OPENED, POLICY_DENIED, PR_CLOSED, PR_OBSERVED, PROCESS_JUDGED, REQUEST_DONE, REQUEST_REFUSED, REVIEW_RECORDED, TASK_COMPLETED, TASK_EXPIRED, TASK_RELEASED, WINDOW_REQUEST, WINDOW_WOKEN, WITNESS_RECORDED, WORKER_DOWN } from '../../core/events.js'
 import { ghostJournalAt, recordGhostLine } from '../../core/journal.js'
-import { MACHINE_DIR_VARIABLE } from '../../core/machine-sessions.js'
+import { MACHINE_DIR_VARIABLE, machineDir, machineQuiet } from '../../core/machine-sessions.js'
+import { ofCard as prsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { noPullRequestDetail } from '../../nodes/launch/launch-worker.js'
 import { REVIEW_ROUNDS_SPENT } from '../../nodes/review/review-executor.js'
 import { WINDOW_MARK, WINDOW_VARIABLE } from '../../ports/session.js'
-import { busContract, NETWATCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
+import { lastProcessBeatsOn } from '../../supervisor/heartbeat.js'
 import { recordJudged } from '../../supervisor/liveness-judge.js'
-import { recordWorkerDown } from '../../supervisor/supervisor.js'
+import { recordWorkerDown } from '../../supervisor/worker-keeper.js'
 import { ReleaseLoops } from '../../window/release-loop.js'
-import { productionDeps } from '../../window/watch-root.js'
+import { holdsReadBy } from '../../window/watch-holds.js'
+import { ownerAnswersOfWaits } from '../../window/watch-owner-answer.js'
+import * as store from '../../window/watch-store.js'
 import { ANOTHER_CONSUMER, ONCE_STORE, OnceStore } from '../../window/watch-store.js'
+import * as watchModule from '../../window/watch.js'
 import { BOARD_STALE, boardStaleOf, BUS_ALIVE_MS, cardOfEvent, deliverOnce, LEGACY_CURSOR, ONCE, parseWatchArgs, parseWokenStalls, selectOnce, skippedLine, STALL_MS, stalledOf, STOP_EVENT, stuckOf, tick, USER_SETTINGS, wakesTheWindow, WATCHING, WATCHING_FROM_CURSOR, watchState, withWoken, withWokenSignals, WOKEN_SIGNALS, WOKEN_STALLS } from '../../window/watch.js'
+import * as heartbeat from '../../window/window-heartbeat.js'
+import * as prs from '../../window/window-prs.js'
 import { requestActor } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, leaseHoldersOnFakeStore, netWatchBusOnFakeStore, watchBusOnFakeStore, watchDepsOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { claudeClient } from '../client/claude-client.js'
 import { waitFor } from '../wait-for.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
 const { ghostLinesText, queueActor: QUEUE_ACTOR } = BUS_CONTRACT
+const SUPERVISOR_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const productionDeps = watchDepsOnFakeStore(WINDOW_SESSION_BUS, { watch: watchModule, store, holds, holdsReadBy, cardReadsOf, prsOfCard, prs, heartbeat, lastProcessBeatsOn, ownerAnswersOfWaits, requestActor, quiet: () => machineQuiet(machineDir(process.env)), env: process.env })
 const { events: busEventsOf, EITHER_JOURNAL } = WINDOW_SESSION_BUS
-const { prClosed } = NETWATCH_BUS
+const { prClosed } = netWatchBusOnFakeStore(DatabaseSync, Rejection)
 const RELAUNCH_ACTOR = 'worker:relaunch:'
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..')
@@ -523,7 +534,7 @@ describe('pnpm miko:watch wakes the foreman on an event and on nothing else', ()
     const file = journal()
     const bus = path.join(path.dirname(file), 'bus.db')
     writeStop(bus, 1)
-    writeBusEvent(bus, WINDOW_REQUEST, requestActor(windowRequestBus(), claudeClient, process.env), 'window.request:own', JSON.stringify({ kind: 'tree.cut', card: 1050 }), null, null, 1050)
+    writeBusEvent(bus, WINDOW_REQUEST, requestActor(WINDOW_SESSION_BUS, claudeClient, process.env), 'window.request:own', JSON.stringify({ kind: 'tree.cut', card: 1050 }), null, null, 1050)
     writeBusEvent(bus, WINDOW_REQUEST, 'worker:window:another-session', 'window.request:other', JSON.stringify({ kind: 'tree.cut', card: 1051 }), null, null, 1051)
     const deps = { ...productionDeps(path.dirname(file), bus, claudeClient), beat: () => {} }
     const state = watchState(deps)

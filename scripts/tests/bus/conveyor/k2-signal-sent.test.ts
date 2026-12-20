@@ -15,17 +15,18 @@ import { spawnClient } from '../../../nodes/answer/duties/client.js'
 import { AnswerOutcomes } from '../../../nodes/answer/duties/outcomes.js'
 import { INSTANCE_VARIABLE } from '../../../ports/bus-process-flags.js'
 import { OsProcessTable } from '../../../ports/process-table.js'
-import { cardTransitions, LAUNCH_BUS, SUPERVISOR_BUS, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
 import { SILENT_MS } from '../../../supervisor/liveness-sites.js'
 import { tableIdentity } from '../../../supervisor/recorded-worker.js'
 import { RESTART_WHY, signalLog } from '../../../supervisor/signal-sent.js'
-import { stopInstance } from '../../../supervisor/supervisor.js'
-import { busOnFakeStore, RESTART_CUT } from '../bus-fake.js'
+import { stopInstance } from '../../../supervisor/worker-keeper.js'
+import { busOnFakeStore, drainsOnFakeStore, leaseHoldersOnFakeStore, RESTART_CUT, slicesOnFakeStore } from '../bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions, LAUNCH_BUS } from '../merge-bench.js'
 
 const { leaseWhileFree, openBus } = busOnFakeStore(DatabaseSync, Rejection)
 const { ChildLog } = LAUNCH_BUS
-const { openDrain } = SUPERVISOR_BUS
-const { slicesOf } = WINDOW_SESSION_BUS
+const { openDrain } = drainsOnFakeStore(Rejection)
+const SUPERVISOR_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
 
 type SessionLog = InstanceType<typeof ChildLog>
 type ChildRun = Parameters<SessionLog['started']>[0]

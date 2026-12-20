@@ -1,26 +1,56 @@
 import type { WaitLift } from '../../core/stored-event.js'
+import type { WaitLiftParts } from '../../supervisor/wait-lifts.js'
+import type { FakeTick, FakeWaitLiftProduct } from '../bus/bus-fake.js'
+import type { Clock } from '../bus/github-fake.js'
 import type { MergeBench } from '../bus/merge-bench.js'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WINDOW_WHO } from '../../../src/card/parking.js'
+import { pathsOutsideTheBody } from '../../core/card-bodies.js'
+import { withDecidedContinuations } from '../../core/card-decisions.js'
+import { cardsNobodyHoldsOn } from '../../core/cards-nobody-holds.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, CARD_WAITING, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_AGENT, REJECTED, REVIEW_RECORDED, UPDATE_DONE, WITNESS_DOWNGRADE, WITNESS_RECORDED } from '../../core/events.js'
+import { mergedCards, ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { isWaitLift, Rejection } from '../../core/stored-event.js'
 import { answerCandidates } from '../../nodes/answer/answer-candidates.js'
-import { faultedAnswerLift } from '../../nodes/answer/answer-executor.js'
-import { EMPTY_ROUND_LIFTS } from '../../nodes/answer/duties/source.js'
+import { faultedAnswerLift, isFaultedAnswerWaitText } from '../../nodes/answer/answer-executor.js'
+import { relaunchesOnItsAnswer } from '../../nodes/answer/answered-stop-route.js'
+import { EMPTY_ROUND_LIFTS, isEmptyRoundWaitText } from '../../nodes/answer/duties/source.js'
+import { launchGenerationOf } from '../../nodes/launch/launch-candidates.js'
 import { GROWTH_LIFTS } from '../../nodes/update/update-executor.js'
-import { answerParts, busProjections, candidateRules, cardReadsOfTheBus, deadEndParts, LAUNCH_BUS, openComposedBus, orderAndShardTermTicks, recordDecision, waitLiftParts } from '../../supervisor/composition.js'
+import { recordDecision } from '../../policy/decisions/index.js'
+import { decisionsInForceAt } from '../../policy/shards.js'
 import { DEAD_END_ACTOR, DEAD_END_LIFTS, DeadEnds, UNMEASURED_ROUND_MINUTES } from '../../supervisor/dead-ends.js'
 import { reviewCandidates } from '../../supervisor/derive-queues.js'
 import { WAIT_LIFT_ACTOR, WaitLifts } from '../../supervisor/wait-lifts.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { answerPartsOnFakeStore, busOnFakeStore, deadEndEventsOnFakeStore, decisionEventReadsOnFakeStore, openOwnerWaitOnFakeStore, orderAndShardTermTicksOnFakeStore, waitLiftPartsOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { liveBench } from '../bus/merge-bench.js'
+import { benchOrderTick, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS, liveBench } from '../bus/merge-bench.js'
+import { RULES } from '../bus/merge-detection.js'
 
-const { appendEvent, liftHeldAtOpen, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const { ownerWait: openOwnerWait } = LAUNCH_BUS
+const { appendEvent, liftHeldAtOpen, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const ANSWER = answerPartsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, rules: RULES, continued: withDecidedContinuations, pullsOfCard, windowWho: WINDOW_WHO })
+const DEAD_END_PRODUCT = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, openOwnerWait: openOwnerWaitOnFakeStore(Rejection), nobodyHolds: (db: DatabaseSync, heldElsewhere: readonly string[], ignoredActor: string) => cardsNobodyHoldsOn(cardBusOnTheFake(db), heldElsewhere, ignoredActor) }
+const WALL_CLOCK = { now: () => new Date() } as Clock
+const COMPOSITION = path.resolve(import.meta.dirname, '../../supervisor/composition.ts')
 
-const REPO_ROOT = path.resolve(import.meta.dirname, '../../..')
+const liftOfAWaitOpenedBeforeLifts: WaitLiftParts['liftOfAnUnliftedWait'] = ({ actor, text, card }) => {
+  if (actor === DEAD_END_ACTOR)
+    return { on: DEAD_END_LIFTS }
+  if (isEmptyRoundWaitText(text, card))
+    return { on: EMPTY_ROUND_LIFTS }
+  return isFaultedAnswerWaitText(text) ? faultedAnswerLift(null) : null
+}
+
+const LIFTS: FakeWaitLiftProduct = { cardsOf: cardBusOnTheFake, holdsOf: cardBusOnTheFake, mergedCards, decisionsAt: decisionsInForceAt, pathsOutsideTheBody, launchGenerationOf: (db, card) => launchGenerationOf(LAUNCH_BUS, db, card), liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts }
+
+function supervisorTicks(db: DatabaseSync): FakeTick {
+  return orderAndShardTermTicksOnFakeStore(Rejection, db, { order: benchOrderTick(db, WALL_CLOCK), sweep: WaitLifts, product: LIFTS })
+}
 const OPENED_AT = '2026-11-26T08:00:00.000Z'
 const NOW = new Date(Date.parse(OPENED_AT) + (UNMEASURED_ROUND_MINUTES + 5) * 60_000)
 const CARD = 2309
@@ -38,7 +68,7 @@ afterEach(() => {
 })
 
 function bus(): DatabaseSync {
-  const db = openComposedBus(':memory:')
+  const db = openBus(':memory:')
   buses.push(db)
   return db
 }
@@ -71,13 +101,13 @@ function opened(db: DatabaseSync, lift: WaitLift, text = `card #${CARD} waits fo
 }
 
 function swept(db: DatabaseSync): string[] {
-  const lines = new WaitLifts(db, () => NOW, waitLiftParts(db, () => NOW)).step()
+  const lines = new WaitLifts(db, () => NOW, waitLiftPartsOnFakeStore(Rejection, db, () => NOW, LIFTS)).step()
   reduce(db, 'pending', busProjections())
   return lines
 }
 
 function stillOpen(db: DatabaseSync, id: string): boolean {
-  return cardReadsOfTheBus(db).openOwnerWaits().some(wait => wait.id === id)
+  return cardBusOnTheFake(db).openOwnerWaits().some(wait => wait.id === id)
 }
 
 function reducedAnswerOf(db: DatabaseSync, id: string): unknown {
@@ -105,7 +135,7 @@ describe('one sweep closes an owner wait once its lift holds on the current stat
   const OPENERS: Record<string, { lift: WaitLift, condition: (db: DatabaseSync) => void, sweep: string, reduced: string }> = {
     'faulted answer on a new head': { lift: faultedAnswerLift(HEAD), condition: db => observed(db, NEW_HEAD), sweep: `lifted: a new head ${NEW_HEAD} on pull request #${PR}`, reduced: `lifted: a new head ${NEW_HEAD} on pull request #${PR}` },
     'dead end on an amend': { lift: { on: DEAD_END_LIFTS, head: HEAD }, condition: db => admitted(db, 'amend'), sweep: `lifted: card #${CARD} was amended`, reduced: `card #${CARD} amended` },
-    'empty round on a decision bound to the card': { lift: { on: EMPTY_ROUND_LIFTS, head: HEAD }, condition: db => recordDecision(db, { ts: OPENED_AT, decisionId: 2333, text: `[owner] #${CARD}: go on`, cards: [CARD] }), sweep: `lifted: a decision bound to card #${CARD} was recorded`, reduced: `lifted: a decision bound to card #${CARD} was recorded` },
+    'empty round on a decision bound to the card': { lift: { on: EMPTY_ROUND_LIFTS, head: HEAD }, condition: db => recordDecision(db, { ts: OPENED_AT, decisionId: 2333, text: `[owner] #${CARD}: go on`, cards: [CARD] }, DECISION_EVENT_READS), sweep: `lifted: a decision bound to card #${CARD} was recorded`, reduced: `lifted: a decision bound to card #${CARD} was recorded` },
     'hold-until on its dependency merged': { lift: { on: [...EMPTY_ROUND_LIFTS, 'dependency-merged'], head: HEAD }, condition: db => put(db, MERGE_DONE, { card: DEPENDENCY, payload: {} }), sweep: `lifted: every dependency of card #${CARD} is merged`, reduced: `lifted: every dependency of card #${CARD} is merged` },
     'growth on the pull request merged': { lift: { on: GROWTH_LIFTS, head: HEAD }, condition: db => put(db, PR_CLOSED, { card: CARD, pr: PR, payload: { merged: true } }), sweep: `lifted: pull request #${PR} merged`, reduced: `card #${CARD} merged` },
   }
@@ -167,7 +197,7 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     deadEndCard(db)
 
     expect(liftHeldAtOpen(db, { pr: PR, lift: faultedAnswerLift(HEAD) })).toBe('passed-on-head')
-    expect(new DeadEnds(db, () => NOW, deadEndParts(db)).step()).toEqual([expect.not.stringMatching(/; owner wait Q\d+$/)])
+    expect(new DeadEnds(db, () => NOW, { selecting: () => [], events: deadEndEventsOnFakeStore(Rejection, db, DEAD_END_PRODUCT), relaunchesOnItsAnswer }).step()).toEqual([expect.not.stringMatching(/; owner wait Q\d+$/)])
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${BOARD_ALARM}'`).get()).toEqual({ n: 1 })
     expect(deadEndWaits(db)).toEqual([])
     put(db, PR_CLOSED, { card: CARD, pr: PR, payload: { merged: true } })
@@ -180,7 +210,7 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     observed(db, HEAD)
     const first = opened(db, faultedAnswerLift(HEAD), 'the tree cannot be read')
     const ask = { need: 'decision' as const, text: 'the tree cannot be read', card: CARD, pr: PR, lift: faultedAnswerLift(HEAD) }
-    expect(openOwnerWait(db, OPENED_AT, 'worker:answer:worker-1', ask, cardReadsOfTheBus(db).closedWaitIds())).toBe(first)
+    expect(openOwnerWait(db, OPENED_AT, 'worker:answer:worker-1', ask, cardBusOnTheFake(db).closedWaitIds())).toBe(first)
     expect(db.prepare(`SELECT count(*) AS n FROM events WHERE type = '${OWNER_WAIT_OPENED}'`).get()).toEqual({ n: 1 })
     const blind = opened(db, faultedAnswerLift(HEAD), 'the tree cannot be read')
     expect([stillOpen(db, first), stillOpen(db, blind)]).toEqual([true, false])
@@ -192,7 +222,7 @@ describe('a wait is never opened when its lift already holds, nor twice for one 
     put(db, CARD_WAITING, { card: CARD, payload: { reason: WITNESS_DOWNGRADE, witnesses: ['W1'], actions, bodySha: 'readmitted' } })
     reduce(db, 'pending', busProjections())
 
-    const downgrades = cardReadsOfTheBus(db).openOwnerWaits().filter(wait => wait.id.startsWith('W'))
+    const downgrades = cardBusOnTheFake(db).openOwnerWaits().filter(wait => wait.id.startsWith('W'))
     expect(downgrades).toHaveLength(1)
     const refused = db.prepare(`SELECT json_extract(payload, '$.reason') AS reason FROM events WHERE type = '${REJECTED}'`).all() as { reason: string }[]
     expect(refused).toContainEqual({ reason: expect.stringContaining(`the same reason is already open on card #${CARD} as ${downgrades[0]!.id}`) })
@@ -232,11 +262,22 @@ describe('the composition root runs the sweep', () => {
     witnessed(db, HEAD, 'green')
     reviewed(db, HEAD, 'pass')
 
-    const lines = orderAndShardTermTicks(db, REPO_ROOT).step()
+    const lines = supervisorTicks(db).step()
     reduce(db, 'pending', busProjections())
 
     expect(lines).toEqual(expect.arrayContaining([expect.stringContaining(`${id} #${CARD} lifted: green witnesses and a review pass on ${HEAD}`)]))
     expect(stillOpen(db, id)).toBe(false)
+  })
+
+  it('the root puts the sweep among the ticks it steps and reads the lift of a lift-less wait from its opener', () => {
+    const source = readFileSync(COMPOSITION, 'utf8')
+    const ticks = source.slice(source.indexOf('export function orderAndShardTermTicks('))
+    expect(ticks).toMatch(/const ticks = \[busOrderTick\(db, root\), .*waitLiftsTick\(db, /)
+    expect(ticks).toContain('ticks.flatMap(tick => tick.step())')
+    expect(source).toContain('new WaitLifts(db, clock, waitLiftParts(db, clock))')
+    expect(source).toContain('liftOfAnUnliftedWait: liftOfAWaitOpenedBeforeLifts,')
+    const unlifted = source.slice(source.indexOf('export function liftOfAWaitOpenedBeforeLifts('))
+    expect(unlifted).toMatch(/^.*\n {2}if \(wait\.actor === DEAD_END_ACTOR\)\n {4}return \{ on: DEAD_END_LIFTS \}\n {2}if \(isEmptyRoundWaitText\(wait\.text, wait\.card\)\)\n {4}return \{ on: EMPTY_ROUND_LIFTS \}\n {2}if \(isFaultedAnswerWaitText\(wait\.text\)\)\n {4}return faultedAnswerLift\(null\)\n {2}return null\n/)
   })
 })
 
@@ -286,8 +327,8 @@ describe('a clean update moves the card past its question stop', () => {
   function candidatesOf(bench: MergeBench): { answer: (string | undefined)[], review: (string | undefined)[] } {
     const ts = bench.clock.now().toISOString()
     return {
-      answer: answerCandidates(bench.db, ts, answerParts()).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
-      review: reviewCandidates(bench.db, ts, candidateRules()).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
+      answer: answerCandidates(bench.db, ts, ANSWER).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
+      review: reviewCandidates(bench.db, ts, RULES).filter(task => task.cardId === UPDATED_CARD).map(task => task.head),
     }
   }
 

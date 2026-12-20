@@ -8,21 +8,22 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
-import { runShardCli } from '../../cli/shard-root.js'
 import { CARD_STARTED, CARD_STOPPED, QUESTION_OWNER, SHARD_DECIDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { OPEN_WAIT, Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { OWNER_MERGES } from '../../policy/policy.js'
-import { USAGE } from '../../policy/shard.js'
+import { runShard, USAGE } from '../../policy/shard.js'
 import { activeWindowShards, DECISIONS_SCOPE, expiredWindowShards } from '../../policy/shards.js'
 import { readOwnerMergeKinds } from '../../policy/shredder/reader.js'
-import { busProjections, cardTransitions, RULE_READS } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { OWNER_BOUNDARIES } from '../../window/handoff-write.js'
-import { busOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS } from '../bus/bus-fake.js'
+import { busOnFakeStore, OWNER_WAITS_TABLE as OWNER_WAITS, runShardCliOnFakeStore, shardReadsOnFakeStore } from '../bus/bus-fake.js'
+import { projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions } from '../bus/merge-bench.js'
 
 const { appendEvent, leaseNext, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = shardReadsOnFakeStore(Rejection)
+const runShardCli = runShardCliOnFakeStore(runShard)
 
 const REPO = path.resolve(import.meta.dirname, '../../..')
 const WINDOW_DOC = 'architecture/window.md'
