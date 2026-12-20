@@ -5,15 +5,21 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { LEASES_DRAINING } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
 import { launchName, PREFIX } from '../../supervisor/bg.js'
-import { cardTransitions, LEASE_HOLDER_BUS, reviewLaunch } from '../../supervisor/composition.js'
-import { busDrain, BusSupervisor, freeLeasesOf } from '../../supervisor/supervisor.js'
+import { freeLeasesOf } from '../../supervisor/executor-lease.js'
+import { busDrainOn, BusSupervisor } from '../../supervisor/supervisor-process.js'
 import { workerLaunches } from '../../supervisor/workers.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, fakeReviewLaunch, leaseHoldersOnFakeStore, supervisorProcessBusOnFakeStore } from './bus-fake.js'
+import { cardTransitionsOnTheFake as cardTransitions } from './merge-bench.js'
 
 const { completeTask, drainOpen, leaseNext, leaseWhileFree, openBus, queueTaskWithin } = busOnFakeStore(DatabaseSync, Rejection)
+const REVIEW_LAUNCH = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
+const LEASE_HOLDER_BUS = leaseHoldersOnFakeStore(DatabaseSync, Rejection)
+const SUPERVISOR_PROCESS_BUS = supervisorProcessBusOnFakeStore(DatabaseSync, Rejection, REVIEW_LAUNCH, () => '', cardTransitions)
 
 const OLD_MAIN = 'a'.repeat(40)
 const NEW_MAIN = 'b'.repeat(40)
@@ -34,7 +40,7 @@ function bench() {
   const ts = (): string => new Date(MERGED_AT + clock.now).toISOString()
   const inFlight = leaseWhileFree(db, ts(), { queue: 'close', cardId: 1438, pr: 1243, head: OLD_MAIN }, 'worker:close:old', 1)!
   queueTaskWithin(db, ts(), { queue: 'launch', cardId: 1462 })
-  const { close, launch } = workerLaunches(reviewLaunch(() => []))
+  const { close, launch } = workerLaunches(REVIEW_LAUNCH)
   let pid = 700
   let alive: RunningProcess[] = [{ pid: 600, args: `node pnpm.cjs --silent ${launchName(close)} --on` }, { pid: 601, args: `node pnpm.cjs --silent ${launchName(launch)} --on` }]
   const started: string[] = []
@@ -51,7 +57,7 @@ function bench() {
       alive = alive.filter(candidate => candidate.pid !== instance.pid)
     },
     freeLeases: stopped => freeLeasesOf(LEASE_HOLDER_BUS, db, cardTransitions(), ts(), stopped),
-    drain: busDrain(db, ts),
+    drain: busDrainOn(SUPERVISOR_PROCESS_BUS, db, ts),
     processes: () => alive,
     mainSince: () => [{ id: 1, sha: NEW_MAIN }],
     code: {

@@ -7,15 +7,16 @@ import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WINDOW_SHARD_VARIABLE } from '../../../src/commands/intake/confirm.js'
-import { windowShardOfRun } from '../../cli/intake-root.js'
 import { BUS_DB_VARIABLE } from '../../core/bus-path.js'
 import { CARD_ADMITTED, SHARD_ISSUED, SHARD_REVOKED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { windowShardOfRun as windowShardOfRunOn } from '../../intake/intake.js'
 import { windowShardEnded } from '../../policy/shards.js'
 import { claudeClient } from '../client/claude-client.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { busOnFakeStore, shardReadsOnFakeStore } from './bus-fake.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const shardReads = shardReadsOnFakeStore(Rejection)
 
 const INTAKE = fileURLToPath(new URL('../../cli/intake-root.ts', import.meta.url))
 const SHARD = 'shard-window'
@@ -55,6 +56,10 @@ function onBus<T>(w: Bench, read: (db: DatabaseSync) => T): T {
   finally {
     db.close()
   }
+}
+
+function windowShardOfRun(client: typeof claudeClient, db: DatabaseSync, env: NodeJS.ProcessEnv, now: Date): string | null {
+  return windowShardOfRunOn(shardReads, client, db, env, now)
 }
 
 function issueShard(db: DatabaseSync, now: Date): void {

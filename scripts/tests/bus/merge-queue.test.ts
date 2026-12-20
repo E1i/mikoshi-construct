@@ -4,28 +4,56 @@ import type { ShardDeps } from '../../policy/shard.js'
 import type { DetectionMode, NodeStep } from './bus-fake.js'
 import type { FakePull } from './github-fake.js'
 import type { MergeBench } from './merge-bench.js'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { runShardCli } from '../../cli/shard-root.js'
+import { readAttachRecord } from '../../../src/commands/attach/record.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_STOPPED, MERGE_DONE, POLICY_DENIED, REVIEW_RECORDED, SHARD_EXPIRED, SHARD_ISSUED, SHARD_USED } from '../../core/events.js'
-import { firstLiveVerdict } from '../../core/pr-live-verdict.js'
+import { firstLiveVerdict, noLiveVerdictLine } from '../../core/pr-live-verdict.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { MergeNode, runMergeWorker } from '../../nodes/merge/merge-root.js'
+import { mergeCandidates } from '../../nodes/merge/merge-candidates.js'
+import { MergeExecutor } from '../../nodes/merge/merge-executor.js'
+import { mergeScopeOf } from '../../nodes/merge/merge-worker.js'
+import { MERGE_NODE } from '../../nodes/node-rows.js'
 import { UpdateExecutor } from '../../nodes/update/update-executor.js'
+import { recordDecision } from '../../policy/decisions/index.js'
+import { runShard } from '../../policy/shard.js'
 import { activeWindowShards, decisionsInForceAt, unspentShard } from '../../policy/shards.js'
 import { prBodySha } from '../../ports/identifier-shapes.js'
-import { busProjections, cardTransitions, LAUNCH_BUS, MERGE_BUS, recordDecision, REVIEW_BUS, RULE_READS, updateParts, windowRequestBus } from '../../supervisor/composition.js'
+import { requiredCheckOf } from '../../ports/snapshot.js'
+import { windowDecisionOfTheCard } from '../../supervisor/card-waits.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
-import { busOnFakeStore, FAILURES_TO_STOP, keyOf, taskKey } from './bus-fake.js'
+import { busOnFakeStore, decisionEventReadsOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, FAKE_DRY_RUN_ACTOR, FakeNodeRefused, keyOf, MergeNodeOnFakeStore, nodeSupplyOnFakeStore, openOwnerWaitOnFakeStore, runShardCliOnFakeStore, runSwitchedNodeOnFakeStore, shardReadsOnFakeStore, taskKey, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { cardBody, sha } from './github-fake.js'
-import { eventCount, eventsOf, liveBench, mainMovesPastEveryPr, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
-import { detectUpdate } from './update-detection.js'
+import { benchOverlaps, BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, cardTransitionsOnTheFake as cardTransitions, eventCount, eventsOf, LAUNCH_BUS, liveBench, mainMovesPastEveryPr, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
+import { detectUpdate, UPDATE as UPDATE_READS } from './update-detection.js'
 
-const { appendEvent, failTask, leaseNext, leaseQueued, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const { DRY_RUN_ACTOR } = REVIEW_BUS
-const { ownerWait: openOwnerWait } = LAUNCH_BUS
-const { ownerWaits: { closeOwnerWait } } = windowRequestBus()
+const UPDATE = { ...UPDATE_READS, bus: { ...BUS_CONTRACT, ...UPDATE_READS.bus } }
+const { appendEvent, failTask, leaseNext, leaseQueued, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const openOwnerWait = openOwnerWaitOnFakeStore(Rejection)
+const { ownerWaits: { closeOwnerWait } } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const DECISION_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
+const RULE_READS = shardReadsOnFakeStore(Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const LIVE_VERDICT_BUS = { events: BUS_CONTRACT.events, LIVE_REVIEWER: 'worker:review:', DRY_RUN_ACTOR: FAKE_DRY_RUN_ACTOR }
+const runShardCli = runShardCliOnFakeStore(runShard)
+const MERGE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests),
+  verdict: { read: firstLiveVerdict, absent: noLiveVerdictLine },
+  declared: MERGE_NODE,
+  scopeOf: mergeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => mergeCandidates(db, ts, RULES),
+  executor: MergeExecutor,
+  bus: BUS_CONTRACT,
+  cards: cardTransitions(),
+  rules: RULES,
+  overlaps: benchOverlaps,
+  requiredCheck: () => requiredCheckOf(readAttachRecord),
+  windowDecision: windowDecisionOfTheCard,
+}
 
 const UNTIL_MS = Date.parse('2026-10-09T13:00:00.000Z')
 const D82 = 'Delegation: where the bus refuses on authority, the bus executor merges under a Shard --under this decision. until 2026-10-09T13:00Z'
@@ -40,7 +68,7 @@ afterEach(() => {
 
 function delegatedBench(): MergeBench {
   const bench = liveBench()
-  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 82, text: D82, cards: [] })
+  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 82, text: D82, cards: [] }, DECISION_READS)
   reduce(bench.db, 'pending', busProjections())
   return bench
 }
@@ -79,11 +107,16 @@ function parts(bench: MergeBench): MergeWorkerParts {
   return { db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, session: 'worker-1', run: null }
 }
 
-function mergeNode(bench: MergeBench, mode: DetectionMode = 'shadow'): MergeNode {
-  return new MergeNode({ silentMs: SILENT_MS, ...parts(bench), mode, env: {} })
+function mergeNode(bench: MergeBench, mode: DetectionMode = 'shadow'): MergeNodeOnFakeStore {
+  return new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, ...parts(bench), mode, env: {} })
 }
 
-async function step(node: MergeNode): Promise<NodeStep | null> {
+async function runMergeWorker(argv: string[], bench: MergeBench, busPath: string): Promise<number> {
+  const build = (db: DatabaseSync, mode: DetectionMode): MergeNodeOnFakeStore => new MergeNodeOnFakeStore(MERGE_WIRING, { silentMs: SILENT_MS, ...parts(bench), db, mode, env: {} })
+  return runSwitchedNodeOnFakeStore(openBus, STAMP, { argv, kind: 'merge', busPath, build }, { pause: async () => {} })
+}
+
+async function step(node: MergeNodeOnFakeStore): Promise<NodeStep | null> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
   return node.getState().lastStep
@@ -97,11 +130,11 @@ function decidedAndBehind(): MergeBench & { update: () => UpdateOutcome } {
   const bench = liveBench()
   bench.gitHub.open({ number: ROUND_LIMITED_PR, head: DECIDED_HEAD, review: 'failure', mergeable_state: 'behind', files: ['scripts/core/queue.ts'] })
   spendReviewRounds(bench, ROUND_LIMITED_PR, DECIDED_HEAD)
-  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 168, text: `[owner] allow-merge PR #${ROUND_LIMITED_PR} at ${DECIDED_HEAD} past the round limit`, cards: [] })
+  recordDecision(bench.db, { ts: bench.clock.now().toISOString(), decisionId: 168, text: `[owner] allow-merge PR #${ROUND_LIMITED_PR} at ${DECIDED_HEAD} past the round limit`, cards: [] }, DECISION_READS)
   bench.tick()
   mainMovesPastEveryPr(bench)
   detectUpdate(bench)
-  const executor = new UpdateExecutor({ cards: cardTransitions(), source: updateParts(), silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
+  const executor = new UpdateExecutor({ cards: cardTransitions(), source: UPDATE, silentMs: SILENT_MS, db: bench.db, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, clock: bench.clock.now, settle: () => {} })
   return { ...bench, update: () => executor.update(leaseNext(bench.db, pullRequests(bench.db), bench.clock.now().toISOString(), 'update', 'worker:update:worker-1')!) }
 }
 
@@ -139,14 +172,14 @@ describe('the merge worker', () => {
     const bench = liveBench()
     bench.gitHub.open({ number: 970, review: 'success' })
     bench.tick()
-    await expect(step(mergeNode(bench))).rejects.toThrow(MERGE_BUS.NodeRefused)
+    await expect(step(mergeNode(bench))).rejects.toThrow(FakeNodeRefused)
 
     recorded(bench, 'owner')
-    recorded(bench, DRY_RUN_ACTOR)
-    expect(firstLiveVerdict(MERGE_BUS, bench.db)).toBeNull()
+    recorded(bench, FAKE_DRY_RUN_ACTOR)
+    expect(firstLiveVerdict(LIVE_VERDICT_BUS, bench.db)).toBeNull()
     const before = eventCount(bench.db)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(await runMergeWorker(['--on'], { busPath: bench.busPath, gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, session: 'worker-1', pause: async () => {} })).toBe(1)
+    expect(await runMergeWorker(['--on'], bench, bench.busPath)).toBe(1)
     expect(error).toHaveBeenCalledWith(expect.stringContaining('refused to switch on'))
     expect(eventCount(bench.db)).toBe(before)
     expect(bench.gitHub.puts).toEqual([])
@@ -382,7 +415,7 @@ describe('the merge worker', () => {
   it('ships switched off: without --on it opens nothing and exits 0', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const bench = liveBench()
-    expect(await runMergeWorker([], { busPath: '/nonexistent/bus.db', gitHub: bench.gitHub.client, put: bench.gitHub.put, publish: bench.gitHub.publish, session: 'worker-1', pause: async () => {} })).toBe(0)
+    expect(await runMergeWorker([], bench, '/nonexistent/bus.db')).toBe(0)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('switched off'))
     bench.close()
   })

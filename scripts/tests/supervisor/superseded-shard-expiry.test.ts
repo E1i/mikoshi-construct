@@ -1,12 +1,17 @@
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { OWNER_WAIT_OPENED, SHARD_EXPIRED, SHARD_ISSUED } from '../../core/events.js'
+import { shardRenewalCommand } from '../../core/owner-commands.js'
 import { Rejection } from '../../core/stored-event.js'
-import { DECISIONS_SCOPE } from '../../policy/shards.js'
-import { composeBus, shardTermTick } from '../../supervisor/composition.js'
-import { BusFakeStore } from '../bus/bus-fake.js'
+import * as shards from '../../policy/shards.js'
+import { PREFIX } from '../../supervisor/bg.js'
+import { namesNoticeOf, SHARD_TERM_ACTOR, ShardTerm } from '../../supervisor/shard-term.js'
+import { FACTORY_MODES } from '../../supervisor/workers.js'
+import { BusFakeStore, shardTermTickOnFakeStore } from '../bus/bus-fake.js'
 
+const { DECISIONS_SCOPE } = shards
 const HOUR_MS = 3_600_000
+const SHARD_TERM = { term: ShardTerm, namesNoticeOf, shards, actor: SHARD_TERM_ACTOR, noticeHours: shards.SHARD_NOTICE_HOURS, renewal: shardRenewalCommand(shards.WINDOW_SHARD_HOURS, FACTORY_MODES[1]), prefix: PREFIX }
 const buses: BusFakeStore[] = []
 
 afterEach(() => {
@@ -15,7 +20,7 @@ afterEach(() => {
 })
 
 function bus(): BusFakeStore {
-  const store = new BusFakeStore(composeBus(new DatabaseSync(':memory:')), Rejection)
+  const store = new BusFakeStore(new DatabaseSync(':memory:'), Rejection)
   buses.push(store)
   return store
 }
@@ -42,7 +47,7 @@ describe('shard expiry is judged against the live shard set', () => {
       issued(store, 'old', shape.ended, new Date(now - 60_000))
       issued(store, 'new', shape.live, new Date(now + 5 * HOUR_MS))
 
-      shardTermTick(store.db).step()
+      shardTermTickOnFakeStore(Rejection, store.db, SHARD_TERM).step()
 
       expect(count(store, SHARD_EXPIRED), name).toBe(1)
       expect(count(store, OWNER_WAIT_OPENED), name).toBe(shape.waits)

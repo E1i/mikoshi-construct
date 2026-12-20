@@ -1,24 +1,30 @@
 import type { Role, SilentOwnerSession } from '../../../nodes/restart/role.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { CARD_CLOSED, CARD_VERIFIED, PR_OPENED, REVIEW_RECORDED, ROLE_RETURNED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT } from '../../../core/events.js'
+import { worktreeHome } from '../../../../.claude/hooks/tab-window.mjs'
+import { CARD_CLOSED, CARD_VERIFIED, PR_OPENED, REVIEW_RECORDED, ROLE_RETURNED, SESSION_HEARTBEAT, WINDOW_HEARTBEAT, writtenBeforeHistoryEnds } from '../../../core/events.js'
 import { Rejection } from '../../../core/stored-event.js'
 import { cardClosed, probeClosingCardIds } from '../../../nodes/close/close-executor.js'
 import { leasedAt } from '../../../nodes/close/ended-card-trees.js'
 import { pullRequestOfCard } from '../../../nodes/close/task-close.js'
-import { lastWindowEnd, observeRoleStop, returnSilentRole, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
+import { lastWindowEnd, observeRoleStop, returnSilentRole, rolesProjection, roleToOwner, silentOwnerSession } from '../../../nodes/restart/role.js'
 import { earlierChangesRounds } from '../../../nodes/review/review-executor.js'
-import { sessionsUnderLiveLeases } from '../../../nodes/review/review-root.js'
-import { busProjections, CLOSE_BUS, REVIEW_BUS, ROLE_BUS, WINDOW_SESSION_BUS, windowRequestBus } from '../../../supervisor/composition.js'
 import { THRESHOLDS } from '../../../window/eddies-measure.js'
 import { recordWindowHeartbeat } from '../../../window/window-heartbeat.js'
 import { requestFromWindow } from '../../../window/window-requests.js'
-import { busOnFakeStore, keyOf, LEASE_MS } from '../../bus/bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, keyOf, LEASE_MS, readOnlyPortOnFakeStore, reviewExecutorBusOnFakeStore, roleBusOnFakeStore, sessionsUnderLiveLeasesOnFakeStore, windowRequestBusOnFakeStore, windowSessionBusOnFakeStore } from '../../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from '../../bus/merge-bench.js'
 
 const { appendEvent, leaseQueued, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const REVIEW_BUS = reviewExecutorBusOnFakeStore(Rejection, BUS_CONTRACT)
+const ROLE_BUS = roleBusOnFakeStore(Rejection, rolesProjection(LEASE_MS))
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_REQUEST_BUS = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
+const sessionsUnderLiveLeases = sessionsUnderLiveLeasesOnFakeStore(Rejection)
 
 type EventStamp = Parameters<typeof silentOwnerSession>[1][number]
 
@@ -74,7 +80,7 @@ describe('a silent owner session is judged from the signs past the event of the 
     const roleEvent = (db.prepare(OWNED_ROLES).get() as { event_id: number }).event_id
     expect(signStampsSince(db, roleEvent, WINDOW_SIGNS)).toEqual([])
 
-    requestFromWindow(windowRequestBus(), db, at(1000), 'owner-session', { kind: 'status' })
+    requestFromWindow(WINDOW_REQUEST_BUS, db, at(1000), 'owner-session', { kind: 'status' })
     for (const beat of [0.5, 1, 1.5].map(lease => at(1000 + lease * LEASE_MS)))
       expect(recordWindowHeartbeat(WINDOW_SESSION_BUS, db, beat, 'owner-session')).toBe(true)
     const stamps = signStampsSince(db, roleEvent, WINDOW_SIGNS)
