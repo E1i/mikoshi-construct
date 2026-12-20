@@ -6,11 +6,11 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { NODE_DETECTED, NODE_EQUIVALENCE } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { COMPLETION_OF, main, USAGE, windowLines, windowOf } from '../../window/window.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { busOnFakeStore, keyOf, windowSessionBusOnFakeStore } from './bus-fake.js'
 
 const { appendEvent, openBus, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 type Via = 'event' | 'tick'
 

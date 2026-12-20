@@ -4,13 +4,13 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { CARD_ADMITTED, CARD_DROPPED, CARD_PLANNED, CARD_STARTED, LANE_HELD, PLAN_OPENED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
+import { busCardEvents } from '../../intake/intake-ports.js'
 import { laneOverlapRecorder, layLanes } from '../../nodes/launch/lane-assign.js'
 import { holdReason, laneHeadHolds, launchCandidates, launchLeaseOrder, startHold } from '../../nodes/launch/launch-candidates.js'
-import { busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -61,7 +61,7 @@ class Lanes {
 
   tick(): this {
     launchCandidates(LAUNCH_BUS, this.db, () => false, Date.now, laneOverlapRecorder(LAUNCH_BUS, this.db, TS, 'worker:launch:w1'), [], () => LANES, IDLE_MACHINE)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -70,9 +70,9 @@ class Lanes {
   }
 
   private settle(): this {
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     layLanes(LAUNCH_BUS, this.db, LANES, TS, 'policy')
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }
@@ -123,7 +123,7 @@ describe('a queued p0 starts before any other card, whatever its lane', () => {
     const lanes = new Lanes().admit(1, 'scripts/a.ts').admit(2, 'scripts/b.ts', [], 'p0')
     queueTask(lanes.db, TS, { queue: 'launch', cardId: 1, generation: 'g1' })
     queueTask(lanes.db, TS, { queue: 'launch', cardId: 2, generation: 'g2' })
-    reduce(lanes.db, 'pending', busProjections())
+    reduce(lanes.db, 'pending', projectionsOnTheFake())
     expect(launchLeaseOrder(LAUNCH_BUS, lanes.db).firstCards).toEqual([2])
   })
 })
@@ -146,7 +146,7 @@ class Lane {
     if (release !== null)
       this.owner(CARD_PLANNED, id, { release })
     layLanes(LAUNCH_BUS, this.db, ONE_LANE, TS, 'worker:launch:s1', id)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -161,7 +161,7 @@ class Lane {
   private owner(type: string, cardId: number | null, payload: Record<string, unknown>): this {
     this.seq += 1
     appendEvent(this.db, { ts: TS, type, actor: 'owner', cardId, pr: null, head: null, dedupeKey: `${type}:${cardId}:${this.seq}`, payload, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }

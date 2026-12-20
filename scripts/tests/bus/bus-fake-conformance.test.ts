@@ -14,24 +14,26 @@ import { archivedInState } from '../../core/archive.js'
 import { busWorktreeHome } from '../../core/bus-path.js'
 import { IN_ORDER_MARK } from '../../core/bus-readings.js'
 import * as versionModule from '../../core/bus-version.js'
-import { appendEvent, HEARTBEATS, liftHeldAtOpen, openBus, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
+import { appendEvent, HEARTBEATS, liftHeldAtOpen, openBus, openBusWait, recordBoardBeat, RETIRED_FIELD } from '../../core/db.js'
 import { all, byId, EITHER_JOURNAL, events, latest, ofCard, ofPr, perCard } from '../../core/events-query.js'
-import { CARD_ADMITTED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
+import { CARD_ADMITTED, CARD_ANSWERED, CARD_PULSE, CARD_STARTED, CARD_STOPPED, CARD_VERIFIED, CHILD_ENDED, CHILD_STARTED, DECISION_RECORDED, DECISIONS_IMPORTED, EVENT_PAYLOADS, GATE_RUN, GENERATION_ENDED, LEASES_DRAINING, MERGE_DONE, OWNER_WAIT_CLOSED, OWNER_WAIT_OPENED, PR_CLOSED, PR_OBSERVED, QUESTION_OWNER, REJECTED, RESTARTED, REVIEW_RECORDED, SESSION_HEARTBEAT, SIGNAL_SENT, TASK_COMPLETED, TASK_ENQUEUED, TASK_FAILED, TASK_LEASED, TASK_RENEWED, TASK_REQUEUED, TASK_WITHDRAWN, UPDATE_DONE, WITNESS_RECORDED, WORKER_RETIRING, WORKER_STARTED } from '../../core/events.js'
 import * as handoverModule from '../../core/handover.js'
 import { answerDecisionOfKey, decisionOfKey, decisionSegment, taskKey } from '../../core/identifiers.js'
 import * as leaseModule from '../../core/lease.js'
 import { DERIVE_EVERY_TICKS, eventsIn, NODE_CURSORS, nodeProcess } from '../../core/node.js'
+import { PROJECTION_TYPES } from '../../core/projection-types.js'
 import * as queueModule from '../../core/queue.js'
 import { keyOf } from '../../core/queue.js'
 import { projectionDump, reduce, reducedThrough } from '../../core/reducer.js'
 import { reject, Rejection, storedByKey } from '../../core/stored.js'
 import * as mustWaitModule from '../../core/task-must-wait.js'
 import { watermarkOf } from '../../core/watermark.js'
-import { busProjections, cardTransitions, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { cardTree, WORKTREE_HOME_VARIABLE } from '../../ports/worktree-home.js'
+import { busProjections, cardTransitions, LAUNCH_BUS, openComposedBus, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
 import { BOARD_PAGE_BUS as FAKE_BOARD } from './board-on-fake.js'
 import * as fakeModule from './bus-fake.js'
 import { BusFake, BusFakeStore, busOnFakeStore, busWorktreeHomeOf, FakeStaleLease } from './bus-fake.js'
-import { cardTransitionsOnTheFake, LAUNCH_BUS as FAKE_LAUNCH } from './merge-bench.js'
+import { cardBusOnTheFake, cardTransitionsOnTheFake, BUS_CONTRACT as FAKE_CONTRACT, LAUNCH_BUS as FAKE_LAUNCH } from './merge-bench.js'
 
 const HEAD = '0123456789abcdef0123456789abcdef01234567'
 const WORKER = 'worker:launch:s1'
@@ -123,6 +125,7 @@ const QUERIES: Readonly<Record<string, EventsQuery>> = {
   'from a time': { from: '2026-11-22T10:30:00.000Z' },
   'but one actor': { exceptActor: WORKER },
   'with a head': { withHead: true },
+  'with a valid payload': { valid: true },
   'legacy only': { legacy: true },
   'either journal': { legacy: EITHER_JOURNAL },
   'newest first': { newestFirst: true },
@@ -1323,5 +1326,180 @@ describe('the answer, launch and board readings of the fake answer as the real o
     reduce(db, 'pending', busProjections())
     expect(read(FAKE_BOARD)).toEqual(read(REAL_BOARD))
     db.close()
+  })
+})
+
+describe('the window buses of the fake answer as the real ones', () => {
+  const CARD = 7
+  const OF_THE_CARD = { cardId: CARD, pr: 40, head: HEAD }
+  const FAKE_SESSION = fakeModule.windowSessionBusOnFakeStore(DatabaseSync, Rejection)
+  const FAKE_REQUESTS = fakeModule.windowRequestBusOnFakeStore(Rejection, { contract: FAKE_CONTRACT, cardBusOf: cardBusOnTheFake, launch: FAKE_LAUNCH })
+  const REAL_REQUESTS = windowRequestBus()
+  const PROJECTIONS = Object.keys(PROJECTION_TYPES) as (keyof typeof PROJECTION_TYPES)[]
+
+  type Requests = typeof FAKE_REQUESTS
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(NOW))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function onAComposedBus<T>(work: (db: DatabaseSync) => T): T {
+    const db = openComposedBus(':memory:')
+    try {
+      return work(db)
+    }
+    finally {
+      db.close()
+    }
+  }
+
+  it('a projection is stale behind the same event for every event type, at its own mark and at the mark of a reduce', () => {
+    onAComposedBus((db) => {
+      const staleOn = (slicesOf: (bus: DatabaseSync) => { stale: (projection: typeof PROJECTIONS[number]) => unknown }): unknown[] => PROJECTIONS.map(projection => slicesOf(db).stale(projection))
+      const behindOnceMarked: string[] = []
+      for (const type of Object.keys(EVENT_PAYLOADS)) {
+        appendEvent(db, event({ type, dedupeKey: `one of ${type}`, cardId: CARD }))
+        const unmarked = staleOn(WINDOW_SESSION_BUS.slicesOf)
+        expect(staleOn(FAKE_SESSION.slicesOf), type).toEqual(unmarked)
+        expect(unmarked.map(stale => stale !== null), type).toEqual(PROJECTIONS.map(projection => (PROJECTION_TYPES[projection] as readonly string[]).includes(type)))
+        const through = FAKE_CONTRACT.lastEventId(db)
+        PROJECTIONS.forEach(projection => FAKE_CONTRACT.markReduced(db, projection, through))
+        const marked = staleOn(WINDOW_SESSION_BUS.slicesOf)
+        expect(staleOn(FAKE_SESSION.slicesOf), `${type} at its own mark`).toEqual(marked)
+        if (marked.some(stale => stale !== null))
+          behindOnceMarked.push(type)
+        FAKE_CONTRACT.markReduced(db, IN_ORDER_MARK, through)
+        expect(staleOn(WINDOW_SESSION_BUS.slicesOf), `${type} once reduced`).toEqual(PROJECTIONS.map(() => null))
+        expect(staleOn(FAKE_SESSION.slicesOf), `${type} once reduced`).toEqual(PROJECTIONS.map(() => null))
+      }
+      expect(behindOnceMarked).toContain(CARD_STARTED)
+      expect(behindOnceMarked).not.toContain(CARD_STOPPED)
+    })
+  })
+
+  it('the window session bus names and reads what the real one does', () => {
+    const named = ({ windowActor, EITHER_JOURNAL: either, HEARTBEAT_QUEUES, CARDS: cards, OWNER_WAITS }: Pick<typeof FAKE_SESSION, 'windowActor' | 'EITHER_JOURNAL' | 'CARDS' | 'OWNER_WAITS'> & { HEARTBEAT_QUEUES: readonly string[] }): unknown => [windowActor, either, HEARTBEAT_QUEUES, cards, OWNER_WAITS]
+    expect(named(FAKE_SESSION)).toEqual(named(WINDOW_SESSION_BUS))
+    const timeoutOf = (open: (file: string) => DatabaseSync): unknown => {
+      const db = open(':memory:')
+      try {
+        return db.prepare('PRAGMA busy_timeout').get()
+      }
+      finally {
+        db.close()
+      }
+    }
+    expect(timeoutOf(FAKE_SESSION.openStore)).toEqual(timeoutOf(WINDOW_SESSION_BUS.openStore))
+    onAComposedBus((db) => {
+      const reads = { real: () => WINDOW_SESSION_BUS.readCurrent(db, PROJECTIONS, () => 'rows'), fake: () => FAKE_SESSION.readCurrent(db, PROJECTIONS, () => 'rows') }
+      const read = (): unknown[] => [reads.real(), reads.fake()].map(reading => [reading.stale, reading.stale === null ? reading.rows : null])
+      const steps = [() => {}, () => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'admitted', cardId: CARD })), () => reduce(db, 'pending', busProjections())]
+      const answers = steps.map((step) => {
+        step()
+        const [real, fake] = read()
+        expect(fake).toEqual(real)
+        return real
+      })
+      expect(answers).toEqual([[null, 'rows'], [expect.objectContaining({ type: CARD_ADMITTED }), null], [null, 'rows']])
+    })
+  })
+
+  it('the tree of a card follows the home variable of the environment as the real one does', () => {
+    const noOldTree = (env: NodeJS.ProcessEnv, busPath: string, id: string): string => cardTree(env, busPath, id, '/nowhere/worktrees', () => false)
+    const environments = [{ [WORKTREE_HOME_VARIABLE]: '/homes/trees' }, { [WORKTREE_HOME_VARIABLE]: '' }, {}]
+    const treesOf = (treeOf: typeof noOldTree): string[] => environments.map(env => treeOf(env, '/b/bus.db', '1436'))
+    expect(treesOf(fakeModule.cardTreeOf)).toEqual(treesOf(noOldTree))
+    expect(new Set(treesOf(fakeModule.cardTreeOf)).size).toBe(2)
+  })
+
+  it('the window request bus reads the stops, the turns, the tasks and the cards as the real one does', () => {
+    const steps: readonly ((db: DatabaseSync) => unknown)[] = [
+      db => appendEvent(db, event({ type: CARD_ADMITTED, dedupeKey: 'admitted', cardId: CARD, payload: { admission: 'admission-1', lane: 'lane-a' } })),
+      db => appendEvent(db, event({ type: CARD_PULSE, dedupeKey: 'legacy', cardId: 3, legacy: true, actor: null, ts: null })),
+      db => appendEvent(db, event({ type: CARD_STOPPED, dedupeKey: 'asks an agent', cardId: CARD, payload: { reason: 'question.agent', detail: 'why?' } })),
+      db => appendEvent(db, event({ type: CARD_STOPPED, dedupeKey: 'asks', ...OF_THE_CARD, payload: { reason: QUESTION_OWNER, detail: 'may it?' } })),
+      db => queueModule.queueTask(db, at(1), onPr('answer', CARD, 40, { stop: 4 })),
+      db => queueModule.queueTask(db, at(2), task('answer', CARD, { stop: 5 })),
+      db => appendEvent(db, event({ type: UPDATE_DONE, dedupeKey: 'not clean', ...OF_THE_CARD, payload: { clean: false, to: OTHER_HEAD } })),
+      db => appendEvent(db, event({ type: UPDATE_DONE, dedupeKey: 'clean to nothing', ...OF_THE_CARD, payload: { clean: true, to: null } })),
+      db => appendEvent(db, event({ type: UPDATE_DONE, dedupeKey: 'clean', ...OF_THE_CARD, payload: { clean: true, to: OTHER_HEAD } })),
+      db => appendEvent(db, decision(5, [CARD])),
+      db => reduce(db, 'pending', busProjections()),
+      db => appendEvent(db, event({ type: CARD_ANSWERED, dedupeKey: 'answered', ...OF_THE_CARD })),
+    ]
+    const read = (bus: Pick<Requests, 'openOwnerStopOf' | 'latestTurnIdOf' | 'latestAnswerOf' | 'taskOf' | 'cardIdsInEvents'>, db: DatabaseSync): unknown[] => [
+      [CARD, 3, 404, null].map(card => bus.openOwnerStopOf(db, card)),
+      [CARD, 3, 404].map(card => bus.latestTurnIdOf(db, card)),
+      [CARD, 404].map(card => bus.latestAnswerOf(db, card)),
+      [keyOf(task('answer', CARD, { stop: 5 })), 'answer:nowhere'].map(key => bus.taskOf(db, key)),
+      bus.cardIdsInEvents(db).sort((a, b) => a - b),
+    ]
+    onAComposedBus((db) => {
+      const stops = steps.map((step, index) => {
+        step(db)
+        const real = read(REAL_REQUESTS, db)
+        expect(read(FAKE_REQUESTS, db), `after step ${index + 1}`).toEqual(real)
+        return REAL_REQUESTS.openOwnerStopOf(db, CARD)?.id
+      })
+      expect(stops.slice(0, 4)).toEqual([undefined, undefined, undefined, 4])
+      expect(stops.at(-1)).toBeUndefined()
+      expect(FAKE_REQUESTS.latestAnswerOf(db, CARD)?.task_key).toBe(keyOf(task('answer', CARD, { stop: 5 })))
+      expect(FAKE_REQUESTS.cardIdsInEvents(db).sort((a, b) => a - b)).toEqual([3, CARD])
+    })
+  })
+
+  function writtenBy(work: (db: DatabaseSync) => unknown): unknown {
+    return onAComposedBus((db) => {
+      const answers = work(db)
+      return { answers, events: storedEvents(db), tasks: db.prepare('SELECT task_key, state, event_id FROM tasks ORDER BY id').all() }
+    })
+  }
+
+  const ASK = { need: 'decision', text: 'may it?', command: 'construct answer #7', card: CARD } as const
+
+  it('a bus wait is opened once for one reason, a launch wait each time', () => {
+    const opened = (busWait: typeof openBusWait, launchWait: typeof LAUNCH_BUS.ownerWait) => (db: DatabaseSync): unknown => {
+      const asked = (closedWaits: readonly string[], fields: object = {}): string => busWait(db, closedWaits, NOW, 'policy', { ...ASK, ...fields })
+      const first = [launchWait(db, NOW, WORKER, ASK), launchWait(db, NOW, WORKER, ASK)]
+      const standing = [asked([]), asked(['Q1']), asked(['Q1', 'Q2']), asked([], { text: 'another?' }), asked([], { pr: 40 }), asked([], { pr: 40, text: 'another?' }), asked([], { command: 'another' }), asked([], { need: 'merge' })]
+      appendEvent(db, event({ type: REJECTED, dedupeKey: `${REJECTED}:${OWNER_WAIT_OPENED}:Q1`, actor: 'reducer' }))
+      appendEvent(db, event({ type: OWNER_WAIT_CLOSED, dedupeKey: 'closed Q2', actor: 'policy', payload: { id: 'Q2' } }))
+      return [first, standing, asked([]), launchWait(db, NOW, WORKER, ASK)]
+    }
+    const real = writtenBy(opened(openBusWait, LAUNCH_BUS.ownerWait))
+    expect(writtenBy(opened(fakeModule.openBusWaitOnFakeStore(Rejection), FAKE_LAUNCH.ownerWait))).toEqual(real)
+    expect(real).toMatchObject({ answers: [['Q1', 'Q2'], expect.arrayContaining(['Q1', 'Q2', 'Q3']), 'Q3', expect.any(String)] })
+  })
+
+  it('the window request bus closes a wait, records a closed pull request and withdraws a launch as the real one does', () => {
+    const closedPr = { pr: 40, cardId: CARD, branch: 'feat/x', merged: false, commit: null, mergedBy: null, mergedAt: null }
+    const seen = (key: string): BusEvent => event({ type: PR_OBSERVED, dedupeKey: key, actor: 'netwatch', ...OF_THE_CARD, payload: { base: 'main', head: HEAD, mergeable: 'clean', ci: 'green', auto_merge: false, draft: false } })
+    const written = (bus: Pick<Requests, 'ownerWaits' | 'closedPrEvent' | 'queueTask' | 'taskOf' | 'withdrawLaunchWithin' | 'inTransaction'>) => (db: DatabaseSync): unknown => {
+      const { openOwnerWait, closeOwnerWait } = bus.ownerWaits
+      const wait = openOwnerWait(db, NOW, 'policy', { ...ASK, request: 1, lift: { on: ['decision'] } })
+      const close = (request: number): boolean => closeOwnerWait(db, at(request), 'policy', wait, 'yes', request)
+      const closes = [close(1), close(2)]
+      reduce(db, 'pending', busProjections())
+      closes.push(close(1), close(2))
+      const recorded = (fields: object = {}): boolean => appendEvent(db, bus.closedPrEvent(db, NOW, { ...closedPr, ...fields }) as BusEvent)
+      appendEvent(db, seen('seen'))
+      const prs = [recorded(), recorded()]
+      appendEvent(db, seen('seen again'))
+      appendEvent(db, seen('seen a third time'))
+      prs.push(recorded({ branch: undefined, merged: true, commit: OTHER_HEAD, mergedBy: 'owner', mergedAt: at(3) }), recorded({ pr: 41, cardId: null, branch: null }))
+      const launch = { queue: 'launch', cardId: CARD, generation: 'admission-1' } as const
+      bus.queueTask(db, at(4), launch)
+      const queued = bus.taskOf(db, keyOf(launch))!
+      const withdraw = (): boolean => bus.inTransaction(db, () => bus.withdrawLaunchWithin(db, at(5), queued, 'stopped by the window'))
+      return [wait, closes, prs, queued, withdraw(), bus.taskOf(db, keyOf(launch)), withdraw()]
+    }
+    const real = writtenBy(written(REAL_REQUESTS))
+    expect(writtenBy(written(FAKE_REQUESTS))).toEqual(real)
+    expect(real).toMatchObject({ answers: ['Q1', [true, false, false, true], [true, false, true, true], { state: 'queued' }, true, { state: 'withdrawn' }, expect.any(Boolean)] })
   })
 })

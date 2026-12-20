@@ -8,16 +8,16 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { WINDOW_HEARTBEAT } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
 import { WINDOW_VARIABLE } from '../../ports/session.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
 import { doneWaitsForTheOwner, ownerMessagesOf, runMikoExit } from '../../window/exit.js'
 import { TAB_MODE } from '../../window/loop.js'
 import { AGENTS_FILE, liveAgentsOf, sessionTranscriptOf, stoppedTasksIn, stoppedTasksOf } from '../../window/window-agents.js'
 import { WINDOW_BEAT_MS, windowBeat, windowOf } from '../../window/window-heartbeat.js'
 import { SESSION_VARIABLE } from '../../window/window-requests.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
 import { claudeClient } from '../client/claude-client.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 const BELOW = { context: 1000, contextWarn: 200000, spent: 0, spendWarn: 2400000 } as unknown as ExitReadings
 const SESSION = 's-window'

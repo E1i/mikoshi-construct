@@ -17,14 +17,14 @@ import { BUS_ORDERS, ORDER_ACTOR, orderEventsFrom, orderGroups, PrOrderTick, rea
 import { Rejection } from '../../../core/stored-event.js'
 import { mainMergeInCardTree } from '../../../ports/main-merge.js'
 import { MAIN_BRANCH } from '../../../ports/snapshot.js'
-import { busContract, busProjections, cardReadsOfTheBus, WINDOW_SESSION_BUS } from '../../../supervisor/composition.js'
-import { busOnFakeStore, IN_ORDER_MARK } from '../bus-fake.js'
+import { busOnFakeStore, IN_ORDER_MARK, windowSessionBusOnFakeStore } from '../bus-fake.js'
 import { Clock, FakeGitHub, sha } from '../github-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, projectionsOnTheFake } from '../merge-bench.js'
 import { benchNetWatch } from '../net-watch-bench.js'
 
 const { appendEvent, openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const { CARDS, reduce: reduceOfTheBus, slicesOf } = WINDOW_SESSION_BUS
-const { lastEventId, markReduced } = busContract()
+const { CARDS, reduce: reduceOfTheBus, slicesOf } = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
+const { lastEventId, markReduced } = BUS_CONTRACT
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..')
 const DECLARATIONS = 'declarations'
@@ -122,7 +122,7 @@ function observedBus(cards: readonly Card[]): { db: Bus, declarations: OverlapDe
 
 function groupsOf(cards: readonly Card[]): { prs: number[], owners: number } {
   const { db, declarations } = observedBus(cards)
-  new PrOrderTick(busContract(), db, busEvents(db), () => '2026-11-17T00:00:30Z', () => declarations, '', () => cardReadsOfTheBus(db).openOwnerWaits()).step()
+  new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-17T00:00:30Z', () => declarations, '', () => cardBusOnTheFake(db).openOwnerWaits()).step()
   const groups = orderGroups(readOrder(busEvents(db), declarations), declarations)
   const owners = Number((db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(OWNER_WAIT_OPENED) as { n: number }).n)
   db.close()
@@ -238,7 +238,7 @@ function staleAfter(reading: Reading, type: string, marks: readonly string[] = [
 
 function markedInOrderByTheReducer(): string[] {
   return onAnEmptyBus((db) => {
-    reduceOfTheBus(db, 'pending', { ...busProjections(), incremental: [] })
+    reduceOfTheBus(db, 'pending', { ...projectionsOnTheFake(), incremental: [] })
     const marks = db.prepare('SELECT projection FROM projection_watermarks ORDER BY rowid').all() as { projection: string }[]
     return marks.map(row => row.projection).filter(mark => mark !== IN_ORDER_MARK)
   })

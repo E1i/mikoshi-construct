@@ -8,14 +8,14 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseParkingFile } from '../../../src/card/parking.js'
 import { textSha } from '../../../src/card/text-sha.js'
-import { busCardEvents } from '../../cli/intake-root.js'
 import { BOARD_ALARM, CARD_ADMITTED, CARD_MOVED, CARD_PLANNED, CARD_STARTED, LANE_ASSIGNED, PLAN_OPENED } from '../../core/events.js'
 import { OWNER } from '../../core/inbox.js'
 import { Rejection } from '../../core/stored-event.js'
+import { busCardEvents } from '../../intake/intake-ports.js'
 import { assignMovedLane, chooseLane, IDLE_SLOT, layLanes } from '../../nodes/launch/lane-assign.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busContract, busProjections, LAUNCH_BUS } from '../../supervisor/composition.js'
 import { busOnFakeStore } from './bus-fake.js'
+import { BUS_CONTRACT, LAUNCH_BUS, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -67,26 +67,26 @@ class Factory {
   admit(id: number, touches: string, ts = FIRST_TICK): this {
     const text = cardText(id, touches)
     busCardEvents(this.db, 's1')({ type: CARD_ADMITTED, cardId: id, ts, dedupeKey: `admit-${id}`, payload: { card: text.split('\n')[0]!.slice('card: '.length), depends: [], decision: 'auto', contour: 'cheap', text, textSha: textSha(text) } })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this.lay(ts, 0, id)
   }
 
   move(id: number, lane: string): this {
     busCardEvents(this.db, 's1')({ type: CARD_MOVED, cardId: id, ts: FIRST_TICK, dedupeKey: `${CARD_MOVED}:${id}:${lane}`, payload: { lane } })
     assignMovedLane(LAUNCH_BUS, this.db, id, lane, LANES, FIRST_TICK, LAUNCH_ACTOR)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   start(id: number): this {
     appendEvent(this.db, { ts: FIRST_TICK, type: CARD_STARTED, actor: LAUNCH_ACTOR, cardId: id, pr: null, head: null, dedupeKey: `${CARD_STARTED}:${id}`, payload: {}, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
   lay(ts: string, free: number, amended: number | null = null): this {
     layLanes(LAUNCH_BUS, this.db, LANES, ts, LAUNCH_ACTOR, amended, [], () => free)
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 
@@ -95,7 +95,7 @@ class Factory {
   }
 
   after(id: number): unknown {
-    return busContract().latest(this.db, { card: id, types: [LANE_ASSIGNED] })?.data?.after
+    return BUS_CONTRACT.latest(this.db, { card: id, types: [LANE_ASSIGNED] })?.data?.after
   }
 
   cardsIn(lane: string, ids: readonly number[]): number[] {
@@ -107,12 +107,12 @@ class Factory {
   }
 
   idleAlarms(): (number | null)[] {
-    return busContract().events(this.db, { types: [BOARD_ALARM] }).filter(alarm => alarm.data?.reason === IDLE_SLOT).map(alarm => alarm.card_id)
+    return BUS_CONTRACT.events(this.db, { types: [BOARD_ALARM] }).filter(alarm => alarm.data?.reason === IDLE_SLOT).map(alarm => alarm.card_id)
   }
 
   private owner(type: string, cardId: number | null, payload: Record<string, unknown>): this {
     appendEvent(this.db, { ts: FIRST_TICK, type, actor: OWNER, cardId, pr: null, head: null, dedupeKey: `${type}:${cardId}:${JSON.stringify(payload)}`, payload, legacy: false })
-    reduce(this.db, 'pending', busProjections())
+    reduce(this.db, 'pending', projectionsOnTheFake())
     return this
   }
 }

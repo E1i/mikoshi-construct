@@ -2,12 +2,16 @@ import type { BusEvent, WatchDeps } from '../../window/watch.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CARD_CLOSED, CARD_STOPPED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, WORKER_DOWN } from '../../core/events.js'
-import { WINDOW_SESSION_BUS } from '../../supervisor/composition.js'
+import { Rejection } from '../../core/stored-event.js'
 import { WatchRefusal } from '../../window/watch-refusal.js'
 import { ONCE_STORE, OnceStore } from '../../window/watch-store.js'
 import { busLine, CATCHUP_LAG, caughtUpLine, deliverOnce, parseWatchArgs, runTail, selectOnce, TAIL, tailLine } from '../../window/watch.js'
+import { windowSessionBusOnFakeStore } from '../bus/bus-fake.js'
+
+const WINDOW_SESSION_BUS = windowSessionBusOnFakeStore(DatabaseSync, Rejection)
 
 const CURSOR = 10192
 const TAIL_ID = CURSOR + 500

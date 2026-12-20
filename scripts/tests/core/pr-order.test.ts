@@ -11,13 +11,12 @@ import { groupOf } from '../../core/order/group.js'
 import { NO_DECLARATIONS, overlapDeclarationsOf, overlaps } from '../../core/order/overlap.js'
 import { emptyOrder, foldOrder, foldOrderEvents, groupsWithTurn, membersOf, orderEventsFrom, orderGroups, PrOrderTick, turnOf, turnStateOf, waitingCardsOf, WINDOW_ORDERS, yieldingCardsOf } from '../../core/order/turn.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract, busProjections, cardReadsOfTheBus, WINDOW_SESSION_BUS, windowRequestBus } from '../../supervisor/composition.js'
-import { busOnFakeStore } from '../bus/bus-fake.js'
+import { busOnFakeStore, openBusWaitOnFakeStore, slicesOnFakeStore, windowRequestBusOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, cardBusOnTheFake, LAUNCH_BUS, projectionsOnTheFake } from '../bus/merge-bench.js'
 
-const BUS_CONTRACT = busContract()
-const { openOwnerWait: openBusWait } = BUS_CONTRACT
-const { slicesOf } = WINDOW_SESSION_BUS
-const { closeOwnerWait } = windowRequestBus().ownerWaits
+const openBusWait = openBusWaitOnFakeStore(Rejection)
+const slicesOf = slicesOnFakeStore(Rejection)
+const { closeOwnerWait } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS }).ownerWaits
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 class Events {
@@ -341,7 +340,7 @@ describe('the bus writes pr.ordered once per life, when a PR first reaches pass 
       appendEvent(db, { ts: '2026-11-14T00:00:00Z', type, actor: 'netwatch', cardId: null, pr: 950, head: null, dedupeKey: `test:${at}`, payload, legacy: false })
     }
     const observed = (ci: string, verdict: string | null): void => write(PR_OBSERVED, { head: 'a'.repeat(40), base: 'main', paths: ['docs/x.md'], ci, verdict_on_head: verdict, mergeable: 'clean' })
-    const tick = new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-14T00:00:01Z', () => NO_DECLARATIONS, '[test] ', () => cardReadsOfTheBus(db).openOwnerWaits())
+    const tick = new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-14T00:00:01Z', () => NO_DECLARATIONS, '[test] ', () => cardBusOnTheFake(db).openOwnerWaits())
     const ordered = (): number => db.prepare('SELECT count(*) AS n FROM events WHERE type = ?').get(PR_ORDERED)!.n as number
 
     observed('pending', null)
@@ -487,13 +486,13 @@ describe('an owner merge wait on a card yields its PR\'s turn, read from the bus
       foldOrder(order, { id: ++id, type: PR_OBSERVED, pr, card: null, payload: { head: String(pr).padStart(40, '0'), paths: ['shared'], ci: 'green', verdict_on_head: 'pass', mergeable: 'clean', card_id: card } }, NO_DECLARATIONS)
       foldOrder(order, { id: ++id, type: PR_ORDERED, pr, card: null, payload: { by: 'bus' } }, NO_DECLARATIONS)
     }
-    const turn = (): number | null => groupsWithTurn(order, NO_DECLARATIONS, { waitingCards: waitingCardsOf(cardReadsOfTheBus(db).openOwnerWaits()), touchesOf: () => null, yieldingCards: yieldingCardsOf(cardReadsOfTheBus(db).openOwnerWaits()) })[0]!.turn
+    const turn = (): number | null => groupsWithTurn(order, NO_DECLARATIONS, { waitingCards: waitingCardsOf(cardBusOnTheFake(db).openOwnerWaits()), touchesOf: () => null, yieldingCards: yieldingCardsOf(cardBusOnTheFake(db).openOwnerWaits()) })[0]!.turn
     expect(turn()).toBe(1)
-    const wait = openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), '2026-11-16T03:05:59Z', 'worker:merge:1', { need: 'merge', text: 'no_shard_merge', card: 11, pr: 1 })
-    reduce(db, 'pending', busProjections())
+    const wait = openBusWait(db, cardBusOnTheFake(db).closedWaitIds(), '2026-11-16T03:05:59Z', 'worker:merge:1', { need: 'merge', text: 'no_shard_merge', card: 11, pr: 1 })
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(turn()).toBe(2)
     closeOwnerWait(db, '2026-11-16T07:59:48Z', 'owner', wait, 'merged', 1)
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     expect(turn()).toBe(1)
     db.close()
   })
@@ -504,7 +503,7 @@ describe('an owner merge wait on a card yields its PR\'s turn, read from the bus
     const db = openBus(path.join(root, 'bus.db'))
     for (const [pr, card] of [[1, 11], [2, 12]] as const)
       appendEvent(db, { ts: '2026-11-16T03:00:00Z', type: PR_OBSERVED, actor: 'netwatch', cardId: card, pr, head: null, dedupeKey: `test:observed:${pr}`, payload: { head: String(pr).padStart(40, '0'), base: 'main', paths: ['shared'], ci: 'green', verdict_on_head: 'pass', mergeable: 'clean', card_id: card }, legacy: false })
-    const tick = new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-16T03:00:01Z', () => NO_DECLARATIONS, '[test] ', () => cardReadsOfTheBus(db).openOwnerWaits())
+    const tick = new PrOrderTick(BUS_CONTRACT, db, busEvents(db), () => '2026-11-16T03:00:01Z', () => NO_DECLARATIONS, '[test] ', () => cardBusOnTheFake(db).openOwnerWaits())
     const recordedTurn = (): unknown => {
       const rows = slicesOf(db).slice(PR_GROUPS, ['groups'])
       return (rows.at(-1)!.fields.groups as { turn: number | null }[])[0]!.turn
@@ -512,8 +511,8 @@ describe('an owner merge wait on a card yields its PR\'s turn, read from the bus
     tick.step()
     tick.step()
     expect(recordedTurn()).toBe(1)
-    openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), '2026-11-16T03:05:59Z', 'worker:merge:1', { need: 'merge', text: 'no_shard_merge', card: 11, pr: 1 })
-    reduce(db, 'pending', busProjections())
+    openBusWait(db, cardBusOnTheFake(db).closedWaitIds(), '2026-11-16T03:05:59Z', 'worker:merge:1', { need: 'merge', text: 'no_shard_merge', card: 11, pr: 1 })
+    reduce(db, 'pending', projectionsOnTheFake())
     tick.step()
     expect(recordedTurn()).toBe(2)
     db.close()
@@ -526,9 +525,9 @@ describe('an owner merge wait on a card yields its PR\'s turn, read from the bus
     const order = emptyOrder()
     foldOrder(order, { id: 1, type: PR_OBSERVED, pr: 1, card: null, payload: { head: '1'.padStart(40, '0'), paths: ['shared'], ci: 'green', verdict_on_head: 'pass', mergeable: 'clean', card_id: 11 } }, NO_DECLARATIONS)
     foldOrder(order, { id: 2, type: PR_ORDERED, pr: 1, card: null, payload: { by: 'bus' } }, NO_DECLARATIONS)
-    openBusWait(db, cardReadsOfTheBus(db).closedWaitIds(), '2026-11-16T03:05:59Z', 'worker:merge:1', { need: 'merge', text: 'no_shard_merge', card: 11, pr: 1 })
-    reduce(db, 'pending', busProjections())
-    expect(groupsWithTurn(order, NO_DECLARATIONS, { waitingCards: waitingCardsOf(cardReadsOfTheBus(db).openOwnerWaits()), touchesOf: () => null, yieldingCards: yieldingCardsOf(cardReadsOfTheBus(db).openOwnerWaits()) })[0]!.turn).toBe(1)
+    openBusWait(db, cardBusOnTheFake(db).closedWaitIds(), '2026-11-16T03:05:59Z', 'worker:merge:1', { need: 'merge', text: 'no_shard_merge', card: 11, pr: 1 })
+    reduce(db, 'pending', projectionsOnTheFake())
+    expect(groupsWithTurn(order, NO_DECLARATIONS, { waitingCards: waitingCardsOf(cardBusOnTheFake(db).openOwnerWaits()), touchesOf: () => null, yieldingCards: yieldingCardsOf(cardBusOnTheFake(db).openOwnerWaits()) })[0]!.turn).toBe(1)
     db.close()
   })
 })
