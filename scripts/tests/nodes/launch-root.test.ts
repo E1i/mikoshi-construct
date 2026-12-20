@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FACTORY_WORKERS } from '../../core/factory-paths.js'
-import { LAUNCH_NODE, LaunchNode } from '../../nodes/launch/launch-root.js'
 import { LaunchDuty } from '../../nodes/launch/launch-worker.js'
+import { LAUNCH_NODE } from '../../nodes/node-rows.js'
 
 const REPOSITORY = path.resolve(import.meta.dirname, '..', '..', '..')
 const ROOT_FILE = 'scripts/nodes/launch/launch-root.ts'
 const NODE_FILE = 'scripts/nodes/launch/launch-worker.ts'
+const ROOT_NODE = /^export class (\w+) extends Node</m
 const NODE_SUBCLASS = /\bclass\s+\w+\s+extends\s+Node\b/
 const ROOT_NODE_SHELL = /class LaunchNode extends Node<LaunchStep> \{[\s\S]*?\n\}\n/
 const SHELL_METHOD = /^ {2}(?:protected )?(?:override )?(\w+)\([^\n]*\{\n([\s\S]*?)\n {2}\}$/gm
@@ -47,7 +48,8 @@ describe('the composition root of launch holds no node logic', () => {
 
   it('the factory starts launch from its root', () => {
     expect(FACTORY_WORKERS.launch).toBe(ROOT_FILE)
-    expect(LaunchNode.name).toBe('LaunchNode')
+    expect(ROOT_NODE.exec(source(ROOT_FILE))?.[1]).toBe('LaunchNode')
+    expect(source(ROOT_FILE)).toContain('this.declare(LAUNCH_NODE)')
     expect(LAUNCH_NODE.kind).toBe('launch')
   })
 })

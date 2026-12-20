@@ -1,30 +1,38 @@
 import type { EvidenceDeps } from '../../release/evidence.js'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
 import { readBusTasks } from '../../../src/commands/cost/bus.js'
 import { BOARD_BUS } from '../../../src/program.js'
 import { cardChain } from '../../cli/card-chain.js'
-import { busIntakeAdmissions } from '../../cli/intake-root.js'
-import { greenWitnesses } from '../../cli/release-evidence-root.js'
-import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, PR_CLOSED, WITNESS_RECORDED } from '../../core/events.js'
-import { ofCard as prsOfCard } from '../../core/pr-readings.js'
+import { CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, PR_CLOSED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { ofCard as prsOfCard, all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import * as intake from '../../intake/bus-intake.js'
 import { cardVerifiedClosings } from '../../nodes/close/task-close.js'
 import { busMerges } from '../../nodes/close/task-merged.js'
 import { GREEN } from '../../policy/policy.js'
 import { prObserved } from '../../ports/netwatch.js'
-import { runEvidence } from '../../release/evidence.js'
-import { boardReadsOfTheBus, busContract, busProjections, CLOSE_BUS, pullRequests, windowRequestBus } from '../../supervisor/composition.js'
+import { greenWitnesses, runEvidence } from '../../release/evidence.js'
+import { stillSilent } from '../../supervisor/heartbeat.js'
 import { NO_PROGRESS_MS, readBoard } from '../../window/board.js'
-import { busOnFakeStore } from './bus-fake.js'
+import { BOARD_PAGE_BUS } from './board-on-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, intakeOnFakeStore, readOnlyPortOnFakeStore, reportBusOnFakeStore, watchBusOnFakeStore, windowBoardReadsOnFakeStore, windowRequestBusOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardBusOnTheFake, LAUNCH_BUS } from './merge-bench.js'
 
-const { closedPrEvent } = windowRequestBus()
+const { closedPrEvent } = windowRequestBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, cardBusOf: cardBusOnTheFake, launch: LAUNCH_BUS })
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const WATCH_BUS = watchBusOnFakeStore(DatabaseSync, Rejection, existsSync)
+const INTAKE = intakeOnFakeStore(Rejection, { intake, contract: BUS_CONTRACT, cardsOf: cardBusOnTheFake })
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const PROJECTIONS = busProjections()
+const REPORTED_PROJECTIONS = { ...PROJECTIONS, report: reportBusOnFakeStore(DatabaseSync, Rejection, { pullRequests, projections: PROJECTIONS }) }
+const boardReadsOfTheBus = windowBoardReadsOnFakeStore(Rejection, { cardsOf: cardBusOnTheFake, stillSilent: db => stillSilent(WATCH_BUS, db) })
 
 const CARD = 1700
 const PR = 1701
@@ -99,11 +107,11 @@ function eventId(bench: Bench, type: string): number {
 }
 
 function chainOf(bench: Bench): ReturnType<typeof cardChain> {
-  return cardChain(busContract(), bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
+  return cardChain(BOARD_PAGE_BUS.chain, bench.db, CARD, prsOfCard(bench.db, CARD).map(row => row.pr))
 }
 
 function stalled(bench: Bench): boolean {
-  return readBoard({ bus: boardReadsOfTheBus(bench.db), now: BOARD_READ_AT, watched: [], leaseOrders: {}, projections: busProjections(), pulls: pullRequests(bench.db) }).progress.stalled
+  return readBoard({ bus: boardReadsOfTheBus(bench.db), now: BOARD_READ_AT, watched: [], leaseOrders: {}, projections: REPORTED_PROJECTIONS, pulls: pullRequests(bench.db) }).progress.stalled
 }
 
 function verificationLine(bench: Bench): string {
@@ -114,8 +122,8 @@ function verificationLine(bench: Bench): string {
     commits: () => new Set([COMMIT]),
     busMerges: () => busMerges(CLOSE_BUS, bench.busPath),
     verified: () => cardVerifiedClosings(CLOSE_BUS, bench.busPath),
-    witnessed: () => greenWitnesses(bench.busPath),
-    admissions: () => busIntakeAdmissions(bench.busPath),
+    witnessed: () => greenWitnesses(BUS_CONTRACT, bench.busPath),
+    admissions: () => intake.busIntakeAdmissions(INTAKE.bus, bench.busPath),
   }
   return runEvidence(['from', 'to'], deps).stdout.find(line => line.startsWith('  result.verification: '))!
 }

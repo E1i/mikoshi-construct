@@ -7,25 +7,42 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { textSha } from '../../../src/card/text-sha.js'
-import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, TASK_REQUEUED, WITNESS_RECORDED } from '../../core/events.js'
+import { BOARD_ALARM, CARD_ADMITTED, CARD_CLOSED, CARD_STARTED, CARD_VERIFIED, MERGE_DONE, PR_CLOSED, REVIEW_RECORDED, TASK_REQUEUED, WITNESS_RECORDED, writtenBeforeHistoryEnds } from '../../core/events.js'
 import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { legacyEventOf } from '../../intake/import.js'
-import { CloseExecutor } from '../../nodes/close/close-executor.js'
-import { CloseNode, runCloseWorker } from '../../nodes/close/close-root.js'
-import { closingVerification } from '../../nodes/close/close-worker.js'
+import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { closeScopeOf, closingVerification } from '../../nodes/close/close-worker.js'
+import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
 import { runTaskClose } from '../../nodes/close/task-close.js'
 import { launchCandidates } from '../../nodes/launch/launch-candidates.js'
-import { busProjections, cardTransitions, CLOSE_BUS, deriveQueuesOfTheBus, LAUNCH_BUS } from '../../supervisor/composition.js'
+import { CLOSE_NODE } from '../../nodes/node-rows.js'
+import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { read } from '../core/gh-fake.js'
-import { busOnFakeStore, FAILURES_TO_STOP, LEASE_MS, taskKey } from './bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, eventsStampOnFakeStore, FAILURES_TO_STOP, LEASE_MS, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, runSwitchedNodeOnFakeStore, taskKey } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
 import { MAIN_2, sha } from './github-fake.js'
-import { cardVerified, eventCount, eventsOf, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake as cardTransitions, cardVerified, eventCount, eventsOf, LAUNCH_BUS, mergeBench, ownerInbox, spendReviewRounds, taskState } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 
-const { appendEvent, expireLeases, failTask, leaseNext, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { appendEvent, expireLeases, failTask, leaseNext, openBus, projectionDump, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const CLOSE_BUS = closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds })
+const CLOSE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitions(), pullRequests),
+  declared: CLOSE_NODE,
+  scopeOf: closeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  bus: CLOSE_BUS,
+  executor: CloseExecutor,
+  recordEndedTrees,
+  reports: { closing: probeClosingCardIds, closed: cardClosed },
+}
+const CLOSE_ROOT = readFileSync(path.resolve(import.meta.dirname, '../../nodes/close/close-root.ts'), 'utf8')
 
 interface NodeStep {
   kind: string
@@ -113,11 +130,11 @@ function taskCloseDeps(root: string, busPath: string, now = new Date('2026-10-11
   }
 }
 
-function closeNode(parts: Omit<CloseNodeParts, 'mode' | 'env'>): CloseNode {
-  return new CloseNode({ ...parts, mode: 'shadow', env: {} })
+function closeNode(parts: Omit<CloseNodeParts, 'mode' | 'env'>): CloseNodeOnFakeStore {
+  return new CloseNodeOnFakeStore(CLOSE_WIRING, { ...parts, mode: 'shadow', env: {} })
 }
 
-async function step(node: CloseNode): Promise<NodeStep | null> {
+async function step(node: CloseNodeOnFakeStore): Promise<NodeStep | null> {
   vi.spyOn(console, 'log').mockImplementation(() => {})
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
@@ -265,15 +282,15 @@ describe('the close queue', () => {
       appendEvent(bench.db, { ts: bench.clock.now().toISOString(), type: WITNESS_RECORDED, actor: 'worker:witness:witness-1', cardId: 1096, pr: 996, head, dedupeKey: `${WITNESS_RECORDED}:1096:${head}:${base}:${cardBody}`, payload: { head, base, cardBody, verdict: 'green', detail: 'green' }, legacy: false })
     }
     witnessed(sha('b'))
-    deriveQueuesOfTheBus(bench.db, bench.clock.now().toISOString())
+    bench.tick()
     expect(bench.leaseClose()).toBeNull()
 
     witnessed(sha('a'), sha('d'))
-    deriveQueuesOfTheBus(bench.db, bench.clock.now().toISOString())
+    bench.tick()
     expect(bench.leaseClose()).toBeNull()
 
     witnessed(sha('a'))
-    deriveQueuesOfTheBus(bench.db, bench.clock.now().toISOString())
+    bench.tick()
     expect(bench.closeCard(bench.leaseClose()!)).toEqual(expect.objectContaining({ kind: 'closed', verification: 'run' }))
     bench.close()
   })
@@ -605,7 +622,9 @@ describe('the close queue', () => {
 
   it('the close worker is switched off without --on', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
-    expect(await runCloseWorker([], { busPath: '/nonexistent/bus.db', reported: () => null, session: 's', parking: '/nonexistent/parking', pause: async () => {} })).toBe(0)
+    const build = (db: DatabaseSync): CloseNodeOnFakeStore => closeNode({ silentMs: SILENT_MS, db, reported: () => null, clock: () => new Date(), session: 's', parking: '/nonexistent/parking' })
+    expect(CLOSE_ROOT).toMatch(/export async function runCloseWorker\(argv: string\[\], run: CloseRun\): Promise<number> \{\n {2}return runNode\(argv, 'close', run\.busPath, /)
+    expect(await runSwitchedNodeOnFakeStore(openBus, STAMP, { argv: [], kind: 'close', busPath: '/nonexistent/bus.db', build }, { pause: async () => {} })).toBe(0)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('switched off'))
   })
 })

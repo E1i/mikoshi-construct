@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, describe, expect, it } from 'vitest'
 import { selectRun } from '../../scripts/ci/layers.js'
 import { scansATree } from '../../scripts/ci/tree-scanners.js'
@@ -14,7 +15,8 @@ import { AXES, CLIENT_LIVENESS_CONCEPT, CONCEPTS, exportedNumber, withClientDete
 import { lawsSection, withLaws } from '../../scripts/contract/factory/laws.js'
 import { findSites, overlapsSection } from '../../scripts/contract/factory/overlaps.js'
 import { parsedFiles } from '../../scripts/contract/factory/walk.js'
-import { FACTORY_BUS } from '../../scripts/supervisor/composition.js'
+import { Rejection } from '../../scripts/core/stored-event.js'
+import { BUS_VERSION_RECORD, busOnFakeStore } from '../../scripts/tests/bus/bus-fake.js'
 import { claudeClient } from '../../scripts/tests/client/claude-client.js'
 import { SCANNED_TREES } from '../../src/card/covering-tests.js'
 
@@ -22,6 +24,7 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../..')
 const THIS_TEST = 'tests/contract/factory.test.ts'
 const GENERATION_TIMEOUT = 180_000
 const BUS_VERSION = exportedNumber(path.join(REPO_ROOT, 'scripts', 'core', 'bus-version.ts'), 'BUS_VERSION')
+const FACTORY_BUS = { version: BUS_VERSION, versionRecord: BUS_VERSION_RECORD, open: busOnFakeStore(DatabaseSync, Rejection).openBus }
 const CODE_MODULE = /\.(?:ts|mts|mjs|js)$/
 const LINE_NUMBER = /:\d+/
 const SITE_LINE = /^(\S+):(\d+) (\S+) /

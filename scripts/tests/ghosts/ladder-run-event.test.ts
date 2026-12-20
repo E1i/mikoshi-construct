@@ -4,26 +4,30 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
 import { DatabaseSync } from 'node:sqlite'
+import { runMain } from 'citty'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseCard } from '../../../src/card/grammar.js'
+import { createMain } from '../../../src/command-tree.js'
 import { LEDGER_FILE } from '../../../src/commands/cost/ledger.js'
 import { ladderRunEventOf, RUN_RECORD_CARD_VARIABLE, runRecord } from '../../../src/commands/run-record.js'
-import { busLadderRun, intakeMain } from '../../cli/intake-root.js'
 import { BUS_DB_VARIABLE, busPathOf } from '../../core/bus-path.js'
 import { EVENT_PAYLOADS, LADDER_RUN } from '../../core/events.js'
 import { ladderBusAt } from '../../core/journal.js'
 import { Rejection } from '../../core/stored-event.js'
+import { busLadderRun as busLadderRunOn } from '../../intake/intake.js'
 import { readHandoff } from '../../ladder/handoff.js'
 import { ladderRunMark, NO_LADDER_RUN, readLadderOutcome, readLadderStage, runSourceOf } from '../../ladder/ledger.js'
 import { treeStageField } from '../../ladder/watch.js'
 import { CARD_VARIABLE } from '../../ports/session.js'
-import { busContract } from '../../supervisor/composition.js'
+import { BOARD_PAGE_BUS } from '../bus/board-on-fake.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT } from '../bus/merge-bench.js'
 import { busWithCardStarted } from './card-started-bus.js'
 
 const { openBus } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
 const { ghostLinesText } = BUS_CONTRACT
+const busLadderRun = busLadderRunOn(BUS_CONTRACT)
+const INTAKE_ROOT = path.resolve(import.meta.dirname, '../../cli/intake-root.ts')
 
 const CARD = 1750
 const NOW = new Date('2026-11-10T12:00:00.000Z')
@@ -148,8 +152,13 @@ describe('the run record of the /implement ladder', () => {
     vi.stubEnv(BUS_DB_VARIABLE, busPath)
     vi.stubEnv(RUN_RECORD_CARD_VARIABLE, String(CARD))
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true)
-    await intakeMain(['run-record', JSON.stringify(STEP_FOUR), '--dir', tree, '--plain'])
+    await runMain(createMain(() => BOARD_PAGE_BUS.board, { ladderRun: busLadderRun }), { rawArgs: ['run-record', JSON.stringify(STEP_FOUR), '--dir', tree, '--plain'] })
     vi.restoreAllMocks()
+    const root = readFileSync(INTAKE_ROOT, 'utf8')
+    expect(root).toContain('export const busLadderRun = run.busLadderRun(BUS_CONTRACT)')
+    expect(root).toContain(`const RUN_RECORD_SUBCOMMAND = 'run-record'`)
+    expect(root).toContain('if (argv[0] === RUN_RECORD_SUBCOMMAND) {\n    await runRunRecord(argv)')
+    expect(root).toContain('await runMain(createMain(() => BOARD_BUS, { ladderRun: busLadderRun }), { rawArgs: [...argv] })')
 
     expect(process.exitCode).toBe(0)
     const rows = ladderRuns(busPath)

@@ -1,25 +1,45 @@
 import type { DetectionMode, DetectionScope, QueuedTask } from './bus-fake.js'
 import type { MergeBench } from './merge-bench.js'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { worktreeHome } from '../../../.claude/hooks/tab-window.mjs'
 import { TICK_MS } from '../../core/cadence.js'
-import { CARD_CLOSED, NODE_DETECTED, TASK_ENQUEUED } from '../../core/events.js'
+import { CARD_CLOSED, NODE_DETECTED, TASK_ENQUEUED, writtenBeforeHistoryEnds } from '../../core/events.js'
+import { FACTORY_WORKERS } from '../../core/factory-paths.js'
+import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
-import { CloseNode } from '../../nodes/close/close-root.js'
-import { busProjections, MERGE_BUS, nodeSupply, reviewLaunch } from '../../supervisor/composition.js'
+import { cardClosed, CloseExecutor, probeClosingCardIds } from '../../nodes/close/close-executor.js'
+import { closeScopeOf } from '../../nodes/close/close-worker.js'
+import { recordEndedTrees } from '../../nodes/close/ended-card-trees.js'
+import { CLOSE_NODE } from '../../nodes/node-rows.js'
+import { SWITCH_FLAG } from '../../ports/bus-process-flags.js'
+import { closeCandidates } from '../../supervisor/derive-queues.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { bgCommand, detectionCommand } from '../../supervisor/supervisor.js'
 import { liveWorkers, switchDetection, switchWorker, wantedLaunches, WORKERS, WORKERS_FILE } from '../../supervisor/workers.js'
-import { busOnFakeStore, keyOf } from './bus-fake.js'
+import { busOnFakeStore, closeBusOnFakeStore, CloseNodeOnFakeStore, eventsStampOnFakeStore, fakeReviewLaunch, keyOf, nodeSupplyOnFakeStore, readOnlyPortOnFakeStore, runSwitchedNodeOnFakeStore } from './bus-fake.js'
 import { detectClose } from './close-detection.js'
 import { sha } from './github-fake.js'
-import { cardVerified, eventsOf, mergeBench } from './merge-bench.js'
+import { BUS_CONTRACT, projectionsOnTheFake as busProjections, cardTransitionsOnTheFake, cardVerified, eventsOf, mergeBench } from './merge-bench.js'
+import { RULES } from './merge-detection.js'
 import { benchNetWatch } from './net-watch-bench.js'
 
-const { reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
+const STAMP = eventsStampOnFakeStore(Rejection, { read: file => existsSync(file) ? readFileSync(file, 'utf8') : null, write: writeFileSync })
+const CLOSE_WIRING = {
+  rejection: Rejection,
+  supply: nodeSupplyOnFakeStore(cardTransitionsOnTheFake(), pullRequests),
+  declared: CLOSE_NODE,
+  scopeOf: closeScopeOf,
+  candidates: (db: DatabaseSync, ts: string) => closeCandidates(db, ts, RULES),
+  bus: closeBusOnFakeStore(Rejection, { contract: BUS_CONTRACT, readOnlyPortAt: readOnlyPortOnFakeStore(existsSync, BUS_CONTRACT.openReadOnly), worktreeHome, writtenBeforeHistoryEnds }),
+  executor: CloseExecutor,
+  recordEndedTrees,
+  reports: { closing: probeClosingCardIds, closed: cardClosed },
+}
 const MODE_READ = 'the mode of the launch was read'
 
 interface Bench extends MergeBench {
@@ -27,7 +47,7 @@ interface Bench extends MergeBench {
 }
 
 const benches: Bench[] = []
-const NO_PREFLIGHT = reviewLaunch(() => [])
+const NO_PREFLIGHT = fakeReviewLaunch(FACTORY_WORKERS.review, SWITCH_FLAG)
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -41,7 +61,7 @@ afterEach(() => {
   }
 })
 
-class ProbedCloseNode extends CloseNode {
+class ProbedCloseNode extends CloseNodeOnFakeStore {
   private calls = 0
   private failOnCall: number | null = null
 
@@ -64,20 +84,21 @@ function bench(): Bench {
 }
 
 function liveNode(made: Bench): ProbedCloseNode {
-  return new ProbedCloseNode({ silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session: 'node-1', parking: path.join(made.root, 'parking'), mode: 'live', env: {}, trees: { remove: () => null } })
+  return new ProbedCloseNode(CLOSE_WIRING, { silentMs: SILENT_MS, db: made.db, reported: () => 'run', clock: made.clock.now, session: 'node-1', parking: path.join(made.root, 'parking'), mode: 'live', env: {}, trees: { remove: () => null } })
 }
 
-async function once(node: CloseNode): Promise<void> {
+async function once(node: CloseNodeOnFakeStore): Promise<void> {
   const controller = new AbortController()
   await node.run({ pause: async () => controller.abort(), signal: controller.signal })
 }
 
 async function modeOf(root: string, args: readonly string[]): Promise<DetectionMode> {
   const modes: DetectionMode[] = []
-  const started = MERGE_BUS.runNode(args, 'close', path.join(root, 'bus.db'), (_db, mode) => {
+  const build = (_db: DatabaseSync, mode: DetectionMode): never => {
     modes.push(mode)
     throw new Error(MODE_READ)
-  }, { pause: async () => {}, codeSha: () => null, supply: nodeSupply() })
+  }
+  const started = runSwitchedNodeOnFakeStore(openBus, STAMP, { argv: args, kind: 'close', busPath: path.join(root, 'bus.db'), build }, { pause: async () => {} })
   await expect(started).rejects.toThrow(MODE_READ)
   return modes[0]!
 }

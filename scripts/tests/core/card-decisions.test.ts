@@ -6,10 +6,15 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { busCardDecisions, CARD_DECISIONS_HEADING, cardDecisionBlock, cardFragmentsQuery, continuesTheCard, oneContinuationPerCard, withCardDecisions } from '../../core/card-decisions.js'
+import { ofCard as pullsOfCard } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
+import { recordDecision } from '../../policy/decisions/index.js'
 import { cardDecisionLines } from '../../policy/shards.js'
-import { busProjections, CONTINUATION_READS, recordDecision } from '../../supervisor/composition.js'
-import { BusFakeStore } from '../bus/bus-fake.js'
+import { BusFakeStore, continuationReadsOnFakeStore, decisionEventReadsOnFakeStore } from '../bus/bus-fake.js'
+import { projectionsOnTheFake } from '../bus/merge-bench.js'
+
+const CONTINUATION_READS = continuationReadsOnFakeStore(Rejection, (db, cardId) => pullsOfCard(db, cardId).filter(row => row.state === 'open').at(-1) ?? null)
+const DECISION_EVENT_READS = decisionEventReadsOnFakeStore(DatabaseSync, Rejection)
 
 const NOW = new Date('2026-11-08T10:00:00Z')
 const CARD = 1719
@@ -35,10 +40,10 @@ function busWithDecisions(): string {
   const file = path.join(root, 'bus.db')
   const store = storeAt(file)
   const { db } = store
-  recordDecision(db, { ts: NOW.toISOString(), decisionId: 1, text: 'every card.', cards: [] })
-  recordDecision(db, { ts: NOW.toISOString(), decisionId: 2, text: 'this card.', cards: [CARD] })
-  recordDecision(db, { ts: NOW.toISOString(), decisionId: 3, text: 'another card.', cards: [OTHER_CARD] })
-  store.reduce('pending', busProjections())
+  recordDecision(db, { ts: NOW.toISOString(), decisionId: 1, text: 'every card.', cards: [] }, DECISION_EVENT_READS)
+  recordDecision(db, { ts: NOW.toISOString(), decisionId: 2, text: 'this card.', cards: [CARD] }, DECISION_EVENT_READS)
+  recordDecision(db, { ts: NOW.toISOString(), decisionId: 3, text: 'another card.', cards: [OTHER_CARD] }, DECISION_EVENT_READS)
+  store.reduce('pending', projectionsOnTheFake())
   db.close()
   return file
 }

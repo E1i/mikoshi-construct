@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { launchIsolationCommand } from '../../nodes/launch/launch-root.js'
 import { reviewIsolationCommand } from '../../nodes/review/review-worker.js'
+import { cardIsolationCommand } from '../../ports/client/claude/adapter.js'
 import { clientCwdsCommand } from '../../ports/process-table.js'
 import { isSessionAlive } from '../../ports/session-liveness.js'
 import { claudeClient } from './claude-client.js'
 
+const LAUNCH_ROOT = path.resolve(import.meta.dirname, '../../nodes/launch/launch-root.ts')
 const SESSION = 'session-1578'
 const HEADLESS_FLAGS = ['-p', '--output-format', 'stream-json', '--verbose', '--permission-mode', 'auto', '--permission-prompts', 'none', '--strict-mcp-config', '--session-id']
 
@@ -40,7 +43,8 @@ describe('the isolation command', () => {
   })
 
   it('of a card session carries the words of the client command before the card permission', () => {
-    expect(launchIsolationCommand('claude')).toEqual(['claude', '--permission-mode', 'dontAsk'])
-    expect(launchIsolationCommand('/opt/claude --settings /tmp/s.json')).toEqual(['/opt/claude', '--settings', '/tmp/s.json', '--permission-mode', 'dontAsk'])
+    expect(readFileSync(LAUNCH_ROOT, 'utf8')).toContain('export function launchIsolationCommand(claude: string): string[] {\n  return cardIsolationCommand(claude)\n}')
+    expect(cardIsolationCommand('claude')).toEqual(['claude', '--permission-mode', 'dontAsk'])
+    expect(cardIsolationCommand('/opt/claude --settings /tmp/s.json')).toEqual(['/opt/claude', '--settings', '/tmp/s.json', '--permission-mode', 'dontAsk'])
   })
 })
