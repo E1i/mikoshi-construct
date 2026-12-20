@@ -1,10 +1,12 @@
 import type { ClientRecord } from '../../../src/client-record.js'
 import type { Invocation, Refusal, SessionSpec, WindowCommand } from '../../ports/client/contract.js'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pathToFileURL } from 'node:url'
+import { afterEach, describe, expect, it } from 'vitest'
 import { MANIFEST_FILE, MANIFEST_VERSION } from '../../../src/manifest.js'
 import { WINDOW_COMMAND_VARIABLE, windowCommand } from '../../ports/client/claude/adapter.js'
 import { codexAdapter, WINDOW_CENSUS_GAPS } from '../../ports/client/codex/adapter.js'
@@ -18,7 +20,8 @@ const ADAPTER_FILE = /\/ports\/client\/[^/]+\/adapter\.js$/
 const CLIENT_INDEX = '../ports/client/index.js'
 const ADAPTER_BUILDER = 'claudeAdapterWith'
 const CENSUS_ROWS_THE_PROBE_FOUND_MISSING = [8, 9, 15, 16, 18]
-const EXIT_MARK = 'process.exit '
+const CLIENT_INDEX_FILE = path.join(import.meta.dirname, '..', '..', 'ports', 'client', 'index.ts')
+const CHILD_LIMIT_MS = 60_000
 
 const roots: string[] = []
 
@@ -60,6 +63,26 @@ function windowInvocation(): Invocation {
   return result
 }
 
+function loopEntryWithTheWindow(command: string, variable: string): { status: number | null, stderr: string } {
+  const root = repositoryWith(null)
+  const actual = pathToFileURL(CLIENT_INDEX_FILE).href
+  const port = path.join(root, 'port.mjs')
+  const hook = path.join(root, 'hook.mjs')
+  writeFileSync(port, `import { ClientPort as Actual } from ${JSON.stringify(actual)}
+export * from ${JSON.stringify(actual)}
+export class ClientPort extends Actual {
+  windowCommandIn() { return { command: () => ${JSON.stringify(command)}, variable: ${JSON.stringify(variable)} } }
+}
+`)
+  writeFileSync(hook, `import { registerHooks } from 'node:module'
+registerHooks({ resolve: (specifier, context, next) => specifier === ${JSON.stringify(CLIENT_INDEX)} && context.parentURL?.split('?')[0].endsWith('/window/loop.ts')
+  ? { url: ${JSON.stringify(pathToFileURL(port).href)}, shortCircuit: true }
+  : next(specifier, context) })
+`)
+  const { status, stderr } = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', import.meta.resolve('tsx'), '--import', pathToFileURL(hook).href, realpathSync(LOOP_ROOT)], { cwd: root, encoding: 'utf8', timeout: CHILD_LIMIT_MS, env: { ...process.env, HOME: root } })
+  return { status, stderr }
+}
+
 describe('the window takes its command from the client contract', () => {
   it('loop takes the window command from the adapter client.roles.window names and takes nothing from an adapter file but the builder of the adapter its root hands down', () => {
     const source = readFileSync(LOOP_SOURCE, 'utf8')
@@ -87,37 +110,12 @@ describe('the window takes its command from the client contract', () => {
     expect(windowCommandIn(claudeClient, root)).toEqual({ kind: 'refused', reason: expect.stringContaining(`the client record of ${root} is unreadable: `) })
   })
 
-  it('the loop entrypoint refuses a compound window command under the variable its client names, not the claude default', async () => {
+  it('the loop entrypoint refuses a compound window command under the variable its client names, not the claude default', () => {
     const secondClientVariable = 'THE_SECOND_CLIENT_WINDOW'
     expect(secondClientVariable).not.toBe(CLAUDE_VARIABLE)
-    const compound: WindowCommand = { command: () => 'first-client; second-client', variable: secondClientVariable }
-    const argv = process.argv
-    const errors: string[] = []
-    vi.resetModules()
-    vi.doMock('../../ports/client/index.js', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('../../ports/client/index.js')>()
-      return { ...actual, ClientPort: class extends actual.ClientPort {
-        override windowCommandIn(): WindowCommand {
-          return compound
-        }
-      } }
-    })
-    vi.spyOn(console, 'error').mockImplementation((line: unknown) => {
-      errors.push(String(line))
-    })
-    vi.spyOn(process, 'exit').mockImplementation((code?: string | number | null) => {
-      throw new Error(`${EXIT_MARK}${code}`)
-    })
-    try {
-      process.argv = [argv[0]!, realpathSync(LOOP_ROOT)]
-      await expect(import('../../window/loop-root.js')).rejects.toThrow(`${EXIT_MARK}1`)
-    }
-    finally {
-      process.argv = argv
-      vi.doUnmock('../../ports/client/index.js')
-      vi.restoreAllMocks()
-      vi.resetModules()
-    }
+    const run = loopEntryWithTheWindow('first-client; second-client', secondClientVariable)
+    expect(run.status).toBe(1)
+    const errors = run.stderr.split('\n').filter(line => line !== '')
     expect(errors).toEqual([expect.stringContaining(`${secondClientVariable} contains shell syntax (first-client; second-client)`)])
     expect(errors.join('\n')).not.toContain(CLAUDE_VARIABLE)
   })

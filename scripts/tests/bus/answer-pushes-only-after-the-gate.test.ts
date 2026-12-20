@@ -13,12 +13,11 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor } from '../../nodes/answer/answer-executor.js'
 import { claudeAnswerer, gateDecisionOf, gateRunOutcome } from '../../nodes/answer/answerer.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { sha } from './github-fake.js'
-import { eventsOf, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from './merge-bench.js'
 
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -96,7 +95,7 @@ async function roundWith(results: readonly GateResult[], dirty = true): Promise<
     },
   })
   const cardTrees: CardTreeTools = { home: trees, exists: existsSync, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => dirty, localHead: () => sha('a') })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees: cardTrees, liveSession: () => null, prepare: () => null, dirty: () => dirty, localHead: () => sha('a') })
   return { outcome: await executor.answer(lease()), published, made }
 }
 

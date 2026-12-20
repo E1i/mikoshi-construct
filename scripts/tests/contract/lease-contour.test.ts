@@ -6,7 +6,7 @@ import { MODULE_GRAPH } from '../../contract/factory/modules.js'
 import { specifiersIn } from '../../contract/module-graph/imports.js'
 import { ownerOf } from '../../contract/module-graph/ownership.js'
 import { generateNumbers, readRatchet, rowsGrownOverBase, thresholdOf } from '../../contract/ratchet.js'
-import { cardTransitions } from '../../supervisor/composition.js'
+import { cardTransitionsOnTheFake } from '../bus/merge-bench.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const LEASE = 'scripts/core/lease.ts'
@@ -34,7 +34,7 @@ describe('the lease contour', () => {
     const imported = relativeImportsOf(LEASE)
     expect(imported).not.toContain(CARD_AUTOMATON)
     expect(imported.filter(file => ownerOf(MODULE_GRAPH, file).includes(SESSION))).toEqual([])
-    expect(typeof cardTransitions().appendedOnCard).toBe('function')
+    expect(typeof cardTransitionsOnTheFake().appendedOnCard).toBe('function')
   })
 
   it('only the row the owner raised, at the value the owner allowed, is exempt from the growth check', () => {

@@ -19,11 +19,10 @@ import { Rejection } from '../../core/stored-event.js'
 import { answerFollowed, shiftTreeCard, treePr, worktreeCoverage } from '../../nodes/launch/tree-pr.js'
 import { gitDepthSources } from '../../nodes/review/depth-sources.js'
 import { planReview } from '../../nodes/review/review-depth.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
 
 function openDatabase(file: string): DatabaseSync {
   return new DatabaseSync(file)
@@ -296,7 +295,7 @@ describe('a layer the branch assigns tests to', () => {
     })
     const text = cardText(body, [MODULE])
     appendCardEvent(BUS_CONTRACT, db, 'owner', { ts: '2026-11-10T00:00:00.000Z', type: CARD_ADMITTED, cardId: CARD_ID, dedupeKey: `${CARD_ADMITTED}:${CARD_ID}`, payload: { text, textSha: textSha(text) } })
-    reduce(db, 'pending', busProjections())
+    reduce(db, 'pending', projectionsOnTheFake())
     db.close()
     return bus
   }

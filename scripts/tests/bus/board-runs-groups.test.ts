@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { runsFieldLine } from '../../../src/card/witness-fields.js'
 import { writeBus } from '../../../tests/board/bus-fixture.js'
-import { printBoard } from '../../cli/board-root.js'
+import { printBoardOnTheFake } from './board-on-fake.js'
 
 const NOW = new Date('2026-11-05T12:00:00.000Z')
 const CARD = 871
@@ -56,7 +56,7 @@ function dialogOf(text: string, state = 'in_review'): string {
     db.prepare('INSERT INTO check_modules VALUES (?, ?)').run(...row)
   db.close()
   let html = ''
-  expect(printBoard(file, NOW, (written) => {
+  expect(printBoardOnTheFake(file, NOW, (written) => {
     html += written
   }, path.join(root, 'miko.md'), 'html')).toBe(0)
   return new RegExp(`<template id="dialog-card-${CARD}">([\\s\\S]*?)</template>`).exec(html)![1]!

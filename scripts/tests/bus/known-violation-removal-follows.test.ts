@@ -21,13 +21,12 @@ import { treePr } from '../../nodes/launch/tree-pr.js'
 import { planReview } from '../../nodes/review/review-depth.js'
 import { classify } from '../../policy/morse/rules.js'
 import { KNOWN_VIOLATIONS, removesEntriesOnly, textBeforePatch } from '../../policy/touch-scope.js'
-import { busProjections, cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { claudeClient } from '../client/claude-client.js'
 import { busOnFakeStore } from './bus-fake.js'
 import { ranTheGreenGate } from './gate-stream.js'
 import { sha } from './github-fake.js'
-import { eventsOf, liveBench, mergeBench } from './merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, liveBench, mergeBench, projectionsOnTheFake } from './merge-bench.js'
 
 const { appendEvent, leaseNext, queueTask, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -163,7 +162,7 @@ async function answerWith(rounds: Round[]): Promise<Answering> {
     pending: () => pendingIn(worktree),
   })
   const trees: CardTreeTools = { home, exists: existsSync, branchOf: card => `feat/card-${card}`, recreate: () => {}, bringTo: () => {} }
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer, ownerMerges: () => '', clock: made.clock.now, trees, dirty: () => false, liveSession: () => null, prepare: () => {} })
   const outcome = await executor.answer(lease)
   return { made, outcome, published, prompts, known: readFileSync(path.join(worktree, KNOWN_VIOLATIONS), 'utf8') }
 }
@@ -180,7 +179,7 @@ function mergeOf(known: string): ReturnType<MergeBench['merge']> {
   const made = liveBench()
   benches.push(made)
   appendEvent(made.db, { ts: made.clock.now().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:window', cardId: CARD, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:${CARD}:merge`, payload: { card: `#${CARD}`, lane: 'lane-a', decision: 'auto', contour: 'cheap', depends: [], admission: 'admission-merge', text: CARD_TEXT, textSha: textSha(CARD_TEXT), bodySha: 'merge' }, legacy: false })
-  reduce(made.db, 'pending', busProjections())
+  reduce(made.db, 'pending', projectionsOnTheFake())
   const fake = made.gitHub as unknown as { answer: (endpoint: string) => unknown }
   const answer = fake.answer.bind(made.gitHub)
   fake.answer = endpoint => endpoint.startsWith(`repos/{owner}/{repo}/contents/${KNOWN_VIOLATIONS}?ref=`) ? { content: Buffer.from(known).toString('base64') } : answer(endpoint)

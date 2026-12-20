@@ -16,12 +16,11 @@ import { Rejection } from '../../core/stored-event.js'
 import { approvalSha256, approvedHashPath, checkApproval } from '../../ladder/approval.js'
 import { approvalLine, checkAcceptanceBuild, hashBrief, NO_WITNESS_FILES, PREFLIGHT_EVENT, rememberedPreflight, resolveApprover, witnessFilesDigest } from '../../ladder/hash.js'
 import { DISK_FLOOR_BYTES, DISK_LOW } from '../../ports/disk.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 import { ghostJournalOf, ghostLines, ownBusFilePerTest, ownBusPerTest } from './own-bus.js'
 
 const { appendEvent, openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
-const BUS_CONTRACT = busContract()
 
 function ghostLinesOfFile(busPath: string): Record<string, unknown>[] {
   return BUS_CONTRACT.ghostLinesText(busPath).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as Record<string, unknown>)
@@ -328,7 +327,7 @@ describe('ghosts:hash from the command line', () => {
     const db = openBus(busOf())
     try {
       appendEvent(db, { ts: new Date().toISOString(), type: CARD_ADMITTED, actor: 'worker:intake:by-hand', cardId: card, pr: null, head: null, dedupeKey: `${CARD_ADMITTED}:body:${card}`, payload: { card: cardLine, lane: 'lane-1', depends: [], text, textSha: textSha(text) }, legacy: false })
-      reduce(db, 'pending', busProjections())
+      reduce(db, 'pending', projectionsOnTheFake())
     }
     finally {
       db.close()

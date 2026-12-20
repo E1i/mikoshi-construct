@@ -14,11 +14,10 @@ import { all as pullRequests } from '../../core/pr-readings.js'
 import { Rejection } from '../../core/stored-event.js'
 import { AnswerExecutor, changedInTheTreeOf, REGENERATED_TWIN } from '../../nodes/answer/answer-executor.js'
 import { AnswerOutsideTouches } from '../../nodes/answer/answerer.js'
-import { cardTransitions } from '../../supervisor/composition.js'
 import { SILENT_MS } from '../../supervisor/liveness-sites.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
 import { sha } from '../bus/github-fake.js'
-import { eventsOf, mergeBench } from '../bus/merge-bench.js'
+import { cardTransitionsOnTheFake, eventsOf, mergeBench } from '../bus/merge-bench.js'
 
 const { appendEvent, leaseNext, queueTask } = busOnFakeStore(DatabaseSync, Rejection)
 
@@ -74,7 +73,7 @@ function bench(changed: readonly string[], replies: readonly Answered[], stop: B
   stopOnTheCard(made, stop.widen)
   queueAnswerOnTheLatestStop(made)
   let sessions = 0
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: made.db, answerer: async () => {
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: made.db, answerer: async () => {
     sessions += 1
     return replies[Math.min(sessions, replies.length) - 1]!
   }, ownerMerges: () => '', clock: made.clock.now, trees: { home: trees, exists: () => true, branchOf: pr => `feat/card-${pr}`, recreate: () => {}, bringTo: () => {} }, dirty: () => false, liveSession: () => null, prepare: () => {}, changedInTheTree: () => [...changed] })
@@ -160,7 +159,7 @@ function twinBench(refused: readonly string[], changed: readonly string[], base:
     },
   }
   const run = bench(changed, [])
-  const executor = new AnswerExecutor({ cards: cardTransitions(), silentMs: SILENT_MS, db: run.made.db, answerer: async (request) => {
+  const executor = new AnswerExecutor({ cards: cardTransitionsOnTheFake(), silentMs: SILENT_MS, db: run.made.db, answerer: async (request) => {
     if (reply !== null)
       return reply
     throw new AnswerOutsideTouches(request.lease, refused)

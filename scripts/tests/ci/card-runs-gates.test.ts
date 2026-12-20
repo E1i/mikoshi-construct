@@ -17,10 +17,9 @@ import { writeCatalog } from '../../cli/check-catalog.js'
 import { appendCardEvent } from '../../core/card-bodies.js'
 import { CARD_ADMITTED } from '../../core/events.js'
 import { Rejection } from '../../core/stored-event.js'
-import { busContract, busProjections } from '../../supervisor/composition.js'
 import { busOnFakeStore } from '../bus/bus-fake.js'
+import { BUS_CONTRACT, projectionsOnTheFake } from '../bus/merge-bench.js'
 
-const BUS_CONTRACT = busContract()
 const { openBus, reduce } = busOnFakeStore(DatabaseSync, Rejection)
 
 const CORE = 'scripts/core/db.ts'
@@ -131,7 +130,7 @@ function layeredOf(changed: string[]) {
 function admit(db: DatabaseSync, masks: string[], touches: string[] = [WORKER]): void {
   const text = parkingFileText({ card: CARD_LINE, branch: BRANCH, touches, continue: 'stop', who: 'shift', body: `Do it.\n\n${runsLine(masks.map(mask => `layer:${mask}`))}` })
   appendCardEvent(BUS_CONTRACT, db, 'owner', { ts: '2026-11-05T00:00:00.000Z', type: CARD_ADMITTED, cardId: CARD_ID, dedupeKey: `${CARD_ADMITTED}:${CARD_ID}`, payload: { text, textSha: textSha(text) } })
-  reduce(db, 'pending', busProjections())
+  reduce(db, 'pending', projectionsOnTheFake())
 }
 
 it('prepush adds the tests of a masked layer and never removes a selected one', () => {
